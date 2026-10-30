@@ -6,4 +6,10 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type WikiRestoreInputReferences = { [key: string]: [string, string] }
+export interface ChatGPTModel {
+  id: string
+  label: string
+  efforts: string[]
+  context_window: number | null
+  max_output_tokens: number | null
+}

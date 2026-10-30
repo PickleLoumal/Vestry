@@ -52,8 +52,8 @@ export interface BudgetPlanAvailable {
   period_daily_budget_amount: number
   daily_budget_amount: number
   pace: BudgetPlanPace
+  progress?: BudgetPlanProgress | null
   categories: BudgetPlanCategoryItem[]
   leaf_allocations?: BudgetPlanLeafAllocation[]
   tags: BudgetPlanTagItem[]
-  progress?: BudgetPlanProgress | null
 }

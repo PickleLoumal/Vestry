@@ -20,6 +20,7 @@ export interface LedgerSubscriptionReadItem {
   frequency: string
   next_due_date?: string | null
   category_id?: string | null
+  category?: string | null
   tags: string[]
   auto_post: boolean
   active: boolean

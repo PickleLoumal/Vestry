@@ -217,7 +217,9 @@ class ProviderSelectionRequest(BaseModel):
 
     model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
 
-    provider: Literal["xai", "gemini", "glm", "deepseek", "qwen"] | None = None
+    provider: (
+        Literal["xai", "gemini", "glm", "deepseek", "qwen", "openai", "chatgpt"] | None
+    ) = None
     provider_model: str | None = None
 
     @field_validator("provider_model", mode="before")
@@ -233,7 +235,7 @@ class ProviderSelectionResponse(BaseModel):
 
     model_config = ConfigDict(strict=True)
 
-    provider: Literal["xai", "gemini", "glm", "deepseek", "qwen"]
+    provider: Literal["xai", "gemini", "glm", "deepseek", "qwen", "openai", "chatgpt"]
     provider_model: str
     status: Literal["ok"] = "ok"
 

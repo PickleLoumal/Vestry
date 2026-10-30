@@ -6,11 +6,10 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type NotificationSeverity = typeof NotificationSeverity[keyof typeof NotificationSeverity];
-
+export type NotificationSeverity = (typeof NotificationSeverity)[keyof typeof NotificationSeverity]
 
 export const NotificationSeverity = {
   info: 'info',
   warning: 'warning',
   error: 'error',
-} as const;
+} as const

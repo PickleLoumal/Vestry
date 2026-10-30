@@ -8,5 +8,5 @@
 
 export interface AiSessionTokenTotals {
   /** @minimum 0 */
-  total_tokens: number;
+  total_tokens: number
 }

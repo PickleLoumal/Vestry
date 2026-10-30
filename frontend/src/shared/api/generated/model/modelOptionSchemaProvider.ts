@@ -15,5 +15,7 @@ export const ModelOptionSchemaProvider = {
   glm: 'glm',
   deepseek: 'deepseek',
   qwen: 'qwen',
+  openai: 'openai',
+  chatgpt: 'chatgpt',
   typesafe: 'typesafe',
 } as const

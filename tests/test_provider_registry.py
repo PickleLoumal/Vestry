@@ -84,6 +84,8 @@ async def test_registry_prewarms_only_enabled_provider_transports() -> None:
         "glm": "warmed",
         "deepseek": "warmed",
         "qwen": "warmed",
+        "openai": "disabled",
+        "chatgpt": "disabled",
     }
     assert xai.warmed is True
     assert gemini.warmed is False
@@ -120,6 +122,8 @@ async def test_registry_prewarm_isolates_client_initialization_failure(
         "glm": "warmed",
         "deepseek": "warmed",
         "qwen": "failed:FileNotFoundError",
+        "openai": "disabled",
+        "chatgpt": "disabled",
     }
     assert all(client.warmed for client in (xai, gemini, glm, deepseek))
     assert registry.resolve(provider=ProviderName.XAI).client is xai
@@ -225,7 +229,11 @@ async def test_resolved_client_rejects_missing_actor_credentials_before_transpor
         with provider_credentials_scope({}):
             resolved = registry.resolve(provider=provider)
             assert resolved.enabled is False
-            with pytest.raises(RuntimeError, match="not configured"):
+            message = {
+                ProviderName.OPENAI: "api_key_not_configured",
+                ProviderName.CHATGPT: "account_not_connected",
+            }.get(provider, "not configured")
+            with pytest.raises(RuntimeError, match=message):
                 await resolved.client.create(model=resolved.model, input="Test.")
             assert resolved.client._http is None
     finally:

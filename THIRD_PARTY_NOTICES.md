@@ -43,6 +43,16 @@ project accordingly.
 
 ## Vestry Loop architecture references
 
+The ChatGPT connection mark in `frontend/src/assets/icons/openai.svg` is the
+unchanged `assets/brand/chatgpt-callout-24.svg` from
+[OpenAI's Sign in with ChatGPT design assets](https://github.com/openai/sign-in-with-chatgpt-devkit/blob/0a36fefeb913055c8c7a1a29b63d82b96b2e841a/assets/brand/chatgpt-callout-24.svg).
+OpenAI names and marks remain OpenAI's trademarks and are subject to the
+[OpenAI brand guidelines](https://openai.com/brand/); their use does not imply
+endorsement. DevKit implementation code is not bundled. Its noncommercial code
+license does not grant trademark rights or service access. The independently
+implemented public protocol and pinned Codex/DevKit comparison are documented
+in [`docs/architecture/openai-chatgpt.md`](docs/architecture/openai-chatgpt.md).
+
 The framework-free runtime adopts session/task ownership, event ordering,
 provider-loop, tool-dispatch, compaction, and recovery semantics from the
 following pinned open-source revisions. Their source code is not bundled as a

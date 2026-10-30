@@ -16,6 +16,11 @@ vi.mock('@/contexts/UserAuthContext', () => ({
 vi.mock('@/shared/api/generated/endpoints/provider-credentials/provider-credentials', () => ({
   useGetProviderCredentialStatusProviderCredentialsGet: () => credentials,
 }))
+vi.mock('@/components/settings/useChatGPTConnection', () => ({
+  CHATGPT_USAGE_URL: 'https://chatgpt.com/settings/usage',
+  useChatGPTModels: () => ({ data: undefined, isStale: false }),
+  chatGPTErrorMessage: () => 'Connection unavailable',
+}))
 
 beforeEach(() => {
   window.localStorage.clear()

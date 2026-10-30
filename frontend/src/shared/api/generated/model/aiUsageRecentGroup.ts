@@ -5,33 +5,33 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { AiUsageRecentRow } from './aiUsageRecentRow';
+import type { AiUsageRecentRow } from './aiUsageRecentRow'
 
 export interface AiUsageRecentGroup {
-  id: string;
-  created_at: string;
-  first_created_at: string;
-  scenario: string;
-  provider: string;
-  model: string;
-  model_label: string;
-  reasoning_effort?: string | null;
-  run_id?: string | null;
-  session_id?: string | null;
+  id: string
+  created_at: string
+  first_created_at: string
+  scenario: string
+  provider: string
+  model: string
+  model_label: string
+  reasoning_effort?: string | null
+  run_id?: string | null
+  session_id?: string | null
   /** @minimum 0 */
-  input_tokens: number;
+  input_tokens: number
   /** @minimum 0 */
-  cached_input_tokens: number;
+  cached_input_tokens: number
   /** @minimum 0 */
-  output_tokens: number;
+  output_tokens: number
   /** @minimum 0 */
-  reasoning_tokens: number;
+  reasoning_tokens: number
   /** @minimum 0 */
-  total_tokens: number;
-  cost_usd_ticks: number | null;
+  total_tokens: number
+  cost_usd_ticks: number | null
   /** @minimum 0 */
-  missing_cost_requests: number;
+  missing_cost_requests: number
   /** @minimum 1 */
-  request_count: number;
-  requests: AiUsageRecentRow[];
+  request_count: number
+  requests: AiUsageRecentRow[]
 }

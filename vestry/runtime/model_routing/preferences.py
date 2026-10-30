@@ -68,7 +68,17 @@ class UserModelPreferences:
             provider = str(raw_value.get("provider") or "").strip().lower()
             model = str(raw_value.get("model") or "").strip()
             if (
-                provider not in {"xai", "gemini", "glm", "deepseek", "qwen", "typesafe"}
+                provider
+                not in {
+                    "xai",
+                    "gemini",
+                    "glm",
+                    "deepseek",
+                    "qwen",
+                    "openai",
+                    "chatgpt",
+                    "typesafe",
+                }
                 or not model
             ):
                 continue

@@ -12,6 +12,8 @@ const credentialStatus = vi.hoisted(() => ({
       glm: true,
       deepseek: false,
       qwen: false,
+      openai: true,
+      chatgpt: true,
     },
   },
   isStale: false,
@@ -22,7 +24,38 @@ vi.mock('@/shared/api/generated/endpoints/provider-credentials/provider-credenti
   useGetProviderCredentialStatusProviderCredentialsGet: () => credentialStatus,
 }))
 
+vi.mock('@/components/settings/useChatGPTConnection', () => ({
+  CHATGPT_USAGE_URL: 'https://chatgpt.com/settings/usage',
+  useChatGPTModels: () => ({ data: { models: [{ id: 'gpt-6.1-sol' }] }, isStale: false }),
+  chatGPTErrorMessage: () => 'Connection unavailable',
+}))
+
 describe('ChatModelEffortPicker', () => {
+  it('distinguishes API billing from subscription and gates models on the active account catalog', async () => {
+    const user = userEvent.setup()
+    const onModelChange = vi.fn()
+    render(
+      <MemoryRouter>
+        <ChatModelEffortPicker
+          model="chatgpt:gpt-6.1-sol:effort:medium"
+          onModelChange={onModelChange}
+        />
+      </MemoryRouter>
+    )
+    const trigger = screen.getByRole('button', { name: 'Select model' })
+    expect(trigger).toHaveTextContent('GPT-6.1 Sol · ChatGPT')
+    expect(screen.getByText('Using ChatGPT plan')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Manage usage' })).toHaveAttribute(
+      'href',
+      'https://chatgpt.com/settings/usage'
+    )
+    await user.click(trigger)
+    await user.click(screen.getByRole('button', { name: 'ModelGPT-6.1 Sol · ChatGPT' }))
+    expect(screen.getByRole('button', { name: 'GPT-6 Astra · ChatGPT' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'GPT-6.1 Sol · ChatGPT' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'GPT-6.1 Sol · API' }))
+    expect(onModelChange).toHaveBeenCalledWith('openai:gpt-6.1-sol:effort:medium')
+  })
   it('opens the composer picker with Control+Shift+M and restores focus on Escape', async () => {
     const user = userEvent.setup()
     const onModelChange = vi.fn()

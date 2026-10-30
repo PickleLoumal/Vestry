@@ -732,7 +732,9 @@ _GLM_REASONING_EFFORT_ALIASES = {
     "medium": "high",
     "xhigh": "max",
 }
-_PROVIDER_OPTIONS_REASONING_PROVIDERS = frozenset({"glm", "deepseek", "qwen"})
+_PROVIDER_OPTIONS_REASONING_PROVIDERS = frozenset(
+    {"glm", "deepseek", "qwen", "openai", "chatgpt"}
+)
 _TERMINAL_CONTROL_PREFIXES = (
     "<|dsml|",
     "<||dsml||",
@@ -797,6 +799,12 @@ def _advertised_wire_tool_types(
             tool_types.add(raw_type)
         if declaration.get("functionDeclarations"):
             tool_types.add("function")
+        if declaration.get("type") == "namespace":
+            tool_types.update(
+                tool.get("type")
+                for tool in declaration.get("tools", ())
+                if isinstance(tool.get("type"), str)
+            )
         if "google_search" in declaration or "googleSearch" in declaration:
             tool_types.add("web_search")
     return frozenset(tool_types)

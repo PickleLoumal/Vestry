@@ -5,30 +5,30 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { AiUsageComparison } from './aiUsageComparison';
-import type { AiUsageDailyPoint } from './aiUsageDailyPoint';
-import type { AiUsageModelBreakdown } from './aiUsageModelBreakdown';
-import type { AiUsageRecentGroup } from './aiUsageRecentGroup';
-import type { AiUsageResponsePageSize } from './aiUsageResponsePageSize';
-import type { AiUsageResponseRange } from './aiUsageResponseRange';
-import type { AiUsageTotals } from './aiUsageTotals';
+import type { AiUsageComparison } from './aiUsageComparison'
+import type { AiUsageDailyPoint } from './aiUsageDailyPoint'
+import type { AiUsageModelBreakdown } from './aiUsageModelBreakdown'
+import type { AiUsageRecentGroup } from './aiUsageRecentGroup'
+import type { AiUsageResponsePageSize } from './aiUsageResponsePageSize'
+import type { AiUsageResponseRange } from './aiUsageResponseRange'
+import type { AiUsageTotals } from './aiUsageTotals'
 
 export interface AiUsageResponse {
   /** @exclusiveMinimum 0 */
-  monthly_token_limit: number;
-  range?: AiUsageResponseRange;
-  start_date?: string | null;
-  end_date?: string | null;
-  timezone: string;
-  available_months: string[];
-  totals: AiUsageTotals;
-  comparison: AiUsageComparison;
-  daily: AiUsageDailyPoint[];
-  models: AiUsageModelBreakdown[];
-  recent: AiUsageRecentGroup[];
+  monthly_token_limit: number
+  range?: AiUsageResponseRange
+  start_date?: string | null
+  end_date?: string | null
+  timezone: string
+  available_months: string[]
+  totals: AiUsageTotals
+  comparison: AiUsageComparison
+  daily: AiUsageDailyPoint[]
+  models: AiUsageModelBreakdown[]
+  recent: AiUsageRecentGroup[]
   /** @minimum 0 */
-  recent_total?: number;
+  recent_total?: number
   /** @minimum 1 */
-  page?: number;
-  page_size?: AiUsageResponsePageSize;
+  page?: number
+  page_size?: AiUsageResponsePageSize
 }

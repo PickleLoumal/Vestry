@@ -2,7 +2,7 @@ import { customFetch } from '@/shared/api'
 
 export type ModelSlotApi = {
   slot: string
-  provider: 'xai' | 'gemini' | 'glm' | 'deepseek' | 'qwen' | 'typesafe'
+  provider: 'xai' | 'gemini' | 'glm' | 'deepseek' | 'qwen' | 'typesafe' | 'openai' | 'chatgpt'
   model: string
   enabled: boolean
   has_enable_flag: boolean

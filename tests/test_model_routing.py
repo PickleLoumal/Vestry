@@ -46,7 +46,12 @@ def test_catalog_covers_every_product_slot() -> None:
     assert ModelSlot.TRANSACTION_DEFAULTS in slots
     assert ModelSlot.ATTRIBUTION_EVALUATOR in slots
     assert ModelSlot.CSV_IMPORT in slots
-    assert {option.provider for option in MODEL_OPTIONS} == {"deepseek", "typesafe"}
+    assert {option.provider for option in MODEL_OPTIONS} == {
+        "deepseek",
+        "typesafe",
+        "openai",
+        "chatgpt",
+    }
 
 
 @pytest.fixture(autouse=True)
@@ -819,12 +824,18 @@ def test_retired_saved_provider_preserves_disabled_feature():
 
 def test_only_retained_providers_are_exposed_and_used_by_default():
     response = _model_preferences_response(UserModelPreferences())
-    assert {option.provider for option in response.options} == {"deepseek", "typesafe"}
+    assert {option.provider for option in response.options} == {
+        "deepseek",
+        "typesafe",
+        "openai",
+        "chatgpt",
+    }
     for binding in resolve_all(prefs=UserModelPreferences()):
         assert binding.provider in {"deepseek", "typesafe"}
     for slot in response.slots:
         assert all(
-            key.startswith(("deepseek:", "typesafe:")) for key in slot.allowed_keys
+            key.startswith(("deepseek:", "typesafe:", "openai:", "chatgpt:"))
+            for key in slot.allowed_keys
         )
 
 

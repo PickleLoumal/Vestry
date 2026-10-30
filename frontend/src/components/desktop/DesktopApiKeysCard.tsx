@@ -4,6 +4,7 @@ import { getGetProviderCredentialStatusProviderCredentialsGetQueryKey } from '@/
 import { Input } from '@/components/ui/Input'
 import deepseekIconUrl from '@/assets/icons/deepseek.svg'
 import typesafeIconUrl from '@/assets/icons/typesafe.svg'
+import openaiIconUrl from '@/assets/icons/openai.svg'
 import { Button } from '@/components/ui/Button'
 import { ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
 import { cn } from '@/lib/utils'
@@ -19,11 +20,13 @@ import { type FormEvent, useEffect, useRef, useState } from 'react'
 const KEY_FIELDS = [
   { name: 'typesafe', label: 'TypeSafe API key (Jev)' },
   { name: 'deepseek', label: 'DeepSeek API key' },
+  { name: 'openai', label: 'OpenAI API key' },
 ] as const
 
 const PROVIDER_LOGOS: Record<(typeof KEY_FIELDS)[number]['name'], string> = {
   typesafe: typesafeIconUrl,
   deepseek: deepseekIconUrl,
+  openai: openaiIconUrl,
 }
 
 export const DESKTOP_API_KEYS_FORM_ID = 'desktop-api-keys-form'
@@ -73,7 +76,7 @@ export function DesktopApiKeysCard({
   onBack?: () => void | Promise<void>
 }) {
   const onboarding = appearance === 'onboarding'
-  const fields = KEY_FIELDS
+  const fields = onboarding ? KEY_FIELDS.filter((field) => field.name !== 'openai') : KEY_FIELDS
   const reduceMotion = useReducedMotion()
   const submitShake = useAnimationControls()
   const submitting = useRef(false)

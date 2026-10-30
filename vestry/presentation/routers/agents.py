@@ -119,11 +119,11 @@ from vestry.presentation.dependencies import (
     get_session_read_state_store,
     get_tool_definition_registry,
 )
-from vestry.presentation.dependencies.providers import prepare_execution_runtime
 from vestry.presentation.dependencies.auth import (
     issue_tool_attribution_token,
     verify_tool_attribution_token,
 )
+from vestry.presentation.dependencies.providers import prepare_execution_runtime
 from vestry.presentation.schemas.agents import (
     AccountingJobKindSummaryResponse,
     InteractionFeedbackRequest,
@@ -222,6 +222,8 @@ def _resolve_provider_selection(
 ) -> ProviderSelectionResponse:
     resolved_provider = provider or _DEFAULT_RUNTIME_PROVIDER
     default_models = {
+        "openai": settings.openai_model,
+        "chatgpt": settings.openai_model,
         "xai": settings.xai_reasoning_model,
         "gemini": settings.gemini_model,
         "glm": settings.glm_model,

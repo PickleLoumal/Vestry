@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type WikiRestoreOutputReferences = { [key: string]: [string, string] }
+export type WikiRestoreReferences = { [key: string]: [string, string] }

@@ -84,6 +84,11 @@ def _default_mode_for_binding(provider: ProviderId, model: str) -> str | None:
         for profile in CHAT_MODEL_MODES
         if profile.provider is provider_name and profile.provider_model == model
     ]
+    if provider in {"openai", "chatgpt"}:
+        return next(
+            (profile.id for profile in matches if profile.reasoning_effort == "medium"),
+            None,
+        )
     direct = next((profile for profile in matches if not profile.thinking), None)
     selected = direct or (matches[0] if matches else None)
     return selected.id if selected is not None else None
@@ -175,7 +180,7 @@ def resolve(
     # slot preference must not silently select a non-visual model for an image.
     if input_modality == "image" and slot_id is ModelSlot.TRANSACTION_DEFAULTS:
         raise ValueError("Quick suggestions accepts text only")
-    if input_modality == "image":
+    if input_modality == "image" and provider not in {"openai", "chatgpt"}:
         provider = DEFAULT_VISION_MODEL.provider
         model = DEFAULT_VISION_MODEL.model
         mode = DEFAULT_VISION_MODE

@@ -137,7 +137,25 @@ class Settings(BaseSettings):
         ),
     )
 
-    llm_provider: Literal["xai", "gemini", "glm", "deepseek", "qwen"] = Field(
+    chatgpt_credential_encryption_key: str | None = Field(
+        default=None,
+        repr=False,
+        validation_alias=AliasChoices(
+            "chatgpt_credential_encryption_key", "VESTRY_CHATGPT_CREDENTIAL_KEY"
+        ),
+        description=(
+            "OS-protected ChatGPT wrapping key supplied by the desktop main process"
+        ),
+    )
+
+    openai_api_key: str | None = None
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_model: str = "gpt-6.1-sol"
+    openai_request_timeout: int = Field(default=300, ge=10, le=1800)
+
+    llm_provider: Literal[
+        "xai", "gemini", "glm", "deepseek", "qwen", "openai", "chatgpt"
+    ] = Field(
         default="glm",
         validation_alias=AliasChoices("llm_provider", "LLM_PROVIDER"),
         description=(
@@ -382,7 +400,9 @@ class Settings(BaseSettings):
         default="grok-4.3-latest",
         description="x.ai agent model (grok-4.3-latest)",
     )
-    transaction_parse_provider: Literal["glm", "deepseek", "qwen"] = Field(
+    transaction_parse_provider: Literal[
+        "glm", "deepseek", "qwen", "openai", "chatgpt"
+    ] = Field(
         default="deepseek",
         validation_alias=AliasChoices(
             "transaction_parse_provider", "TRANSACTION_PARSE_PROVIDER"
@@ -396,7 +416,9 @@ class Settings(BaseSettings):
         ),
         description="Model id for the transaction parsing model slot.",
     )
-    csv_import_provider: Literal["glm", "deepseek", "qwen"] | None = Field(
+    csv_import_provider: (
+        Literal["glm", "deepseek", "qwen", "openai", "chatgpt"] | None
+    ) = Field(
         default=None,
         validation_alias=AliasChoices("csv_import_provider", "CSV_IMPORT_PROVIDER"),
         description="Dedicated provider override for CSV import AI.",
@@ -487,7 +509,9 @@ class Settings(BaseSettings):
             "1 + 2) only."
         ),
     )
-    turn_opening_provider: Literal["gemini", "glm", "deepseek", "qwen"] = Field(
+    turn_opening_provider: Literal[
+        "gemini", "glm", "deepseek", "qwen", "openai", "chatgpt"
+    ] = Field(
         default="glm",
         validation_alias=AliasChoices(
             "turn_opening_provider",
@@ -503,7 +527,9 @@ class Settings(BaseSettings):
         ),
         description="Model for the admission-route classifier.",
     )
-    skill_discovery_provider: Literal["gemini", "glm", "deepseek", "qwen"] = Field(
+    skill_discovery_provider: Literal[
+        "gemini", "glm", "deepseek", "qwen", "openai", "chatgpt"
+    ] = Field(
         default="qwen",
         validation_alias=AliasChoices(
             "skill_discovery_provider",
@@ -516,7 +542,9 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("skill_discovery_model", "SKILL_DISCOVERY_MODEL"),
         description="Model id for the skill discovery classifier.",
     )
-    session_title_provider: Literal["gemini", "glm", "deepseek", "qwen"] = Field(
+    session_title_provider: Literal[
+        "gemini", "glm", "deepseek", "qwen", "openai", "chatgpt"
+    ] = Field(
         default="qwen",
         validation_alias=AliasChoices(
             "session_title_provider",
@@ -1320,6 +1348,12 @@ class Settings(BaseSettings):
     @property
     def is_llm_configured(self) -> bool:
         """Check if LLM is configured for the selected provider."""
+        if self.llm_provider == "openai":
+            return bool(self.openai_api_key)
+        if self.llm_provider == "chatgpt":
+            # OAuth availability belongs to the authenticated actor, not the
+            # process-wide deployment settings reported at startup.
+            return False
         if self.llm_provider == "xai":
             return bool(self.xai_api_key or self.grok_api_key)
         if self.llm_provider == "gemini":

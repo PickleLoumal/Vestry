@@ -15,5 +15,7 @@ export const ModelSlotUpdateSchemaProvider = {
   glm: 'glm',
   deepseek: 'deepseek',
   qwen: 'qwen',
+  openai: 'openai',
+  chatgpt: 'chatgpt',
   typesafe: 'typesafe',
 } as const

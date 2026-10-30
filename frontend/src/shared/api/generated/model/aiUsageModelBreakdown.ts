@@ -8,43 +8,43 @@
 
 export interface AiUsageModelBreakdown {
   /** @minimum 0 */
-  requests: number;
+  requests: number
   /** @minimum 0 */
-  input_tokens: number;
+  input_tokens: number
   /** @minimum 0 */
-  cached_input_tokens: number;
+  cached_input_tokens: number
   /** @minimum 0 */
-  output_tokens: number;
+  output_tokens: number
   /** @minimum 0 */
-  reasoning_tokens: number;
+  reasoning_tokens: number
   /** @minimum 0 */
-  total_tokens: number;
+  total_tokens: number
   /** @minimum 0 */
-  cost_usd_ticks: number;
+  cost_usd_ticks: number
   /** @minimum 0 */
-  costed_requests: number;
+  costed_requests: number
   /** @minimum 0 */
-  actual_cost_usd_ticks?: number;
+  actual_cost_usd_ticks?: number
   /** @minimum 0 */
-  estimated_cost_usd_ticks?: number;
+  estimated_cost_usd_ticks?: number
   /** @minimum 0 */
-  actual_cost_requests?: number;
+  actual_cost_requests?: number
   /** @minimum 0 */
-  estimated_cost_requests?: number;
+  estimated_cost_requests?: number
   /** @minimum 0 */
-  missing_cost_requests?: number;
+  missing_cost_requests?: number
   /** @minimum 0 */
-  shadow_credit_microcredits: number;
+  shadow_credit_microcredits: number
   /** @minimum 0 */
-  shadow_cost_usd_ticks: number;
+  shadow_cost_usd_ticks: number
   /** @minimum 0 */
-  glm_credit_microcredits: number;
+  glm_credit_microcredits: number
   /** @minimum 0 */
-  voyage_credit_microcredits: number;
+  voyage_credit_microcredits: number
   /** @minimum 0 */
-  deepseek_credit_microcredits: number;
-  provider: string;
-  model: string;
-  model_label: string;
-  reasoning_effort?: string | null;
+  deepseek_credit_microcredits: number
+  provider: string
+  model: string
+  model_label: string
+  reasoning_effort?: string | null
 }

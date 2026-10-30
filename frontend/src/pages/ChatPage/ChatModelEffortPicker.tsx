@@ -1,9 +1,14 @@
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import {
+  CHATGPT_USAGE_URL,
+  chatGPTErrorMessage,
+  useChatGPTModels,
+} from '@/components/settings/useChatGPTConnection'
 import {
   VestrySelectionPill,
   type VestrySelectionPillSize,
 } from '@/components/ui/VestrySelectionPill'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   VestrySelectionMenuCascade,
   VestrySelectionMenuContent,
@@ -11,8 +16,8 @@ import {
   VestrySelectionMenuNavRow,
   VestrySelectionMenuOption,
 } from '@/components/ui/vestry-selection-menu'
-import { useGetProviderCredentialStatusProviderCredentialsGet } from '@/shared/api/generated/endpoints/provider-credentials/provider-credentials'
 import { cn } from '@/lib/utils'
+import { useGetProviderCredentialStatusProviderCredentialsGet } from '@/shared/api/generated/endpoints/provider-credentials/provider-credentials'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import {
@@ -65,10 +70,16 @@ export function ChatModelEffortPicker({
     if (!enableShortcut || disabled) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (
-        event.defaultPrevented || event.isComposing || event.repeat ||
-        !event.ctrlKey || !event.shiftKey || event.metaKey || event.altKey ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.repeat ||
+        !event.ctrlKey ||
+        !event.shiftKey ||
+        event.metaKey ||
+        event.altKey ||
         event.key.toLowerCase() !== 'm'
-      ) return
+      )
+        return
       event.preventDefault()
       triggerRef.current?.focus()
       triggerRef.current?.click()
@@ -85,8 +96,12 @@ export function ChatModelEffortPicker({
     query: { staleTime: 15_000 },
   })
   const configured = credentialStatus.data?.configured
+  const chatGPTModels = useChatGPTModels()
   const providerHasKey = (provider: ChatModelProvider): boolean =>
-    configured == null || configured[provider.provider] !== false
+    provider.provider === 'chatgpt'
+      ? configured?.chatgpt === true &&
+        chatGPTModels.data?.models.some((model) => model.id === provider.providerModel) === true
+      : configured?.[provider.provider] === true
   const someProviderMissingKey = providers.some((provider) => !providerHasKey(provider))
 
   // Hiding a model changes future choices, not the identity of an active chat.
@@ -101,106 +116,138 @@ export function ChatModelEffortPicker({
     setOpen(next)
     if (!next) setCascade(null)
     if (next && credentialStatus.isStale) void credentialStatus.refetch()
+    if (next && configured?.chatgpt && chatGPTModels.isStale) void chatGPTModels.refetch()
   }
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
-      <Tooltip triggerPopupOpen={open}>
-        <TooltipTrigger asChild>
-          <PopoverTrigger asChild>
-            <VestrySelectionPill
-              ref={triggerRef}
-              label={currentProvider.label}
-              meta={showEffortBadge ? effortLabel : undefined}
-              open={open}
-              size={pillSize}
-              aria-label={ariaLabel}
-              aria-keyshortcuts={enableShortcut ? 'Control+Shift+M' : undefined}
-              disabled={disabled}
-              className={cn(
-                'hover:bg-control-hover [&>span:first-child]:text-foreground',
-                open && 'bg-control-hover',
-                className
-              )}
-            />
-          </PopoverTrigger>
-        </TooltipTrigger>
-        {!open && (
-          <TooltipContent side="top" className="mb-0.5" shortcut={enableShortcut ? '⌃⇧M' : undefined}>
-            Select model and effort
-          </TooltipContent>
-        )}
-      </Tooltip>
-      <VestrySelectionMenuContent
-        align="end"
-        side={dropUp ? 'top' : 'bottom'}
-        sideOffset={8}
-        className="w-[200px] overflow-visible pt-1 pb-1"
-      >
-        <div className="relative flex flex-col">
-          <VestrySelectionMenuNavRow
-            label="Model"
-            value={currentProvider.label}
-            active={cascade === 'model'}
-            onSelect={() => setCascade((current) => (current === 'model' ? null : 'model'))}
-          />
-          {showEffortRow ? (
+    <>
+      <Popover open={open} onOpenChange={handleOpenChange}>
+        <Tooltip triggerPopupOpen={open}>
+          <TooltipTrigger asChild>
+            <PopoverTrigger asChild>
+              <VestrySelectionPill
+                ref={triggerRef}
+                label={currentProvider.label}
+                meta={showEffortBadge ? effortLabel : undefined}
+                open={open}
+                size={pillSize}
+                aria-label={ariaLabel}
+                aria-keyshortcuts={enableShortcut ? 'Control+Shift+M' : undefined}
+                disabled={disabled}
+                className={cn(
+                  'hover:bg-control-hover [&>span:first-child]:text-foreground',
+                  open && 'bg-control-hover',
+                  className
+                )}
+              />
+            </PopoverTrigger>
+          </TooltipTrigger>
+          {!open && (
+            <TooltipContent
+              side="top"
+              className="mb-0.5"
+              shortcut={enableShortcut ? '⌃⇧M' : undefined}
+            >
+              Select model and effort
+            </TooltipContent>
+          )}
+        </Tooltip>
+        <VestrySelectionMenuContent
+          align="end"
+          side={dropUp ? 'top' : 'bottom'}
+          sideOffset={8}
+          className="w-[200px] overflow-visible pt-1 pb-1"
+        >
+          <div className="relative flex flex-col">
             <VestrySelectionMenuNavRow
-              label="Effort"
-              value={effortLabel}
-              active={cascade === 'effort'}
-              onSelect={() => setCascade((current) => (current === 'effort' ? null : 'effort'))}
+              label="Model"
+              value={currentProvider.label}
+              active={cascade === 'model'}
+              onSelect={() => setCascade((current) => (current === 'model' ? null : 'model'))}
             />
-          ) : null}
+            {showEffortRow ? (
+              <VestrySelectionMenuNavRow
+                label="Effort"
+                value={effortLabel}
+                active={cascade === 'effort'}
+                onSelect={() => setCascade((current) => (current === 'effort' ? null : 'effort'))}
+              />
+            ) : null}
 
-          {cascade === 'model' ? (
-            <VestrySelectionMenuCascade side="right" style={{ top: 0 }}>
-              <VestrySelectionMenuLabel>Model</VestrySelectionMenuLabel>
-              {providers.map((provider) => {
-                const hasKey = providerHasKey(provider)
-                return (
+            {cascade === 'model' ? (
+              <VestrySelectionMenuCascade side="right" style={{ top: 0 }}>
+                <VestrySelectionMenuLabel>Model</VestrySelectionMenuLabel>
+                {providers.map((provider) => {
+                  const hasKey = providerHasKey(provider)
+                  return (
+                    <VestrySelectionMenuOption
+                      key={provider.key}
+                      label={provider.label}
+                      selected={currentProvider.key === provider.key}
+                      disabled={!hasKey}
+                      className={hasKey ? undefined : 'pointer-events-none text-subtle'}
+                      onSelect={() => {
+                        const nextEffort = coerceEffortForProvider(provider, effort)
+                        onModelChange(chatModelIdForEffort(provider, nextEffort))
+                      }}
+                    />
+                  )
+                })}
+                {someProviderMissingKey ? (
+                  <Link
+                    to="/settings/ai-providers"
+                    className="-mx-2 mt-1 flex h-7 w-[calc(100%+1rem)] items-center rounded-[10px] px-2 text-[12px] font-normal tracking-[-0.01em] text-muted-foreground transition-colors hover:bg-muted/90 hover:text-foreground"
+                    onClick={() => handleOpenChange(false)}
+                  >
+                    Manage AI connections in Settings
+                  </Link>
+                ) : null}
+                {chatGPTModels.isError && (
+                  <div role="alert" className="max-w-64 px-2 py-1 text-xs text-muted-foreground">
+                    {chatGPTErrorMessage(chatGPTModels.error)}{' '}
+                    <button
+                      type="button"
+                      className="underline"
+                      onClick={() => void chatGPTModels.refetch()}
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
+              </VestrySelectionMenuCascade>
+            ) : null}
+
+            {showEffortRow && cascade === 'effort' ? (
+              <VestrySelectionMenuCascade side="right" style={{ top: 32 }}>
+                <VestrySelectionMenuLabel>Effort</VestrySelectionMenuLabel>
+                {effortOptions.map((option) => (
                   <VestrySelectionMenuOption
-                    key={provider.key}
-                    label={provider.label}
-                    selected={currentProvider.key === provider.key}
-                    disabled={!hasKey}
-                    className={hasKey ? undefined : 'pointer-events-none text-subtle'}
+                    key={option}
+                    label={chatReasoningEffortLabel(option)}
+                    selected={effort === option}
                     onSelect={() => {
-                      const nextEffort = coerceEffortForProvider(provider, effort)
-                      onModelChange(chatModelIdForEffort(provider, nextEffort))
+                      onModelChange(chatModelIdForEffort(currentProvider, option))
                     }}
                   />
-                )
-              })}
-              {someProviderMissingKey ? (
-                <Link
-                  to="/settings/ai-providers"
-                  className="-mx-2 mt-1 flex h-7 w-[calc(100%+1rem)] items-center rounded-[10px] px-2 text-[12px] font-normal tracking-[-0.01em] text-muted-foreground transition-colors hover:bg-muted/90 hover:text-foreground"
-                  onClick={() => handleOpenChange(false)}
-                >
-                  Add API keys in Settings
-                </Link>
-              ) : null}
-            </VestrySelectionMenuCascade>
-          ) : null}
-
-          {showEffortRow && cascade === 'effort' ? (
-            <VestrySelectionMenuCascade side="right" style={{ top: 32 }}>
-              <VestrySelectionMenuLabel>Effort</VestrySelectionMenuLabel>
-              {effortOptions.map((option) => (
-                <VestrySelectionMenuOption
-                  key={option}
-                  label={chatReasoningEffortLabel(option)}
-                  selected={effort === option}
-                  onSelect={() => {
-                    onModelChange(chatModelIdForEffort(currentProvider, option))
-                  }}
-                />
-              ))}
-            </VestrySelectionMenuCascade>
-          ) : null}
-        </div>
-      </VestrySelectionMenuContent>
-    </Popover>
+                ))}
+              </VestrySelectionMenuCascade>
+            ) : null}
+          </div>
+        </VestrySelectionMenuContent>
+      </Popover>
+      {currentProvider.provider === 'chatgpt' && (
+        <span className="inline-flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+          Using ChatGPT plan
+          <a
+            href={CHATGPT_USAGE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline underline-offset-2"
+          >
+            Manage usage
+          </a>
+        </span>
+      )}
+    </>
   )
 }

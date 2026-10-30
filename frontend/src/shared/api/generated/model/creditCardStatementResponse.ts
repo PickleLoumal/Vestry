@@ -39,6 +39,7 @@ export interface CreditCardStatementResponse {
   previous_balance_display: number
   closing_balance_display: number
   closing_balance_kind: CreditCardStatementResponseClosingBalanceKind
+  spending_progress?: CreditCardCycleSpendingProgress | null
   activity_amounts: CreditCardStatementResponseActivityAmounts
   credit_activity_total: number
   correction_activity_total: number
@@ -93,5 +94,4 @@ export interface CreditCardStatementResponse {
   reminder_reason: string
   recommendation_allowed: boolean
   notes?: string | null
-  spending_progress?: CreditCardCycleSpendingProgress | null
 }

@@ -8,10 +8,10 @@
 
 export interface AiUsageTokenTotals {
   /** @exclusiveMinimum 0 */
-  monthly_token_limit: number;
-  start_date: string;
-  end_date: string;
-  timezone: string;
+  monthly_token_limit: number
+  start_date: string
+  end_date: string
+  timezone: string
   /** @minimum 0 */
-  total_tokens: number;
+  total_tokens: number
 }

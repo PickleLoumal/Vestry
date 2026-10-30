@@ -22,6 +22,8 @@ class ProviderName(StrEnum):
     GLM = "glm"
     DEEPSEEK = "deepseek"
     QWEN = "qwen"
+    OPENAI = "openai"
+    CHATGPT = "chatgpt"
 
 
 class ProviderClientProtocol(Protocol):

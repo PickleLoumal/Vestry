@@ -5,13 +5,13 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { AiUsageMetricComparison } from './aiUsageMetricComparison';
+import type { AiUsageMetricComparison } from './aiUsageMetricComparison'
 
 export interface AiUsageComparison {
-  start_date?: string | null;
-  end_date?: string | null;
-  requests: AiUsageMetricComparison;
-  total_tokens: AiUsageMetricComparison;
-  shadow_credit_microcredits: AiUsageMetricComparison;
-  shadow_cost_usd_ticks: AiUsageMetricComparison;
+  start_date?: string | null
+  end_date?: string | null
+  requests: AiUsageMetricComparison
+  total_tokens: AiUsageMetricComparison
+  shadow_credit_microcredits: AiUsageMetricComparison
+  shadow_cost_usd_ticks: AiUsageMetricComparison
 }

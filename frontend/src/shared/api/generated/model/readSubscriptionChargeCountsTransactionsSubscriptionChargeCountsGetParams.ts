@@ -7,10 +7,10 @@
  */
 
 export type ReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetParams = {
-start_date: string;
-/**
- * @minimum 1
- * @maximum 500
- */
-transaction_limit?: number;
-};
+  start_date: string
+  /**
+   * @minimum 1
+   * @maximum 500
+   */
+  transaction_limit?: number
+}

@@ -14,6 +14,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
@@ -210,9 +211,26 @@ async def session_scope() -> AsyncGenerator[AsyncSession, None]:
         yield unit_of_work_session
         return
 
+    async with independent_session_scope() as session:
+        yield session
+
+
+@asynccontextmanager
+async def independent_session_scope(
+    *,
+    connection: AsyncConnection | None = None,
+) -> AsyncGenerator[AsyncSession, None]:
+    """Own a committed transaction even inside a caller's unit of work.
+
+    External credential rotation must survive a later business rollback. A
+    supplied connection also permits session advisory locks across commits
+    without consuming a second pool slot while holding the lock.
+    """
     await initialize_ledger_engine()
     session_factory = get_async_session_factory()
-    async with session_factory() as session:
+    async with session_factory(
+        **({"bind": connection} if connection is not None else {})
+    ) as session:
         try:
             await _apply_session_context(session)
             yield session

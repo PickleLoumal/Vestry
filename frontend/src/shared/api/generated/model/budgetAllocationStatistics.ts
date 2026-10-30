@@ -15,10 +15,10 @@ export interface BudgetAllocationStatistics {
   three_month_average_amount: number
   standard_deviation_amount: number
   coefficient_of_variation: number | null
+  p50_amount?: number | null
   p75_amount: number
   p90_amount: number
   p95_amount: number
   active_months: number
   zero_months: number
-  p50_amount?: number | null
 }

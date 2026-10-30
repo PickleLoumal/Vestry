@@ -5,6 +5,7 @@ import {
 } from '@/components/desktop/DesktopApiKeysCard'
 import { SETTINGS_PAGES } from '@/components/layout/settingsNavigation'
 import { SettingsPage } from '@/components/settings/SettingsPage'
+import { ChatGPTConnectionCard } from '@/components/settings/ChatGPTConnectionCard'
 import { Button } from '@/components/ui/Button'
 import { useState } from 'react'
 
@@ -29,6 +30,7 @@ export function AiProviderKeysPage() {
       }
     >
       <DesktopApiKeysCard onSaveStateChange={setSaveState} />
+      <ChatGPTConnectionCard />
     </SettingsPage>
   )
 }

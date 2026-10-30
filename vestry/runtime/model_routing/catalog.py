@@ -15,7 +15,11 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal
 
-ProviderId = Literal["xai", "gemini", "glm", "deepseek", "qwen", "typesafe"]
+from vestry.runtime.providers.openai_models import OPENAI_MODELS
+
+ProviderId = Literal[
+    "xai", "gemini", "glm", "deepseek", "qwen", "openai", "chatgpt", "typesafe"
+]
 
 _DEEPSEEK_FLASH_MODEL = "deepseek-flash"
 
@@ -96,6 +100,11 @@ DEFAULT_VISION_MODE = f"{_DEEPSEEK_FLASH_MODEL}-effort-low"
 # Curated product options. Keep this list intentional — not every upstream
 # model id belongs in the settings UI.
 MODEL_OPTIONS: tuple[ModelOption, ...] = (
+    *(
+        ModelOption(provider, model.id, f"{model.label} ({label})")
+        for provider, label in (("openai", "API key"), ("chatgpt", "ChatGPT"))
+        for model in OPENAI_MODELS
+    ),
     ModelOption("typesafe", "jev-1.13.0", "TypeSafe Jev 1.13"),
     DEFAULT_VISION_MODEL,
     ModelOption("deepseek", "deepseek-v4-pro", "DeepSeek V4 Pro"),
@@ -120,6 +129,7 @@ def _keys_for(*options: ModelOption) -> frozenset[str]:
 
 # Settings UI: DeepSeek models shared with Chat and Automations.
 _SETTINGS_MODEL_KEYS = _keys_for(
+    *(option for option in MODEL_OPTIONS if option.provider in {"openai", "chatgpt"}),
     DEFAULT_VISION_MODEL,
     ModelOption("deepseek", "deepseek-v4-pro", "DeepSeek V4 Pro"),
 )
@@ -342,6 +352,8 @@ def defaults_from_settings(
 
     def _provider_default(provider: ProviderId) -> str:
         values = {
+            "openai": settings.openai_model,
+            "chatgpt": settings.openai_model,
             "xai": settings.xai_reasoning_model,
             "gemini": settings.gemini_model,
             "glm": settings.glm_model,

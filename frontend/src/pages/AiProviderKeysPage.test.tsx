@@ -1,4 +1,6 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render as renderView, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -9,8 +11,13 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/userClient', () => ({ userClient: api }))
+vi.mock('@/contexts/UserAuthContext', () => ({ useUserAuth: () => ({ me: null }) }))
 
 import { AiProviderKeysPage } from './AiProviderKeysPage'
+
+function render(view: ReactNode) {
+  return renderView(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{view}</QueryClientProvider>)
+}
 
 describe('AiProviderKeysPage', () => {
   beforeEach(() => {
@@ -22,11 +29,12 @@ describe('AiProviderKeysPage', () => {
   it('hosts account provider key management on its own page', () => {
     render(<AiProviderKeysPage />)
 
-    expect(screen.getByRole('heading', { level: 1, name: 'AI provider keys' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'AI providers' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Provider credentials' })).toBeInTheDocument()
     expect(screen.queryByText(/Bring your own keys/)).not.toBeInTheDocument()
     expect(screen.getByLabelText('TypeSafe API key (Jev)')).toBeInTheDocument()
     expect(screen.getByLabelText('DeepSeek API key')).toBeInTheDocument()
+    expect(screen.getByLabelText('OpenAI API key')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
   })
@@ -47,7 +55,7 @@ describe('AiProviderKeysPage', () => {
     expect(saveButton).toBeEnabled()
 
     await userEvent.click(saveButton)
-    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled()
     expect(saveButton).toHaveAttribute('aria-busy', 'true')
     await userEvent.click(saveButton)
     expect(api.put).toHaveBeenCalledTimes(1)

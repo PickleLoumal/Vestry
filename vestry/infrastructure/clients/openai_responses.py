@@ -1,0 +1,692 @@
+"""Native OpenAI Responses transport with durable, actor-bound continuation.
+
+API keys and ChatGPT OAuth use the public API with separate request policies.
+The SDK owns SSE framing. Vestry owns retries, tool execution and publication.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import hashlib
+import json
+import time
+from collections.abc import AsyncGenerator, Iterable, Mapping
+from contextlib import aclosing, suppress
+from email.utils import parsedate_to_datetime
+from typing import Any, Literal
+
+import httpx
+from openai import APIConnectionError, APIError, APIStatusError, AsyncOpenAI
+
+from vestry.config import settings
+from vestry.infrastructure.ai_usage import normalized_usage_dict, record_ai_usage
+from vestry.infrastructure.clients.responses_types import (
+    ResponseAssistantMessageDelta,
+    ResponseAssistantMessageDone,
+    ResponseAssistantMessageStart,
+    ResponseCompleted,
+    ResponseReasoningDelta,
+    ResponseReasoningUpdate,
+    ResponseStreamEvent,
+    ResponseToolCall,
+    response_web_search_activity_from_item,
+)
+from vestry.ledger.tenancy import get_ledger_owner_user_id
+from vestry.runtime import chatgpt_auth
+from vestry.runtime.json_types import normalize_json_input, thaw_json_value
+from vestry.runtime.provider_credentials import resolve_provider_api_key
+from vestry.runtime.providers.openai_models import openai_model
+from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
+
+
+class OpenAIResponseError(RuntimeError):
+    def __init__(
+        self,
+        code: str,
+        *,
+        provider: str = "openai",
+        status_code: int | None = None,
+        request_id: str | None = None,
+        retryable: bool = False,
+        retry_after_seconds: float | None = None,
+    ) -> None:
+        message = f"{provider}: {code}"
+        if code in {
+            "subscription_sharing_usage_limit_exceeded",
+            "subscription_sharing_usage_unavailable",
+        }:
+            message += (
+                ". Your ChatGPT plan usage is unavailable or has reached its limit. "
+                "Review your plan and this app's limit at https://chatgpt.com/settings/usage"
+            )
+        super().__init__(message)
+        self.code = code
+        self.provider = provider
+        self.status_code = status_code
+        self.request_id = request_id
+        self.retryable = retryable
+        self.retry_after_seconds = retry_after_seconds
+
+
+_NONRETRYABLE = {
+    "insufficient_quota",
+    "billing_hard_limit_reached",
+    "invalid_api_key",
+    "invalid_request_error",
+    "context_length_exceeded",
+    "model_not_found",
+    "permission_denied",
+    "subscription_sharing_usage_limit_exceeded",
+    "subscription_sharing_usage_unavailable",
+}
+_TRANSIENT = {"rate_limit_exceeded", "server_error", "server_is_overloaded"}
+
+
+def _error(
+    payload: Any,
+    *,
+    provider: str,
+    status: int | None = None,
+    headers: Mapping[str, str] | None = None,
+) -> OpenAIResponseError:
+    detail = payload.get("error", payload) if isinstance(payload, Mapping) else payload
+    code = (
+        detail
+        if isinstance(detail, str)
+        else (
+            detail.get("code") or detail.get("type")
+            if isinstance(detail, Mapping)
+            else None
+        )
+    )
+    # Upstream error messages may contain prompts, URLs or credentials. Expose
+    # only documented codes; keep request IDs for provider support correlation.
+    code = (
+        code
+        if isinstance(code, str) and code in _NONRETRYABLE | _TRANSIENT
+        else f"provider_error_{status or 'stream'}"
+    )
+    headers = headers or {}
+    retry_after = None
+    value = headers.get("retry-after")
+    if value:
+        try:
+            retry_after = max(0, float(value))
+        except ValueError:
+            with suppress(ValueError, TypeError, OverflowError):
+                retry_after = max(
+                    0, parsedate_to_datetime(value).timestamp() - time.time()
+                )
+    return OpenAIResponseError(
+        code,
+        provider=provider,
+        status_code=status,
+        request_id=headers.get("x-request-id"),
+        retry_after_seconds=retry_after,
+        retryable=code not in _NONRETRYABLE
+        and (code in _TRANSIENT or status in {408, 409, 429, 500, 502, 503, 504}),
+    )
+
+
+def _items(value: Any) -> list[dict[str, Any]]:
+    value = normalize_json_input(value)
+    if isinstance(value, str):
+        return [{"role": "user", "content": value}]
+    if not isinstance(value, list) or any(not isinstance(item, dict) for item in value):
+        raise ValueError("Responses input must be text or an array of items")
+    return copy.deepcopy(value)
+
+
+def _phase(item: Mapping[str, Any]) -> Literal["commentary", "final_answer"] | None:
+    phase = item.get("phase")
+    return phase if phase in {"commentary", "final_answer"} else None
+
+
+def _text(item: Mapping[str, Any]) -> str:
+    return "".join(
+        part.get("text", "")
+        if part.get("type") == "output_text"
+        else part.get("refusal", "")
+        for part in item.get("content", [])
+        if isinstance(part, dict)
+    )
+
+
+_MAX_RESPONSE_BYTES = 32 * 1024 * 1024
+
+
+class OpenAIResponsesClient:
+    def __init__(
+        self,
+        *,
+        provider: Literal["openai", "chatgpt"] = "openai",
+        api_key: str | None = None,
+        base_url: str | None = None,
+        timeout: int | None = None,
+        http_client: httpx.AsyncClient | None = None,
+    ) -> None:
+        self.provider = provider
+        self._explicit_api_key = api_key
+        self._base_url = (
+            chatgpt_auth.RESOURCE
+            if provider == "chatgpt"
+            else base_url or settings.openai_base_url
+        ).rstrip("/")
+        self._timeout = timeout or settings.openai_request_timeout
+        self._http = http_client
+
+    @property
+    def enabled(self) -> bool:
+        if self.provider == "chatgpt":
+            if settings.runtime_mode != "local_app":
+                return False
+            try:
+                return chatgpt_auth.scoped_profile() is not None
+            except chatgpt_auth.ChatGPTAuthError:
+                return False
+        return bool(self._api_key())
+
+    def _api_key(self) -> str | None:
+        return resolve_provider_api_key(
+            "openai",
+            explicit=self._explicit_api_key,
+            deployment_fallback=settings.openai_api_key,
+        )
+
+    def _get_http(self) -> httpx.AsyncClient:
+        if self._http is None or self._http.is_closed:
+            self._http = httpx.AsyncClient(
+                timeout=httpx.Timeout(self._timeout, connect=15), follow_redirects=False
+            )
+        return self._http
+
+    async def close(self) -> None:
+        if self._http:
+            await self._http.aclose()
+
+    async def prewarm_transport(self) -> None:
+        if self.enabled:
+            response = await self._get_http().head(self._base_url, timeout=5)
+            await response.aclose()
+
+    async def _credential(self) -> tuple[str, str, tuple[str, str] | None]:
+        if self.provider == "chatgpt":
+            profile = chatgpt_auth.scoped_profile()
+            if profile is None:
+                raise chatgpt_auth.ChatGPTAuthError("account_not_connected")
+            token = await chatgpt_auth.access_token(*profile)
+            identity = hashlib.sha256(":".join(profile).encode()).hexdigest()
+            return token, identity, profile
+        key = self._api_key()
+        if not key:
+            raise OpenAIResponseError("api_key_not_configured")
+        owner = get_ledger_owner_user_id() or "deployment"
+        return key, hashlib.sha256(f"{owner}:{key}".encode()).hexdigest(), None
+
+    async def create(
+        self,
+        *,
+        model: str,
+        input: Any,
+        tools: Iterable[dict[str, Any]] | None = None,
+        stream: bool = False,
+        previous_response_id: str | None = None,
+        include: list[str] | None = None,
+        reasoning: dict[str, Any] | None = None,
+        instructions: str | None = None,
+        temperature: float | None = None,
+        max_output_tokens: int | None = None,
+        text: dict[str, Any] | None = None,
+        tool_choice: Any = None,
+        parallel_tool_calls: bool | None = None,
+        max_tool_calls: int | None = None,
+        metadata: dict[str, str] | None = None,
+        extra_body: dict[str, Any] | None = None,
+        continuation_state: dict[str, Any] | None = None,
+    ) -> Any:
+        token, identity, profile = await self._credential()
+        items = _items(input)
+        if continuation_state is not None:
+            state = copy.deepcopy(thaw_json_value(continuation_state))
+            if (
+                state.get("schema_version") != 1
+                or state.get("provider") != self.provider
+                or state.get("credential_identity") != identity
+                or state.get("model") != model
+                or (
+                    previous_response_id
+                    and state.get("response_id") != previous_response_id
+                )
+            ):
+                raise OpenAIResponseError(
+                    "continuation_identity_mismatch", provider=self.provider
+                )
+            items = [*_items(state.get("input")), *items]
+            if instructions is None:
+                instructions = state.get("instructions")
+        elif previous_response_id:
+            raise OpenAIResponseError(
+                "continuation_state_required", provider=self.provider
+            )
+
+        options = dict((extra_body or {}).get("provider_options") or {})
+        unknown = set(extra_body or {}) - {"provider_options"}
+        if unknown:
+            raise ValueError(f"Unsupported OpenAI request options: {sorted(unknown)}")
+        unknown_options = set(options) - {
+            "thinking",
+            "reasoning_effort",
+            "reasoning_mode",
+            "verbosity",
+        }
+        if unknown_options:
+            raise ValueError(
+                f"Unsupported OpenAI provider options: {sorted(unknown_options)}"
+            )
+        reasoning = dict(reasoning or {})
+        if "reasoning_effort" in options:
+            reasoning["effort"] = options["reasoning_effort"]
+        elif options.get("thinking") is False:
+            reasoning["effort"] = "none"
+        spec = openai_model(model)
+        effort = reasoning.get("effort", "medium")
+        if spec and effort not in spec.efforts:
+            raise ValueError(f"Unsupported reasoning effort for {model}: {effort}")
+        if options.get("reasoning_mode"):
+            reasoning["mode"] = options["reasoning_mode"]
+        reasoning.setdefault("summary", "auto")
+        declarations = copy.deepcopy(normalize_json_input(list(tools or [])))
+        # Tool projection belongs to the snapshot owner. Direct/background calls
+        # use the same projection, making the wire contract identical.
+        from vestry.runtime.provider_tool_projection import project_provider_tools
+
+        declarations = list(
+            thaw_json_value(
+                project_provider_tools(self.provider, declarations).declarations
+            )
+        )
+        body: dict[str, Any] = {
+            "model": model,
+            "input": items,
+            "store": False,
+            "stream": stream or self.provider == "chatgpt",
+            "include": list(
+                dict.fromkeys([*(include or []), "reasoning.encrypted_content"])
+            ),
+            "reasoning": reasoning,
+        }
+        if self.provider == "chatgpt":
+            # These are semantically equivalent developer instructions; the
+            # subscription route rejects explicit system message items.
+            for item in items:
+                if item.get("role") == "system":
+                    item["role"] = "developer"
+        if declarations:
+            body["tools"] = declarations
+        for name, value in {
+            "instructions": instructions,
+            "text": text,
+            "tool_choice": tool_choice,
+            "parallel_tool_calls": parallel_tool_calls,
+        }.items():
+            if value is not None:
+                body[name] = value
+        if options.get("verbosity"):
+            body["text"] = {
+                **(body.get("text") or {}),
+                "verbosity": options["verbosity"],
+            }
+        if self.provider == "openai":
+            for name, value in {
+                "max_output_tokens": max_output_tokens,
+                "max_tool_calls": max_tool_calls,
+                "metadata": metadata,
+            }.items():
+                if value is not None:
+                    body[name] = value
+            if temperature is not None and effort == "none":
+                body["temperature"] = temperature
+        elif isinstance(tool_choice, dict) and tool_choice.get("type") == "function":
+            body["tool_choice"] = {**tool_choice, "namespace": "vestry"}
+        sink: list[dict[str, Any]] = []
+        events = self._consume(
+            body,
+            token=token,
+            identity=identity,
+            profile=profile,
+            metadata=metadata,
+            sink=sink,
+        )
+        if stream:
+            return events
+        async for _event in events:
+            pass
+        payload = sink[0]
+        if payload.get("status") != "completed":
+            raise OpenAIResponseError("response_incomplete", provider=self.provider)
+        return payload
+
+    async def _raw_events(
+        self, body: dict[str, Any], token: str, profile: tuple[str, str] | None
+    ) -> AsyncGenerator[dict[str, Any], None]:
+        for auth_attempt in range(2):
+            # One client per credential snapshot. The HTTP pool is shared, but
+            # authorization headers are never mutated across actors.
+            sdk = AsyncOpenAI(
+                api_key=token,
+                base_url=self._base_url,
+                organization="",
+                project="",
+                max_retries=0,
+                http_client=self._get_http(),
+                default_headers={
+                    "Authorization": f"Bearer {token}",
+                    "OpenAI-Organization": "",
+                    "OpenAI-Project": "",
+                },
+            )
+            started = False
+            try:
+                response = await sdk.responses.create(
+                    **body,
+                    extra_headers={
+                        "Accept": "text/event-stream"
+                        if body["stream"]
+                        else "application/json"
+                    },
+                )
+                if body["stream"]:
+                    async with response:
+                        content_type = (
+                            response.response.headers.get("content-type", "")
+                            .split(";", 1)[0]
+                            .strip()
+                            .lower()
+                        )
+                        if content_type and content_type != "text/event-stream":
+                            raise OpenAIResponseError(
+                                "invalid_stream", provider=self.provider
+                            )
+                        async for event in response:
+                            started = True
+                            data = event.model_dump(mode="json", exclude_none=True)
+                            yield data
+                else:
+                    data = response.model_dump(mode="json", exclude_none=True)
+                    yield {
+                        "type": f"response.{data.get('status', 'completed')}",
+                        "response": data,
+                    }
+                return
+            except APIStatusError as exc:
+                if (
+                    profile
+                    and auth_attempt == 0
+                    and exc.status_code == 401
+                    and not started
+                ):
+                    token = await chatgpt_auth.access_token(
+                        *profile, rejected_token=token
+                    )
+                    continue
+                raise _error(
+                    exc.body,
+                    provider=self.provider,
+                    status=exc.status_code,
+                    headers=exc.response.headers,
+                ) from None
+            except APIConnectionError:
+                raise OpenAIResponseError(
+                    "connection_interrupted", provider=self.provider, retryable=True
+                ) from None
+            except APIError as exc:
+                raise _error(exc.body, provider=self.provider) from None
+
+    async def _consume(
+        self,
+        body: dict[str, Any],
+        *,
+        token: str,
+        identity: str,
+        profile: tuple[str, str] | None,
+        metadata: dict[str, str] | None,
+        sink: list[dict[str, Any]],
+    ) -> AsyncGenerator[ResponseStreamEvent, None]:
+        started_at = time.perf_counter()
+        messages: dict[str, dict[str, Any]] = {}
+        done_messages: set[str] = set()
+        done_searches: set[str] = set()
+        run_id = run_id_from_metadata(metadata)
+        first_event = True
+        received_bytes = 0
+        try:
+            async with (
+                asyncio.timeout(self._timeout),
+                aclosing(self._raw_events(body, token, profile)) as source,
+            ):
+                async for event in source:
+                    received_bytes += len(
+                        json.dumps(event, ensure_ascii=False).encode("utf-8")
+                    )
+                    if received_bytes > _MAX_RESPONSE_BYTES:
+                        raise OpenAIResponseError(
+                            "response_too_large", provider=self.provider
+                        )
+                    if first_event and run_id:
+                        run_latency_registry.mark(
+                            run_id,
+                            "first_provider_byte",
+                            attributes={
+                                "provider": self.provider,
+                                "model": body["model"],
+                                "provider_byte_source": "sdk_sse_event",
+                            },
+                        )
+                    first_event = False
+                    kind = event.get("type")
+                    item = event.get("item") or {}
+                    if (
+                        kind == "response.output_item.added"
+                        and item.get("type") == "message"
+                    ):
+                        item_id = item["id"]
+                        messages[item_id] = {
+                            **item,
+                            "output_index": event.get("output_index", 0),
+                        }
+                        yield ResponseAssistantMessageStart(
+                            item_id, _phase(item), event.get("output_index", 0)
+                        )
+                    elif kind in {
+                        "response.output_text.delta",
+                        "response.refusal.delta",
+                    }:
+                        item_id = event["item_id"]
+                        message = messages.get(item_id, {})
+                        yield ResponseAssistantMessageDelta(
+                            item_id,
+                            _phase(message),
+                            event["delta"],
+                            event.get("output_index", 0),
+                        )
+                    elif kind == "response.reasoning_summary_text.delta":
+                        yield ResponseReasoningDelta(event["delta"])
+                    elif (
+                        kind == "response.output_item.done"
+                        and item.get("type") == "message"
+                    ):
+                        item_id = item["id"]
+                        messages[item_id] = item
+                        done_messages.add(item_id)
+                        yield ResponseAssistantMessageDone(
+                            item_id,
+                            _phase(item),
+                            _text(item),
+                            event.get("output_index", 0),
+                        )
+                    elif (
+                        kind
+                        in {"response.output_item.added", "response.output_item.done"}
+                        and item.get("type") == "web_search_call"
+                    ):
+                        activity = response_web_search_activity_from_item(
+                            item,
+                            status="completed"
+                            if kind == "response.output_item.done"
+                            else "started",
+                            output_index=event.get("output_index"),
+                        )
+                        if activity:
+                            if kind == "response.output_item.done":
+                                done_searches.add(item["id"])
+                            yield activity
+                    elif kind == "error":
+                        raise _error(event, provider=self.provider)
+                    elif kind in {
+                        "response.completed",
+                        "response.incomplete",
+                        "response.failed",
+                    }:
+                        payload = event.get("response")
+                        if not isinstance(payload, dict) or not isinstance(
+                            payload.get("id"), str
+                        ):
+                            raise OpenAIResponseError(
+                                "invalid_terminal_response", provider=self.provider
+                            )
+                        usage = payload.get("usage")
+                        if usage is not None:
+                            await record_ai_usage(
+                                provider=self.provider,
+                                model=body["model"],
+                                usage=usage,
+                                metadata=metadata,
+                                provider_request_id=payload["id"],
+                                provider_account_id=f"{self.provider}:{identity[:32]}",
+                                reasoning_effort=body.get("reasoning", {}).get(
+                                    "effort"
+                                ),
+                                duration_ms=int(
+                                    (time.perf_counter() - started_at) * 1000
+                                ),
+                            )
+                        if kind == "response.failed":
+                            raise _error(payload, provider=self.provider)
+                        output = payload.get("output")
+                        if not isinstance(output, list) or any(
+                            not isinstance(i, dict) for i in output
+                        ):
+                            raise OpenAIResponseError(
+                                "invalid_response_output", provider=self.provider
+                            )
+                        completed = (
+                            kind == "response.completed"
+                            and payload.get("status") == "completed"
+                        )
+                        calls: list[ResponseToolCall] = []
+                        seen_calls: set[str] = set()
+                        for index, out in enumerate(output):
+                            if out.get("type") == "function_call" and completed:
+                                name, call_id, arguments = (
+                                    out.get("name"),
+                                    out.get("call_id"),
+                                    out.get("arguments"),
+                                )
+                                if (
+                                    not isinstance(name, str)
+                                    or not name
+                                    or not isinstance(call_id, str)
+                                    or not call_id
+                                    or call_id in seen_calls
+                                    or not isinstance(arguments, str)
+                                    or out.get("namespace") not in (None, "vestry")
+                                ):
+                                    raise OpenAIResponseError(
+                                        "invalid_tool_call", provider=self.provider
+                                    )
+                                # ModelToolLoop owns schema/name/permission validation
+                                # and feeds correctable errors back to the model.
+                                seen_calls.add(call_id)
+                                calls.append(
+                                    ResponseToolCall(
+                                        call_id, name, arguments, out.get("id"), index
+                                    )
+                                )
+                            elif out.get("type") in {
+                                "custom_tool_call",
+                                "computer_call",
+                                "local_shell_call",
+                                "shell_call",
+                            }:
+                                raise OpenAIResponseError(
+                                    "unadvertised_tool_call", provider=self.provider
+                                )
+                        # No executable calls escape until the authoritative
+                        # terminal snapshot validates the entire parallel batch.
+                        for index, out in enumerate(output):
+                            if (
+                                out.get("type") == "message"
+                                and out.get("id") not in done_messages
+                            ):
+                                if out.get("id") not in messages:
+                                    yield ResponseAssistantMessageStart(
+                                        out["id"], _phase(out), index
+                                    )
+                                yield ResponseAssistantMessageDone(
+                                    out["id"], _phase(out), _text(out), index
+                                )
+                            elif (
+                                out.get("type") == "web_search_call"
+                                and out.get("id") not in done_searches
+                            ):
+                                activity = response_web_search_activity_from_item(
+                                    out,
+                                    status="completed" if completed else "failed",
+                                    output_index=index,
+                                )
+                                if activity:
+                                    yield activity
+                        for call in calls:
+                            yield call
+                        normalized = normalized_usage_dict(usage)
+                        yield ResponseReasoningUpdate(
+                            normalized.get("reasoning_tokens", 0)
+                        )
+                        continuation = {
+                            "schema_version": 1,
+                            "provider": self.provider,
+                            "credential_identity": identity,
+                            "model": body["model"],
+                            "response_id": payload["id"],
+                            "instructions": body.get("instructions"),
+                            "input": copy.deepcopy([*body["input"], *output]),
+                        }
+                        reason = (payload.get("incomplete_details") or {}).get("reason")
+                        sink.append(payload)
+                        yield ResponseCompleted(
+                            response_id=payload["id"],
+                            usage=normalized,
+                            usage_reported=isinstance(usage, dict),
+                            continuation_state=continuation,
+                            finish_reason="length"
+                            if reason == "max_output_tokens"
+                            else reason,
+                            terminal_status="completed" if completed else "incomplete",
+                        )
+                        return
+            raise OpenAIResponseError(
+                "stream_interrupted", provider=self.provider, retryable=True
+            )
+        except TimeoutError:
+            raise OpenAIResponseError(
+                "request_timeout", provider=self.provider, retryable=True
+            ) from None
+        except httpx.TransportError:
+            raise OpenAIResponseError(
+                "connection_interrupted", provider=self.provider, retryable=True
+            ) from None
+        except (KeyError, TypeError, ValueError):
+            raise OpenAIResponseError(
+                "invalid_provider_response", provider=self.provider
+            ) from None

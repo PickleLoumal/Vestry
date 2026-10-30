@@ -55,6 +55,7 @@ import {
 } from './AiUsagePage'
 
 const usageResponse = {
+  monthly_token_limit: 1_000_000,
   range: null,
   start_date: '2026-06-19',
   end_date: '2026-07-18',
@@ -322,12 +323,11 @@ describe('AiUsagePage', () => {
   })
 
   it('validates backend-owned KPI comparisons through the generated API contract', () => {
-    expect(
-      GetAiUsageAiUsageGetResponse.safeParse({
-        ...usageResponse,
-        recent: usageResponse.recent.map(groupRequest),
-      }).success
-    ).toBe(true)
+    const result = GetAiUsageAiUsageGetResponse.safeParse({
+      ...usageResponse,
+      recent: usageResponse.recent.map(groupRequest),
+    })
+    expect(result.success ? [] : result.error.issues).toEqual([])
   })
 
   it('shows paginated requests with effort-aware model labels and period filtering', async () => {

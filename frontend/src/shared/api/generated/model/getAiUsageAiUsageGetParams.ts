@@ -5,15 +5,15 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { GetAiUsageAiUsageGetRange } from './getAiUsageAiUsageGetRange';
+import type { GetAiUsageAiUsageGetRange } from './getAiUsageAiUsageGetRange'
 
 export type GetAiUsageAiUsageGetParams = {
-range?: GetAiUsageAiUsageGetRange;
-start_date?: string | null;
-end_date?: string | null;
-/**
- * @minimum 1
- */
-page?: number;
-page_size?: number;
-};
+  range?: GetAiUsageAiUsageGetRange
+  start_date?: string | null
+  end_date?: string | null
+  /**
+   * @minimum 1
+   */
+  page?: number
+  page_size?: number
+}

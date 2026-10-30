@@ -36,6 +36,8 @@ import type {
   MemoryModeRequest,
   MemoryStatusMemoryStatusGet200,
   MemoryStatusMemoryStatusGetParams,
+  MemoryTopicHistory,
+  MemoryTopicHistoryMemoryTopicHistoryGetParams,
   ReadMemoryFileMemoryFileGetParams,
   ResetMemoriesMemoryResetPost200,
   SetMemoryModeMemoryThreadsThreadIdModePut200,
@@ -43,11 +45,9 @@ import type {
   WikiDeletion,
   WikiOrganization,
   WikiOrganizationHistory,
-  MemoryTopicHistory,
-  MemoryTopicHistoryMemoryTopicHistoryGetParams,
   WikiPage,
   WikiPreferences,
-  WikiRestoreInput,
+  WikiRestore,
   WikiWrite,
 } from '../../model'
 
@@ -626,14 +626,14 @@ export const getRestoreMemoryPageMemoryKnowledgeRestorePostUrl = () => {
  * @summary Restore Memory Page
  */
 export const restoreMemoryPageMemoryKnowledgeRestorePost = async (
-  wikiRestoreInput: WikiRestoreInput,
+  wikiRestore: WikiRestore,
   options?: RequestInit
 ): Promise<WikiPage> => {
   return customFetch<WikiPage>(getRestoreMemoryPageMemoryKnowledgeRestorePostUrl(), {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...options?.headers },
-    body: JSON.stringify(wikiRestoreInput),
+    body: JSON.stringify(wikiRestore),
   })
 }
 
@@ -644,13 +644,13 @@ export const getRestoreMemoryPageMemoryKnowledgeRestorePostMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof restoreMemoryPageMemoryKnowledgeRestorePost>>,
     TError,
-    { data: WikiRestoreInput },
+    { data: WikiRestore },
     TContext
   >
 }): UseMutationOptions<
   Awaited<ReturnType<typeof restoreMemoryPageMemoryKnowledgeRestorePost>>,
   TError,
-  { data: WikiRestoreInput },
+  { data: WikiRestore },
   TContext
 > => {
   const mutationKey = ['restoreMemoryPageMemoryKnowledgeRestorePost']
@@ -662,7 +662,7 @@ export const getRestoreMemoryPageMemoryKnowledgeRestorePostMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof restoreMemoryPageMemoryKnowledgeRestorePost>>,
-    { data: WikiRestoreInput }
+    { data: WikiRestore }
   > = (props) => {
     const { data } = props ?? {}
 
@@ -675,7 +675,7 @@ export const getRestoreMemoryPageMemoryKnowledgeRestorePostMutationOptions = <
 export type RestoreMemoryPageMemoryKnowledgeRestorePostMutationResult = NonNullable<
   Awaited<ReturnType<typeof restoreMemoryPageMemoryKnowledgeRestorePost>>
 >
-export type RestoreMemoryPageMemoryKnowledgeRestorePostMutationBody = WikiRestoreInput
+export type RestoreMemoryPageMemoryKnowledgeRestorePostMutationBody = WikiRestore
 export type RestoreMemoryPageMemoryKnowledgeRestorePostMutationError = HTTPValidationError
 
 /**
@@ -689,7 +689,7 @@ export const useRestoreMemoryPageMemoryKnowledgeRestorePost = <
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof restoreMemoryPageMemoryKnowledgeRestorePost>>,
       TError,
-      { data: WikiRestoreInput },
+      { data: WikiRestore },
       TContext
     >
   },
@@ -697,7 +697,7 @@ export const useRestoreMemoryPageMemoryKnowledgeRestorePost = <
 ): UseMutationResult<
   Awaited<ReturnType<typeof restoreMemoryPageMemoryKnowledgeRestorePost>>,
   TError,
-  { data: WikiRestoreInput },
+  { data: WikiRestore },
   TContext
 > => {
   return useMutation(
@@ -2276,104 +2276,168 @@ export function useMemoryOrganizationHistoryMemoryOrganizationHistoryGet<
   return withQueryKey(query, queryOptions.queryKey)
 }
 
-export const getMemoryTopicHistoryMemoryTopicHistoryGetUrl = (params: MemoryTopicHistoryMemoryTopicHistoryGetParams,) => {
-  const normalizedParams = new URLSearchParams();
+export const getMemoryTopicHistoryMemoryTopicHistoryGetUrl = (
+  params: MemoryTopicHistoryMemoryTopicHistoryGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
 
   Object.entries(params || {}).forEach(([key, value]) => {
-
     if (value !== undefined) {
       normalizedParams.append(key, value === null ? 'null' : String(value))
     }
-  });
+  })
 
-  const stringifiedParams = normalizedParams.toString();
+  const stringifiedParams = normalizedParams.toString()
 
-  return stringifiedParams.length > 0 ? `/memory/topic-history?${stringifiedParams}` : `/memory/topic-history`
+  return stringifiedParams.length > 0
+    ? `/memory/topic-history?${stringifiedParams}`
+    : `/memory/topic-history`
 }
 
 /**
  * @summary Memory Topic History
  */
-export const memoryTopicHistoryMemoryTopicHistoryGet = async (params: MemoryTopicHistoryMemoryTopicHistoryGetParams, options?: RequestInit): Promise<MemoryTopicHistory> => {
-
-  return customFetch<MemoryTopicHistory>(getMemoryTopicHistoryMemoryTopicHistoryGetUrl(params),
-  {
+export const memoryTopicHistoryMemoryTopicHistoryGet = async (
+  params: MemoryTopicHistoryMemoryTopicHistoryGetParams,
+  options?: RequestInit
+): Promise<MemoryTopicHistory> => {
+  return customFetch<MemoryTopicHistory>(getMemoryTopicHistoryMemoryTopicHistoryGetUrl(params), {
     ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-
-
-export const getMemoryTopicHistoryMemoryTopicHistoryGetQueryKey = (params?: MemoryTopicHistoryMemoryTopicHistoryGetParams,) => {
-    return [
-    `/memory/topic-history`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getMemoryTopicHistoryMemoryTopicHistoryGetQueryOptions = <TData = Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>, TError = HTTPValidationError>(params: MemoryTopicHistoryMemoryTopicHistoryGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>, TError, TData>>, }
-) => {
-
-const {query: queryOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getMemoryTopicHistoryMemoryTopicHistoryGetQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>> = () => memoryTopicHistoryMemoryTopicHistoryGet(params, );
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+    method: 'GET',
+  })
 }
 
-export type MemoryTopicHistoryMemoryTopicHistoryGetQueryResult = NonNullable<Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>>
+export const getMemoryTopicHistoryMemoryTopicHistoryGetQueryKey = (
+  params?: MemoryTopicHistoryMemoryTopicHistoryGetParams
+) => {
+  return [`/memory/topic-history`, ...(params ? [params] : [])] as const
+}
+
+export const getMemoryTopicHistoryMemoryTopicHistoryGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  params: MemoryTopicHistoryMemoryTopicHistoryGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getMemoryTopicHistoryMemoryTopicHistoryGetQueryKey(params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>
+  > = () => memoryTopicHistoryMemoryTopicHistoryGet(params)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type MemoryTopicHistoryMemoryTopicHistoryGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>
+>
 export type MemoryTopicHistoryMemoryTopicHistoryGetQueryError = HTTPValidationError
 
-
-export function useMemoryTopicHistoryMemoryTopicHistoryGet<TData = Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>, TError = HTTPValidationError>(
- params: MemoryTopicHistoryMemoryTopicHistoryGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>, TError, TData>> & Pick<
+export function useMemoryTopicHistoryMemoryTopicHistoryGet<
+  TData = Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  params: MemoryTopicHistoryMemoryTopicHistoryGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>,
           TError,
           Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>
-        > , 'initialData'
-      >, }
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useMemoryTopicHistoryMemoryTopicHistoryGet<TData = Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>, TError = HTTPValidationError>(
- params: MemoryTopicHistoryMemoryTopicHistoryGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>, TError, TData>> & Pick<
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useMemoryTopicHistoryMemoryTopicHistoryGet<
+  TData = Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  params: MemoryTopicHistoryMemoryTopicHistoryGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>,
           TError,
           Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>
-        > , 'initialData'
-      >, }
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useMemoryTopicHistoryMemoryTopicHistoryGet<TData = Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>, TError = HTTPValidationError>(
- params: MemoryTopicHistoryMemoryTopicHistoryGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>, TError, TData>>, }
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useMemoryTopicHistoryMemoryTopicHistoryGet<
+  TData = Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  params: MemoryTopicHistoryMemoryTopicHistoryGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * @summary Memory Topic History
  */
 
-export function useMemoryTopicHistoryMemoryTopicHistoryGet<TData = Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>, TError = HTTPValidationError>(
- params: MemoryTopicHistoryMemoryTopicHistoryGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>, TError, TData>>, }
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+export function useMemoryTopicHistoryMemoryTopicHistoryGet<
+  TData = Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  params: MemoryTopicHistoryMemoryTopicHistoryGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof memoryTopicHistoryMemoryTopicHistoryGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getMemoryTopicHistoryMemoryTopicHistoryGetQueryOptions(params, options)
 
-  const queryOptions = getMemoryTopicHistoryMemoryTopicHistoryGetQueryOptions(params,options)
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
+  return withQueryKey(query, queryOptions.queryKey)
 }

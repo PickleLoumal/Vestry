@@ -6,10 +6,11 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type AiUsageRecentRowCostSource = typeof AiUsageRecentRowCostSource[keyof typeof AiUsageRecentRowCostSource] | null;
-
+export type AiUsageRecentRowCostSource =
+  | (typeof AiUsageRecentRowCostSource)[keyof typeof AiUsageRecentRowCostSource]
+  | null
 
 export const AiUsageRecentRowCostSource = {
   actual: 'actual',
   estimated: 'estimated',
-} as const;
+} as const

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import base64
 import stat
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -12,7 +14,9 @@ from vestry.infrastructure.clients import xai_responses
 from vestry.infrastructure.clients.deepseek_responses import DeepSeekResponsesClient
 from vestry.infrastructure.clients.qwen_responses import QwenResponsesClient
 from vestry.infrastructure.clients.xai_responses import XAIResponsesClient
+from vestry.runtime import provider_credentials as credentials
 from vestry.runtime.provider_credentials import (
+    SecureCredentialStorageError,
     _local_master_key,
     decrypt_secret,
     encrypt_secret,
@@ -74,6 +78,70 @@ def test_bound_user_never_falls_back_to_deployment_key() -> None:
         with provider_credentials_scope({"xai": "user-b-key"}):
             assert resolve_provider_api_key("xai") == "user-b-key"
         assert resolve_provider_api_key("xai") == "user-a-key"
+
+
+def test_chatgpt_requires_separate_os_wrapping_key(monkeypatch, tmp_path):
+    _install_master_key(monkeypatch)
+    monkeypatch.setattr(settings, "chatgpt_credential_encryption_key", None)
+    monkeypatch.setattr(settings, "ledger_db_mode", "local")
+    monkeypatch.setattr(settings, "user_avatar_upload_root", str(tmp_path / "uploads"))
+    with pytest.raises(
+        SecureCredentialStorageError, match="secure_storage_unavailable"
+    ):
+        encrypt_secret(
+            owner_user_id="user-a", provider="chatgpt", secret="synthetic-refresh"
+        )
+    assert not (tmp_path / ".provider_credential_key").exists()
+    key = base64.urlsafe_b64encode(b"o" * 32).decode()
+    monkeypatch.setattr(settings, "chatgpt_credential_encryption_key", key)
+    payload = encrypt_secret(
+        owner_user_id="user-a", provider="chatgpt", secret="synthetic-refresh"
+    )
+    assert (
+        decrypt_secret(owner_user_id="user-a", provider="chatgpt", payload=payload)
+        == "synthetic-refresh"
+    )
+    with pytest.raises(
+        SecureCredentialStorageError, match="stored_credentials_unavailable"
+    ):
+        decrypt_secret(owner_user_id="user-b", provider="chatgpt", payload=payload)
+    monkeypatch.setattr(
+        settings,
+        "chatgpt_credential_encryption_key",
+        settings.provider_credential_encryption_key,
+    )
+    with pytest.raises(
+        SecureCredentialStorageError, match="stored_credentials_unavailable"
+    ):
+        decrypt_secret(owner_user_id="user-a", provider="chatgpt", payload=payload)
+
+
+@pytest.mark.asyncio
+async def test_locked_chatgpt_keychain_does_not_disable_api_key_accounts(monkeypatch):
+    _install_master_key(monkeypatch)
+    monkeypatch.setattr(settings, "chatgpt_credential_encryption_key", None)
+    rows = [
+        SimpleNamespace(provider="chatgpt", encrypted_secret="unavailable-ciphertext"),
+        SimpleNamespace(
+            provider="openai",
+            encrypted_secret=encrypt_secret(
+                owner_user_id="user-a", provider="openai", secret="synthetic-api-key"
+            ),
+        ),
+    ]
+
+    class Session:
+        async def execute(self, _statement):
+            return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: rows))
+
+    @asynccontextmanager
+    async def session():
+        yield Session()
+
+    monkeypatch.setattr(credentials, "session_scope", session)
+    assert await credentials.load_actor_provider_credentials("user-a") == {
+        "openai": "synthetic-api-key"
+    }
 
 
 def test_cached_deepseek_client_resolves_the_current_actor_key(

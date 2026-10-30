@@ -26,16 +26,17 @@ import type {
   AutomationInstructionImproveRequest,
   AutomationInstructionImproveResponse,
   AutomationListResponse,
-  AutomationOverviewResponse,
   AutomationMemoryResponse,
+  AutomationOverviewResponse,
   AutomationResponse,
   AutomationRunListResponse,
-  ListAutomationRunsAutomationsAutomationIdRunsGetParams,
   AutomationRunResponse,
   AutomationToolCatalogResponse,
   AutomationUnreadCountResponse,
   AutomationUpdateRequest,
   HTTPValidationError,
+  ListAutomationRunsAutomationsAutomationIdRunsGetParams,
+  OverviewInsights,
   TriggerCompileRequest,
   TriggerCompileResponse,
 } from '../../model'
@@ -55,6 +56,147 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
     })
   }
   return result
+}
+
+export const getOverviewInsightsAutomationsInsightsGetUrl = () => {
+  return `/automations/insights`
+}
+
+/**
+ * @summary Overview Insights
+ */
+export const overviewInsightsAutomationsInsightsGet = async (
+  options?: RequestInit
+): Promise<OverviewInsights> => {
+  return customFetch<OverviewInsights>(getOverviewInsightsAutomationsInsightsGetUrl(), {
+    ...options,
+    method: 'GET',
+  })
+}
+
+export const getOverviewInsightsAutomationsInsightsGetQueryKey = () => {
+  return [`/automations/insights`] as const
+}
+
+export const getOverviewInsightsAutomationsInsightsGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof overviewInsightsAutomationsInsightsGet>>,
+  TError = HTTPValidationError,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof overviewInsightsAutomationsInsightsGet>>,
+      TError,
+      TData
+    >
+  >
+}) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey = queryOptions?.queryKey ?? getOverviewInsightsAutomationsInsightsGetQueryKey()
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof overviewInsightsAutomationsInsightsGet>>
+  > = () => overviewInsightsAutomationsInsightsGet()
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof overviewInsightsAutomationsInsightsGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type OverviewInsightsAutomationsInsightsGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof overviewInsightsAutomationsInsightsGet>>
+>
+export type OverviewInsightsAutomationsInsightsGetQueryError = HTTPValidationError
+
+export function useOverviewInsightsAutomationsInsightsGet<
+  TData = Awaited<ReturnType<typeof overviewInsightsAutomationsInsightsGet>>,
+  TError = HTTPValidationError,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof overviewInsightsAutomationsInsightsGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof overviewInsightsAutomationsInsightsGet>>,
+          TError,
+          Awaited<ReturnType<typeof overviewInsightsAutomationsInsightsGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useOverviewInsightsAutomationsInsightsGet<
+  TData = Awaited<ReturnType<typeof overviewInsightsAutomationsInsightsGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof overviewInsightsAutomationsInsightsGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof overviewInsightsAutomationsInsightsGet>>,
+          TError,
+          Awaited<ReturnType<typeof overviewInsightsAutomationsInsightsGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useOverviewInsightsAutomationsInsightsGet<
+  TData = Awaited<ReturnType<typeof overviewInsightsAutomationsInsightsGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof overviewInsightsAutomationsInsightsGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Overview Insights
+ */
+
+export function useOverviewInsightsAutomationsInsightsGet<
+  TData = Awaited<ReturnType<typeof overviewInsightsAutomationsInsightsGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof overviewInsightsAutomationsInsightsGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getOverviewInsightsAutomationsInsightsGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
+
+  return withQueryKey(query, queryOptions.queryKey)
 }
 
 export const getCompileAutomationTriggerAutomationsTriggersCompilePostUrl = () => {
@@ -345,6 +487,151 @@ export function useListAutomationsAutomationsGet<
   queryClient?: QueryClient
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
   const queryOptions = getListAutomationsAutomationsGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
+
+  return withQueryKey(query, queryOptions.queryKey)
+}
+
+export const getReadAutomationOverviewAutomationsOverviewGetUrl = () => {
+  return `/automations/overview`
+}
+
+/**
+ * @summary Read Automation Overview
+ */
+export const readAutomationOverviewAutomationsOverviewGet = async (
+  options?: RequestInit
+): Promise<AutomationOverviewResponse> => {
+  return customFetch<AutomationOverviewResponse>(
+    getReadAutomationOverviewAutomationsOverviewGetUrl(),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getReadAutomationOverviewAutomationsOverviewGetQueryKey = () => {
+  return [`/automations/overview`] as const
+}
+
+export const getReadAutomationOverviewAutomationsOverviewGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>,
+  TError = HTTPValidationError,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>,
+      TError,
+      TData
+    >
+  >
+}) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getReadAutomationOverviewAutomationsOverviewGetQueryKey()
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>
+  > = () => readAutomationOverviewAutomationsOverviewGet()
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ReadAutomationOverviewAutomationsOverviewGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>
+>
+export type ReadAutomationOverviewAutomationsOverviewGetQueryError = HTTPValidationError
+
+export function useReadAutomationOverviewAutomationsOverviewGet<
+  TData = Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>,
+  TError = HTTPValidationError,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>,
+          TError,
+          Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useReadAutomationOverviewAutomationsOverviewGet<
+  TData = Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>,
+          TError,
+          Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useReadAutomationOverviewAutomationsOverviewGet<
+  TData = Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read Automation Overview
+ */
+
+export function useReadAutomationOverviewAutomationsOverviewGet<
+  TData = Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getReadAutomationOverviewAutomationsOverviewGetQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>
@@ -1446,114 +1733,191 @@ export const useResumeAutomationAutomationsAutomationIdResumePost = <
     queryClient
   )
 }
-export const getListAutomationRunsAutomationsAutomationIdRunsGetUrl = (automationId: string,
-    params?: ListAutomationRunsAutomationsAutomationIdRunsGetParams,) => {
-  const normalizedParams = new URLSearchParams();
+export const getListAutomationRunsAutomationsAutomationIdRunsGetUrl = (
+  automationId: string,
+  params?: ListAutomationRunsAutomationsAutomationIdRunsGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
 
   Object.entries(params || {}).forEach(([key, value]) => {
-
     if (value !== undefined) {
       normalizedParams.append(key, value === null ? 'null' : String(value))
     }
-  });
+  })
 
-  const stringifiedParams = normalizedParams.toString();
+  const stringifiedParams = normalizedParams.toString()
 
-  return stringifiedParams.length > 0 ? `/automations/${automationId}/runs?${stringifiedParams}` : `/automations/${automationId}/runs`
+  return stringifiedParams.length > 0
+    ? `/automations/${automationId}/runs?${stringifiedParams}`
+    : `/automations/${automationId}/runs`
 }
 
 /**
  * @summary List Automation Runs
  */
-export const listAutomationRunsAutomationsAutomationIdRunsGet = async (automationId: string,
-    params?: ListAutomationRunsAutomationsAutomationIdRunsGetParams, options?: RequestInit): Promise<AutomationRunListResponse> => {
-
-  return customFetch<AutomationRunListResponse>(getListAutomationRunsAutomationsAutomationIdRunsGetUrl(automationId,params),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-
-
-export const getListAutomationRunsAutomationsAutomationIdRunsGetQueryKey = (automationId: string,
-    params?: ListAutomationRunsAutomationsAutomationIdRunsGetParams,) => {
-    return [
-    `/automations/${automationId}/runs`, ...(params ? [params] : [])
-    ] as const;
+export const listAutomationRunsAutomationsAutomationIdRunsGet = async (
+  automationId: string,
+  params?: ListAutomationRunsAutomationsAutomationIdRunsGetParams,
+  options?: RequestInit
+): Promise<AutomationRunListResponse> => {
+  return customFetch<AutomationRunListResponse>(
+    getListAutomationRunsAutomationsAutomationIdRunsGetUrl(automationId, params),
+    {
+      ...options,
+      method: 'GET',
     }
-
-
-export const getListAutomationRunsAutomationsAutomationIdRunsGetQueryOptions = <TData = Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>, TError = HTTPValidationError>(automationId: string,
-    params?: ListAutomationRunsAutomationsAutomationIdRunsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>, TError, TData>>, }
-) => {
-
-const {query: queryOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListAutomationRunsAutomationsAutomationIdRunsGetQueryKey(automationId,params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>> = () => listAutomationRunsAutomationsAutomationIdRunsGet(automationId,params, );
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: automationId !== null && automationId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+  )
 }
 
-export type ListAutomationRunsAutomationsAutomationIdRunsGetQueryResult = NonNullable<Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>>
+export const getListAutomationRunsAutomationsAutomationIdRunsGetQueryKey = (
+  automationId: string,
+  params?: ListAutomationRunsAutomationsAutomationIdRunsGetParams
+) => {
+  return [`/automations/${automationId}/runs`, ...(params ? [params] : [])] as const
+}
+
+export const getListAutomationRunsAutomationsAutomationIdRunsGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>,
+  TError = HTTPValidationError,
+>(
+  automationId: string,
+  params?: ListAutomationRunsAutomationsAutomationIdRunsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListAutomationRunsAutomationsAutomationIdRunsGetQueryKey(automationId, params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>
+  > = () => listAutomationRunsAutomationsAutomationIdRunsGet(automationId, params)
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: automationId !== null && automationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListAutomationRunsAutomationsAutomationIdRunsGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>
+>
 export type ListAutomationRunsAutomationsAutomationIdRunsGetQueryError = HTTPValidationError
 
-
-export function useListAutomationRunsAutomationsAutomationIdRunsGet<TData = Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>, TError = HTTPValidationError>(
- automationId: string,
-    params: undefined |  ListAutomationRunsAutomationsAutomationIdRunsGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>, TError, TData>> & Pick<
+export function useListAutomationRunsAutomationsAutomationIdRunsGet<
+  TData = Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>,
+  TError = HTTPValidationError,
+>(
+  automationId: string,
+  params: undefined | ListAutomationRunsAutomationsAutomationIdRunsGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>,
           TError,
           Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>
-        > , 'initialData'
-      >, }
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListAutomationRunsAutomationsAutomationIdRunsGet<TData = Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>, TError = HTTPValidationError>(
- automationId: string,
-    params?: ListAutomationRunsAutomationsAutomationIdRunsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>, TError, TData>> & Pick<
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListAutomationRunsAutomationsAutomationIdRunsGet<
+  TData = Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>,
+  TError = HTTPValidationError,
+>(
+  automationId: string,
+  params?: ListAutomationRunsAutomationsAutomationIdRunsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>,
           TError,
           Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>
-        > , 'initialData'
-      >, }
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListAutomationRunsAutomationsAutomationIdRunsGet<TData = Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>, TError = HTTPValidationError>(
- automationId: string,
-    params?: ListAutomationRunsAutomationsAutomationIdRunsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>, TError, TData>>, }
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListAutomationRunsAutomationsAutomationIdRunsGet<
+  TData = Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>,
+  TError = HTTPValidationError,
+>(
+  automationId: string,
+  params?: ListAutomationRunsAutomationsAutomationIdRunsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * @summary List Automation Runs
  */
 
-export function useListAutomationRunsAutomationsAutomationIdRunsGet<TData = Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>, TError = HTTPValidationError>(
- automationId: string,
-    params?: ListAutomationRunsAutomationsAutomationIdRunsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>, TError, TData>>, }
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+export function useListAutomationRunsAutomationsAutomationIdRunsGet<
+  TData = Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>,
+  TError = HTTPValidationError,
+>(
+  automationId: string,
+  params?: ListAutomationRunsAutomationsAutomationIdRunsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getListAutomationRunsAutomationsAutomationIdRunsGetQueryOptions(
+    automationId,
+    params,
+    options
+  )
 
-  const queryOptions = getListAutomationRunsAutomationsAutomationIdRunsGetQueryOptions(automationId,params,options)
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
+  return withQueryKey(query, queryOptions.queryKey)
 }
 
 export const getCountUnreadAutomationRunsAutomationRunsUnreadCountGetUrl = () => {
@@ -1699,75 +2063,4 @@ export function useCountUnreadAutomationRunsAutomationRunsUnreadCountGet<
   }
 
   return withQueryKey(query, queryOptions.queryKey)
-}
-
-export const getReadAutomationOverviewAutomationsOverviewGetUrl = () => {
-
-
-
-
-  return `/automations/overview`
-}
-
-/**
- * @summary Read Automation Overview
- */
-export const readAutomationOverviewAutomationsOverviewGet = async ( options?: RequestInit): Promise<AutomationOverviewResponse> => {
-
-  return customFetch<AutomationOverviewResponse>(getReadAutomationOverviewAutomationsOverviewGetUrl(),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-
-
-export const getReadAutomationOverviewAutomationsOverviewGetQueryKey = () => {
-    return [
-    `/automations/overview`
-    ] as const;
-    }
-
-
-export const getReadAutomationOverviewAutomationsOverviewGetQueryOptions = <TData = Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>, TError = HTTPValidationError>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>, TError, TData>, }
-) => {
-
-const {query: queryOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getReadAutomationOverviewAutomationsOverviewGetQueryKey();
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>> = () => readAutomationOverviewAutomationsOverviewGet();
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>, TError, TData> & { queryKey: QueryKey }
-}
-
-export type ReadAutomationOverviewAutomationsOverviewGetQueryResult = NonNullable<Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>>
-export type ReadAutomationOverviewAutomationsOverviewGetQueryError = HTTPValidationError
-
-
-/**
- * @summary Read Automation Overview
- */
-
-export function useReadAutomationOverviewAutomationsOverviewGet<TData = Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>, TError = HTTPValidationError>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>, TError, TData>, }
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
-
-  const queryOptions = getReadAutomationOverviewAutomationsOverviewGetQueryOptions(options)
-
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
-
-  return withQueryKey(query, queryOptions.queryKey);
 }

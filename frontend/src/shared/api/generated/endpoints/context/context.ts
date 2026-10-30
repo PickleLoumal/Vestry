@@ -44,7 +44,8 @@ export const getGetEnvironmentContextEnvironmentGetUrl = () => {
 /**
  * Return environment context for Hong Kong: city, timezone, temperature, weather.
  *
- * Weather fetched from Open-Meteo (free, no API key). Cached for 5 min.
+ * Weather fetched from the configured provider. Successful results cached for 5 min.
+ * WeatherKit requires credentials on a trusted server. No automatic provider fallback.
  * @summary Get Environment
  */
 export const getEnvironmentContextEnvironmentGet = async (

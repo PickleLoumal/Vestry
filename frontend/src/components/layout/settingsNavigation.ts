@@ -85,7 +85,7 @@ export const SETTINGS_PAGES = {
     classicIcon: AiBrain01Icon,
   },
   keys: {
-    text: 'API keys',
+    text: 'AI providers',
     href: '/settings/ai-providers',
     icon: 'ui_keys',
     classicIcon: Key01Icon,
@@ -218,6 +218,8 @@ export const SETTINGS_FIELDS = {
   },
   deepseek: { id: 'desktop-key-deepseek', text: 'DeepSeek API key' },
   typesafe: { id: 'desktop-key-typesafe', text: 'TypeSafe API key (Jev)' },
+  openai: { id: 'desktop-key-openai', text: 'OpenAI API key', keywords: ['GPT', 'API billing'] },
+  chatgpt: { id: 'settings-chatgpt', text: 'ChatGPT account', keywords: ['OpenAI', 'subscription', 'sign in', '订阅', '登录'] },
   activity: { id: 'settings-token-activity', text: 'Token activity' },
   requests: { id: 'settings-recent-requests', text: 'Recent requests' },
   plan: {
@@ -377,7 +379,7 @@ export function buildSettingsSections(
             .filter(isModelSettingsSlot)
             .map((slot) => ({ id: `settings-model-${slot.slot}`, text: slot.title })),
         },
-        { ...p.keys, keywords: ['providers', 'credentials'], settings: [f.deepseek, f.typesafe] },
+        { ...p.keys, keywords: ['providers', 'credentials', 'API keys'], settings: [f.deepseek, f.typesafe, f.openai, f.chatgpt] },
         { ...p.memory, settings: [f.learn, f.useMemory, f.organize, f.history] },
         {
           ...p.suggestions,

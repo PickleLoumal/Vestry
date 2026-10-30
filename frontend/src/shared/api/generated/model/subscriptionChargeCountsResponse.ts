@@ -5,14 +5,14 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { SubscriptionChargeCountsResponseCounts } from './subscriptionChargeCountsResponseCounts';
+import type { SubscriptionChargeCountsResponseCounts } from './subscriptionChargeCountsResponseCounts'
 
 export interface SubscriptionChargeCountsResponse {
-  start_date: string;
+  start_date: string
   /**
-     * @minimum 1
-     * @maximum 500
-     */
-  transaction_limit: number;
-  counts: SubscriptionChargeCountsResponseCounts;
+   * @minimum 1
+   * @maximum 500
+   */
+  transaction_limit: number
+  counts: SubscriptionChargeCountsResponseCounts
 }

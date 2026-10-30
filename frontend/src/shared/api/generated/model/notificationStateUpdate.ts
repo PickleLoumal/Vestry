@@ -8,12 +8,12 @@
 
 export interface NotificationStateUpdate {
   /**
-     * @minItems 1
-     * @maxItems 500
-     * @items.exclusiveMinimum 0
-     */
-  ids: number[];
-  favorite?: boolean | null;
-  snoozed_until?: string | null;
-  delete?: boolean;
+   * @minItems 1
+   * @maxItems 500
+   * @items.exclusiveMinimum 0
+   */
+  ids: number[]
+  favorite?: boolean | null
+  snoozed_until?: string | null
+  delete?: boolean
 }

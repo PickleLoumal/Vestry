@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type SubscriptionChargeCountsResponseCounts = {[key: string]: number};
+export type SubscriptionChargeCountsResponseCounts = { [key: string]: number }

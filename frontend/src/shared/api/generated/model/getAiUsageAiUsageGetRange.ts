@@ -6,12 +6,13 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type GetAiUsageAiUsageGetRange = typeof GetAiUsageAiUsageGetRange[keyof typeof GetAiUsageAiUsageGetRange] | null;
-
+export type GetAiUsageAiUsageGetRange =
+  | (typeof GetAiUsageAiUsageGetRange)[keyof typeof GetAiUsageAiUsageGetRange]
+  | null
 
 export const GetAiUsageAiUsageGetRange = {
   '7d': '7d',
   '30d': '30d',
   '90d': '90d',
   all: 'all',
-} as const;
+} as const

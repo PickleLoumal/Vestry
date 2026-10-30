@@ -7,7 +7,7 @@
  */
 
 export interface AiReportingCurrency {
-  currency?: string | null;
-  usd_rate?: string | null;
-  as_of: string;
+  currency?: string | null
+  usd_rate?: string | null
+  as_of: string
 }

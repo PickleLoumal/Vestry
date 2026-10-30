@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from vestry.runtime.providers.contracts import ProviderName
+from vestry.runtime.providers.openai_models import OPENAI_MODELS
 
 # GLM-5.2 has three effective product modes. The remaining API values are
 # compatibility aliases: minimal→none, low/medium→high, xhigh→max.
@@ -87,6 +88,19 @@ def _qwen_mode(
 
 
 CHAT_MODEL_MODES: tuple[ChatModelMode, ...] = (
+    *(
+        ChatModelMode(
+            id=f"{provider.value}:{model.id}:effort:{effort}",
+            provider=provider,
+            provider_model=model.id,
+            label=model.label,
+            thinking=effort != "none",
+            reasoning_effort=effort,
+        )
+        for provider in (ProviderName.OPENAI, ProviderName.CHATGPT)
+        for model in OPENAI_MODELS
+        for effort in model.efforts
+    ),
     ChatModelMode(
         id="fast",
         provider=ProviderName.XAI,
@@ -212,7 +226,7 @@ def resolve_chat_model_mode(mode_id: str | None) -> ChatModelMode:
     for mode in CHAT_MODEL_MODES:
         if mode.id == normalized:
             return mode
-    if raw.startswith("deepseek-"):
+    if raw.startswith(("deepseek-", "openai:", "chatgpt:")):
         raise ValueError(f"Unsupported chat model mode: {raw}")
     return resolve_chat_model_mode(DEFAULT_CHAT_MODEL_MODE_ID)
 
@@ -290,6 +304,8 @@ def provider_options_for_chat_model_mode(
 
 
 def _provider_options_for_mode(mode: ChatModelMode) -> dict[str, Any] | None:
+    if mode.provider in {ProviderName.OPENAI, ProviderName.CHATGPT}:
+        return {"reasoning_effort": mode.reasoning_effort}
     if mode.provider not in {
         ProviderName.GLM,
         ProviderName.DEEPSEEK,

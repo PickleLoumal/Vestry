@@ -17,6 +17,7 @@ from vestry.config import settings
 from vestry.infrastructure.ai_usage import record_ai_usage
 from vestry.infrastructure.clients.deepseek_responses import DeepSeekResponsesClient
 from vestry.infrastructure.clients.glm_responses import GLMResponsesClient
+from vestry.infrastructure.clients.openai_responses import OpenAIResponsesClient
 from vestry.infrastructure.clients.qwen_responses import QwenResponsesClient
 from vestry.infrastructure.clients.response_turn_adapter import (
     extract_response_delta_text,
@@ -74,7 +75,10 @@ def _get_xai_client():
 class AsyncLLMClient:
     def __init__(
         self,
-        provider: Literal["xai", "gemini", "glm", "deepseek", "qwen"] | None = None,
+        provider: Literal[
+            "xai", "gemini", "glm", "deepseek", "qwen", "openai", "chatgpt"
+        ]
+        | None = None,
         timeout: int = 120,
         provider_options: dict[str, Any] | None = None,
         *,
@@ -84,7 +88,12 @@ class AsyncLLMClient:
         self._provider = provider or settings.llm_provider
         self._provider_options = dict(provider_options or {})
 
-        if self._provider == "xai":
+        if self._provider in {"openai", "chatgpt"}:
+            self._model = model or settings.openai_model
+            self._responses = OpenAIResponsesClient(
+                provider=self._provider, timeout=timeout
+            )
+        elif self._provider == "xai":
             self._model = model or settings.xai_model
             self._responses = XAIResponsesClient(
                 base_url=_PROVIDER_BASE_URLS["xai"],
@@ -114,7 +123,9 @@ class AsyncLLMClient:
         else:
             raise ValueError(f"Unknown provider: {self._provider}")
 
-        if self._provider == "gemini":
+        if self._provider in {"openai", "chatgpt"}:
+            self._base_url = settings.openai_base_url
+        elif self._provider == "gemini":
             self._base_url = settings.gemini_openai_compatible_base()
         elif self._provider == "glm":
             self._base_url = settings.glm_base_url
@@ -144,11 +155,13 @@ class AsyncLLMClient:
 
     @property
     def enabled(self) -> bool:
+        if self._provider in {"openai", "chatgpt"}:
+            return self._responses.enabled
         if self._provider == "xai":
             return bool(self._api_key())
         if self._provider == "gemini":
             return bool(self._api_key())
-        if self._provider in {"glm", "deepseek", "qwen"}:
+        if self._provider in {"glm", "deepseek", "qwen", "openai", "chatgpt"}:
             return bool(self._api_key())
         return False
 
@@ -158,6 +171,8 @@ class AsyncLLMClient:
 
     def _api_key(self) -> str | None:
         fallbacks = {
+            "openai": settings.openai_api_key,
+            "chatgpt": None,
             "xai": settings.xai_api_key or settings.grok_api_key,
             "gemini": settings.gemini_api_key,
             "glm": settings.glm_api_key,
@@ -262,7 +277,7 @@ class AsyncLLMClient:
 
         effective_model = model or self._model
 
-        if self._provider in {"xai", "glm", "deepseek", "qwen"}:
+        if self._provider in {"xai", "glm", "deepseek", "qwen", "openai", "chatgpt"}:
             try:
                 stream = await self._responses.create(
                     model=effective_model,
@@ -272,7 +287,8 @@ class AsyncLLMClient:
                     stream=True,
                     extra_body=(
                         {"provider_options": provider_options or self._provider_options}
-                        if self._provider in {"glm", "deepseek", "qwen"}
+                        if self._provider
+                        in {"glm", "deepseek", "qwen", "openai", "chatgpt"}
                         and (provider_options or self._provider_options)
                         else None
                     ),
@@ -352,7 +368,7 @@ class AsyncLLMClient:
 
         effective_model = model or self._model
 
-        if self._provider in {"xai", "glm", "deepseek", "qwen"}:
+        if self._provider in {"xai", "glm", "deepseek", "qwen", "openai", "chatgpt"}:
             try:
                 response_tools = [self._normalize_response_tool(tool) for tool in tools]
                 stream = await self._responses.create(
@@ -364,7 +380,8 @@ class AsyncLLMClient:
                     stream=True,
                     extra_body=(
                         {"provider_options": self._provider_options}
-                        if self._provider in {"glm", "deepseek", "qwen"}
+                        if self._provider
+                        in {"glm", "deepseek", "qwen", "openai", "chatgpt"}
                         and self._provider_options
                         else None
                     ),
@@ -492,11 +509,12 @@ class AsyncLLMClient:
 
         effective_model = model or self._model
 
-        if self._provider in {"xai", "glm", "deepseek", "qwen"}:
+        if self._provider in {"xai", "glm", "deepseek", "qwen", "openai", "chatgpt"}:
             try:
                 tools = (
                     [{"type": "web_search"}]
-                    if enable_web_search and self._provider == "xai"
+                    if enable_web_search
+                    and self._provider in {"xai", "openai", "chatgpt"}
                     else None
                 )
                 response_kwargs: dict[str, Any] = {
@@ -514,7 +532,7 @@ class AsyncLLMClient:
                     else self._provider_options
                 )
                 if (
-                    self._provider in {"glm", "deepseek", "qwen"}
+                    self._provider in {"glm", "deepseek", "qwen", "openai", "chatgpt"}
                     and effective_provider_options
                 ):
                     response_kwargs["extra_body"] = {

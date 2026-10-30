@@ -8,11 +8,12 @@ import {
   effortOptionsForProvider,
   getModelById,
   isAllowedChatModelId,
+  providerForChatModel,
 } from './chatModelSelection'
 
 describe('current DeepSeek model catalog', () => {
   it('offers V4.1 Flash and Pro and binds the real API model id', () => {
-    expect(CHAT_MODEL_PROVIDERS).toHaveLength(2)
+    expect(CHAT_MODEL_PROVIDERS.filter((provider) => provider.provider === 'deepseek')).toHaveLength(2)
     expect(SETTINGS_MODEL_PROVIDERS).toEqual(CHAT_MODEL_PROVIDERS)
     const provider = CHAT_MODEL_PROVIDERS[0]
     expect(provider.providerModel).toBe('deepseek-flash')
@@ -47,6 +48,20 @@ describe('current DeepSeek model catalog', () => {
       expect(getModelById(id).id).toBe(DEFAULT_CHAT_MODEL_ID)
     }
   })
+})
+
+it('round-trips every OpenAI and ChatGPT model and effort without crossing credential identities', () => {
+  const providers = CHAT_MODEL_PROVIDERS.filter((item) => ['openai', 'chatgpt'].includes(item.provider))
+  expect(providers).toHaveLength(6)
+  for (const provider of providers) {
+    for (const effort of effortOptionsForProvider(provider)) {
+      const mode = chatModelIdForEffort(provider, effort)
+      expect(isAllowedChatModelId(mode)).toBe(true)
+      expect(providerForChatModel(mode).key).toBe(provider.key)
+      expect(getModelById(mode).provider).toBe(provider.provider)
+      expect(chatModelReasoningEffort(mode)).toBe(effort)
+    }
+  }
 })
 
 it('keeps the supported Pro model and its effort', () => {

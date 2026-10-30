@@ -5,13 +5,13 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { AutomationResponse } from './automationResponse';
-import type { AutomationRunResponse } from './automationRunResponse';
+import type { AutomationResponse } from './automationResponse'
+import type { AutomationRunResponse } from './automationRunResponse'
 
 /**
  * Overview identities and their latest updated result, without full history.
  */
 export interface AutomationOverviewResponse {
-  automations: AutomationResponse[];
-  runs: AutomationRunResponse[];
+  automations: AutomationResponse[]
+  runs: AutomationRunResponse[]
 }

@@ -26,6 +26,7 @@ docs/architecture/*
 !docs/architecture/vestry-loop.md
 !docs/architecture/formula-scope-composition.md
 !docs/architecture/desktop-updates.md
+!docs/architecture/openai-chatgpt.md
 .agent/
 .agents/
 # Keep explicitly listed repo-owned Vestry skills versionable.
@@ -77,6 +78,7 @@ docs/architecture/*
 .claude/
 data/
 .venv/
+venv/
 .cursorignore
 .cursor/
 .cursorrules

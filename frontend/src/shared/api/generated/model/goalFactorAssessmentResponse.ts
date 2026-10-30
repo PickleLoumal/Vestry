@@ -14,6 +14,7 @@ export interface GoalFactorAssessmentResponse {
   label: string
   health: GoalHealth
   signed_gap?: string | null
+  shortfall_to_healthy?: string | null
   normalized_margin?: string | null
   observation: GoalFactorObservationResponse
 }

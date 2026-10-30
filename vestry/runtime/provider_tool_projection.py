@@ -228,6 +228,65 @@ def _freeze_declarations(
     return tuple(frozen)
 
 
+def _strict_schema_compatible(schema: object) -> bool:
+    """Do not alter optional/default/free-form argument semantics to force strict."""
+    if not isinstance(schema, Mapping):
+        return True
+    if schema.get("type") == "object":
+        properties = schema.get("properties", {})
+        if schema.get("additionalProperties") is not False:
+            return False
+        if set(schema.get("required", ())) != set(properties):
+            return False
+    for key, value in schema.items():
+        if key in {"properties", "$defs", "definitions"} and isinstance(value, Mapping):
+            if not all(_strict_schema_compatible(child) for child in value.values()):
+                return False
+        elif key in {"items", "anyOf", "oneOf", "allOf"}:
+            children = value if isinstance(value, (list, tuple)) else (value,)
+            if not all(_strict_schema_compatible(child) for child in children):
+                return False
+    return True
+
+
+def _openai_responses_declarations(
+    tools: Iterable[Mapping[str, Any]],
+    *,
+    subscription: bool,
+) -> list[dict[str, Any]]:
+    functions: list[dict[str, Any]] = []
+    native: list[dict[str, Any]] = []
+    for tool in tools:
+        item = thaw_json_value(tool)
+        if item.get("type") == "namespace":
+            if item.get("name") != "vestry":
+                raise ValueError("Unsupported OpenAI function namespace")
+            nested = _openai_responses_declarations(
+                item.get("tools", ()), subscription=False
+            )
+            functions.extend(nested)
+        elif item.get("type") == "function":
+            _function_name_and_parameters(item)
+            if "strict" not in item:
+                item["strict"] = _strict_schema_compatible(item["parameters"])
+            functions.append(item)
+        elif item.get("type") == "web_search":
+            native.append(item)
+        else:
+            raise ValueError(f"Unsupported Vestry OpenAI tool: {item.get('type')}")
+    if subscription and functions:
+        return [
+            *native,
+            {
+                "type": "namespace",
+                "name": "vestry",
+                "description": "Vestry tools",
+                "tools": functions,
+            },
+        ]
+    return [*native, *functions]
+
+
 def project_provider_tools(
     provider: str | None,
     tools: Iterable[Mapping[str, Any]],
@@ -237,7 +296,12 @@ def project_provider_tools(
     """Return the exact provider request declarations for one tool snapshot."""
 
     materialized = tuple(tools)
-    if provider in {"glm", "qwen"}:
+    if provider in {"openai", "chatgpt"}:
+        wire_format = "responses"
+        projected = _openai_responses_declarations(
+            materialized, subscription=provider == "chatgpt"
+        )
+    elif provider in {"glm", "qwen"}:
         wire_format: ProviderToolWireFormat = "openai_chat"
         projected = _openai_chat_declarations(materialized)
     elif provider == "deepseek":
@@ -261,12 +325,17 @@ def project_provider_tools(
 def _responses_function_names(
     declarations: Iterable[Mapping[str, Any]],
 ) -> set[str]:
-    return {
+    declarations = tuple(declarations)
+    names = {
         name
         for declaration in declarations
         if declaration.get("type") == "function"
         and isinstance(name := declaration.get("name"), str)
     }
+    for declaration in declarations:
+        if declaration.get("type") == "namespace":
+            names.update(_responses_function_names(declaration.get("tools", ())))
+    return names
 
 
 def _openai_chat_function_names(

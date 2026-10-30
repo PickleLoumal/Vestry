@@ -6,9 +6,9 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { WikiPage } from './wikiPage'
-import type { WikiRestoreInputReferences } from './wikiRestoreInputReferences'
+import type { WikiRestoreReferences } from './wikiRestoreReferences'
 
-export interface WikiRestoreInput {
+export interface WikiRestore {
   page: WikiPage
-  references?: WikiRestoreInputReferences
+  references?: WikiRestoreReferences
 }

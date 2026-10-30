@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -20,7 +20,7 @@ def usage_records(monkeypatch):
         return SimpleNamespace(
             **kwargs,
             fallback_provider_request_id="test-attempt",
-            request_started_at=datetime.now(timezone.utc),
+            request_started_at=datetime.now(UTC),
         )
 
     started = AsyncMock(side_effect=start)
@@ -46,7 +46,7 @@ def install_transport(monkeypatch, handler):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "provider", ["glm", "voyage", "deepseek", "qwen", "xai", "gemini"]
+    "provider", ["glm", "voyage", "deepseek", "qwen", "xai", "gemini", "openai"]
 )
 async def test_checks_real_provider_contract_with_submitted_key(
     monkeypatch, provider, usage_records

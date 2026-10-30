@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { LEGACY_DEEPSEEK_MODEL_PREFERENCES } from './chatModelPreferenceMigration'
 
 import deepseekIconUrl from '@/assets/icons/deepseek.svg'
+import openaiIconUrl from '@/assets/icons/openai.svg'
 
 const BrandIcon = ({ src, size = 16 }: { src: string; size?: number }) => (
   <img
@@ -14,12 +15,12 @@ const BrandIcon = ({ src, size = 16 }: { src: string; size?: number }) => (
   />
 )
 
-export const CHAT_REASONING_EFFORTS = ['off', 'low', 'high', 'max'] as const
+export const CHAT_REASONING_EFFORTS = ['off', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 export type ChatReasoningEffort = (typeof CHAT_REASONING_EFFORTS)[number]
 
 export type ModelSelection = {
   id: string
-  provider: 'xai' | 'gemini' | 'glm' | 'deepseek' | 'qwen'
+  provider: 'xai' | 'gemini' | 'glm' | 'deepseek' | 'qwen' | 'openai' | 'chatgpt'
   providerModel: string
   label: string
 }
@@ -71,6 +72,26 @@ export const CHAT_MODEL_PROVIDERS: ChatModelProvider[] = [
       max: 'deepseek-v4-pro-effort-max',
     },
   },
+  ...(['openai', 'chatgpt'] as const).flatMap((provider) =>
+    [
+      { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', allowsOff: false },
+      { id: 'gpt-6-astra', label: 'GPT-6 Astra', allowsOff: false },
+      { id: 'gpt-6-luna', label: 'GPT-6 Luna', allowsOff: true },
+    ].map((model): ChatModelProvider => ({
+      key: `${provider}:${model.id}`,
+      provider,
+      label: `${model.label} · ${provider === 'chatgpt' ? 'ChatGPT' : 'API'}`,
+      icon: (size) => <BrandIcon src={openaiIconUrl} size={size} />,
+      providerModel: model.id,
+      contextWindow: 1_050_000,
+      maxOutputTokens: 128_000,
+      supportsVision: true,
+      effortModeIds: Object.fromEntries(
+        CHAT_REASONING_EFFORTS.filter((effort) => effort !== 'off' || model.allowsOff)
+          .map((effort) => [effort, `${provider}:${model.id}:effort:${effort === 'off' ? 'none' : effort}`])
+      ),
+    }))
+  ),
 ]
 
 export const SETTINGS_MODEL_PROVIDERS = CHAT_MODEL_PROVIDERS
@@ -132,7 +153,7 @@ export function providerForChatModel(
 ): ChatModelProvider {
   const selection = resolveModel(id)
   return (
-    catalog.find((provider) => provider.providerModel === selection.providerModel) ??
+    catalog.find((provider) => provider.provider === selection.provider && provider.providerModel === selection.providerModel) ??
     catalog[0] ??
     CHAT_MODEL_PROVIDERS[0]
   )
@@ -169,8 +190,12 @@ export function chatReasoningEffortLabel(effort: ChatReasoningEffort): string {
       return 'Off'
     case 'low':
       return 'Low'
+    case 'medium':
+      return 'Medium'
     case 'high':
       return 'High'
+    case 'xhigh':
+      return 'Extra high'
     case 'max':
       return 'Max'
   }

@@ -156,6 +156,7 @@ def test_snapshot_is_verified_and_contains_portable_local_data(tmp_path: Path) -
     home = tmp_path / "home"
     home.mkdir()
     (home / "provider_credential_key").write_text("credential-key", encoding="utf-8")
+    (home / "chatgpt_credential_key.enc").write_bytes(b"synthetic-OS-wrapped-key")
     uploads = home / "uploads"
     uploads.mkdir()
     (uploads / "statement.csv").write_text("private", encoding="utf-8")
@@ -176,6 +177,8 @@ def test_snapshot_is_verified_and_contains_portable_local_data(tmp_path: Path) -
     assert manifest["databases"] == list(backups.DATABASES)
     assert "files/provider_credential_key" in manifest["files"]
     assert "files/uploads/statement.csv" in manifest["files"]
+    with tarfile.open(snapshot) as archive:
+        assert not any("chatgpt_credential_key" in item.name for item in archive)
 
 
 def test_snapshot_and_restore_preserve_database_acl(

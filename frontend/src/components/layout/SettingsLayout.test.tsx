@@ -75,7 +75,7 @@ describe('SettingsLayout', () => {
       </QueryClientProvider>
     )
 
-    expect(screen.getByRole('link', { name: 'API keys' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'AI providers' })).toHaveAttribute(
       'href',
       '/settings/ai-providers'
     )
@@ -145,7 +145,7 @@ describe('SettingsLayout', () => {
     act(() => setIconStyle('vestry'))
 
     fireEvent.change(search, { target: { value: 'keys' } })
-    expect(screen.getByRole('link', { name: 'API keys' }).querySelector('svg'))
+    expect(screen.getByRole('link', { name: 'AI providers' }).querySelector('svg'))
       .toHaveAttribute('data-vestry-icon', 'ui_keys')
     expect(screen.getByRole('button', { name: 'Clear search' }).querySelector('svg'))
       .toHaveAttribute('data-vestry-icon', 'ui_close')

@@ -7,5 +7,5 @@
  */
 
 export interface NotificationNextCycle {
-  at: string | null;
+  at: string | null
 }

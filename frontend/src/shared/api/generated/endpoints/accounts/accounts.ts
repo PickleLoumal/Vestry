@@ -25,10 +25,12 @@ import type {
   AccountActivitySummaryResponse,
   AccountArchiveResponse,
   AccountArchiveStateResponse,
-  AccountIdentitiesResponse,
+  AccountBalanceHistoryAccountsAccountIdBalanceHistoryGetParams,
+  AccountBalanceHistoryResponse,
   AccountCreateRequest,
   AccountCreateResponse,
   AccountDeleteResponse,
+  AccountIdentitiesResponse,
   AccountListResponse,
   AccountPreviewResponse,
   AccountResponse,
@@ -71,6 +73,297 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
     })
   }
   return result
+}
+
+export const getReadAccountIdentitiesAccountsIdentitiesGetUrl = () => {
+  return `/accounts/identities`
+}
+
+/**
+ * Use the full roster's owner and visibility boundary for label-only reads.
+ * @summary Read Account Identities
+ */
+export const readAccountIdentitiesAccountsIdentitiesGet = async (
+  options?: RequestInit
+): Promise<AccountIdentitiesResponse> => {
+  return customFetch<AccountIdentitiesResponse>(
+    getReadAccountIdentitiesAccountsIdentitiesGetUrl(),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getReadAccountIdentitiesAccountsIdentitiesGetQueryKey = () => {
+  return [`/accounts/identities`] as const
+}
+
+export const getReadAccountIdentitiesAccountsIdentitiesGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>,
+  TError = HTTPValidationError,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>,
+      TError,
+      TData
+    >
+  >
+}) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey = queryOptions?.queryKey ?? getReadAccountIdentitiesAccountsIdentitiesGetQueryKey()
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>
+  > = () => readAccountIdentitiesAccountsIdentitiesGet()
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ReadAccountIdentitiesAccountsIdentitiesGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>
+>
+export type ReadAccountIdentitiesAccountsIdentitiesGetQueryError = HTTPValidationError
+
+export function useReadAccountIdentitiesAccountsIdentitiesGet<
+  TData = Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>,
+  TError = HTTPValidationError,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>,
+          TError,
+          Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useReadAccountIdentitiesAccountsIdentitiesGet<
+  TData = Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>,
+          TError,
+          Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useReadAccountIdentitiesAccountsIdentitiesGet<
+  TData = Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read Account Identities
+ */
+
+export function useReadAccountIdentitiesAccountsIdentitiesGet<
+  TData = Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getReadAccountIdentitiesAccountsIdentitiesGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
+
+  return withQueryKey(query, queryOptions.queryKey)
+}
+
+export const getReadAccountArchiveStateAccountsArchiveStateGetUrl = () => {
+  return `/accounts/archive-state`
+}
+
+/**
+ * Read archive identities without loading unrelated account financial facts.
+ * @summary Read Account Archive State
+ */
+export const readAccountArchiveStateAccountsArchiveStateGet = async (
+  options?: RequestInit
+): Promise<AccountArchiveStateResponse> => {
+  return customFetch<AccountArchiveStateResponse>(
+    getReadAccountArchiveStateAccountsArchiveStateGetUrl(),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getReadAccountArchiveStateAccountsArchiveStateGetQueryKey = () => {
+  return [`/accounts/archive-state`] as const
+}
+
+export const getReadAccountArchiveStateAccountsArchiveStateGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>,
+  TError = HTTPValidationError,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>,
+      TError,
+      TData
+    >
+  >
+}) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getReadAccountArchiveStateAccountsArchiveStateGetQueryKey()
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>
+  > = () => readAccountArchiveStateAccountsArchiveStateGet()
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ReadAccountArchiveStateAccountsArchiveStateGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>
+>
+export type ReadAccountArchiveStateAccountsArchiveStateGetQueryError = HTTPValidationError
+
+export function useReadAccountArchiveStateAccountsArchiveStateGet<
+  TData = Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>,
+  TError = HTTPValidationError,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>,
+          TError,
+          Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useReadAccountArchiveStateAccountsArchiveStateGet<
+  TData = Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>,
+          TError,
+          Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useReadAccountArchiveStateAccountsArchiveStateGet<
+  TData = Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read Account Archive State
+ */
+
+export function useReadAccountArchiveStateAccountsArchiveStateGet<
+  TData = Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getReadAccountArchiveStateAccountsArchiveStateGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
+
+  return withQueryKey(query, queryOptions.queryKey)
 }
 
 export const getPreviewAccountReconciliationAccountsAccountIdReconciliationsPreviewPostUrl = (
@@ -717,6 +1010,193 @@ export function useGetAccountReconciliationAccountsAccountIdReconciliationsRecon
       reconciliationId,
       options
     )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
+
+  return withQueryKey(query, queryOptions.queryKey)
+}
+
+export const getAccountBalanceHistoryAccountsAccountIdBalanceHistoryGetUrl = (
+  accountId: string,
+  params?: AccountBalanceHistoryAccountsAccountIdBalanceHistoryGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/accounts/${accountId}/balance-history?${stringifiedParams}`
+    : `/accounts/${accountId}/balance-history`
+}
+
+/**
+ * @summary Account Balance History
+ */
+export const accountBalanceHistoryAccountsAccountIdBalanceHistoryGet = async (
+  accountId: string,
+  params?: AccountBalanceHistoryAccountsAccountIdBalanceHistoryGetParams,
+  options?: RequestInit
+): Promise<AccountBalanceHistoryResponse> => {
+  return customFetch<AccountBalanceHistoryResponse>(
+    getAccountBalanceHistoryAccountsAccountIdBalanceHistoryGetUrl(accountId, params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getAccountBalanceHistoryAccountsAccountIdBalanceHistoryGetQueryKey = (
+  accountId: string,
+  params?: AccountBalanceHistoryAccountsAccountIdBalanceHistoryGetParams
+) => {
+  return [`/accounts/${accountId}/balance-history`, ...(params ? [params] : [])] as const
+}
+
+export const getAccountBalanceHistoryAccountsAccountIdBalanceHistoryGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof accountBalanceHistoryAccountsAccountIdBalanceHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  params?: AccountBalanceHistoryAccountsAccountIdBalanceHistoryGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof accountBalanceHistoryAccountsAccountIdBalanceHistoryGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getAccountBalanceHistoryAccountsAccountIdBalanceHistoryGetQueryKey(accountId, params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof accountBalanceHistoryAccountsAccountIdBalanceHistoryGet>>
+  > = () => accountBalanceHistoryAccountsAccountIdBalanceHistoryGet(accountId, params)
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: accountId !== null && accountId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof accountBalanceHistoryAccountsAccountIdBalanceHistoryGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type AccountBalanceHistoryAccountsAccountIdBalanceHistoryGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof accountBalanceHistoryAccountsAccountIdBalanceHistoryGet>>
+>
+export type AccountBalanceHistoryAccountsAccountIdBalanceHistoryGetQueryError = HTTPValidationError
+
+export function useAccountBalanceHistoryAccountsAccountIdBalanceHistoryGet<
+  TData = Awaited<ReturnType<typeof accountBalanceHistoryAccountsAccountIdBalanceHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  params: undefined | AccountBalanceHistoryAccountsAccountIdBalanceHistoryGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof accountBalanceHistoryAccountsAccountIdBalanceHistoryGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof accountBalanceHistoryAccountsAccountIdBalanceHistoryGet>>,
+          TError,
+          Awaited<ReturnType<typeof accountBalanceHistoryAccountsAccountIdBalanceHistoryGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useAccountBalanceHistoryAccountsAccountIdBalanceHistoryGet<
+  TData = Awaited<ReturnType<typeof accountBalanceHistoryAccountsAccountIdBalanceHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  params?: AccountBalanceHistoryAccountsAccountIdBalanceHistoryGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof accountBalanceHistoryAccountsAccountIdBalanceHistoryGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof accountBalanceHistoryAccountsAccountIdBalanceHistoryGet>>,
+          TError,
+          Awaited<ReturnType<typeof accountBalanceHistoryAccountsAccountIdBalanceHistoryGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useAccountBalanceHistoryAccountsAccountIdBalanceHistoryGet<
+  TData = Awaited<ReturnType<typeof accountBalanceHistoryAccountsAccountIdBalanceHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  params?: AccountBalanceHistoryAccountsAccountIdBalanceHistoryGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof accountBalanceHistoryAccountsAccountIdBalanceHistoryGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Account Balance History
+ */
+
+export function useAccountBalanceHistoryAccountsAccountIdBalanceHistoryGet<
+  TData = Awaited<ReturnType<typeof accountBalanceHistoryAccountsAccountIdBalanceHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  params?: AccountBalanceHistoryAccountsAccountIdBalanceHistoryGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof accountBalanceHistoryAccountsAccountIdBalanceHistoryGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAccountBalanceHistoryAccountsAccountIdBalanceHistoryGetQueryOptions(
+    accountId,
+    params,
+    options
+  )
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>
@@ -2265,6 +2745,102 @@ export const useUpdateCreditCardStatementManualCloseAccountsAccountIdStatementsS
       queryClient
     )
   }
+export const getUpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchUrl = (
+  accountId: string
+) => {
+  return `/accounts/${accountId}/current-cycle`
+}
+
+/**
+ * @summary Update Credit Card Current Cycle
+ */
+export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch = async (
+  accountId: string,
+  creditCardCycleUpdateRequest: CreditCardCycleUpdateRequest,
+  options?: RequestInit
+): Promise<CreditCardStatementResponse[]> => {
+  return customFetch<CreditCardStatementResponse[]>(
+    getUpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchUrl(accountId),
+    {
+      ...options,
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(creditCardCycleUpdateRequest),
+    }
+  )
+}
+
+export const getUpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch>>,
+    TError,
+    { accountId: string; data: CreditCardCycleUpdateRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch>>,
+  TError,
+  { accountId: string; data: CreditCardCycleUpdateRequest },
+  TContext
+> => {
+  const mutationKey = ['updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch>>,
+    { accountId: string; data: CreditCardCycleUpdateRequest }
+  > = (props) => {
+    const { accountId, data } = props ?? {}
+
+    return updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch(accountId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchMutationResult =
+  NonNullable<
+    Awaited<ReturnType<typeof updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch>>
+  >
+export type UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchMutationBody =
+  CreditCardCycleUpdateRequest
+export type UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Update Credit Card Current Cycle
+ */
+export const useUpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch>>,
+      TError,
+      { accountId: string; data: CreditCardCycleUpdateRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch>>,
+  TError,
+  { accountId: string; data: CreditCardCycleUpdateRequest },
+  TContext
+> => {
+  return useMutation(
+    getUpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchMutationOptions(options),
+    queryClient
+  )
+}
 export const getGetAccountAccountsAccountIdGetUrl = (accountId: string) => {
   return `/accounts/${accountId}`
 }
@@ -2985,256 +3561,4 @@ export const useRestoreAccountAccountsAccountIdRestorePost = <
     getRestoreAccountAccountsAccountIdRestorePostMutationOptions(options),
     queryClient
   )
-}
-
-export const getUpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchUrl = (
-  accountId: string
-) => {
-  return `/accounts/${accountId}/current-cycle`
-}
-
-/**
- * @summary Update Credit Card Current Cycle
- */
-export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch = async (
-  accountId: string,
-  creditCardCycleUpdateRequest: CreditCardCycleUpdateRequest,
-  options?: RequestInit
-): Promise<CreditCardStatementResponse[]> => {
-  return customFetch<CreditCardStatementResponse[]>(
-    getUpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchUrl(accountId),
-    {
-      ...options,
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(creditCardCycleUpdateRequest),
-    }
-  )
-}
-
-export const getUpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch>>,
-    TError,
-    { accountId: string; data: CreditCardCycleUpdateRequest },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch>>,
-  TError,
-  { accountId: string; data: CreditCardCycleUpdateRequest },
-  TContext
-> => {
-  const mutationKey = ['updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch>>,
-    { accountId: string; data: CreditCardCycleUpdateRequest }
-  > = (props) => {
-    const { accountId, data } = props ?? {}
-
-    return updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch(accountId, data)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchMutationResult =
-  NonNullable<
-    Awaited<ReturnType<typeof updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch>>
-  >
-export type UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchMutationBody =
-  CreditCardCycleUpdateRequest
-export type UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchMutationError =
-  HTTPValidationError
-
-/**
- * @summary Update Credit Card Current Cycle
- */
-export const useUpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch>>,
-      TError,
-      { accountId: string; data: CreditCardCycleUpdateRequest },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch>>,
-  TError,
-  { accountId: string; data: CreditCardCycleUpdateRequest },
-  TContext
-> => {
-  return useMutation(
-    getUpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchMutationOptions(options),
-    queryClient
-  )
-}
-
-export const getReadAccountArchiveStateAccountsArchiveStateGetUrl = () => {
-  return `/accounts/archive-state`
-}
-
-/**
- * Read archive identities without loading unrelated account financial facts.
- * @summary Read Account Archive State
- */
-export const readAccountArchiveStateAccountsArchiveStateGet = async (
-  options?: RequestInit
-): Promise<AccountArchiveStateResponse> => {
-  return customFetch<AccountArchiveStateResponse>(
-    getReadAccountArchiveStateAccountsArchiveStateGetUrl(),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
-}
-
-export const getReadAccountArchiveStateAccountsArchiveStateGetQueryKey = () => {
-  return [`/accounts/archive-state`] as const
-}
-
-export const getReadAccountArchiveStateAccountsArchiveStateGetQueryOptions = <
-  TData = Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>,
-  TError = HTTPValidationError,
->(options?: {
-  query?: UseQueryOptions<
-    Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>,
-    TError,
-    TData
-  >
-}) => {
-  const { query: queryOptions } = options ?? {}
-
-  const queryKey =
-    queryOptions?.queryKey ?? getReadAccountArchiveStateAccountsArchiveStateGetQueryKey()
-
-  const queryFn: QueryFunction<
-    Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>
-  > = () => readAccountArchiveStateAccountsArchiveStateGet()
-
-  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>,
-    TError,
-    TData
-  > & { queryKey: QueryKey }
-}
-
-export type ReadAccountArchiveStateAccountsArchiveStateGetQueryResult = NonNullable<
-  Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>
->
-export type ReadAccountArchiveStateAccountsArchiveStateGetQueryError = HTTPValidationError
-
-/**
- * @summary Read Account Archive State
- */
-
-export function useReadAccountArchiveStateAccountsArchiveStateGet<
-  TData = Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>,
-  TError = HTTPValidationError,
->(options?: {
-  query?: UseQueryOptions<
-    Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>,
-    TError,
-    TData
-  >
-}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
-  const queryOptions = getReadAccountArchiveStateAccountsArchiveStateGetQueryOptions(options)
-
-  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
-    queryKey: QueryKey
-  }
-
-  return withQueryKey(query, queryOptions.queryKey)
-}
-
-export const getReadAccountIdentitiesAccountsIdentitiesGetUrl = () => {
-  return `/accounts/identities`
-}
-
-/**
- * Use the full roster's owner and visibility boundary for label-only reads.
- * @summary Read Account Identities
- */
-export const readAccountIdentitiesAccountsIdentitiesGet = async (
-  options?: RequestInit
-): Promise<AccountIdentitiesResponse> => {
-  return customFetch<AccountIdentitiesResponse>(
-    getReadAccountIdentitiesAccountsIdentitiesGetUrl(),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
-}
-
-export const getReadAccountIdentitiesAccountsIdentitiesGetQueryKey = () => {
-  return [`/accounts/identities`] as const
-}
-
-export const getReadAccountIdentitiesAccountsIdentitiesGetQueryOptions = <
-  TData = Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>,
-  TError = HTTPValidationError,
->(options?: {
-  query?: UseQueryOptions<
-    Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>,
-    TError,
-    TData
-  >
-}) => {
-  const { query: queryOptions } = options ?? {}
-
-  const queryKey = queryOptions?.queryKey ?? getReadAccountIdentitiesAccountsIdentitiesGetQueryKey()
-
-  const queryFn: QueryFunction<
-    Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>
-  > = () => readAccountIdentitiesAccountsIdentitiesGet()
-
-  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>,
-    TError,
-    TData
-  > & { queryKey: QueryKey }
-}
-
-export type ReadAccountIdentitiesAccountsIdentitiesGetQueryResult = NonNullable<
-  Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>
->
-export type ReadAccountIdentitiesAccountsIdentitiesGetQueryError = HTTPValidationError
-
-/**
- * @summary Read Account Identities
- */
-
-export function useReadAccountIdentitiesAccountsIdentitiesGet<
-  TData = Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>,
-  TError = HTTPValidationError,
->(options?: {
-  query?: UseQueryOptions<
-    Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>,
-    TError,
-    TData
-  >
-}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
-  const queryOptions = getReadAccountIdentitiesAccountsIdentitiesGetQueryOptions(options)
-
-  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
-    queryKey: QueryKey
-  }
-
-  return withQueryKey(query, queryOptions.queryKey)
 }

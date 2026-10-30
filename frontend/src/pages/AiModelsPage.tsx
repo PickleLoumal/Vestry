@@ -28,7 +28,7 @@ import { toast } from 'sonner'
 
 type DraftSlot = {
   slot: string
-  provider: 'xai' | 'gemini' | 'glm' | 'deepseek' | 'qwen' | 'typesafe'
+  provider: ModelSlotApi['provider']
   model: string
   modeId: string | null
   enabled: boolean

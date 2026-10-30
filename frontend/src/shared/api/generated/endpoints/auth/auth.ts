@@ -278,6 +278,89 @@ export const useSyncUserSessionAuthSessionPost = <TError = HTTPValidationError, 
 > => {
   return useMutation(getSyncUserSessionAuthSessionPostMutationOptions(options), queryClient)
 }
+export const getSyncPromptReportingSessionAuthPromptReportingSessionPostUrl = () => {
+  return `/auth/prompt-reporting-session`
+}
+
+/**
+ * @summary Sync Prompt Reporting Session
+ */
+export const syncPromptReportingSessionAuthPromptReportingSessionPost = async (
+  options?: RequestInit
+): Promise<void> => {
+  return customFetch<void>(getSyncPromptReportingSessionAuthPromptReportingSessionPostUrl(), {
+    ...options,
+    method: 'POST',
+  })
+}
+
+export const getSyncPromptReportingSessionAuthPromptReportingSessionPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof syncPromptReportingSessionAuthPromptReportingSessionPost>>,
+    TError,
+    void,
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof syncPromptReportingSessionAuthPromptReportingSessionPost>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ['syncPromptReportingSessionAuthPromptReportingSessionPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof syncPromptReportingSessionAuthPromptReportingSessionPost>>,
+    void
+  > = () => {
+    return syncPromptReportingSessionAuthPromptReportingSessionPost()
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type SyncPromptReportingSessionAuthPromptReportingSessionPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof syncPromptReportingSessionAuthPromptReportingSessionPost>>
+>
+
+export type SyncPromptReportingSessionAuthPromptReportingSessionPostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Sync Prompt Reporting Session
+ */
+export const useSyncPromptReportingSessionAuthPromptReportingSessionPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof syncPromptReportingSessionAuthPromptReportingSessionPost>>,
+      TError,
+      void,
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof syncPromptReportingSessionAuthPromptReportingSessionPost>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(
+    getSyncPromptReportingSessionAuthPromptReportingSessionPostMutationOptions(options),
+    queryClient
+  )
+}
 export const getUserMeAuthMeGetUrl = () => {
   return `/auth/me`
 }
@@ -551,87 +634,4 @@ export const useUploadUserAvatarAuthMeAvatarPost = <
   TContext
 > => {
   return useMutation(getUploadUserAvatarAuthMeAvatarPostMutationOptions(options), queryClient)
-}
-export const getSyncPromptReportingSessionAuthPromptReportingSessionPostUrl = () => {
-  return `/auth/prompt-reporting-session`
-}
-
-/**
- * @summary Sync Prompt Reporting Session
- */
-export const syncPromptReportingSessionAuthPromptReportingSessionPost = async (
-  options?: RequestInit
-): Promise<void> => {
-  return customFetch<void>(getSyncPromptReportingSessionAuthPromptReportingSessionPostUrl(), {
-    ...options,
-    method: 'POST',
-  })
-}
-
-export const getSyncPromptReportingSessionAuthPromptReportingSessionPostMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof syncPromptReportingSessionAuthPromptReportingSessionPost>>,
-    TError,
-    void,
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof syncPromptReportingSessionAuthPromptReportingSessionPost>>,
-  TError,
-  void,
-  TContext
-> => {
-  const mutationKey = ['syncPromptReportingSessionAuthPromptReportingSessionPost']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof syncPromptReportingSessionAuthPromptReportingSessionPost>>,
-    void
-  > = () => {
-    return syncPromptReportingSessionAuthPromptReportingSessionPost()
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type SyncPromptReportingSessionAuthPromptReportingSessionPostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof syncPromptReportingSessionAuthPromptReportingSessionPost>>
->
-
-export type SyncPromptReportingSessionAuthPromptReportingSessionPostMutationError =
-  HTTPValidationError
-
-/**
- * @summary Sync Prompt Reporting Session
- */
-export const useSyncPromptReportingSessionAuthPromptReportingSessionPost = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof syncPromptReportingSessionAuthPromptReportingSessionPost>>,
-      TError,
-      void,
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof syncPromptReportingSessionAuthPromptReportingSessionPost>>,
-  TError,
-  void,
-  TContext
-> => {
-  return useMutation(
-    getSyncPromptReportingSessionAuthPromptReportingSessionPostMutationOptions(options),
-    queryClient
-  )
 }

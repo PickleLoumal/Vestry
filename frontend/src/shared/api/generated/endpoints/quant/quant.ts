@@ -365,6 +365,91 @@ export function useQuantOverviewPeriodQuantOverviewPeriodGet<
   return withQueryKey(query, queryOptions.queryKey)
 }
 
+export const getQuantFlowSummaryQuantFlowSummaryPostUrl = () => {
+  return `/quant/flow-summary`
+}
+
+/**
+ * Read the canonical flow facts without constructing a full deep scan.
+ * @summary Quant Flow Summary
+ */
+export const quantFlowSummaryQuantFlowSummaryPost = async (
+  quantFlowSummaryRequest?: QuantFlowSummaryRequest,
+  options?: RequestInit
+): Promise<QuantFlowSummary> => {
+  return customFetch<QuantFlowSummary>(getQuantFlowSummaryQuantFlowSummaryPostUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(quantFlowSummaryRequest),
+  })
+}
+
+export const getQuantFlowSummaryQuantFlowSummaryPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof quantFlowSummaryQuantFlowSummaryPost>>,
+    TError,
+    { data?: QuantFlowSummaryRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof quantFlowSummaryQuantFlowSummaryPost>>,
+  TError,
+  { data?: QuantFlowSummaryRequest },
+  TContext
+> => {
+  const mutationKey = ['quantFlowSummaryQuantFlowSummaryPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof quantFlowSummaryQuantFlowSummaryPost>>,
+    { data?: QuantFlowSummaryRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return quantFlowSummaryQuantFlowSummaryPost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type QuantFlowSummaryQuantFlowSummaryPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof quantFlowSummaryQuantFlowSummaryPost>>
+>
+export type QuantFlowSummaryQuantFlowSummaryPostMutationBody = QuantFlowSummaryRequest | undefined
+export type QuantFlowSummaryQuantFlowSummaryPostMutationError = HTTPValidationError
+
+/**
+ * @summary Quant Flow Summary
+ */
+export const useQuantFlowSummaryQuantFlowSummaryPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof quantFlowSummaryQuantFlowSummaryPost>>,
+      TError,
+      { data?: QuantFlowSummaryRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof quantFlowSummaryQuantFlowSummaryPost>>,
+  TError,
+  { data?: QuantFlowSummaryRequest },
+  TContext
+> => {
+  return useMutation(getQuantFlowSummaryQuantFlowSummaryPostMutationOptions(options), queryClient)
+}
 export const getQuantDeepscanQuantDeepscanPostUrl = () => {
   return `/quant/deepscan`
 }
@@ -629,87 +714,4 @@ export function useQuantCategoryMatrixQuantCategoryMatrixGet<
   }
 
   return withQueryKey(query, queryOptions.queryKey)
-}
-
-export const getQuantFlowSummaryQuantFlowSummaryPostUrl = () => {
-  return `/quant/flow-summary`
-}
-
-/**
- * Read the canonical flow facts without constructing a full deep scan.
- * @summary Quant Flow Summary
- */
-export const quantFlowSummaryQuantFlowSummaryPost = async (
-  quantFlowSummaryRequest?: QuantFlowSummaryRequest,
-  options?: RequestInit
-): Promise<QuantFlowSummary> => {
-  return customFetch<QuantFlowSummary>(getQuantFlowSummaryQuantFlowSummaryPostUrl(), {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...options?.headers },
-    body: JSON.stringify(quantFlowSummaryRequest),
-  })
-}
-
-export const getQuantFlowSummaryQuantFlowSummaryPostMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof quantFlowSummaryQuantFlowSummaryPost>>,
-    TError,
-    { data?: QuantFlowSummaryRequest },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof quantFlowSummaryQuantFlowSummaryPost>>,
-  TError,
-  { data?: QuantFlowSummaryRequest },
-  TContext
-> => {
-  const mutationKey = ['quantFlowSummaryQuantFlowSummaryPost']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof quantFlowSummaryQuantFlowSummaryPost>>,
-    { data?: QuantFlowSummaryRequest }
-  > = (props) => {
-    const { data } = props ?? {}
-
-    return quantFlowSummaryQuantFlowSummaryPost(data)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type QuantFlowSummaryQuantFlowSummaryPostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof quantFlowSummaryQuantFlowSummaryPost>>
->
-export type QuantFlowSummaryQuantFlowSummaryPostMutationBody = QuantFlowSummaryRequest | undefined
-export type QuantFlowSummaryQuantFlowSummaryPostMutationError = HTTPValidationError
-
-/**
- * @summary Quant Flow Summary
- */
-export const useQuantFlowSummaryQuantFlowSummaryPost = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof quantFlowSummaryQuantFlowSummaryPost>>,
-    TError,
-    { data?: QuantFlowSummaryRequest },
-    TContext
-  >
-}): UseMutationResult<
-  Awaited<ReturnType<typeof quantFlowSummaryQuantFlowSummaryPost>>,
-  TError,
-  { data?: QuantFlowSummaryRequest },
-  TContext
-> => {
-  return useMutation(getQuantFlowSummaryQuantFlowSummaryPostMutationOptions(options))
 }

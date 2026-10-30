@@ -480,6 +480,10 @@ export function AiUsagePage() {
     <AiCurrencyProvider value={conversion}>
       <SettingsPage title={SETTINGS_PAGES.usage.text}>
         <TokenActivity />
+        <p className="text-sm text-muted-foreground">
+          ChatGPT plan limits are managed in ChatGPT.{' '}
+          <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">Manage usage</a>
+        </p>
         <PeriodSelector
           value={period}
           onChange={(next) => {

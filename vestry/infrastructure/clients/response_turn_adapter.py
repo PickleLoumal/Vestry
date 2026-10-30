@@ -85,9 +85,11 @@ def extract_response_text(response: object) -> str:
             ):
                 continue
             for part in content:
-                if _field(part, "type") != "output_text":
+                if _field(part, "type") not in {"output_text", "refusal"}:
                     continue
-                text = _field(part, "text")
+                text = _field(
+                    part, "refusal" if _field(part, "type") == "refusal" else "text"
+                )
                 if isinstance(text, str) and text:
                     text_parts.append(text)
     nested_text = "".join(text_parts).strip()

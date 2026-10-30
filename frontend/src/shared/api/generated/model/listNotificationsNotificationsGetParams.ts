@@ -7,14 +7,16 @@
  */
 
 export type ListNotificationsNotificationsGetParams = {
-category?: ('memory' | 'subscription' | 'installment' | 'budget' | 'usage' | 'automation')[] | null;
-unread?: boolean;
-favorite?: boolean;
-show_snoozed?: boolean;
-before?: number | null;
-/**
- * @minimum 1
- * @maximum 100
- */
-limit?: number;
-};
+  category?:
+    | ('memory' | 'subscription' | 'installment' | 'budget' | 'usage' | 'automation')[]
+    | null
+  unread?: boolean
+  favorite?: boolean
+  show_snoozed?: boolean
+  before?: number | null
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number
+}

@@ -4,40 +4,6 @@
  */
 
 export interface paths {
-    "/auth/prompt-reporting-session": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Sync Prompt Reporting Session */
-        post: operations["sync_prompt_reporting_session_auth_prompt_reporting_session_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/automations/insights": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Overview Insights */
-        get: operations["overview_insights_automations_insights_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/account/reset": {
         parameters: {
             query?: never;
@@ -235,6 +201,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sync/pairing-qr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pairing Qr
+         * @description Issue a binding only from the authenticated desktop loopback interface.
+         */
+        post: operations["pairing_qr_sync_pairing_qr_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -283,6 +269,23 @@ export interface paths {
          * @description Exchange the renderer's Supabase identity for one local desktop session.
          */
         post: operations["sync_user_session_auth_session_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/prompt-reporting-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sync Prompt Reporting Session */
+        post: operations["sync_prompt_reporting_session_auth_prompt_reporting_session_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -407,6 +410,108 @@ export interface paths {
         };
         /** Get Ai Token Activity */
         get: operations["get_ai_token_activity_ai_usage_activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Notifications */
+        get: operations["list_notifications_notifications_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Mark Notifications Read */
+        patch: operations["mark_notifications_read_notifications_read_patch"];
+        trace?: never;
+    };
+    "/notifications/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Notifications */
+        patch: operations["update_notifications_notifications_state_patch"];
+        trace?: never;
+    };
+    "/notifications/{notification_id}/next-cycle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Notification Next Cycle */
+        get: operations["notification_next_cycle_notifications__notification_id__next_cycle_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/{notification_id}/memory-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Notification Memory Changes */
+        get: operations["notification_memory_changes_notifications__notification_id__memory_changes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/{notification_id}/memory-source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Notification Memory Source */
+        get: operations["notification_memory_source_notifications__notification_id__memory_source_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -741,6 +846,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/memory/topic-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Memory Topic History */
+        get: operations["memory_topic_history_memory_topic_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/auth/login": {
         parameters: {
             query?: never;
@@ -921,6 +1043,23 @@ export interface paths {
          * @description Owner-scoped daily booking counts in the authenticated profile timezone.
          */
         get: operations["bookkeeping_activity_transactions_activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transactions/subscription-charge-counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Subscription Charge Counts */
+        get: operations["read_subscription_charge_counts_transactions_subscription_charge_counts_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1129,6 +1268,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accounts/identities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Account Identities
+         * @description Use the full roster's owner and visibility boundary for label-only reads.
+         */
+        get: operations["read_account_identities_accounts_identities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/archive-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Account Archive State
+         * @description Read archive identities without loading unrelated account financial facts.
+         */
+        get: operations["read_account_archive_state_accounts_archive_state_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts/{account_id}/reconciliations/preview": {
         parameters: {
             query?: never;
@@ -1189,6 +1368,23 @@ export interface paths {
         };
         /** Get Account Reconciliation */
         get: operations["get_account_reconciliation_accounts__account_id__reconciliations__reconciliation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{account_id}/balance-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Account Balance History */
+        get: operations["account_balance_history_accounts__account_id__balance_history_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1371,6 +1567,23 @@ export interface paths {
         head?: never;
         /** Update Credit Card Statement Manual Close */
         patch: operations["update_credit_card_statement_manual_close_accounts__account_id__statements__statement_id__manual_close_patch"];
+        trace?: never;
+    };
+    "/accounts/{account_id}/current-cycle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Credit Card Current Cycle */
+        patch: operations["update_credit_card_current_cycle_accounts__account_id__current_cycle_patch"];
         trace?: never;
     };
     "/accounts/{account_id}": {
@@ -2408,6 +2621,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/quant/flow-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Quant Flow Summary
+         * @description Read the canonical flow facts without constructing a full deep scan.
+         */
+        post: operations["quant_flow_summary_quant_flow_summary_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/quant/deepscan": {
         parameters: {
             query?: never;
@@ -2994,6 +3227,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/automations/insights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Overview Insights */
+        get: operations["overview_insights_automations_insights_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/automations/triggers/compile": {
         parameters: {
             query?: never;
@@ -3023,6 +3273,23 @@ export interface paths {
         put?: never;
         /** Create Automation */
         post: operations["create_automation_automations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/automations/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Automation Overview */
+        get: operations["read_automation_overview_automations_overview_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3365,7 +3632,8 @@ export interface paths {
          * Get Environment
          * @description Return environment context for Hong Kong: city, timezone, temperature, weather.
          *
-         *     Weather fetched from Open-Meteo (free, no API key). Cached for 5 min.
+         *     Weather fetched from the configured provider. Successful results cached for 5 min.
+         *     WeatherKit requires credentials on a trusted server. No automatic provider fallback.
          */
         get: operations["get_environment_context_environment_get"];
         put?: never;
@@ -3474,6 +3742,109 @@ export interface paths {
         post?: never;
         /** Delete Provider Credential */
         delete: operations["delete_provider_credential_provider_credentials__provider__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chatgpt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Status */
+        get: operations["status_chatgpt_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chatgpt/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Login */
+        post: operations["login_chatgpt_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chatgpt/login/{attempt_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Login State */
+        get: operations["login_state_chatgpt_login__attempt_id__get"];
+        put?: never;
+        post?: never;
+        /** Cancel */
+        delete: operations["cancel_chatgpt_login__attempt_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chatgpt/accounts/{profile_id}/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Select */
+        put: operations["select_chatgpt_accounts__profile_id__active_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chatgpt/accounts/{profile_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Disconnect */
+        delete: operations["disconnect_chatgpt_accounts__profile_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chatgpt/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Models */
+        get: operations["models_chatgpt_models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3963,317 +4334,10 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/accounts/{account_id}/balance-history": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Account Balance History */
-        get: operations["account_balance_history_accounts__account_id__balance_history_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/notifications": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Notifications */
-        get: operations["list_notifications_notifications_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/notifications/read": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Mark Notifications Read */
-        patch: operations["mark_notifications_read_notifications_read_patch"];
-        trace?: never;
-    };
-    "/notifications/state": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Update Notifications */
-        patch: operations["update_notifications_notifications_state_patch"];
-        trace?: never;
-    };
-    "/notifications/{notification_id}/next-cycle": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Notification Next Cycle */
-        get: operations["notification_next_cycle_notifications__notification_id__next_cycle_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/notifications/{notification_id}/memory-changes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Notification Memory Changes */
-        get: operations["notification_memory_changes_notifications__notification_id__memory_changes_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/memory/topic-history": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Memory Topic History */
-        get: operations["memory_topic_history_memory_topic_history_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/sync/pairing-qr": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Pairing Qr
-         * @description Issue a binding only from the authenticated desktop loopback interface.
-         */
-        post: operations["pairing_qr_sync_pairing_qr_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/accounts/{account_id}/current-cycle": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Update Credit Card Current Cycle */
-        patch: operations["update_credit_card_current_cycle_accounts__account_id__current_cycle_patch"];
-        trace?: never;
-    };
-    "/notifications/{notification_id}/memory-source": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Notification Memory Source */
-        get: operations["notification_memory_source_notifications__notification_id__memory_source_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/quant/flow-summary": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Quant Flow Summary
-         * @description Read the canonical flow facts without constructing a full deep scan.
-         */
-        post: operations["quant_flow_summary_quant_flow_summary_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/accounts/archive-state": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read Account Archive State
-         * @description Read archive identities without loading unrelated account financial facts.
-         */
-        get: operations["read_account_archive_state_accounts_archive_state_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/accounts/identities": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read Account Identities
-         * @description Use the full roster's owner and visibility boundary for label-only reads.
-         */
-        get: operations["read_account_identities_accounts_identities_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/automations/overview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read Automation Overview */
-        get: operations["read_automation_overview_automations_overview_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/transactions/subscription-charge-counts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read Subscription Charge Counts */
-        get: operations["read_subscription_charge_counts_transactions_subscription_charge_counts_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        InsightItem: {
-            /** Date */
-            date: string;
-            /** Title */
-            title?: string | null;
-            /** Text */
-            text?: string | null;
-            /** Generated At */
-            generated_at?: string | null;
-            /** Run Id */
-            run_id?: string | null;
-            /**
-             * Status
-             * @default empty
-             * @enum {string}
-             */
-            status: "ready" | "refreshing" | "failed" | "empty";
-            /**
-             * Stale
-             * @default false
-             */
-            stale: boolean;
-        };
-        InsightFeed: {
-            /**
-             * Automation Id
-             * Format: uuid
-             */
-            automation_id: string;
-            /** Automation Status */
-            automation_status?: string | null;
-            /** Items */
-            items: components["schemas"]["InsightItem"][];
-        };
-        OverviewInsights: {
-            /** Timezone */
-            timezone: string;
-            budget: components["schemas"]["InsightFeed"];
-            daily_transactions: components["schemas"]["InsightFeed"];
-        };
         /** AIImageInput */
         AIImageInput: {
             /**
@@ -4482,6 +4546,14 @@ export interface components {
             message: string;
         };
         /**
+         * AccountArchiveStateResponse
+         * @description Archive identities for card state; no balance or billing projection.
+         */
+        AccountArchiveStateResponse: {
+            /** Archived Account Ids */
+            archived_account_ids: string[];
+        };
+        /**
          * AccountBalanceChangesResponse
          * @description Account-currency balance deltas, including installment exposure.
          *
@@ -4505,6 +4577,27 @@ export interface components {
             all_time_amount: number;
             /** All Time Percent */
             all_time_percent?: number | null;
+        };
+        /** AccountBalanceHistoryPoint */
+        AccountBalanceHistoryPoint: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Balance */
+            balance: number | null;
+        };
+        /** AccountBalanceHistoryResponse */
+        AccountBalanceHistoryResponse: {
+            /** Account Id */
+            account_id: string;
+            /** Currency */
+            currency: string;
+            /** Covered From */
+            covered_from: string | null;
+            /** Points */
+            points: components["schemas"]["AccountBalanceHistoryPoint"][];
         };
         /**
          * AccountCreateRequest
@@ -4595,6 +4688,43 @@ export interface components {
              * @description Status message
              */
             message: string;
+        };
+        /** AccountIdentitiesResponse */
+        AccountIdentitiesResponse: {
+            /** Data */
+            data: components["schemas"]["AccountIdentity"][];
+            /** Count */
+            count: number;
+        };
+        /**
+         * AccountIdentity
+         * @description Account labels and classification without balance or billing analytics.
+         */
+        AccountIdentity: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Type */
+            type: string;
+            /** Currency Code */
+            currency_code: string;
+            /**
+             * Card Network
+             * @default generic
+             */
+            card_network: string;
+            /** Card Last4 */
+            card_last4?: string | null;
+            /**
+             * Is System
+             * @default false
+             */
+            is_system: boolean;
+            /** System Purpose */
+            system_purpose?: string | null;
+            /** Managed By Goal Id */
+            managed_by_goal_id?: string | null;
         };
         /**
          * AccountListResponse
@@ -5563,6 +5693,16 @@ export interface components {
         AutomationMeta: {
             avatar?: components["schemas"]["AutomationAvatarDefinition"] | null;
         };
+        /**
+         * AutomationOverviewResponse
+         * @description Overview identities and their latest updated result, without full history.
+         */
+        AutomationOverviewResponse: {
+            /** Automations */
+            automations: components["schemas"]["AutomationResponse"][];
+            /** Runs */
+            runs: components["schemas"]["AutomationRunResponse"][];
+        };
         /** AutomationResponse */
         AutomationResponse: {
             /**
@@ -5781,7 +5921,6 @@ export interface components {
         Body_upload_chat_attachment_agents_sessions__session_id__attachments_post: {
             /**
              * File
-             * Format: binary
              * @description Chat workspace file
              */
             file: string;
@@ -5790,7 +5929,6 @@ export interface components {
         Body_upload_csv_imports_csv_post: {
             /**
              * File
-             * Format: binary
              * @description Transaction CSV file
              */
             file: string;
@@ -5809,10 +5947,7 @@ export interface components {
         };
         /** Body_upload_user_avatar_auth_me_avatar_post */
         Body_upload_user_avatar_auth_me_avatar_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** BookkeepingActivityDay */
@@ -5890,6 +6025,110 @@ export interface components {
             count: number;
             /** Score */
             score?: number | null;
+        };
+        /**
+         * BudgetAllocationStatistics
+         * @description Complete-month spending distribution in the plan reporting currency.
+         */
+        BudgetAllocationStatistics: {
+            /** Months */
+            months: string[];
+            /** Mean Amount */
+            mean_amount: number;
+            /** Three Month Average Amount */
+            three_month_average_amount: number;
+            /** Standard Deviation Amount */
+            standard_deviation_amount: number;
+            /** Coefficient Of Variation */
+            coefficient_of_variation: number | null;
+            /** P50 Amount */
+            p50_amount?: number | null;
+            /** P75 Amount */
+            p75_amount: number;
+            /** P90 Amount */
+            p90_amount: number;
+            /** P95 Amount */
+            p95_amount: number;
+            /** Active Months */
+            active_months: number;
+            /** Zero Months */
+            zero_months: number;
+        };
+        /** BudgetCategoryCommitment */
+        BudgetCategoryCommitment: {
+            /** Occurrence Key */
+            occurrence_key: string;
+            /** Due Date */
+            due_date: string;
+            /** Amount */
+            amount: number;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "subscription" | "installment";
+            /** Business Tag */
+            business_tag?: string | null;
+        };
+        /** BudgetCategoryForecast */
+        BudgetCategoryForecast: {
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "completed_day_average" | "fixed_adjusted_current_rate" | "current_rate" | "historical";
+            pace?: components["schemas"]["BudgetPlanPace"] | null;
+            /** Pending Amount */
+            pending_amount?: number | null;
+            /** Committed Amount */
+            committed_amount?: number | null;
+            /**
+             * Commitments Available
+             * @default false
+             */
+            commitments_available: boolean;
+            /** Fixed Spent Amount */
+            fixed_spent_amount?: number | null;
+            /** Commitments */
+            commitments?: components["schemas"]["BudgetCategoryCommitment"][];
+            /**
+             * Period State
+             * @enum {string}
+             */
+            period_state: "current" | "past" | "future";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "no_budget" | "not_started" | "period_complete" | "within_budget" | "budget_reached" | "runs_out";
+            /** Observed Day Count */
+            observed_day_count: number;
+            /** Rate Sample Day Count */
+            rate_sample_day_count: number;
+            /** Daily Spend */
+            daily_spend: number[] | null;
+            /** Cumulative Spend */
+            cumulative_spend: number[] | null;
+            /** Projected Cumulative Spend */
+            projected_cumulative_spend: number[];
+            /** Daily Rate */
+            daily_rate: number | null;
+            /** Even Daily Amount */
+            even_daily_amount: number | null;
+            /** Remaining Daily Amount */
+            remaining_daily_amount: number | null;
+            /** Projected Month End Amount */
+            projected_month_end_amount: number | null;
+            /** Utilization Pct */
+            utilization_pct: number | null;
+            /** Projected Utilization Pct */
+            projected_utilization_pct: number | null;
+            /** Pace Ratio */
+            pace_ratio: number | null;
+            /** Exhaustion Day */
+            exhaustion_day: number | null;
+            /** Exhaustion Date */
+            exhaustion_date: string | null;
         };
         /**
          * BudgetComparisonItem
@@ -6143,14 +6382,13 @@ export interface components {
             /** Daily Budget Amount */
             daily_budget_amount: number;
             pace: components["schemas"]["BudgetPlanPace"];
+            progress?: components["schemas"]["BudgetPlanProgress"] | null;
             /** Categories */
             categories: components["schemas"]["BudgetPlanCategoryItem"][];
             /** Leaf Allocations */
             leaf_allocations?: components["schemas"]["BudgetPlanLeafAllocation"][];
             /** Tags */
             tags: components["schemas"]["BudgetPlanTagItem"][];
-            /** @default null */
-            progress: components["schemas"]["BudgetPlanProgress"] | null;
         };
         /**
          * BudgetPlanCategoryAllocation
@@ -6282,6 +6520,24 @@ export interface components {
             historical_unavailable_reason?: string | null;
         };
         /**
+         * BudgetPlanProgress
+         * @description Total-plan actuals and the canonical forecast path and crossing date.
+         */
+        BudgetPlanProgress: {
+            /** Observed Day Count */
+            observed_day_count: number;
+            /** Daily Spend */
+            daily_spend: number[] | null;
+            /** Cumulative Spend */
+            cumulative_spend: number[] | null;
+            /** Projected Cumulative Spend */
+            projected_cumulative_spend: number[];
+            /** Exhaustion Day */
+            exhaustion_day: number | null;
+            /** Exhaustion Date */
+            exhaustion_date: string | null;
+        };
+        /**
          * BudgetPlanQueryScope
          * @description Canonical identity of one budget-plan read.
          */
@@ -6330,6 +6586,17 @@ export interface components {
             allocations?: components["schemas"]["BudgetPlanCategoryAllocation"][];
             /** Tag Allocations */
             tag_allocations?: components["schemas"]["BudgetPlanTagAllocation"][];
+        };
+        /** BudgetPlanSubcategorySpend */
+        BudgetPlanSubcategorySpend: {
+            /** Category Id */
+            category_id: string;
+            /** Category Name */
+            category_name: string;
+            /** Spent */
+            spent: number;
+            /** Share Pct */
+            share_pct: number | null;
         };
         /**
          * BudgetPlanTagAllocation
@@ -6989,6 +7256,91 @@ export interface components {
             /** Contenthref */
             contentHref: string;
         };
+        /** ChatGPTConnectionStatus */
+        ChatGPTConnectionStatus: {
+            /** Available */
+            available: boolean;
+            /** Active Profile Id */
+            active_profile_id: string | null;
+            /** Profiles */
+            profiles: components["schemas"]["ChatGPTProfileStatus"][];
+        };
+        /** ChatGPTDisconnectResponse */
+        ChatGPTDisconnectResponse: {
+            /** Remote Revocation Confirmed */
+            remote_revocation_confirmed: boolean;
+        };
+        /** ChatGPTLoginRequest */
+        ChatGPTLoginRequest: {
+            /** Profile Id */
+            profile_id?: string | null;
+            /**
+             * Reconsent
+             * @default false
+             */
+            reconsent: boolean;
+        };
+        /** ChatGPTLoginResponse */
+        ChatGPTLoginResponse: {
+            /** Id */
+            id: string;
+            /** Authorization Url */
+            authorization_url: string;
+        };
+        /** ChatGPTLoginStatus */
+        ChatGPTLoginStatus: {
+            /** Id */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "completed" | "failed" | "cancelled";
+            /** Error */
+            error: string | null;
+            /** Profile Id */
+            profile_id: string | null;
+        };
+        /** ChatGPTModel */
+        ChatGPTModel: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Efforts */
+            efforts: string[];
+            /** Context Window */
+            context_window: number | null;
+            /** Max Output Tokens */
+            max_output_tokens: number | null;
+        };
+        /** ChatGPTModelCatalog */
+        ChatGPTModelCatalog: {
+            /** Profile Id */
+            profile_id: string | null;
+            /** Models */
+            models: components["schemas"]["ChatGPTModel"][];
+        };
+        /** ChatGPTProfileStatus */
+        ChatGPTProfileStatus: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Email */
+            email: string | null;
+            /** Registration */
+            registration: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "connected" | "disconnected" | "reauth_required";
+            /** Sharing */
+            sharing: boolean;
+            /** Verification Pending */
+            verification_pending: boolean;
+        };
         /** ChatSuggestion */
         ChatSuggestion: {
             /** Title */
@@ -7097,6 +7449,68 @@ export interface components {
             configured: {
                 [key: string]: boolean;
             };
+        };
+        /**
+         * CreditCardCycleSpendingProgress
+         * @description Cycle charges and current-rate projection, separate from payment obligations.
+         */
+        CreditCardCycleSpendingProgress: {
+            /** As Of Date */
+            as_of_date: string;
+            /** Period Day Count */
+            period_day_count: number;
+            /** Observed Day Count */
+            observed_day_count: number;
+            /** Credit Limit */
+            credit_limit: number | null;
+            /** Daily Spend */
+            daily_spend: number[] | null;
+            /** Cumulative Spend */
+            cumulative_spend: number[] | null;
+            /** Daily Payments */
+            daily_payments: number[] | null;
+            /** Cumulative Payments */
+            cumulative_payments: number[] | null;
+            /**
+             * Daily Statement Balances
+             * @description Canonical end-of-day statement balances through closing or today; null before ledger coverage.
+             */
+            daily_statement_balances: (number | null)[] | null;
+            /** Projected Cumulative Spend */
+            projected_cumulative_spend: number[];
+            /** Projected Due Date Amount */
+            projected_due_date_amount: number | null;
+            /** Closing Day */
+            closing_day: number;
+            /** Daily Average Amount */
+            daily_average_amount: number | null;
+            /** Exhaustion Day */
+            exhaustion_day: number | null;
+            /** Exhaustion Date */
+            exhaustion_date: string | null;
+        };
+        /** CreditCardCycleUpdateRequest */
+        CreditCardCycleUpdateRequest: {
+            /**
+             * Closing Date
+             * Format: date
+             */
+            closing_date: string;
+            /**
+             * Due Date
+             * Format: date
+             */
+            due_date: string;
+            /**
+             * Expected Closing Date
+             * Format: date
+             */
+            expected_closing_date: string;
+            /**
+             * Expected Due Date
+             * Format: date
+             */
+            expected_due_date: string;
         };
         /** CreditCardProfileInput */
         CreditCardProfileInput: {
@@ -7367,6 +7781,7 @@ export interface components {
              * @enum {string}
              */
             closing_balance_kind: "owing" | "overpaid" | "settled";
+            spending_progress?: components["schemas"]["CreditCardCycleSpendingProgress"] | null;
             /** Activity Amounts */
             activity_amounts: {
                 [key: string]: number;
@@ -7445,6 +7860,12 @@ export interface components {
              */
             excluded_carry_amount: number;
             /**
+             * Excluded Carry Settlement Amount
+             * @description In-cycle credits applied to excluded old carry, not to this bill.
+             * @default 0
+             */
+            excluded_carry_settlement_amount: number;
+            /**
              * Manually Closed
              * @default false
              */
@@ -7498,14 +7919,6 @@ export interface components {
             recommendation_allowed: boolean;
             /** Notes */
             notes?: string | null;
-            /** @default null */
-            spending_progress: components["schemas"]["CreditCardCycleSpendingProgress"] | null;
-            /**
-             * Excluded Carry Settlement Amount
-             * @description In-cycle credits applied to excluded old carry, not to this bill.
-             * @default 0
-             */
-            excluded_carry_settlement_amount: number;
         };
         /** CsvImportAccountConfirmation */
         CsvImportAccountConfirmation: {
@@ -9886,6 +10299,8 @@ export interface components {
             health: components["schemas"]["GoalHealth"];
             /** Signed Gap */
             signed_gap?: string | null;
+            /** Shortfall To Healthy */
+            shortfall_to_healthy?: string | null;
             /** Normalized Margin */
             normalized_margin?: string | null;
             observation: components["schemas"]["GoalFactorObservationResponse"];
@@ -11049,6 +11464,42 @@ export interface components {
              * @default 0
              */
             prior_window_total_income: number;
+        };
+        /** InsightFeed */
+        InsightFeed: {
+            /**
+             * Automation Id
+             * Format: uuid
+             */
+            automation_id: string;
+            /** Automation Status */
+            automation_status?: string | null;
+            /** Items */
+            items: components["schemas"]["InsightItem"][];
+        };
+        /** InsightItem */
+        InsightItem: {
+            /** Date */
+            date: string;
+            /** Title */
+            title?: string | null;
+            /** Text */
+            text?: string | null;
+            /** Generated At */
+            generated_at?: string | null;
+            /** Run Id */
+            run_id?: string | null;
+            /**
+             * Status
+             * @default empty
+             * @enum {string}
+             */
+            status: "ready" | "refreshing" | "failed" | "empty";
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
         };
         /**
          * InstallmentAmountBasis
@@ -12391,6 +12842,8 @@ export interface components {
             next_due_date?: string | null;
             /** Category Id */
             category_id?: string | null;
+            /** Category */
+            category?: string | null;
             /** Tags */
             tags: string[];
             /** Auto Post */
@@ -12665,6 +13118,32 @@ export interface components {
              */
             mode: "enabled" | "disabled";
         };
+        /** MemoryTopicHistory */
+        MemoryTopicHistory: {
+            /** Head */
+            head: string | null;
+            /** Items */
+            items: components["schemas"]["MemoryTopicRevision"][];
+            /** Next Offset */
+            next_offset: number | null;
+        };
+        /** MemoryTopicRevision */
+        MemoryTopicRevision: {
+            /** Changes */
+            changes?: string[];
+            /** Additions */
+            additions: number;
+            /** Deletions */
+            deletions: number;
+            /** Commit */
+            commit: string;
+            /** Occurred At */
+            occurred_at: number;
+            /** Author */
+            author: string;
+            /** Message */
+            message: string;
+        };
         /**
          * MetricAvailability
          * @enum {string}
@@ -12676,7 +13155,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "xai" | "gemini" | "glm" | "deepseek" | "qwen" | "typesafe";
+            provider: "xai" | "gemini" | "glm" | "deepseek" | "qwen" | "openai" | "chatgpt" | "typesafe";
             /** Model */
             model: string;
             /** Label */
@@ -12717,7 +13196,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "xai" | "gemini" | "glm" | "deepseek" | "qwen" | "typesafe";
+            provider: "xai" | "gemini" | "glm" | "deepseek" | "qwen" | "openai" | "chatgpt" | "typesafe";
             /** Model */
             model: string;
             /** Label */
@@ -12744,7 +13223,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "xai" | "gemini" | "glm" | "deepseek" | "qwen" | "typesafe";
+            provider: "xai" | "gemini" | "glm" | "deepseek" | "qwen" | "openai" | "chatgpt" | "typesafe";
             /** Model */
             model: string;
             /** Enabled */
@@ -12770,6 +13249,102 @@ export interface components {
         NotRecurringReviewDetails: Record<string, never>;
         /** @constant */
         NotRecurringReviewField: "recurring_type";
+        /** Notification */
+        Notification: {
+            /** Event Key */
+            event_key: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "memory" | "subscription" | "installment" | "budget" | "usage" | "automation";
+            /**
+             * Severity
+             * @default info
+             * @enum {string}
+             */
+            severity: "info" | "warning" | "error";
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+            /** Href */
+            href: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Source Id */
+            source_id?: string | null;
+            /** Payment Amount */
+            payment_amount?: number | null;
+            /** Payment Currency */
+            payment_currency?: string | null;
+            /** Payment Date */
+            payment_date?: string | null;
+            /** Id */
+            id: number;
+            /** Read At */
+            read_at: string | null;
+            /**
+             * Favorite
+             * @default false
+             */
+            favorite: boolean;
+            /** Snoozed Until */
+            snoozed_until?: string | null;
+        };
+        /** NotificationNextCycle */
+        NotificationNextCycle: {
+            /** At */
+            at: string | null;
+        };
+        /** NotificationPage */
+        NotificationPage: {
+            /** Items */
+            items: components["schemas"]["Notification"][];
+            /** Next Cursor */
+            next_cursor: number | null;
+            /** Unread Count */
+            unread_count: number;
+            /** Next Snooze Seconds */
+            next_snooze_seconds?: number | null;
+        };
+        /** NotificationReadResult */
+        NotificationReadResult: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Unread Count */
+            unread_count: number;
+        };
+        /** NotificationReadUpdate */
+        NotificationReadUpdate: {
+            /** Ids */
+            ids: number[];
+            /**
+             * Read
+             * @default true
+             */
+            read: boolean;
+        };
+        /** NotificationStateUpdate */
+        NotificationStateUpdate: {
+            /** Ids */
+            ids: number[];
+            /** Favorite */
+            favorite?: boolean | null;
+            /** Snoozed Until */
+            snoozed_until?: string | null;
+            /**
+             * Delete
+             * @default false
+             */
+            delete: boolean;
+        };
         /** OnboardingCompleteRequest */
         OnboardingCompleteRequest: {
             /** Expected Version */
@@ -12835,6 +13410,13 @@ export interface components {
          * @enum {string}
          */
         OnboardingStep: "profile-setup" | "api-keys" | "source" | "upload" | "accounts" | "manual-account" | "categories" | "financial-picture" | "review";
+        /** OverviewInsights */
+        OverviewInsights: {
+            /** Timezone */
+            timezone: string;
+            budget: components["schemas"]["InsightFeed"];
+            daily_transactions: components["schemas"]["InsightFeed"];
+        };
         /** ParseAccount */
         ParseAccount: {
             /** Id */
@@ -13260,7 +13842,7 @@ export interface components {
          */
         ProviderSelectionRequest: {
             /** Provider */
-            provider?: ("xai" | "gemini" | "glm" | "deepseek" | "qwen") | null;
+            provider?: ("xai" | "gemini" | "glm" | "deepseek" | "qwen" | "openai" | "chatgpt") | null;
             /** Provider Model */
             provider_model?: string | null;
         };
@@ -13273,7 +13855,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "xai" | "gemini" | "glm" | "deepseek" | "qwen";
+            provider: "xai" | "gemini" | "glm" | "deepseek" | "qwen" | "openai" | "chatgpt";
             /** Provider Model */
             provider_model: string;
             /**
@@ -13502,6 +14084,44 @@ export interface components {
              * @description Optional ISO start date for a custom overview range.
              */
             overview_range_start?: string | null;
+        };
+        /**
+         * QuantFlowMetrics
+         * @description Canonical flow facts without unrelated balance or resilience analysis.
+         */
+        QuantFlowMetrics: {
+            /** Cash Flow */
+            cash_flow: components["schemas"]["CashFlowItem"][];
+            /** Avg Monthly Expense */
+            avg_monthly_expense: number | string;
+            expense_mtd_month: components["schemas"]["ExpenseMtdMonthComparison"] | null;
+            income_mtd_month: components["schemas"]["IncomeMtdMonthComparison"] | null;
+        };
+        /** QuantFlowSummary */
+        QuantFlowSummary: {
+            /** Reporting Currency */
+            reporting_currency: string;
+            /** As Of */
+            as_of: string;
+            /**
+             * Cash Flow Months
+             * @enum {integer}
+             */
+            cash_flow_months: 3 | 6 | 12;
+            metrics: components["schemas"]["QuantFlowMetrics"];
+        };
+        /**
+         * QuantFlowSummaryRequest
+         * @description Complete-month flow read at the authenticated actor's business date.
+         */
+        QuantFlowSummaryRequest: {
+            /**
+             * Cash Flow Months
+             * @description Complete cash-flow look-back: 3, 6, or 12 months.
+             * @default 3
+             * @enum {integer}
+             */
+            cash_flow_months: 3 | 6 | 12;
         };
         /**
          * QuantMetrics
@@ -13734,6 +14354,17 @@ export interface components {
             scenario_id?: string | null;
             /** Canonical Unit */
             canonical_unit: string;
+        };
+        /** ReadOutput */
+        ReadOutput: {
+            /** Path */
+            path: string;
+            /** Start Line Number */
+            start_line_number: number;
+            /** Content */
+            content: string;
+            /** Truncated */
+            truncated: boolean;
         };
         /** ReconciledStatementRow */
         ReconciledStatementRow: {
@@ -14457,6 +15088,20 @@ export interface components {
             bundle_id?: string | null;
             /** Source Url */
             source_url: string;
+        };
+        /** SubscriptionChargeCountsResponse */
+        SubscriptionChargeCountsResponse: {
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /** Transaction Limit */
+            transaction_limit: number;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
         };
         /** SubscriptionCreateRequest */
         SubscriptionCreateRequest: {
@@ -15215,6 +15860,31 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** TransactionImportSource */
+        TransactionImportSource: {
+            /** Provider */
+            provider: string;
+            /** External Id */
+            external_id: string;
+            /**
+             * Destination External Id
+             * @description The destination-side source occurrence of a merged transfer
+             */
+            destination_external_id?: string | null;
+            /**
+             * Record Kind
+             * @default transaction
+             * @enum {string}
+             */
+            record_kind: "transaction" | "balance_adjustment";
+            /**
+             * Balance Effect
+             * @description Backfill requires approved preservation of dated balances; ordinary movement changes balances.
+             * @default movement
+             * @enum {string}
+             */
+            balance_effect: "movement" | "backfill";
+        };
         /**
          * TransactionListResponse
          * @description Response schema for transaction list.
@@ -15721,6 +16391,10 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+            /** Input */
+            input?: unknown;
+            /** Context */
+            ctx?: Record<string, never>;
         };
         /**
          * VerifiableDerivationObservation
@@ -15784,7 +16458,7 @@ export interface components {
              * @constant
              */
             status: "deleted";
-            undo: components["schemas"]["WikiRestore-Output"];
+            undo: components["schemas"]["WikiRestore"];
         };
         /** WikiOrganization */
         WikiOrganization: {
@@ -15909,7 +16583,7 @@ export interface components {
             use_in_answers: boolean;
         };
         /** WikiRestore */
-        "WikiRestore-Input": {
+        WikiRestore: {
             page: components["schemas"]["WikiPage"];
             /** References */
             references?: {
@@ -15919,16 +16593,23 @@ export interface components {
                 ];
             };
         };
-        /** WikiRestore */
-        "WikiRestore-Output": {
-            page: components["schemas"]["WikiPage"];
-            /** References */
-            references?: {
-                [key: string]: [
-                    string,
-                    string
-                ];
-            };
+        /** WikiRevisionReference */
+        WikiRevisionReference: {
+            /** Path */
+            path: string;
+            /** Line Start */
+            line_start: number;
+            /** Line End */
+            line_end: number;
+            /** Label */
+            label: string;
+            /** Citation */
+            citation: number;
+            /**
+             * Added
+             * @default false
+             */
+            added: boolean;
         };
         /** WikiSource */
         WikiSource: {
@@ -15988,508 +16669,6 @@ export interface components {
             /** Aliases */
             aliases?: string[];
         };
-        /** AccountBalanceHistoryResponse */
-        AccountBalanceHistoryResponse: {
-            /** Account Id */
-            account_id: string;
-            /** Currency */
-            currency: string;
-            /** Covered From */
-            covered_from: string | null;
-            /** Points */
-            points: components["schemas"]["AccountBalanceHistoryPoint"][];
-        };
-        /** AccountBalanceHistoryPoint */
-        AccountBalanceHistoryPoint: {
-            /**
-             * Date
-             * Format: date
-             */
-            date: string;
-            /** Balance */
-            balance: number | null;
-        };
-        /** Notification */
-        Notification: {
-            /** Event Key */
-            event_key: string;
-            /**
-             * Category
-             * @enum {string}
-             */
-            category: "memory" | "subscription" | "installment" | "budget" | "usage" | "automation";
-            /**
-             * Severity
-             * @default info
-             * @enum {string}
-             */
-            severity: "info" | "warning" | "error";
-            /** Title */
-            title: string;
-            /** Body */
-            body: string;
-            /** Href */
-            href: string;
-            /**
-             * Occurred At
-             * Format: date-time
-             */
-            occurred_at: string;
-            /** Source Id */
-            source_id?: string | null;
-            /** Payment Amount */
-            payment_amount?: number | null;
-            /** Payment Currency */
-            payment_currency?: string | null;
-            /** Payment Date */
-            payment_date?: string | null;
-            /** Id */
-            id: number;
-            /** Read At */
-            read_at: string | null;
-            /**
-             * Favorite
-             * @default false
-             */
-            favorite: boolean;
-            /** Snoozed Until */
-            snoozed_until?: string | null;
-        };
-        /** NotificationPage */
-        NotificationPage: {
-            /** Items */
-            items: components["schemas"]["Notification"][];
-            /** Next Cursor */
-            next_cursor: number | null;
-            /** Unread Count */
-            unread_count: number;
-            /** Next Snooze Seconds */
-            next_snooze_seconds?: number | null;
-        };
-        /** NotificationReadResult */
-        NotificationReadResult: {
-            /**
-             * Success
-             * @default true
-             */
-            success: boolean;
-            /** Unread Count */
-            unread_count: number;
-        };
-        /** NotificationReadUpdate */
-        NotificationReadUpdate: {
-            /** Ids */
-            ids: number[];
-            /**
-             * Read
-             * @default true
-             */
-            read: boolean;
-        };
-        /** NotificationNextCycle */
-        NotificationNextCycle: {
-            /** At */
-            at: string | null;
-        };
-        /** NotificationStateUpdate */
-        NotificationStateUpdate: {
-            /** Ids */
-            ids: number[];
-            /** Favorite */
-            favorite?: boolean | null;
-            /** Snoozed Until */
-            snoozed_until?: string | null;
-            /**
-             * Delete
-             * @default false
-             */
-            delete: boolean;
-        };
-        /** TransactionImportSource */
-        TransactionImportSource: {
-            /** Provider */
-            provider: string;
-            /** External Id */
-            external_id: string;
-            /**
-             * Destination External Id
-             * @description The destination-side source occurrence of a merged transfer
-             */
-            destination_external_id?: string | null;
-            /**
-             * Record Kind
-             * @default transaction
-             * @enum {string}
-             */
-            record_kind: "transaction" | "balance_adjustment";
-            /**
-             * Balance Effect
-             * @description Backfill requires approved preservation of dated balances; ordinary movement changes balances.
-             * @default movement
-             * @enum {string}
-             */
-            balance_effect: "movement" | "backfill";
-        };
-        /** MemoryTopicRevision */
-        MemoryTopicRevision: {
-            /** Additions */
-            additions: number;
-            /** Deletions */
-            deletions: number;
-            /** Commit */
-            commit: string;
-            /** Occurred At */
-            occurred_at: number;
-            /** Author */
-            author: string;
-            /** Message */
-            message: string;
-            /** Changes */
-            changes?: string[];
-        };
-        /** MemoryTopicHistory */
-        MemoryTopicHistory: {
-            /** Head */
-            head: string | null;
-            /** Items */
-            items: components["schemas"]["MemoryTopicRevision"][];
-            /** Next Offset */
-            next_offset: number | null;
-        };
-        /**
-         * BudgetAllocationStatistics
-         * @description Complete-month spending distribution in the plan reporting currency.
-         */
-        BudgetAllocationStatistics: {
-            /** Months */
-            months: string[];
-            /** Mean Amount */
-            mean_amount: number;
-            /** Three Month Average Amount */
-            three_month_average_amount: number;
-            /** Standard Deviation Amount */
-            standard_deviation_amount: number;
-            /** Coefficient Of Variation */
-            coefficient_of_variation: number | null;
-            /** P75 Amount */
-            p75_amount: number;
-            /** P90 Amount */
-            p90_amount: number;
-            /** P95 Amount */
-            p95_amount: number;
-            /** Active Months */
-            active_months: number;
-            /** Zero Months */
-            zero_months: number;
-            /**
-             * P50 Amount
-             * @default null
-             */
-            p50_amount: number | null;
-        };
-        /** BudgetCategoryForecast */
-        BudgetCategoryForecast: {
-            /**
-             * Method
-             * @enum {string}
-             */
-            method: "completed_day_average" | "fixed_adjusted_current_rate" | "current_rate" | "historical";
-            pace?: components["schemas"]["BudgetPlanPace"] | null;
-            /** Pending Amount */
-            pending_amount?: number | null;
-            /** Committed Amount */
-            committed_amount?: number | null;
-            /**
-             * Commitments Available
-             * @default false
-             */
-            commitments_available: boolean;
-            /** Fixed Spent Amount */
-            fixed_spent_amount?: number | null;
-            /** Commitments */
-            commitments?: components["schemas"]["BudgetCategoryCommitment"][];
-            /**
-             * Period State
-             * @enum {string}
-             */
-            period_state: "current" | "past" | "future";
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "pending" | "no_budget" | "not_started" | "period_complete" | "within_budget" | "budget_reached" | "runs_out";
-            /** Observed Day Count */
-            observed_day_count: number;
-            /** Rate Sample Day Count */
-            rate_sample_day_count: number;
-            /** Daily Spend */
-            daily_spend: number[] | null;
-            /** Cumulative Spend */
-            cumulative_spend: number[] | null;
-            /** Projected Cumulative Spend */
-            projected_cumulative_spend: number[];
-            /** Daily Rate */
-            daily_rate: number | null;
-            /** Even Daily Amount */
-            even_daily_amount: number | null;
-            /** Remaining Daily Amount */
-            remaining_daily_amount: number | null;
-            /** Projected Month End Amount */
-            projected_month_end_amount: number | null;
-            /** Utilization Pct */
-            utilization_pct: number | null;
-            /** Projected Utilization Pct */
-            projected_utilization_pct: number | null;
-            /** Pace Ratio */
-            pace_ratio: number | null;
-            /** Exhaustion Day */
-            exhaustion_day: number | null;
-            /** Exhaustion Date */
-            exhaustion_date: string | null;
-        };
-        /** BudgetCategoryCommitment */
-        BudgetCategoryCommitment: {
-            /** Occurrence Key */
-            occurrence_key: string;
-            /** Due Date */
-            due_date: string;
-            /** Amount */
-            amount: number;
-            /**
-             * Source
-             * @enum {string}
-             */
-            source: "subscription" | "installment";
-            /** Business Tag */
-            business_tag?: string | null;
-        };
-        /** CreditCardCycleUpdateRequest */
-        CreditCardCycleUpdateRequest: {
-            /**
-             * Closing Date
-             * Format: date
-             */
-            closing_date: string;
-            /**
-             * Due Date
-             * Format: date
-             */
-            due_date: string;
-            /**
-             * Expected Closing Date
-             * Format: date
-             */
-            expected_closing_date: string;
-            /**
-             * Expected Due Date
-             * Format: date
-             */
-            expected_due_date: string;
-        };
-        /** BudgetPlanSubcategorySpend */
-        BudgetPlanSubcategorySpend: {
-            /** Category Id */
-            category_id: string;
-            /** Category Name */
-            category_name: string;
-            /** Spent */
-            spent: number;
-            /** Share Pct */
-            share_pct: number | null;
-        };
-        /**
-         * BudgetPlanProgress
-         * @description Total-plan actuals and the canonical forecast path and crossing date.
-         */
-        BudgetPlanProgress: {
-            /** Observed Day Count */
-            observed_day_count: number;
-            /** Daily Spend */
-            daily_spend: number[] | null;
-            /** Cumulative Spend */
-            cumulative_spend: number[] | null;
-            /** Projected Cumulative Spend */
-            projected_cumulative_spend: number[];
-            /** Exhaustion Day */
-            exhaustion_day: number | null;
-            /** Exhaustion Date */
-            exhaustion_date: string | null;
-        };
-        /**
-         * CreditCardCycleSpendingProgress
-         * @description Cycle charges and current-rate projection, separate from payment obligations.
-         */
-        CreditCardCycleSpendingProgress: {
-            /** As Of Date */
-            as_of_date: string;
-            /** Period Day Count */
-            period_day_count: number;
-            /** Observed Day Count */
-            observed_day_count: number;
-            /** Credit Limit */
-            credit_limit: number | null;
-            /** Daily Spend */
-            daily_spend: number[] | null;
-            /** Cumulative Spend */
-            cumulative_spend: number[] | null;
-            /** Daily Payments */
-            daily_payments: number[] | null;
-            /** Cumulative Payments */
-            cumulative_payments: number[] | null;
-            /**
-             * Daily Statement Balances
-             * @description Canonical end-of-day statement balances through closing or today; null before ledger coverage.
-             */
-            daily_statement_balances: (number | null)[] | null;
-            /** Projected Cumulative Spend */
-            projected_cumulative_spend: number[];
-            /** Projected Due Date Amount */
-            projected_due_date_amount: number | null;
-            /** Closing Day */
-            closing_day: number;
-            /** Daily Average Amount */
-            daily_average_amount: number | null;
-            /** Exhaustion Day */
-            exhaustion_day: number | null;
-            /** Exhaustion Date */
-            exhaustion_date: string | null;
-        };
-        /** WikiRevisionReference */
-        WikiRevisionReference: {
-            /** Path */
-            path: string;
-            /** Line Start */
-            line_start: number;
-            /** Line End */
-            line_end: number;
-            /** Label */
-            label: string;
-            /** Citation */
-            citation: number;
-            /**
-             * Added
-             * @default false
-             */
-            added: boolean;
-        };
-        /** ReadOutput */
-        ReadOutput: {
-            /** Path */
-            path: string;
-            /** Start Line Number */
-            start_line_number: number;
-            /** Content */
-            content: string;
-            /** Truncated */
-            truncated: boolean;
-        };
-        /** QuantFlowSummary */
-        QuantFlowSummary: {
-            /** Reporting Currency */
-            reporting_currency: string;
-            /** As Of */
-            as_of: string;
-            /**
-             * Cash Flow Months
-             * @enum {integer}
-             */
-            cash_flow_months: 3 | 6 | 12;
-            metrics: components["schemas"]["QuantFlowMetrics"];
-        };
-        /**
-         * QuantFlowMetrics
-         * @description Canonical flow facts without unrelated balance or resilience analysis.
-         */
-        QuantFlowMetrics: {
-            /** Cash Flow */
-            cash_flow: components["schemas"]["CashFlowItem"][];
-            /** Avg Monthly Expense */
-            avg_monthly_expense: number | string;
-            expense_mtd_month: components["schemas"]["ExpenseMtdMonthComparison"] | null;
-            income_mtd_month: components["schemas"]["IncomeMtdMonthComparison"] | null;
-        };
-        /**
-         * QuantFlowSummaryRequest
-         * @description Complete-month flow read at the authenticated actor's business date.
-         */
-        QuantFlowSummaryRequest: {
-            /**
-             * Cash Flow Months
-             * @description Complete cash-flow look-back: 3, 6, or 12 months.
-             * @default 3
-             * @enum {integer}
-             */
-            cash_flow_months: 3 | 6 | 12;
-        };
-        /**
-         * AccountArchiveStateResponse
-         * @description Archive identities for card state; no balance or billing projection.
-         */
-        AccountArchiveStateResponse: {
-            /** Archived Account Ids */
-            archived_account_ids: string[];
-        };
-        /**
-         * AccountIdentity
-         * @description Account labels and classification without balance or billing analytics.
-         */
-        AccountIdentity: {
-            /** Id */
-            id: string;
-            /** Name */
-            name: string;
-            /** Type */
-            type: string;
-            /** Currency Code */
-            currency_code: string;
-            /**
-             * Card Network
-             * @default generic
-             */
-            card_network: string;
-            /** Card Last4 */
-            card_last4?: string | null;
-            /**
-             * Is System
-             * @default false
-             */
-            is_system: boolean;
-            /** System Purpose */
-            system_purpose?: string | null;
-            /** Managed By Goal Id */
-            managed_by_goal_id?: string | null;
-        };
-        /** AccountIdentitiesResponse */
-        AccountIdentitiesResponse: {
-            /** Data */
-            data: components["schemas"]["AccountIdentity"][];
-            /** Count */
-            count: number;
-        };
-        /**
-         * AutomationOverviewResponse
-         * @description Overview identities and their latest updated result, without full history.
-         */
-        AutomationOverviewResponse: {
-            /** Automations */
-            automations: components["schemas"]["AutomationResponse"][];
-            /** Runs */
-            runs: components["schemas"]["AutomationRunResponse"][];
-        };
-        /** SubscriptionChargeCountsResponse */
-        SubscriptionChargeCountsResponse: {
-            /**
-             * Start Date
-             * Format: date
-             */
-            start_date: string;
-            /** Transaction Limit */
-            transaction_limit: number;
-            /** Counts */
-            counts: {
-                [key: string]: number;
-            };
-        };
     };
     responses: never;
     parameters: never;
@@ -16499,70 +16678,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    sync_prompt_reporting_session_auth_prompt_reporting_session_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    overview_insights_automations_insights_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OverviewInsights"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     reset_account_account_reset_post: {
         parameters: {
             query?: never;
@@ -16966,6 +17081,39 @@ export interface operations {
             };
         };
     };
+    pairing_qr_sync_pairing_qr_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     user_login_auth_login_post: {
         parameters: {
             query?: never;
@@ -17036,6 +17184,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["UserMeResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_prompt_reporting_session_auth_prompt_reporting_session_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -17323,6 +17502,230 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AiTokenActivityResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_notifications_notifications_get: {
+        parameters: {
+            query?: {
+                category?: ("memory" | "subscription" | "installment" | "budget" | "usage" | "automation")[] | null;
+                unread?: boolean;
+                favorite?: boolean;
+                show_snoozed?: boolean;
+                before?: number | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_notifications_read_notifications_read_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Vestry-User"?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationReadUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationReadResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_notifications_notifications_state_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Vestry-User"?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationStateUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationReadResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    notification_next_cycle_notifications__notification_id__next_cycle_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                notification_id: number;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationNextCycle"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    notification_memory_changes_notifications__notification_id__memory_changes_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                notification_id: number;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikiTopicChange"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    notification_memory_source_notifications__notification_id__memory_source_get: {
+        parameters: {
+            query: {
+                topic_id: string;
+                citation: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                notification_id: number;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadOutput"];
                 };
             };
             /** @description Validation Error */
@@ -17682,7 +18085,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["WikiRestore-Input"];
+                "application/json": components["schemas"]["WikiRestore"];
             };
         };
         responses: {
@@ -18140,6 +18543,44 @@ export interface operations {
             };
         };
     };
+    memory_topic_history_memory_topic_history_get: {
+        parameters: {
+            query: {
+                page_id: string;
+                offset?: number;
+                limit?: number;
+                head?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryTopicHistory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     admin_login_admin_auth_login_post: {
         parameters: {
             query?: never;
@@ -18473,6 +18914,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BookkeepingActivityResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_subscription_charge_counts_transactions_subscription_charge_counts_get: {
+        parameters: {
+            query: {
+                start_date: string;
+                transaction_limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionChargeCountsResponse"];
                 };
             };
             /** @description Validation Error */
@@ -18893,6 +19370,72 @@ export interface operations {
             };
         };
     };
+    read_account_identities_accounts_identities_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountIdentitiesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_account_archive_state_accounts_archive_state_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountArchiveStateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     preview_account_reconciliation_accounts__account_id__reconciliations_preview_post: {
         parameters: {
             query?: never;
@@ -19033,6 +19576,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReconciliationRecordResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    account_balance_history_accounts__account_id__balance_history_get: {
+        parameters: {
+            query?: {
+                period?: "1m" | "3m" | "6m" | "all";
+                start_date?: string | null;
+                end_date?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                account_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountBalanceHistoryResponse"];
                 };
             };
             /** @description Validation Error */
@@ -19410,6 +19992,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreditCardStatementResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_credit_card_current_cycle_accounts__account_id__current_cycle_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                /** @description Ledger account ID */
+                account_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreditCardCycleUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreditCardStatementResponse"][];
                 };
             };
             /** @description Validation Error */
@@ -22027,6 +22649,43 @@ export interface operations {
             };
         };
     };
+    quant_flow_summary_quant_flow_summary_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["QuantFlowSummaryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuantFlowSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     quant_deepscan_quant_deepscan_post: {
         parameters: {
             query?: never;
@@ -23246,6 +23905,39 @@ export interface operations {
             };
         };
     };
+    overview_insights_automations_insights_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverviewInsights"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     compile_automation_trigger_automations_triggers_compile_post: {
         parameters: {
             query?: never;
@@ -23340,6 +24032,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AutomationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_automation_overview_automations_overview_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationOverviewResponse"];
                 };
             };
             /** @description Validation Error */
@@ -24296,6 +25021,247 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    status_chatgpt_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatGPTConnectionStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    login_chatgpt_login_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatGPTLoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatGPTLoginResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    login_state_chatgpt_login__attempt_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                attempt_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatGPTLoginStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_chatgpt_login__attempt_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                attempt_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    select_chatgpt_accounts__profile_id__active_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                profile_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatGPTConnectionStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disconnect_chatgpt_accounts__profile_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                profile_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatGPTDisconnectResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    models_chatgpt_models_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatGPTModelCatalog"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -25426,552 +26392,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccessRequestListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    account_balance_history_accounts__account_id__balance_history_get: {
-        parameters: {
-            query?: {
-                period?: "1m" | "3m" | "6m" | "all";
-                start_date?: string | null;
-                end_date?: string | null;
-            };
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                account_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AccountBalanceHistoryResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_notifications_notifications_get: {
-        parameters: {
-            query?: {
-                category?: ("memory" | "subscription" | "installment" | "budget" | "usage" | "automation")[] | null;
-                unread?: boolean;
-                favorite?: boolean;
-                show_snoozed?: boolean;
-                before?: number | null;
-                limit?: number;
-            };
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NotificationPage"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    mark_notifications_read_notifications_read_patch: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-Vestry-User"?: string | null;
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NotificationReadUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NotificationReadResult"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_notifications_notifications_state_patch: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-Vestry-User"?: string | null;
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NotificationStateUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NotificationReadResult"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    notification_next_cycle_notifications__notification_id__next_cycle_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                notification_id: number;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NotificationNextCycle"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    notification_memory_changes_notifications__notification_id__memory_changes_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                notification_id: number;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WikiTopicChange"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    memory_topic_history_memory_topic_history_get: {
-        parameters: {
-            query: {
-                page_id: string;
-                offset?: number;
-                limit?: number;
-                head?: string | null;
-            };
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MemoryTopicHistory"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    pairing_qr_sync_pairing_qr_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "image/png": string;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_credit_card_current_cycle_accounts__account_id__current_cycle_patch: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                /** @description Ledger account ID */
-                account_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreditCardCycleUpdateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CreditCardStatementResponse"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    notification_memory_source_notifications__notification_id__memory_source_get: {
-        parameters: {
-            query: {
-                topic_id: string;
-                citation: number;
-            };
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                notification_id: number;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReadOutput"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    quant_flow_summary_quant_flow_summary_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["QuantFlowSummaryRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["QuantFlowSummary"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    read_account_archive_state_accounts_archive_state_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AccountArchiveStateResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    read_account_identities_accounts_identities_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AccountIdentitiesResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    read_automation_overview_automations_overview_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AutomationOverviewResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    read_subscription_charge_counts_transactions_subscription_charge_counts_get: {
-        parameters: {
-            query: {
-                start_date: string;
-                transaction_limit?: number;
-            };
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SubscriptionChargeCountsResponse"];
                 };
             };
             /** @description Validation Error */

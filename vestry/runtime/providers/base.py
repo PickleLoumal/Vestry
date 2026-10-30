@@ -29,6 +29,7 @@ class ProviderDefaults:
     glm_model: str = field(default_factory=lambda: settings.glm_model)
     deepseek_model: str = field(default_factory=lambda: settings.deepseek_model)
     qwen_model: str = field(default_factory=lambda: settings.qwen_model)
+    openai_model: str = field(default_factory=lambda: settings.openai_model)
     qwen_context_window_override: int | None = field(
         default_factory=lambda: settings.qwen_context_window_override
     )
@@ -48,6 +49,10 @@ class ProviderDefaults:
         normalized_glm_model = normalize_optional_model(self.glm_model)
         normalized_deepseek_model = normalize_optional_model(self.deepseek_model)
         normalized_qwen_model = normalize_optional_model(self.qwen_model)
+        normalized_openai_model = normalize_optional_model(self.openai_model)
+        if normalized_openai_model is None:
+            raise ValueError("ProviderDefaults.openai_model must not be blank")
+        object.__setattr__(self, "openai_model", normalized_openai_model)
         if normalized_xai_model is None:
             raise ValueError("ProviderDefaults.xai_model must not be blank")
         if normalized_gemini_model is None:
@@ -158,6 +163,8 @@ class ProviderRegistry:
         glm_factory: Callable[[], ProviderClientProtocol] | None = None,
         deepseek_factory: Callable[[], ProviderClientProtocol] | None = None,
         qwen_factory: Callable[[], ProviderClientProtocol] | None = None,
+        openai_factory: Callable[[], ProviderClientProtocol] | None = None,
+        chatgpt_factory: Callable[[], ProviderClientProtocol] | None = None,
     ) -> None:
         self._defaults = defaults or ProviderDefaults()
         self._xai_factory = xai_factory
@@ -165,6 +172,10 @@ class ProviderRegistry:
         self._glm_factory = glm_factory
         self._deepseek_factory = deepseek_factory
         self._qwen_factory = qwen_factory
+        self._openai_factories = {
+            ProviderName.OPENAI: openai_factory,
+            ProviderName.CHATGPT: chatgpt_factory,
+        }
         self._adapters: dict[ProviderName, BaseProviderAdapter] = {}
 
     def resolve(
@@ -235,6 +246,15 @@ class ProviderRegistry:
         return adapter
 
     def _build_adapter(self, provider: ProviderName) -> BaseProviderAdapter:
+        if provider in self._openai_factories:
+            from .openai import OpenAIProviderAdapter
+
+            factory = self._openai_factories[provider]
+            return OpenAIProviderAdapter(
+                provider=provider,
+                client=factory() if factory else None,
+                default_model=self._defaults.openai_model,
+            )
         if provider is ProviderName.GEMINI:
             from .gemini import GeminiProviderAdapter
 

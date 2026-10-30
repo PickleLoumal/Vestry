@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .openai_models import OPENAI_MODELS
+
 
 @dataclass(frozen=True, slots=True)
 class ProviderModelInfo:
@@ -67,6 +69,14 @@ _DEEPSEEK_V4 = "https://api-docs.deepseek.com/quick_start/pricing"
 _QWEN_36_27B = "https://huggingface.co/Qwen/Qwen3.6-27B/blob/main/README.md"
 
 _MODEL_INFO: dict[tuple[str, str], ProviderModelInfo] = {
+    **{
+        (provider, model.id): _info(
+            model.context_window,
+            f"https://developers.openai.com/api/docs/models/{model.id}",
+        )
+        for provider in ("openai", "chatgpt")
+        for model in OPENAI_MODELS
+    },
     ("xai", "grok-4.3"): _info(1_000_000, _XAI_PRICING),
     ("xai", "grok-4.3-latest"): _info(1_000_000, _XAI_PRICING),
     ("xai", "grok-4.5"): _info(500_000, _XAI_PRICING),

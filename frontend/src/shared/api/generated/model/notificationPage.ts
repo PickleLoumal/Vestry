@@ -5,11 +5,11 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { Notification } from './notification';
+import type { Notification } from './notification'
 
 export interface NotificationPage {
-  items: Notification[];
-  next_cursor: number | null;
-  unread_count: number;
-  next_snooze_seconds?: number | null;
+  items: Notification[]
+  next_cursor: number | null
+  unread_count: number
+  next_snooze_seconds?: number | null
 }

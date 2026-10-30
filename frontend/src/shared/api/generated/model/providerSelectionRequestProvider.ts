@@ -16,4 +16,6 @@ export const ProviderSelectionRequestProvider = {
   glm: 'glm',
   deepseek: 'deepseek',
   qwen: 'qwen',
+  openai: 'openai',
+  chatgpt: 'chatgpt',
 } as const

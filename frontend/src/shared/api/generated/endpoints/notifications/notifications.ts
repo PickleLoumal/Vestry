@@ -5,10 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import {
-  useMutation,
-  useQuery
-} from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query'
 import type {
   DataTag,
   DefinedInitialDataOptions,
@@ -21,8 +18,8 @@ import type {
   UseMutationOptions,
   UseMutationResult,
   UseQueryOptions,
-  UseQueryResult
-} from '@tanstack/react-query';
+  UseQueryResult,
+} from '@tanstack/react-query'
 
 import type {
   HTTPValidationError,
@@ -34,48 +31,47 @@ import type {
   NotificationReadUpdate,
   NotificationStateUpdate,
   ReadOutput,
-  WikiTopicChange
-} from '../../model';
+  WikiTopicChange,
+} from '../../model'
 
-import { customFetch } from '../../../fetcher';
-
-
-
+import { customFetch } from '../../../fetcher'
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
-  const result = { queryKey } as T & { queryKey: K };
+  const result = { queryKey } as T & { queryKey: K }
   for (const key of Object.keys(query)) {
     // The explicit queryKey always wins, matching the previous
     // `{ ...query, queryKey }` spread where it was set last.
-    if (key === 'queryKey') continue;
+    if (key === 'queryKey') continue
     Object.defineProperty(result, key, {
       enumerable: true,
       configurable: true,
       get: () => (query as Record<string, unknown>)[key],
-    });
+    })
   }
-  return result;
-};
+  return result
+}
 
-export const getListNotificationsNotificationsGetUrl = (params?: ListNotificationsNotificationsGetParams,) => {
-  const normalizedParams = new URLSearchParams();
+export const getListNotificationsNotificationsGetUrl = (
+  params?: ListNotificationsNotificationsGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
 
   Object.entries(params || {}).forEach(([key, value]) => {
-    const explodeParameters = ["category"];
+    const explodeParameters = ['category']
 
     if (Array.isArray(value) && explodeParameters.includes(key)) {
       value.forEach((v) => {
-        normalizedParams.append(key, v === null ? 'null' : String(v));
-      });
-      return;
+        normalizedParams.append(key, v === null ? 'null' : String(v))
+      })
+      return
     }
 
     if (value !== undefined) {
       normalizedParams.append(key, value === null ? 'null' : String(value))
     }
-  });
+  })
 
-  const stringifiedParams = normalizedParams.toString();
+  const stringifiedParams = normalizedParams.toString()
 
   return stringifiedParams.length > 0 ? `/notifications?${stringifiedParams}` : `/notifications`
 }
@@ -83,541 +79,891 @@ export const getListNotificationsNotificationsGetUrl = (params?: ListNotificatio
 /**
  * @summary List Notifications
  */
-export const listNotificationsNotificationsGet = async (params?: ListNotificationsNotificationsGetParams, options?: RequestInit): Promise<NotificationPage> => {
-
-  return customFetch<NotificationPage>(getListNotificationsNotificationsGetUrl(params),
-  {
+export const listNotificationsNotificationsGet = async (
+  params?: ListNotificationsNotificationsGetParams,
+  options?: RequestInit
+): Promise<NotificationPage> => {
+  return customFetch<NotificationPage>(getListNotificationsNotificationsGetUrl(params), {
     ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-
-
-export const getListNotificationsNotificationsGetQueryKey = (params?: ListNotificationsNotificationsGetParams,) => {
-    return [
-    `/notifications`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListNotificationsNotificationsGetQueryOptions = <TData = Awaited<ReturnType<typeof listNotificationsNotificationsGet>>, TError = HTTPValidationError>(params?: ListNotificationsNotificationsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNotificationsNotificationsGet>>, TError, TData>>, }
-) => {
-
-const {query: queryOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListNotificationsNotificationsGetQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listNotificationsNotificationsGet>>> = () => listNotificationsNotificationsGet(params, );
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listNotificationsNotificationsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+    method: 'GET',
+  })
 }
 
-export type ListNotificationsNotificationsGetQueryResult = NonNullable<Awaited<ReturnType<typeof listNotificationsNotificationsGet>>>
+export const getListNotificationsNotificationsGetQueryKey = (
+  params?: ListNotificationsNotificationsGetParams
+) => {
+  return [`/notifications`, ...(params ? [params] : [])] as const
+}
+
+export const getListNotificationsNotificationsGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof listNotificationsNotificationsGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ListNotificationsNotificationsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listNotificationsNotificationsGet>>, TError, TData>
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey = queryOptions?.queryKey ?? getListNotificationsNotificationsGetQueryKey(params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listNotificationsNotificationsGet>>
+  > = () => listNotificationsNotificationsGet(params)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listNotificationsNotificationsGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListNotificationsNotificationsGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listNotificationsNotificationsGet>>
+>
 export type ListNotificationsNotificationsGetQueryError = HTTPValidationError
 
-
-export function useListNotificationsNotificationsGet<TData = Awaited<ReturnType<typeof listNotificationsNotificationsGet>>, TError = HTTPValidationError>(
- params: undefined |  ListNotificationsNotificationsGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNotificationsNotificationsGet>>, TError, TData>> & Pick<
+export function useListNotificationsNotificationsGet<
+  TData = Awaited<ReturnType<typeof listNotificationsNotificationsGet>>,
+  TError = HTTPValidationError,
+>(
+  params: undefined | ListNotificationsNotificationsGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listNotificationsNotificationsGet>>, TError, TData>
+    > &
+      Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listNotificationsNotificationsGet>>,
           TError,
           Awaited<ReturnType<typeof listNotificationsNotificationsGet>>
-        > , 'initialData'
-      >, }
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListNotificationsNotificationsGet<TData = Awaited<ReturnType<typeof listNotificationsNotificationsGet>>, TError = HTTPValidationError>(
- params?: ListNotificationsNotificationsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNotificationsNotificationsGet>>, TError, TData>> & Pick<
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListNotificationsNotificationsGet<
+  TData = Awaited<ReturnType<typeof listNotificationsNotificationsGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ListNotificationsNotificationsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listNotificationsNotificationsGet>>, TError, TData>
+    > &
+      Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listNotificationsNotificationsGet>>,
           TError,
           Awaited<ReturnType<typeof listNotificationsNotificationsGet>>
-        > , 'initialData'
-      >, }
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListNotificationsNotificationsGet<TData = Awaited<ReturnType<typeof listNotificationsNotificationsGet>>, TError = HTTPValidationError>(
- params?: ListNotificationsNotificationsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNotificationsNotificationsGet>>, TError, TData>>, }
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListNotificationsNotificationsGet<
+  TData = Awaited<ReturnType<typeof listNotificationsNotificationsGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ListNotificationsNotificationsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listNotificationsNotificationsGet>>, TError, TData>
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * @summary List Notifications
  */
 
-export function useListNotificationsNotificationsGet<TData = Awaited<ReturnType<typeof listNotificationsNotificationsGet>>, TError = HTTPValidationError>(
- params?: ListNotificationsNotificationsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNotificationsNotificationsGet>>, TError, TData>>, }
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+export function useListNotificationsNotificationsGet<
+  TData = Awaited<ReturnType<typeof listNotificationsNotificationsGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ListNotificationsNotificationsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listNotificationsNotificationsGet>>, TError, TData>
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getListNotificationsNotificationsGetQueryOptions(params, options)
 
-  const queryOptions = getListNotificationsNotificationsGetQueryOptions(params,options)
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
+  return withQueryKey(query, queryOptions.queryKey)
 }
 
-
-
-
-
-
 export const getMarkNotificationsReadNotificationsReadPatchUrl = () => {
-
-
-
-
   return `/notifications/read`
 }
 
 /**
  * @summary Mark Notifications Read
  */
-export const markNotificationsReadNotificationsReadPatch = async (notificationReadUpdate: NotificationReadUpdate, options?: RequestInit): Promise<NotificationReadResult> => {
-
-  return customFetch<NotificationReadResult>(getMarkNotificationsReadNotificationsReadPatchUrl(),
-  {
+export const markNotificationsReadNotificationsReadPatch = async (
+  notificationReadUpdate: NotificationReadUpdate,
+  options?: RequestInit
+): Promise<NotificationReadResult> => {
+  return customFetch<NotificationReadResult>(getMarkNotificationsReadNotificationsReadPatchUrl(), {
     ...options,
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...options?.headers },
-    body: JSON.stringify(notificationReadUpdate)
+    body: JSON.stringify(notificationReadUpdate),
+  })
+}
+
+export const getMarkNotificationsReadNotificationsReadPatchMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof markNotificationsReadNotificationsReadPatch>>,
+    TError,
+    { data: NotificationReadUpdate },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof markNotificationsReadNotificationsReadPatch>>,
+  TError,
+  { data: NotificationReadUpdate },
+  TContext
+> => {
+  const mutationKey = ['markNotificationsReadNotificationsReadPatch']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof markNotificationsReadNotificationsReadPatch>>,
+    { data: NotificationReadUpdate }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return markNotificationsReadNotificationsReadPatch(data)
   }
-);}
 
+  return { mutationFn, ...mutationOptions }
+}
 
+export type MarkNotificationsReadNotificationsReadPatchMutationResult = NonNullable<
+  Awaited<ReturnType<typeof markNotificationsReadNotificationsReadPatch>>
+>
+export type MarkNotificationsReadNotificationsReadPatchMutationBody = NotificationReadUpdate
+export type MarkNotificationsReadNotificationsReadPatchMutationError = HTTPValidationError
 
-
-
-export const getMarkNotificationsReadNotificationsReadPatchMutationOptions = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof markNotificationsReadNotificationsReadPatch>>, TError,{data: NotificationReadUpdate}, TContext>, }
-): UseMutationOptions<Awaited<ReturnType<typeof markNotificationsReadNotificationsReadPatch>>, TError,{data: NotificationReadUpdate}, TContext> => {
-
-const mutationKey = ['markNotificationsReadNotificationsReadPatch'];
-const {mutation: mutationOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof markNotificationsReadNotificationsReadPatch>>, {data: NotificationReadUpdate}> = (props) => {
-          const {data} = props ?? {};
-
-          return  markNotificationsReadNotificationsReadPatch(data,)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type MarkNotificationsReadNotificationsReadPatchMutationResult = NonNullable<Awaited<ReturnType<typeof markNotificationsReadNotificationsReadPatch>>>
-    export type MarkNotificationsReadNotificationsReadPatchMutationBody = NotificationReadUpdate
-    export type MarkNotificationsReadNotificationsReadPatchMutationError = HTTPValidationError
-
-    /**
+/**
  * @summary Mark Notifications Read
  */
-export const useMarkNotificationsReadNotificationsReadPatch = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof markNotificationsReadNotificationsReadPatch>>, TError,{data: NotificationReadUpdate}, TContext>, }
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof markNotificationsReadNotificationsReadPatch>>,
-        TError,
-        {data: NotificationReadUpdate},
-        TContext
-      > => {
-      return useMutation(getMarkNotificationsReadNotificationsReadPatchMutationOptions(options), queryClient);
-    }
-    export const getUpdateNotificationsNotificationsStatePatchUrl = () => {
-
-
-
-
+export const useMarkNotificationsReadNotificationsReadPatch = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof markNotificationsReadNotificationsReadPatch>>,
+      TError,
+      { data: NotificationReadUpdate },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof markNotificationsReadNotificationsReadPatch>>,
+  TError,
+  { data: NotificationReadUpdate },
+  TContext
+> => {
+  return useMutation(
+    getMarkNotificationsReadNotificationsReadPatchMutationOptions(options),
+    queryClient
+  )
+}
+export const getUpdateNotificationsNotificationsStatePatchUrl = () => {
   return `/notifications/state`
 }
 
 /**
  * @summary Update Notifications
  */
-export const updateNotificationsNotificationsStatePatch = async (notificationStateUpdate: NotificationStateUpdate, options?: RequestInit): Promise<NotificationReadResult> => {
-
-  return customFetch<NotificationReadResult>(getUpdateNotificationsNotificationsStatePatchUrl(),
-  {
+export const updateNotificationsNotificationsStatePatch = async (
+  notificationStateUpdate: NotificationStateUpdate,
+  options?: RequestInit
+): Promise<NotificationReadResult> => {
+  return customFetch<NotificationReadResult>(getUpdateNotificationsNotificationsStatePatchUrl(), {
     ...options,
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...options?.headers },
-    body: JSON.stringify(notificationStateUpdate)
+    body: JSON.stringify(notificationStateUpdate),
+  })
+}
+
+export const getUpdateNotificationsNotificationsStatePatchMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateNotificationsNotificationsStatePatch>>,
+    TError,
+    { data: NotificationStateUpdate },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateNotificationsNotificationsStatePatch>>,
+  TError,
+  { data: NotificationStateUpdate },
+  TContext
+> => {
+  const mutationKey = ['updateNotificationsNotificationsStatePatch']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateNotificationsNotificationsStatePatch>>,
+    { data: NotificationStateUpdate }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return updateNotificationsNotificationsStatePatch(data)
   }
-);}
 
+  return { mutationFn, ...mutationOptions }
+}
 
+export type UpdateNotificationsNotificationsStatePatchMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateNotificationsNotificationsStatePatch>>
+>
+export type UpdateNotificationsNotificationsStatePatchMutationBody = NotificationStateUpdate
+export type UpdateNotificationsNotificationsStatePatchMutationError = HTTPValidationError
 
-
-
-export const getUpdateNotificationsNotificationsStatePatchMutationOptions = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateNotificationsNotificationsStatePatch>>, TError,{data: NotificationStateUpdate}, TContext>, }
-): UseMutationOptions<Awaited<ReturnType<typeof updateNotificationsNotificationsStatePatch>>, TError,{data: NotificationStateUpdate}, TContext> => {
-
-const mutationKey = ['updateNotificationsNotificationsStatePatch'];
-const {mutation: mutationOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateNotificationsNotificationsStatePatch>>, {data: NotificationStateUpdate}> = (props) => {
-          const {data} = props ?? {};
-
-          return  updateNotificationsNotificationsStatePatch(data,)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type UpdateNotificationsNotificationsStatePatchMutationResult = NonNullable<Awaited<ReturnType<typeof updateNotificationsNotificationsStatePatch>>>
-    export type UpdateNotificationsNotificationsStatePatchMutationBody = NotificationStateUpdate
-    export type UpdateNotificationsNotificationsStatePatchMutationError = HTTPValidationError
-
-    /**
+/**
  * @summary Update Notifications
  */
-export const useUpdateNotificationsNotificationsStatePatch = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateNotificationsNotificationsStatePatch>>, TError,{data: NotificationStateUpdate}, TContext>, }
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof updateNotificationsNotificationsStatePatch>>,
-        TError,
-        {data: NotificationStateUpdate},
-        TContext
-      > => {
-      return useMutation(getUpdateNotificationsNotificationsStatePatchMutationOptions(options), queryClient);
-    }
-    export const getNotificationNextCycleNotificationsNotificationIdNextCycleGetUrl = (notificationId: number,) => {
-
-
-
-
+export const useUpdateNotificationsNotificationsStatePatch = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateNotificationsNotificationsStatePatch>>,
+      TError,
+      { data: NotificationStateUpdate },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateNotificationsNotificationsStatePatch>>,
+  TError,
+  { data: NotificationStateUpdate },
+  TContext
+> => {
+  return useMutation(
+    getUpdateNotificationsNotificationsStatePatchMutationOptions(options),
+    queryClient
+  )
+}
+export const getNotificationNextCycleNotificationsNotificationIdNextCycleGetUrl = (
+  notificationId: number
+) => {
   return `/notifications/${notificationId}/next-cycle`
 }
 
 /**
  * @summary Notification Next Cycle
  */
-export const notificationNextCycleNotificationsNotificationIdNextCycleGet = async (notificationId: number, options?: RequestInit): Promise<NotificationNextCycle> => {
-
-  return customFetch<NotificationNextCycle>(getNotificationNextCycleNotificationsNotificationIdNextCycleGetUrl(notificationId),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-
-
-export const getNotificationNextCycleNotificationsNotificationIdNextCycleGetQueryKey = (notificationId: number,) => {
-    return [
-    `/notifications/${notificationId}/next-cycle`
-    ] as const;
+export const notificationNextCycleNotificationsNotificationIdNextCycleGet = async (
+  notificationId: number,
+  options?: RequestInit
+): Promise<NotificationNextCycle> => {
+  return customFetch<NotificationNextCycle>(
+    getNotificationNextCycleNotificationsNotificationIdNextCycleGetUrl(notificationId),
+    {
+      ...options,
+      method: 'GET',
     }
-
-
-export const getNotificationNextCycleNotificationsNotificationIdNextCycleGetQueryOptions = <TData = Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>, TError = HTTPValidationError>(notificationId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>, TError, TData>>, }
-) => {
-
-const {query: queryOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getNotificationNextCycleNotificationsNotificationIdNextCycleGetQueryKey(notificationId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>> = () => notificationNextCycleNotificationsNotificationIdNextCycleGet(notificationId, );
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: notificationId !== null && notificationId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+  )
 }
 
-export type NotificationNextCycleNotificationsNotificationIdNextCycleGetQueryResult = NonNullable<Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>>
-export type NotificationNextCycleNotificationsNotificationIdNextCycleGetQueryError = HTTPValidationError
+export const getNotificationNextCycleNotificationsNotificationIdNextCycleGetQueryKey = (
+  notificationId: number
+) => {
+  return [`/notifications/${notificationId}/next-cycle`] as const
+}
 
+export const getNotificationNextCycleNotificationsNotificationIdNextCycleGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>,
+  TError = HTTPValidationError,
+>(
+  notificationId: number,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
 
-export function useNotificationNextCycleNotificationsNotificationIdNextCycleGet<TData = Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>, TError = HTTPValidationError>(
- notificationId: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>, TError, TData>> & Pick<
+  const queryKey =
+    queryOptions?.queryKey ??
+    getNotificationNextCycleNotificationsNotificationIdNextCycleGetQueryKey(notificationId)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>
+  > = () => notificationNextCycleNotificationsNotificationIdNextCycleGet(notificationId)
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: notificationId !== null && notificationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type NotificationNextCycleNotificationsNotificationIdNextCycleGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>
+>
+export type NotificationNextCycleNotificationsNotificationIdNextCycleGetQueryError =
+  HTTPValidationError
+
+export function useNotificationNextCycleNotificationsNotificationIdNextCycleGet<
+  TData = Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>,
+  TError = HTTPValidationError,
+>(
+  notificationId: number,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>,
           TError,
           Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>
-        > , 'initialData'
-      >, }
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useNotificationNextCycleNotificationsNotificationIdNextCycleGet<TData = Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>, TError = HTTPValidationError>(
- notificationId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>, TError, TData>> & Pick<
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useNotificationNextCycleNotificationsNotificationIdNextCycleGet<
+  TData = Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>,
+  TError = HTTPValidationError,
+>(
+  notificationId: number,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>,
           TError,
           Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>
-        > , 'initialData'
-      >, }
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useNotificationNextCycleNotificationsNotificationIdNextCycleGet<TData = Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>, TError = HTTPValidationError>(
- notificationId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>, TError, TData>>, }
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useNotificationNextCycleNotificationsNotificationIdNextCycleGet<
+  TData = Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>,
+  TError = HTTPValidationError,
+>(
+  notificationId: number,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * @summary Notification Next Cycle
  */
 
-export function useNotificationNextCycleNotificationsNotificationIdNextCycleGet<TData = Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>, TError = HTTPValidationError>(
- notificationId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>, TError, TData>>, }
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+export function useNotificationNextCycleNotificationsNotificationIdNextCycleGet<
+  TData = Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>,
+  TError = HTTPValidationError,
+>(
+  notificationId: number,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof notificationNextCycleNotificationsNotificationIdNextCycleGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getNotificationNextCycleNotificationsNotificationIdNextCycleGetQueryOptions(
+    notificationId,
+    options
+  )
 
-  const queryOptions = getNotificationNextCycleNotificationsNotificationIdNextCycleGetQueryOptions(notificationId,options)
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
+  return withQueryKey(query, queryOptions.queryKey)
 }
 
-
-
-
-
-
-export const getNotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetUrl = (notificationId: number,) => {
-
-
-
-
+export const getNotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetUrl = (
+  notificationId: number
+) => {
   return `/notifications/${notificationId}/memory-changes`
 }
 
 /**
  * @summary Notification Memory Changes
  */
-export const notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet = async (notificationId: number, options?: RequestInit): Promise<WikiTopicChange[]> => {
-
-  return customFetch<WikiTopicChange[]>(getNotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetUrl(notificationId),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-
-
-export const getNotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetQueryKey = (notificationId: number,) => {
-    return [
-    `/notifications/${notificationId}/memory-changes`
-    ] as const;
+export const notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet = async (
+  notificationId: number,
+  options?: RequestInit
+): Promise<WikiTopicChange[]> => {
+  return customFetch<WikiTopicChange[]>(
+    getNotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetUrl(notificationId),
+    {
+      ...options,
+      method: 'GET',
     }
-
-
-export const getNotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetQueryOptions = <TData = Awaited<ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>>, TError = HTTPValidationError>(notificationId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>>, TError, TData>>, }
-) => {
-
-const {query: queryOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getNotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetQueryKey(notificationId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>>> = () => notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet(notificationId, );
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: notificationId !== null && notificationId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+  )
 }
 
-export type NotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetQueryResult = NonNullable<Awaited<ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>>>
-export type NotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetQueryError = HTTPValidationError
+export const getNotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetQueryKey = (
+  notificationId: number
+) => {
+  return [`/notifications/${notificationId}/memory-changes`] as const
+}
 
+export const getNotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetQueryOptions = <
+  TData = Awaited<
+    ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  notificationId: number,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>
+        >,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
 
-export function useNotificationMemoryChangesNotificationsNotificationIdMemoryChangesGet<TData = Awaited<ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>>, TError = HTTPValidationError>(
- notificationId: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>>, TError, TData>> & Pick<
+  const queryKey =
+    queryOptions?.queryKey ??
+    getNotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetQueryKey(notificationId)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>>
+  > = () => notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet(notificationId)
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: notificationId !== null && notificationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<
+      ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>
+    >,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type NotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetQueryResult =
+  NonNullable<
+    Awaited<ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>>
+  >
+export type NotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetQueryError =
+  HTTPValidationError
+
+export function useNotificationMemoryChangesNotificationsNotificationIdMemoryChangesGet<
+  TData = Awaited<
+    ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  notificationId: number,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
         DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>>,
+          Awaited<
+            ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>
+          >,
           TError,
-          Awaited<ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>>
-        > , 'initialData'
-      >, }
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useNotificationMemoryChangesNotificationsNotificationIdMemoryChangesGet<TData = Awaited<ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>>, TError = HTTPValidationError>(
- notificationId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>>, TError, TData>> & Pick<
+          Awaited<
+            ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>
+          >
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useNotificationMemoryChangesNotificationsNotificationIdMemoryChangesGet<
+  TData = Awaited<
+    ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  notificationId: number,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
         UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>>,
+          Awaited<
+            ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>
+          >,
           TError,
-          Awaited<ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>>
-        > , 'initialData'
-      >, }
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useNotificationMemoryChangesNotificationsNotificationIdMemoryChangesGet<TData = Awaited<ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>>, TError = HTTPValidationError>(
- notificationId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>>, TError, TData>>, }
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+          Awaited<
+            ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>
+          >
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useNotificationMemoryChangesNotificationsNotificationIdMemoryChangesGet<
+  TData = Awaited<
+    ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  notificationId: number,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>
+        >,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * @summary Notification Memory Changes
  */
 
-export function useNotificationMemoryChangesNotificationsNotificationIdMemoryChangesGet<TData = Awaited<ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>>, TError = HTTPValidationError>(
- notificationId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>>, TError, TData>>, }
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+export function useNotificationMemoryChangesNotificationsNotificationIdMemoryChangesGet<
+  TData = Awaited<
+    ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  notificationId: number,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof notificationMemoryChangesNotificationsNotificationIdMemoryChangesGet>
+        >,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions =
+    getNotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetQueryOptions(
+      notificationId,
+      options
+    )
 
-  const queryOptions = getNotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetQueryOptions(notificationId,options)
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
+  return withQueryKey(query, queryOptions.queryKey)
 }
 
-
-
-
-
-
-export const getNotificationMemorySourceNotificationsNotificationIdMemorySourceGetUrl = (notificationId: number,
-    params: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams,) => {
-  const normalizedParams = new URLSearchParams();
+export const getNotificationMemorySourceNotificationsNotificationIdMemorySourceGetUrl = (
+  notificationId: number,
+  params: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
 
   Object.entries(params || {}).forEach(([key, value]) => {
-
     if (value !== undefined) {
       normalizedParams.append(key, value === null ? 'null' : String(value))
     }
-  });
+  })
 
-  const stringifiedParams = normalizedParams.toString();
+  const stringifiedParams = normalizedParams.toString()
 
-  return stringifiedParams.length > 0 ? `/notifications/${notificationId}/memory-source?${stringifiedParams}` : `/notifications/${notificationId}/memory-source`
+  return stringifiedParams.length > 0
+    ? `/notifications/${notificationId}/memory-source?${stringifiedParams}`
+    : `/notifications/${notificationId}/memory-source`
 }
 
 /**
  * @summary Notification Memory Source
  */
-export const notificationMemorySourceNotificationsNotificationIdMemorySourceGet = async (notificationId: number,
-    params: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams, options?: RequestInit): Promise<ReadOutput> => {
-
-  return customFetch<ReadOutput>(getNotificationMemorySourceNotificationsNotificationIdMemorySourceGetUrl(notificationId,params),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-
-
-export const getNotificationMemorySourceNotificationsNotificationIdMemorySourceGetQueryKey = (notificationId: number,
-    params?: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams,) => {
-    return [
-    `/notifications/${notificationId}/memory-source`, ...(params ? [params] : [])
-    ] as const;
+export const notificationMemorySourceNotificationsNotificationIdMemorySourceGet = async (
+  notificationId: number,
+  params: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams,
+  options?: RequestInit
+): Promise<ReadOutput> => {
+  return customFetch<ReadOutput>(
+    getNotificationMemorySourceNotificationsNotificationIdMemorySourceGetUrl(
+      notificationId,
+      params
+    ),
+    {
+      ...options,
+      method: 'GET',
     }
-
-
-export const getNotificationMemorySourceNotificationsNotificationIdMemorySourceGetQueryOptions = <TData = Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>, TError = HTTPValidationError>(notificationId: number,
-    params: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>, TError, TData>>, }
-) => {
-
-const {query: queryOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getNotificationMemorySourceNotificationsNotificationIdMemorySourceGetQueryKey(notificationId,params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>> = () => notificationMemorySourceNotificationsNotificationIdMemorySourceGet(notificationId,params, );
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: notificationId !== null && notificationId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+  )
 }
 
-export type NotificationMemorySourceNotificationsNotificationIdMemorySourceGetQueryResult = NonNullable<Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>>
-export type NotificationMemorySourceNotificationsNotificationIdMemorySourceGetQueryError = HTTPValidationError
+export const getNotificationMemorySourceNotificationsNotificationIdMemorySourceGetQueryKey = (
+  notificationId: number,
+  params?: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams
+) => {
+  return [`/notifications/${notificationId}/memory-source`, ...(params ? [params] : [])] as const
+}
 
+export const getNotificationMemorySourceNotificationsNotificationIdMemorySourceGetQueryOptions = <
+  TData = Awaited<
+    ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  notificationId: number,
+  params: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>
+        >,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
 
-export function useNotificationMemorySourceNotificationsNotificationIdMemorySourceGet<TData = Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>, TError = HTTPValidationError>(
- notificationId: number,
-    params: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>, TError, TData>> & Pick<
+  const queryKey =
+    queryOptions?.queryKey ??
+    getNotificationMemorySourceNotificationsNotificationIdMemorySourceGetQueryKey(
+      notificationId,
+      params
+    )
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>
+  > = () =>
+    notificationMemorySourceNotificationsNotificationIdMemorySourceGet(notificationId, params)
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: notificationId !== null && notificationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type NotificationMemorySourceNotificationsNotificationIdMemorySourceGetQueryResult =
+  NonNullable<
+    Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>
+  >
+export type NotificationMemorySourceNotificationsNotificationIdMemorySourceGetQueryError =
+  HTTPValidationError
+
+export function useNotificationMemorySourceNotificationsNotificationIdMemorySourceGet<
+  TData = Awaited<
+    ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  notificationId: number,
+  params: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
         DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>,
+          Awaited<
+            ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>
+          >,
           TError,
-          Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>
-        > , 'initialData'
-      >, }
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useNotificationMemorySourceNotificationsNotificationIdMemorySourceGet<TData = Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>, TError = HTTPValidationError>(
- notificationId: number,
-    params: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>, TError, TData>> & Pick<
+          Awaited<
+            ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>
+          >
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useNotificationMemorySourceNotificationsNotificationIdMemorySourceGet<
+  TData = Awaited<
+    ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  notificationId: number,
+  params: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
         UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>,
+          Awaited<
+            ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>
+          >,
           TError,
-          Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>
-        > , 'initialData'
-      >, }
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useNotificationMemorySourceNotificationsNotificationIdMemorySourceGet<TData = Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>, TError = HTTPValidationError>(
- notificationId: number,
-    params: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>, TError, TData>>, }
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+          Awaited<
+            ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>
+          >
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useNotificationMemorySourceNotificationsNotificationIdMemorySourceGet<
+  TData = Awaited<
+    ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  notificationId: number,
+  params: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>
+        >,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * @summary Notification Memory Source
  */
 
-export function useNotificationMemorySourceNotificationsNotificationIdMemorySourceGet<TData = Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>, TError = HTTPValidationError>(
- notificationId: number,
-    params: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>, TError, TData>>, }
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+export function useNotificationMemorySourceNotificationsNotificationIdMemorySourceGet<
+  TData = Awaited<
+    ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  notificationId: number,
+  params: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>
+        >,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions =
+    getNotificationMemorySourceNotificationsNotificationIdMemorySourceGetQueryOptions(
+      notificationId,
+      params,
+      options
+    )
 
-  const queryOptions = getNotificationMemorySourceNotificationsNotificationIdMemorySourceGetQueryOptions(notificationId,params,options)
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
+  return withQueryKey(query, queryOptions.queryKey)
 }

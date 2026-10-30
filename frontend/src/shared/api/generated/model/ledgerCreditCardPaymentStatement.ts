@@ -12,15 +12,10 @@ export interface LedgerCreditCardPaymentStatement {
   statement_id: string
   closing_date: string
   due_date: string
-  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
   statement_balance: string
-  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
   remaining_due: string
-  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
   minimum_payment_due: string
-  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
   paid_amount: string
-  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
   cash_paid_amount: string
   is_confirmed: boolean
   cycle_state: LedgerCreditCardPaymentStatementCycleState

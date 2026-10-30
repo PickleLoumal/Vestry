@@ -60,6 +60,7 @@ def _probe(provider: str) -> Probe:
         )
         return Probe(f"{base.rstrip('/')}/models")
     bases = {
+        "openai": settings.openai_base_url,
         "xai": settings.grok_base_url,
         "deepseek": settings.deepseek_base_url,
         "qwen": settings.qwen_base_url,

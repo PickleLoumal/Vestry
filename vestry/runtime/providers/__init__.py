@@ -11,6 +11,7 @@ from .contracts import (
 from .deepseek import DeepSeekProviderAdapter
 from .gemini import GeminiProviderAdapter
 from .glm import GLMProviderAdapter
+from .openai import OpenAIProviderAdapter
 from .qwen import QwenProviderAdapter
 from .shared import get_runtime_provider_registry
 from .xai import XAIProviderAdapter
@@ -20,6 +21,7 @@ __all__ = [
     "DeepSeekProviderAdapter",
     "GLMProviderAdapter",
     "GeminiProviderAdapter",
+    "OpenAIProviderAdapter",
     "ProviderCapabilities",
     "ProviderClientProtocol",
     "ProviderDefaults",

@@ -6,10 +6,11 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type AiUsageRecentRowUsageKind = typeof AiUsageRecentRowUsageKind[keyof typeof AiUsageRecentRowUsageKind] | null;
-
+export type AiUsageRecentRowUsageKind =
+  | (typeof AiUsageRecentRowUsageKind)[keyof typeof AiUsageRecentRowUsageKind]
+  | null
 
 export const AiUsageRecentRowUsageKind = {
   inference: 'inference',
   embedding: 'embedding',
-} as const;
+} as const

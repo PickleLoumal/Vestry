@@ -8,10 +8,10 @@
 
 export interface NotificationReadUpdate {
   /**
-     * @minItems 1
-     * @maxItems 500
-     * @items.exclusiveMinimum 0
-     */
-  ids: number[];
-  read?: boolean;
+   * @minItems 1
+   * @maxItems 500
+   * @items.exclusiveMinimum 0
+   */
+  ids: number[]
+  read?: boolean
 }

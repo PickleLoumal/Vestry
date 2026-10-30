@@ -6,8 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type NotificationCategory = typeof NotificationCategory[keyof typeof NotificationCategory];
-
+export type NotificationCategory = (typeof NotificationCategory)[keyof typeof NotificationCategory]
 
 export const NotificationCategory = {
   memory: 'memory',
@@ -16,4 +15,4 @@ export const NotificationCategory = {
   budget: 'budget',
   usage: 'usage',
   automation: 'automation',
-} as const;
+} as const

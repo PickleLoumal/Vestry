@@ -6,12 +6,12 @@ import type {
   WikiOrganization,
   WikiPage,
   WikiPreferences,
-  WikiRestoreInput,
+  WikiRestore,
   WikiWrite,
 } from '@/shared/api/generated/model'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-export type MemoryRestoreSnapshot = WikiRestoreInput
+export type MemoryRestoreSnapshot = WikiRestore
 export type MemoryDeletionResponse = WikiDeletion
 
 export function memoryWikiQueryOptions(userId: string | null) {
