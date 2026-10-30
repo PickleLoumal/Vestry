@@ -59,7 +59,7 @@ function isTimestampServiceUnavailable(error) {
   const detail = [error?.message, error?.stderr, error?.stdout]
     .filter((value) => typeof value === 'string')
     .join('\n')
-  return /timestamp service is not available/i.test(detail)
+  return /timestamp service is not available|a timestamp was expected but was not found/i.test(detail)
 }
 
 async function mapWithConcurrency(items, concurrency, task) {
@@ -161,7 +161,8 @@ function createConcurrentCodesignExecutor(
       file === 'codesign' &&
       Array.isArray(args) &&
       args.includes('--sign') &&
-      args.includes('--timestamp')
+      (args.includes('--timestamp') || args.some((arg) =>
+        arg.startsWith('--timestamp=') && arg !== '--timestamp=none'))
     let attempt = 0
 
     while (true) {
@@ -196,6 +197,7 @@ function createConcurrentCodesignExecutor(
     const startedAt = Date.now()
     let firstError = null
     await mapWithConcurrency(batch, concurrency, async ({ file, args, options }) => {
+      if (firstError) return
       try {
         await executeWithTimestampRetry(file, args, options)
       } catch (error) {
