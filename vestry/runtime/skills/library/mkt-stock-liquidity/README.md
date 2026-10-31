@@ -13,7 +13,7 @@ support: spread, trading activity, turnover, price impact, and market depth.
   volume, turnover, Amihud illiquidity, participation, and labeled impact
   heuristics.
 
-Use the `analysis_exec` tool contract and the always-loaded Evidence authoring contract for inputs, calculations, results, and citations.
+Use the `analysis_exec` tool contract for inputs, calculations, results, and citations.
 
 See `references/liquidity_reference.md` for formulas and interpretation gates.
 Never infer a live spread or order-book depth from closing prices, and never

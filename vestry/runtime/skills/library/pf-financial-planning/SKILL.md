@@ -2,20 +2,11 @@
 name: pf-financial-planning
 display_name: Financial planning
 domain: personal_finance
-version: "5"
+version: "8"
 priority: 72
-description: "Build an evidence-backed household or owner-operated-business financial plan covering cash flow, budgets, reserves, targets, and decision scenarios."
-when_to_use: "Use for financial baselines, budgets, revenue and expense forecasts, cash planning, reserve targets, owner compensation, break-even analysis, or recurring financial reviews."
+description: "Develop a wealth strategy connecting the user's earning capacity, financial resources, risks and life goals through funded choices."
+when_to_use: "Use for comprehensive financial analysis, household or owner-operated-business planning, cash forecasts, budgets, reserves and goal funding."
 allowed_tools:
-  - quant_get_balance
-  - quant_get_cashflow
-  - quant_get_income
-  - quant_get_expenses
-  - ledger_transactions_query
-  - ledger_upcoming_payments_read
-  - budget_get_plan
-  - budget_analyze_execution
-  - budget_history_read
   - market_fx_rates
   - web_search
   - analysis_exec
@@ -29,32 +20,48 @@ Before applying this Skill, call `Skill` again with
 companion domain method is mandatory for method selection, calculations,
 validation, and interpretation.
 
-Confirm whether the plan covers a household, owner-operated business, or both;
-the planning as-of date; currency; time horizon; recurring and one-time cash
-flows; owner draw or compensation; tax jurisdiction; reserve policy; and the
-user's goals and constraints. Keep business and personal scopes separate, then
-show any explicit transfer between them.
+Use existing VQL domain results for diagnosis. Calculate new comparisons and
+proposed financial choices with `ledger_client` in `analysis_exec`. Link fields through
+`reference(cell)` or named relations. Read configured thresholds from their
+domain relations. Declare proposed choices and external premises as
+`Program.inputs`; calculate their comparisons and consequences with
+`Program.metrics` and relation operations. Expose the assumptions and decision
+outputs as named result fields, carrying their units, periods and scenarios.
 
-Use canonical Quant, Ledger, upcoming-payment, and Budget reads for Vestry
-facts. Use `budget_history_read` for completed-month comparisons and keep the
-partial current month distinct. Use `web_search` only for current external
-rules, rates, deadlines, or planning research, preferring official sources.
-Use `market_fx_rates` for a dated cited conversion.
+For example, this evaluates an illustrative spending choice against observed
+cash flow in one query:
 
-Use `analysis_exec` to build the baseline, normalize recurring and lumpy cash
-flows, calculate margins and break-even revenue, forecast cash, model
-collections and payment timing, compare budget with actuals, derive reserve
-ranges, calculate target gaps, or test uncertain drivers relevant to the decision.
-Generic percentage rules are assumptions, not user facts. Missing income, expense, tax, or timing data remains unavailable rather
-than becoming a zero or a favorable state.
+```python
+import ledger_client as lc
 
-Recommendations do not mutate a budget or ledger. A requested
-plan, table, chart, CSV, or spreadsheet is a sourced analysis artifact.
+model = lc.query(lc.Program(
+    queries=[lc.Query(name="health", domain="financial", view="health")],
+    inputs=[lc.AssumptionInput(
+        name="saving", kind="assumption", value="500", unit="HKD/month",
+        label="Proposed monthly spending reduction", scenario_id="lower_spending",
+    )],
+    metrics=[lc.Metric(
+        name="surplus", expression="health.avg_monthly_net_flow + saving",
+    )],
+    outputs=["saving", "surplus"],
+))
+for name, table in model["items"].items():
+    print(name, table["meaning"])
+    print([{field: row[field] for field in table["default_columns"]}
+           for row in table["rows"]])
+```
 
-## Analysis contract
+Inspect the relation's selected columns, as above. Select further fields through
+VQL Views as the analysis needs them. Each cell prints its value, unit and source
+reference together. The same cells serve inspection and the
+report: `f"Monthly surplus: {lc.scalar(model['items']['surplus'], 'value')}"`.
+Their emitted Markdown can be used directly in the final answer. Result
+references insert whole tables. `.value` is the raw machine value for data
+interchange; the cell itself is the source-bearing representation for analysis.
 
-Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
-contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.
+Develop the interpretation, alternatives and recommendations in your own prose.
+Use the same scenario's named assumptions and outputs when explaining its
+trade-offs and actions.
+Use current official sources for external rules, products and market assumptions.
+Analysis produces a recommendation or sourced artifact; ledger changes follow
+the user's requested action through the command interface.

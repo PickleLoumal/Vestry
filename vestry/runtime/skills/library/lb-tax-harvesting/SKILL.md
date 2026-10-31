@@ -7,7 +7,6 @@ priority: 46
 description: "Analyze user-authorized unrealized losses, replacement exposure, and wash-sale timing without placing trades."
 when_to_use: "Use for tax-loss harvesting, unrealized-loss review, wash-sale windows, or year-end US securities tax planning."
 allowed_tools:
-  - ledger_transactions_query
   - market_quote_history
   - web_search
   - analysis_exec
@@ -34,8 +33,7 @@ facts. This workflow must not place or propose trades.
 
 ## Execution boundary
 
-Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
-contract for inputs, results, and citations. Analysis does not authorize ledger
+Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
 changes, private-storage access, package installation, or calls to external
 providers from analysis code. Missing observations remain unavailable; keep
 assumptions explicit rather than substituting them for source facts.

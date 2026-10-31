@@ -7,12 +7,6 @@ priority: 52
 description: "Explain actual-versus-plan or period-over-period financial variances from evidence-backed inputs without inventing operational drivers."
 when_to_use: "Use for budget-versus-actual, forecast-versus-actual, management variance commentary, bridge analysis, or controller review notes."
 allowed_tools:
-  - budget_get_plan
-  - budget_analyze_execution
-  - budget_history_read
-  - quant_get_income
-  - quant_get_expenses
-  - ledger_transactions_query
   - analysis_exec
   - analysis_write
 ---
@@ -31,8 +25,7 @@ each driver. A variance alone does not identify its operational cause.
 
 ## Analysis contract
 
-Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
-contract for inputs, results, and citations. Analysis does not authorize ledger
+Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
 changes, private-storage access, package installation, or calls to external
 providers from analysis code. Missing observations remain unavailable; keep
 assumptions explicit rather than substituting them for source facts.

@@ -8,14 +8,7 @@ description: "Analyze and propose personal budget allocations using current plan
 when_to_use: "Create or change category allocations or a total budget. Use Finance manager for budget execution and spending analysis."
 allowed_tools:
   - ask_user_question
-  - budget_analyze_execution
-  - budget_get_plan
-  - propose_budget_plan
-  - budget_history_read
-  - quant_get_expenses
-  - quant_get_income
-  - quant_get_cashflow
-  - quant_get_balance
+  - vql_propose
   - analysis_exec
   - analysis_write
 ---

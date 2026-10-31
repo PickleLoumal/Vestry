@@ -17,16 +17,8 @@ if TYPE_CHECKING:
 UNIFIED_AGENT_SYSTEM_PROMPT = get_prompt("strategist/unified-system-v1")
 
 
-ACCOUNT_SCHEMA_SECTION = """## Bookkeeping Schema Context
-
-Known ledger accounts and categories:
-{account_schema}
-"""
-
-
 def build_unified_system_prompt(
     *,
-    account_schema: list[str] | None = None,
     skill_runtime_section: str | None = None,
     permissions: PermissionSummary | None = None,
     environment: SessionEnvironment | None = None,
@@ -38,7 +30,6 @@ def build_unified_system_prompt(
 
     return assemble_system_prompt(
         SystemPromptInputs(
-            account_schema=tuple(account_schema) if account_schema else None,
             skill_runtime_section=skill_runtime_section,
             permissions=permissions,
             environment=environment,

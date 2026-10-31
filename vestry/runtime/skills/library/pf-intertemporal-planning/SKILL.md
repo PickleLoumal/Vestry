@@ -8,17 +8,6 @@ description: "Apply Hall's 1978 life-cycle/permanent-income model, its calculati
 when_to_use: "Forward-looking consumption and income decisions, lifetime resources, and tests of the life-cycle/permanent-income hypothesis."
 allowed_tools:
   - Skill
-  - quant_get_balance
-  - quant_get_cashflow
-  - quant_get_income
-  - quant_get_expenses
-  - ledger_accounts_read
-  - ledger_upcoming_payments_read
-  - goal_portfolio_read
-  - goal_definition_read
-  - goal_factor_catalog_read
-  - budget_get_plan
-  - budget_history_read
   - market_fx_rates
   - web_search
   - web_fetch
@@ -42,7 +31,7 @@ Load the relevant companion with this Skill's `resource` parameter:
 - `sources.md`: original paper and page-level coverage.
 
 Use Vestry's canonical reads for financial inputs and `analysis_exec` for the
-chosen calculation, following the shared Evidence authoring contract.
+chosen calculation.
 For a requested Goal or budget change, use `goal-builder` or `budget-reallocation`.
 
 Write inline symbols as `$c_t$` and displayed equations between standalone

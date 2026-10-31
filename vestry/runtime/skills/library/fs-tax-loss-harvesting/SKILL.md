@@ -7,9 +7,6 @@ priority: 80
 description: "Identify evidence-backed tax-loss harvesting candidates, model tax and exposure trade-offs, and document wash-sale review windows without executing trades."
 when_to_use: "Use for unrealized-loss review, gain/loss budgeting, wash-sale screening, replacement-exposure analysis, or year-round tax-aware portfolio planning."
 allowed_tools:
-  - ledger_accounts_read
-  - ledger_transactions_query
-  - quant_account_snapshot
   - market_quote_history
   - market_fx_rates
   - web_search
@@ -47,8 +44,7 @@ a new CSV or workbook artifact for review.
 
 ## Analysis contract
 
-Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
-contract for inputs, results, and citations. Analysis does not authorize ledger
+Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
 changes, private-storage access, package installation, or calls to external
 providers from analysis code. Missing observations remain unavailable; keep
 assumptions explicit rather than substituting them for source facts.

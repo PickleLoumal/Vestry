@@ -7,16 +7,6 @@ priority: 52
 description: "Create a personalized, evidence-backed investment-strategy proposal with transparent allocation, costs, risks, scenarios, and suitability gaps."
 when_to_use: "Use for a prospective-client strategy proposal, current-versus-proposed portfolio comparison, fee illustration, or transition analysis."
 allowed_tools:
-  - ledger_accounts_read
-  - ledger_transactions_query
-  - budget_get_plan
-  - goal_definition_read
-  - goal_portfolio_read
-  - quant_account_snapshot
-  - quant_get_balance
-  - quant_get_cashflow
-  - quant_get_expenses
-  - quant_get_income
   - market_quote_history
   - market_fx_rates
   - market_macro_indicators
@@ -55,8 +45,7 @@ without controlling an external application.
 
 ## Analysis contract
 
-Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
-contract for inputs, results, and citations. Analysis does not authorize ledger
+Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
 changes, private-storage access, package installation, or calls to external
 providers from analysis code. Missing observations remain unavailable; keep
 assumptions explicit rather than substituting them for source facts.

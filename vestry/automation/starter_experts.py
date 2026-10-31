@@ -61,12 +61,7 @@ STARTER_EXPERTS: tuple[StarterExpertDefinition, ...] = (
         cron_expression="0 20 * * 0",
         model_mode="deepseek-v4-pro-effort-high",
         skill_ids=("pf-finance-manager", "pf-personal-finance-coach"),
-        enabled_tool_names=(
-            "budget_analyze_execution",
-            "ledger_transactions_query",
-            "quant_get_balance",
-            "quant_get_expenses",
-        ),
+        enabled_tool_names=("analysis_exec", "analysis_write"),
     ),
 )
 

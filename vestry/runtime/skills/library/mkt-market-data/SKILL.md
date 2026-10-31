@@ -32,13 +32,9 @@ statistics, transformations, and artifacts. Pass only required current-turn
 `{name, selection, evidence_ref}` inputs: choose `value` for one canonical
 quantity or literal, `record` for its complete evidence row, or `result` for the
 full immutable tool result. Resolve named files through
-`$VESTRY_INPUTS_JSON`, inspect `anchor` for canonical semantics, and publish
-answerable outputs with `$VESTRY_RESULTS_PATH`. The runtime binds the complete workspace
-source lineage automatically. If execution returns `running`, continue it with
+`$VESTRY_INPUTS_JSON`, inspect `anchor` for canonical semantics, and register file artifacts with `$VESTRY_RESULTS_PATH`. If execution returns `running`, continue it with
 `analysis_write`. The current-turn value ref owns the canonical display value;
 keep its ticker, date/period, currency, and metric scope beside it.
-Follow the always-loaded Evidence authoring contract for source derivations
-and answer annotations.
 
 Never request overlapping history windows, install packages, call a provider
 from Python, or infer a missing price, date, return, or corporate action. Use

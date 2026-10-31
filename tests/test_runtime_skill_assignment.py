@@ -9,7 +9,6 @@ from vestry.orchestrator.tool_runtime_context import (
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.skills.catalog_formatter import format_skill_catalog_markdown
-from vestry.runtime.skills.constants import ALWAYS_LOADED_SKILL_IDS
 from vestry.runtime.skills.context import skill_invocation_scope
 from vestry.runtime.skills.registry import SkillRegistry
 from vestry.runtime.skills.skill_tool import skill_tool_handler
@@ -83,9 +82,7 @@ def test_restored_turn_catalog_depends_only_on_explicit_assignment(
     } == expected
     catalog = format_skill_catalog_markdown(registry, allowed_skill_ids=allowed)
     for manifest in registry.manifests_in_listing_order():
-        assert (f"`{manifest.id}`" in catalog) == (
-            manifest.id in expected and manifest.id not in ALWAYS_LOADED_SKILL_IDS
-        )
+        assert (f"`{manifest.id}`" in catalog) == (manifest.id in expected)
 
 
 @pytest.mark.asyncio
