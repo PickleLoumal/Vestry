@@ -178,7 +178,7 @@ def test_project_model_output_evidence_only_drops_bare_numbers() -> None:
     assert result["evidence"] == [
         {
             "ref": "v1",
-            "value_marker": "[HKD 163,850](value:v1)",
+            "value": "HKD 163,850",
             "dimension": "currency",
             "unit": "HKD",
             "label": "Liquid Assets",
@@ -246,7 +246,7 @@ def test_evidence_catalog_preserves_matcher_scope_facets() -> None:
     assert "measure=gross_inflow" in catalog
     assert "aggregation=monthly" in catalog
     assert "scenario=forecast" in catalog
-    assert "[GBP 2,046.58](value:v1)" in catalog
+    assert 'ref=v1; value="GBP 2,046.58"' in catalog
     assert "GBP 2,046.58" in catalog
 
 
@@ -507,7 +507,7 @@ def test_prepare_tool_result_persist_evidence_only_no_bare_number_leak(
         view="full",
     )["value"]
     assert fetched["evidence"][0]["ref"] == "v1"
-    assert fetched["evidence"][0]["value_marker"] == "[HKD 163,850](value:v1)"
+    assert fetched["evidence"][0]["value"] == "HKD 163,850"
     assert "display_value" not in fetched["evidence"][0]
     assert "evidence_id" not in json.dumps(fetched)
     assert "report" not in fetched
@@ -901,7 +901,7 @@ async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
     assert prepared.model_output["totals"]["budget"]["ref"].startswith("v")
     budget = prepared.model_output["totals"]["budget"]
     assert budget.get("per_unit") is None
-    assert "HKD/month" not in budget["value_marker"]
+    assert "HKD/month" not in budget["value"]
     category = prepared.model_output["categories"][0]["metrics"]["budget"]
     assert category.get("per_unit") is None
     assert "planned_monthly_spending" not in prepared.model_output["totals"]
@@ -1382,28 +1382,38 @@ def test_merchant_spending_projection_uses_canonical_aggregates_and_value_refs()
         projected["returned_merchant_count"],
         projected["excluded_unidentified_count"],
     ):
-        assert cell["value_marker"] == value_anchor(
-            cell["ref"], source_values[cell["ref"]]
-        )
+        if "value" in cell:
+            assert cell["value"] == source_values[cell["ref"]]
+            assert "value_marker" not in cell
+        else:
+            assert cell["value_marker"] == value_anchor(
+                cell["ref"], source_values[cell["ref"]]
+            )
         assert "display_value" not in cell
         assert "formula_value" not in cell
         assert "decimal_value" not in cell
     for cell in (item["first_transaction_date"], item["last_transaction_date"]):
-        assert cell["value_marker"] == value_anchor(
-            cell["ref"], source_values[cell["ref"]]
-        )
+        if "value" in cell:
+            assert cell["value"] == source_values[cell["ref"]]
+            assert "value_marker" not in cell
+        else:
+            assert cell["value_marker"] == value_anchor(
+                cell["ref"], source_values[cell["ref"]]
+            )
         assert cell["citation_marker"] == f"[cite:{cell['ref']}]"
-    assert projected["currency_totals"][0]["amount"]["value_marker"] == value_anchor(
-        projected["currency_totals"][0]["amount"]["ref"],
-        source_values[projected["currency_totals"][0]["amount"]["ref"]],
-    )
+    amount = projected["currency_totals"][0]["amount"]
+    assert amount["value"] == source_values[amount["ref"]]
     assert projected["next_cursor"] == "cursor-next"
     second = projected["merchants"][1]
     assert second["merchant_key"] == "corner tea"
     for cell in (second["rank"], second["total_amount"]):
-        assert cell["value_marker"] == value_anchor(
-            cell["ref"], source_values[cell["ref"]]
-        )
+        if "value" in cell:
+            assert cell["value"] == source_values[cell["ref"]]
+            assert "value_marker" not in cell
+        else:
+            assert cell["value_marker"] == value_anchor(
+                cell["ref"], source_values[cell["ref"]]
+            )
         assert "display_value" not in cell
 
 
@@ -1561,6 +1571,4 @@ def test_account_snapshot_keeps_scope_and_canonical_balance_reference():
         if e["item"]["locator"] == "account.current_balance"
     )
     assert projected["account"]["current_balance"]["ref"] == entry["model_ref"]
-    assert projected["account"]["current_balance"]["value_marker"] == value_anchor(
-        entry["model_ref"], entry["item"]["display_value"]
-    )
+    assert projected["account"]["current_balance"]["value"] == entry["item"]["display_value"]

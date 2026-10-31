@@ -943,7 +943,6 @@ def _model_projection(value: Any) -> Any:
                     "key": item["key"],
                     "label": projected["label"],
                 }
-                projected["evidence_ref"] = reference
                 cell = model_evidence_cell(reference, materialized["item"])
                 # The materialized quantity owns units and source scope. Recipe
                 # fields can omit inferred units or still say "derived" when

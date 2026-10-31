@@ -2,7 +2,7 @@
 name: fact-citation
 display_name: Claim attribution
 domain: reasoning
-version: "54"
+version: "55"
 priority: 100
 description: "Attribute financial facts and calculations to their actual sources."
 when_to_use: Every turn stating evidence-backed facts, including follow-ups, web research, documents, and financial tools.
@@ -11,28 +11,33 @@ allowed_tools: []
 
 ## Evidence authoring contract
 
-Write from current tool results and AVAILABLE ATTRIBUTION EVIDENCE. At each
-source-backed field or quantity, copy its returned `value_marker` exactly. It
-already contains the canonical display and source identity. Select by metric,
-entity, period and scenario; do not copy the display without its reference or
-repeat the number, unit or name beside the marker. Repeated and approximate quantities still select the source
-at each occurrence. This applies equally to prose, headings, lists and tables.
-List ordinals and structural identifiers remain plain text.
+Write from current tool results and AVAILABLE ATTRIBUTION EVIDENCE. A quantitative
+cell provides one `ref` and its canonical `value` plus scope. Select by metric,
+entity, period and scenario. The value is data for reasoning, not text to copy
+into the answer. At every source-backed quantity, place `[value:vN]` using its
+returned ref. The host inserts the canonical amount, currency and source link.
+Do not write the amount or unit separately or repeat them beside the slot.
+For example, a cell with ref `v17` is authored as `行程支出为 [value:v17]。`.
 
-Use `[cite:vN,vM]` after qualitative claims supported by those sources. A value
-marker already cites its source. A citation proves source identity, not the
-financial interpretation of the surrounding sentence. Keep qualifications,
-assumptions and source scope beside the claims they qualify. Symbolic arithmetic
-such as `I * (1 - r)` belongs in inline code; mathematical constants need no source.
+Use this same value slot in prose, headings, lists and Markdown table cells.
+Repeat the slot at each occurrence. Dates and structural ordinals may remain
+ordinary text. Preserve normal Markdown layout; there is no separate answer
+submission tool or second answer-writing pass.
+
+Use `[cite:vN,vM]` after qualitative claims supported by those sources. A source
+citation does not bind a nearby monetary amount: use a value slot at the amount
+itself. Keep qualifications, assumptions and source scope beside the claims they
+qualify. Symbolic arithmetic belongs in inline code; mathematical constants need
+no source.
 
 ## Final answer
 
-Complete the research and calculations, then write one final answer using these
+Complete research and calculations, then write one final answer using these
 same source slots. Every factual quantity, including comparisons, rounded
-estimates and repeated operands in scenario explanations, needs an existing
-producer or calculation result. If the result does not exist, calculate it in
-the existing analysis workspace before writing the final answer. Ordinary
-replies need no invented evidence. There is no later citation-selection pass.
+estimates and repeated operands, needs an existing producer or calculation
+result. If the result does not exist, calculate it in the existing analysis
+workspace before writing the final answer. Ordinary replies need no invented
+evidence. There is no later citation-selection or numeric-matching pass.
 Missing or conflicting evidence remains unsupported.
 
 ## Calculations and recommendations
