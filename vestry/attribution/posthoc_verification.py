@@ -625,7 +625,6 @@ def _source_checks(
     item: EvidenceItem,
     snapshot: ToolResultSnapshot | None,
     expected_session_id: str,
-    sources_by_id: Mapping[str, Any],
     spans_by_id: Mapping[str, Any],
 ) -> tuple[list[PostHocVerificationCheck], ResolvedSourceLocator | None]:
     if snapshot is None:
@@ -665,24 +664,6 @@ def _source_checks(
             (StructuredEvidenceSpan, TextEvidenceSpan),
         )
     ]
-    source_hashes = {
-        source.content_hash
-        for span in source_spans
-        if (source := sources_by_id.get(span.source_id)) is not None
-    }
-    hash_matches = source_hashes == {snapshot.payload_hash}
-    checks.append(
-        _check(
-            "SOURCE_PAYLOAD_HASH_BOUND"
-            if hash_matches
-            else "SOURCE_PAYLOAD_HASH_MISMATCH",
-            "passed" if hash_matches else "failed",
-            "The citation source hash matches the canonical tool result payload."
-            if hash_matches
-            else "The citation source hash does not match its tool result proof.",
-        )
-    )
-
     span = source_spans[0] if source_spans else None
     if span is None:
         checks.append(
@@ -704,11 +685,6 @@ def _source_checks(
         except (IndexError, KeyError, TypeError):
             text_context = None
         source_text = text_context.value if text_context is not None else None
-        text_hash = (
-            hashlib.sha256(source_text.encode("utf-8")).hexdigest()
-            if isinstance(source_text, str)
-            else None
-        )
         encoded_text = (
             source_text.encode("utf-8") if isinstance(source_text, str) else b""
         )
@@ -721,13 +697,8 @@ def _source_checks(
             and snapshot.canonical_payload.get("kind") == input_kind
             and text_context is not None
             and isinstance(text_context.field_parent, Mapping)
-            and text_context.field_parent.get("text_sha256") == text_hash
-            and item.metadata.get("source_text_hash") == text_hash
-            and item.source_revision == f"sha256:{text_hash}"
             and span.source_revision == item.source_revision
             and source_quote == span.quote
-            and hashlib.sha256(span.quote.encode("utf-8")).hexdigest()
-            == span.quote_hash
         )
         check_prefix = (
             "USER_QUERY_TEXT" if input_kind == "user_query" else "RETRIEVED_TEXT"
@@ -909,7 +880,6 @@ def verify_answer_snapshot(
     evidence_dependencies = EvidenceDependencies(graph.evidence, graph.formulas)
     evidence_by_id = evidence_dependencies.evidence
     edge_by_id = {edge.edge_id: edge for edge in graph.edges}
-    sources_by_id = {source.source_id: source for source in graph.sources}
     spans_by_id = {span.span_id: span for span in graph.evidence_spans}
     formulas_by_output = evidence_dependencies.formulas
     formula_output_ids = set(formulas_by_output)
@@ -1006,7 +976,6 @@ def verify_answer_snapshot(
                 item=item,
                 snapshot=source_snapshot,
                 expected_session_id=graph.session_id,
-                sources_by_id=sources_by_id,
                 spans_by_id=spans_by_id,
             )
             checks.extend(source_checks)

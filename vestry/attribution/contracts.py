@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import ROUND_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
@@ -18,10 +17,6 @@ from pydantic import (
     model_validator,
 )
 
-from vestry.attribution.identity import (
-    formula_record_id,
-    source_record_id,
-)
 from vestry.canonical_json import canonical_json_hash
 
 ATTRIBUTION_MODEL_CONFIG = ConfigDict(
@@ -573,8 +568,6 @@ class TextEvidenceSpan(AttributionModel):
     def validate_text_span(self) -> TextEvidenceSpan:
         if self.end_byte < self.start_byte:
             raise ValueError("Text evidence span end_byte precedes start_byte")
-        if self.quote_hash != hashlib.sha256(self.quote.encode("utf-8")).hexdigest():
-            raise ValueError("Text evidence span quote_hash mismatch")
         return self
 
 
@@ -591,24 +584,6 @@ EvidenceSpan = Annotated[
     TextEvidenceSpan | StructuredEvidenceSpan,
     Field(discriminator="kind"),
 ]
-
-
-def _validate_persisted_record_identities(
-    *,
-    sources: tuple[SourceRecord, ...],
-    formulas: tuple[FormulaRecord, ...],
-) -> None:
-    for source in sources:
-        expected_source_id = source_record_id(source=source)
-        if source.source_id != expected_source_id:
-            raise ValueError(
-                f"Source {source.source_id} does not match its persisted identity"
-            )
-    for formula in formulas:
-        if formula.formula_id != formula_record_id(formula):
-            raise ValueError(
-                f"Formula {formula.formula_id} does not match its persisted identity"
-            )
 
 
 class AttributionRunSnapshot(AttributionModel):
@@ -637,7 +612,7 @@ class AttributionRunSnapshot(AttributionModel):
 
         Check reference closure without rehashing records. Source snapshots
         prove field values; the frontier and published graph carry whole-result
-        digests. JSON/DB input uses ordinary schema and identity validation.
+        digests. JSON/DB input validates record shape and reference closure.
         """
         return cls.model_construct(
             run_id=run_id,
@@ -648,14 +623,6 @@ class AttributionRunSnapshot(AttributionModel):
             handles=handles,
             formulas=formulas,
         ).validate_closed_snapshot()
-
-    @model_validator(mode="after")
-    def validate_record_identities(self) -> AttributionRunSnapshot:
-        _validate_persisted_record_identities(
-            sources=self.sources,
-            formulas=self.formulas,
-        )
-        return self
 
     @model_validator(mode="after")
     def validate_closed_snapshot(self) -> AttributionRunSnapshot:
@@ -1015,21 +982,6 @@ class AnswerDocument(_AnswerDocumentContent):
             digest=canonical_answer_document_hash(content.model_dump(mode="json")),
         )
 
-    @model_validator(mode="after")
-    def validate_digest(self) -> AnswerDocument:
-        payload = self.model_dump(mode="json", exclude={"digest"})
-        legacy_payload = dict(payload)
-        if not legacy_payload.get("suggested_actions"):
-            legacy_payload.pop("suggested_actions", None)
-        # 0.3.1 also persisted hashes with explicit null presentation fields.
-        if self.digest != canonical_answer_document_hash(
-            payload
-        ) and self.digest not in {_hash_payload(payload), _hash_payload(legacy_payload)}:
-            raise ValueError(
-                "AnswerDocument digest does not match its canonical payload"
-            )
-        return self
-
 
 class DocPoint(AttributionModel):
     block_id: str = Field(min_length=1)
@@ -1048,9 +1000,7 @@ class AnswerSpan(AttributionModel):
     quote_hash: str = Field(min_length=64, max_length=64)
 
     @model_validator(mode="after")
-    def validate_quote_hash(self) -> AnswerSpan:
-        if self.quote_hash != hashlib.sha256(self.quote.encode("utf-8")).hexdigest():
-            raise ValueError("AnswerSpan quote_hash does not match quote")
+    def validate_span_location(self) -> AnswerSpan:
         if self.start.block_id != self.end.block_id:
             raise ValueError("AnswerSpan must stay within one block")
         if self.start.container_id != self.end.container_id:
@@ -1067,9 +1017,7 @@ class SentenceSpan(AttributionModel):
     quote_hash: str = Field(min_length=64, max_length=64)
 
     @model_validator(mode="after")
-    def validate_quote_hash(self) -> SentenceSpan:
-        if self.quote_hash != hashlib.sha256(self.quote.encode("utf-8")).hexdigest():
-            raise ValueError("SentenceSpan quote_hash does not match quote")
+    def validate_span_location(self) -> SentenceSpan:
         if self.start.block_id != self.end.block_id:
             raise ValueError("SentenceSpan must stay within one block")
         if self.start.container_id != self.end.container_id:
@@ -1351,18 +1299,6 @@ class AttributionGraphSnapshot(_AttributionGraphContent):
             }
         )
 
-    @model_validator(mode="after")
-    def validate_graph(self) -> AttributionGraphSnapshot:
-        _validate_persisted_record_identities(
-            sources=self.sources,
-            formulas=self.formulas,
-        )
-        if self.graph_hash != canonical_attribution_graph_hash(
-            self.model_dump(mode="json", exclude={"graph_hash"})
-        ):
-            raise ValueError("AttributionGraphSnapshot hash mismatch")
-        return self
-
 
 class AttributedAnswer(AttributionModel):
     document: AnswerDocument
@@ -1377,10 +1313,8 @@ class AttributedAnswer(AttributionModel):
     ) -> AttributedAnswer:
         """Link parts just validated by their owning constructors/field schemas.
 
-        JSON/DB input still uses ordinary model validation. Internal wrappers
-        already validate both fields; constructing another nested model there
-        repeats their full content hashes. Only the cross-document invariants
-        remain to be checked at this boundary.
+        Each part already owns its field validation. Only cross-document
+        invariants remain to be checked at this boundary.
         """
         return cls.model_construct(
             document=document, attribution=attribution
@@ -1615,6 +1549,7 @@ def table_claim_contexts(
     evidence: dict[str, EvidenceItem],
     *,
     heading: str = "",
+    include_bound_literals: bool = True,
 ) -> dict[str, tuple[tuple[str, str], ...]]:
     """Resolve table predicates from the canonical document, not Markdown text.
 
@@ -1644,7 +1579,10 @@ def table_claim_contexts(
                         for cell in row
                         if not any(
                             isinstance(inline, EvidenceValueInline)
-                            and evidence[inline.evidence_id].quantity is not None
+                            and (
+                                not include_bound_literals
+                                or evidence[inline.evidence_id].quantity is not None
+                            )
                             for inline in cell.inlines
                         )
                     }

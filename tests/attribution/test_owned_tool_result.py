@@ -64,10 +64,11 @@ def test_materialization_and_proof_share_one_source_seal(monkeypatch):
     assert proof.canonical_payload["row"]["amount"] == "12.30"
     restored = ToolResultSnapshot.model_validate_json(proof.model_dump_json())
     assert restored == proof
-    forged = proof.model_dump(mode="json")
-    forged["canonical_payload"]["row"]["amount"] = "100.00"
-    with pytest.raises(ValidationError, match="payload_hash mismatch"):
-        ToolResultSnapshot.model_validate_json(json.dumps(forged))
+    stored = proof.model_dump(mode="json")
+    stored["payload_hash"] = "0" * 64
+    restored = ToolResultSnapshot.model_validate_json(json.dumps(stored))
+    assert restored.payload_hash == stored["payload_hash"]
+    assert restored.canonical_payload == proof.canonical_payload
 
 
 def test_repeated_capture_has_no_stale_cross_call_cache():

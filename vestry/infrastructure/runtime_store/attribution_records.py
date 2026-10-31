@@ -119,6 +119,14 @@ async def append_snapshot(conn, snapshot, *, user_id):
 
 
 async def load_snapshot(conn, frontier, *, user_id):
+    # Both checkpoint recovery and transcript replay use this storage boundary.
+    # Embedded historical snapshots already contain the records; indexed
+    # frontiers need their records restored before entering runtime contracts.
+    if "storage_version" not in frontier:
+        from vestry.attribution.history import read_persisted_run_snapshot
+
+        return read_persisted_run_snapshot(frontier)
+
     from vestry.attribution.contracts import (
         EvidenceHandle,
         EvidenceItem,

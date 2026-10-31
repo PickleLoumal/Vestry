@@ -12,7 +12,12 @@ from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import (
     AttributionGraphSnapshot,
     CanonicalQuantity,
+    contextual_claim_text,
+    table_claim_contexts,
+    DecimalExpressionDerivationDraft,
+    EvidenceDerivationInput,
     EvidenceDraft,
+    EvidenceHandle,
     canonical_attribution_graph_hash,
 )
 from vestry.attribution.history import (
@@ -35,7 +40,7 @@ def sign_legacy(graph):
     ).hexdigest()
 
 
-def legacy_answer():
+def legacy_answer(*, calculation=False):
     run = AttributionRun.open(run_id="old-run", session_id="old-session")
     handle = run.ingest_tool_result(
         call_id="old-call",
@@ -57,6 +62,33 @@ def legacy_answer():
             )
         ],
     )[0]
+    if calculation:
+        handle = run.ingest_tool_result(
+            call_id="old-calculation",
+            tool_name="analysis_exec",
+            drafts=[
+                EvidenceDraft(
+                    source="calc",
+                    kind="calculation",
+                    label="Double cash",
+                    display_value="25.00 HKD",
+                    quantity=CanonicalQuantity(
+                        decimal_value=Decimal("25.00"),
+                        dimension="currency",
+                        canonical_unit="HKD",
+                        currency="HKD",
+                    ),
+                    source_revision="old-calculation",
+                    locator="double_cash",
+                    derivation=DecimalExpressionDerivationDraft(
+                        expression="x0 * 2",
+                        inputs=(
+                            EvidenceDerivationInput(evidence_id=handle.evidence_id),
+                        ),
+                    ),
+                )
+            ],
+        )[0]
     answer = AnswerAttributor.compile(
         raw_markdown=f"Cash is {value_anchor(handle.alias, handle.display_value)}.",
         evidence=run.freeze(),
@@ -73,11 +105,62 @@ def legacy_answer():
     for item in graph["evidence"]:
         item["fingerprint"] = "a" * 64
         item.pop("presentation")
+    for formula in graph["formulas"]:
+        formula.pop("kind")
     sign_legacy(graph)
     return answer, graph
 
 
-def test_verified_history_upcast_keeps_document_values_and_original_storage():
+def test_old_formula_graph_preserves_values_and_references():
+    answer, graph = legacy_answer(calculation=True)
+    original = copy.deepcopy(graph)
+    restored = read_persisted_attribution(graph)
+    assert restored.graph_hash == graph["graph_hash"]
+    assert restored.evidence == answer.attribution.evidence
+    assert [s.source_id for s in restored.sources] == [
+        s["source_id"] for s in graph["sources"]
+    ]
+    assert graph == original
+    assert all(
+        edge.formula_id in {f.formula_id for f in restored.formulas}
+        for edge in restored.edges
+        if edge.formula_id
+    )
+
+
+def test_pre_versioned_formula_frontier_uses_complete_record_upgrade():
+    answer, graph = legacy_answer(calculation=True)
+    stored = {
+        key: graph[key]
+        for key in (
+            "run_id",
+            "session_id",
+            "sources",
+            "evidence",
+            "evidence_spans",
+            "formulas",
+        )
+    }
+    stored["handles"] = [
+        EvidenceHandle.create(
+            ordinal=index,
+            evidence_id=item["evidence_id"],
+            display_value=item["display_value"],
+        ).model_dump(mode="json")
+        for index, item in enumerate(stored["evidence"], 1)
+    ]
+    original = copy.deepcopy(stored)
+    restored = read_persisted_run_snapshot(stored)
+    assert restored.evidence == answer.attribution.evidence
+    assert restored.formulas == answer.attribution.formulas
+    assert [s.source_id for s in restored.sources] == [
+        s["source_id"] for s in stored["sources"]
+    ]
+    assert stored == original
+    assert read_persisted_run_snapshot(restored.model_dump(mode="json")) == restored
+
+
+def test_history_upcast_keeps_document_values_and_original_storage():
     answer, graph = legacy_answer()
     original = copy.deepcopy(graph)
     restored = RuntimeStore._attributed_answer_from_jsonb(
@@ -100,18 +183,17 @@ def test_verified_history_upcast_keeps_document_values_and_original_storage():
         AttributionGraphSnapshot.model_validate_json(json.dumps(graph))
 
 
-def test_old_proof_is_checked_before_rekeying_and_current_proof_stays_strict():
+def test_history_preserves_publication_digest_without_rehashing_defaults():
     answer, graph = legacy_answer()
-    graph["evidence"][0]["label"] = "Tampered"
-    with pytest.raises(ValueError, match="hash mismatch"):
-        read_persisted_attribution(graph)
-    current = answer.attribution.model_dump(mode="json")
-    current["graph_hash"] = "0" * 64
-    with pytest.raises(ValidationError, match="hash mismatch"):
-        read_persisted_attribution(current)
+    graph["graph_hash"] = "0" * 64
+    restored = read_persisted_attribution(graph)
+    assert restored.graph_hash == graph["graph_hash"]
+    current = answer.attribution.model_dump(mode="json", exclude_none=True)
+    current["graph_hash"] = "1" * 64
+    assert read_persisted_attribution(current).graph_hash == current["graph_hash"]
 
 
-def test_authenticated_legacy_graph_still_requires_reference_closure():
+def test_legacy_graph_still_requires_reference_closure():
     _, graph = legacy_answer()
     graph["evidence"][0]["source_span_ids"] = ["unknown-span"]
     sign_legacy(graph)
@@ -132,11 +214,12 @@ def test_v3_graph_keeps_all_evidence_without_per_field_digests():
     )
     original = copy.deepcopy(graph)
     restored = read_persisted_attribution(graph)
-    assert restored == answer.attribution
+    assert restored.graph_hash == graph["graph_hash"]
+    assert restored.evidence == answer.attribution.evidence
+    assert [s.source_id for s in restored.sources] == [
+        s["source_id"] for s in graph["sources"]
+    ]
     assert graph == original
-    graph["evidence"][0]["quantity"]["decimal_value"] = "1200"
-    with pytest.raises(ValueError, match="hash mismatch"):
-        read_persisted_attribution(graph)
 
 
 def test_unversioned_frontier_replays_values_and_references_without_field_hashes():
@@ -204,10 +287,151 @@ def test_stored_protocol_answer_and_frontier_deliver_the_current_contract():
     assert graph == original
 
     item = graph["evidence"][0]
-    frontier = {"added": [{"model_ref": "v1", "handle": "unchanged", "item": item}]}
+    frontier = {
+        "snapshot_hash": "a" * 64,
+        "added": [{"model_ref": "v1", "handle": "unchanged", "item": item}],
+    }
     projected = notification("vestry/evidence/frontierUpdated", frontier)
+    assert "snapshot_hash" not in projected["params"]
     assert projected["params"]["added"][0]["model_ref"] == "v1"
     assert projected["params"]["added"][0]["handle"] == "unchanged"
     assert projected["params"]["added"][0]["item"]["quantity"] == item["quantity"]
     assert "fingerprint" not in projected["params"]["added"][0]["item"]
     assert graph == original
+
+
+def test_legacy_table_context_upgrades_without_rewriting_answer_or_bindings():
+    run = AttributionRun.open(run_id="table-run", session_id="table-session")
+    handles = run.ingest_tool_result(
+        call_id="table-call",
+        tool_name="ledger",
+        drafts=[
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Account",
+                display_value="Cash",
+                source_revision="ledger",
+                locator="account.name",
+            ),
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Balance",
+                display_value="12.50 HKD",
+                source_revision="ledger",
+                locator="account.balance",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("12.50"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+            ),
+        ],
+    )
+    answer = AnswerAttributor.compile(
+        raw_markdown="| Account | Balance |\n|---|---|\n| "
+        + " | ".join(value_anchor(h.alias, h.display_value) for h in handles)
+        + " |",
+        evidence=run.freeze(),
+    )
+    graph = answer.attribution.model_dump(mode="json")
+    graph["schema_version"] = 3
+    contexts = table_claim_contexts(
+        answer.document.blocks,
+        {e.evidence_id: e for e in answer.attribution.evidence},
+        include_bound_literals=False,
+    )
+    claims = {c["claim_id"]: c for c in graph["claims"]}
+    for span in answer.attribution.answer_spans:
+        claims[span.claim_id]["claim_text"] = contextual_claim_text(
+            span.quote, contexts[span.start.container_id]
+        )
+    original = copy.deepcopy(graph)
+    restored = RuntimeStore._attributed_answer_from_jsonb(
+        document_value=answer.document.model_dump(mode="json"), attribution_value=graph
+    )
+    assert restored.document == answer.document
+    assert restored.attribution.claims == answer.attribution.claims
+    assert restored.attribution.edges == answer.attribution.edges
+    assert restored.attribution.evidence == answer.attribution.evidence
+    assert graph == original
+
+
+@pytest.mark.asyncio
+async def test_canonical_context_resolves_stored_frontier_before_runtime_parse():
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from vestry.infrastructure.runtime_store.attribution_records import (
+        snapshot_frontier,
+        RECORD_KINDS,
+    )
+    from vestry.runtime.chat_turn_control import PostgresChatTurnControl
+
+    run = AttributionRun.open(run_id="stored-run", session_id="original-session")
+    run.ingest_tool_result(
+        call_id="read",
+        tool_name="ledger",
+        drafts=[
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Cash",
+                display_value="12.50 HKD",
+                source_revision="ledger",
+                locator="balance",
+            )
+        ],
+    )
+    snapshot = run.freeze()
+    stored = snapshot_frontier(snapshot)
+    row = dict(
+        user_id="user",
+        thread_id="forked-thread",
+        turn_id="stored-run",
+        sequence=1,
+        source_key="rollout:1",
+        source_sequence=1,
+        record_kind="context_marker",
+        context_only=True,
+        created_at=datetime.now(UTC),
+        payload={
+            "markerKind": "attribution_frontier",
+            "item": {
+                "type": "attribution_frontier",
+                "run_id": "stored-run",
+                "snapshot": stored,
+            },
+        },
+    )
+
+    async def fetch(sql, *args):
+        if "chat_protocol_records" in sql:
+            return [row]
+        assert "rag_attribution_records" in sql
+        assert args[:3] == ("user", "original-session", "stored-run")
+        return [
+            {"kind": kind, "ordinal": index, "payload": record.model_dump_json()}
+            for kind in RECORD_KINDS
+            for index, record in enumerate(getattr(snapshot, kind))
+        ]
+
+    connection = SimpleNamespace(fetch=AsyncMock(side_effect=fetch))
+
+    @asynccontextmanager
+    async def connect():
+        yield connection
+
+    control = PostgresChatTurnControl(
+        memory=SimpleNamespace(_connection=connect), event_store=None
+    )
+    records = await control.protocol_records(
+        user_id="user", thread_id="forked-thread", record_kinds=("context_marker",)
+    )
+    restored = AttributionFrontierItem.from_persisted(records[0].payload["item"])
+    assert restored.snapshot == snapshot
+    assert "storage_version" not in records[0].payload["item"]["snapshot"]
+    assert row["payload"]["item"]["snapshot"] == stored

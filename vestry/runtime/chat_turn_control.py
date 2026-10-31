@@ -1198,7 +1198,26 @@ class PostgresChatTurnControl:
                 list(record_kinds) if record_kinds is not None else None,
                 item_id,
             )
-        return tuple(_protocol_record_from_row(row) for row in rows)
+            records = tuple(_protocol_record_from_row(row) for row in rows)
+            from vestry.infrastructure.runtime_store.attribution_records import (
+                load_snapshot,
+            )
+
+            for record in records:
+                if (
+                    record.record_kind != "context_marker"
+                    or record.payload.get("markerKind") != "attribution_frontier"
+                ):
+                    continue
+                item = record.payload["item"]
+                frontier = item["snapshot"]
+                if "storage_version" in frontier:
+                    snapshot = await load_snapshot(conn, frontier, user_id=user_id)
+                    record.payload["item"] = {
+                        **item,
+                        "snapshot": snapshot.model_dump(mode="json"),
+                    }
+            return records
 
     async def unprojected_events(
         self, *, user_id: str, thread_id: str

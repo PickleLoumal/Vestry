@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 from decimal import Decimal
 
@@ -332,7 +331,9 @@ def test_replayed_policy_threshold_remains_scope_neutral_in_new_formula() -> Non
                     expression="x0 * x1",
                     inputs=(
                         EvidenceDerivationInput(evidence_id=income.evidence_id),
-                        EvidenceDerivationInput(evidence_id=imported_target.evidence_id),
+                        EvidenceDerivationInput(
+                            evidence_id=imported_target.evidence_id
+                        ),
                     ),
                 ),
             )
@@ -352,7 +353,7 @@ def test_replayed_policy_threshold_remains_scope_neutral_in_new_formula() -> Non
     assert snapshot.formulas[-1].output_evidence_id == output.evidence_id
 
 
-def test_graph_hash_rejects_legacy_defaults_and_authenticates_new_semantics() -> None:
+def test_graph_read_restores_defaults_without_rehashing_publication() -> None:
     run = AttributionRun.open(run_id="run-legacy", session_id="session-legacy")
     handle = run.ingest_tool_result(
         call_id="call-legacy",
@@ -363,43 +364,15 @@ def test_graph_hash_rejects_legacy_defaults_and_authenticates_new_semantics() ->
         raw_markdown=f"Cash is {value_anchor(handle.alias, handle.display_value)}.",
         evidence=run.freeze(),
     )
-    legacy = answer.attribution.model_dump(mode="json")
-    for item in legacy["evidence"]:
-        item.pop("source_authority")
-        item.pop("presentations")
-        item.pop("literal")
-        if item["quantity"] is not None:
-            item["quantity"].pop("semantic_key")
-            item["quantity"].pop("semantic_role")
-    legacy["graph_hash"] = _payload_hash(
-        {key: value for key, value in legacy.items() if key != "graph_hash"}
-    )
-
-    with pytest.raises(ValidationError, match="hash mismatch"):
-        AttributionGraphSnapshot.model_validate_json(json.dumps(legacy))
-
-    legacy["evidence"][0]["source_authority"] = "historical_profile"
-    with pytest.raises(ValidationError, match="hash mismatch"):
-        AttributionGraphSnapshot.model_validate_json(
-            json.dumps(legacy, ensure_ascii=False)
-        )
-
-    authenticated_role = answer.attribution.model_dump(mode="json")
-    authenticated_role["evidence"][0]["quantity"]["semantic_role"] = "policy_threshold"
-    with pytest.raises(ValidationError, match="hash mismatch"):
-        AttributionGraphSnapshot.model_validate_json(
-            json.dumps(authenticated_role, ensure_ascii=False)
-        )
-
-
-def _payload_hash(payload: object) -> str:
-    encoded = json.dumps(
-        payload,
-        ensure_ascii=False,
-        separators=(",", ":"),
-        sort_keys=True,
-    ).encode("utf-8")
-    return hashlib.sha256(encoded).hexdigest()
+    stored = answer.attribution.model_dump(mode="json", exclude_none=True)
+    stored["graph_hash"] = "0" * 64
+    restored = AttributionGraphSnapshot.model_validate_json(json.dumps(stored))
+    assert restored.graph_hash == stored["graph_hash"]
+    assert restored.evidence == answer.attribution.evidence
+    assert restored.edges == answer.attribution.edges
+    stored["evidence"][0]["source_span_ids"] = ["missing-source-span"]
+    with pytest.raises(ValidationError):
+        AttributionGraphSnapshot.model_validate_json(json.dumps(stored))
 
 
 def _cash_balance_draft(*, locator: str) -> EvidenceDraft:

@@ -32,7 +32,7 @@ from vestry.runtime.contracts import (
     RuntimeModel,
     ToolLogicalIdentity,
 )
-from vestry.runtime.json_types import freeze_json_value, thaw_json_object
+from vestry.runtime.json_types import freeze_json_value
 from vestry.runtime.loop_state import ResponsesLoopState
 from vestry.runtime.transcript_items import ContextCheckpointItem
 
@@ -143,15 +143,6 @@ class IntentFrontierCheckpoint(RuntimeModel):
         if not value.strip():
             raise ValueError("intent checkpoint query must not be blank")
         return value
-
-    @field_validator("attribution_snapshot", mode="before")
-    @classmethod
-    def _validate_attribution_snapshot(cls, value):
-        if value is None or isinstance(value, AttributionRunSnapshot):
-            return value
-        return AttributionRunSnapshot.model_validate_json(
-            json.dumps(thaw_json_object(value))
-        )
 
     @model_validator(mode="after")
     def _validate_frontier_shape(self) -> IntentFrontierCheckpoint:
@@ -1476,14 +1467,6 @@ class DurableIntentCheckpointStore:
         if not isinstance(raw, Mapping):
             raise DurableIntentCorruption(
                 "Stored durable intent checkpoint is not a JSON object"
-            )
-        expected_hash = row.get("checkpoint_hash")
-        if (
-            not isinstance(expected_hash, str)
-            or stable_payload_sha256(raw) != expected_hash
-        ):
-            raise DurableIntentCorruption(
-                "Stored durable intent checkpoint hash is invalid"
             )
         try:
             if frontier := raw.get("attribution_snapshot"):

@@ -60,7 +60,7 @@ def _canonical_attributed_answer(
     attribution = (
         attribution_raw
         if isinstance(attribution_raw, AttributionGraphSnapshot)
-        else read_persisted_attribution(attribution_raw)
+        else read_persisted_attribution(attribution_raw, document=document)
     )
     answer = AttributedAnswer(document=document, attribution=attribution)
     return (

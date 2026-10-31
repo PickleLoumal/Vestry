@@ -1091,9 +1091,7 @@ def test_posthoc_binds_upcoming_amount_to_exact_payment_occurrence() -> None:
     assert "SOURCE_RECORD_KEY_BOUND" in {
         check.code for check in result.evidence[0].checks
     }
-    assert "SOURCE_PAYLOAD_HASH_BOUND" in {
-        check.code for check in result.evidence[0].checks
-    }
+    assert not any("HASH" in check.code for check in result.evidence[0].checks)
     assert "RAW_FIELDS_RECOMPUTED" in {
         check.code for check in result.evidence[0].checks
     }

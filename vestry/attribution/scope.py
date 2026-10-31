@@ -9,7 +9,6 @@ from typing import Any
 
 from vestry.attribution.contracts import QUANTITY_SEMANTIC_ROLES
 
-_SHA256_HEX_LENGTH = hashlib.sha256().digest_size * 2
 _UNSCOPED_PARAMETER_ROLES = frozenset(
     {"goal_threshold", "policy_threshold", "formula_constant", "conversion_factor"}
 )
@@ -136,8 +135,7 @@ def formula_scope_payload(
         if payload.get("scope_kind") != "formula_composition":
             sources.setdefault(scope_fingerprint(payload), payload)
             return
-        # The parent fingerprint authenticates nested payloads. Reject malformed
-        # provenance rather than turning arbitrary metadata into trusted inputs.
+        # Compose explicit scope fields; fingerprints are cache identities.
         children = payload.get("input_scopes")
         allowed = {
             "scope_kind",
@@ -174,11 +172,6 @@ def formula_scope_payload(
 
     for scope in scopes:
         payload = canonical_scope_payload(scope)
-        fingerprint = str(scope.get("scope_fingerprint") or "").strip()
-        if len(fingerprint) != _SHA256_HEX_LENGTH:
-            raise ValueError("formula input scope fingerprint is invalid")
-        if fingerprint != scope_fingerprint(payload):
-            raise ValueError("formula input scope fingerprint is invalid")
         collect(payload)
 
     missing_ledger = any(
@@ -224,8 +217,6 @@ def formula_evidence_scope_payload(
         payload = item.get("scope_payload")
         fingerprint = str(item.get("scope_fingerprint") or "").strip()
         has_payload = isinstance(payload, Mapping)
-        if has_payload != bool(fingerprint):
-            raise ValueError("formula input scope fingerprint is invalid")
         if has_payload:
             assert isinstance(payload, Mapping)
             scopes.append(

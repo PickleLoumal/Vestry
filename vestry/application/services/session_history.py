@@ -125,7 +125,7 @@ def _artifact_payloads_for_history(
     canonical_attribution = (
         attribution
         if isinstance(attribution, AttributionGraphSnapshot)
-        else read_persisted_attribution(attribution)
+        else read_persisted_attribution(attribution, document=canonical_document)
     )
     output = RunOutput(
         document=canonical_document,

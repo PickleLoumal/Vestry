@@ -1827,11 +1827,12 @@ class RuntimeStore:
             raise ValueError(
                 "Persisted document and attribution must be present together"
             )
+        document = AnswerDocument.model_validate_json(
+            json.dumps(raw_document, ensure_ascii=False)
+        )
         return AttributedAnswer(
-            document=AnswerDocument.model_validate_json(
-                json.dumps(raw_document, ensure_ascii=False)
-            ),
-            attribution=read_persisted_attribution(raw_attribution),
+            document=document,
+            attribution=read_persisted_attribution(raw_attribution, document=document),
         )
 
     def _interaction_from_rag_conversation_row(

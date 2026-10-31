@@ -1124,6 +1124,7 @@ class CanonicalChatTranscriptStore:
             user_id=user_id,
             thread_id=thread_id,
             after_sequence=after_sequence,
+            record_kinds=("context_marker",),
         )
         records = _rollout_records_from_protocol(protocol_records)
         if exclude_run_id:

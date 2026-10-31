@@ -15,7 +15,6 @@ from pydantic import Field, model_validator
 from vestry.attribution.contracts import AttributionModel, EvidenceItem
 from vestry.attribution.tool_evidence import (
     ToolResultContent,
-    canonical_tool_result_hash,
     canonical_tool_value,
 )
 from vestry.canonical_json import canonical_json_hash
@@ -173,8 +172,8 @@ class ToolResultSnapshot(_ToolResultSnapshotContent):
             captured_at=datetime.now(UTC),
         )
         arguments_hash = _canonical_arguments_hash(content.canonical_arguments)
-        # The factory validates content once and computes its seals once.
-        # model_validate/json (durable reads and wire input) still checks seals.
+        # Compute stable identities once at creation. Durable reads retain
+        # them without hashing the same canonical content again.
         return cls.model_construct(
             **{name: getattr(content, name) for name in type(content).model_fields},
             arguments_hash=arguments_hash,
@@ -187,27 +186,6 @@ class ToolResultSnapshot(_ToolResultSnapshotContent):
                 payload_hash=payload_hash,
             ),
         )
-
-    @model_validator(mode="after")
-    def validate_proof_hashes(self) -> ToolResultSnapshot:
-        if self.arguments_hash != _canonical_arguments_hash(self.canonical_arguments):
-            raise ValueError("tool result snapshot arguments_hash mismatch")
-        expected_payload_hash = canonical_tool_result_hash(
-            tool_name=self.tool_name,
-            payload=self.canonical_payload,
-        )
-        if self.payload_hash != expected_payload_hash:
-            raise ValueError("tool result snapshot payload_hash mismatch")
-        expected_snapshot_id = _snapshot_id(
-            run_id=self.run_id,
-            call_id=self.call_id,
-            tool_name=self.tool_name,
-            arguments_hash=self.arguments_hash,
-            payload_hash=self.payload_hash,
-        )
-        if self.snapshot_id != expected_snapshot_id:
-            raise ValueError("tool result snapshot identity mismatch")
-        return self
 
     def storage_payload(self, *, canonical_payload=None) -> dict[str, Any]:
         """Keep arbitrary source strings lossless inside PostgreSQL JSONB."""
