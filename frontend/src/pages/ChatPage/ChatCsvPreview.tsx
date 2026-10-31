@@ -115,10 +115,10 @@ export function ChatSourceAttachment({ file }: { file: ChatWorkspaceFile }) {
       {'proposals' in file && (
         <div className="flex shrink-0 items-center gap-2" role="group" aria-label="Approval status">
           {[...new Set(file.proposals.map(({ proposalGroup }) => proposalGroup.status))].map((status) =>
-            status === 'approved' || status === 'rejected' ? (
+            status === 'pending' || status === 'approved' || status === 'rejected' ? (
               <VestryDecisionPill
                 key={status}
-                outcome={status === 'approved' ? 'authorized' : 'declined'}
+                outcome={status === 'pending' ? 'pending' : status === 'approved' ? 'authorized' : 'declined'}
                 authorizedLabel="Approved"
                 declinedLabel="Rejected"
               />
