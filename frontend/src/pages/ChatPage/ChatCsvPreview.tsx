@@ -60,6 +60,7 @@ import { type ChatWorkspaceFile, proposalCsv } from './chatWorkspaceFiles'
 
 const ProposalSpreadsheet = lazy(() => import('@/components/ledger-spreadsheet/ProposalSpreadsheet'))
 const LedgerWorkbook = lazy(() => import('@/components/ledger-spreadsheet/LedgerWorkbook'))
+const PdfPreview = lazy(() => import('@/components/chat-workspace/PdfPreview'))
 const ignoreReady = () => {}
 const EMPTY_FILES: ChatWorkspaceFile[] = []
 type Uploads = {
@@ -81,7 +82,7 @@ export function ChatAttachmentIcon({ file }: { file: ChatWorkspaceFile }) {
 }
 export function CsvPreviewButton({ file }: { file: ChatWorkspaceFile }) {
   const workspace = useContext(PreviewContext)
-  if (!workspace || !isCsvAttachment(file)) return null
+  if (!workspace || (!isCsvAttachment(file) && workspaceFileIcon(file) !== 'pdf')) return null
   return (
     <button
       type="button"
@@ -130,7 +131,7 @@ export function ChatSourceAttachment({ file }: { file: ChatWorkspaceFile }) {
           )}
         </div>
       )}
-      {workspace && csv && (
+      {workspace && (csv || workspaceFileIcon(file) === 'pdf') && (
         <Button
           type="button"
           variant="outline"
@@ -714,7 +715,7 @@ const FilePreview = memo(function FilePreview({ file, active }: { file: ChatWork
   const exportReady = 'proposals' in file || data !== null
   const csv = isCsvAttachment(file)
   const image = file.mediaType.startsWith('image/')
-  const pdf = file.mediaType === 'application/pdf'
+  const pdf = workspaceFileIcon(file) === 'pdf'
   const attachment = 'proposals' in file ? null : file
   const { contentHref, sha256, byteLength, id, name } = attachment ?? {}
   // biome-ignore lint/correctness/useExhaustiveDependencies: immutable file identity fields own reads; attempt restarts a failed read.
@@ -731,13 +732,17 @@ const FilePreview = memo(function FilePreview({ file, active }: { file: ChatWork
       controller.signal
     )
       .then(async (blob) => {
+        if (image || pdf) {
+          if (!controller.signal.aborted) setData({ blob, text: '', csv: null })
+          return
+        }
         const bytes = await blob.arrayBuffer()
         if (controller.signal.aborted) return
         const parsed = csv ? await parseCsvWorkbook(bytes, id, name, controller.signal) : null
         if (controller.signal.aborted) return
         setData({
           blob,
-          text: parsed?.text ?? (image || pdf ? '' : decodeCsv(new Uint8Array(bytes))),
+          text: parsed?.text ?? decodeCsv(new Uint8Array(bytes)),
           csv: parsed?.csv ?? null,
         })
       })
@@ -747,11 +752,11 @@ const FilePreview = memo(function FilePreview({ file, active }: { file: ChatWork
     return () => controller.abort()
   }, [contentHref, sha256, byteLength, id, name, attempt, csv, image, pdf])
   useEffect(() => {
-    if (!data || (!image && !pdf)) return
+    if (!data || !image) return
     const objectUrl = URL.createObjectURL(data.blob)
     setUrl(objectUrl)
     return () => URL.revokeObjectURL(objectUrl)
-  }, [data, image, pdf])
+  }, [data, image])
   const copy = async (value: string) => {
     try {
       await navigator.clipboard.writeText(value)
@@ -814,7 +819,7 @@ const FilePreview = memo(function FilePreview({ file, active }: { file: ChatWork
 
   return (
     <>
-      <div className="cw-file-toolbar">
+      {!pdf && <div className="cw-file-toolbar">
         <nav className="cw-breadcrumb" aria-label="File path">
           <span>Chat</span>
           <WorkspaceIcon name="right" />
@@ -865,7 +870,7 @@ const FilePreview = memo(function FilePreview({ file, active }: { file: ChatWork
             </Popover.Content>
           </Popover.Portal>
         </Popover.Root>
-      </div>
+      </div>}
       <div className="cw-file-content">
         {'proposals' in file ? (
           <>
@@ -878,7 +883,7 @@ const FilePreview = memo(function FilePreview({ file, active }: { file: ChatWork
           </>
         ) : error ? (
           <div role="alert" className="cw-status">
-            <p>Could not preview this CSV.</p>
+            <p>Could not preview this file.</p>
             <WorkspaceButton label="Try again" onClick={() => setAttempt((value) => value + 1)}>
               Try again
             </WorkspaceButton>
@@ -888,7 +893,9 @@ const FilePreview = memo(function FilePreview({ file, active }: { file: ChatWork
         ) : image ? (
           url && <img src={url} alt={file.name} className="h-full w-full object-contain p-5" />
         ) : pdf ? (
-          url && <iframe src={url} title={file.name} className="h-full w-full border-0" />
+          <Suspense fallback={<PreviewLoading />}>
+            <PdfPreview blob={data.blob} name={file.name} />
+          </Suspense>
         ) : data.csv && !source ? (
           <Suspense fallback={<PreviewLoading />}>
             <LedgerWorkbook

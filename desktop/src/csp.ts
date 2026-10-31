@@ -50,7 +50,9 @@ export function buildDesktopCsp(
     }
   }
 
-  const scriptSources = ["'self'"]
+  // PDF.js uses bundled WASM decoders for PDF images and color profiles.
+  // Permit WASM compilation without permitting JavaScript eval.
+  const scriptSources = ["'self'", "'wasm-unsafe-eval'"]
   const workerSources = ["'self'"]
   if (options.allowViteDev) {
     // Vite injects an inline React Refresh preamble in dev. Keep production CSP strict.
