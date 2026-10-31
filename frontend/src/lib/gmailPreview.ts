@@ -95,4 +95,3 @@ export function preferGmailPreview(previous: GmailPreview | undefined, next: Gma
   if (previous.body.length === 0 && next.body.length === 0 && previous.snippet && !next.snippet) return previous
   return next
 }
-
