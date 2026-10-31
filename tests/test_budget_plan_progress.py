@@ -21,11 +21,11 @@ def progress(daily, projected=310, as_of=date(2026, 10, 2), budget=200):
 
 def test_rounding_reconciles_daily_actuals_and_projection_to_published_totals():
     result = progress(["10.005", "20.005"], projected=320.01)
-    assert result["cumulative_spend"][-1] == 30.01
+    assert result["cumulative_spend"][-1] == Decimal("30.01")
     assert sum(Decimal(str(x)) for x in result["daily_spend"]) == Decimal("30.01")
     assert len(result["projected_cumulative_spend"]) == 29
-    assert result["projected_cumulative_spend"][0] == 40.01
-    assert result["projected_cumulative_spend"][-1] == 320.01
+    assert result["projected_cumulative_spend"][0] == Decimal("40.01")
+    assert result["projected_cumulative_spend"][-1] == Decimal("320.01")
     assert result["exhaustion_day"] == pytest.approx(18.999)
     assert result["exhaustion_date"] == "2026-10-19"
 

@@ -16,10 +16,10 @@ def budget_plan_progress(
     budget: Decimal,
     spent: Decimal,
     daily_spend: Sequence[Decimal] | None,
-    projected_amount: float | None,
+    projected_amount: Decimal | None,
     currency: str,
     commitments: Sequence[dict[str, Any]] = (),
-    variable_path: Sequence[float] | None = None,
+    variable_path: Sequence[Decimal] | None = None,
 ) -> dict[str, Any]:
     """Render the selected forecast and derive its single crossing date.
 
@@ -33,20 +33,20 @@ def budget_plan_progress(
         and len(daily_spend) == observed
         and sum(daily_spend, Decimal(0)) == spent
     )
-    daily: list[float] | None = [] if valid else None
-    cumulative: list[float] | None = [] if valid else None
+    daily: list[Decimal] | None = [] if valid else None
+    cumulative: list[Decimal] | None = [] if valid else None
     running = previous = Decimal(0)
     crossing = None
     for day, amount in enumerate(daily_spend if valid else (), 1):
         running += amount
         rounded = quantize_currency_amount(running, currency)
-        daily.append(float(rounded - previous))
-        cumulative.append(float(rounded))
+        daily.append(rounded - previous)
+        cumulative.append(rounded)
         if budget > 0 and running >= budget and running - amount < budget:
             crossing = float(day)
         previous = rounded
 
-    projected: list[float] = []
+    projected: list[Decimal] = []
     if observed > 0 and observed < days and projected_amount is not None:
         previous = quantize_currency_amount(spent, currency)
         endpoint = Decimal(str(projected_amount))
@@ -70,7 +70,7 @@ def budget_plan_progress(
                 Decimal(str(variable_path[step - 1])) if variable_path else Decimal(0)
             )
             following = previous + rate * step + pending_to_date + variable
-            projected.append(float(quantize_currency_amount(following, currency)))
+            projected.append(quantize_currency_amount(following, currency))
             if budget > 0 and running < budget <= following:
                 crossing = (
                     observed + step

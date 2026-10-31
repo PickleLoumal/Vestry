@@ -8,9 +8,10 @@ from typing import Annotated, Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
-from vestry.attribution.scope import scope_fingerprint
+from vestry.financial_types import ExactDecimal
 from vestry.ledger.business_date import normalize_timezone_name
 from vestry.ledger.currencies import normalize_currency_code
+from vestry.temporal_types import BusinessDate
 
 
 class BudgetPlanQueryScope(BaseModel):
@@ -21,7 +22,7 @@ class BudgetPlanQueryScope(BaseModel):
     ledger_id: str = Field(min_length=1)
     entity_scope: str
     month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
-    as_of: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    as_of: BusinessDate = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     timezone: str = Field(min_length=1)
     reporting_currency: str = Field(pattern=r"^[A-Z]{3}$")
     category_grain: Literal["root_expense"]
@@ -65,16 +66,35 @@ class BudgetAllocationStatistics(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
 
     months: list[str]
-    mean_amount: float
-    three_month_average_amount: float
-    standard_deviation_amount: float
-    coefficient_of_variation: float | None
-    p50_amount: float | None = None
-    p75_amount: float
-    p90_amount: float
-    p95_amount: float
-    active_months: int
-    zero_months: int
+    calculation: dict[str, Any] = Field(json_schema_extra={"x-vql-role": "provenance"})
+    mean_amount: ExactDecimal = Field(
+        json_schema_extra={"currency_field": "currency", "per_unit": "month"},
+        description="Mean complete-month spending in the reporting currency.",
+    )
+    three_month_average_amount: ExactDecimal = Field(
+        json_schema_extra={"currency_field": "currency", "per_unit": "month"},
+        description="Mean spending over the latest three complete calendar months.",
+    )
+    standard_deviation_amount: ExactDecimal = Field(
+        json_schema_extra={"currency_field": "currency", "per_unit": "month"},
+        description="Population standard deviation of complete-month spending.",
+    )
+    coefficient_of_variation: float | None = Field(json_schema_extra={"unit": "ratio"})
+    p50_amount: ExactDecimal | None = Field(
+        default=None,
+        json_schema_extra={"currency_field": "currency", "per_unit": "month"},
+    )
+    p75_amount: ExactDecimal = Field(
+        json_schema_extra={"currency_field": "currency", "per_unit": "month"}
+    )
+    p90_amount: ExactDecimal = Field(
+        json_schema_extra={"currency_field": "currency", "per_unit": "month"}
+    )
+    p95_amount: ExactDecimal = Field(
+        json_schema_extra={"currency_field": "currency", "per_unit": "month"}
+    )
+    active_months: int = Field(json_schema_extra={"unit": "month"})
+    zero_months: int = Field(json_schema_extra={"unit": "month"})
 
 
 class BudgetCategoryCommitment(BaseModel):
@@ -82,7 +102,7 @@ class BudgetCategoryCommitment(BaseModel):
 
     occurrence_key: str
     due_date: str
-    amount: float
+    amount: ExactDecimal
     source: Literal["subscription", "installment"]
     business_tag: str | None = None
 
@@ -97,10 +117,10 @@ class BudgetCategoryForecast(BaseModel):
         "historical",
     ]
     pace: BudgetPlanPace | None = None
-    pending_amount: float | None = None
-    committed_amount: float | None = None
+    pending_amount: ExactDecimal | None = None
+    committed_amount: ExactDecimal | None = None
     commitments_available: bool = False
-    fixed_spent_amount: float | None = None
+    fixed_spent_amount: ExactDecimal | None = None
     commitments: list[BudgetCategoryCommitment] = Field(default_factory=list)
     period_state: Literal["current", "past", "future"]
     status: Literal[
@@ -112,18 +132,20 @@ class BudgetCategoryForecast(BaseModel):
         "budget_reached",
         "runs_out",
     ]
-    observed_day_count: int = Field(ge=0)
-    rate_sample_day_count: int = Field(ge=0)
-    daily_spend: list[float] | None
-    cumulative_spend: list[float] | None
-    projected_cumulative_spend: list[float]
-    daily_rate: float | None
-    even_daily_amount: float | None
-    remaining_daily_amount: float | None
-    projected_month_end_amount: float | None
-    utilization_pct: float | None
-    projected_utilization_pct: float | None
-    pace_ratio: float | None
+    observed_day_count: int = Field(ge=0, json_schema_extra={"unit": "day"})
+    rate_sample_day_count: int = Field(ge=0, json_schema_extra={"unit": "day"})
+    daily_spend: list[ExactDecimal] | None
+    cumulative_spend: list[ExactDecimal] | None
+    projected_cumulative_spend: list[ExactDecimal]
+    daily_rate: ExactDecimal | None
+    even_daily_amount: ExactDecimal | None
+    remaining_daily_amount: ExactDecimal | None
+    projected_month_end_amount: ExactDecimal | None
+    utilization_pct: float | None = Field(json_schema_extra={"unit": "percent"})
+    projected_utilization_pct: float | None = Field(
+        json_schema_extra={"unit": "percent"}
+    )
+    pace_ratio: float | None = Field(json_schema_extra={"unit": "ratio"})
     exhaustion_day: float | None
     exhaustion_date: str | None
 
@@ -133,7 +155,7 @@ class BudgetPlanSubcategorySpend(BaseModel):
 
     category_id: str
     category_name: str
-    spent: float
+    spent: ExactDecimal
     share_pct: float | None
 
 
@@ -142,15 +164,20 @@ class BudgetPlanCategoryItem(BaseModel):
 
     category_id: str
     category_name: str
-    allocated_amount: float
-    spent: float
-    remaining: float
-    utilization_pct: float
-    overspend_amount: float
+    allocated_amount: ExactDecimal
+    spent: ExactDecimal
+    remaining: ExactDecimal
+    utilization_pct: float = Field(
+        description=(
+            "Actual budget utilization: spent / allocated budget * 100; "
+            "monetary usage, not elapsed calendar time."
+        )
+    )
+    overspend_amount: ExactDecimal
     overspend_pct: float
     allocation_pct: float
-    period_daily_budget_amount: float
-    daily_budget_amount: float
+    period_daily_budget_amount: ExactDecimal
+    daily_budget_amount: ExactDecimal
     forecast: BudgetCategoryForecast | None = None
 
     allocation_stats: BudgetAllocationStatistics | None = None
@@ -163,22 +190,27 @@ class BudgetPlanLeafAllocation(BaseModel):
     category_id: str
     parent_category_id: str
     name: str
-    amount: float
+    amount: ExactDecimal
 
 
 class BudgetPlanTagItem(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
 
     tag: str
-    allocated_amount: float
-    spent: float
-    remaining: float
-    utilization_pct: float
-    overspend_amount: float
+    allocated_amount: ExactDecimal
+    spent: ExactDecimal
+    remaining: ExactDecimal
+    utilization_pct: float = Field(
+        description=(
+            "Actual budget utilization: spent / allocated budget * 100; "
+            "monetary usage, not elapsed calendar time."
+        )
+    )
+    overspend_amount: ExactDecimal
     overspend_pct: float
     allocation_pct: float
-    period_daily_budget_amount: float
-    daily_budget_amount: float
+    period_daily_budget_amount: ExactDecimal
+    daily_budget_amount: ExactDecimal
     forecast: BudgetCategoryForecast | None = None
 
     allocation_stats: BudgetAllocationStatistics | None = None
@@ -191,7 +223,7 @@ class BudgetPlanDefinitionCategory(BaseModel):
 
     category_id: str = Field(min_length=1)
     category_name: str = Field(min_length=1)
-    allocated_amount: float
+    allocated_amount: ExactDecimal
 
 
 class BudgetPlanDefinitionTag(BaseModel):
@@ -200,12 +232,15 @@ class BudgetPlanDefinitionTag(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
 
     tag: str = Field(min_length=1)
-    allocated_amount: float
+    allocated_amount: ExactDecimal
 
 
 class BudgetPlanPace(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
 
+    calculation: dict[str, Any] | None = Field(
+        default=None, json_schema_extra={"x-vql-role": "provenance"}
+    )
     health: Literal[
         "on_track",
         "watch",
@@ -217,20 +252,24 @@ class BudgetPlanPace(BaseModel):
         "not_started",
         "no_budget",
     ] = "unknown"
-
     status: Literal["on_pace", "reserve", "deficit", "past", "future", "no_budget"]
-    expected_amount: float
-    expected_pct: float
-    actual_pct: float
+    expected_amount: ExactDecimal
+    expected_pct: float = Field(
+        description=(
+            "Expected spending / total budget * 100, according to "
+            "expected_basis (planned pace or historical blend)."
+        )
+    )
+    actual_pct: float = Field(description="Actual spending / total budget * 100.")
     delta_pct: float
-    reserve_amount: float
-    deficit_amount: float
+    reserve_amount: ExactDecimal
+    deficit_amount: ExactDecimal
     expected_basis: Literal["planned", "historical_blend"]
     historical_blend_weight: float
-    projected_month_end_amount: float | None = None
-    projected_remaining_spend: float
+    projected_month_end_amount: ExactDecimal | None = None
+    projected_remaining_spend: ExactDecimal
     headroom_ratio: float | None = None
-    eta_date: str | None = None
+    eta_date: BusinessDate | None = None
     eta_status: str
     eta_basis: Literal["actual", "historical", "current_rate", "none"]
     projection_method: Literal["historical", "current_rate"]
@@ -242,10 +281,10 @@ class BudgetPlanPace(BaseModel):
     historical_required_sample_count: int
     historical_effective_sample_count: float
     historical_window_months: int
-    historical_projected_p25_amount: float | None = None
-    historical_projected_p50_amount: float | None = None
-    historical_projected_p75_amount: float | None = None
-    historical_eta_date: str | None = None
+    historical_projected_p25_amount: ExactDecimal | None = None
+    historical_projected_p50_amount: ExactDecimal | None = None
+    historical_projected_p75_amount: ExactDecimal | None = None
+    historical_eta_date: BusinessDate | None = None
     historical_unavailable_reason: str | None = None
 
 
@@ -267,11 +306,6 @@ class _BudgetPlanIdentity(BaseModel):
             raise ValueError("budget result timezone mismatch")
         if self.month != self.query_scope.month:
             raise ValueError("budget result month mismatch")
-        expected = scope_fingerprint(
-            self.query_scope.model_dump(mode="json", exclude_none=True)
-        )
-        if self.scope_fingerprint != expected:
-            raise ValueError("budget result scope fingerprint mismatch")
         return self
 
 
@@ -280,10 +314,10 @@ class BudgetPlanProgress(BaseModel):
 
     model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
 
-    observed_day_count: int = Field(ge=0)
-    daily_spend: list[float] | None
-    cumulative_spend: list[float] | None
-    projected_cumulative_spend: list[float]
+    observed_day_count: int = Field(ge=0, json_schema_extra={"unit": "day"})
+    daily_spend: list[ExactDecimal] | None
+    cumulative_spend: list[ExactDecimal] | None
+    projected_cumulative_spend: list[ExactDecimal]
     exhaustion_day: float | None
     exhaustion_date: str | None
 
@@ -296,22 +330,39 @@ class BudgetPlanAvailable(_BudgetPlanIdentity):
     source_revision: str = Field(min_length=1)
     source_type: Literal["override", "template", "assumed"]
     effective_month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
-    total_amount: float
+    total_amount: ExactDecimal
+    period_month_count: Literal[1] = Field(
+        default=1,
+        description=(
+            "Duration of this calendar-month budget. Divide a period amount "
+            "by this duration to obtain a monthly rate."
+        ),
+        json_schema_extra={"unit": "month"},
+    )
     currency: str
-    allocated_amount: float
-    tag_allocated_amount: float
-    unallocated_amount: float
-    spent: float
-    remaining: float
-    utilization_pct: float
-    period_start: str
-    period_end: str
-    as_of_date: str
-    period_day_count: int
-    elapsed_day_count: int
+    allocated_amount: ExactDecimal
+    tag_allocated_amount: ExactDecimal
+    unallocated_amount: ExactDecimal
+    spent: ExactDecimal
+    remaining: ExactDecimal
+    utilization_pct: float = Field(
+        description=(
+            "Actual budget utilization: spent / allocated budget * 100; "
+            "monetary usage, not elapsed calendar time."
+        )
+    )
+    period_start: BusinessDate
+    period_end: BusinessDate
+    as_of_date: BusinessDate
+    period_day_count: int = Field(
+        description="Total calendar days in the budget period."
+    )
+    elapsed_day_count: int = Field(
+        description="Calendar days elapsed in the budget period as of as_of_date."
+    )
     remaining_day_count: int
-    period_daily_budget_amount: float
-    daily_budget_amount: float
+    period_daily_budget_amount: ExactDecimal
+    daily_budget_amount: ExactDecimal
     pace: BudgetPlanPace
     progress: BudgetPlanProgress | None = None
     categories: list[BudgetPlanCategoryItem]
@@ -356,11 +407,19 @@ class BudgetPlanDefinitionAvailable(_BudgetPlanIdentity):
     source_revision: str = Field(min_length=1)
     source_type: Literal["override", "template"]
     effective_month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
-    total_amount: float
+    total_amount: ExactDecimal
+    period_month_count: Literal[1] = Field(
+        default=1,
+        description=(
+            "Duration of this calendar-month budget. Divide a period amount "
+            "by this duration to obtain a monthly rate."
+        ),
+        json_schema_extra={"unit": "month"},
+    )
     currency: str = Field(pattern=r"^[A-Z]{3}$")
-    allocated_amount: float
-    tag_allocated_amount: float
-    unallocated_amount: float
+    allocated_amount: ExactDecimal
+    tag_allocated_amount: ExactDecimal
+    unallocated_amount: ExactDecimal
     categories: list[BudgetPlanDefinitionCategory]
     leaf_allocations: list[BudgetPlanLeafAllocation] = Field(default_factory=list)
     tags: list[BudgetPlanDefinitionTag]
@@ -379,10 +438,6 @@ BudgetPlanDefinitionResult = Annotated[
 _BUDGET_PLAN_DEFINITION_ADAPTER = TypeAdapter(BudgetPlanDefinitionResult)
 
 
-class AssumedBudgetPlanDefinitionError(ValueError):
-    """An execution-only fallback cannot masquerade as an authored plan."""
-
-
 class BudgetHistoryQueryScope(BaseModel):
     """Canonical identity of one batch monthly budget-history read."""
 
@@ -392,7 +447,7 @@ class BudgetHistoryQueryScope(BaseModel):
     entity_scope: str
     start_month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
     end_month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
-    as_of: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    as_of: BusinessDate = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     timezone: str = Field(min_length=1)
     reporting_currency: str = Field(pattern=r"^[A-Z]{3}$")
     category_grain: Literal["all_expense"]
@@ -438,8 +493,8 @@ class BudgetHistoryPoint(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
 
     month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
-    spent: float
-    comparable_spent: float | None = Field(
+    spent: ExactDecimal
+    comparable_spent: ExactDecimal | None = Field(
         default=None,
         description=(
             "Posted spending through the as-of day of month, capped at month end, "
@@ -458,8 +513,13 @@ class BudgetHistoryPoint(BaseModel):
             "An empty list confirms zero category spending."
         ),
     )
-    total_amount: float
-    utilization_pct: float
+    total_amount: ExactDecimal
+    utilization_pct: float = Field(
+        description=(
+            "Actual budget utilization: spent / allocated budget * 100; "
+            "monetary usage, not elapsed calendar time."
+        )
+    )
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     source_type: Literal["override", "template", "assumed"]
     source_revision: str = Field(min_length=1)
@@ -477,7 +537,7 @@ class BudgetHistoryReadResult(BaseModel):
     timezone: str = Field(min_length=1)
     start_month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
     end_month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
-    as_of_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    as_of_date: BusinessDate = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     points: list[BudgetHistoryPoint]
 
     @model_validator(mode="after")
@@ -492,98 +552,10 @@ class BudgetHistoryReadResult(BaseModel):
             raise ValueError("budget history end month mismatch")
         if self.as_of_date != self.query_scope.as_of:
             raise ValueError("budget history as_of mismatch")
-        if self.scope_fingerprint != scope_fingerprint(
-            self.query_scope.model_dump(mode="json")
-        ):
-            raise ValueError("budget history scope fingerprint mismatch")
         return self
 
 
 _BUDGET_HISTORY_RESULT_ADAPTER = TypeAdapter(BudgetHistoryReadResult)
-
-
-class BudgetProjectionFocus(BaseModel):
-    model_config = ConfigDict(strict=True, extra="forbid")
-
-    category_ids: list[str]
-    category_names: list[str]
-    tags: list[str]
-
-
-class _BudgetPlanDefinitionAvailableProducerResult(BudgetPlanDefinitionAvailable):
-    summary_text: str = Field(min_length=1)
-
-
-class _BudgetPlanDefinitionUnavailableProducerResult(BudgetPlanUnavailable):
-    summary_text: str = Field(min_length=1)
-
-
-BudgetPlanProducerResult = Annotated[
-    _BudgetPlanDefinitionAvailableProducerResult
-    | _BudgetPlanDefinitionUnavailableProducerResult,
-    Field(discriminator="availability"),
-]
-_BUDGET_PLAN_PRODUCER_RESULT_ADAPTER = TypeAdapter(BudgetPlanProducerResult)
-
-
-class _BudgetExecutionAvailableProducerResult(BudgetPlanAvailable):
-    summary_text: str = Field(min_length=1)
-    projection_focus: BudgetProjectionFocus
-
-
-class _BudgetExecutionUnavailableProducerResult(BudgetPlanUnavailable):
-    summary_text: str = Field(min_length=1)
-    projection_focus: BudgetProjectionFocus
-
-
-BudgetExecutionProducerResult = Annotated[
-    _BudgetExecutionAvailableProducerResult | _BudgetExecutionUnavailableProducerResult,
-    Field(discriminator="availability"),
-]
-_BUDGET_EXECUTION_PRODUCER_RESULT_ADAPTER = TypeAdapter(BudgetExecutionProducerResult)
-
-
-class _BudgetPlanDefinitionAvailableToolResult(
-    _BudgetPlanDefinitionAvailableProducerResult
-):
-    evidence: list[dict[str, Any]]
-    summary: str = Field(min_length=1)
-    tool_name: Literal["budget_get_plan"]
-
-
-class _BudgetPlanDefinitionUnavailableToolResult(
-    _BudgetPlanDefinitionUnavailableProducerResult
-):
-    evidence: list[dict[str, Any]]
-    summary: str = Field(min_length=1)
-    tool_name: Literal["budget_get_plan"]
-
-
-BudgetPlanToolResult = Annotated[
-    _BudgetPlanDefinitionAvailableToolResult
-    | _BudgetPlanDefinitionUnavailableToolResult,
-    Field(discriminator="availability"),
-]
-_BUDGET_PLAN_TOOL_RESULT_ADAPTER = TypeAdapter(BudgetPlanToolResult)
-
-
-class _BudgetExecutionAvailableToolResult(_BudgetExecutionAvailableProducerResult):
-    evidence: list[dict[str, Any]]
-    summary: str = Field(min_length=1)
-    tool_name: Literal["budget_analyze_execution"]
-
-
-class _BudgetExecutionUnavailableToolResult(_BudgetExecutionUnavailableProducerResult):
-    evidence: list[dict[str, Any]]
-    summary: str = Field(min_length=1)
-    tool_name: Literal["budget_analyze_execution"]
-
-
-BudgetExecutionToolResult = Annotated[
-    _BudgetExecutionAvailableToolResult | _BudgetExecutionUnavailableToolResult,
-    Field(discriminator="availability"),
-]
-_BUDGET_EXECUTION_TOOL_RESULT_ADAPTER = TypeAdapter(BudgetExecutionToolResult)
 
 
 class BudgetPlanReadRepository(Protocol):
@@ -604,12 +576,28 @@ class BudgetPlanReadRepository(Protocol):
         assume_total: Decimal,
     ) -> dict[str, Any]: ...
 
+    async def get_definition(
+        self, *, month: str, as_of_date: date
+    ) -> dict[str, Any]: ...
+
 
 class BudgetPlanService:
     """Validate one contract for REST, Chat, and other read consumers."""
 
     def __init__(self, repository: BudgetPlanReadRepository) -> None:
         self._repository = repository
+
+    async def get_definition(
+        self, *, month: str, as_of_date: date
+    ) -> BudgetPlanDefinitionResult:
+        payload = await self._repository.get_definition(
+            month=month, as_of_date=as_of_date
+        )
+        return self.validate_definition(payload)
+
+    @staticmethod
+    def validate_definition(payload: Any) -> BudgetPlanDefinitionResult:
+        return _BUDGET_PLAN_DEFINITION_ADAPTER.validate_python(payload)
 
     async def get_plan(
         self,
@@ -665,98 +653,6 @@ class BudgetPlanService:
         return value
 
 
-def budget_plan_output_schema() -> dict[str, Any]:
-    return _BUDGET_PLAN_PRODUCER_RESULT_ADAPTER.json_schema()
-
-
-def budget_plan_materialized_output_schema() -> dict[str, Any]:
-    return _BUDGET_PLAN_TOOL_RESULT_ADAPTER.json_schema()
-
-
-def validate_budget_tool_output(payload: Any) -> dict[str, Any]:
-    return _BUDGET_PLAN_PRODUCER_RESULT_ADAPTER.validate_python(payload).model_dump(
-        mode="json"
-    )
-
-
-def validate_budget_materialized_tool_output(payload: Any) -> dict[str, Any]:
-    return _BUDGET_PLAN_TOOL_RESULT_ADAPTER.validate_python(payload).model_dump(
-        mode="json"
-    )
-
-
-def budget_execution_output_schema() -> dict[str, Any]:
-    return _BUDGET_EXECUTION_PRODUCER_RESULT_ADAPTER.json_schema()
-
-
-def budget_execution_materialized_output_schema() -> dict[str, Any]:
-    return _BUDGET_EXECUTION_TOOL_RESULT_ADAPTER.json_schema()
-
-
-def validate_budget_execution_tool_output(payload: Any) -> dict[str, Any]:
-    return _BUDGET_EXECUTION_PRODUCER_RESULT_ADAPTER.validate_python(
-        payload
-    ).model_dump(mode="json")
-
-
-def validate_budget_execution_materialized_tool_output(
-    payload: Any,
-) -> dict[str, Any]:
-    return _BUDGET_EXECUTION_TOOL_RESULT_ADAPTER.validate_python(payload).model_dump(
-        mode="json"
-    )
-
-
-def budget_plan_definition_from_read(
-    result: BudgetPlanReadResult,
-) -> BudgetPlanDefinitionResult:
-    """Remove all as-of execution metrics at the application boundary."""
-
-    payload = result.model_dump(mode="json")
-    if payload["availability"] == "unavailable":
-        return _BUDGET_PLAN_DEFINITION_ADAPTER.validate_python(payload)
-    if payload["source_type"] == "assumed":
-        raise AssumedBudgetPlanDefinitionError(
-            "an assumed budget read is execution-only and cannot be converted "
-            "to an authored plan definition"
-        )
-    definition = {
-        key: payload[key]
-        for key in (
-            "availability",
-            "unavailable_reason",
-            "issues",
-            "query_scope",
-            "scope_fingerprint",
-            "source_revision",
-            "ledger_id",
-            "timezone",
-            "month",
-            "source_type",
-            "effective_month",
-            "total_amount",
-            "currency",
-            "allocated_amount",
-            "tag_allocated_amount",
-            "unallocated_amount",
-            "leaf_allocations",
-        )
-    }
-    definition["categories"] = [
-        {
-            "category_id": item["category_id"],
-            "category_name": item["category_name"],
-            "allocated_amount": item["allocated_amount"],
-        }
-        for item in payload["categories"]
-    ]
-    definition["tags"] = [
-        {"tag": item["tag"], "allocated_amount": item["allocated_amount"]}
-        for item in payload["tags"]
-    ]
-    return _BUDGET_PLAN_DEFINITION_ADAPTER.validate_python(definition)
-
-
 def _canonical_decimal_text(value: Decimal) -> str:
     if value == 0:
         return "0"
@@ -767,7 +663,6 @@ def _canonical_decimal_text(value: Decimal) -> str:
 
 
 __all__ = [
-    "AssumedBudgetPlanDefinitionError",
     "BudgetHistoryPoint",
     "BudgetHistoryQueryScope",
     "BudgetHistoryReadResult",
@@ -777,13 +672,4 @@ __all__ = [
     "BudgetPlanReadResult",
     "BudgetPlanService",
     "BudgetPlanUnavailable",
-    "budget_execution_materialized_output_schema",
-    "budget_execution_output_schema",
-    "budget_plan_definition_from_read",
-    "budget_plan_materialized_output_schema",
-    "budget_plan_output_schema",
-    "validate_budget_execution_materialized_tool_output",
-    "validate_budget_execution_tool_output",
-    "validate_budget_materialized_tool_output",
-    "validate_budget_tool_output",
 ]

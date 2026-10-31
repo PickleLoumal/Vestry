@@ -12,7 +12,6 @@ from vestry.ledger.budget_pace import (
     budget_health,
 )
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
-from vestry.orchestrator.tools.model_projection import _execution_status
 
 
 def forecast(
@@ -127,10 +126,6 @@ def test_historical_curve_and_eta_share_the_same_path_in_every_scope():
     )
     assert result["exhaustion_date"] == result["pace"]["eta_date"]
     assert result["exhaustion_date"] == result["pace"]["historical_eta_date"]
-    assert (
-        _execution_status({"forecast": result, "utilization_pct": 1})
-        == result["pace"]["health"]
-    )
 
 
 def test_zero_spend_tags_remain_real_history_and_refunds_remain_signed():
@@ -157,20 +152,11 @@ def test_actual_last_crossing_after_refund_is_also_the_published_eta():
     assert result["pace"]["eta_date"] == result["exhaustion_date"] == "2026-10-03"
 
 
-def test_chat_does_not_turn_high_utilization_into_a_second_risk_policy():
-    assert (
-        _execution_status(
-            {"forecast": {"pace": {"health": "on_track"}}, "utilization_pct": 95}
-        )
-        == "on_track"
-    )
-    assert (
-        _execution_status(
-            {"forecast": {"pace": {"health": "watch"}}, "utilization_pct": 10}
-        )
-        == "watch"
-    )
-    assert _execution_status({"utilization_pct": 95}) == "unknown"
+def test_vql_exposes_canonical_pace_health_without_another_risk_policy():
+    from vestry.application.services.vql import build_catalog
+
+    relation = build_catalog(None).resolve("budget")
+    assert "health" in str(relation.columns)
 
 
 def test_net_fixed_refund_does_not_invent_a_replacement_obligation():
@@ -186,3 +172,31 @@ def test_unavailable_commitment_evidence_cannot_certify_on_track():
     result = forecast(pending=None)
     assert result["projected_month_end_amount"] == 310
     assert result["pace"]["health"] == "unknown"
+
+
+@pytest.mark.parametrize(
+    "pending",
+    [
+        (),
+        None,
+        (
+            {
+                "occurrence_key": "rent",
+                "due_date": date(2026, 10, 20),
+                "amount": Decimal(300),
+                "source": "subscription",
+            },
+        ),
+    ],
+)
+def test_native_budget_proof_replays_current_forecast_inputs(pending):
+    import json
+    from vestry.attribution.domain_functions import FUNCTIONS
+
+    result = forecast(pending=pending)
+    pace = result["pace"]
+    request = json.loads(json.dumps(pace["calculation"]))
+    evaluate, units = FUNCTIONS[request["evaluator_version"]]
+    replayed = evaluate(request["arguments"])
+    assert {key: replayed[key] for key in units} == {key: pace[key] for key in units}
+    assert replayed["calculation"] == pace["calculation"]

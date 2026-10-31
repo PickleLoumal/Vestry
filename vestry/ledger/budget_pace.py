@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
-from typing import Any
+from typing import Any, ClassVar
 
 from vestry.ledger.budget_plan_progress import budget_plan_progress
 from vestry.ledger.currencies import quantize_currency_amount
@@ -63,6 +63,39 @@ class _WeightedHistoryMonth:
 
 class BudgetPaceCalculator:
     """Calculate current budget pace, projection, run-out risk, and headroom."""
+
+    output_units: ClassVar[dict[str, str]] = {
+        "status": "string",
+        "health": "string",
+        "expected_amount": "currency",
+        "reserve_amount": "currency",
+        "deficit_amount": "currency",
+        "projected_month_end_amount": "currency",
+        "projected_remaining_spend": "currency",
+        "historical_projected_p25_amount": "currency",
+        "historical_projected_p50_amount": "currency",
+        "historical_projected_p75_amount": "currency",
+        "expected_pct": "percent",
+        "actual_pct": "percent",
+        "delta_pct": "percent",
+        "historical_risk_pct": "percent",
+        "historical_blend_weight": "ratio",
+        "headroom_ratio": "ratio",
+        "historical_effective_sample_count": "count",
+        "historical_sample_count": "count",
+        "historical_expected_sample_count": "count",
+        "historical_expected_required_sample_count": "count",
+        "historical_required_sample_count": "count",
+        "historical_window_months": "month",
+        "eta_date": "date",
+        "historical_eta_date": "date",
+        "expected_basis": "string",
+        "eta_status": "string",
+        "eta_basis": "string",
+        "historical_risk_band": "string",
+        "historical_unavailable_reason": "string",
+        "projection_method": "string",
+    }
 
     @classmethod
     def calculate(
@@ -216,9 +249,9 @@ class BudgetPaceCalculator:
         historical_risk_band: str | None = None
         historical_eta_date: str | None = None
         historical_unavailable_reason: str | None = "insufficient_history"
-        historical_p25: float | None = None
-        historical_p50: float | None = None
-        historical_p75: float | None = None
+        historical_p25: Decimal | None = None
+        historical_p50: Decimal | None = None
+        historical_p75: Decimal | None = None
 
         if budget <= 0:
             historical_unavailable_reason = "no_budget"
@@ -238,8 +271,8 @@ class BudgetPaceCalculator:
 
         if actual_spend >= budget > 0:
             projected_month_end_amount = max(
-                float(actual_spend),
-                projected_month_end_amount or 0.0,
+                actual_spend,
+                projected_month_end_amount or Decimal(0),
             )
             if len(valid_history) >= BUDGET_HISTORY_RISK_SAMPLES:
                 historical_risk_pct = 100.0
@@ -247,7 +280,7 @@ class BudgetPaceCalculator:
                 historical_unavailable_reason = None
 
         if as_of_date >= period_end and budget > 0:
-            projected_month_end_amount = float(actual_spend)
+            projected_month_end_amount = actual_spend
             historical_risk_pct = None
             historical_risk_band = None
             historical_unavailable_reason = "period_complete"
@@ -404,8 +437,8 @@ class BudgetPaceCalculator:
         current_fraction = cls._clamp(observed_days / period_days, 0.0, 1.0)
         committed_now = spent + fixed_remaining
 
-        projections: list[float] = []
-        variable_paths: list[list[float]] = []
+        projections: list[Decimal] = []
+        variable_paths: list[list[Decimal]] = []
         weights: list[float] = []
         runout_weight = 0.0
         total_weight = 0.0
@@ -423,18 +456,15 @@ class BudgetPaceCalculator:
             # Anchor each historical trajectory at current observed spend, then
             # replay only its remaining variable-spend shape.
             projected_end = committed_now + future_variable
-            projection = float(projected_end)
-            projections.append(projection)
+            projections.append(projected_end)
             variable_paths.append(
                 [
-                    float(
-                        max(
-                            cls._cumulative_at_fraction(
-                                variable, (observed_days + step) / period_days
-                            )
-                            - current_historical,
-                            Decimal(0),
+                    max(
+                        cls._cumulative_at_fraction(
+                            variable, (observed_days + step) / period_days
                         )
+                        - current_historical,
+                        Decimal(0),
                     )
                     for step in range(1, period_days - observed_days + 1)
                 ]
@@ -479,13 +509,13 @@ class BudgetPaceCalculator:
         fixed_remaining: Decimal,
         daily_rate: Decimal | None = None,
         require_daily_rate: bool = False,
-    ) -> float | None:
+    ) -> Decimal | None:
         if budget <= 0:
             return None
         if as_of_date < period_start:
             return None
         if as_of_date > period_end:
-            return float(spent)
+            return spent
         if as_of_date == period_start or (require_daily_rate and daily_rate is None):
             return None
 
@@ -497,7 +527,7 @@ class BudgetPaceCalculator:
             else variable_spent / Decimal(observed_days)
         )
         projected_end = spent + fixed_remaining + daily_rate * Decimal(future_days)
-        return float(projected_end)
+        return projected_end
 
     @staticmethod
     def _status(
@@ -563,15 +593,17 @@ class BudgetPaceCalculator:
         return total_weight * total_weight / total_squared
 
     @staticmethod
-    def _weighted_median(values: Sequence[float], weights: Sequence[float]) -> float:
+    def _weighted_median[T: (float, Decimal)](
+        values: Sequence[T], weights: Sequence[float]
+    ) -> T:
         return BudgetPaceCalculator._weighted_quantile(values, weights, 0.5)
 
     @staticmethod
-    def _weighted_quantile(
-        values: Sequence[float],
+    def _weighted_quantile[T: (float, Decimal)](
+        values: Sequence[T],
         weights: Sequence[float],
         quantile: float,
-    ) -> float:
+    ) -> T:
         if len(values) != len(weights) or not values:
             return 0.0
         pairs = sorted(
@@ -615,8 +647,8 @@ class BudgetPaceCalculator:
         return "critical"
 
     @staticmethod
-    def _money(value: Decimal | int | float | str, currency: str) -> float:
-        return float(quantize_currency_amount(Decimal(str(value)), currency))
+    def _money(value: Decimal | int | float | str, currency: str) -> Decimal:
+        return quantize_currency_amount(Decimal(str(value)), currency)
 
     @staticmethod
     def _pct(value: Decimal) -> float:
