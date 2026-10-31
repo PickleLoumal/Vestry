@@ -179,3 +179,38 @@ def test_result_deserialization_preserves_artifacts_without_rehashing(
     restored = AnalysisExecutionResult.model_validate_json(result.model_dump_json())
     assert restored.artifacts == (artifact,)
     assert restored.receipt == receipt
+
+
+def test_long_nested_paths_survive_analysis_and_chat_wire_round_trips() -> None:
+    from vestry.presentation.schemas.ws import ChatAttachmentReferenceModel
+
+    path = "segment/" * 80 + "data.json"
+    data = AnalysisDataFile.from_json(
+        source_id="long-path", relative_path=path, data={"amount": "42"}
+    )
+    binding = AnalysisDataBinding.from_data_file(data)
+    assert binding.relative_path == path
+    request = AnalysisExecRequest(
+        workspace_scope=AnalysisWorkspaceScope(
+            workspace_id="workspace",
+            session_scope_id="session",
+            ledger_scope_id="ledger",
+        ),
+        command="pwd",
+        workdir="segment/" * 80,
+        data_files=(data,),
+    )
+    assert AnalysisExecRequest.model_validate_json(request.model_dump_json()) == request
+    attachment = ChatAttachmentReferenceModel.model_validate(
+        {
+            "id": "long-path",
+            "name": "data.json",
+            "mediaType": data.media_type,
+            "sourceId": data.source_id,
+            "relativePath": path,
+            "sha256": data.sha256,
+            "byteLength": data.byte_length,
+            "contentHref": "/artifacts/long-path",
+        }
+    )
+    assert attachment.model_dump(by_alias=True)["relativePath"] == path

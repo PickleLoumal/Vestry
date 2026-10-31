@@ -9,6 +9,7 @@ import type { MemoryFileSource } from './memoryFileSource'
 
 export interface MemoryFileResponse {
   path: string
+  title?: string | null
   start_line_number: number
   content: string
   truncated: boolean

@@ -8,6 +8,7 @@
 
 export interface ReadOutput {
   path: string
+  title?: string | null
   start_line_number: number
   content: string
   truncated: boolean

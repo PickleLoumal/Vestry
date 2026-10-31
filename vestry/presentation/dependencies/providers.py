@@ -257,6 +257,9 @@ def get_analysis_workspace_service() -> AnalysisWorkspaceService:
             publish_vql_result,
         )
 
+        sources = get_suggestion_sources()
+        if sources is not None and "ledger" not in sources:
+            raise PermissionError("Ledger is not selected for this suggestion run")
         context = current_vql_context()
         prepared = await prepare_vql(arguments, context, engine=query_engine)
         bundle = await query_engine.execute_prepared(

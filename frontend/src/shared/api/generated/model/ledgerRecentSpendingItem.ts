@@ -13,6 +13,7 @@ export interface LedgerRecentSpendingItem {
   card_network: LedgerRecentSpendingItemCardNetwork
   card_last4?: string | null
   id: string
+  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
   amount: string
   currency: string
   transaction_date: string

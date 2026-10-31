@@ -944,6 +944,14 @@ def canonical_attribution_graph_hash(payload: dict[str, Any]) -> str:
     return _hash_payload(_stable_attribution_graph_hash_payload(payload))
 
 
+class SuggestedAction(AttributionModel):
+    """Model-authored next intent; never an authorization to execute it."""
+
+    kind: Literal["task", "question"]
+    label: str = Field(min_length=1, max_length=240)
+    prompt: str = Field(min_length=1, max_length=4000)
+
+
 def canonical_answer_document_hash(payload: dict[str, Any]) -> str:
     """Optional presentation defaults must not change persisted v2 identity."""
 
@@ -964,6 +972,9 @@ def canonical_answer_document_hash(payload: dict[str, Any]) -> str:
             }
         return value
 
+    payload = dict(payload)
+    if not payload.get("suggested_actions"):
+        payload.pop("suggested_actions", None)
     return _hash_payload(stable(payload))
 
 
@@ -974,6 +985,7 @@ class _AnswerDocumentContent(AttributionModel):
     visibility: Literal["user", "transient"] = "user"
     blocks: tuple[AnswerBlock, ...] = ()
     plain_text: str
+    suggested_actions: tuple[SuggestedAction, ...] = ()
 
 
 class AnswerDocument(_AnswerDocumentContent):
@@ -988,6 +1000,7 @@ class AnswerDocument(_AnswerDocumentContent):
         visibility: Literal["user", "transient"],
         blocks: tuple[AnswerBlock, ...],
         plain_text: str,
+        suggested_actions: tuple[SuggestedAction, ...] = (),
     ) -> AnswerDocument:
         content = _AnswerDocumentContent(
             document_id=document_id,
@@ -995,6 +1008,7 @@ class AnswerDocument(_AnswerDocumentContent):
             visibility=visibility,
             blocks=blocks,
             plain_text=plain_text,
+            suggested_actions=suggested_actions,
         )
         return cls.model_construct(
             **{name: getattr(content, name) for name in type(content).model_fields},
@@ -1004,10 +1018,13 @@ class AnswerDocument(_AnswerDocumentContent):
     @model_validator(mode="after")
     def validate_digest(self) -> AnswerDocument:
         payload = self.model_dump(mode="json", exclude={"digest"})
+        legacy_payload = dict(payload)
+        if not legacy_payload.get("suggested_actions"):
+            legacy_payload.pop("suggested_actions", None)
         # 0.3.1 also persisted hashes with explicit null presentation fields.
         if self.digest != canonical_answer_document_hash(
             payload
-        ) and self.digest != _hash_payload(payload):
+        ) and self.digest not in {_hash_payload(payload), _hash_payload(legacy_payload)}:
             raise ValueError(
                 "AnswerDocument digest does not match its canonical payload"
             )

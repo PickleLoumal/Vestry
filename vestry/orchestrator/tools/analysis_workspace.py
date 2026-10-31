@@ -404,6 +404,8 @@ def _model_projection(value: Any) -> Any:
                 from vestry.attribution.anchors import artifact_anchor
 
                 projected["answer_token"] = artifact_anchor(artifact_id)
+                if item.get("mime") == "application/pdf":
+                    projected["pdf_source_id"] = f"artifact:{artifact_id}"
             projected_artifacts.append(projected)
     committed = any(
         receipt["result"].get("committed")

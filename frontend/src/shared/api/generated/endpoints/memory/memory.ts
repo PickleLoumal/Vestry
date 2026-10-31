@@ -47,7 +47,7 @@ import type {
   WikiOrganizationHistory,
   WikiPage,
   WikiPreferences,
-  WikiRestore,
+  WikiRestoreInput,
   WikiWrite,
 } from '../../model'
 
@@ -626,14 +626,14 @@ export const getRestoreMemoryPageMemoryKnowledgeRestorePostUrl = () => {
  * @summary Restore Memory Page
  */
 export const restoreMemoryPageMemoryKnowledgeRestorePost = async (
-  wikiRestore: WikiRestore,
+  wikiRestoreInput: WikiRestoreInput,
   options?: RequestInit
 ): Promise<WikiPage> => {
   return customFetch<WikiPage>(getRestoreMemoryPageMemoryKnowledgeRestorePostUrl(), {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...options?.headers },
-    body: JSON.stringify(wikiRestore),
+    body: JSON.stringify(wikiRestoreInput),
   })
 }
 
@@ -644,13 +644,13 @@ export const getRestoreMemoryPageMemoryKnowledgeRestorePostMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof restoreMemoryPageMemoryKnowledgeRestorePost>>,
     TError,
-    { data: WikiRestore },
+    { data: WikiRestoreInput },
     TContext
   >
 }): UseMutationOptions<
   Awaited<ReturnType<typeof restoreMemoryPageMemoryKnowledgeRestorePost>>,
   TError,
-  { data: WikiRestore },
+  { data: WikiRestoreInput },
   TContext
 > => {
   const mutationKey = ['restoreMemoryPageMemoryKnowledgeRestorePost']
@@ -662,7 +662,7 @@ export const getRestoreMemoryPageMemoryKnowledgeRestorePostMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof restoreMemoryPageMemoryKnowledgeRestorePost>>,
-    { data: WikiRestore }
+    { data: WikiRestoreInput }
   > = (props) => {
     const { data } = props ?? {}
 
@@ -675,7 +675,7 @@ export const getRestoreMemoryPageMemoryKnowledgeRestorePostMutationOptions = <
 export type RestoreMemoryPageMemoryKnowledgeRestorePostMutationResult = NonNullable<
   Awaited<ReturnType<typeof restoreMemoryPageMemoryKnowledgeRestorePost>>
 >
-export type RestoreMemoryPageMemoryKnowledgeRestorePostMutationBody = WikiRestore
+export type RestoreMemoryPageMemoryKnowledgeRestorePostMutationBody = WikiRestoreInput
 export type RestoreMemoryPageMemoryKnowledgeRestorePostMutationError = HTTPValidationError
 
 /**
@@ -689,7 +689,7 @@ export const useRestoreMemoryPageMemoryKnowledgeRestorePost = <
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof restoreMemoryPageMemoryKnowledgeRestorePost>>,
       TError,
-      { data: WikiRestore },
+      { data: WikiRestoreInput },
       TContext
     >
   },
@@ -697,7 +697,7 @@ export const useRestoreMemoryPageMemoryKnowledgeRestorePost = <
 ): UseMutationResult<
   Awaited<ReturnType<typeof restoreMemoryPageMemoryKnowledgeRestorePost>>,
   TError,
-  { data: WikiRestore },
+  { data: WikiRestoreInput },
   TContext
 > => {
   return useMutation(

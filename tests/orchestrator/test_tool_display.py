@@ -201,3 +201,19 @@ def test_build_tool_permission_request_display_does_not_use_rejection_copy() -> 
     )
 
     assert display["label"] == "Approval required for Propose Transaction"
+
+
+def test_tool_search_is_hidden_at_start_result_and_scheduler_membership() -> None:
+    from vestry.orchestrator.tool_display import is_user_hidden_tool_call
+
+    assert is_user_hidden_tool_call(tool_name="tool_search", arguments={})
+    assert build_tool_call_display(None, tool_name="tool_search", arguments={})[
+        "hidden"
+    ]
+    assert build_tool_result_display(
+        None,
+        tool_name="tool_search",
+        summary="Found tools",
+        output={},
+        status="success",
+    )["hidden"]

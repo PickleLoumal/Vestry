@@ -14,6 +14,7 @@ export interface LedgerPaymentOccurrenceItem {
   occurrence_date: string
   status: LedgerPaymentOccurrenceItemStatus
   name: string
+  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
   amount: string
   currency: string
   account_id: string

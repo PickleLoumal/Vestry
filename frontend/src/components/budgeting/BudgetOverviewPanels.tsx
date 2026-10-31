@@ -25,7 +25,13 @@ const PanelLayoutContext = createContext<PanelLayout | null>(null)
 export const useBudgetPanelLayout = () => useContext(PanelLayoutContext)
 
 /** One animated row owns both chart growth and the summary's text viewport. */
-export function BudgetOverviewPanels({ children }: { children: ReactNode }) {
+export function BudgetOverviewPanels({
+  children,
+  className = '',
+}: {
+  children: ReactNode
+  className?: string
+}) {
   const rowRef = useRef<HTMLDivElement>(null)
   const height = useSpring(0, PANEL_SPRING)
   const initialized = useRef(false)
@@ -131,7 +137,7 @@ export function BudgetOverviewPanels({ children }: { children: ReactNode }) {
     <PanelLayoutContext.Provider value={layout}>
       <motion.div
         ref={rowRef}
-        className="grid min-w-0 items-stretch gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)] lg:grid-rows-[minmax(0,1fr)] [&>section]:min-h-0"
+        className={`grid min-w-0 items-stretch gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)] lg:grid-rows-[minmax(0,1fr)] [&>section]:min-h-0 ${className}`}
         style={{ height: managed ? height : undefined }}
       >
         {children}

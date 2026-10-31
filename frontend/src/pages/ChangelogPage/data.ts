@@ -7080,4 +7080,69 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.5.0',
+    'November 1, 2026',
+    ['Chat', 'Gmail', 'PDF', 'Models', 'Desktop'],
+    'Bring email and documents into your financial conversations',
+    'Connect Gmail, find receipts and attachments, and inspect email and PDF sources beside your conversation. Chat presents clearer activity details, personal context, follow-up questions, and traceable values, with a refreshed set of plugin icons and review states.',
+    [
+      group('Highlights', [
+        item(
+          'Gmail in Chat',
+          'Connect your mailbox from Plugins and mention Gmail to search messages, read threads, and retrieve attachments. Open message results in the side panel with sender details and the original email body. Remote email images load only when you choose to load remote content. Mailbox changes continue to follow the configured tool permissions.'
+        ),
+        item(
+          'Read and preview PDFs',
+          'Open PDF attachments in the side panel, navigate pages and thumbnails, search document text, zoom, rotate, and download. Reading activity identifies the document and page range, with file names linking back to the preview. Packaged PDF reading includes text extraction, page rendering, and OCR resources.'
+        ),
+        item(
+          'AI through your Vestry account',
+          'Signed-in sessions can use the managed model service without entering provider keys. Model choices follow the service catalog, while ledger data, tool execution, and financial approvals remain on your device. OpenAI access from Hong Kong without a VPN remains an unresolved availability limitation; this release does not establish regional availability or introduce subscription billing.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Clearer activity and source previews',
+          'Chat activity shows the actual action, document, command, or calculation instead of duplicate generic summary cards. PDF groups show document counts; memory and skill names open their source preview. Answered clarification questions retain both the questions and your answers. Search results show source icons and concise rows.'
+        ),
+        item(
+          'Personal starting points and follow-ups',
+          'Homepage questions use personal financial context, and follow-up questions arrive with the main answer instead of a separate delayed request.'
+        ),
+        item(
+          'Consistent evidence values',
+          'Answer values use one canonical representation for each evidence reference, preserving the connection between the displayed quantity and its source while removing duplicate projection paths.'
+        ),
+        item(
+          'Refined plugins and review states',
+          'Plugin cards, mentions, citations, and activity rows share branded icons. Subscription and installment artwork is updated, navigation icons use a consistent stroke weight, and pending review and approval states use theme-aware pills.'
+        ),
+        item(
+          'Model usage estimates',
+          'OpenAI and DeepSeek usage estimates use shared tariff definitions, including historical rates and cache accounting. These estimates are separate from provider invoices and are not user charges.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'Patched desktop redirect handling',
+          'Updated the desktop proxy dependency to retain custom sensitive-header protections when requests cross JavaScript contexts and follow a redirect.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Provider backpressure and web results',
+          'Model requests honor provider retry timing, retain cancellation behavior, and avoid extra retry layers. Valid DeepSeek search results are retained and parsed once.'
+        ),
+        item(
+          'Attachment reading and text recovery',
+          'Gmail attachment retrieval retains message identity and can resolve a matching attachment by name. PDF extraction removes unsupported null characters before text persistence and retains source names. Plain answers remain available when a provider returns them under structured-output mode.'
+        ),
+        item(
+          'Import matching and long text',
+          'Imported account names are normalized before evidence matching. Arbitrary text-length limits no longer reject otherwise valid file names, paths, and diagnostic text.'
+        ),
+      ]),
+    ]
+  ),
 ]

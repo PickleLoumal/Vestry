@@ -9,6 +9,7 @@ import {
   getModelById,
   isAllowedChatModelId,
   providerForChatModel,
+  withChatGPTModels,
 } from './chatModelSelection'
 
 describe('current DeepSeek model catalog', () => {
@@ -52,7 +53,7 @@ describe('current DeepSeek model catalog', () => {
 
 it('round-trips every OpenAI and ChatGPT model and effort without crossing credential identities', () => {
   const providers = CHAT_MODEL_PROVIDERS.filter((item) => ['openai', 'chatgpt'].includes(item.provider))
-  expect(providers).toHaveLength(10)
+  expect(providers).toHaveLength(7)
   for (const provider of providers) {
     for (const effort of effortOptionsForProvider(provider)) {
       const mode = chatModelIdForEffort(provider, effort)
@@ -67,13 +68,14 @@ it('round-trips every OpenAI and ChatGPT model and effort without crossing crede
 
 it('offers Off only for the GPT-6 models that support disabling reasoning', () => {
   for (const provider of ['openai', 'chatgpt']) {
-    for (const model of ['gpt-6.1-terra', 'gpt-6-sol', 'gpt-6-luna']) {
+    for (const model of ['gpt-6.1-terra']) {
       const mode = `${provider}:${model}:effort:none`
       expect(isAllowedChatModelId(mode)).toBe(true)
       expect(chatModelReasoningEffort(mode)).toBe('off')
     }
-    for (const model of ['gpt-6.1-sol', 'gpt-6-astra']) {
-      expect(isAllowedChatModelId(`${provider}:${model}:effort:none`)).toBe(false)
+    for (const model of ['gpt-6.1-sol']) {
+      const entry = CHAT_MODEL_PROVIDERS.find((item) => item.key === `${provider}:${model}`)!
+      expect(effortOptionsForProvider(entry)).not.toContain('off')
     }
   }
 })
@@ -89,4 +91,28 @@ it('keeps the supported Pro model and its effort', () => {
       label: 'DeepSeek V4 Pro',
     })
   }
+})
+
+
+it('restricts API models while keeping account models and saved subscription selections', () => {
+  expect(CHAT_MODEL_PROVIDERS.filter((item) => item.provider === 'openai').map((item) => item.providerModel))
+    .toEqual(['gpt-6.1-sol', 'gpt-6.1-terra'])
+  for (const model of ['gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'account-model']) {
+    expect(isAllowedChatModelId(`openai:${model}:effort:high`)).toBe(false)
+    expect(isAllowedChatModelId(`chatgpt:${model}:effort:high`)).toBe(true)
+    expect(getModelById(`chatgpt:${model}:effort:high`).providerModel).toBe(model)
+  }
+  const catalog = withChatGPTModels(CHAT_MODEL_PROVIDERS, [{
+    id: 'account-model', label: 'Account model', efforts: ['low', 'ultra'],
+    context_window: 500000, max_output_tokens: null,
+  }])
+  const selected = providerForChatModel('chatgpt:account-model:effort:ultra', catalog)
+  expect(selected.label).toBe('Account model')
+  expect(effortOptionsForProvider(selected)).toEqual(['low', 'ultra'])
+  expect(chatModelIdForEffort(selected, 'ultra')).toBe('chatgpt:account-model:effort:ultra')
+  const noEffort = withChatGPTModels(CHAT_MODEL_PROVIDERS, [{
+    id: 'plain-model', label: 'Plain', efforts: [], context_window: null, max_output_tokens: null,
+  }]).find((item) => item.providerModel === 'plain-model')!
+  expect(effortOptionsForProvider(noEffort)).toEqual(['default'])
+  expect(getModelById(chatModelIdForEffort(noEffort, 'default')).provider).toBe('chatgpt')
 })

@@ -6,11 +6,19 @@ import * as path from 'node:path'
 // Main process only. This wrapping key is deliberately excluded from portable
 // backups and from renderer IPC. The database contains only AES-GCM ciphertext.
 export function chatGPTCredentialKey(dataHome: string): string {
+  return credentialKey(dataHome, 'chatgpt_credential_key.enc')
+}
+
+export function gmailCredentialKey(dataHome: string): string {
+  return credentialKey(dataHome, 'gmail_credential_key.enc')
+}
+
+function credentialKey(dataHome: string, filename: string): string {
   try {
     if (!safeStorage.isEncryptionAvailable()) return ''
     // Electron's Linux basic_text backend provides no OS credential protection.
     if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text') return ''
-    const file = path.join(dataHome, 'chatgpt_credential_key.enc')
+    const file = path.join(dataHome, filename)
     fs.mkdirSync(dataHome, { recursive: true, mode: 0o700 })
     if (!fs.existsSync(file)) {
       const key = randomBytes(32).toString('base64')

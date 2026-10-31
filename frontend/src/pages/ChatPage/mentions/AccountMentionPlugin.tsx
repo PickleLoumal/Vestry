@@ -12,6 +12,7 @@ import {
   CodexCommandMenuList,
 } from '@/components/codex/CodexCommandMenu'
 import { MoneyParts } from '@/components/common/MoneyParts'
+import { PluginLogo } from '@/components/plugins/PluginLogo'
 import { VESTRY_PLUGINS, type VestryPlugin } from '@/pages/PluginsPage/catalog'
 import { type AccountResponse, useListAccountsAccountsGet } from '@/shared/api'
 import { SchoolTieIcon } from '@hugeicons/core-free-icons'
@@ -594,14 +595,7 @@ export function ChatMentionPlugin({
               return (
                 <CodexCommandMenuItem
                   key={`plugin:${plugin.id}`}
-                  icon={
-                    <img
-                      src={plugin.logo}
-                      alt=""
-                      aria-hidden="true"
-                      className="size-4 rounded-[2px] object-contain"
-                    />
-                  }
+                  icon={<PluginLogo plugin={plugin} size="mention" decorative />}
                   title={plugin.name}
                   description={plugin.description}
                   descriptionClassName="tracking-normal"

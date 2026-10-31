@@ -76,9 +76,13 @@ def _sanitize_chat_mentions(
         }
         if mention_type == "plugin":
             skill_name = _normalize_optional_str(raw.get("skill_name"))
-            if skill_name is None:
+            plugin_namespace = _normalize_optional_str(raw.get("plugin_namespace"))
+            if skill_name is None and plugin_namespace is None:
                 continue
-            mention["skill_name"] = skill_name
+            if skill_name:
+                mention["skill_name"] = skill_name
+            if plugin_namespace:
+                mention["plugin_namespace"] = plugin_namespace
             out.append(mention)
             continue
         for key in (

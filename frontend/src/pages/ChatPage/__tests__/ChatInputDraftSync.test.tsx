@@ -70,7 +70,7 @@ describe('ChatInput draft synchronization', () => {
     render(<MemoryRouter><QueryClientProvider client={new QueryClient()}><Harness /></QueryClientProvider></MemoryRouter>)
     fireEvent.click(screen.getByRole('button', { name: 'Select model' }))
     fireEvent.click(screen.getByRole('button', { name: 'ModelDeepSeek V4.1 Flash' }))
-    for (const name of ['GPT-6.1 Sol', 'GPT-6.1 Terra', 'GPT-6 Astra', 'GPT-6 Sol', 'GPT-6 Luna']) {
+    for (const name of ['GPT-6.1 Sol', 'GPT-6.1 Terra']) {
       expect(screen.getAllByRole('button', { name, exact: true })).toHaveLength(1)
     }
     fireEvent.click(screen.getByRole('button', { name: 'GPT-6.1 Terra', exact: true }))

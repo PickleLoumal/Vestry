@@ -70,7 +70,7 @@ class ChatAttachmentReferenceModel(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     media_type: str = Field(alias="mediaType", min_length=1, max_length=255)
     source_id: str = Field(alias="sourceId", min_length=1, max_length=128)
-    relative_path: str = Field(alias="relativePath", min_length=1, max_length=512)
+    relative_path: str = Field(alias="relativePath", min_length=1)
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     byte_length: int = Field(alias="byteLength", ge=0)
     content_href: str = Field(alias="contentHref", min_length=1, max_length=1024)

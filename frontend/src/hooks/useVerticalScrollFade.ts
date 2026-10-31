@@ -8,6 +8,11 @@ export function useVerticalScrollFade(scrollRef: RefObject<HTMLElement | null>, 
   const sync = useCallback(() => {
     const container = scrollRef.current
     if (!container) return
+    if (!enabled) {
+      container.style.setProperty('--top-fade', '0px')
+      container.style.setProperty('--bottom-fade', '0px')
+      return
+    }
     const distanceFromBottom = container.scrollHeight - container.clientHeight - container.scrollTop
     // Grow the mask with the hidden content instead of hiding 24px after a 2px scroll.
     // Half the viewport prevents the two fades from overlapping in short panels.

@@ -885,6 +885,8 @@ test('public app config is built from independent validated release values', asy
     SENTRY_DESKTOP_DSN: 'https://desktop@o123.ingest.de.sentry.io/2',
     SENTRY_SIDECAR_DSN: 'https://sidecar@o123.ingest.de.sentry.io/3',
     VESTRY_PROMPT_BUNDLE_URL: 'https://vestry-prompts.test.workers.dev/runtime/prompts',
+    VESTRY_INFERENCE_GATEWAY_URL: 'https://vestry-inference.test.workers.dev',
+    OPENAI_API_KEY: 'must-not-be-packaged',
     LANGFUSE_SECRET_KEY: 'must-not-be-packaged',
   }
 
@@ -895,6 +897,9 @@ test('public app config is built from independent validated release values', asy
     config.supabasePublishableKey,
     environment.VITE_SUPABASE_PUBLISHABLE_KEY
   )
+  assert.deepEqual(config.inference, { gatewayUrl: environment.VESTRY_INFERENCE_GATEWAY_URL })
+  assert.throws(() => buildPublicAppConfig({ ...environment, VESTRY_INFERENCE_GATEWAY_URL: undefined }), /VESTRY_INFERENCE_GATEWAY_URL is required/)
+  assert.throws(() => buildPublicAppConfig({ ...environment, VESTRY_INFERENCE_GATEWAY_URL: 'https://user:secret@host.test/' }), /credential-free/)
   assert.equal('feedback' in config, false)
   assert.deepEqual(config.prompts, { bundleUrl: environment.VESTRY_PROMPT_BUNDLE_URL, label: 'production' })
   assert.equal(JSON.stringify(config).includes('must-not-be-packaged'), false)

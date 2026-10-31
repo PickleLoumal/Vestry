@@ -25,6 +25,14 @@ import { toastIcons } from '@/components/ui/toast-icons'
 import { VestrySelectionMenuShell } from '@/components/ui/vestry-selection-menu'
 import { customFetch, customFetchBlob } from '@/shared/api/fetcher'
 import { NavigationIcon } from '@/components/icons/NavigationIcon'
+import { PluginLogo } from '@/components/plugins/PluginLogo'
+import { GMAIL_PRESENTATION } from '@/lib/pluginPresentation'
+import { gmailPreviewFromUrl, preferGmailPreview, type GmailAttachmentPreview } from '@/lib/gmailPreview'
+import { ChatSourceLinkContext } from '@/components/chat/ChatSourceLink'
+import { previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost } from '@/shared/api/generated/endpoints/gmail-connection/gmail-connection'
+import { useQueryClient } from '@tanstack/react-query'
+import { File01Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import * as Popover from '@radix-ui/react-popover'
 import {
   type MotionValue,
@@ -58,6 +66,7 @@ import { type ChatWorkspaceFile, proposalCsv } from './chatWorkspaceFiles'
 
 const ProposalSpreadsheet = lazy(() => import('@/components/ledger-spreadsheet/ProposalSpreadsheet'))
 const LedgerWorkbook = lazy(() => import('@/components/ledger-spreadsheet/LedgerWorkbook'))
+const PdfPreview = lazy(() => import('@/components/chat-workspace/PdfPreview'))
 const ignoreReady = () => {}
 const EMPTY_FILES: ChatWorkspaceFile[] = []
 type Uploads = {
@@ -66,10 +75,30 @@ type Uploads = {
   busy: boolean
 }
 type WorkspaceContextValue = {
+  files: ChatWorkspaceFile[]
   open: (file: ChatWorkspaceFile) => void
+  openSource: (source: ChatSourceBrowseEntry) => void
+  openGmailAttachment?: (attachment: GmailAttachmentPreview) => Promise<void>
   setUploads: (uploads: Uploads | null) => void
 }
 const PreviewContext = createContext<WorkspaceContextValue | null>(null)
+
+export function useChatWorkspaceFile(sourceId: string) {
+  return useContext(PreviewContext)?.files.find(file =>
+    file.id === sourceId || ('sourceId' in file && file.sourceId === sourceId))
+}
+
+export function useChatFilePreview() {
+  return useContext(PreviewContext)?.open
+}
+
+export function useChatSourcePreview() {
+  return useContext(PreviewContext)?.openSource
+}
+
+export function useGmailAttachmentPreview() {
+  return useContext(PreviewContext)?.openGmailAttachment
+}
 
 export function isCsvAttachment(file: Pick<ChatFileAttachment, 'name' | 'mediaType'>) {
   return /\.csv$/i.test(file.name) || file.mediaType.split(';')[0].trim() === 'text/csv'
@@ -79,7 +108,7 @@ export function ChatAttachmentIcon({ file }: { file: ChatWorkspaceFile }) {
 }
 export function CsvPreviewButton({ file }: { file: ChatWorkspaceFile }) {
   const workspace = useContext(PreviewContext)
-  if (!workspace || !isCsvAttachment(file)) return null
+  if (!workspace || (!isCsvAttachment(file) && workspaceFileIcon(file) !== 'pdf')) return null
   return (
     <button
       type="button"
@@ -95,8 +124,13 @@ export function ChatSourceAttachment({ file }: { file: ChatWorkspaceFile }) {
   const workspace = useContext(PreviewContext)
   const csv = isCsvAttachment(file)
   return (
-    <div className="flex w-full min-w-0 items-center gap-3 rounded-xl border border-border bg-background p-3">
-      <ChatAttachmentIcon file={file} />
+    <div className="flex h-[76px] w-full min-w-0 items-center gap-5 overflow-hidden rounded-xl border border-border bg-background px-5">
+      <span
+        aria-hidden="true"
+        className="cw-result-file-icon mt-6 flex h-[64px] w-[60px] shrink-0 items-start justify-center rounded-t-[10px] pt-5"
+      >
+        <HugeiconsIcon icon={File01Icon} size={16} strokeWidth={1.4} />
+      </span>
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="truncate text-sm font-medium text-strong" title={file.name}>
           {file.name}
@@ -108,10 +142,10 @@ export function ChatSourceAttachment({ file }: { file: ChatWorkspaceFile }) {
       {'proposals' in file && (
         <div className="flex shrink-0 items-center gap-2" role="group" aria-label="Approval status">
           {[...new Set(file.proposals.map(({ proposalGroup }) => proposalGroup.status))].map((status) =>
-            status === 'approved' || status === 'rejected' ? (
+            status === 'pending' || status === 'approved' || status === 'rejected' ? (
               <VestryDecisionPill
                 key={status}
-                outcome={status === 'approved' ? 'authorized' : 'declined'}
+                outcome={status === 'pending' ? 'pending' : status === 'approved' ? 'authorized' : 'declined'}
                 authorizedLabel="Approved"
                 declinedLabel="Rejected"
               />
@@ -123,7 +157,7 @@ export function ChatSourceAttachment({ file }: { file: ChatWorkspaceFile }) {
           )}
         </div>
       )}
-      {workspace && csv && (
+      {workspace && (csv || workspaceFileIcon(file) === 'pdf') && (
         <Button
           type="button"
           variant="outline"
@@ -190,6 +224,7 @@ function ChatWorkspace({
   Pick<Parameters<typeof ChatCsvPreviewProvider>[0], 'files'>
 > &
   Parameters<typeof ChatCsvPreviewProvider>[0]) {
+  const queryClient = useQueryClient()
   const [tabs, setTabs] = useState<WorkspaceTab[]>([])
   const tabScrollPosition = useRef(0)
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -211,6 +246,11 @@ function ChatWorkspace({
     [files, uploads]
   )
   const resolvedTabs = tabs.flatMap((tab) => {
+    if (tab.source?.gmail) {
+      const latest = sourceEntries?.find(source => source.url === tab.source?.url)
+      const gmail = latest?.gmail ? preferGmailPreview(tab.source.gmail, latest.gmail) : tab.source.gmail
+      return [{ ...tab, source: { ...tab.source, title: gmail.subject, gmail } }]
+    }
     if (!tab.file) return [tab]
     const file = sources.find((source) => source.id === tab.id)
     if (!file && 'proposals' in tab.file) return []
@@ -233,7 +273,6 @@ function ChatWorkspace({
     setVisible(true)
     setSummaryOpen(false)
   }, [])
-  const context = useMemo(() => ({ open, setUploads }), [open])
   const showArtifacts = () => {
     setTabs((current) =>
       current.some((tab) => tab.id === 'artifacts') ? current : [...current, { id: 'artifacts' }]
@@ -242,14 +281,56 @@ function ChatWorkspace({
     setVisible(true)
     setSummaryOpen(false)
   }
-  const openSource = (source: ChatSourceBrowseEntry) => {
+  const openSource = useCallback((source: ChatSourceBrowseEntry) => {
+    lastOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const id = `source:${source.url}`
     setTabs((current) => current.some((tab) => tab.id === id)
-      ? current : [...current, { id, source }])
+      ? current.map(tab => tab.id === id ? { ...tab, source: source.gmail && tab.source?.gmail
+        ? { ...source, gmail: preferGmailPreview(tab.source.gmail, source.gmail) } : source } : tab)
+      : [...current, { id, source }])
     setActiveId(id)
     setVisible(true)
     setSummaryOpen(false)
-  }
+  }, [])
+  const openGmailAttachment = useCallback(async (attachment: GmailAttachmentPreview) => {
+    if (!sessionId) return
+    const existing = attachment.sourceId && sources.find(file =>
+      !('proposals' in file) && file.sourceId === attachment.sourceId)
+    if (existing) {
+      open(existing)
+      return
+    }
+    // Tool results already carry the immutable file binding; do not fetch Gmail again.
+    if (attachment.sourceId && attachment.sha256 && attachment.path && attachment.size !== undefined) {
+      open({
+        id: attachment.sourceId, sourceId: attachment.sourceId,
+        name: attachment.name, mediaType: attachment.mediaType,
+        relativePath: attachment.path.replace(/^\/data\//, ''),
+        sha256: attachment.sha256, byteLength: attachment.size,
+        contentHref: `/agents/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(attachment.sourceId)}/content`,
+      })
+      return
+    }
+    const file = await previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost(sessionId, {
+      message_id: attachment.messageId,
+      attachment_id: attachment.attachmentId,
+      filename: attachment.name,
+    })
+    open(file)
+    void queryClient.invalidateQueries({ queryKey: ['chat-artifacts'] })
+  }, [sessionId, sources, open, queryClient])
+  const openSourceLink = useCallback((url: string) => {
+    const linkedMail = gmailPreviewFromUrl(url)
+    const existing = sourceEntries?.find(entry => entry.gmail &&
+      (entry.url === url || (linkedMail && entry.gmail.id === linkedMail.id)))
+    const gmail = existing?.gmail ?? linkedMail
+    if (!gmail) return false
+    openSource({ url: gmail.url ?? `gmail:${gmail.id}`, domain: 'Gmail', kind: 'gmail', title: gmail.subject, gmail })
+    return true
+  }, [sourceEntries, openSource])
+  const context = useMemo(() => ({ open, openSource, setUploads, files: sources,
+    openGmailAttachment: sessionId ? openGmailAttachment : undefined,
+  }), [open, openSource, openGmailAttachment, sessionId, sources])
   const closeTab = async (id: string) => {
     const tab = resolvedTabs.find((tab) => tab.id === id)
     if (tab?.file && 'proposals' in tab.file) {
@@ -461,6 +542,14 @@ function ChatWorkspace({
         </WorkspaceSection>
         <WorkspaceSection title="Sources" collapsible count={sourceEntries?.length ?? 0}>
           <WebSourcesList entries={sourceEntries ?? []} />
+          <WorkspaceSourceGroup label="Gmail" icon={<PluginLogo plugin={GMAIL_PRESENTATION} size="mention" decorative />}
+            count={sourceEntries?.filter(entry => entry.kind === 'gmail').length ?? 0}>
+            {sourceEntries?.filter(entry => entry.kind === 'gmail').map(entry => (
+              <WorkspaceRow key={entry.url} icon="gmail" onClick={() => openSource(entry)}>
+                <span className="min-w-0 truncate">{entry.title || 'Email'}</span>
+              </WorkspaceRow>
+            ))}
+          </WorkspaceSourceGroup>
           <WorkspaceSourceGroup label="Memory" icon={<WorkspaceIcon name="memory" />}
             count={sourceEntries?.filter(entry => entry.kind === 'memory').length ?? 0}>
             {sourceEntries?.filter(entry => entry.kind === 'memory').map(entry => (
@@ -516,7 +605,7 @@ function ChatWorkspace({
       tabs={resolvedTabs.map((tab) => ({
         id: tab.id,
         title: tab.file?.name ?? tab.source?.title ?? 'Artifacts',
-        icon: tab.file ? workspaceFileIcon(tab.file) : tab.source?.kind === 'memory' ? 'memory' : 'link',
+        icon: tab.file ? workspaceFileIcon(tab.file) : tab.source?.kind === 'gmail' ? 'gmail' : tab.source?.kind === 'memory' || tab.source?.kind === 'skill' ? 'memory' : 'link',
       }))}
       activeId={activeId}
       scrollPosition={tabScrollPosition}
@@ -561,6 +650,7 @@ function ChatWorkspace({
   )
   return (
     <PreviewContext.Provider value={context}>
+      <ChatSourceLinkContext.Provider value={openSourceLink}>
       <input
         ref={picker}
         type="file"
@@ -653,6 +743,7 @@ function ChatWorkspace({
           )}
         </div>
       </div>
+      </ChatSourceLinkContext.Provider>
     </PreviewContext.Provider>
   )
 }
@@ -707,7 +798,7 @@ const FilePreview = memo(function FilePreview({ file, active }: { file: ChatWork
   const exportReady = 'proposals' in file || data !== null
   const csv = isCsvAttachment(file)
   const image = file.mediaType.startsWith('image/')
-  const pdf = file.mediaType === 'application/pdf'
+  const pdf = workspaceFileIcon(file) === 'pdf'
   const attachment = 'proposals' in file ? null : file
   const { contentHref, sha256, byteLength, id, name } = attachment ?? {}
   // biome-ignore lint/correctness/useExhaustiveDependencies: immutable file identity fields own reads; attempt restarts a failed read.
@@ -724,13 +815,17 @@ const FilePreview = memo(function FilePreview({ file, active }: { file: ChatWork
       controller.signal
     )
       .then(async (blob) => {
+        if (image || pdf) {
+          if (!controller.signal.aborted) setData({ blob, text: '', csv: null })
+          return
+        }
         const bytes = await blob.arrayBuffer()
         if (controller.signal.aborted) return
         const parsed = csv ? await parseCsvWorkbook(bytes, id, name, controller.signal) : null
         if (controller.signal.aborted) return
         setData({
           blob,
-          text: parsed?.text ?? (image || pdf ? '' : decodeCsv(new Uint8Array(bytes))),
+          text: parsed?.text ?? decodeCsv(new Uint8Array(bytes)),
           csv: parsed?.csv ?? null,
         })
       })
@@ -740,11 +835,11 @@ const FilePreview = memo(function FilePreview({ file, active }: { file: ChatWork
     return () => controller.abort()
   }, [contentHref, sha256, byteLength, id, name, attempt, csv, image, pdf])
   useEffect(() => {
-    if (!data || (!image && !pdf)) return
+    if (!data || !image) return
     const objectUrl = URL.createObjectURL(data.blob)
     setUrl(objectUrl)
     return () => URL.revokeObjectURL(objectUrl)
-  }, [data, image, pdf])
+  }, [data, image])
   const copy = async (value: string) => {
     try {
       await navigator.clipboard.writeText(value)
@@ -807,7 +902,7 @@ const FilePreview = memo(function FilePreview({ file, active }: { file: ChatWork
 
   return (
     <>
-      <div className="cw-file-toolbar">
+      {!pdf && <div className="cw-file-toolbar">
         <nav className="cw-breadcrumb" aria-label="File path">
           <span>Chat</span>
           <WorkspaceIcon name="right" />
@@ -858,7 +953,7 @@ const FilePreview = memo(function FilePreview({ file, active }: { file: ChatWork
             </Popover.Content>
           </Popover.Portal>
         </Popover.Root>
-      </div>
+      </div>}
       <div className="cw-file-content">
         {'proposals' in file ? (
           <>
@@ -871,7 +966,7 @@ const FilePreview = memo(function FilePreview({ file, active }: { file: ChatWork
           </>
         ) : error ? (
           <div role="alert" className="cw-status">
-            <p>Could not preview this CSV.</p>
+            <p>Could not preview this file.</p>
             <WorkspaceButton label="Try again" onClick={() => setAttempt((value) => value + 1)}>
               Try again
             </WorkspaceButton>
@@ -881,7 +976,9 @@ const FilePreview = memo(function FilePreview({ file, active }: { file: ChatWork
         ) : image ? (
           url && <img src={url} alt={file.name} className="h-full w-full object-contain p-5" />
         ) : pdf ? (
-          url && <iframe src={url} title={file.name} className="h-full w-full border-0" />
+          <Suspense fallback={<PreviewLoading />}>
+            <PdfPreview blob={data.blob} name={file.name} />
+          </Suspense>
         ) : data.csv && !source ? (
           <Suspense fallback={<PreviewLoading />}>
             <LedgerWorkbook

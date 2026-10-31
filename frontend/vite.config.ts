@@ -5,6 +5,7 @@ import path from 'node:path'
 import { sentryVitePlugin } from '@sentry/vite-plugin'
 import react from '@vitejs/plugin-react'
 import { type ProxyOptions, defineConfig } from 'vite'
+import { viteStaticCopy } from 'vite-plugin-static-copy'
 import { getChangelogFeed } from './src/pages/ChangelogPage/feed'
 import openApiContract from './src/shared/api/openapi.json'
 import {
@@ -97,6 +98,14 @@ const sentryPlugin =
 
 export default defineConfig({
   plugins: [
+    // PDF.js resolves these resources by name from its worker. Ship them locally
+    // in both Vite dev and desktop builds, rather than depending on a CDN.
+    viteStaticCopy({ targets: [
+      ...['cmaps', 'standard_fonts', 'wasm', 'iccs'].map(directory => ({
+        src: path.resolve(__dirname, 'node_modules/pdfjs-dist', directory), dest: 'pdfjs',
+      })),
+      { src: path.resolve(__dirname, 'node_modules/pdfjs-dist/web/images'), dest: 'pdfjs' },
+    ] }),
     {
       name: 'desktop-optimizer-isolation',
       config(config, { command }) {

@@ -546,7 +546,7 @@ function SessionStatus({ session, isRunning }: { session: SessionInfo; isRunning
       <output
         aria-label="Needs approval"
         title="Awaiting approval"
-        className="inline-flex min-w-0 max-w-[50%] shrink-0 items-center overflow-hidden rounded-full bg-green-ink/20 py-0.5 ps-2 pe-2.5 text-[12px] leading-4 text-green-ink"
+        className="inline-flex min-w-0 max-w-[150px] shrink-0 items-center overflow-hidden rounded-full bg-[#16a34a]/12 py-0.5 ps-2 pe-2.5 text-[12px] leading-4 text-[#16a34a] dark:bg-green-ink/20 dark:text-green-ink"
       >
         <span className="min-w-0 truncate">Awaiting approval</span>
       </output>

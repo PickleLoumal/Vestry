@@ -182,6 +182,8 @@ def _dynamic_tool_item(payload: dict[str, Any]) -> dict[str, Any] | None:
         "contentItems": None,
         "success": None,
         "durationMs": None,
+        "display": payload.get("display"),
+        "executionGroup": payload.get("execution_group"),
     }
 
 
@@ -609,6 +611,7 @@ class ChatProtocolProjector:
             item = _dynamic_tool_item(payload)
             if item is None:
                 return ()
+            item["startedAtMs"] = at_ms
             return (
                 _record_write(
                     record,
@@ -660,6 +663,13 @@ class ChatProtocolProjector:
                     ),
                     "success": success,
                     "durationMs": payload.get("duration_ms"),
+                    "display": payload.get("display"),
+                    "executionGroup": payload.get("execution_group")
+                    or item.get("executionGroup"),
+                    "output": payload.get("output"),
+                    "artifacts": payload.get("artifacts", []),
+                    "outcome": payload.get("outcome"),
+                    "summary": summary,
                 }
             )
             writes = [
@@ -670,13 +680,6 @@ class ChatProtocolProjector:
                     payload={"item": item, "atMs": at_ms},
                 )
             ]
-            writes.append(
-                _sidecar_write(
-                    record,
-                    offset=1,
-                    method=_SIDECAR_METHODS["tool_result"],
-                )
-            )
             return tuple(writes)
 
         if event_name == "answer_document":

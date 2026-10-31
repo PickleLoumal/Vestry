@@ -18,6 +18,7 @@ from vestry.infrastructure.ai_pricing import (
     DEEPSEEK_WEB_REQUEST_TICKS,
     USD_TICKS_PER_DOLLAR,
     estimate_ai_cost_usd_ticks,
+    historical_cost_join_sql,
     provider_pricing_version,
     safe_ai_telemetry_dimensions,
 )
@@ -30,7 +31,6 @@ from vestry.infrastructure.credit_costs import (
     finalize_provider_usage_attempt,
     persist_credit_cost_receipt,
 )
-from vestry.infrastructure.deepseek_pricing import historical_cost_join_sql
 from vestry.infrastructure.telemetry_consent import product_analytics_enabled
 from vestry.ledger.business_date import ledger_business_date, resolve_ledger_timezone
 from vestry.ledger.db import ledger_database_role_scope, session_scope

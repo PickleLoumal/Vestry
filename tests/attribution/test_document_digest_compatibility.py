@@ -72,3 +72,20 @@ def test_history_decode_authenticates_content_before_semantic_validation():
     tampered = doc.model_copy(update={"plain_text": "tampered"})
     with pytest.raises(ValidationError, match="digest"):
         AnswerDocument.model_validate_json(tampered.model_dump_json())
+
+
+def test_guardian_does_not_rehash_already_validated_answer(monkeypatch):
+    from tests.attribution.test_validation import _compile, _draft
+    from vestry.agents.guardian.agent import GuardianAgent
+
+    answer, _ = _compile(_draft(), markdown="Balance [HKD 10.00](value:v1).")
+
+    def duplicate_hash_check(*_args, **_kwargs):
+        pytest.fail("Guardian repeated the typed contract's content hash check")
+
+    monkeypatch.setattr(AnswerDocument, "validate_digest", duplicate_hash_check)
+    monkeypatch.setattr(
+        "vestry.attribution.contracts.canonical_attribution_graph_hash",
+        duplicate_hash_check,
+    )
+    assert GuardianAgent().validate(answer).is_valid

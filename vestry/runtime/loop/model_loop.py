@@ -17,15 +17,17 @@ from contextlib import aclosing, suppress
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, cast
 
-import httpx
 import sentry_sdk
 from pydantic import BaseModel
+from pydantic_core import from_json
 from sentry_sdk.tracing import Span
 
-from vestry.attribution.contracts import AttributionRunSnapshot
+from vestry.attribution.contracts import AttributionRunSnapshot, SuggestedAction
+from vestry.runtime.loop.models import ModelAnswer
 from vestry.attribution.references import (
     MODEL_EVIDENCE_REFERENCE_RE,
 )
+from vestry.infrastructure.clients.provider_retry import ProviderRetryPolicy
 from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDelta,
     ResponseAssistantMessageDone,
@@ -168,13 +170,15 @@ def _pending_plugin_skill_instruction(
     if not definitions:
         return None
     mappings = "\n".join(
-        f"- {definition.label}: `{definition.skill_name}`" for definition in definitions
+        f"- {definition.label}: load runtime skill `{definition.skill_name}` with Skill."
+        if definition.skill_name else
+        f"- {definition.label}: discover native plugin tools with tool_search namespace `{definition.plugin_namespace}` and use them."
+        for definition in definitions
     )
     return (
         "The user explicitly mentioned these Vestry plugins:\n"
         f"{mappings}\n"
-        "Load each named runtime skill with the Skill tool and use it for "
-        "this follow-up."
+        "Use the referenced capabilities for this follow-up."
     )
 
 
@@ -188,68 +192,6 @@ def _provider_input_items(value: Any) -> list[dict[str, Any]]:
     if isinstance(value, Mapping):
         return [dict(value)]
     return [{"role": "user", "content": str(value)}]
-
-
-@dataclass(frozen=True, slots=True)
-class ProviderRetryPolicy:
-    """Retry transport failures until a provider turn is canonically sealed."""
-
-    max_attempts: int = 3
-    base_delay_seconds: float = 0.25
-    max_delay_seconds: float = 4.0
-
-    def is_retryable(self, exc: BaseException) -> bool:
-        if isinstance(exc, asyncio.CancelledError):
-            return False
-        explicit = getattr(exc, "retryable", None)
-        if explicit is False:
-            return False
-        status = getattr(exc, "status_code", None)
-        if status is None:
-            response = getattr(exc, "response", None)
-            status = getattr(response, "status_code", None)
-        retryable_statuses = {408, 409, 425, 429, 500, 502, 503, 504}
-        text = str(exc).lower()
-        retryable_transport = any(
-            token in text
-            for token in (
-                "timeout",
-                "timed out",
-                "connection reset",
-                "connection refused",
-                "temporarily unavailable",
-                "remote protocol",
-                "rate limit",
-                "api error 429",
-                "api error 500",
-                "api error 502",
-                "api error 503",
-                "api error 504",
-            )
-        )
-        return bool(
-            explicit is True
-            or isinstance(exc, httpx.TransportError)
-            or status in retryable_statuses
-            or retryable_transport
-        )
-
-    def delay_seconds(self, attempt: int, exc: BaseException) -> float | None:
-        error_max_attempts = getattr(exc, "max_attempts", self.max_attempts)
-        effective_max_attempts = (
-            min(self.max_attempts, error_max_attempts)
-            if isinstance(error_max_attempts, int) and error_max_attempts > 0
-            else self.max_attempts
-        )
-        if attempt >= effective_max_attempts or not self.is_retryable(exc):
-            return None
-        retry_after = getattr(exc, "retry_after_seconds", None)
-        if isinstance(retry_after, int | float) and retry_after >= 0:
-            return min(float(retry_after), self.max_delay_seconds)
-        return min(
-            self.base_delay_seconds * (2 ** max(0, attempt - 1)),
-            self.max_delay_seconds,
-        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -428,18 +370,43 @@ class _AssistantItemState:
     retracted: bool = False
     control_prefix_status: Literal["pending", "passed", "artifact"] = "pending"
     control_prefix_buffer: str = ""
+    structured_answer: bool = False
 
     @property
     def raw_text(self) -> str:
         return "".join(self.chunks)
 
     @property
+    def has_structured_answer(self) -> bool:
+        # Requesting a schema does not guarantee that the provider obeys it.
+        # Use the same format decision for streamed prose and terminal actions.
+        return self.structured_answer and self.raw_text.lstrip().startswith("{")
+
+    @property
+    def authored_text(self) -> str:
+        raw = self.raw_text
+        if not self.structured_answer:
+            return raw
+        # Wait for a format-bearing character before exposing leading whitespace;
+        # JSON formatting must not become part of the streamed Markdown.
+        if not raw.strip():
+            return ""
+        if not self.has_structured_answer:
+            return raw
+        try:
+            partial = from_json(raw, allow_partial="trailing-strings")
+        except ValueError:
+            return ""
+        markdown = partial.get("markdown", "") if isinstance(partial, dict) else ""
+        return markdown if isinstance(markdown, str) else ""
+
+    @property
     def text(self) -> str:
-        return visible_stream_text(self.raw_text, completed=self.completed)
+        return visible_stream_text(self.authored_text, completed=self.completed)
 
     @property
     def memory_citation(self) -> MemoryCitation | None:
-        return split_citation(self.raw_text)[1]
+        return split_citation(self.authored_text)[1]
 
 
 def _assistant_preview_retractions(
@@ -479,6 +446,7 @@ class RuntimeCompleted:
         compare=False,
         repr=False,
     )
+    suggested_actions: tuple[SuggestedAction, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1061,6 +1029,7 @@ class ModelToolLoop:
                     arguments=arguments,
                     tool_def=tool_def,
                     request_ctx=self._execution_snapshot.request,
+                    actor_id=(metadata or {}).get("actor") or (metadata or {}).get("user_id"),
                 )
             )
             interrupt_behavior = tool_def.semantics.interrupt_behavior
@@ -1951,6 +1920,9 @@ class ModelToolLoop:
                         item_id=item_id,
                         output_index=output_index,
                         phase=phase,
+                        structured_answer=bool(
+                            text and text.get("format", {}).get("name") == "vestry_answer"
+                        ),
                     )
                     _items[item_id] = state
                     return state
@@ -3664,11 +3636,23 @@ class ModelToolLoop:
                 turn_index = next_turn_index
                 continue
 
+            # Validate the provider's native response once it is complete. Only the
+            # markdown field streamed above; action metadata never enters prose.
+            actions = (
+                tuple(
+                    ModelAnswer.model_validate_json(
+                        selected_final_item.raw_text
+                    ).suggested_actions
+                )
+                if selected_final_item.has_structured_answer
+                else ()
+            )
             final_text = selected_final_item.text
             yield RuntimeTextDelta(text=final_text)
             yield RuntimeCompleted(
                 response_id=last_completed.response_id,
                 usage=accumulated_usage,
+                suggested_actions=actions,
                 response_items=tuple(rollout_response_items),
                 final_response_identity=final_response_identity,
             )

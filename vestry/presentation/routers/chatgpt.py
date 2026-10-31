@@ -128,16 +128,30 @@ async def models(user: User) -> ChatGPTModelCatalog:
     result = []
     for row in rows:
         model = published.get(row["slug"])
-        # Product catalog is curated like other providers. Account discovery
-        # determines availability; no model is advertised from a paid API key.
-        if model is not None:
-            result.append(
-                ChatGPTModel(
-                    id=model.id,
-                    label=row["display_name"],
-                    efforts=list(model.efforts),
-                    context_window=model.context_window,
-                    max_output_tokens=model.max_output_tokens,
-                )
+        # Subscription discovery owns availability and capabilities. The API-key
+        # product allowlist must not hide account-provided models.
+        levels = row.get("supported_reasoning_levels")
+        efforts = (
+            [
+                level["effort"]
+                for level in levels
+                if isinstance(level, dict) and isinstance(level.get("effort"), str)
+            ]
+            if isinstance(levels, list)
+            else list(model.efforts)
+            if model is not None
+            else []
+        )
+        result.append(
+            ChatGPTModel(
+                id=row["slug"],
+                label=row["display_name"],
+                efforts=efforts,
+                context_window=row.get("context_window")
+                or row.get("max_context_window")
+                or (model.context_window if model is not None else None),
+                max_output_tokens=row.get("max_output_tokens")
+                or (model.max_output_tokens if model is not None else None),
             )
+        )
     return ChatGPTModelCatalog(profile_id=profile_id, models=result)

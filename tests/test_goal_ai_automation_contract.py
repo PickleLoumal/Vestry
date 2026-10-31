@@ -242,8 +242,8 @@ def test_discovered_vql_accepts_factor_goal_without_dedicated_goal_tools():
     }
     resolved = resolve_effective_tool_call(
         call_id="goal",
-        wire_tool_name="use_tool",
-        wire_arguments={"tool_ref": target.tool_ref, "arguments": payload},
+        wire_tool_name=target.name,
+        wire_arguments=payload,
         snapshot=compile_tool_execution_snapshot(
             registry, ToolPoolRequest(provider="xai")
         ),

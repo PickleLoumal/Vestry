@@ -1703,3 +1703,69 @@ it('reuses the validated canonical graph through terminal and reveals the same f
   expect(normalizeIds(history.container.querySelector('article')!.innerHTML)).toBe(finalDom)
   expect(history.container.querySelector('article')).not.toHaveAttribute('aria-busy')
 })
+
+
+describe('Gmail source citations', () => {
+  const gmailAnswer = (source: 'document' | 'web' = 'document') => {
+    const result = structuredClone(answer) as unknown as AttributedAnswer
+    result.attribution.evidence.forEach((item) => {
+      item.source = source
+      item.tool_name = 'gmail_search_emails'
+      item.label = 'Mailbox update'
+      item.metadata = { plugin: 'gmail', url: 'https://mail.google.com/mail/u/0/#all/message-1', snippet_only: false }
+      item.locator = item.evidence_id === 'ev_run-1_expense'
+        ? 'messages.0.payload.body.content' : 'messages.0.payload.headers.0.value'
+      if (item.evidence_id === 'ev_run-1_expense') item.display_value = '<html><head><style>.mail { color: red }</style></head><body><p>Automatic security patches.</p><p>Redeploy after credential rotation.</p></body></html>'
+    })
+    result.attribution.sources[0].title = 'gmail_batch_read_email'
+    const block = result.document.blocks[1]
+    if (block.type !== 'paragraph') throw new Error('Expected paragraph')
+    block.inlines.splice(block.inlines.length - 1, 0, {
+      type: 'link', node_id: 'mail-link', href: 'https://mail.google.com/mail/u/0/#all/message-1',
+      text: '查看邮件', title: null, marks: [],
+    })
+    return result
+  }
+
+  it('uses one pill for the linked email and its citation, deduplicating fields of the same message', () => {
+    const data = gmailAnswer()
+    const { container } = render(<AttributedAnswerRenderer source={canonicalSource(data)} />)
+    const pill = screen.getByRole('button', { name: 'Inspect 1 plugin sources' })
+    expect(pill).toHaveTextContent('Gmail')
+    expect(container.querySelector('sup')).toBeNull()
+    expect(screen.queryByText('查看邮件')).not.toBeInTheDocument()
+    expect(pill.querySelector('img')?.getAttribute('src')).toContain('gmail.png')
+    fireEvent.click(pill)
+    expect(screen.getByRole('link', { name: /Mailbox update/ })).toHaveAttribute('href', 'https://mail.google.com/mail/u/0/#all/message-1')
+    const preview = screen.getByText('Automatic security patches. Redeploy after credential rotation.')
+    expect(preview).toBeInTheDocument()
+    expect(preview).toHaveClass('line-clamp-3', 'whitespace-normal')
+    expect(preview).not.toHaveClass('max-h-[51px]')
+    expect(screen.queryByText('gmail_batch_read_email')).not.toBeInTheDocument()
+    expect(screen.queryByText('.mail { color: red }')).not.toBeInTheDocument()
+    expect(data.attribution.evidence.every((item) => item.source === 'document')).toBe(true)
+  })
+
+  it('keeps paragraph breaks from creating a separate ellipsis line in the preview', () => {
+    const data = gmailAnswer()
+    data.attribution.evidence[1].display_value = 'First paragraph.\n\nSecond paragraph.\n\n'
+    render(<AttributedAnswerRenderer source={canonicalSource(data)} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect 1 plugin sources' }))
+    const preview = screen.getByText('First paragraph. Second paragraph.')
+    expect(preview.textContent).toBe('First paragraph. Second paragraph.')
+    expect(preview).toHaveClass('line-clamp-3', 'whitespace-normal')
+    expect(data.attribution.evidence[1].display_value).toContain('\n\n')
+  })
+
+  it('retains an unrelated mail link instead of folding it into another message citation', () => {
+    const data = gmailAnswer()
+    const block = data.document.blocks[1]
+    if (block.type !== 'paragraph') throw new Error('Expected paragraph')
+    const link = block.inlines.find((inline) => inline.type === 'link')
+    if (link?.type !== 'link') throw new Error('Expected link')
+    link.href = 'https://mail.google.com/mail/u/0/#all/other-message'
+    render(<AttributedAnswerRenderer source={canonicalSource(data)} />)
+    expect(screen.getByRole('link', { name: '查看邮件' })).toHaveAttribute('href', link.href)
+    expect(screen.getByRole('button', { name: 'Inspect 1 plugin sources' })).toBeInTheDocument()
+  })
+})

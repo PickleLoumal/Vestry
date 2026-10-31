@@ -341,3 +341,38 @@ def test_new_automation_uses_deepseek_without_legacy_provider_keys():
     assert config["provider"] == "deepseek"
     assert config["model"] == "deepseek-flash"
     assert config["options"]["mode"] == "deepseek-flash-effort-high"
+
+
+@pytest.mark.parametrize("model", ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna"])
+def test_retired_gpt_models_cannot_be_selected_with_api_key(model):
+    provider = "openai"
+    from vestry.runtime.model_routing.catalog import get_option
+
+    assert get_option(provider, model) is None
+    with pytest.raises(ValueError, match="Unsupported chat model mode"):
+        resolve_chat_model_mode(f"{provider}:{model}:effort:high")
+
+
+@pytest.mark.parametrize("effort", ["low", "ultra", "default"])
+def test_account_discovered_subscription_modes_survive_chat_and_automation(effort):
+    from vestry.orchestrator.chat_model_modes import resolve_chat_model_mode_strict
+
+    mode_id = f"chatgpt:account-model:effort:{effort}"
+    profile = resolve_chat_model_mode_strict(mode_id)
+    assert profile.provider is ProviderName.CHATGPT
+    assert profile.provider_model == "account-model"
+    assert (
+        resolve_chat_turn_model("account-model", effort, provider="chatgpt") == profile
+    )
+    assert provider_options_for_chat_model_mode(mode_id) == (
+        {} if effort == "default" else {"reasoning_effort": effort}
+    )
+    config = normalize_automation_model_config(
+        {
+            "provider": "chatgpt",
+            "model": "account-model",
+            "options": {"mode": mode_id},
+        }
+    )
+    assert config["options"]["mode"] == mode_id
+    assert config["provider"] == "chatgpt"

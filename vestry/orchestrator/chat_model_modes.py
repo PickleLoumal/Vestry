@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from vestry.runtime.providers.contracts import ProviderName
-from vestry.runtime.providers.openai_models import OPENAI_MODELS
+from vestry.runtime.providers.openai_models import OPENAI_API_MODELS, OPENAI_MODELS
 
 # GLM-5.2 has three effective product modes. The remaining API values are
 # compatibility aliases: minimal→none, low/medium→high, xhigh→max.
@@ -99,7 +100,9 @@ CHAT_MODEL_MODES: tuple[ChatModelMode, ...] = (
             reasoning_effort=effort,
         )
         for provider in (ProviderName.OPENAI, ProviderName.CHATGPT)
-        for model in OPENAI_MODELS
+        for model in (
+            OPENAI_API_MODELS if provider is ProviderName.OPENAI else OPENAI_MODELS
+        )
         for effort in model.efforts
     ),
     ChatModelMode(
@@ -221,12 +224,37 @@ def chat_model_mode_ids() -> list[str]:
     return [mode.id for mode in CHAT_MODEL_MODES]
 
 
+def _subscription_mode(mode_id: str) -> ChatModelMode | None:
+    """Restore account-discovered modes without imposing the API product list.
+
+    The subscription endpoint remains authoritative for account access. Mode
+    parsing preserves provider identity even before discovery or after restart.
+    """
+    match = re.fullmatch(
+        r"chatgpt:([^\s:]{1,200}):effort:(default|none|minimal|low|medium|high|xhigh|max|ultra)",
+        mode_id,
+    )
+    if match is None:
+        return None
+    model, effort = match.groups()
+    return ChatModelMode(
+        id=mode_id,
+        provider=ProviderName.CHATGPT,
+        provider_model=model,
+        label=model,
+        thinking=effort != "none",
+        reasoning_effort=None if effort == "default" else effort,
+    )
+
+
 def resolve_chat_model_mode(mode_id: str | None) -> ChatModelMode:
     raw = (mode_id or "").strip()
     normalized = _LEGACY_CHAT_MODEL_MODE_IDS.get(raw, raw)
     for mode in CHAT_MODEL_MODES:
         if mode.id == normalized:
             return mode
+    if subscription := _subscription_mode(normalized):
+        return subscription
     if raw.startswith(("deepseek-", "openai:", "chatgpt:")):
         raise ValueError(f"Unsupported chat model mode: {raw}")
     return resolve_chat_model_mode(DEFAULT_CHAT_MODEL_MODE_ID)
@@ -240,6 +268,8 @@ def resolve_chat_model_mode_strict(mode_id: object) -> ChatModelMode:
     for mode in CHAT_MODEL_MODES:
         if mode.id == normalized:
             return mode
+    if subscription := _subscription_mode(normalized):
+        return subscription
     raise ValueError(f"Unknown canonical Automation model mode: {normalized}")
 
 
@@ -264,6 +294,10 @@ def resolve_chat_turn_model(
         if isinstance(provider, str) and provider.strip()
         else None
     )
+    if requested_provider is ProviderName.CHATGPT:
+        return resolve_chat_model_mode_strict(
+            f"chatgpt:{requested_model}:effort:{explicit_effort or 'default'}"
+        )
     candidates = tuple(
         mode
         for mode in CHAT_MODEL_MODES
@@ -306,7 +340,11 @@ def provider_options_for_chat_model_mode(
 
 def _provider_options_for_mode(mode: ChatModelMode) -> dict[str, Any] | None:
     if mode.provider in {ProviderName.OPENAI, ProviderName.CHATGPT}:
-        return {"reasoning_effort": mode.reasoning_effort}
+        return (
+            {"reasoning_effort": mode.reasoning_effort}
+            if mode.reasoning_effort is not None
+            else {}
+        )
     if mode.provider not in {
         ProviderName.GLM,
         ProviderName.DEEPSEEK,

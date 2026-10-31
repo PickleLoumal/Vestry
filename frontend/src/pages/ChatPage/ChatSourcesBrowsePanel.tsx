@@ -14,6 +14,31 @@ import { useState } from "react";
 import type { ChatSourceBrowseEntry } from "./chatSources";
 import type { ChatWorkspaceFile } from "./chatWorkspaceFiles";
 import { useChatAttachmentImageUrl } from "./useChatAttachmentImageUrl";
+import { GmailSourceDetail } from './GmailSourceDetail';
+import { useQuery } from '@tanstack/react-query';
+import { customFetch } from '@/shared/api/fetcher';
+import { AnswerMarkdown } from '@/components/widgets/AnswerMarkdownView';
+import { answerPresentation } from '@/components/widgets/answerPresentation';
+
+function SkillSourceDetails({ entry }: { entry: ChatSourceBrowseEntry }) {
+	const resource = entry.resource || 'SKILL.md';
+	const source = useQuery({
+		queryKey: ['skills', entry.referenceId, 'source-file', resource],
+		enabled: !entry.body && Boolean(entry.referenceId),
+		queryFn: () => customFetch<{ markdown: string }>(
+			`/agents/skills/${encodeURIComponent(entry.referenceId!)}/source-files/${resource.split('/').map(encodeURIComponent).join('/')}`
+		),
+	});
+	const body = (entry.body || source.data?.markdown)?.replace(
+		/^Base directory for this skill: [^\r\n]*\r?\n(?:\r?\n)?/,
+		'',
+	);
+	return <div>
+		{body ? <div className={`vestry-chat-markdown ${answerPresentation.article}`}><AnswerMarkdown>{body}</AnswerMarkdown></div>
+			: source.isError ? <p className="text-red-ink">Could not load this skill. <button type="button" className="underline" onClick={() => void source.refetch()}>Retry</button></p>
+			: <p className="text-subtle">Loading skill…</p>}
+	</div>;
+}
 
 function AttachmentThumbnail({ file }: { file: ChatFileAttachment }) {
 	const url = useChatAttachmentImageUrl({ ...file, detail: "auto" });
@@ -155,7 +180,11 @@ export function ChatSourceDetail({
 			className={entry.kind === "memory" ? "" : "px-4 py-4"}
 			aria-label="Source details"
 		>
-			{entry.kind === "memory" ? (
+			{entry.kind === 'skill' ? (
+				<SkillSourceDetails entry={entry} />
+			) : entry.kind === 'gmail' && entry.gmail ? (
+				<GmailSourceDetail mail={entry.gmail} />
+			) : entry.kind === "memory" ? (
 				<MemorySourceDetails entry={entry} onOpenSource={onOpenSource} />
 			) : (
 				<ConversationSourceDetails entry={entry} />

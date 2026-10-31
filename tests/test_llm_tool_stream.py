@@ -1481,6 +1481,7 @@ async def test_chat_uses_responses_api_non_stream_path(
 
     assert result == "Concise answer."
     assert create_calls[0]["stream"] is False
+    assert create_calls[0]["max_output_tokens"] is None
     assert create_calls[0]["model"] == "grok-fast-test"
     assert create_calls[0]["input"] == [
         {"role": "system", "content": "Be concise."},

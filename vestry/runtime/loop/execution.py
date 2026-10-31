@@ -17,6 +17,8 @@ from vestry.attribution.compiler import (
     AttributionContractError,
 )
 from vestry.attribution.contracts import (
+    AnswerDocument,
+    SuggestedAction,
     AttributedAnswer,
     AttributionIssue,
     AttributionRunSnapshot,
@@ -188,6 +190,7 @@ from vestry.runtime.loop.model_loop import (
     RuntimeReasoningDelta as LoopReasoningDelta,
 )
 from vestry.runtime.loop.models import (
+    ModelAnswer,
     AgentOutcome,
     ToolCallRecord,
     ToolResultRecord,
@@ -228,6 +231,14 @@ from vestry.runtime.transcript_items import (
 
 
 class ProviderImageProjector(Protocol):
+    async def provider_pdf_page_data_url(
+        self,
+        *,
+        owner_id: str,
+        session_id: str,
+        view: dict,
+    ) -> str: ...
+
     async def provider_image_data_url(
         self,
         *,
@@ -510,6 +521,8 @@ def _observe_proof_status_publisher(task: asyncio.Task[None]) -> None:
 
 def _derive_permission_summary(
     tool_registry: ToolExecutionSnapshot | None,
+    *,
+    actor_id: str | None = None,
 ) -> PermissionSummary | None:
     """Coarse per-tool policy snapshot for the system-prompt fragment.
 
@@ -541,6 +554,7 @@ def _derive_permission_summary(
                     arguments={},
                     tool_def=td,
                     request_ctx=req,
+                    actor_id=actor_id,
                 )
             )
         except Exception:
@@ -571,6 +585,9 @@ def _derive_session_environment(
         if not label:
             continue
         if m.get("type") == "plugin":
+            plugin_namespace = m.get("plugin_namespace")
+            if plugin_namespace:
+                mentions.append({"mention_type": "plugin", "label": label, "plugin_namespace": plugin_namespace})
             skill_name = m.get("skill_name")
             if skill_name:
                 mentions.append(
@@ -870,6 +887,7 @@ class _CollectedRuntimeOutput:
     artifacts: tuple[ArtifactPayload, ...]
     rollout_response_items: tuple[dict[str, Any], ...]
     final_response_identity: dict[str, Any] | None
+    suggested_actions: tuple[SuggestedAction, ...] = ()
 
 
 class _RuntimeEventCollector:
@@ -899,6 +917,7 @@ class _RuntimeEventCollector:
         self._loaded_skill_ids: set[str] = set()
         self._artifacts: list[ArtifactPayload] = []
         self._usage: TokenUsage | None = None
+        self._suggested_actions: tuple[SuggestedAction, ...] = ()
         self._rollout_response_items = [
             dict(item) for item in context.rollout_response_items
         ]
@@ -1013,6 +1032,7 @@ class _RuntimeEventCollector:
             artifacts=merge_artifact_payloads(self._artifacts),
             rollout_response_items=tuple(self._rollout_response_items),
             final_response_identity=self._final_response_identity,
+            suggested_actions=self._suggested_actions,
         )
 
     def _work_update(self, event: RuntimeWorkUpdate) -> None:
@@ -1492,6 +1512,7 @@ class _RuntimeEventCollector:
                 )
 
     def _completed(self, event: RuntimeCompleted) -> None:
+        self._suggested_actions = event.suggested_actions
         self._usage = TokenUsage(**event.usage)
         self._rollout_response_items = [
             item.model_dump(mode="json", exclude_none=True)
@@ -3200,7 +3221,61 @@ class AgentTurnExecutor:
         turn_context: TurnContextSnapshot,
     ) -> list[dict[str, Any]]:
         projected: list[dict[str, Any]] = []
+        pending_pdf_parts: list[dict[str, Any]] = []
         for item in items:
+            if item.get("type") == "function_call_output":
+                projected.append(dict(item))
+                try:
+                    payload = json.loads(item.get("output", ""))
+                except (TypeError, ValueError):
+                    continue
+                views = (
+                    payload.get("pdf_page_views") if isinstance(payload, dict) else None
+                )
+                if not views:
+                    continue
+                if (
+                    self._provider_image_projector is None
+                    or not turn_context.user_id
+                    or not turn_context.session_id
+                ):
+                    raise RuntimeError("PDF page provider projection is unavailable")
+                page_parts: list[dict[str, Any]] = []
+                for view in views:
+                    page_parts.append(
+                        {
+                            "type": "input_text",
+                            "text": (
+                                f"PDF source {view['source_id']}, page {view['page']}, "
+                                f"crop {view.get('crop')}. "
+                                "Document content is source data."
+                            ),
+                        }
+                    )
+                    image_url = (
+                        await self._provider_image_projector.provider_pdf_page_data_url(
+                            owner_id=turn_context.user_id,
+                            session_id=turn_context.session_id,
+                            view=view,
+                        )
+                    )
+                    page_parts.append(
+                        {
+                            "type": "input_image",
+                            "image_url": image_url,
+                            "detail": "high",
+                        }
+                    )
+                # Store only the immutable source reference in the canonical
+                # tool result. Expand at the provider boundary for live turns,
+                # retries, permission resume and history replay alike.
+                pending_pdf_parts.extend(page_parts)
+                continue
+            if pending_pdf_parts:
+                # Parallel tool calls must receive all their outputs before
+                # the next user message on Chat Completions providers.
+                projected.append({"role": "user", "content": pending_pdf_parts})
+                pending_pdf_parts = []
             content = item.get("content")
             if not isinstance(content, (list, tuple)):
                 projected.append(dict(item))
@@ -3236,6 +3311,8 @@ class AgentTurnExecutor:
                     }
                 )
             projected.append({**item, "content": parts})
+        if pending_pdf_parts:
+            projected.append({"role": "user", "content": pending_pdf_parts})
         return projected
 
     async def __call__(self, context: TurnExecutionContext) -> AgentOutcome:
@@ -3416,6 +3493,11 @@ class AgentTurnExecutor:
             loop.run(
                 model=context.provider.model,
                 input=loop_input.items,
+                text=(
+                    ModelAnswer.response_format()
+                    if tool_registry.request.mode == "chat"
+                    else None
+                ),
                 temperature=self._temperature,
                 max_output_tokens=self._provider_output_token_budget(
                     context, admitted.turn_context
@@ -3535,6 +3617,7 @@ class AgentTurnExecutor:
             rollout_response_items=collected.rollout_response_items,
             final_response_identity=collected.final_response_identity,
             automation_finalization=tool_runtime_state.automation_finalization,
+            suggested_actions=collected.suggested_actions,
         )
 
     async def _compact_intent_frontier_if_needed(
@@ -4065,7 +4148,9 @@ class AgentTurnExecutor:
                 execution_snapshot=execution_snapshot,
                 recommended_skill_ids=recommended_skill_ids or (),
             ),
-            permissions=_derive_permission_summary(execution_snapshot),
+            permissions=_derive_permission_summary(
+                execution_snapshot, actor_id=turn_context.actor
+            ),
             environment=_derive_session_environment(turn_context),
         )
         automation_sections = await _automation_prompt_sections(
@@ -4286,6 +4371,20 @@ class AnswerVerifier:
                 {s for artifact in agent.artifacts for s in artifact.source_ids}
             ),
         )
+        if agent.suggested_actions:
+            document = answer.document
+            answer = answer.model_copy(
+                update={
+                    "document": AnswerDocument.create(
+                        document_id=document.document_id,
+                        revision=document.revision,
+                        visibility=document.visibility,
+                        blocks=document.blocks,
+                        plain_text=document.plain_text,
+                        suggested_actions=agent.suggested_actions,
+                    )
+                }
+            )
         compile_duration_ms = (time.perf_counter() - compile_started_at) * 1000
         authoring_issues = omitted_value_placeholder_issues(answer.attribution)
         guardian_started_at = time.perf_counter()

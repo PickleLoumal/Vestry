@@ -109,17 +109,14 @@ async def read_categories(arguments: dict[str, Any]) -> dict[str, Any]:
                     include_archived=bool(arguments.get("include_archived", False))
                 )
             )
-        return CategoryTreeResponse.model_validate(
-            {
-                "items": items,
-                "total": len(items),
-                "ledger_id": str(ledger_id),
-                "include_archived": bool(arguments.get("include_archived", False)),
-                "source_revision": _revision(
-                    {"ledger_id": str(ledger_id), "items": items}
-                ),
-            }
-        ).model_dump(mode="json")
+        # The registered tool result contract owns CategoryTreeResponse validation.
+        return {
+            "items": items,
+            "total": len(items),
+            "ledger_id": str(ledger_id),
+            "include_archived": bool(arguments.get("include_archived", False)),
+            "source_revision": _revision({"ledger_id": str(ledger_id), "items": items}),
+        }
 
 
 async def _state(repo, session, ledger_id):

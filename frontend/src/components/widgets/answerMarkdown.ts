@@ -7,6 +7,7 @@ import { type Plugin, unified } from 'unified'
 
 /** One parser owns the answer dialect; display transforms consume its tree. */
 export const answerMarkdownPlugins = [remarkParse, remarkGfm, remarkMath, remarkCjkFriendly]
+export const markdownPlugins = [remarkParse, remarkGfm, remarkCjkFriendly]
 export const answerMarkdownParser = unified()
   .use(remarkParse)
   .use(remarkGfm)

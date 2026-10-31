@@ -1,17 +1,11 @@
-import asyncio
-import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import pytest
 
-from vestry.application.services import suggestion_facts
 from vestry.application.services.suggestion_facts import (
-    compact_decision_view,
+    decision_authoring_view,
     decision_evidence_groups,
-    decision_selection_view,
     research_facts,
-    select_decision_groups,
 )
 
 
@@ -209,7 +203,7 @@ def test_complete_goal_merges_paths_and_keeps_all_funding_bases():
     assert len(groups[0]["facts"]) == 4
     assert groups[0]["goals"] == [goal]
     assert (
-        decision_selection_view(groups[0])["decision_context"]["goals"][0]["funding"]
+        decision_authoring_view(groups[0])["decision_context"]["goals"][0]["funding"]
         == goal["funding"]
     )
 
@@ -241,155 +235,6 @@ def test_simulation_input_is_owned_by_its_goal_decision():
     groups = decision_evidence_groups({"life": [root, assumption]})
     assert len(groups) == 1
     assert groups[0]["facts"][1]["analysis_value_kind"] == "simulation"
-
-
-def test_compaction_preserves_every_observation_and_shared_scope():
-    repeated = {"window": "current_partial", "original": "原始😀" * 40}
-    view = {
-        "observations": [
-            {
-                "value": str(i),
-                "scope": repeated,
-                "quantity": {
-                    "decimal_value": str(i),
-                    "measure": "cash",
-                    "metric_id": "cash",
-                    "currency": "HKD",
-                    "canonical_unit": "HKD",
-                },
-            }
-            for i in range(50)
-        ],
-        "scopes": {"s0": repeated},
-    }
-    packed = compact_decision_view(view)
-
-    def expand(x):
-        if isinstance(x, list):
-            return [expand(v) for v in x]
-        if not isinstance(x, dict):
-            return x
-        if set(x) == {"$ref"}:
-            return expand(packed["shared"][x["$ref"]])
-        return {k: expand(v) for k, v in x.items()}
-
-    restored = expand(packed["data"])
-    decoded = []
-    for row in restored["observation_rows"]:
-        item = dict(zip(restored["observation_columns"], row, strict=True))
-        if item.get("quantity"):
-            quantity = dict(
-                zip(
-                    restored["quantity_columns"],
-                    restored["quantity_rows"][item["quantity"]["quantity_row"]],
-                    strict=True,
-                )
-            )
-            quantity.update(
-                {
-                    k: quantity.get(v)
-                    for k, v in restored["quantity_column_aliases"].items()
-                }
-            )
-            item["quantity"] = quantity
-        decoded.append(item)
-    assert decoded == view["observations"]
-    assert restored["scopes"] == view["scopes"]
-    assert len(json.dumps(packed)) < len(json.dumps(view))
-
-
-@pytest.mark.asyncio
-async def test_selection_assesses_whole_groups_once_and_ranks_globally():
-    from vestry.infrastructure.clients.typesafe import ChoiceAnswer
-
-    groups = decision_evidence_groups(
-        {
-            "life": [evidence_fact("a", {"goal_id": "g1"})],
-            "professional": [evidence_fact("b", {"goal_id": "g2"})],
-        }
-    )
-    calls = []
-
-    async def evaluate(**kw):
-        calls.append(kw)
-        return SimpleNamespace(
-            answers={
-                key: ChoiceAnswer(
-                    type="choice",
-                    choice="high" if key == groups[1]["id"] else "worthwhile",
-                    probabilities={
-                        "high": 0.9 if key == groups[1]["id"] else 0.1,
-                        "worthwhile": 0.1 if key == groups[1]["id"] else 0.9,
-                        "none": 0.0,
-                    },
-                    confidence=0.9,
-                )
-                for key in kw["questions"]
-            }
-        )
-
-    selected, judgments = await select_decision_groups(
-        groups,
-        as_of="2026-10-10",
-        model="test",
-        recently_sent_prompts=[],
-        client=SimpleNamespace(evaluate=evaluate),
-    )
-    assert selected == [groups[1], groups[0]]
-    assert len(calls) == 1
-    assert set(calls[0]["state"]["decision_groups"]) == {g["id"] for g in groups}
-    assert judgments[groups[1]["id"]]["choice"] == "high"
-
-
-@pytest.mark.asyncio
-async def test_overflow_is_explicit_and_never_sends_partial_group():
-    groups = decision_evidence_groups(
-        {"life": [evidence_fact("a", {"goal_id": "g"}, value="x" * 40000)]}
-    )
-    client = SimpleNamespace(evaluate=AsyncMock())
-    with pytest.raises(suggestion_facts.TypeSafeError, match="Complete decision group"):
-        await select_decision_groups(
-            groups,
-            as_of="2026-10-10",
-            model="test",
-            recently_sent_prompts=[],
-            client=client,
-        )
-    client.evaluate.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_failed_page_settles_sibling_before_return(monkeypatch):
-    monkeypatch.setattr(suggestion_facts, "MAX_QUESTION_CONTEXT_BYTES", 10000)
-    groups = decision_evidence_groups(
-        {
-            "life": [
-                evidence_fact(str(i), {"goal_id": str(i)}, value="x" * 6000)
-                for i in range(2)
-            ]
-        }
-    )
-    started, settled = asyncio.Event(), asyncio.Event()
-
-    async def evaluate(**kw):
-        if groups[0]["id"] in kw["questions"]:
-            await started.wait()
-            raise RuntimeError("offline")
-        try:
-            started.set()
-            await asyncio.Event().wait()
-        finally:
-            settled.set()
-
-    with pytest.raises(ExceptionGroup):
-        await select_decision_groups(
-            groups,
-            as_of="2026-10-10",
-            model="test",
-            recently_sent_prompts=[],
-            client=SimpleNamespace(evaluate=evaluate),
-        )
-    assert settled.is_set()
 
 
 def test_derived_goal_keeps_completed_contract_context_and_partial_period():
@@ -445,31 +290,7 @@ def test_derived_goal_keeps_completed_contract_context_and_partial_period():
     )
     assert view["evidence"]["status"]["value"] == "completed"
     assert view["formulas"][0]["input_evidence_ids"] == ["payment"]
-    assert decision_selection_view(group)["decision_context"]["records"] == [context]
-
-
-@pytest.mark.asyncio
-async def test_group_budget_reserves_all_pages_before_provider_calls(monkeypatch):
-    monkeypatch.setattr(suggestion_facts, "MAX_SELECTION_REQUESTS", 1)
-    monkeypatch.setattr(suggestion_facts, "MAX_QUESTION_CONTEXT_BYTES", 10000)
-    groups = decision_evidence_groups(
-        {
-            "life": [
-                evidence_fact(str(i), {"goal_id": str(i)}, value="x" * 6000)
-                for i in range(2)
-            ]
-        }
-    )
-    client = SimpleNamespace(evaluate=AsyncMock())
-    with pytest.raises(suggestion_facts.TypeSafeError, match="request budget"):
-        await select_decision_groups(
-            groups,
-            as_of="2026-10-10",
-            model="test",
-            recently_sent_prompts=[],
-            client=client,
-        )
-    client.evaluate.assert_not_awaited()
+    assert decision_authoring_view(group)["decision_context"]["records"] == [context]
 
 
 def test_occurrences_share_contract_but_keep_cash_and_debt_effects():

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vestry"
-version = "0.4.21"
+version = "0.5.0"
 description = "AI-powered personal finance intelligence"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -26,9 +26,13 @@ dependencies = [
     "seaborn>=0.13.2",
     "openpyxl>=3.1.5",
     "xlsxwriter>=3.2.0",
+    "pypdf>=6.0.0",
+    "pdfplumber>=0.11.7",
+    "reportlab>=4.4.0",
     "yfinance>=0.2.44",
     "openbb>=4.0.0",
     "httpx>=0.27.0",
+    "mcp>=1.26.0,<2",
     "openai>=3.41.0",
     "python-multipart>=0.0.20",
     "psutil==7.2.2",
@@ -113,6 +117,7 @@ exclude = ["tests*", "docs*", "scripts*"]
 vestry = [
     "notifications/*.sql",
     "ledger/currency-codes.json",
+    "infrastructure/deepseek_tariffs.json",
     "prompts/*.yaml",
     "prompts/**/*.md",
     "runtime/skills/library/**/*.md",

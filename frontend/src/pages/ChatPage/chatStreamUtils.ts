@@ -923,10 +923,96 @@ const mergeToolRunTimelineItem = (
 export const isRenderableRunTimelineItem = (
   item: RunTimelineItem,
   timelineActive = true
-): boolean =>
-  item.kind !== 'thinking' ||
-  item.text.trim().length > 0 ||
-  (timelineActive && item.completedAtMs === null)
+): boolean => {
+  if (item.kind === 'tool') {
+    const display = item.display ?? normalizeToolDisplay(item.step.metadata?.display)
+    return item.toolName.split('.').pop() !== 'tool_search' && display?.hidden !== true
+  }
+  return (
+    item.kind !== 'thinking' ||
+    item.text.trim().length > 0 ||
+    (timelineActive && item.completedAtMs === null)
+  )
+}
+
+type TimelineTool = Extract<RunTimelineItem, { kind: 'tool' }>
+const recordValue = (value: unknown): Record<string, unknown> => (isPlainRecord(value) ? value : {})
+const isAnalysisTool = (item: RunTimelineItem): item is TimelineTool =>
+  item.kind === 'tool' &&
+  ['analysis_exec', 'analysis_write'].includes(item.toolName.split('.').pop() ?? '')
+
+/** Execution status, not the successful return of an exec/poll RPC, owns the visible lifecycle. */
+export const toolActivityStatus = (
+  item: TimelineTool
+): 'running' | 'success' | 'error' | 'cancelled' => {
+  const output = recordValue(item.details?.output)
+  if (isAnalysisTool(item)) {
+    if (output.status === 'running') return 'running'
+    if (output.status === 'cancelled') return 'cancelled'
+    if (output.status === 'failed') return 'error'
+    if (output.status === 'succeeded') return 'success'
+  }
+  const status = item.details?.status ?? item.display?.state ?? item.step.metadata?.status
+  return status === 'success' ? 'success' : status === 'error' ? 'error' : 'running'
+}
+
+const sameAnalysisExecution = (left: TimelineTool, right: TimelineTool): boolean => {
+  if (left.callId === right.callId || left.executionCalls?.[right.callId]) return true
+  const a = recordValue(left.details?.output)
+  const b = recordValue(right.details?.output)
+  if (a.execution_id && b.execution_id) return a.execution_id === b.execution_id
+  const session = b.session_id ?? recordValue(right.details?.arguments).session_id
+  return a.session_id != null && session != null && a.session_id === session
+}
+
+const mergeAnalysisExecution = (previous: TimelineTool, next: TimelineTool): TimelineTool => {
+  const calls = {
+    ...(previous.executionCalls ?? {
+      [previous.callId]: previous.details ?? { status: 'inProgress' as const },
+    }),
+  }
+  const priorCall = calls[next.callId]
+  calls[next.callId] = (priorCall &&
+  priorCall.status !== 'inProgress' &&
+  next.details?.status === 'inProgress'
+    ? mergeToolActivityDetails(next.details, priorCall)
+    : mergeToolActivityDetails(priorCall, next.details)) ?? { status: 'inProgress' }
+  const results = Object.values(calls)
+    .map((call) => recordValue(call.output))
+    .filter((output) => Object.keys(output).length > 0)
+  const output = Object.assign({}, ...results)
+  for (const stream of ['stdout', 'stderr']) {
+    output[stream] = {
+      ...recordValue(output[stream]),
+      text: results.map((result) => recordValue(result[stream]).text ?? '').join(''),
+    }
+  }
+  return {
+    ...mergeToolRunTimelineItem(previous, next),
+    callId: previous.callId,
+    itemId: previous.itemId,
+    toolName: previous.toolName,
+    executionGroup: previous.executionGroup,
+    executionCalls: calls,
+    details: {
+      ...previous.details,
+      ...next.details,
+      status: next.details?.status ?? previous.details?.status ?? 'inProgress',
+      startedAtMs: previous.details?.startedAtMs ?? next.details?.startedAtMs,
+      durationMs: typeof output.duration_ms === 'number' ? output.duration_ms : null,
+      arguments: previous.details?.arguments ?? next.details?.arguments,
+      output,
+    },
+    step: {
+      ...previous.step,
+      metadata: {
+        ...previous.step.metadata,
+        ...next.step.metadata,
+        tool: previous.toolName,
+      },
+    },
+  }
+}
 
 /** Merge new run items without moving the position established by each item's first event. */
 export const mergeRunTimelineItems = (
@@ -947,30 +1033,17 @@ export const mergeRunTimelineItems = (
   for (const nextItem of next ?? []) {
     const key = runTimelineItemKey(nextItem)
     let index = indexByKey.get(key) ?? -1
+    if (isAnalysisTool(nextItem)) {
+      index = merged.findIndex(
+        (item) => isAnalysisTool(item) && sameAnalysisExecution(item, nextItem)
+      )
+    }
     if (!isRenderableRunTimelineItem(nextItem)) {
       if (index >= 0) {
         merged.splice(index, 1)
         indexItems()
       }
       continue
-    }
-    if (
-      index < 0 &&
-      nextItem.kind === 'work_activity' &&
-      nextItem.activityKey !== 'web_search' &&
-      nextItem.status === 'completed'
-    ) {
-      for (let candidate = merged.length - 1; candidate >= 0; candidate -= 1) {
-        const item = merged[candidate]
-        if (
-          item.kind === 'work_activity' &&
-          item.activityKey === nextItem.activityKey &&
-          item.status === 'started'
-        ) {
-          index = candidate
-          break
-        }
-      }
     }
     if (index < 0) {
       indexByKey.set(key, merged.length)
@@ -980,7 +1053,10 @@ export const mergeRunTimelineItems = (
     const previousItem = merged[index]
     let replacement = nextItem
     if (previousItem.kind === 'tool' && nextItem.kind === 'tool') {
-      replacement = mergeToolRunTimelineItem(previousItem, nextItem)
+      replacement =
+        isAnalysisTool(previousItem) && isAnalysisTool(nextItem)
+          ? mergeAnalysisExecution(previousItem, nextItem)
+          : mergeToolRunTimelineItem(previousItem, nextItem)
     } else if (
       previousItem.kind === 'steering_user_message' &&
       nextItem.kind === 'steering_user_message'
@@ -994,7 +1070,7 @@ export const mergeRunTimelineItems = (
       }
     } else if (previousItem.kind === 'work_activity' && nextItem.kind === 'work_activity') {
       replacement =
-        previousItem.status === 'completed' && nextItem.status === 'started'
+        previousItem.status !== 'started' && nextItem.status === 'started'
           ? previousItem
           : {
               ...previousItem,
@@ -1035,16 +1111,26 @@ export const settleRunningRunTimelineTools = (
     }
     const metadata = isPlainRecord(item.step.metadata) ? item.step.metadata : {}
     const display = isPlainRecord(metadata.display) ? metadata.display : null
-    const isTerminal =
-      metadata.status === 'success' ||
-      metadata.status === 'error' ||
-      display?.state === 'success' ||
-      display?.state === 'error'
+    const isTerminal = toolActivityStatus(item) !== 'running'
     if (isTerminal) {
       return item
     }
     return {
       ...item,
+      details: {
+        ...item.details,
+        status: 'error',
+        summary,
+        ...(isAnalysisTool(item)
+          ? {
+              output: {
+                ...recordValue(item.details?.output),
+                status: 'cancelled',
+                error_message: summary,
+              },
+            }
+          : {}),
+      },
       step: {
         ...item.step,
         action: `Failed ${item.toolName}: ${summary}`,

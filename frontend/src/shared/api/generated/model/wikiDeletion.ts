@@ -5,9 +5,9 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { WikiRestore } from './wikiRestore'
+import type { WikiRestoreOutput } from './wikiRestoreOutput'
 
 export interface WikiDeletion {
   status?: 'deleted'
-  undo: WikiRestore
+  undo: WikiRestoreOutput
 }

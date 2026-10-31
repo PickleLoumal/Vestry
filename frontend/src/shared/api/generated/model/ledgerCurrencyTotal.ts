@@ -8,6 +8,7 @@
 
 export interface LedgerCurrencyTotal {
   currency: string
+  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
   amount: string
   count: number
 }

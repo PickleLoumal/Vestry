@@ -5,9 +5,9 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { VestryPresentationSchemasFinancialWireSubscriptionOccurrenceBindingResponse } from './vestryPresentationSchemasFinancialWireSubscriptionOccurrenceBindingResponse'
-import type { VestryPresentationSchemasFinancialWireSubscriptionScheduleRevisionResponse } from './vestryPresentationSchemasFinancialWireSubscriptionScheduleRevisionResponse'
-import type { VestryPresentationSchemasSubscriptionsSubscriptionPauseIntervalResponse } from './vestryPresentationSchemasSubscriptionsSubscriptionPauseIntervalResponse'
+import type { VestryPresentationSchemasFinancialWireSubscriptionPauseIntervalResponse } from './vestryPresentationSchemasFinancialWireSubscriptionPauseIntervalResponse'
+import type { VestryPresentationSchemasSubscriptionsSubscriptionOccurrenceBindingResponse } from './vestryPresentationSchemasSubscriptionsSubscriptionOccurrenceBindingResponse'
+import type { VestryPresentationSchemasSubscriptionsSubscriptionScheduleRevisionResponse } from './vestryPresentationSchemasSubscriptionsSubscriptionScheduleRevisionResponse'
 
 export interface SubscriptionResponse {
   id: string
@@ -18,14 +18,14 @@ export interface SubscriptionResponse {
   icon_url?: string | null
   amount: number
   currency: string
-  schedule: VestryPresentationSchemasFinancialWireSubscriptionScheduleRevisionResponse
-  schedule_revisions: VestryPresentationSchemasFinancialWireSubscriptionScheduleRevisionResponse[]
+  schedule: VestryPresentationSchemasSubscriptionsSubscriptionScheduleRevisionResponse
+  schedule_revisions: VestryPresentationSchemasSubscriptionsSubscriptionScheduleRevisionResponse[]
   next_due_date: string | null
   next_due_occurrence_key: string | null
   outstanding_occurrence_keys: string[]
   posted_occurrence_keys: string[]
-  occurrence_bindings: VestryPresentationSchemasFinancialWireSubscriptionOccurrenceBindingResponse[]
-  pause_intervals: VestryPresentationSchemasSubscriptionsSubscriptionPauseIntervalResponse[]
+  occurrence_bindings: VestryPresentationSchemasSubscriptionsSubscriptionOccurrenceBindingResponse[]
+  pause_intervals: VestryPresentationSchemasFinancialWireSubscriptionPauseIntervalResponse[]
   as_of: string
   version: number
   created_at: string

@@ -47,6 +47,7 @@ import {
   SecurityCheckIcon,
   LogoutSquare01Icon,
   WorkflowCircle06Icon,
+  PackageOpenIcon,
 } from '@hugeicons/core-free-icons'
 import { NavigationIcon } from '@/components/icons/NavigationIcon'
 import { animate, motion, useMotionValue, useTransform } from 'framer-motion'
@@ -354,6 +355,11 @@ function buildSidebarSections({
           badgeCount: unreadAutomationRuns,
         },
         {
+          text: 'Plugins',
+          href: '/plugins',
+          icon: PackageOpenIcon,
+        },
+        {
           text: 'Memory',
           href: '/memory',
           icon: 'ui_book_open',
@@ -465,7 +471,7 @@ function SidebarAccountMenu({
           onNavigate()
         }}
       >
-        <NavigationIcon icon="ui_budget_gauge" size={15} strokeWidth={1.6} aria-hidden />
+        <NavigationIcon icon="ui_budget_gauge" weight="light" size={15} strokeWidth={1.6} aria-hidden />
         <span>
           Usage
           <sup className="ml-1 text-[9px] font-medium tracking-wide text-muted-foreground">
@@ -489,7 +495,7 @@ function SidebarAccountMenu({
           onNavigate()
         }}
       >
-        <NavigationIcon icon="settings" size={15} strokeWidth={1.6} aria-hidden />
+        <NavigationIcon icon="settings" weight="light" size={15} strokeWidth={1.6} aria-hidden />
         Settings
         <kbd className="ml-auto font-sans text-[11px] text-muted-foreground" aria-hidden>
           ⌘,
@@ -501,7 +507,7 @@ function SidebarAccountMenu({
         label="Help"
         value=""
         className="sidebar-menu-typography h-[26px] gap-1.5"
-        icon={<NavigationIcon icon="status_unknown" classicIcon={HelpCircleIcon} size={15} strokeWidth={1.6} aria-hidden />}
+        icon={<NavigationIcon icon="status_unknown" weight="light" classicIcon={HelpCircleIcon} size={15} strokeWidth={1.6} aria-hidden />}
         active={accountSubmenu === 'help'}
         onHover={() => setAccountSubmenu('help')}
         onSelect={() => setAccountSubmenu((current) => current === 'help' ? null : 'help')}
@@ -529,7 +535,7 @@ function SidebarAccountMenu({
               key={label}
               className="sidebar-menu-typography h-[26px] gap-1.5"
               label={label}
-              icon={<NavigationIcon icon={icon} classicIcon={classicIcon} size={15} strokeWidth={1.6} aria-hidden />}
+              icon={<NavigationIcon icon={icon} weight="light" classicIcon={classicIcon} size={15} strokeWidth={1.6} aria-hidden />}
               selected={false}
               showCheck={false}
               onSelect={() => {
@@ -550,7 +556,7 @@ function SidebarAccountMenu({
           void handleLogout()
         }}
       >
-        <NavigationIcon icon="ui_log_out" classicIcon={LogoutSquare01Icon} size={15} strokeWidth={1.6} className="w-4" aria-hidden />
+        <NavigationIcon icon="ui_log_out" weight="light" classicIcon={LogoutSquare01Icon} size={15} strokeWidth={1.6} className="w-4" aria-hidden />
         Log out
       </button>
     </div>
@@ -718,7 +724,7 @@ function NavIcon({
             active ? 'bg-surface-pressed/80' : 'bg-muted/80'
           )}
         >
-          <NavigationIcon icon={icon} size={13} strokeWidth={1.8} className={className} />
+          <NavigationIcon icon={icon} weight="light" size={13} strokeWidth={1.8} className={className} />
         </span>
       </span>
     )
@@ -726,7 +732,7 @@ function NavIcon({
 
   return (
     <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
-      <NavigationIcon icon={icon} size={15} strokeWidth={1.6} className={className} />
+      <NavigationIcon icon={icon} weight="light" size={15} strokeWidth={1.6} className={className} />
     </span>
   )
 }

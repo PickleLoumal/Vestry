@@ -464,6 +464,11 @@ export const AnswerDocumentSchema = z
     visibility: z.enum(['user', 'transient']),
     blocks: z.array(AnswerBlockSchema),
     plain_text: z.string(),
+    suggested_actions: z.array(z.object({
+      kind: z.enum(['task', 'question']),
+      label: z.string().min(1).max(240),
+      prompt: z.string().min(1).max(4000),
+    }).strict()).max(8).optional(),
     digest: Hash,
   })
   .strict()

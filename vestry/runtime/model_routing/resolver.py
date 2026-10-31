@@ -17,6 +17,7 @@ from contextvars import ContextVar, Token
 from dataclasses import dataclass
 from typing import Literal
 
+from vestry.config import settings
 from vestry.runtime.model_routing.catalog import (
     DEFAULT_VISION_MODE,
     DEFAULT_VISION_MODEL,
@@ -25,6 +26,7 @@ from vestry.runtime.model_routing.catalog import (
     defaults_from_settings,
     get_option,
     get_slot_definition,
+    model_allowed_for_slot,
 )
 from vestry.runtime.model_routing.preferences import UserModelPreferences
 
@@ -78,6 +80,8 @@ def _default_mode_for_binding(provider: ProviderId, model: str) -> str | None:
 
     if provider == "typesafe":
         return None
+    if provider == "chatgpt":
+        return f"chatgpt:{model}:effort:default"
     provider_name = ProviderName(provider)
     matches = [
         profile
@@ -104,13 +108,10 @@ def _validated_mode(
         return _default_mode_for_binding(provider, model)
 
     from vestry.orchestrator.chat_model_modes import (
-        chat_model_mode_ids,
-        resolve_chat_model_mode,
+        resolve_chat_model_mode_strict,
     )
 
-    if mode not in chat_model_mode_ids():
-        raise ValueError(f"Unknown canonical model mode: {mode}")
-    profile = resolve_chat_model_mode(mode)
+    profile = resolve_chat_model_mode_strict(mode)
     if profile.provider.value != provider or profile.provider_model != model:
         raise ValueError("Model mode does not match its provider/model binding")
     return profile.id
@@ -156,6 +157,19 @@ def resolve(
         if definition.has_enable_flag and override.enabled is not None:
             enabled = override.enabled
 
+    # Retained API model preferences use the platform account after migration.
+    if (
+        settings.inference_mode == "managed"
+        and provider == "chatgpt"
+        and get_option("openai", model) is not None
+    ):
+        provider = "openai"
+        mode = (
+            _default_mode_for_binding(provider, model)
+            if not mode or mode.endswith(":effort:default")
+            else mode.replace("chatgpt:", "openai:", 1)
+        )
+
     # DeepSeek retired these API models; preserve the selected effort at cutover.
     if provider == "deepseek" and model in {
         "deepseek-v4-flash",
@@ -170,7 +184,7 @@ def resolve(
         mode = f"{model}-effort-{profile.reasoning_effort}"
 
     option = get_option(provider, model)
-    if option is None or option.key not in definition.allowed_keys:
+    if option is None or not model_allowed_for_slot(definition, provider, model):
         origin = "configured" if source == "settings" else source
         raise ValueError(
             f"invalid {origin} model binding for {slot_id.value}: {provider}:{model}"
@@ -190,6 +204,8 @@ def resolve(
     mode = _validated_mode(mode, provider=provider, model=model)
 
     label = option.label if option is not None else model
+    if settings.inference_mode == "managed":
+        label = label.removesuffix(" (API key)")
     return ResolvedModelBinding(
         slot=slot_id,
         provider=provider,

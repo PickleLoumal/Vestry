@@ -28,6 +28,7 @@ export function MemorySourceLink({
 	const icon = (
 		<NavigationIcon
 			icon="ui_book_open"
+			weight="light"
 			classicIcon={BookOpen02Icon}
 			style={{ scale: 1.25 }}
 			size={16}

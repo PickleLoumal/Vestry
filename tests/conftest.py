@@ -5,6 +5,10 @@ Pytest Configuration and Shared Fixtures.
 import asyncio
 import os
 
+# Legacy provider protocol tests exercise direct transports with fake keys.
+# Managed-inference tests explicitly override this operator-only mode.
+os.environ.setdefault("VESTRY_INFERENCE_MODE", "direct")
+
 import pytest
 
 from tests.support.automation_db import automation_db as automation_db

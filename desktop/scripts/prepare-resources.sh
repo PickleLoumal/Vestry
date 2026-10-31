@@ -230,6 +230,13 @@ fi
 echo "==> pruning generated Python bytecode"
 bash "$SCRIPT_DIR/prune-runtime-bytecode.sh" "$RESOURCES/python"
 
+# The PDF skill's native engines/data ship with the app, independent of the
+# user's Homebrew installation. Reassemble them alongside the Python runtime.
+if [ "$SKIP_PYTHON" = false ]; then
+  rm -rf "$RESOURCES/pdf"
+  "$RESOURCES/python/bin/python3" "$SCRIPT_DIR/prepare-pdf-runtime.py" "$RESOURCES/pdf"
+fi
+
 # ---------------------------------------------------------------------------
 # 4. Frontend build (local_app runtime mode)
 # ---------------------------------------------------------------------------

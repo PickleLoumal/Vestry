@@ -23,6 +23,7 @@ export interface LedgerInstallmentUpcomingPaymentItem {
   source_id: string
   occurrence_key: string
   name: string
+  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
   amount: string
   currency: string
   due_date: string

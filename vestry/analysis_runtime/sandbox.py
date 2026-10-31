@@ -102,7 +102,11 @@ def sterile_environment(
 ) -> Mapping[str, str]:
     """Return the complete environment for one generated-command process."""
 
+    from vestry.analysis_runtime.pdf import native_environment, native_root
+
+    pdf_root = native_root()
     path_entries = [
+        *([str(pdf_root / "bin")] if pdf_root else []),
         str(Path(sys.executable).parent),
         "/opt/homebrew/bin",
         "/usr/local/bin",
@@ -112,6 +116,8 @@ def sterile_environment(
         "/sbin",
     ]
     values = {
+        **native_environment(),
+        **({"VESTRY_PDF_RUNTIME": str(pdf_root)} if pdf_root else {}),
         "HOME": str(layout.home_dir),
         "TMPDIR": str(layout.tmp_dir),
         "TMPPREFIX": str(layout.tmp_dir / "zsh"),

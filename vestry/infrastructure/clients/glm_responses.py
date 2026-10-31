@@ -28,6 +28,10 @@ from vestry.infrastructure.ai_usage import (
     reported_active_context_tokens,
     resolve_ai_usage_context,
 )
+from vestry.infrastructure.clients.inference_transport import (
+    inference_http_client,
+    inference_unavailable_message,
+)
 from vestry.infrastructure.clients.response_turn_adapter import (
     responses_input_to_openai_chat,
 )
@@ -587,14 +591,17 @@ class GLMResponsesClient:
         credential = self._credential()
         if credential is None:
             raise RuntimeError(
-                "GLM API not configured. Set GLM_API_KEY, ZAI_API_KEY, or "
-                "ZHIPU_API_KEY in config/.env.local"
+                inference_unavailable_message(
+                    "GLM API not configured. Set GLM_API_KEY, ZAI_API_KEY, or "
+                    "ZHIPU_API_KEY in config/.env.local"
+                )
             )
         return credential
 
     def _get_http(self) -> httpx.AsyncClient:
         if self._http is None or self._http.is_closed:
-            self._http = httpx.AsyncClient(
+            self._http = inference_http_client(
+                "glm",
                 timeout=httpx.Timeout(self._timeout, connect=30),
             )
         return self._http
@@ -633,9 +640,12 @@ class GLMResponsesClient:
             return None
         fmt_type = fmt.get("type")
         if fmt_type == "json_schema":
-            return {"type": "json_schema", "json_schema": {
-                key: value for key, value in fmt.items() if key != "type"
-            }}
+            return {
+                "type": "json_schema",
+                "json_schema": {
+                    key: value for key, value in fmt.items() if key != "type"
+                },
+            }
         if fmt_type == "json_object":
             return {"type": "json_object"}
         return None

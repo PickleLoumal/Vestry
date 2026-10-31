@@ -35,6 +35,13 @@ def _display_tag(tool_def: ToolDef | None, context: dict[str, Any]) -> str | Non
     return _resolve_formatter(tool_def.display.tag_builder, context)
 
 
+def is_user_hidden_tool_call(
+    *, tool_name: str, arguments: Mapping[str, Any]
+) -> bool:
+    """Tool discovery is an internal action, not a user-facing activity."""
+    return tool_name == "tool_search"
+
+
 def _base_payload(
     tool_def: ToolDef | None,
     *,
@@ -67,6 +74,8 @@ def _base_payload(
         "render_grouped": display.render_grouped,
         "state": state,
     }
+    if tool_name == "tool_search":
+        payload["hidden"] = True
     if label is not None:
         payload["label"] = label
     if tag is not None:

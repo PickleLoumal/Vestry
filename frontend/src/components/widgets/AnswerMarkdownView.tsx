@@ -1,10 +1,11 @@
 import { createElement, type ReactNode } from 'react'
+import { ChatSourceLink } from '@/components/chat/ChatSourceLink'
 import ReactMarkdown, { type Components, type ExtraProps, type Options } from 'react-markdown'
 import type { PluggableList } from 'unified'
 import rehypeKatex from 'rehype-katex'
 import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import { cn } from '@/lib/utils'
-import { answerMarkdownPlugins } from './answerMarkdown'
+import { answerMarkdownPlugins, markdownPlugins } from './answerMarkdown'
 import { answerPresentation } from './answerPresentation'
 import 'katex/dist/katex.min.css'
 
@@ -43,7 +44,7 @@ export function createAnswerMarkdownComponents(
       ])
     ),
     a: ({ children, href, node, className, ...props }) => (
-      <a
+      <ChatSourceLink
         {...props}
         href={href}
         target={href?.startsWith('http') ? '_blank' : undefined}
@@ -51,7 +52,7 @@ export function createAnswerMarkdownComponents(
         className={cn(answerPresentation.link, className)}
       >
         {renderInline(children, 'a', node)}
-      </a>
+      </ChatSourceLink>
     ),
     code: ({ children, className, node: _node, ...props }) => (
       <code {...props} className={className || answerPresentation.inlineCode}>
@@ -112,16 +113,18 @@ export function AnswerMarkdown({
   components: overrides,
   remarkPlugins = [],
   urlTransform,
+  math = true,
 }: {
   children: string
   components?: Components
   remarkPlugins?: PluggableList
   urlTransform?: Options['urlTransform']
+  math?: boolean
 }) {
   return (
     <ReactMarkdown
-      remarkPlugins={[...answerMarkdownPlugins, ...remarkPlugins]}
-      rehypePlugins={[rehypeKatex]}
+      remarkPlugins={[...(math ? answerMarkdownPlugins : markdownPlugins), ...remarkPlugins]}
+      rehypePlugins={math ? [rehypeKatex] : []}
       components={{ ...components, ...overrides }}
       skipHtml
       urlTransform={urlTransform}

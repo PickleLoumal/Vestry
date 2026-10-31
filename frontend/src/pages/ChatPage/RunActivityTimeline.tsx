@@ -1,78 +1,70 @@
 import { Shimmer } from '@/components/ai-elements/shimmer'
+import { WorkspaceIcon } from '@/components/chat-workspace/WorkspaceChrome'
+import { useCoordinatedDisclosure } from './ChatScrollLayoutContext'
+import { CommentaryDisclosure } from './CommentaryDisclosure'
+import { PluginLogo } from '@/components/plugins/PluginLogo'
 import {
   ChevronRightIcon,
   CommentaryBookIcon,
+  CommentaryGlobeIcon,
   CommentarySearchIcon,
   CommentaryTerminalIcon,
   CommentaryWrenchIcon,
 } from '@/components/ui/Icons'
+import { pluginActivityLabel, pluginForTool } from '@/lib/pluginPresentation'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
-import type { NormalizedToolDisplay } from '@/shared/api/streaming'
 import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
-import { Fragment, memo, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, memo, useId, useMemo } from 'react'
 import type { ReactNode } from 'react'
-import { useChatScrollLayoutChange, useCoordinatedDisclosure } from './ChatScrollLayoutContext'
-import { CommentaryDisclosure, DeferredCommentaryHeader } from './CommentaryDisclosure'
 import { StreamingAgentMessage } from './StreamingAgentMessage'
-import { isRenderableRunTimelineItem } from './chatStreamUtils'
+import { isRenderableRunTimelineItem, toolActivityStatus } from './chatStreamUtils'
 import type { RunTimelineItem } from './types'
 
-type ToolTimelineItem = Extract<RunTimelineItem, { kind: 'tool' }>
-type WorkActivityTimelineItem = Extract<RunTimelineItem, { kind: 'work_activity' }>
-type NonCommentaryTimelineItem = Exclude<RunTimelineItem, { kind: 'commentary' }>
+type ToolItem = Extract<RunTimelineItem, { kind: 'tool' }>
+type NonCommentaryItem = Exclude<RunTimelineItem, { kind: 'commentary' }>
 export type RunTimelineRenderContext = {
-  /** Whether this item is the timeline's current foreground activity. */
   isActive: boolean
-  /** Whether the owning run is still live, independent of foreground item changes. */
   timelineActive: boolean
   leadingVisual?: ReactNode
-  matchingTool?: ToolTimelineItem
+  matchingTool?: ToolItem
 }
-type ToolCapability = NormalizedToolDisplay['capability_kind'] | 'unknown'
-type CapabilitySummaryPart = {
-  verb: string
-  count: number
-  unit: string
-}
-
-type ToolGroupMode = 'parallel' | 'consecutive'
-
-type TimelineDisclosureGroupProps = {
-  children: ReactNode
-  collapsible?: boolean
-  expanded: boolean
-  header: ReactNode
-  label: string
-  onToggle: () => void
-  onAnimationComplete: () => void
-  panelId: string
-  timelineKind: 'tool_group' | 'work_activity_group'
-  consecutiveGroupId?: string
-  parallelGroupId?: string
-  testId?: string
-}
-
-type TimelineSegment =
-  | { kind: 'item'; item: RunTimelineItem }
-  | {
-      kind: 'work_activity_group'
-      stableKey: string
-      items: WorkActivityTimelineItem[]
-    }
-  | {
-      kind: 'tool_group'
-      mode: ToolGroupMode
-      groupId: string
-      stableKey: string
-      size: number
-      tools: ToolTimelineItem[]
-    }
-
-const timelineItemKey = (item: RunTimelineItem): string => {
+type RenderItem = (item: NonCommentaryItem, context: RunTimelineRenderContext) => ReactNode
+export const isToolTimelineItemTerminal = (item: ToolItem): boolean =>
+  toolActivityStatus(item) !== 'running'
+const isActiveItem = (item: RunTimelineItem): boolean => {
   switch (item.kind) {
     case 'tool':
-    case 'ask_question':
+      return !isToolTimelineItemTerminal(item)
+    case 'thinking':
+      return item.completedAtMs === null
+    case 'work_activity':
+    case 'context_compaction':
+      return item.status === 'started'
     case 'permission':
+    case 'ask_question':
+      return item.permission.status === 'pending'
+    case 'proposal':
+      return item.proposalGroup.status === 'pending'
+    default:
+      return false
+  }
+}
+export const hasActiveRunTimelineCandidate = (items: RunTimelineItem[]): boolean =>
+  items.some((item) => isRenderableRunTimelineItem(item) && isActiveItem(item))
+
+const PREPARATION = new Set([
+  'preparing',
+  'reviewing_context',
+  'matching_capabilities',
+  'assembling_context',
+  'starting_analysis',
+  'preparing_verification',
+])
+const itemKey = (item: RunTimelineItem): string => {
+  switch (item.kind) {
+    case 'tool':
+    case 'permission':
+    case 'ask_question':
       return `${item.kind}:${item.callId}`
     case 'proposal':
       return `proposal:${item.groupId}`
@@ -81,772 +73,319 @@ const timelineItemKey = (item: RunTimelineItem): string => {
   }
 }
 
-const asRecord = (value: unknown): Record<string, unknown> | null =>
-  value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null
-
-const nonBlankString = (value: unknown): string | null =>
-  typeof value === 'string' && value.trim().length > 0 ? value.trim() : null
-
-const toolDisplay = (item: ToolTimelineItem): NormalizedToolDisplay | null =>
-  item.display ?? normalizeToolDisplay(asRecord(item.step.metadata)?.display)
-
-const resolveToolCapability = (item: ToolTimelineItem): ToolCapability =>
-  toolDisplay(item)?.capability_kind ?? 'unknown'
-
-export const isToolTimelineItemTerminal = (item: ToolTimelineItem): boolean => {
-  const metadata = asRecord(item.step.metadata)
-  const status = nonBlankString(metadata?.status)?.toLowerCase()
-  const displayState = toolDisplay(item)?.state.toLowerCase()
-  return (
-    status === 'success' ||
-    status === 'error' ||
-    displayState === 'success' ||
-    displayState === 'error' ||
-    /^(Completed|Failed|Generated)\b/.test(item.step.action)
-  )
-}
-
-const isActiveTimelineCandidate = (item: RunTimelineItem): boolean => {
-  switch (item.kind) {
-    case 'work_activity':
-    case 'context_compaction':
-      return item.status === 'started'
-    case 'tool':
-      return !isToolTimelineItemTerminal(item)
-    case 'thinking':
-      return item.completedAtMs === null
-    case 'ask_question':
-    case 'permission':
-      return item.permission.status === 'pending'
-    case 'proposal':
-      return item.proposalGroup.status === 'pending'
-    default:
-      return false
-  }
-}
-
-export const hasActiveRunTimelineCandidate = (items: RunTimelineItem[]): boolean =>
-  items.some(isActiveTimelineCandidate)
-
-const isToolGroupRunning = (segment: Extract<TimelineSegment, { kind: 'tool_group' }>): boolean =>
-  (segment.mode === 'parallel' && segment.tools.length < segment.size) ||
-  segment.tools.some((item) => !isToolTimelineItemTerminal(item))
-
-const capabilitySummaryPart = (
-  capability: ToolCapability,
-  count: number,
-  active: boolean
-): CapabilitySummaryPart => {
-  const plural = (singular: string, pluralForm = `${singular}s`) =>
-    count === 1 ? singular : pluralForm
-  switch (capability) {
-    case 'skill':
-      return {
-        verb: active ? 'Learning' : 'Learned',
-        count,
-        unit: plural('skill'),
-      }
-    case 'read':
-      return { verb: active ? 'Reading' : 'Read', count, unit: plural('book') }
-    case 'search':
-      return {
-        verb: active ? 'Searching' : 'Searched',
-        count,
-        unit: plural('source'),
-      }
-    case 'command':
-      return {
-        verb: active ? 'Running' : 'Ran',
-        count,
-        unit: plural('command'),
-      }
-    case 'action':
-      return {
-        verb: active ? 'Running' : 'Completed',
-        count,
-        unit: plural('action'),
-      }
-    case 'analysis':
-      return {
-        verb: active ? 'Loading' : 'Loaded',
-        count,
-        unit: plural('tool'),
-      }
-    case 'unknown':
-      return { verb: active ? 'Running' : 'Ran', count, unit: plural('tool') }
-  }
-}
-
-const summarizeTools = (
-  tools: ToolTimelineItem[],
-  size: number,
-  active: boolean
-): CapabilitySummaryPart[] => {
-  const orderedCounts = new Map<ToolCapability, number>()
-  for (const item of tools) {
-    const capability = resolveToolCapability(item)
-    orderedCounts.set(capability, (orderedCounts.get(capability) ?? 0) + 1)
-  }
-  const notYetObserved = Math.max(0, size - tools.length)
-  if (notYetObserved > 0) {
-    orderedCounts.set('unknown', (orderedCounts.get('unknown') ?? 0) + notYetObserved)
-  }
-
-  return [...orderedCounts.entries()].map(([capability, count]) =>
-    capabilitySummaryPart(capability, count, active)
-  )
-}
-
-const toolGroupSummaryLabel = (parts: CapabilitySummaryPart[]): string =>
-  parts.map((part) => `${part.verb} ${part.count} ${part.unit}`).join(', ')
-
-const latestRunningTool = (tools: ToolTimelineItem[]): ToolTimelineItem | null => {
-  for (let index = tools.length - 1; index >= 0; index -= 1) {
-    if (!isToolTimelineItemTerminal(tools[index])) {
-      return tools[index]
-    }
-  }
-  return null
-}
-
-const activeToolLabel = (item: ToolTimelineItem): { verb: string; name: string; label: string } => {
-  const display = toolDisplay(item)
-  const verb = capabilitySummaryPart(resolveToolCapability(item), 1, true).verb
-  const name = display?.user_facing_name ?? item.toolName
-  return { verb, name, label: `${verb} ${name}` }
-}
-
-const ToolCapabilityIcon = ({
-  capability,
-  marker,
-}: {
-  capability: ToolCapability
-  marker?: 'group' | 'child'
-}) => {
-  const markerProps =
-    marker === 'group'
-      ? { 'data-tool-group-summary-icon': '' }
-      : marker === 'child'
-        ? { 'data-tool-group-child-icon': '' }
-        : {}
-  const className = 'vcw-activity-icon'
-  switch (capability) {
-    case 'skill':
-    case 'read':
-      return <CommentaryBookIcon className={className} {...markerProps} />
-    case 'search':
-      return <CommentarySearchIcon className={className} {...markerProps} />
-    case 'command':
-      return <CommentaryTerminalIcon className={className} {...markerProps} />
-    case 'action':
-    case 'analysis':
-    case 'unknown':
-      return <CommentaryWrenchIcon className={className} {...markerProps} />
-  }
-}
-
-const ToolGroupActiveText = ({
-  tool,
-  chevron,
-  shimmer,
-}: {
-  tool: ToolTimelineItem
-  chevron: ReactNode
-  shimmer: boolean
-}) => {
-  const { verb, name } = activeToolLabel(tool)
-  return (
-    <span className="vcw-group-summary-with-icon" data-tool-group-active>
-      <ToolCapabilityIcon capability={resolveToolCapability(tool)} marker="group" />
-      {shimmer ? (
-        <Shimmer
-          as="span"
-          cadenced
-          className="shrink-0 font-normal text-subtle"
-          textSwapOnChange={false}
-        >
-          {verb}
-        </Shimmer>
-      ) : (
-        <span className="shrink-0 font-normal text-subtle">{verb}</span>
-      )}
-      <span className="vcw-tool-name">{name}</span>
-      {chevron}
-    </span>
-  )
-}
-
-const ToolGroupSummaryText = ({
-  parts,
-  chevron,
-  isActive,
-}: {
-  parts: CapabilitySummaryPart[]
-  chevron: ReactNode
-  isActive: boolean
-}) => {
-  if (parts.length === 0) return null
-  return (
-    <span className="vcw-group-summary-with-icon" data-tool-group-summary>
-      <CommentaryWrenchIcon className="vcw-activity-icon" data-tool-group-summary-icon="" />
-      <span className="min-w-0 truncate">
-        {parts.map((part, index) => (
-          <Fragment key={`${part.verb}-${part.unit}-${index}`}>
-            {index > 0 ? <span className="text-subtle">,</span> : null}
-            {index > 0 ? ' ' : null}
-            {isActive && index === 0 ? (
-              <Shimmer
-                as="span"
-                cadenced
-                className="font-normal text-subtle"
-                textSwapOnChange={false}
-              >
-                {part.verb}
-              </Shimmer>
-            ) : (
-              <span
-                className={index > 0 ? 'ml-1 font-normal text-subtle' : 'font-normal text-subtle'}
-                {...(index === 0 ? { 'data-tool-group-summary-verb': '' } : {})}
-              >
-                {part.verb}
-              </span>
-            )}{' '}
-            <span className="text-strong">{part.count}</span>{' '}
-            <span className="text-muted-foreground">{part.unit}</span>
-          </Fragment>
-        ))}
-      </span>
-      {chevron}
-    </span>
-  )
-}
-
-const appendWorkActivity = (segments: TimelineSegment[], item: WorkActivityTimelineItem) => {
-  const previous = segments.at(-1)
-  if (previous?.kind === 'work_activity_group') {
-    previous.items.push(item)
-    return
-  }
-  segments.push({
-    kind: 'work_activity_group',
-    stableKey: `work-activity:${item.itemId}`,
-    items: [item],
-  })
-}
-
-const appendTool = (segments: TimelineSegment[], item: ToolTimelineItem) => {
-  const group = item.executionGroup
-  const mode: ToolGroupMode =
-    group?.mode === 'parallel' && group.size > 1 ? 'parallel' : 'consecutive'
-  const groupId = mode === 'parallel' && group ? group.id : item.callId
-  const previous = segments.at(-1)
-  const joinsPrevious =
-    previous?.kind === 'tool_group' &&
-    previous.mode === mode &&
-    (mode === 'consecutive' || previous.groupId === groupId)
-  if (previous?.kind === 'tool_group' && joinsPrevious) {
-    previous.tools.push(item)
-    previous.size =
-      mode === 'parallel' && group ? Math.max(previous.size, group.size) : previous.tools.length
-    return
-  }
-  segments.push({
-    kind: 'tool_group',
-    mode,
-    groupId,
-    stableKey: `${mode}:${groupId}:${item.callId}`,
-    size: mode === 'parallel' && group ? group.size : 1,
-    tools: [item],
-  })
-}
-
-const buildTimelineSegments = (items: RunTimelineItem[], active: boolean): TimelineSegment[] => {
-  const segments: TimelineSegment[] = []
-  const toolsByCallId = new Map(
-    items
-      .filter((item): item is ToolTimelineItem => item.kind === 'tool')
-      .map((item) => [item.callId, item])
-  )
-  for (const item of items) {
-    if (item.kind === 'permission') {
-      const matchingTool = toolsByCallId.get(item.callId)
-      const executionOwnsVisibleLifecycle =
-        matchingTool != null &&
-        (item.permission.status !== 'pending' || isToolTimelineItemTerminal(matchingTool))
-      if (executionOwnsVisibleLifecycle) continue
-    }
-    if (item.kind === 'work_activity' && item.activityKey !== 'web_search') {
-      appendWorkActivity(segments, item)
-    } else if (item.kind === 'tool') {
-      appendTool(segments, item)
-    } else {
-      segments.push({ kind: 'item', item })
-    }
-  }
-
-  return segments.flatMap((segment, index): TimelineSegment[] => {
-    if (segment.kind !== 'tool_group') {
-      return [segment]
-    }
-    if (segment.mode === 'consecutive') {
-      return [segment]
-    }
-    if (segment.tools.length >= segment.size) {
-      return [segment]
-    }
-
-    // Once a later timeline boundary exists, or every visible member is terminal,
-    // no further visible member can legitimately join this segment.
-    const isSealed = index < segments.length - 1 || segment.tools.every(isToolTimelineItemTerminal)
-    if (active) {
-      return isSealed ? [{ ...segment, size: segment.tools.length }] : [segment]
-    }
-    if (!isSealed) {
-      return [segment]
-    }
-    if (segment.tools.length === 1) {
-      return [{ kind: 'item', item: segment.tools[0] }]
-    }
-    return [{ ...segment, size: segment.tools.length }]
-  })
-}
-
-const activeTimelineSegmentIndex = (segments: TimelineSegment[], active: boolean): number => {
-  if (!active) return -1
-  for (let index = segments.length - 1; index >= 0; index -= 1) {
-    const segment = segments[index]
-    if (!segment) continue
-    if (segment.kind === 'tool_group') {
-      if (isToolGroupRunning(segment)) return index
-      continue
-    }
-    if (segment.kind === 'work_activity_group') {
-      if (segment.items.some(isActiveTimelineCandidate)) return index
-      continue
-    }
-    if (isActiveTimelineCandidate(segment.item)) return index
-  }
+const lastMatchingIndex = <T,>(items: T[], predicate: (item: T) => boolean): number => {
+  for (let index = items.length - 1; index >= 0; index--) if (predicate(items[index])) return index
   return -1
 }
 
-const TimelineDisclosureGroup = ({
-  children,
-  collapsible = true,
-  consecutiveGroupId,
-  expanded,
-  header,
-  label,
-  onToggle,
-  onAnimationComplete,
-  panelId,
-  parallelGroupId,
-  testId,
-  timelineKind,
-}: TimelineDisclosureGroupProps) => {
-  return (
-    <section
-      className="vcw-activity-group"
-      data-run-timeline-item={timelineKind}
-      data-parallel-tool-group={parallelGroupId}
-      data-consecutive-tool-group={consecutiveGroupId}
-      data-testid={testId}
-    >
-      {collapsible ? (
-        <button
-          type="button"
-          data-work-status-text
-          className="vcw-group-header vestry-type-normal group"
-          aria-expanded={expanded}
-          aria-controls={panelId}
-          aria-label={label}
-          onClick={onToggle}
-        >
-          {header}
-        </button>
-      ) : (
-        <div data-work-status-text className="vcw-group-header vestry-type-normal">
-          {header}
-        </div>
-      )}
+/** Scheduler batches are execution metadata, not user-facing task groups. */
+function visibleItemsFor(items: RunTimelineItem[], active: boolean): RunTimelineItem[] {
+  const visible = items.filter((item) => isRenderableRunTimelineItem(item, active))
+  const toolsByCall = new Map(
+    visible.flatMap((item) => (item.kind === 'tool' ? [[item.callId, item] as const] : []))
+  )
+  const result: RunTimelineItem[] = []
+  const lastPreparation = lastMatchingIndex(
+    visible,
+    (item) =>
+      item.kind === 'work_activity' &&
+      PREPARATION.has(item.activityKey) &&
+      item.status === 'started'
+  )
+  for (const [index, item] of visible.entries()) {
+    if (
+      item.kind === 'work_activity' &&
+      PREPARATION.has(item.activityKey) &&
+      item.status !== 'failed'
+    ) {
+      if (
+        !active ||
+        index !== lastPreparation ||
+        visible
+          .slice(index + 1)
+          .some((later) => later.kind !== 'work_update' && later.kind !== 'work_activity')
+      )
+        continue
+    }
+    if (item.kind === 'permission') {
+      const tool = toolsByCall.get(item.callId)
+      if (tool && (item.permission.status !== 'pending' || isToolTimelineItemTerminal(tool)))
+        continue
+    }
+    result.push(item)
+  }
+  return result
+}
 
-      {collapsible ? (
-        <CommentaryDisclosure
-          id={panelId}
-          open={expanded}
-          innerClassName="vcw-activity-body-inner"
-          scrollFade
-          onAnimationComplete={onAnimationComplete}
+const isWebSearchTool = (item: ToolItem) => item.toolName.split('.').pop() === 'web_search'
+const isPdfTool = (item: ToolItem) => item.toolName.split('.').pop() === 'pdf_read'
+const TOOL_ACTIONS: Record<string, { completed: string; running: string }> = {
+  memories_read: { completed: 'personalized', running: 'Personalizing' },
+  ledger_accounts_read: { completed: 'read accounts', running: 'Reading accounts' },
+  ledger_transactions_query: { completed: 'queried transactions', running: 'Querying transactions' },
+}
+const PDF_ACTIONS = {
+  read: { completed: 'read', running: 'Reading' },
+  inspect: { completed: 'inspected', running: 'Inspecting' },
+  search: { completed: 'searched', running: 'Searching' },
+  view: { completed: 'viewed', running: 'Viewing' },
+}
+function pdfAction(item: ToolItem): keyof typeof PDF_ACTIONS {
+  for (const value of [item.details?.output, item.details?.arguments, item.step.metadata?.arguments]) {
+    if (value && typeof value === 'object' && 'action' in value
+      && typeof value.action === 'string' && Object.hasOwn(PDF_ACTIONS, value.action))
+      return value.action as keyof typeof PDF_ACTIONS
+  }
+  return 'read'
+}
+
+const ToolIcon = ({ item }: { item: ToolItem }) => {
+  if (isPdfTool(item)) return <WorkspaceIcon name="pdf" className="size-4 shrink-0 scale-125" />
+  if (isWebSearchTool(item)) return <CommentaryGlobeIcon className="vcw-activity-icon" />
+  const plugin = pluginForTool(item.toolName)
+  if (plugin) return <PluginLogo plugin={plugin} size="mention" />
+  const display = item.display ?? normalizeToolDisplay(item.step.metadata?.display)
+  const Icon =
+    display?.capability_kind === 'command' || item.toolName.startsWith('analysis_')
+      ? CommentaryTerminalIcon
+      : display?.capability_kind === 'search'
+        ? CommentarySearchIcon
+        : display?.capability_kind === 'read' || display?.capability_kind === 'skill'
+          ? CommentaryBookIcon
+          : CommentaryWrenchIcon
+  return <Icon className="vcw-activity-icon" data-tool-group-child-icon="" />
+}
+
+const TimelineRow = memo(function TimelineRow({
+  item,
+  active,
+  timelineActive,
+  matchingTool,
+  renderItem,
+}: {
+  item: NonCommentaryItem
+  active: boolean
+  timelineActive: boolean
+  matchingTool?: ToolItem
+  renderItem: RenderItem
+}) {
+  const content = renderItem(item, {
+    isActive: active,
+    timelineActive,
+    matchingTool,
+    leadingVisual: item.kind === 'tool' ? <ToolIcon item={item} /> : undefined,
+  })
+  return content == null ? null : <div data-run-timeline-item={item.kind}>{content}</div>
+})
+
+type ActivitySegment =
+  | { kind: 'item'; item: RunTimelineItem }
+  | { kind: 'tools'; items: ToolItem[] }
+function activitySegments(items: RunTimelineItem[]): ActivitySegment[] {
+  const segments: ActivitySegment[] = []
+  for (const item of items) {
+    // Group adjacent calls; each row owns its actual result details.
+    if (item.kind === 'tool') {
+      const previous = segments[segments.length - 1]
+      if (previous?.kind === 'tools') previous.items.push(item)
+      else segments.push({ kind: 'tools', items: [item] })
+    } else segments.push({ kind: 'item', item })
+  }
+  return segments
+}
+function completedActions(items: ToolItem[]) {
+  const actions = new Map<string, number>()
+  const pdfFiles = new Map<string, Set<string>>()
+  const plugins = new Map<string, NonNullable<ReturnType<typeof pluginForTool>>>()
+  for (const item of items) {
+    const toolName = item.toolName.split('.').pop() ?? item.toolName
+    if (Object.hasOwn(TOOL_ACTIONS, toolName)) {
+      actions.set(`named:${toolName}`, 1)
+      continue
+    }
+    if (isPdfTool(item)) {
+      const action = `pdf:${pdfAction(item)}`
+      const sources = [item.details?.output, item.details?.arguments, item.step.metadata?.arguments]
+      const sourceId = sources.flatMap(value =>
+        value && typeof value === 'object' && 'source_id' in value
+          && typeof value.source_id === 'string' && value.source_id ? [value.source_id] : []
+      )[0]
+      const files = pdfFiles.get(action) ?? new Set<string>()
+      files.add(sourceId ?? item.callId)
+      pdfFiles.set(action, files)
+      actions.set(action, files.size)
+      continue
+    }
+    const plugin = pluginForTool(item.toolName)
+    if (plugin) {
+      actions.set(`plugin:${plugin.name}`, 1)
+      plugins.set(`plugin:${plugin.name}`, plugin)
+      continue
+    }
+    const display = item.display ?? normalizeToolDisplay(item.step.metadata?.display)
+    const kind = display?.capability_kind
+    const action =
+      kind === 'command' || item.toolName.startsWith('analysis_')
+        ? 'command'
+        : kind === 'read'
+          ? `read:${display?.user_facing_name || toolName.replaceAll('_', ' ')}`
+          : kind === 'skill'
+            ? 'skill'
+            : kind === 'search'
+              ? 'search'
+              : kind === 'action'
+                ? 'action'
+                : 'tool'
+    actions.set(action, (actions.get(action) ?? 0) + 1)
+  }
+  const parts = [...actions].map(([action, count]) => {
+    if (action.startsWith('named:')) return TOOL_ACTIONS[action.slice(6)].completed
+    if (action.startsWith('read:')) return `read ${action.slice(5)}`
+    if (action.startsWith('pdf:'))
+      return `${PDF_ACTIONS[action.slice(4) as keyof typeof PDF_ACTIONS].completed} ${count} ${count === 1 ? 'PDF' : 'PDFs'}`
+    if (action.startsWith('plugin:')) return `used ${action.slice('plugin:'.length)}`
+    switch (action) {
+      case 'command':
+        return count === 1 ? 'ran a command' : 'ran commands'
+      case 'skill':
+        return count === 1 ? 'read a skill' : 'read skills'
+      case 'search':
+        return 'searched sources'
+      case 'action':
+        return 'performed actions'
+      default:
+        return count === 1 ? 'called a tool' : 'called tools'
+    }
+  })
+  const actionKeys = [...actions.keys()]
+  return parts.map((label, index) => ({
+    label: index === 0 ? label.charAt(0).toUpperCase() + label.slice(1) : label,
+    plugin: plugins.get(actionKeys[index]),
+    pdfCount: actionKeys[index].startsWith('pdf:') ? actions.get(actionKeys[index]) : undefined,
+  }))
+}
+function ToolActivities({
+  items,
+  active,
+  foreground,
+  renderItem,
+}: {
+  items: ToolItem[]
+  active: boolean
+  foreground: RunTimelineItem | undefined
+  renderItem: RenderItem
+}) {
+  const panelId = useId()
+  const running = active && items.some((item) => !isToolTimelineItemTerminal(item))
+  const failed = items.some((item) => ['error', 'cancelled'].includes(toolActivityStatus(item)))
+  const current = items.find((item) => item === foreground)
+  const currentAction = current ? TOOL_ACTIONS[current.toolName.split('.').pop() ?? current.toolName] : undefined
+  const display = current?.display ?? normalizeToolDisplay(current?.step.metadata?.display)
+  const summaryParts = completedActions(items)
+  const label = running && current
+    ? isPdfTool(current) ? `${PDF_ACTIONS[pdfAction(current)].running} PDFs`
+      : currentAction?.running || pluginActivityLabel(current.toolName, toolActivityStatus(current),
+        current.details?.arguments ?? current.step.metadata?.arguments, current.details?.output)
+      || display?.label || current.step.action
+    : summaryParts.map(part => part.label).join(', ')
+  const plugin = pluginForTool(items[0].toolName)
+  const sharedPlugin = plugin && items.every(item => pluginForTool(item.toolName)?.id === plugin.id)
+    ? plugin : null
+  const disclosure = useCoordinatedDisclosure({
+    autoExpanded: running || failed,
+    source: 'timeline-group',
+    targetId: panelId,
+    label,
+    timelineKind: 'tool_group',
+  })
+  // A single call stays direct, with the same owner when the next activity arrives.
+  if (items.length === 1)
+    return (
+      <TimelineRow
+        item={items[0]}
+        active={items[0] === foreground}
+        timelineActive={active}
+        renderItem={renderItem}
+      />
+    )
+  return (
+    <section className="vcw-activity-group" data-tool-activity-group>
+      <button
+        type="button"
+        className="vcw-group-header vestry-type-normal group"
+        aria-label={label}
+        aria-expanded={disclosure.expanded}
+        aria-controls={panelId}
+        onClick={disclosure.toggle}
+      >
+        <span className="vcw-group-summary-with-icon">
+          {sharedPlugin
+            ? <PluginLogo plugin={sharedPlugin} size="mention" />
+            : items.every(isPdfTool)
+            ? <WorkspaceIcon name="pdf" className="size-4 shrink-0 scale-125" />
+            : items.every(isWebSearchTool)
+            ? <CommentaryGlobeIcon className="vcw-activity-icon" />
+            : <CommentaryWrenchIcon className="vcw-activity-icon" />}
+          {running && current ? (
+            <Shimmer as="span" className="min-w-0 truncate" cadenced textSwapOnChange={false}>
+              {label}
+            </Shimmer>
+          ) : (
+            <span className="min-w-0 truncate">
+              {summaryParts.map((part, index) => (
+                <Fragment key={part.label}>
+                  {index > 0 && ', '}
+                  {part.plugin && !sharedPlugin ? (
+                    <>
+                      {index === 0 ? 'Used' : 'used'}
+                      <span className="ml-1.5 inline-flex items-baseline gap-1.5 align-baseline">
+                        <span className="flex shrink-0 self-center">
+                          <PluginLogo plugin={part.plugin} size="inline" decorative />
+                        </span>
+                        <span>{part.plugin.name}</span>
+                      </span>
+                    </>
+                  ) : part.pdfCount !== undefined ? (
+                    <>
+                      {part.label.slice(0, part.label.indexOf(' '))}{' '}
+                      <span className="text-strong">{part.pdfCount}</span>{' '}
+                      {part.pdfCount === 1 ? 'PDF' : 'PDFs'}
+                    </>
+                  ) : part.label}
+                </Fragment>
+              ))}
+            </span>
+          )}
+        </span>
+        <span
+          className={`vcw-chevron${disclosure.expanded ? ' is-expanded' : ''}`}
+          aria-hidden="true"
         >
-          {children}
-        </CommentaryDisclosure>
-      ) : null}
+          <ChevronRightIcon />
+        </span>
+      </button>
+      <CommentaryDisclosure
+        id={panelId}
+        open={disclosure.expanded}
+        innerClassName="vcw-activity-body-inner"
+        scrollFade
+        onAnimationComplete={disclosure.finishLayoutChange}
+      >
+        {items.map((item) => (
+          <TimelineRow
+            key={item.callId}
+            item={item}
+            active={false}
+            timelineActive={active}
+            renderItem={renderItem}
+          />
+        ))}
+      </CommentaryDisclosure>
     </section>
   )
 }
 
-type ToolGroupProps = {
-  mode: ToolGroupMode
-  groupId: string
-  size: number
-  tools: ToolTimelineItem[]
-  renderItem: (item: NonCommentaryTimelineItem, context: RunTimelineRenderContext) => ReactNode
-  isActive: boolean
-  settled: boolean
-  timelineActive: boolean
-}
-
-const GroupedTools = ({
-  mode,
-  groupId,
-  size,
-  tools,
-  renderItem,
-  isActive,
-  settled,
-  timelineActive,
-}: ToolGroupProps) => {
-  const panelId = useId()
-  const groupRunning =
-    (mode === 'parallel' && tools.length < size) ||
-    tools.some((item) => !isToolTimelineItemTerminal(item))
-  // Consecutive tools remain open across the brief gap before a possible next
-  // call. Once a later timeline segment seals the group, completion owns the
-  // default collapsed state. An explicit user choice always wins.
-  const autoExpanded = groupRunning || !settled
-  const activeTool = latestRunningTool(tools)
-  const summaryParts = summarizeTools(tools, size, groupRunning)
-  const summaryLabel = activeTool
-    ? activeToolLabel(activeTool).label
-    : toolGroupSummaryLabel(summaryParts)
-  const disclosure = useCoordinatedDisclosure({
-    autoExpanded,
-    source: 'timeline-group',
-    targetId: panelId,
-    label: summaryLabel,
-    timelineKind: 'tool_group',
-  })
-  const expanded = disclosure.expanded
-  const chevron = (
-    <span aria-hidden="true" className={`vcw-chevron${expanded ? ' is-expanded' : ''}`}>
-      <ChevronRightIcon />
-    </span>
-  )
-  const headerIdentity = activeTool
-    ? `active:${activeTool.callId}:${summaryLabel}`
-    : `summary:${summaryLabel}`
-  const headerContent = activeTool ? (
-    <ToolGroupActiveText tool={activeTool} shimmer={isActive} chevron={chevron} />
-  ) : (
-    <ToolGroupSummaryText parts={summaryParts} isActive={false} chevron={chevron} />
-  )
-
-  return (
-    <TimelineDisclosureGroup
-      consecutiveGroupId={mode === 'consecutive' ? groupId : undefined}
-      expanded={expanded}
-      header={
-        <DeferredCommentaryHeader identity={headerIdentity} immediate={!activeTool}>
-          {headerContent}
-        </DeferredCommentaryHeader>
-      }
-      label={summaryLabel}
-      onToggle={disclosure.toggle}
-      onAnimationComplete={disclosure.finishLayoutChange}
-      panelId={panelId}
-      parallelGroupId={mode === 'parallel' ? groupId : undefined}
-      testId={`${mode}-tool-group-${groupId}`}
-      timelineKind="tool_group"
-    >
-      {tools.map((item) => (
-        <div
-          key={item.callId}
-          className="vcw-grouped-item"
-          data-run-timeline-item="tool"
-          data-call-id={item.callId}
-        >
-          <div aria-hidden="true" className="vcw-grouped-item-spacer" />
-          {renderItem(item, {
-            isActive: false,
-            timelineActive,
-            leadingVisual: (
-              <ToolCapabilityIcon capability={resolveToolCapability(item)} marker="child" />
-            ),
-          })}
-        </div>
-      ))}
-    </TimelineDisclosureGroup>
-  )
-}
-
-const ToolGroup = (props: ToolGroupProps) => {
-  const { mode, groupId, tools, renderItem, isActive, timelineActive } = props
-  const shouldGroup = mode === 'parallel' || tools.length > 1
-  const [grouped, setGrouped] = useState(shouldGroup)
-  const topologyChange = useChatScrollLayoutChange()
-
-  useLayoutEffect(() => {
-    if (grouped === shouldGroup) return
-    topologyChange.beginLayoutChange({
-      source: 'timeline-group',
-      action: shouldGroup ? 'auto-expand' : 'auto-collapse',
-      targetId: `tool-group:${groupId}`,
-      label: shouldGroup ? 'Tool group created' : 'Tool group removed',
-      timelineKind: 'tool_group',
-    })
-    setGrouped(shouldGroup)
-    requestAnimationFrame(topologyChange.finishLayoutChange)
-  }, [groupId, grouped, shouldGroup, topologyChange])
-
-  if (!grouped) {
-    const item = tools[0]
-    if (!item) return null
-    const renderedTool = renderItem(item, {
-      isActive,
-      timelineActive,
-      leadingVisual: <ToolCapabilityIcon capability={resolveToolCapability(item)} marker="child" />,
-    })
-    if (renderedTool == null) return null
-    return <div data-run-timeline-item="tool">{renderedTool}</div>
-  }
-
-  return <GroupedTools {...props} />
-}
-
-const WorkActivityGroup = ({
-  items,
-  renderItem,
-  isActive,
-  settled,
-  timelineActive,
-}: {
-  items: WorkActivityTimelineItem[]
-  renderItem: (item: NonCommentaryTimelineItem, context: RunTimelineRenderContext) => ReactNode
-  isActive: boolean
-  settled: boolean
-  timelineActive: boolean
-}) => {
-  const panelId = useId()
-  const groupRunning = items.some((item) => item.status === 'started')
-  const autoExpanded = groupRunning || !settled
-  const summaryLabel = groupRunning ? 'Preparing model analysis' : 'Prepared model analysis'
-  const disclosure = useCoordinatedDisclosure({
-    autoExpanded,
-    source: 'timeline-group',
-    targetId: panelId,
-    label: summaryLabel,
-    timelineKind: 'work_activity_group',
-  })
-  const expanded = disclosure.expanded
-  const chevron = (
-    <span aria-hidden="true" className={`vcw-chevron${expanded ? ' is-expanded' : ''}`}>
-      <ChevronRightIcon />
-    </span>
-  )
-  const header = (
-    <span className="vcw-group-summary-with-icon">
-      <CommentaryWrenchIcon className="vcw-activity-icon" data-tool-group-summary-icon="" />
-      {isActive ? (
-        <Shimmer
-          as="span"
-          cadenced
-          className="shrink-0 font-normal text-subtle"
-          textSwapOnChange={false}
-        >
-          {summaryLabel}
-        </Shimmer>
-      ) : (
-        <span>{summaryLabel}</span>
-      )}
-      {chevron}
-    </span>
-  )
-
-  return (
-    <TimelineDisclosureGroup
-      expanded={expanded}
-      header={header}
-      label={summaryLabel}
-      onToggle={disclosure.toggle}
-      onAnimationComplete={disclosure.finishLayoutChange}
-      panelId={panelId}
-      testId="work-activity-group"
-      timelineKind="work_activity_group"
-    >
-      {items.map((item) => (
-        <div
-          key={timelineItemKey(item)}
-          className="vcw-grouped-item"
-          data-run-timeline-item="work_activity"
-        >
-          <div aria-hidden="true" className="vcw-grouped-item-spacer" />
-          {renderItem(item, {
-            isActive: isActive && item.status === 'started',
-            timelineActive,
-            leadingVisual: (
-              <CommentaryWrenchIcon className="vcw-activity-icon" data-tool-group-child-icon="" />
-            ),
-          })}
-        </div>
-      ))}
-    </TimelineDisclosureGroup>
-  )
-}
-
-const TimelineItemView = memo(function TimelineItemView({
-  item,
-  segmentActive,
-  timelineActive,
-  renderItem,
-  liveEvidence,
-  matchingTool,
-}: {
-  item: RunTimelineItem
-  segmentActive: boolean
-  timelineActive: boolean
-  renderItem: (item: NonCommentaryTimelineItem, context: RunTimelineRenderContext) => ReactNode
-  liveEvidence: MaterializedToolEvidence[]
-  matchingTool?: ToolTimelineItem
-}) {
-  if (item.kind === 'commentary') {
-    return (
-      <div data-run-timeline-item="commentary">
-        <StreamingAgentMessage
-          markdown={item.text}
-          isStreaming={timelineActive && item.completedAtMs === null}
-          liveEvidence={liveEvidence}
-        />
-      </div>
-    )
-  }
-
-  if (item.kind === 'tool') {
-    const renderedTool = renderItem(item, {
-      isActive: segmentActive,
-      timelineActive,
-      matchingTool,
-      leadingVisual: <ToolCapabilityIcon capability={resolveToolCapability(item)} marker="child" />,
-    })
-    if (renderedTool == null) return null
-    return <div data-run-timeline-item="tool">{renderedTool}</div>
-  }
-
-  if (item.kind === 'permission') {
-    const renderedPermission = renderItem(item, {
-      isActive: segmentActive,
-      timelineActive,
-      matchingTool,
-      leadingVisual: <ToolCapabilityIcon capability="action" marker="child" />,
-    })
-    if (renderedPermission == null) return null
-    return <div data-run-timeline-item="permission">{renderedPermission}</div>
-  }
-
-  if (item.kind === 'work_activity' && item.activityKey === 'web_search') {
-    const renderedSearch = renderItem(item, {
-      isActive: segmentActive,
-      timelineActive,
-      matchingTool,
-      leadingVisual: <CommentarySearchIcon className="vcw-activity-icon" />,
-    })
-    if (renderedSearch == null) return null
-    return <div data-run-timeline-item="work_activity">{renderedSearch}</div>
-  }
-
-  const renderedItem = renderItem(item, {
-    isActive: segmentActive,
-    timelineActive,
-    matchingTool,
-  })
-  if (renderedItem == null) return null
-  return <div data-run-timeline-item={item.kind}>{renderedItem}</div>
-})
-
-const TimelineSegmentView = memo(function TimelineSegmentView({
-  segment,
-  segmentActive,
-  hasLaterSegment,
-  timelineActive,
-  renderItem,
-  liveEvidence,
-  matchingTool,
-}: {
-  segment: TimelineSegment
-  segmentActive: boolean
-  hasLaterSegment: boolean
-  timelineActive: boolean
-  renderItem: (item: NonCommentaryTimelineItem, context: RunTimelineRenderContext) => ReactNode
-  liveEvidence: MaterializedToolEvidence[]
-  matchingTool?: ToolTimelineItem
-}) {
-  if (segment.kind === 'work_activity_group') {
-    const settled =
-      !segment.items.some((item) => item.status === 'started') &&
-      (hasLaterSegment || !timelineActive)
-    return (
-      <WorkActivityGroup
-        items={segment.items}
-        renderItem={renderItem}
-        isActive={segmentActive}
-        settled={settled}
-        timelineActive={timelineActive}
-      />
-    )
-  }
-
-  if (segment.kind === 'tool_group') {
-    const settled =
-      !isToolGroupRunning(segment) &&
-      (segment.mode === 'parallel' || hasLaterSegment || !timelineActive)
-    return (
-      <ToolGroup
-        mode={segment.mode}
-        groupId={segment.groupId}
-        size={segment.size}
-        tools={segment.tools}
-        renderItem={renderItem}
-        isActive={segmentActive}
-        settled={settled}
-        timelineActive={timelineActive}
-      />
-    )
-  }
-
-  return (
-    <TimelineItemView
-      item={segment.item}
-      segmentActive={segmentActive}
-      timelineActive={timelineActive}
-      renderItem={renderItem}
-      liveEvidence={liveEvidence}
-      matchingTool={matchingTool}
-    />
-  )
-})
-
-const sameItems = <T,>(left: T[], right: T[]): boolean =>
-  left.length === right.length && left.every((item, index) => item === right[index])
-
-const segmentKey = (segment: TimelineSegment): string =>
-  segment.kind === 'item' ? timelineItemKey(segment.item) : segment.stableKey
-
-const sameSegment = (left: TimelineSegment, right: TimelineSegment): boolean => {
-  if (left.kind === 'item' && right.kind === 'item') return left.item === right.item
-  if (left.kind === 'work_activity_group' && right.kind === 'work_activity_group')
-    return sameItems(left.items, right.items)
-  return (
-    left.kind === 'tool_group' &&
-    right.kind === 'tool_group' &&
-    left.mode === right.mode &&
-    left.groupId === right.groupId &&
-    left.size === right.size &&
-    sameItems(left.tools, right.tools)
-  )
-}
-
 const EMPTY_EVIDENCE: MaterializedToolEvidence[] = []
-
 export const RunActivityTimeline = memo(function RunActivityTimeline({
   items,
   messageScopeId,
@@ -856,58 +395,62 @@ export const RunActivityTimeline = memo(function RunActivityTimeline({
 }: {
   items: RunTimelineItem[]
   messageScopeId: string
-  renderItem: (item: NonCommentaryTimelineItem, context: RunTimelineRenderContext) => ReactNode
+  renderItem: RenderItem
   active?: boolean
-  /** Run-local evidence used to resolve commentary value/citation markers. */
   liveEvidence?: MaterializedToolEvidence[]
 }) {
-  const previousSegments = useRef<TimelineSegment[]>([])
-  const segments = useMemo(() => {
-    const previous = new Map(
-      previousSegments.current.map((segment) => [segmentKey(segment), segment])
-    )
-    const next = buildTimelineSegments(
-      items.filter((item) => isRenderableRunTimelineItem(item, active)),
-      active
-    ).map((segment) => {
-      const existing = previous.get(segmentKey(segment))
-      return existing && sameSegment(existing, segment) ? existing : segment
-    })
-    previousSegments.current = next
-    return next
-  }, [items, active])
-  const toolsByCallId = useMemo(
-    () =>
-      new Map(
-        items.flatMap((item) => (item.kind === 'tool' ? [[item.callId, item] as const] : []))
-      ),
-    [items]
+  const visibleItems = useMemo(() => visibleItemsFor(items, active), [items, active])
+  const foreground = active
+    ? visibleItems[lastMatchingIndex(visibleItems, isActiveItem)]
+    : undefined
+  const segments = useMemo(() => activitySegments(visibleItems), [visibleItems])
+  const tools = new Map(
+    items.flatMap((item) => (item.kind === 'tool' ? [[item.callId, item] as const] : []))
   )
-  const activeSegmentIndex = activeTimelineSegmentIndex(segments, active)
-  if (segments.length === 0) return null
-
+  if (!visibleItems.length) return null
   return (
     <div
       className="vcw-turn-stack max-w-5xl"
       data-run-activity-timeline
       data-message-scope-id={messageScopeId}
     >
-      {segments.map((segment, segmentIndex) => (
-        <TimelineSegmentView
-          key={segment.kind === 'item' ? timelineItemKey(segment.item) : segment.stableKey}
-          segment={segment}
-          segmentActive={segmentIndex === activeSegmentIndex}
-          hasLaterSegment={segmentIndex < segments.length - 1}
-          timelineActive={active}
-          renderItem={renderItem}
-          liveEvidence={liveEvidence}
-          matchingTool={
-            segment.kind === 'item' && 'callId' in segment.item
-              ? toolsByCallId.get(segment.item.callId)
-              : undefined
-          }
-        />
-      ))}
+      {segments.map((segment) => {
+        if (segment.kind === 'tools')
+          return (
+            <ToolActivities
+              key={itemKey(segment.items[0])}
+              items={segment.items}
+              active={active}
+              foreground={foreground}
+              renderItem={renderItem}
+            />
+          )
+        const item = segment.item
+        if (item.kind === 'commentary')
+          return (
+            <div key={itemKey(item)} data-run-timeline-item="commentary">
+              <StreamingAgentMessage
+                markdown={item.text}
+                isStreaming={active && item.completedAtMs === null}
+                liveEvidence={liveEvidence}
+              />
+            </div>
+          )
+        return (
+          <TimelineRow
+            key={itemKey(item)}
+            item={item}
+            active={item === foreground}
+            timelineActive={active}
+            renderItem={renderItem}
+            matchingTool={
+              item.kind === 'permission' || item.kind === 'ask_question'
+                ? tools.get(item.callId)
+                : undefined
+            }
+          />
+        )
+      })}
     </div>
   )
 })

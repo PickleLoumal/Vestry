@@ -32,10 +32,7 @@ export interface ChatAttachmentReferenceModel {
    * @maxLength 128
    */
   sourceId: string
-  /**
-   * @minLength 1
-   * @maxLength 512
-   */
+  /** @minLength 1 */
   relativePath: string
   /** @pattern ^[a-f0-9]{64}$ */
   sha256: string

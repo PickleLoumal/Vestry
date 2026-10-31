@@ -230,8 +230,10 @@ async def analyze_csv_semantics(
         unsupported_transfer = decision.classification in transfer_classifications and (
             not decision.source_account
             or not decision.destination_account
-            or decision.source_account.strip().casefold() not in account_evidence
-            or decision.destination_account.strip().casefold() not in account_evidence
+            or _normalized_text(decision.source_account).casefold()
+            not in account_evidence
+            or _normalized_text(decision.destination_account).casefold()
+            not in account_evidence
         )
         decisions.append(
             decision.model_copy(

@@ -1,5 +1,20 @@
 # Sidebar hover source and performance evidence
 
+## Awaiting approval width correction, 2026-11-01
+
+Source: preserved extraction
+`artifacts/plugin-logo-codex-20261031/raw/extracted/webview/assets/app-initial-60f141238751.js`.
+`CLs` selects `dLs` for approval indicators;
+`dLs` (offset 9450661) owns the pill and its inner `min-w-0 truncate` span.
+Its default inline geometry uses `max-w-[150px]`; only the explicit container
+variant uses `max-w-full`. Padding is `py-0.5 ps-2 pe-2.5`, with a full radius.
+
+Vestry's `SessionStatus` incorrectly used `max-w-[50%]` inside an intrinsic-width
+status slot, prematurely truncating the approval label. Restore the source's
+150px inline cap. Retain the existing Vestry status mapping, typography, color,
+and row action behavior. No runtime, browser, build, or test validation was run,
+as requested; this is source evidence, not rendered fidelity acceptance.
+
 ## Source recovery
 
 Installed Codex: **26.1007.30912**. Preserved ASAR SHA-256:

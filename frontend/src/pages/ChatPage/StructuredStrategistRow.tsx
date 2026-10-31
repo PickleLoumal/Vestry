@@ -1,3 +1,5 @@
+import { AnswerFollowUps } from './AnswerFollowUps'
+import { WebSearchActivity } from './WebSearchActivity'
 import { SourceFavicon } from '@/components/widgets/SourceFavicon'
 import { VestryIcon } from '@/components/icons/VestryIcon'
 import { toastIcons } from '@/components/ui/toast-icons'
@@ -47,7 +49,7 @@ import { collectChatSources, type ChatSourceBrowseEntry } from './chatSources'
 import { ASK_USER_QUESTION_TOOL_NAME } from './AskQuestionCard'
 import { RunActivityTimeline } from './RunActivityTimeline'
 import type { RunTimelineRenderContext } from './RunActivityTimeline'
-import { ThinkingBlock, ToolActivityRow, webSearchActivityAction } from './ThinkingBlock'
+import { ThinkingBlock, ToolActivityRow } from './ThinkingBlock'
 import { ThinkingTimelineRow } from './ThinkingTimelineRow'
 import { ToolPermissionCard } from './ToolPermissionCard'
 import { ChatSourceAttachment } from './ChatCsvPreview'
@@ -291,7 +293,7 @@ const WORK_ACTIVITY_COPY: Record<
 }
 
 const workActivityAction = (item: WorkActivityItem): string => {
-  if (item.activityKey === 'web_search') return webSearchActivityAction(item)
+  if (item.activityKey === 'web_search') return 'Searching the web'
   if (item.status !== 'completed') return WORK_ACTIVITY_COPY[item.activityKey][item.status]
 
   if (item.activityKey === 'reviewing_context') {
@@ -407,11 +409,13 @@ const NarrativeSection = memo(function NarrativeSection({
   renderProposalRef,
   postHocVerification,
   postHocVerificationPending,
+  onRevealComplete,
 }: {
   msg: ChatMessage
   renderProposalRef: (groupId: string) => ReactNode
   postHocVerification?: PostHocVerificationResult | null
   postHocVerificationPending: boolean
+  onRevealComplete: (documentDigest: string) => void
 }) {
   const source = useMemo(() => {
     const revealOrigin = msg.answerRevealOrigin ?? (isTurnComplete(msg) ? 'immediate' : 'live')
@@ -475,6 +479,7 @@ const NarrativeSection = memo(function NarrativeSection({
           postHocVerification={postHocVerification}
           postHocVerificationPending={postHocVerificationPending}
           streamComplete={msg.streamComplete}
+          onRevealComplete={onRevealComplete}
         />
       </div>
     )
@@ -990,6 +995,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
       : null
   )
   const [verificationPending, setVerificationPending] = useState(false)
+  const [revealedDocumentDigest, setRevealedDocumentDigest] = useState<string | null>(null)
   const thinkingSteps = msg.thinkingSteps ?? NO_THINKING_STEPS
   const runTimeline = msg.runTimeline ?? NO_RUN_TIMELINE
   const proposalGroups = msg.proposalGroups ?? NO_PROPOSAL_GROUPS
@@ -1236,53 +1242,8 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
           )
 
         case 'work_activity': {
-          const webSearchSourceCount =
-            item.activityKey === 'web_search' ? (item.details?.sources.length ?? 0) : 0
-          return (
-            <ToolActivityRow
-              step={{
-                type: 'log',
-                agent: 'orchestrator',
-                action: workActivityAction(item),
-                metadata: {
-                  ...item.metadata,
-                  activity_key: item.activityKey,
-                  status: item.status,
-                  ...(item.durationMs != null ? { duration_ms: item.durationMs } : {}),
-                  ...(item.activityKey === 'web_search'
-                    ? {
-                        display: {
-                          schema_version: 2,
-                          user_facing_name:
-                            webSearchSourceCount > 0
-                              ? `${webSearchSourceCount} ${webSearchSourceCount === 1 ? 'source' : 'sources'}`
-                              : 'the web',
-                          group: 'research',
-                          capability_kind: 'search',
-                          interaction_kind: 'none',
-                          activity_surface: 'work',
-                          result_surface: 'work',
-                          collapse_kind: 'search',
-                          result_kind: 'table',
-                          transparent_wrapper: false,
-                          render_grouped: false,
-                          hidden: false,
-                          state:
-                            item.status === 'started'
-                              ? 'running'
-                              : item.status === 'failed'
-                                ? 'error'
-                                : 'success',
-                        },
-                      }
-                    : {}),
-                },
-              }}
-              isActive={isActive && item.status === 'started'}
-              webSearchDetails={item.activityKey === 'web_search' ? item.details : undefined}
-              leadingVisual={context?.leadingVisual}
-            />
-          )
+          if (item.activityKey === 'web_search') return <WebSearchActivity item={item} active={isActive} />
+          return <ToolActivityRow step={{ type: 'log', agent: 'orchestrator', action: workActivityAction(item), metadata: { ...item.metadata, status: item.status } }} isActive={isActive && item.status === 'started'} />
         }
 
         case 'work_update':
@@ -1296,16 +1257,25 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
         case 'verification':
           return <ToolActivityRow step={item.step} isActive={isActive} />
 
-        case 'tool':
+        case 'tool': {
+          const questionPermission = item.toolName === ASK_USER_QUESTION_TOOL_NAME
+            ? toolPermissions.find(permission => permission.callId === item.callId)
+            : undefined
           return (
             <ToolActivityRow
               step={item.step}
+              toolName={item.toolName}
               liveEvidence={msg.liveEvidence}
-              details={item.details}
+              details={questionPermission ? {
+                ...item.details,
+                status: item.details?.status ?? (questionPermission.status === 'pending' ? 'inProgress' : questionPermission.status === 'denied' ? 'error' : 'success'),
+                arguments: questionPermission.arguments,
+              } : item.details}
               isActive={isActive}
               leadingVisual={context?.leadingVisual}
             />
           )
+        }
 
         case 'thinking':
           return <ThinkingTimelineRow item={item} runActive={timelineActive} />
@@ -1333,12 +1303,10 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
             )
           }
 
-          // The completed dynamic tool call owns the modern result surface
-          // (`Completed Clarification`). Keep this permission row only as a
-          // fallback for older persisted sessions that have no tool result.
+          // One completed tool row owns the Q&A, using the saved interaction's
+          // arguments above. Older sessions without that row render here.
           const hasCanonicalToolResult =
-            context?.matchingTool?.display?.interaction_kind === 'question' &&
-            context.matchingTool.display.result_surface === 'interaction'
+            context?.matchingTool?.toolName === ASK_USER_QUESTION_TOOL_NAME
           if (hasCanonicalToolResult) return null
 
           const action =
@@ -1444,7 +1412,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
           )
       }
     },
-    [displayedProposalGroups, dockedToolPermissionCallId, latestPermission, msg.liveEvidence]
+    [displayedProposalGroups, dockedToolPermissionCallId, latestPermission, msg.liveEvidence, toolPermissions]
   )
 
   const terminalTimeline = useMemo(
@@ -1486,6 +1454,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
         renderProposalRef={renderProposalRef}
         postHocVerification={postHocRecord?.result}
         postHocVerificationPending={verificationPending}
+        onRevealComplete={setRevealedDocumentDigest}
       />
 
       <ToolPermissionSection
@@ -1509,6 +1478,10 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
         postHocVerification={postHocRecord?.result}
         verificationPending={verificationPending}
         onVerifyCitations={handleVerifyCitations}
+      />
+      <AnswerFollowUps
+        document={msg.document}
+        complete={msg.streamComplete === true && revealedDocumentDigest === msg.document?.digest}
       />
     </div>
   )

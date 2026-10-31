@@ -128,6 +128,14 @@ for package in "${dev_only_packages[@]}"; do
 done
 "$PYTHON" -m pip check
 
+test -f "$RESOURCES/pdf/manifest.json" || {
+  echo "PDF native runtime manifest is missing" >&2
+  exit 1
+}
+PYTHONPATH="$RESOURCES/backend" \
+VESTRY_PDF_RUNTIME="$RESOURCES/pdf" \
+"$PYTHON" -m vestry.analysis_runtime.pdf_smoke
+
 if find "$PYTHON_SITE_PACKAGES" -type d \
   \( -name tests -o -name test \) -print -quit | grep -q .; then
   echo "third-party test tree remains in desktop runtime" >&2

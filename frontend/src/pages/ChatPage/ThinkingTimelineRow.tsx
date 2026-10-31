@@ -27,14 +27,10 @@ const thoughtLabel = (durationMs: number | null | undefined): string => {
   return `Thought for ${minutes}m ${seconds % 60}s`
 }
 
-const completedLabel = (item: ThinkingItem): string => {
-  return thoughtLabel(item.durationMs)
-}
-
 /**
  * Raw model reasoning window as a timeline row — a peer of tool rows.
  * Streaming windows are open by default with a live shimmer header; a sealed
- * window collapses to "Thought for Xs" unless the user expanded it.
+ * window keeps its authored heading, with elapsed-time wording as a fallback.
  */
 export const ThinkingTimelineRow = ({
   item,
@@ -53,13 +49,19 @@ export const ThinkingTimelineRow = ({
   // window remains open. Its disclosure follows the window/run lifecycle,
   // not which sibling currently owns the activity highlight.
   const live = !completed && runActive
-  const reasoningText = item.text
-  const hasText = Boolean(reasoningText.trim())
+  // Only promote a complete, standalone leading heading. Inline emphasis and
+  // incomplete streaming delimiters remain content until the heading is complete.
+  const heading = /^\s*\*\*([^\r\n]+?)\*\*(?:[ \t]*\r?\n|[ \t]*$)/.exec(item.text)
+  const title = heading?.[1].trim()
+  const reasoningText = title ? item.text.slice(heading![0].length).trimStart() : item.text
+  const hasText = Boolean(item.text.trim())
+  const hasBody = Boolean(reasoningText.trim())
+  const label = title || (completed ? thoughtLabel(item.durationMs) : 'Thinking')
   const disclosure = useCoordinatedDisclosure({
     autoExpanded: live,
     source: 'thinking-row',
     targetId: panelId,
-    label: live ? 'Thinking' : completedLabel(item),
+    label,
     timelineKind: 'thinking',
   })
   const expanded = disclosure.expanded
@@ -108,7 +110,7 @@ export const ThinkingTimelineRow = ({
     return null
   }
 
-  if (!hasText) {
+  if (!hasBody) {
     return (
       <div
         className="vestry-type-normal py-0"
@@ -116,9 +118,11 @@ export const ThinkingTimelineRow = ({
         data-thinking-active={live ? 'true' : 'false'}
         data-work-status-text
       >
-        <Shimmer as="span" cadenced className="text-sm text-muted-foreground" textSwapOnChange={false}>
-          Thinking
-        </Shimmer>
+        {live ? (
+          <Shimmer as="span" cadenced className="text-sm text-muted-foreground" textSwapOnChange={false}>
+            {label}
+          </Shimmer>
+        ) : <span className="text-sm text-muted-foreground">{label}</span>}
       </div>
     )
   }
@@ -135,13 +139,13 @@ export const ThinkingTimelineRow = ({
       >
         {live ? (
           <Shimmer as="span" cadenced className="text-sm text-muted-foreground" textSwapOnChange={false}>
-            Thinking
+            {label}
           </Shimmer>
         ) : !completed ? (
-          <span className="text-sm text-muted-foreground">Thinking</span>
+          <span className="text-sm text-muted-foreground">{label}</span>
         ) : (
           <span className="text-sm text-muted-foreground group-hover:text-strong transition-colors">
-            {completedLabel(item)}
+            {label}
           </span>
         )}
         <motion.span
@@ -171,7 +175,7 @@ export const ThinkingTimelineRow = ({
           onPointerDown={markUserScrollIntent}
           data-scroll-fade-managed
           style={verticalFade.style}
-          className="vertical-scroll-fade-mask mt-2 max-h-56 overflow-y-auto border-l border-border pl-3"
+          className="vertical-scroll-fade-mask max-h-56 overflow-y-auto vcw-activity-detail-rail"
         >
           <p className="vestry-type-normal whitespace-pre-wrap text-subtle" data-work-status-text>
             {reasoningText}

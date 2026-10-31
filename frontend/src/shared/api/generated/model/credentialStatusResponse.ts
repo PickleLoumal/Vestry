@@ -5,8 +5,16 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { CredentialStatusResponseAvailable } from './credentialStatusResponseAvailable'
 import type { CredentialStatusResponseConfigured } from './credentialStatusResponseConfigured'
+import type { CredentialStatusResponseMode } from './credentialStatusResponseMode'
+import type { CredentialStatusResponseModels } from './credentialStatusResponseModels'
+import type { CredentialStatusResponseServiceStatus } from './credentialStatusResponseServiceStatus'
 
 export interface CredentialStatusResponse {
   configured: CredentialStatusResponseConfigured
+  mode?: CredentialStatusResponseMode
+  available?: CredentialStatusResponseAvailable
+  models?: CredentialStatusResponseModels
+  service_status?: CredentialStatusResponseServiceStatus
 }

@@ -44,6 +44,68 @@ class _FakeResponsesClient:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("phase", [None, "final_answer"])
+@pytest.mark.parametrize("structured", [False, True])
+async def test_structured_answer_request_preserves_markdown_and_follow_ups(
+    phase: str | None, structured: bool
+) -> None:
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        RuntimeAssistantMessageDelta,
+        RuntimeCompleted,
+        RuntimeTextDelta,
+    )
+    from vestry.runtime.loop.models import ModelAnswer
+
+    markdown = (
+        "## 有本月收据\n\n附件已读取。\n\n"
+        "| 类别 | 状态 |\n|---|---|\n| 收据 | 已读 |"
+    )
+    actions = [
+        {"kind": "question", "label": "哪些费用有变化", "prompt": "哪些费用有变化"}
+    ]
+    wire_text = (
+        json.dumps(
+            {"markdown": markdown, "suggested_actions": actions}, ensure_ascii=False
+        )
+        if structured
+        else markdown
+    )
+    # Whitespace and individual characters may arrive in separate SSE chunks.
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                *assistant_message_events(" \n", *wire_text, phase=phase),
+                ResponseCompleted(response_id="answer-format", usage={}),
+            ]
+        ]
+    )
+    events = [
+        event
+        async for event in ModelToolLoop(client=client).run(
+            model="deepseek-flash",
+            input=[{"role": "user", "content": "只读查看收据。"}],
+            metadata={"provider": "deepseek"},
+            text=ModelAnswer.response_format(),
+        )
+    ]
+
+    assert len(client.create_calls) == 1
+    assert client.create_calls[0]["text"] == ModelAnswer.response_format()
+    final_text = next(e.text for e in events if isinstance(e, RuntimeTextDelta))
+    assert final_text.strip() == markdown
+    streamed_text = "".join(
+        e.text for e in events if isinstance(e, RuntimeAssistantMessageDelta)
+    )
+    assert streamed_text.strip() == markdown
+    completed = next(e for e in events if isinstance(e, RuntimeCompleted))
+    assert [a.model_dump() for a in completed.suggested_actions] == (
+        actions if structured else []
+    )
+    assert completed.final_response_identity["phase"] == "final_answer"
+
+
+@pytest.mark.asyncio
 async def test_accepted_steer_forces_same_turn_provider_follow_up() -> None:
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
@@ -103,9 +165,8 @@ async def test_accepted_steer_forces_same_turn_provider_follow_up() -> None:
         "role": "system",
         "content": (
             "The user explicitly mentioned these Vestry plugins:\n"
-            "- Budget: `budget-reallocation`\n"
-            "Load each named runtime skill with the Skill tool and use it for "
-            "this follow-up."
+            "- Budget: load runtime skill `budget-reallocation` with Skill.\n"
+            "Use the referenced capabilities for this follow-up."
         ),
     }
     assert client.create_calls[1]["input"][-1] == {

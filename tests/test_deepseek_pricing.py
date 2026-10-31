@@ -44,6 +44,9 @@ def test_peak_boundaries_weekends_holidays_and_timezones(timestamp, rate):
         ("deepseek-v4-pro", "2026-09-14T03:59:59Z", "1.32"),
         ("deepseek-v4-pro", "2026-09-14T04:00:00Z", ".15"),
         ("deepseek-v4-pro-high", "2026-10-12T01:00:00Z", ".30"),
+        ("deepseek-v4-pro", "2026-10-31T07:36:32Z", ".15"),
+        ("deepseek-v4-pro", "2026-10-31T07:36:33Z", ".66"),
+        ("deepseek-v4-pro", "2026-11-02T01:00:00Z", "1.32"),
     ],
 )
 def test_historical_effective_prices_and_redirects(model, timestamp, rate):

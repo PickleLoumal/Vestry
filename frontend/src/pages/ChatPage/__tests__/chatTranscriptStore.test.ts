@@ -1990,3 +1990,20 @@ it.each(historyParityCases)('matches the full transcript for backend-compacted h
   expect(snapshots[1]).toEqual(snapshots[0])
   expect(snapshots[1].historyReady).toBe(true)
 })
+
+it('projects scheduling on start and complete tool details without a result sidecar', () => {
+  vi.useFakeTimers()
+  const owner = new ChatTranscriptStore()
+  const executionGroup = {id:'parallel-1', mode:'parallel' as const,index:0,size:2}
+  const item = {type:'dynamicToolCall' as const,id:'native-1',callId:'exec-1',startedAtMs:12345,namespace:null,tool:'analysis_exec',arguments:{values:[{key:'total',expression:'1 + 2'}]},status:'inProgress' as const,contentItems:null,success:null,durationMs:null,executionGroup}
+  owner.ingestCanonical('thread-1',canonicalTurn('turn/started','inProgress'),1)
+  owner.ingestCanonical('thread-1',{type:'item/started',threadId:'thread-1',turnId:'turn-1',startedAtMs:2,item},2)
+  vi.runAllTimers()
+  expect(owner.getSnapshot('thread-1').messages[0]?.runTimeline?.[0]).toMatchObject({executionGroup,details:{startedAtMs:12345,arguments:item.arguments}})
+  owner.ingestCanonical('thread-1',{type:'item/completed',threadId:'thread-1',turnId:'turn-1',completedAtMs:3,item:{...item,status:'completed',success:true,output:{status:'succeeded',values:[{key:'total',value:'3'}]},summary:'Done'}},3)
+  vi.runAllTimers()
+  const timeline = owner.getSnapshot('thread-1').messages[0]?.runTimeline
+  expect(timeline).toHaveLength(1)
+  expect(timeline?.[0]).toMatchObject({executionGroup,details:{status:'success',arguments:item.arguments,output:{values:[{value:'3'}]}}})
+  owner.clearAll()
+})

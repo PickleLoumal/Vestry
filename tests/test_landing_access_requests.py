@@ -66,6 +66,7 @@ def test_create_access_request_ok(monkeypatch) -> None:
     response = client.post(
         "/landing/access-requests",
         json={"email": _email("founder"), "source": "Hero"},
+        headers={"User-Agent": "client/" + "x" * 763},
     )
 
     assert response.status_code == 200, response.text
@@ -77,6 +78,7 @@ def test_create_access_request_ok(monkeypatch) -> None:
     assert kwargs["email"] == _email("founder")
     # source is normalized to lowercase by the request schema
     assert kwargs["source"] == "hero"
+    assert kwargs["user_agent"] == "client/" + "x" * 763
 
 
 def test_create_access_request_duplicate_is_idempotent(monkeypatch) -> None:
