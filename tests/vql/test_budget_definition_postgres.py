@@ -1,0 +1,190 @@
+"""Authored budget fields depend on plan state, never spending/forecast work."""
+
+import os
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import event
+
+from tests.support.vql_projection import scalar_datasets
+from tests.test_credit_card_lifecycle_postgres import TODAY
+from tests.test_credit_card_lifecycle_postgres import card_case as _card_case
+from tests.vql.test_set_analysis_postgres import assert_proof
+from vestry.application.services.vql import build_domain_engine
+from vestry.ledger.db import initialize_ledger_engine
+from vestry.ledger.repositories.budget import LedgerBudgetRepository
+from vestry.query_session import QuerySession, query_session_scope
+
+card_case = _card_case
+pytestmark = pytest.mark.skipif(
+    not os.getenv("VESTRY_TEST_POSTGRES_DSN"), reason="Requires isolated PostgreSQL"
+)
+
+
+async def test_definition_views_share_one_plan_state_without_execution(
+    card_case, monkeypatch
+):
+    provider = card_case["transactions"]._market_data_provider
+    await LedgerBudgetRepository(market_data_provider=provider).save_plan(
+        scope="this_month",
+        month=TODAY.strftime("%Y-%m"),
+        currency="HKD",
+        total_amount=Decimal("1000"),
+    )
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError(
+            "A definition cannot read spending, commitments or forecasts"
+        )
+
+    for name in (
+        "_plan_expense_flow_rows",
+        "_category_commitments",
+        "_budget_pace_history",
+        "_recent_allocation_stats",
+    ):
+        monkeypatch.setattr(LedgerBudgetRepository, name, forbidden)
+    reads = []
+    original = LedgerBudgetRepository._build_definition_state
+
+    async def observed(self, **kwargs):
+        reads.append(True)
+        return await original(self, **kwargs)
+
+    monkeypatch.setattr(LedgerBudgetRepository, "_build_definition_state", observed)
+    db = await initialize_ledger_engine()
+    statements = []
+
+    def sql(_conn, _cursor, statement, *_args):
+        statements.append(statement)
+
+    event.listen(db.sync_engine, "before_cursor_execute", sql)
+    try:
+        with query_session_scope(
+            QuerySession(), ("budget-definition", str(card_case["ledger"]))
+        ):
+            result = await build_domain_engine(provider).execute(
+                {
+                    "queries": [
+                        {
+                            "name": view,
+                            "domain": "budget",
+                            "view": view,
+                            "parameters": {
+                                "month": TODAY.strftime("%Y-%m"),
+                                "as_of": TODAY.isoformat(),
+                            },
+                        }
+                        for view in (
+                            "definition",
+                            "definition_categories",
+                            "definition_tags",
+                            "definition_leaves",
+                        )
+                    ]
+                }
+            )
+    finally:
+        event.remove(db.sync_engine, "before_cursor_execute", sql)
+    assert len(reads) == 1
+    assert (
+        Decimal(scalar_datasets(result)["definition"]["rows"][0]["total_amount"])
+        == 1000
+    )
+    assert len(statements) < 16
+    print(
+        {"definition_sql_count": len(statements), "definition_source_reads": len(reads)}
+    )
+    assert_proof(result, "definition")
+
+
+async def test_cached_definition_survives_read_snapshot_and_builds_execution(card_case):
+    from vestry.ledger.repositories.category import LedgerCategoryRepository
+
+    provider = card_case["transactions"]._market_data_provider
+    await LedgerCategoryRepository().create(
+        name="Cached budget category", category_type="expense"
+    )
+    repository = LedgerBudgetRepository(market_data_provider=provider)
+    await repository.save_plan(
+        scope="this_month",
+        month=TODAY.strftime("%Y-%m"),
+        currency="HKD",
+        total_amount=Decimal("1000"),
+    )
+    engine = build_domain_engine(provider)
+    parameters = {"month": TODAY.strftime("%Y-%m"), "as_of": TODAY.isoformat()}
+    with query_session_scope(
+        QuerySession(), ("budget-lifetime", str(card_case["ledger"]))
+    ):
+        definition = await engine.execute(
+            {
+                "queries": [
+                    {
+                        "name": "definition",
+                        "domain": "budget",
+                        "view": "definition",
+                        "parameters": parameters,
+                    }
+                ]
+            }
+        )
+        execution = await engine.execute(
+            {
+                "queries": [
+                    {"name": "execution", "domain": "budget", "parameters": parameters}
+                ]
+            }
+        )
+    assert (
+        Decimal(scalar_datasets(definition)["definition"]["rows"][0]["total_amount"])
+        == 1000
+    )
+    assert (
+        Decimal(scalar_datasets(execution)["execution"]["rows"][0]["total_amount"])
+        == 1000
+    )
+    assert_proof(definition, "definition")
+    assert_proof(execution, "execution")
+
+
+@pytest.mark.parametrize("view", ["default", "definition"])
+async def test_budget_period_amount_has_an_owned_duration_for_rate_comparison(
+    card_case, view
+):
+    from vestry.vql.results import result_observations
+
+    provider = card_case["transactions"]._market_data_provider
+    await LedgerBudgetRepository(market_data_provider=provider).save_plan(
+        scope="this_month",
+        month=TODAY.strftime("%Y-%m"),
+        currency="HKD",
+        total_amount=Decimal("1000"),
+    )
+    result = await build_domain_engine(provider).execute(
+        {
+            "queries": [
+                {
+                    "name": "b",
+                    "domain": "budget",
+                    "view": view,
+                    "parameters": {
+                        "month": TODAY.strftime("%Y-%m"),
+                        "as_of": TODAY.isoformat(),
+                    },
+                }
+            ],
+            "metrics": [
+                {"name": "rate", "expression": "b.total_amount / b.period_month_count"}
+            ],
+            "outputs": ["b", "rate"],
+        }
+    )
+    assert Decimal(scalar_datasets(result)["rate"]["rows"][0]["value"]) == 1000
+    observations = result_observations(result)
+    rate_path = result["items"]["rate"]["rows"][0]["cells"]["value"]
+    rate = next(o for o in observations if o.locator == rate_path)
+    assert rate.currency == "HKD"
+    assert rate.per_unit == "month"
+    assert not rate.scenario_id
+    assert_proof(result, "rate")

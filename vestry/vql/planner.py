@@ -1,0 +1,773 @@
+"""Resolve relation and field identities without executing a data read."""
+
+from dataclasses import dataclass, replace
+from graphlib import CycleError, TopologicalSorter
+
+from pydantic import BaseModel, ValidationError
+from pydantic_core import PydanticCustomError
+
+from vestry.vql.catalog import (
+    Catalog,
+    Relation,
+    dynamic_value_schema,
+    qualified_columns,
+)
+from vestry.vql.contracts import (
+    Aggregate,
+    Analytic,
+    AssumptionInput,
+    CurrencyConversion,
+    DateBucket,
+    FactInput,
+    Join,
+    Metric,
+    PeriodEquivalent,
+    Predicate,
+    PredicateGroup,
+    Program,
+    Query,
+    Reuse,
+    RowExpression,
+    SetUnion,
+    View,
+    decode_parameters,
+)
+from vestry.vql.metric_expression import (
+    ColumnExpression,
+    MetricExpression,
+    Operand,
+    RelationCall,
+)
+from vestry.vql.quantity_types import (
+    aggregate_shape,
+    conversion_shape,
+    derived_shape,
+    filtered_columns,
+    projected_columns,
+)
+from vestry.vql.sources import DatabaseReader
+
+
+@dataclass(frozen=True)
+class Read:
+    query: Query
+    relation: Relation
+    parameters: BaseModel
+    where: tuple[Predicate | PredicateGroup, ...] = ()
+    fields: frozenset[str] = frozenset()
+
+    @property
+    def effect(self):
+        return self.relation.bound_effect(self.parameters)
+
+
+@dataclass(frozen=True)
+class Plan:
+    reads: tuple[Read, ...]
+    operators: tuple[Join | View | Metric | SetUnion | Analytic, ...]
+    schemas: dict
+    outputs: tuple[str, ...]
+    consumed: frozenset[str]
+
+
+@dataclass(frozen=True)
+class PreparedQuery:
+    program: Program
+    plan: Plan
+    reused: dict
+    evidence_bindings: dict
+
+
+def operator_references(node):
+    """Declared dependency identities with their authored field locations."""
+    if isinstance(node, SetUnion):
+        return tuple((("sources", i), source) for i, source in enumerate(node.sources))
+    if isinstance(node, Analytic):
+        return ((("source",), node.source),)
+    if isinstance(node, Metric):
+        return tuple(
+            (("expression",), operand.source) for operand in node.bound.references
+        ) + tuple((("expression",), source) for source in node.bound.rate_relations)
+    if isinstance(node, Join):
+        return (("left",), node.left), (("right",), node.right)
+    if isinstance(node, View):
+        return (
+            (("source",), node.source),
+            *(
+                (("derive", i, "rates"), d.rates)
+                for i, d in enumerate(node.derive)
+                if isinstance(d, CurrencyConversion)
+            ),
+            *(
+                (("derive", i, "expression"), source)
+                for i, d in enumerate(node.derive)
+                if isinstance(d, RowExpression)
+                for source in d.bound.rate_relations
+            ),
+        )
+    return ()
+
+
+def numeric_shape(shape):
+    return any(
+        branch.get("type") in {"number", "integer", "quantity"}
+        for branch in (shape, *shape.get("anyOf", []))
+    )
+
+
+def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
+    schemas = {}
+    reads = []
+    parameter_errors = []
+    defaults = {}
+
+    def field(schema, name):
+        if name in schema:
+            return schema[name]
+        # Dynamic map coordinates, such as category amounts by month, are
+        # declared in the catalog rather than learned from a database probe.
+        for prefix, shape in schema.items():
+            declared = dynamic_value_schema(shape)
+            if name.startswith(prefix + ".") and declared is not None:
+                return declared
+        raise ValueError(f"Unknown VQL field {name!r}; available: {', '.join(schema)}")
+
+    groups = (
+        ("queries", program.queries),
+        ("reuse", program.reuse),
+        ("inputs", program.inputs),
+        ("joins", program.joins),
+        ("unions", program.unions),
+        ("windows", program.windows),
+        ("views", program.views),
+        ("metrics", program.metrics),
+    )
+    nodes = {node.name: node for _, group in groups for node in group}
+    locations = {
+        node.name: (group_name, i)
+        for group_name, group in groups
+        for i, node in enumerate(group)
+    }
+    references = {name: operator_references(node) for name, node in nodes.items()}
+    dependencies = {
+        name: tuple(dict.fromkeys(source for _, source in values))
+        for name, values in references.items()
+    }
+    missing = {}
+    for name, values in references.items():
+        for path, source in values:
+            if source not in nodes:
+                missing.setdefault((*locations[name], *path), set()).add(source)
+    for i, name in enumerate(program.outputs or ()):
+        if name not in nodes:
+            missing[("outputs", i)] = {name}
+    if missing:
+        raise ValidationError.from_exception_data(
+            "VQL relation dependencies",
+            [
+                {
+                    "type": PydanticCustomError(
+                        "unknown_relation",
+                        "Unknown relation(s): {relations}",
+                        {"relations": ", ".join(sorted(names))},
+                    ),
+                    "loc": path,
+                    "input": sorted(names),
+                }
+                for path, names in missing.items()
+            ],
+        )
+    consumed = {source for sources in dependencies.values() for source in sources}
+    outputs = tuple(
+        dict.fromkeys(
+            program.outputs
+            if program.outputs is not None
+            else [name for name in nodes if name not in consumed]
+        )
+    )
+
+    def add_node(node):
+        nodes[node.name] = node
+        dependencies[node.name] = tuple(
+            dict.fromkeys(source for _, source in operator_references(node))
+        )
+
+    def temporary(stem):
+        """Allocate compiler symbols in this plan without shadowing source names."""
+        name = stem
+        suffix = 0
+        while name in nodes:
+            suffix += 1
+            name = f"{stem}_{suffix}"
+        return name
+
+    def conversion(call, name, field):
+        if call.operation == "convert_currency":
+            return CurrencyConversion(
+                name=name,
+                op=call.operation,
+                field=field,
+                currency=call.currency,
+                rates=call.rates,
+            )
+        return PeriodEquivalent(
+            name=name,
+            op=call.operation,
+            field=field,
+            per_unit=call.per_unit,
+        )
+
+    def lower_columns(bound, name, derive, occupied, target=None):
+        """Compose row arithmetic and conversions in the same relation."""
+
+        def column_name():
+            candidate = f"__expr_{name}_{len(derive)}"
+            while candidate in occupied:
+                candidate += "_"
+            occupied.add(candidate)
+            return candidate
+
+        fields = []
+        for operand in bound.operands.values():
+            if isinstance(operand, Operand):
+                fields.append(operand.field)
+            else:
+                source_field = lower_columns(operand.argument, name, derive, occupied)
+                output_field = (
+                    target if bound.expression == "x0" and target else column_name()
+                )
+                derive.append(conversion(operand, output_field, source_field))
+                fields.append(output_field)
+        if bound.expression == "x0" and (target is None or target == fields[0]):
+            return fields[0]
+        target = target or column_name()
+        derive.append(
+            ColumnExpression(
+                name=target, expression=bound.expression, fields=tuple(fields)
+            )
+        )
+        return target
+
+    # Nested reductions and conversions become the existing SQL/proof operators.
+    # A shared expression has one node regardless of how many metrics consume it.
+    calls = {}
+
+    def lower_scalar(bound, stem):
+        operands = {}
+        for reference, operand in bound.operands.items():
+            if isinstance(operand, RelationCall):
+                key = operand.key
+                if key not in calls:
+                    if operand.operation in {"period_equivalent", "convert_currency"}:
+                        argument = lower_scalar(operand.argument, stem)
+                        if argument.expression == "x0":
+                            parent = next(iter(argument.operands.values()))
+                        else:
+                            parent_name = temporary(f"__expression_{stem}")
+                            add_node(
+                                Metric.model_construct(
+                                    name=parent_name,
+                                    expression=operand.argument.expression,
+                                ).model_copy(update={"bound": argument})
+                            )
+                            parent = Operand(parent_name, "value")
+                        name = temporary(f"__{operand.operation}_{stem}")
+                        node = View.model_construct(
+                            name=name,
+                            source=parent.source,
+                            derive=[conversion(operand, "value", parent.field)],
+                            columns=["value"],
+                        )
+                    else:
+                        name = temporary(f"__{operand.operation}_{stem}")
+                        refs = operand.argument.references
+                        derive = []
+                        column = lower_columns(
+                            operand.argument, name, derive, {r.field for r in refs}
+                        )
+                        node = View.model_construct(
+                            name=name,
+                            source=refs[0].source,
+                            derive=derive,
+                            aggregates=[
+                                Aggregate(
+                                    name="value", op=operand.operation, field=column
+                                )
+                            ],
+                        )
+                    add_node(node)
+                    calls[key] = Operand(name, "value")
+                operand = calls[key]
+            operands[reference] = operand
+        return MetricExpression(bound.expression, operands)
+
+    for metric in program.metrics:
+        add_node(
+            metric.model_copy(update={"bound": lower_scalar(metric.bound, metric.name)})
+        )
+    try:
+        ordered = tuple(TopologicalSorter(dependencies).static_order())
+    except CycleError as exc:
+        raise ValueError("VQL relation dependencies contain a cycle") from exc
+
+    operators = []
+    for name in ordered:
+        node = nodes[name]
+        if isinstance(node, Query):
+            relation = catalog.resolve(node.domain, node.view)
+            try:
+                for key, factory in relation.parameter_defaults.items():
+                    if key not in node.parameters and (key, factory) not in defaults:
+                        defaults[key, factory] = factory()
+                parameters = decode_parameters(
+                    relation.parameters,
+                    {
+                        **{
+                            key: defaults[key, factory]
+                            for key, factory in relation.parameter_defaults.items()
+                            if key not in node.parameters
+                        },
+                        **node.parameters,
+                    },
+                )
+            except ValidationError as exc:
+                parameter_errors.extend(
+                    [
+                        {
+                            **error,
+                            "type": PydanticCustomError(
+                                error["type"], error["msg"], error.get("ctx")
+                            ),
+                            "loc": (
+                                "queries",
+                                locations[node.name][1],
+                                "parameters",
+                                *error["loc"],
+                            ),
+                        }
+                        for error in exc.errors()
+                    ],
+                )
+            else:
+                reads.append(Read(node, relation, parameters))
+            schemas[name] = dict(relation.columns)
+        elif isinstance(node, (Reuse, FactInput, AssumptionInput)):
+            if name not in reused:
+                raise ValueError(
+                    "Result reuse requires an authenticated source snapshot"
+                )
+            bundle, source_name = reused[name]
+            schemas[name] = bundle["items"][source_name]["columns"]
+        elif isinstance(node, Metric):
+            shapes = [
+                field(schemas[operand.source], operand.field)
+                for operand in node.bound.operands.values()
+            ]
+            if not all(numeric_shape(shape) for shape in shapes):
+                raise ValueError("Numeric expressions require numeric fields")
+            # Discovery plans own field/dependency shape. The executable node
+            # owns the financial expression type and its source parameters.
+            schemas[name] = {"value": {"type": "quantity"}}
+            operators.append(node)
+        elif isinstance(node, SetUnion):
+            schema = dict(schemas[node.sources[0]])
+            coordinates = (
+                "format",
+                "unit",
+                "currency",
+                "currency_field",
+                "per_unit",
+                "per_unit_field",
+                "measure",
+            )
+            for source in node.sources[1:]:
+                other = schemas[source]
+                if schema.keys() != other.keys():
+                    raise ValueError("Union relations require the same named fields")
+                for name, shape in schema.items():
+                    compatible = (
+                        numeric_shape(shape) and numeric_shape(other[name])
+                    ) or shape.get("type") == other[name].get("type")
+                    if not compatible or any(
+                        shape.get(key) != other[name].get(key) for key in coordinates
+                    ):
+                        raise ValueError(
+                            f"Union field {name!r} has incompatible types "
+                            "or financial coordinates"
+                        )
+            schemas[node.name] = schema
+            operators.append(node)
+        elif isinstance(node, Analytic):
+            source = dict(schemas[node.source])
+            for name in (*node.partition_by, *(o.field for o in node.order_by)):
+                field(source, name)
+            result = dict(source)
+            for function in node.functions:
+                if function.name in source:
+                    raise ValueError("Window fields cannot replace source fields")
+                shape = field(source, function.field) if function.field else {}
+                if function.op in {"sum", "mean"} and not numeric_shape(shape):
+                    raise ValueError("Numeric window reductions require numeric fields")
+                result[function.name] = derived_shape(
+                    {"type": "quantity", "unit": "count"}
+                    if function.op in {"count", "row_number", "rank", "dense_rank"}
+                    else {
+                        key: value
+                        for key, value in shape.items()
+                        if key
+                        not in {"currency_field", "per_unit_field", "per_unit_values"}
+                    },
+                    function.name,
+                )
+            schemas[node.name] = result
+            operators.append(node)
+        elif isinstance(node, Join):
+            left, right = schemas[node.left], schemas[node.right]
+            for a, b in node.on.items():
+                field(left, a)
+                field(right, b)
+            schemas[name] = {
+                **qualified_columns(left, "left."),
+                **(
+                    qualified_columns(right, "right.")
+                    if node.how not in {"semi", "anti"}
+                    else {}
+                ),
+            }
+            operators.append(node)
+        else:
+            source = dict(schemas[node.source])
+            derive = []
+            occupied = set(source) | {d.name for d in node.derive}
+            authored_fields = [*source, *(d.name for d in node.derive)]
+            for operation in node.derive:
+                if isinstance(operation, RowExpression):
+                    lower_columns(
+                        operation.bound,
+                        operation.name,
+                        derive,
+                        occupied,
+                        target=operation.name,
+                    )
+                else:
+                    derive.append(operation)
+            node = node.model_copy(
+                update={
+                    "derive": derive,
+                    "columns": authored_fields
+                    if node.columns is None
+                    and not (node.group_by or node.aggregates)
+                    and len(derive) != len(node.derive)
+                    else node.columns,
+                }
+            )
+            for derivation in node.derive:
+                if isinstance(derivation, ColumnExpression):
+                    for operand in derivation.fields:
+                        field(source, operand)
+                    source[derivation.name] = {
+                        "type": "quantity",
+                        "description": derivation.expression,
+                    }
+                    continue
+                shape = field(source, derivation.field)
+                if isinstance(derivation, DateBucket):
+                    if shape.get("format") not in {"date", "date-time"}:
+                        raise ValueError(
+                            "date_bucket requires a calendar date or timestamp field"
+                        )
+                    source[derivation.name] = {"type": "string", "format": "date"}
+                else:
+                    if isinstance(derivation, CurrencyConversion):
+                        for rate_field in ("rate", "base_currency", "quote_currency"):
+                            field(schemas[derivation.rates], rate_field)
+                    else:
+                        if not any(
+                            branch.get("type") in {"number", "integer", "quantity"}
+                            for branch in (shape, *shape.get("anyOf", []))
+                        ):
+                            raise ValueError(
+                                f"{derivation.op} requires a numeric field; "
+                                f"{node.source}.{derivation.field} has schema {shape}"
+                            )
+                        if shape.get("per_unit"):
+                            from vestry.attribution.formula_semantics import (
+                                period_conversion_expression,
+                            )
+
+                            period_conversion_expression(
+                                shape["per_unit"], derivation.per_unit
+                            )
+                    source[derivation.name] = conversion_shape(shape, derivation)
+            for predicate in node.where:
+                for field_name in predicate.fields:
+                    field(source, field_name)
+            source = filtered_columns(source, node.where)
+            result = dict(source)
+            if node.group_by or node.aggregates:
+                result = {f: field(source, f) for f in node.group_by}
+                if node.group_by:
+                    result = projected_columns(source, result)
+                    node = node.model_copy(
+                        update={
+                            "group_by": list(result),
+                            "columns": node.columns
+                            if node.columns is not None
+                            else [*node.group_by, *(a.name for a in node.aggregates)],
+                        }
+                    )
+                for index, aggregate in enumerate(node.aggregates):
+                    shape = field(source, aggregate.field) if aggregate.field else {}
+                    if aggregate.op in {"sum", "mean"} and not numeric_shape(shape):
+                        raise ValueError("Numeric aggregates require numeric fields")
+                    result[aggregate.name] = aggregate_shape(shape, aggregate)
+                    result_shape = result[aggregate.name]
+                    for coordinate in (
+                        "unit_field",
+                        "currency_field",
+                        "per_unit_field",
+                    ):
+                        if coordinate not in result_shape:
+                            continue
+                        original = result_shape[coordinate]
+                        target = (
+                            original
+                            if original in node.group_by
+                            else (
+                                f"__aggregate_{index}_{coordinate.removesuffix('_field')}"
+                            )
+                        )
+                        result_shape[coordinate] = target
+                        result[target] = field(source, original)
+            for order in node.order_by:
+                field(result, order.field)
+            for predicate in node.having:
+                for field_name in predicate.fields:
+                    field(result, field_name)
+            result = filtered_columns(result, node.having)
+            if node.columns is not None:
+                result = projected_columns(
+                    {**result, **{f: field(result, f) for f in node.columns}},
+                    node.columns,
+                )
+            schemas[name] = result
+            operators.append(node)
+    if parameter_errors:
+        raise ValidationError.from_exception_data(
+            "VQL query parameters", parameter_errors
+        )
+    # Bind the whole submitted program once, then schedule only the dependency
+    # closure consumed by its outputs and native presentation.
+    required = set(outputs)
+    pending = list(outputs)
+    while pending:
+        for source in dependencies[pending.pop()]:
+            if source not in required:
+                required.add(source)
+                pending.append(source)
+    reads = {read.query.name: read for read in reads if read.query.name in required}
+    operators = [operator for operator in operators if operator.name in required]
+    consumers = {name: [] for name in required}
+    for name in required:
+        for source in dependencies[name]:
+            consumers[source].append(name)
+
+    def database_read(source, consumer):
+        while source not in outputs and consumers[source] == [consumer]:
+            if source in reads:
+                read = reads[source]
+                if isinstance(
+                    read.relation.execute, DatabaseReader
+                ) and read.relation.execute.accepts(read.parameters):
+                    return read
+                return None
+            previous = nodes[source]
+            if (
+                not isinstance(previous, View)
+                or previous.derive
+                or previous.group_by
+                or previous.aggregates
+                or previous.limit is not None
+            ):
+                return None
+            consumer, source = source, previous.source
+        return None
+
+    selections = {}
+    for index, operator in enumerate(operators):
+        if not isinstance(operator, View) or operator.derive:
+            continue
+        read = database_read(operator.source, operator.name)
+        if read is None:
+            continue
+        pushed = tuple(
+            p for p in operator.where if p.fields <= read.relation.execute.fields.keys()
+        )
+        if pushed:
+            reads[read.query.name] = replace(read, where=(*read.where, *pushed))
+            selections[index] = read.query.name, pushed
+    # Propagate field demand through the logical graph before opening a source.
+    # Stored-field projections/aggregates do not require domain assessment DTOs.
+    demanded = {name: set(schemas[name]) for name in outputs}
+    for operator in reversed(operators):
+        needed = demanded.get(operator.name, set())
+        if isinstance(operator, SetUnion):
+            for source in operator.sources:
+                demanded.setdefault(source, set()).update(needed)
+        elif isinstance(operator, Analytic):
+            derived = {f.name for f in operator.functions}
+            demanded.setdefault(operator.source, set()).update(
+                (set(needed) - derived)
+                | set(operator.partition_by)
+                | {o.field for o in operator.order_by}
+                | {f.field for f in operator.functions if f.field}
+            )
+        elif isinstance(operator, Metric):
+            for operand in operator.bound.operands.values():
+                demanded.setdefault(operand.source, set()).add(operand.field)
+        elif isinstance(operator, Join):
+            demanded.setdefault(operator.left, set()).update(operator.on)
+            demanded.setdefault(operator.right, set()).update(operator.on.values())
+            for prefix, source in (
+                ("left.", operator.left),
+                ("right.", operator.right),
+            ):
+                demanded.setdefault(source, set()).update(
+                    f.removeprefix(prefix) for f in needed if f.startswith(prefix)
+                )
+        else:
+            fields = (
+                set(operator.group_by)
+                | {a.field for a in operator.aggregates if a.field}
+                if operator.group_by or operator.aggregates
+                else set(needed)
+            )
+            fields.update(f for p in operator.where for f in p.fields)
+            if not (operator.group_by or operator.aggregates):
+                fields.update(o.field for o in operator.order_by)
+            for derive in reversed(operator.derive):
+                fields.discard(derive.name)
+                fields.update(
+                    derive.fields
+                    if isinstance(derive, ColumnExpression)
+                    else (derive.field,)
+                )
+                if isinstance(derive, CurrencyConversion):
+                    demanded.setdefault(derive.rates, set()).update(
+                        ("rate", "base_currency", "quote_currency")
+                    )
+            demanded.setdefault(operator.source, set()).update(fields)
+    operators = [
+        operator.model_copy(
+            update={
+                "columns": [
+                    name
+                    for name in operator.columns
+                    if name in demanded.get(operator.name, ())
+                ]
+            }
+        )
+        if isinstance(operator, View)
+        and operator.name not in outputs
+        and operator.columns is not None
+        else operator
+        for operator in operators
+    ]
+    for name, read in reads.items():
+        fields = demanded.get(name, set()) | {f for p in read.where for f in p.fields}
+        for field_name in tuple(fields):
+            shape = field(schemas[name], field_name)
+            schemas[name].setdefault(field_name, shape)
+            fields.update(
+                shape[key]
+                for key in ("unit_field", "currency_field", "per_unit_field")
+                if key in shape
+            )
+        reads[name] = replace(read, fields=frozenset(fields))
+    from vestry.canonical_json import canonical_json_bytes
+
+    source_fields = {}
+    for read in reads.values():
+        identity = (
+            read.relation.producer,
+            canonical_json_bytes(read.parameters.model_dump(mode="json")),
+            canonical_json_bytes([p.model_dump(mode="json") for p in read.where]),
+        )
+        source_fields.setdefault(identity, set()).update(read.fields)
+    reads = {
+        name: replace(
+            read,
+            fields=frozenset(
+                source_fields[
+                    (
+                        read.relation.producer,
+                        canonical_json_bytes(read.parameters.model_dump(mode="json")),
+                        canonical_json_bytes(
+                            [p.model_dump(mode="json") for p in read.where]
+                        ),
+                    )
+                ]
+            ),
+        )
+        for name, read in reads.items()
+    }
+    # All aliases of one native source share its projection and common
+    # predicates. Apply those before source dependencies such as dated quotes;
+    # alias-specific predicates remain in the consumer graph.
+    native = {
+        name
+        for name, read in reads.items()
+        if read.relation.execution == "relation"
+        or (
+            isinstance(read.relation.execute, DatabaseReader)
+            and read.relation.execute.source_kind(read.parameters, read.fields)
+            == "relation"
+        )
+    }
+    native_fields = {}
+    native_predicates = {}
+    for name in native:
+        read = reads[name]
+        identity = (
+            read.relation.producer,
+            canonical_json_bytes(read.parameters.model_dump(mode="json")),
+        )
+        native_fields.setdefault(identity, set()).update(read.fields)
+        if identity not in native_predicates:
+            native_predicates[identity] = read.where
+        else:
+            native_predicates[identity] = tuple(
+                p for p in native_predicates[identity] if p in read.where
+            )
+    for name in native:
+        read = reads[name]
+        identity = (
+            read.relation.producer,
+            canonical_json_bytes(read.parameters.model_dump(mode="json")),
+        )
+        reads[name] = replace(
+            read,
+            where=native_predicates[identity],
+            fields=frozenset(native_fields[identity]),
+        )
+    for index, (name, pushed) in selections.items():
+        applied = reads[name].where if name in native else pushed
+        operator = operators[index]
+        operators[index] = operator.model_copy(
+            update={"where": [p for p in operator.where if p not in applied]}
+        )
+    return Plan(
+        tuple(reads.values()),
+        tuple(operators),
+        {
+            name: filtered_columns(schema, reads[name].where)
+            if name in reads
+            else schema
+            for name, schema in schemas.items()
+            if name in required
+        },
+        outputs,
+        frozenset(
+            source for operator in operators for source in dependencies[operator.name]
+        ),
+    )

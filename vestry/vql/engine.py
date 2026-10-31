@@ -1,0 +1,705 @@
+"""Execute a domain plan once; preserve source coordinates through every view."""
+
+from __future__ import annotations
+
+from contextlib import nullcontext
+from dataclasses import replace
+from decimal import Decimal
+from uuid import uuid4
+
+from pydantic_core import to_jsonable_python
+
+from vestry.attribution.contracts import (
+    CanonicalLiteral,
+    EvidenceDerivationInput,
+    LiteralSemanticKey,
+)
+from vestry.attribution.financial_evidence import format_currency
+from vestry.attribution.scope import (
+    canonical_scope_payload,
+    inherited_source_scope,
+    scope_fingerprint,
+)
+from vestry.attribution.semantic_context import aggregate_context, derivation_origin
+from vestry.attribution.tool_evidence import (
+    EvidenceObservation,
+    VerifiableDerivationObservation,
+)
+from vestry.canonical_json import canonical_json_bytes
+from vestry.query_session import read_source, remember_results
+from vestry.vql.catalog import Catalog, qualified_columns
+from vestry.vql.contracts import (
+    Analytic,
+    CurrencyConversion,
+    Join,
+    Metric,
+    Program,
+    SetUnion,
+)
+from vestry.vql.native_plan import NativePlan, NativeSource
+from vestry.vql.planner import PreparedQuery, compile_plan, operator_references
+from vestry.vql.results import (
+    CapturedSource,
+    reuse_results,
+    seal_result,
+)
+from vestry.vql.sources import DatabaseReader
+from vestry.vql.value_bindings import cell_value
+
+
+class DomainQueryEngine:
+    def __init__(
+        self,
+        catalog: Catalog,
+        *,
+        session_scope,
+        read_context=lambda _reads: nullcontext(),
+    ):
+        self.catalog = catalog
+        self.session_scope = session_scope
+        self.read_context = read_context
+
+    def prepare(self, plan: Program, *, reused=None, evidence_bindings=None):
+        reused = reused or {}
+        compiled = compile_plan(plan, self.catalog, reused)
+        return PreparedQuery(plan, compiled, reused, evidence_bindings or {})
+
+    async def execute(self, arguments):
+        return await self.execute_prepared(
+            self.prepare(Program.model_validate(arguments))
+        )
+
+    async def execute_prepared(self, prepared):
+        # Source captures and completed programs share the run-owned read
+        # lifetime. Repeating a program retains its calculation and field IDs;
+        # it must not rematerialize an identical aggregate with a new identity.
+        identity = (
+            "program",
+            canonical_json_bytes(
+                {
+                    "program": prepared.program.model_dump(mode="json"),
+                    "reads": [
+                        {
+                            "producer": read.relation.producer,
+                            "parameters": read.parameters.model_dump(mode="json"),
+                            "where": [p.model_dump(mode="json") for p in read.where],
+                        }
+                        for read in prepared.plan.reads
+                    ],
+                    "reused": {
+                        name: bundle["items"][source]["result_id"]
+                        for name, (bundle, source) in prepared.reused.items()
+                    },
+                    "bindings": prepared.evidence_bindings,
+                }
+            ),
+        )
+        # External providers and rollback rehearsals own their effects. They
+        # finish before the immutable database snapshot is opened and are not
+        # memoized as pure ledger reads.
+        preloaded = {}
+        for read in prepared.plan.reads:
+            if read.effect in {"external", "rehearsal"}:
+                parameters, key = self._read_arguments(read)
+                if key not in preloaded:
+                    preloaded[key] = (
+                        await self._capture(
+                            read.relation,
+                            read.parameters,
+                            parameters,
+                            read.where,
+                            read.fields,
+                        ),
+                        False,
+                    )
+        async with self.read_context(prepared.plan.reads):
+            if preloaded:
+                bundle, reused = (
+                    await self._execute_prepared(prepared, preloaded),
+                    False,
+                )
+            else:
+                bundle, reused = await read_source(
+                    identity, lambda: self._execute_prepared(prepared)
+                )
+        if reused:
+            bundle = {
+                **bundle,
+                "reads": {"executed": 0, "reused": sum(bundle["reads"].values())},
+            }
+        return remember_results(bundle)
+
+    @staticmethod
+    def _read_arguments(read):
+        parameters = read.parameters.model_dump(mode="json")
+        field_planned = isinstance(read.relation.execute, DatabaseReader)
+        source_kind = (
+            read.relation.execute.source_kind(read.parameters, read.fields)
+            if field_planned
+            else read.relation.execution
+        )
+        return parameters, (
+            read.relation.producer,
+            source_kind,
+            canonical_json_bytes(parameters),
+            canonical_json_bytes([p.model_dump(mode="json") for p in read.where]),
+            # A projected SQL source is a different executable relation. Full
+            # domain-function captures still share their complete source DTO.
+            tuple(sorted(read.relation.execute.projected_fields(read.fields)))
+            if field_planned and source_kind == "relation"
+            else (),
+        )
+
+    async def _execute_prepared(self, prepared, preloaded=None):
+        plan, compiled, reused = prepared.program, prepared.plan, prepared.reused
+        output = {
+            "protocol": "vql/1",
+            "sources": [],
+            "items": {},
+            "observations": [],
+            "plan": plan.model_dump(mode="json"),
+            "outputs": list(compiled.outputs),
+        }
+        observations: dict[str, EvidenceObservation] = {}
+        cache = {}
+        items = output["items"]
+        reuse_results(
+            output,
+            observations,
+            {name: value for name, value in reused.items() if name in compiled.schemas},
+            prepared.evidence_bindings,
+        )
+        capture_indices = {
+            node["capture_id"]: index
+            for index, node in enumerate(output["sources"])
+            if "capture_id" in node
+        }
+        reads = dict(preloaded or {})
+        read_arguments = []
+        for prepared in compiled.reads:
+            parameters, key = self._read_arguments(prepared)
+            read_arguments.append((prepared, parameters, key))
+        # One program owns one transaction/session. SQLAlchemy AsyncSession
+        # must not be shared by concurrent database tasks.
+        for prepared, parameters, key in read_arguments:
+            if key not in reads:
+                reads[key] = await read_source(
+                    key,
+                    lambda r=prepared.relation,
+                    p=prepared.parameters,
+                    a=parameters,
+                    w=prepared.where,
+                    f=prepared.fields: self._capture(r, p, a, w, f),
+                )
+        for prepared, _parameters, key in read_arguments:
+            query, read = prepared.query, prepared.relation
+            if isinstance(reads[key][0], NativeSource):
+                continue
+            if key not in cache:
+                source, _reused = reads[key]
+                if source.capture_id not in capture_indices:
+                    capture_indices[source.capture_id] = len(output["sources"])
+                    output["sources"].append(source.node)
+                cache[key] = capture_indices[source.capture_id]
+            source, _reused = reads[key]
+            items[query.name] = source.bind(
+                (read.domain, read.view), read, cache[key], observations
+            )
+
+        output["reads"] = {
+            "executed": sum(
+                isinstance(result[0], NativeSource) or not result[1]
+                for result in reads.values()
+            ),
+            "reused": sum(
+                not isinstance(result[0], NativeSource) and result[1]
+                for result in reads.values()
+            ),
+        }
+        output["read_sources"] = list(cache.values())
+
+        native_reads = [
+            (read, reads[key][0])
+            for read, _parameters, key in read_arguments
+            if isinstance(reads[key][0], NativeSource)
+        ]
+        if native_reads or compiled.operators:
+            await self._execute_native(
+                plan, compiled, native_reads, output, observations
+            )
+
+        return seal_result(output, observations)
+
+    @staticmethod
+    async def _capture(read, parameters, arguments, where=(), fields=frozenset()):
+        data = (
+            await read.execute(parameters, where=where, fields=fields)
+            if isinstance(read.execute, DatabaseReader)
+            else await read.execute(parameters)
+        )
+        if isinstance(data, NativeSource):
+            return data
+        return CapturedSource.capture(read, arguments, data)
+
+    async def _execute_native(self, program, compiled, reads, output, observations):
+        """Compose source SELECTs through relational consumers before capture.
+
+        Financial expression evaluators consume completed relations. Their
+        operands are the boundary of the SQL graph, alongside requested outputs;
+        no complete source is materialized merely to filter or aggregate it.
+        """
+        native = NativePlan()
+        sources = {read.query.name: source for read, source in reads}
+        for name, source in sources.items():
+            native.source(name, source, compiled.schemas[name])
+        captured = dict(output["items"])
+        for name, item in captured.items():
+            native.captured_result(name, item, observations)
+        errors, unavailable = [], set()
+        for operation in compiled.operators:
+            if any(
+                source in unavailable for _, source in operator_references(operation)
+            ):
+                unavailable.add(operation.name)
+                continue
+            if not isinstance(operation, (SetUnion, Analytic, Join, Metric)):
+                for derivation in operation.derive:
+                    if isinstance(derivation, CurrencyConversion):
+                        async with self.session_scope() as session:
+                            await native.currency_paths(derivation, session)
+            try:
+                if isinstance(operation, SetUnion):
+                    native.union(operation)
+                elif isinstance(operation, Analytic):
+                    native.analytic(operation)
+                elif isinstance(operation, Join):
+                    native.join(operation)
+                elif isinstance(operation, Metric):
+                    native.metric(operation)
+                else:
+                    native.view(operation)
+            except ValueError as exc:
+                # Independent nodes can still be compiled once. Descendants of
+                # an invalid node have no inferred type; reporting them would
+                # repeat the same cause. Nothing executes with a partial graph.
+                errors.append(f"{operation.name}: {exc}")
+                unavailable.add(operation.name)
+        if errors:
+            raise ValueError("VQL compilation errors:\n" + "\n".join(errors))
+        prepared = PreparedQuery(
+            program, replace(compiled, reads=tuple(read for read, _ in reads)), {}, {}
+        )
+        async with self.session_scope() as session:
+            streams = await native.execute(session, compiled.outputs)
+        await native.bind(
+            engine=self,
+            prepared=prepared,
+            sources=sources,
+            streams=streams,
+            output=output,
+            observations=observations,
+            captured=captured,
+        )
+
+    def _join(self, join, items, pairs):
+        left, right = items[join.left], items[join.right]
+        left_ledger = left["scope"].get("ledger_id")
+        right_ledger = right["scope"].get("ledger_id")
+        if left_ledger and right_ledger and left_ledger != right_ledger:
+            raise ValueError("Join sources belong to different ledgers")
+
+        rows = []
+        for row, match in pairs:
+            cells = {"left." + f: p for f, p in row["cells"].items()}
+            cells.update(
+                {"right." + f: p for f, p in match["cells"].items()} if match else {}
+            )
+            rows.append(
+                {
+                    "key": canonical_json_bytes(
+                        [row["key"], match["key"] if match else None]
+                    ).decode("utf-8"),
+                    "cells": cells,
+                }
+            )
+        return {
+            "rows": rows,
+            "source_paths": list(
+                dict.fromkeys([*left["source_paths"], *right["source_paths"]])
+            ),
+            "columns": {
+                **qualified_columns(left["columns"], "left."),
+                **(
+                    qualified_columns(right["columns"], "right.")
+                    if join.how not in {"semi", "anti"}
+                    else {}
+                ),
+            },
+            "default_columns": [
+                *("left." + field for field in left["columns"]),
+                *(
+                    ("right." + field for field in right["columns"])
+                    if join.how not in {"semi", "anti"}
+                    else ()
+                ),
+            ],
+            "grain": [join.cardinality],
+            "meaning": "Explicit key join",
+            "availability": "available"
+            if left["availability"] == right["availability"] == "available"
+            else "partial",
+            "coverage": "complete"
+            if left["coverage"] == right["coverage"] == "complete"
+            else "partial",
+            "scope": {
+                "ledger_id": left_ledger or right_ledger,
+                "left": left["scope"],
+                "right": right["scope"],
+                "join": join.model_dump(exclude={"name", "left", "right"}),
+            },
+        }
+
+    def _bind_dates(self, view, source, observations, output, computed):
+        """Attach date derivations to already computed values and their inputs."""
+        from vestry.attribution.contracts import (
+            DateBucketDerivationDraft,
+            EvidenceDerivationInput,
+        )
+
+        rows = [{**row, "cells": dict(row["cells"])} for row in source["rows"]]
+        columns = dict(source["columns"])
+        values = output.setdefault("derived", {}).setdefault(view.name, [])
+        output.setdefault("derived_scopes", {})
+        start = len(values)
+        values.extend({} for _ in rows)
+        for operation in view.derive:
+            buckets = computed[operation.name]
+            columns[operation.name] = {"type": "string", "format": "date"}
+            for index, (row, bucket) in enumerate(zip(rows, buckets, strict=True)):
+                input_path = row["cells"].get(operation.field)
+                if input_path is None:
+                    continue  # An absent source is not an observed null.
+                path = f"derived.{view.name}.{start + index}.{operation.name}"
+                value = (
+                    bucket.isoformat()
+                    if hasattr(bucket, "isoformat")
+                    else str(bucket)
+                    if bucket is not None
+                    else "null"
+                )
+                values[start + index][operation.name] = (
+                    value if bucket is not None else None
+                )
+                observations[path] = EvidenceObservation(
+                    source="calc",
+                    kind="derived",
+                    label=operation.name,
+                    source_authority="current_run_derivation",
+                    locator=path,
+                    display_value=value,
+                    literal=CanonicalLiteral(
+                        lexical_value=value,
+                        datatype="date" if bucket is not None else "null",
+                        semantic_key=LiteralSemanticKey(
+                            field_id=operation.name,
+                            entity_id=row["key"],
+                        ),
+                    ),
+                    derivation=DateBucketDerivationDraft(
+                        unit=operation.unit,
+                        timezone=operation.timezone,
+                        inputs=(EvidenceDerivationInput(locator=input_path),),
+                    ),
+                    metadata=inherited_source_scope(observations[input_path].metadata),
+                )
+                row["cells"][operation.name] = path
+        return {
+            **source,
+            "rows": rows,
+            "columns": columns,
+            "default_columns": [
+                *(source.get("default_columns") or source["columns"]),
+                *(operation.name for operation in view.derive),
+            ],
+        }
+
+    def _aggregate(
+        self, view, source, observations, output, groups, schema, type_sources
+    ):
+        calculation_id = output.setdefault("calculation_id", uuid4().hex)
+        derived = output.setdefault("derived", {})
+        values = derived.setdefault(view.name, [])
+        scopes = output.setdefault("derived_scopes", {}).setdefault(view.name, [])
+        rows = []
+        columns = {}
+        row_types = []
+        for key, members, aggregates, bindings in groups:
+            row_types.append(bindings)
+            member_keys = [r["key"] for r in members]
+            scope = canonical_scope_payload(
+                to_jsonable_python(
+                    {
+                        **source["scope"],
+                        "selection": {
+                            "where": [p.model_dump(mode="json") for p in view.where],
+                            "group_by": view.group_by,
+                            "group_values": key,
+                            "member_keys": member_keys,
+                        },
+                    }
+                )
+            )
+            scope_hash = scope_fingerprint(scope)
+            scope_locator = f"derived_scopes.{view.name}.{len(scopes)}"
+            scope_record = {
+                "scope_payload": scope,
+                "scope_fingerprint": scope_hash,
+                "count_members": {},
+            }
+            scopes.append(scope_record)
+            metadata = {
+                "scope_kind": "vql_aggregate",
+                "scope_payload": scope,
+                "scope_fingerprint": scope_hash,
+                "source_scope_locator": scope_locator,
+                "member_keys": member_keys,
+                "selection_kind": "relation_aggregate",
+                "member_count": len(member_keys),
+            }
+            cells = {
+                f: members[0]["cells"][f]
+                for f in view.group_by
+                if f in members[0]["cells"]
+            }
+            values.append({})
+            for agg in view.aggregates:
+                label = schema[agg.name]["label"]
+                locators = (
+                    [
+                        r["cells"][agg.field]
+                        for r in members
+                        if cell_value(r, agg.field, observations) is not None
+                    ]
+                    if agg.field
+                    else []
+                )
+                inputs = [observations[p] for p in locators]
+                locator = f"derived.{view.name}.{len(values) - 1}.{agg.name}"
+                if agg.op == "count":
+                    counted_keys = [
+                        r["key"]
+                        for r in members
+                        if not agg.field
+                        or cell_value(r, agg.field, observations) is not None
+                    ]
+                    scope_record["count_members"][agg.name] = counted_keys
+                    value = Decimal(aggregates[agg.name])
+                    observation = EvidenceObservation(
+                        source="ledger",
+                        kind="metric",
+                        label=label,
+                        display_value=str(value),
+                        numeric_value=value,
+                        unit="count",
+                        measure="returned_records",
+                        locator=locator,
+                        metadata={
+                            **metadata,
+                            **aggregate_context(inputs),
+                            **(
+                                {"counted_relation": source["relation"]}
+                                if "relation" in source
+                                else {}
+                            ),
+                            "meaning": source["meaning"],
+                            "operation": "count",
+                            "count_source_locator": (
+                                f"{scope_locator}.count_members.{agg.name}"
+                            ),
+                        },
+                    )
+                elif not inputs:
+                    # PostgreSQL owns the aggregate's NULL, distinct from an
+                    # absent field and from a measured financial zero.
+                    value = None
+                    observation = EvidenceObservation(
+                        source="calc",
+                        kind="observation",
+                        label=label,
+                        locator=locator,
+                        display_value="null",
+                        literal=CanonicalLiteral(
+                            lexical_value="null",
+                            datatype="null",
+                            semantic_key=LiteralSemanticKey(
+                                field_id=agg.name, entity_id=scope_hash
+                            ),
+                        ),
+                        metadata={
+                            **metadata,
+                            "operation": agg.op,
+                            "contributing_count": 0,
+                        },
+                    )
+                elif agg.op in {"min", "max"} and all(o.literal for o in inputs):
+                    from vestry.vql.aggregate_bindings import (
+                        literal_extremum_observation,
+                    )
+
+                    observation = literal_extremum_observation(
+                        operation=agg.op,
+                        inputs=inputs,
+                        value=aggregates[agg.name],
+                        label=label,
+                        locator=locator,
+                        metadata=metadata,
+                    )
+                    value = observation.literal.lexical_value
+                else:
+                    value = Decimal(aggregates[agg.name])
+                    if agg.op in {"min", "max", "median"}:
+                        expression = (
+                            (
+                                f"{agg.op}("
+                                + ",".join(f"x{i}" for i in range(len(inputs)))
+                                + ")"
+                            )
+                            if len(inputs) > 1
+                            else "x0"
+                        )
+                    else:
+                        expression = (
+                            "sum(" + ",".join(f"x{i}" for i in range(len(inputs))) + ")"
+                        )
+                    if agg.op == "mean":
+                        expression = f"({expression}) / {len(inputs)}"
+                    periods = {item.temporal_scope for item in inputs}
+                    entities = {item.entity_scope for item in inputs}
+                    period = next(iter(periods)) if len(periods) == 1 else None
+                    entity = (
+                        next(iter(entities))
+                        if len(entities) == 1
+                        else f"vql_group:{scope_hash}"
+                    )
+                    observation = EvidenceObservation(
+                        **{
+                            **{
+                                key: bindings[agg.name].get(key)
+                                for key in ("unit", "currency", "per_unit", "measure")
+                            },
+                            "allowed_display_quantums": inputs[
+                                0
+                            ].allowed_display_quantums,
+                            "source": "calc",
+                            "source_authority": "current_run_derivation",
+                            "source_revision": f"{calculation_id}:{locator}",
+                            "temporal_scope": period,
+                            "period_id": period,
+                            "entity_scope": entity,
+                            "entity_id": entity,
+                            "metric_id": agg.name,
+                            "label": label,
+                            "display_value": (
+                                format_currency(
+                                    value,
+                                    bindings[agg.name].get("currency"),
+                                    per_unit=bindings[agg.name].get("per_unit"),
+                                    measure=bindings[agg.name].get("measure"),
+                                )
+                                if bindings[agg.name].get("currency")
+                                else str(value)
+                            ),
+                            "numeric_value": value,
+                            "locator": locator,
+                            **derivation_origin(inputs),
+                            "aggregation": agg.op,
+                            "derivation": VerifiableDerivationObservation(
+                                expression=expression,
+                                precision=38,
+                                inputs=tuple(
+                                    EvidenceDerivationInput(locator=p) for p in locators
+                                ),
+                            ),
+                            "metadata": {
+                                **metadata,
+                                **aggregate_context(inputs),
+                                "operation": agg.op,
+                                "is_partial": len(inputs) != len(members)
+                                or source["coverage"] != "complete",
+                                "contributing_count": len(inputs),
+                            },
+                        }
+                    )
+                values[-1][agg.name] = str(value) if value is not None else None
+                observations[locator] = observation
+                cells[agg.name] = locator
+                shape = (
+                    bindings[agg.name]
+                    if observation.literal
+                    else {
+                        "type": "quantity",
+                        "unit": observation.unit,
+                        "currency": observation.currency,
+                        "per_unit": observation.per_unit,
+                        "measure": observation.measure,
+                    }
+                )
+                columns[agg.name] = (
+                    {
+                        key: value
+                        for key, value in columns[agg.name].items()
+                        if shape.get(key) == value
+                    }
+                    if agg.name in columns
+                    else shape
+                )
+            rows.append({"key": scope_hash, "cells": cells})
+        # Each data item owns its type coordinates even when projection/grouping
+        # removes them from the displayed columns. Reuse follows these existing
+        # source cells; no second metadata values or calculation are fabricated.
+        columns = {
+            field: {
+                **schema[field],
+                **columns.get(field, {}),
+            }
+            for field in (*view.group_by, *(a.name for a in view.aggregates))
+        }
+        for aggregate in view.aggregates:
+            shape = columns[aggregate.name]
+            for key in ("unit", "currency", "per_unit"):
+                coordinate = shape.get(key + "_field")
+                if coordinate is None:
+                    continue
+                if shape.get(key) is not None:
+                    shape.pop(key + "_field")
+                    shape.pop(key + "_values", None)
+                    continue
+                origin = type_sources.get(coordinate, coordinate)
+                if origin is None:
+                    # The varying type is owned by each quantity observation;
+                    # its physical SQL parameter is not a domain result field.
+                    shape.pop(key + "_field")
+                    shape.pop(key + "_values", None)
+                    continue
+                columns[coordinate] = source["columns"][origin]
+                for row, types, (_, members, _, _) in zip(
+                    rows, row_types, groups, strict=True
+                ):
+                    value = types[aggregate.name].get(key)
+                    mapping = shape.get(key + "_values", {})
+                    for member in members:
+                        raw = cell_value(member, origin, observations)
+                        if value is not None and mapping.get(raw, raw) == value:
+                            row["cells"][coordinate] = member["cells"][origin]
+                            break
+        return {
+            **source,
+            "rows": rows,
+            "columns": columns,
+            "default_columns": [*view.group_by, *(a.name for a in view.aggregates)],
+            "grain": view.group_by,
+            "meaning": (
+                "Aggregates over the selected relation; scope owns filters and "
+                "membership, and each column owns its units."
+            ),
+        }
