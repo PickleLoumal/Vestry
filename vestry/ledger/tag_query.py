@@ -46,18 +46,6 @@ RETIRED_TRANSACTION_TAGS: frozenset[str] = frozenset(
 _COOKIE_REFUND_PREFIX = "cookie_refund_of:"
 
 
-def bookkeeping_tag_schema_lines() -> list[str]:
-    """Bookkeeping-context lines for canonical transaction proposal tags."""
-    return [
-        (
-            "Budget tags (optional `tags` on transaction proposals): "
-            f"at most one of [{', '.join(CANONICAL_LEDGER_TAGS)}]."
-        ),
-        "Use the exact canonical label; aliases and localized legacy labels are invalid.",
-        "Extra strings in `tags` are allowed as free-form user labels.",
-    ]
-
-
 def _is_retired_tag(tag: str) -> bool:
     return tag in RETIRED_TRANSACTION_TAGS or tag.startswith(_COOKIE_REFUND_PREFIX)
 

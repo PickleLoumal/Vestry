@@ -287,7 +287,13 @@ class AccountModel(Base):
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     type: Mapped[str] = mapped_column(String(32), nullable=False, default="asset")
-    liquidity_class: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    is_liquid: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=lambda context: context.get_current_parameters().get("type", "asset")
+        == "asset",
+        server_default="false",
+    )
     debt_class: Mapped[str | None] = mapped_column(String(32), nullable=True)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     opening_balance: Mapped[Decimal] = mapped_column(
@@ -337,12 +343,10 @@ class AccountModel(Base):
             name="ck_accounts_type_valid",
         ),
         CheckConstraint(
-            "(type = 'asset' AND liquidity_class IN "
-            "('cash', 'marketable', 'restricted', 'illiquid', 'unclassified') "
-            "AND debt_class IS NULL) OR "
-            "(type = 'liability' AND liquidity_class IS NULL AND debt_class IN "
+            "(type = 'asset' AND debt_class IS NULL) OR "
+            "(type = 'liability' AND debt_class IN "
             "('mortgage', 'other', 'unclassified')) OR "
-            "(type = 'credit_card' AND liquidity_class IS NULL AND debt_class IS NULL)",
+            "(type = 'credit_card' AND debt_class IS NULL)",
             name="ck_accounts_financial_classification",
         ),
         CheckConstraint(
@@ -568,7 +572,6 @@ class CreditCardStatementPaymentModel(Base):
         index=True,
     )
     amount: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
-    request_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
     request_payload: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -775,6 +778,7 @@ class JournalEntryModel(Base):
     entry_kind: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     occurred_at: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     primary_category_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         nullable=True,
@@ -804,7 +808,9 @@ class JournalEntryModel(Base):
         DateTime(timezone=True), nullable=True
     )
     status_change_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    mutation_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    mutation_payload: Mapped[dict | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -1037,7 +1043,9 @@ class TransactionAggregateModel(Base):
         index=True,
     )
     idempotency_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    request_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    request_payload: Mapped[dict | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -1134,6 +1142,9 @@ class TransactionSourceIdentityModel(Base):
     )
     entity_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     external_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    source_data_json: Mapped[str] = mapped_column(
+        Text, nullable=False, default="{}", server_default="{}"
+    )
     is_primary: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )
@@ -1172,12 +1183,12 @@ class CurrentTransactionModel(Base):
     type: Mapped[str] = mapped_column(String(32), nullable=False)
     date: Mapped[date] = mapped_column(Date, nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
     external_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
     source_type: Mapped[str] = mapped_column(String(64), nullable=False)
     source_id: Mapped[str] = mapped_column(String(255), nullable=False)
     idempotency_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    request_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     exclude_from_budget: Mapped[bool] = mapped_column(Boolean, nullable=False)
     exclude_from_ei: Mapped[bool] = mapped_column(Boolean, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
@@ -1269,10 +1280,9 @@ class AccountReconciliationModel(Base):
         nullable=True,
         index=True,
     )
-    idempotency_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    idempotency_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     request_kind: Mapped[str] = mapped_column(String(32), nullable=False)
     transaction_date: Mapped[date] = mapped_column(Date, nullable=False)
-    request_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
     request_payload: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
     status: Mapped[str] = mapped_column(
         String(32),
@@ -2494,7 +2504,7 @@ class ProposalApprovalPreferencesORM(Base):
     __table_args__ = (
         CheckConstraint(
             "mode IN ('manual', 'approve_for_me', 'unlimited')",
-            name="ck_proposal_approval_mode"
+            name="ck_proposal_approval_mode",
         ),
     )
 
