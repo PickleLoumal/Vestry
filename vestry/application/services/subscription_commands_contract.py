@@ -1,4 +1,4 @@
-"""One entity per subscription proposal, sharing REST command field contracts."""
+"""Typed subscription changes sharing REST command field contracts."""
 
 from datetime import date
 from typing import Annotated, Literal
@@ -15,7 +15,7 @@ from vestry.presentation.schemas.subscriptions import (
 
 class SubscriptionCreateChange(SubscriptionCreateFields):
     action: Literal["create"]
-    # Tool intake requires explicit decisions even where REST has defaults.
+    # A command records explicit classification and posting decisions.
     category_id: str | None
     tags: list[str]
     auto_post: bool = Field(strict=True)
@@ -39,11 +39,11 @@ SubscriptionChange = Annotated[
 ]
 
 
-class SubscriptionProposalArguments(BaseModel):
+class SubscriptionChanges(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     as_of: date
-    changes: list[SubscriptionChange] = Field(min_length=1, max_length=10)
+    changes: list[SubscriptionChange] = Field(min_length=1)
 
     @field_validator("changes")
     @classmethod

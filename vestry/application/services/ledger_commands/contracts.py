@@ -1,0 +1,270 @@
+"""Typed business intent for native ledger commands."""
+
+from datetime import date
+from decimal import Decimal
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    RootModel,
+    create_model,
+    field_validator,
+    model_validator,
+)
+
+from vestry.application.services.transaction_provenance import (
+    TransactionSource,
+)
+from vestry.presentation.schemas.accounts import (
+    AccountCreateRequest,
+    AccountUpdateRequest,
+)
+from vestry.presentation.schemas.categories import CategoryCreateRequest
+from vestry.presentation.schemas.transactions import (
+    TransactionCreateRequest,
+    TransactionUpdateRequest,
+)
+
+
+class CommandParameters(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class LedgerHistoryRepair(CommandParameters):
+    as_of: date
+    coverage_start: date
+    remove_matched_compensations: bool = False
+
+    @model_validator(mode="after")
+    def chronology(self):
+        if self.coverage_start > self.as_of:
+            raise ValueError("coverage_start must not be after as_of")
+        return self
+
+
+class TransactionWriteRow(TransactionCreateRequest):
+    sources: list[TransactionSource] = Field(
+        default_factory=list,
+        description=(
+            "All external records represented by this transaction, primary first. "
+            "Paired records retain their own account and original fields."
+        ),
+    )
+    balance_effect: Literal["movement", "backfill"] = Field(
+        default="movement",
+        description=(
+            "Movement changes balances. Backfill preserves dated balance "
+            "observations and requires source records."
+        ),
+    )
+
+
+class TransactionRows(CommandParameters):
+    rows: list[TransactionWriteRow] = Field(min_length=1)
+
+
+class TransactionInsert(TransactionRows):
+    ledger_id: str | None = None
+
+
+class AccountInsert(CommandParameters):
+    rows: list[AccountCreateRequest] = Field(min_length=1)
+    ledger_id: str | None = None
+
+
+class CategoryInsert(CommandParameters):
+    rows: list[CategoryCreateRequest] = Field(min_length=1)
+    ledger_id: str | None = None
+
+
+class AccountCreate(CommandParameters):
+    action: Literal["create"]
+    fields: AccountCreateRequest
+
+
+class AccountUpdate(CommandParameters):
+    action: Literal["update"]
+    account_id: str = Field(min_length=1)
+    fields: AccountUpdateRequest = Field(json_schema_extra={"minProperties": 1})
+
+    @model_validator(mode="after")
+    def changed_fields(self):
+        if not self.fields.model_fields_set:
+            raise ValueError("Choose at least one account field to update")
+        return self
+
+
+class AccountDelete(CommandParameters):
+    action: Literal["delete"]
+    account_id: str = Field(min_length=1)
+
+
+class AccountChange(
+    RootModel[
+        Annotated[
+            AccountCreate | AccountUpdate | AccountDelete, Field(discriminator="action")
+        ]
+    ]
+):
+    pass
+
+
+class AccountBalanceTarget(CommandParameters):
+    account_id: str = Field(min_length=1)
+    target_balance: Decimal
+    date: date
+    notes: str | None = None
+
+
+class AccountReconcile(CommandParameters):
+    items: list[AccountBalanceTarget] = Field(min_length=1)
+    memo: str = ""
+
+
+class PaymentWrite(CommandParameters):
+    account_id: str
+    statement_id: str
+    mode: Literal["minimum", "full", "custom"]
+    custom_amount: Decimal | None = Field(default=None, gt=0)
+    funding_account_id: str
+    funding_amount: Decimal | None = Field(default=None, gt=0)
+    payment_date: date
+    memo: str = ""
+
+    @model_validator(mode="after")
+    def custom_payment(self):
+        if (self.mode == "custom") != (self.custom_amount is not None):
+            raise ValueError("custom_amount is required exactly when mode is custom")
+        return self
+
+
+class PaymentStatement(PaymentWrite):
+    as_of: date
+    scope_fingerprint: str
+
+
+class CategoryAllocation(CommandParameters):
+    category_id: str
+    amount: Decimal = Field(ge=0)
+
+
+class TagAllocation(CommandParameters):
+    tag: str
+    amount: Decimal = Field(ge=0)
+
+
+class BudgetScenario(CommandParameters):
+    title: str
+    rationale: str = ""
+    total_amount: Decimal = Field(ge=0)
+    currency: str | None = None
+    allocations: list[CategoryAllocation]
+    tag_allocations: list[TagAllocation]
+
+
+class BudgetPlan(CommandParameters):
+    month: str = Field(pattern=r"^\d{4}-\d{2}$")
+    as_of: date
+    base_source_revision: str | None = None
+    scope_fingerprint: str
+    memo: str = ""
+    scenarios: list[BudgetScenario] = Field(min_length=1)
+
+
+class BudgetCommit(CommandParameters):
+    scope: Literal["this_month", "from_month"]
+    month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    currency: str
+    total_amount: Decimal = Field(ge=0)
+    allocations: list[CategoryAllocation] = Field(default_factory=list)
+    tag_allocations: list[TagAllocation] = Field(default_factory=list)
+
+
+class AccountMutation(
+    RootModel[Annotated[AccountUpdate | AccountDelete, Field(discriminator="action")]]
+):
+    pass
+
+
+class TransactionIdentity(CommandParameters):
+    transaction_id: UUID
+
+
+class TransactionRestore(TransactionIdentity):
+    journal_entry_id: UUID
+
+
+class TransactionRevise(TransactionIdentity):
+    patch: TransactionUpdateRequest
+
+    @model_validator(mode="after")
+    def changed_fields(self):
+        if not self.patch.model_fields_set:
+            raise ValueError("Choose at least one transaction field to update")
+        return self
+
+
+TRANSACTION_EDITABLE_FIELDS: tuple[str, ...] = (
+    "description",
+    "notes",
+    "amount",
+    "currency",
+    "settled_amount",
+    "settled_currency",
+    "fx_fee_amount",
+    "fx_fee_currency",
+    "category_id",
+    "source_account_id",
+    "destination_account_id",
+    "date",
+    "transaction_date",
+    "type",
+    "tags",
+)
+
+
+TransactionChangePatch = create_model(
+    "TransactionChangePatch",
+    __config__=TransactionUpdateRequest.model_config,
+    **{
+        key: (field.annotation, field)
+        for key, field in TransactionUpdateRequest.model_fields.items()
+        if (field.alias or key)
+        in {
+            *TRANSACTION_EDITABLE_FIELDS,
+            "exclude_from_budget",
+            "exclude_from_ei",
+        }
+    },
+)
+
+
+class TransactionChangeArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    transaction_id: UUID
+    expected_journal_entry_id: UUID
+    patch: TransactionChangePatch
+
+    @field_validator("patch")
+    @classmethod
+    def require_changes(cls, patch):
+        if not patch.model_fields_set:
+            raise ValueError("Provide at least one changed field")
+        for key in patch.model_fields_set:
+            if getattr(patch, key) is None and key not in {
+                "notes",
+                "category_id",
+                "destination_account_id",
+                "settled_amount",
+                "settled_currency",
+                "fx_fee_amount",
+                "fx_fee_currency",
+            }:
+                raise ValueError(f"{key} cannot be cleared")
+        TransactionUpdateRequest.model_validate(
+            patch.model_dump(exclude_unset=True, by_alias=True)
+        )
+        return patch

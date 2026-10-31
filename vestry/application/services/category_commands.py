@@ -1,4 +1,4 @@
-"""Category tool contracts and preparation for the shared proposal approval path."""
+"""Category read and command contracts shared by VQL and the application."""
 
 from __future__ import annotations
 
@@ -10,9 +10,11 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from pydantic_core import to_jsonable_python
 from sqlalchemy import select
 
+from vestry.application.services.ledger_commands.context import (
+    require_command_execution,
+)
 from vestry.application.services.proposals import (
     ProposalRevisionContent,
-    require_proposal_execution_context,
 )
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.db import ledger_unit_of_work_scope, session_scope
@@ -47,9 +49,16 @@ CategoryChange = Annotated[
 _CATEGORY_CHANGE = TypeAdapter(CategoryChange)
 
 
-class CategoryProposalArguments(BaseModel):
+class CategoryChanges(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    changes: list[CategoryChange] = Field(min_length=1, max_length=100)
+    changes: list[CategoryChange] = Field(min_length=1)
+
+
+class CategoryMutations(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    changes: list[
+        Annotated[CategoryUpdate | CategoryDelete, Field(discriminator="action")]
+    ] = Field(min_length=1)
 
 
 class CategoryRecord(BaseModel):
@@ -371,9 +380,9 @@ async def category_revision_content(payload, _previous=None) -> ProposalRevision
 
 
 async def execute_category_change(payload: dict[str, Any]) -> dict[str, Any]:
-    execution = require_proposal_execution_context()
+    execution = require_command_execution()
     if execution.session is None:
-        raise RuntimeError("Category approval requires a PostgreSQL unit of work")
+        raise RuntimeError("Category command requires a PostgreSQL unit of work")
     repo = LedgerCategoryRepository()
     session = execution.session
     ledger_id = await repo._resolve_ledger_id(session)

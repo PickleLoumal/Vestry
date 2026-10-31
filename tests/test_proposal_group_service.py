@@ -8,6 +8,9 @@ from decimal import Decimal
 
 import pytest
 
+from vestry.application.services.ledger_commands.context import (
+    require_command_execution,
+)
 from vestry.application.services.proposal_models import (
     ProposalGroupDocument,
     assert_proposal_document_successor,
@@ -18,7 +21,6 @@ from vestry.application.services.proposal_models import (
 from vestry.application.services.proposals import (
     ProposalService,
     ProposalVersionConflictError,
-    require_proposal_execution_context,
 )
 from vestry.application.services.proposals_store import InMemoryProposalStore
 from vestry.ledger.db import session_scope
@@ -744,7 +746,7 @@ async def test_approve_all_rolls_back_every_write_and_retries_once() -> None:
 
     async def _tx(payload: dict[str, object]) -> dict[str, object]:
         nonlocal execution_count, fail_second
-        context = require_proposal_execution_context()
+        context = require_command_execution()
         assert context.session is store.ledger_session
         amount = float(payload["amount"])  # type: ignore[arg-type]
         context.session.transactions.append(amount)
