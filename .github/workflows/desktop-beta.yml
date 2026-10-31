@@ -359,6 +359,8 @@ jobs:
           SENTRY_SIDECAR_DSN: ${{ secrets.SENTRY_SIDECAR_DSN }}
           VESTRY_PROMPT_BUNDLE_URL: ${{ vars.VESTRY_PROMPT_BUNDLE_URL }}
           VESTRY_INFERENCE_GATEWAY_URL: https://vestry-inference.jiangjiajun2003080.workers.dev
+          VESTRY_GMAIL_OAUTH_CLIENT_ID: ${{ secrets.VESTRY_GMAIL_OAUTH_CLIENT_ID }}
+          VESTRY_GMAIL_OAUTH_CLIENT_SECRET: ${{ secrets.VESTRY_GMAIL_OAUTH_CLIENT_SECRET }}
         run: |
           set -euo pipefail
           node desktop/scripts/prepare-public-app-config.mjs desktop/config/app-config.json
