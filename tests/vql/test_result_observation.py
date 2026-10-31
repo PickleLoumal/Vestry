@@ -87,32 +87,52 @@ async def test_selected_stdout_keeps_the_code_result_and_its_evidence(
     projected = json.loads(receipt["diagnostics"]["stdout"]["text"])
     item = next(iter(projected["items"].values()))
     assert item == json.loads(json.dumps(result["items"]["tx"], default=str))
-    assert item["row_count"] == count
+    native_item = result["items"]["tx"]
+    assert native_item["row_count"].value == count
+    assert item["row_count"] == str(native_item["row_count"])
     assert len(item["rows"]) == count
     assert "preview" not in item
     assert len(reads) == 1
-    if not count:
-        return
-    # Consume exactly the native object selected by the program for stdout.
-    cell = item["rows"][0]["amount"]
-    draft = value_anchor(cell["ref"])
+    # Compile the exact presentation printed by code, including an empty count.
+    cell = item["rows"][0]["amount"] if count else item["row_count"]
+    draft = cell
     answer = AnswerAttributor.compile(raw_markdown=draft, evidence=runtime.run.freeze())
-    assert answer.document.plain_text == "1 HKD"
+    assert answer.document.plain_text == ("1 HKD" if count else "0")
     assert all(edge.bindings for edge in answer.attribution.edges)
     checked = verify_answer_snapshot(
         answer, interaction_id="native-test", source_snapshots=tuple(runtime.proofs)
     )
     assert checked.status == "passed", checked.model_dump_json()
-    references = model_references_in(projected, field="tool_output")
-    assert len(references) == 1 + sum(len(row) for row in item["rows"])
+    references = model_references_in(receipt, field="tool_output")
+    assert references == {
+        native_item["ref"],
+        native_item["row_count"].ref,
+        *(
+            cell.ref
+            for row in native_item["rows"]
+            for cell in row.values()
+            if cell.answer_token is not None
+        ),
+    }
+    # Literal names stay plain by contract, but retain their source in the host.
+    source_index = runtime.run.reference_index()
+    for native_row, printed_row in zip(native_item["rows"], item["rows"], strict=True):
+        for name, native_cell in native_row.items():
+            if native_cell.answer_token is None:
+                assert printed_row[name] == str(native_cell.value)
+                assert source_index.evidence_for_reference(native_cell.ref)
     mapping = {
         ref: "v" + str(10000 + index) for index, ref in enumerate(sorted(references))
     }
-    rebound = rebind_model_references(projected, mapping, field="tool_output")
+    rebound = rebind_model_references(receipt, mapping, field="tool_output")
     assert model_references_in(rebound, field="tool_output") == set(mapping.values())
-    assert (
-        next(iter(rebound["items"].values()))["rows"][0]["amount"]["ref"] != cell["ref"]
+    rebound_result = json.loads(rebound["diagnostics"]["stdout"]["text"])
+    rebound_item = next(iter(rebound_result["items"].values()))
+    assert rebound_item["ref"] == mapping[native_item["ref"]]
+    rebound_cell = (
+        rebound_item["rows"][0]["amount"] if count else rebound_item["row_count"]
     )
+    assert rebound_cell != cell
 
 
 @pytest.mark.asyncio

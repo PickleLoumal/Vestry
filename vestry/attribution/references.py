@@ -32,7 +32,7 @@ MODEL_EVIDENCE_MARKER_RE = re.compile(
 _REFERENCE_FIELDS = frozenset(
     {"ref", "refs", "model_ref", "formula_ref", "evidence_ref"}
 )
-_REFERENCE_MARKER_FIELDS = frozenset({"answer_token"})
+_REFERENCE_MARKER_FIELDS = frozenset({"answer_token", "authored_output"})
 
 
 def model_references_in(value: Any, *, field: str = "") -> frozenset[str]:
@@ -93,6 +93,11 @@ def map_model_references(
                 field=(
                     "tool_output"
                     if key == "output" and value.get("type") == "function_call_output"
+                    # The execution stream is code-authored output: native cells
+                    # become reference tokens when printed. It is not retrieved
+                    # source text, which retains its original reference scope.
+                    else "authored_output"
+                    if field == "stdout" and key == "text"
                     else key
                 ),
                 structured_only=structured_only,
@@ -117,7 +122,7 @@ def map_model_references(
         return value
     if field in _REFERENCE_FIELDS and MODEL_EVIDENCE_REFERENCE_RE.fullmatch(value):
         return replace(value)
-    if field == "arguments":
+    if field in {"arguments", "authored_output"}:
         try:
             decoded = json.loads(value)
         except ValueError:
