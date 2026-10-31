@@ -880,8 +880,15 @@ def test_retired_deepseek_preferences_keep_effort_and_feature_flag(model, effort
 
 
 @pytest.mark.parametrize("provider", ["openai", "chatgpt"])
-@pytest.mark.parametrize("model", ["gpt-6.1-terra", "gpt-6-sol"])
-@pytest.mark.parametrize("effort", ["none", "max"])
+@pytest.mark.parametrize(
+    ("model", "effort"),
+    [
+        ("gpt-6.1-terra", "none"),
+        ("gpt-6.1-terra", "max"),
+        ("gpt-6.1-sol", "high"),
+        ("gpt-6.1-sol", "max"),
+    ],
+)
 def test_gpt6_preferences_preserve_model_effort_and_credential_identity(
     provider, model, effort
 ):
@@ -946,3 +953,23 @@ def test_memory_binding_does_not_depend_on_persisted_user_preferences(slot):
     with preferences_scope(None):
         assert preferences.override_for(slot) is None
         assert resolve(slot, prefs=preferences) == resolve(slot)
+
+
+@pytest.mark.parametrize("model", ["gpt-6-luna", "account-model"])
+def test_subscription_preferences_preserve_models_outside_api_allowlist(model):
+    mode = f"chatgpt:{model}:effort:low"
+    prefs = UserModelPreferences.from_payload(
+        {
+            "slots": {
+                "skill_discovery": {
+                    "provider": "chatgpt",
+                    "model": model,
+                    "mode": mode,
+                    "enabled": False,
+                }
+            }
+        }
+    )
+    binding = resolve(ModelSlot.SKILL_DISCOVERY, prefs=prefs)
+    assert (binding.provider, binding.model, binding.mode) == ("chatgpt", model, mode)
+    assert binding.enabled is False

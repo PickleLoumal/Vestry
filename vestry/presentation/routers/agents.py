@@ -2738,7 +2738,9 @@ async def put_model_preferences(
         if not definition.user_configurable:
             continue
         key = f"{entry.provider}:{entry.model}"
-        if key not in definition.allowed_keys:
+        from vestry.runtime.model_routing.catalog import model_allowed_for_slot
+
+        if not model_allowed_for_slot(definition, entry.provider, entry.model):
             raise HTTPException(
                 status_code=400,
                 detail=f"Model {key} is not allowed for slot {slot.value}",
@@ -2751,16 +2753,15 @@ async def put_model_preferences(
         )
         if mode is not None:
             from vestry.orchestrator.chat_model_modes import (
-                chat_model_mode_ids,
-                resolve_chat_model_mode,
+                resolve_chat_model_mode_strict,
             )
 
-            if mode not in chat_model_mode_ids():
+            try:
+                profile = resolve_chat_model_mode_strict(mode)
+            except ValueError as exc:
                 raise HTTPException(
-                    status_code=400,
-                    detail=f"Unknown model mode: {mode}",
-                )
-            profile = resolve_chat_model_mode(mode)
+                    status_code=400, detail=f"Unknown model mode: {mode}"
+                ) from exc
             if (
                 profile.provider.value != entry.provider
                 or profile.provider_model != entry.model

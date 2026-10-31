@@ -36,7 +36,6 @@ from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.runtime import chatgpt_auth
 from vestry.runtime.json_types import normalize_json_input, thaw_json_value
 from vestry.runtime.provider_credentials import resolve_provider_api_key
-from vestry.runtime.providers.openai_models import openai_model
 from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
 
 
@@ -271,28 +270,14 @@ class OpenAIResponsesClient:
             )
 
         options = dict((extra_body or {}).get("provider_options") or {})
-        unknown = set(extra_body or {}) - {"provider_options"}
-        if unknown:
-            raise ValueError(f"Unsupported OpenAI request options: {sorted(unknown)}")
-        unknown_options = set(options) - {
-            "thinking",
-            "reasoning_effort",
-            "reasoning_mode",
-            "verbosity",
-        }
-        if unknown_options:
-            raise ValueError(
-                f"Unsupported OpenAI provider options: {sorted(unknown_options)}"
-            )
+        # Project supported wire fields. Product routing options such as `mode`
+        # are local metadata, not a reason to reject a valid model request.
         reasoning = dict(reasoning or {})
         if "reasoning_effort" in options:
             reasoning["effort"] = options["reasoning_effort"]
         elif options.get("thinking") is False:
             reasoning["effort"] = "none"
-        spec = openai_model(model)
         effort = reasoning.get("effort", "medium")
-        if spec and effort not in spec.efforts:
-            raise ValueError(f"Unsupported reasoning effort for {model}: {effort}")
         if options.get("reasoning_mode"):
             reasoning["mode"] = options["reasoning_mode"]
         reasoning.setdefault("summary", "auto")
@@ -338,10 +323,11 @@ class OpenAIResponsesClient:
                 "verbosity": options["verbosity"],
             }
         if self.provider == "openai":
+            # Runtime metadata stays with local accounting. Sending a second
+            # copy of the query here makes valid input hit metadata size limits.
             for name, value in {
                 "max_output_tokens": max_output_tokens,
                 "max_tool_calls": max_tool_calls,
-                "metadata": metadata,
             }.items():
                 if value is not None:
                     body[name] = value

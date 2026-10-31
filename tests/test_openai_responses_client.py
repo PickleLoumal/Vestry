@@ -120,6 +120,76 @@ def client(handler, **kwargs):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["openai", "chatgpt"])
+async def test_runtime_mode_and_long_metadata_do_not_block_model_input(
+    provider, monkeypatch, usage
+):
+    monkeypatch.setattr(
+        native.chatgpt_auth, "scoped_profile", lambda: ("owner", "profile")
+    )
+    monkeypatch.setattr(
+        native.chatgpt_auth, "access_token", AsyncMock(return_value="oauth")
+    )
+    query = "完整的用户问题" * 200
+    metadata = {
+        "original_query": query,
+        "run_id": "run-long-query",
+        **{f"local-{index}": query for index in range(20)},
+    }
+    bodies = []
+
+    def transport(request):
+        bodies.append(json.loads(request.content))
+        if provider == "chatgpt":
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                stream=Fragments([terminal()]),
+            )
+        return httpx.Response(200, json=response())
+
+    adapter = client(transport, provider=provider)
+    try:
+        await adapter.create(
+            model=MODEL,
+            input=query,
+            metadata=metadata,
+            extra_body={
+                "provider_options": {
+                    "mode": f"{provider}:{MODEL}:effort:high",
+                    "reasoning_effort": "high",
+                }
+            },
+        )
+    finally:
+        await adapter.close()
+    assert bodies[0]["input"] == [{"role": "user", "content": query}]
+    assert bodies[0]["reasoning"]["effort"] == "high"
+    assert "metadata" not in bodies[0]
+    assert "mode" not in bodies[0]
+    assert usage.await_args.kwargs["metadata"] == metadata
+
+
+@pytest.mark.asyncio
+async def test_provider_owns_reasoning_effort_validation():
+    bodies = []
+
+    def transport(request):
+        bodies.append(json.loads(request.content))
+        return httpx.Response(400, json={"error": {"code": "invalid_request_error"}})
+
+    adapter = client(transport)
+    try:
+        with pytest.raises(native.OpenAIResponseError, match="invalid_request_error"):
+            await adapter.create(
+                model=MODEL, input="test", reasoning={"effort": "future-effort"}
+            )
+    finally:
+        await adapter.close()
+    assert bodies[0]["reasoning"]["effort"] == "future-effort"
+
+
+@pytest.mark.asyncio
 async def test_invalid_content_type_and_oversized_stream_close_transport(monkeypatch):
     for content_type, limit, expected in [
         ("text/html", 10000, "invalid_stream"),
@@ -196,16 +266,20 @@ async def test_subscription_quota_strings_and_objects_never_retry_or_change_bill
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("provider", ["openai", "chatgpt"])
 @pytest.mark.parametrize(
-    ("model", "effort"),
+    ("provider", "model", "effort"),
     [
-        (MODEL, "medium"),
-        ("gpt-6.1-terra", "none"),
-        ("gpt-6.1-terra", "max"),
-        ("gpt-6-sol", "none"),
-        ("gpt-6-sol", "max"),
-    ],
+        (provider, model, effort)
+        for provider in ("openai", "chatgpt")
+        for model, effort in (
+            (MODEL, "medium"),
+            ("gpt-6.1-terra", "none"),
+            ("gpt-6.1-terra", "max"),
+            ("gpt-6.1-sol", "high"),
+            ("gpt-6.1-sol", "max"),
+        )
+    ]
+    + [("chatgpt", "account-model", "ultra"), ("chatgpt", "account-model", "default")],
 )
 async def test_native_wire_streaming_and_collecting_share_terminal_validation(
     provider, model, effort, monkeypatch, usage
@@ -229,7 +303,10 @@ async def test_native_wire_streaming_and_collecting_share_terminal_validation(
         )
         body = json.loads(request.content)
         assert body["model"] == model
-        assert body["reasoning"]["effort"] == effort
+        if effort == "default":
+            assert "effort" not in body["reasoning"]
+        else:
+            assert body["reasoning"]["effort"] == effort
         bodies.append(body)
         if not body["stream"]:
             return httpx.Response(200, json=response(model=model))

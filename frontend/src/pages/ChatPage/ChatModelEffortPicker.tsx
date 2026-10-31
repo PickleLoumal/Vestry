@@ -28,6 +28,7 @@ import {
   coerceEffortForProvider,
   effortOptionsForProvider,
   providerForChatModel,
+  withChatGPTModels,
 } from './chatModelSelection'
 
 type ChatModelEffortPickerProps = {
@@ -101,11 +102,19 @@ export function ChatModelEffortPicker({
       ? configured?.chatgpt === true &&
         chatGPTModels.data?.models.some((model) => model.id === provider.providerModel) === true
       : configured?.[provider.provider] === true
-  const currentProvider = providerForChatModel(model)
+  const catalog = [...withChatGPTModels(providers, chatGPTModels.data?.models)]
+  const savedProvider = providerForChatModel(model)
+  if (
+    savedProvider.provider === 'chatgpt' &&
+    !catalog.some((item) => item.key === savedProvider.key)
+  ) {
+    catalog.push(savedProvider)
+  }
+  const currentProvider = catalog.find((item) => item.key === savedProvider.key) ?? savedProvider
   // One visible option per GPT model. New choices prefer an available
   // subscription; the active model keeps its existing credential identity.
   const groups = new Map<string, ChatModelProvider[]>()
-  for (const provider of providers) {
+  for (const provider of catalog) {
     const key = ['openai', 'chatgpt'].includes(provider.provider)
       ? `gpt:${provider.providerModel}`
       : provider.key

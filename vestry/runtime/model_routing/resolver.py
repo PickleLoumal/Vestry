@@ -25,6 +25,7 @@ from vestry.runtime.model_routing.catalog import (
     defaults_from_settings,
     get_option,
     get_slot_definition,
+    model_allowed_for_slot,
 )
 from vestry.runtime.model_routing.preferences import UserModelPreferences
 
@@ -78,6 +79,8 @@ def _default_mode_for_binding(provider: ProviderId, model: str) -> str | None:
 
     if provider == "typesafe":
         return None
+    if provider == "chatgpt":
+        return f"chatgpt:{model}:effort:default"
     provider_name = ProviderName(provider)
     matches = [
         profile
@@ -104,13 +107,10 @@ def _validated_mode(
         return _default_mode_for_binding(provider, model)
 
     from vestry.orchestrator.chat_model_modes import (
-        chat_model_mode_ids,
-        resolve_chat_model_mode,
+        resolve_chat_model_mode_strict,
     )
 
-    if mode not in chat_model_mode_ids():
-        raise ValueError(f"Unknown canonical model mode: {mode}")
-    profile = resolve_chat_model_mode(mode)
+    profile = resolve_chat_model_mode_strict(mode)
     if profile.provider.value != provider or profile.provider_model != model:
         raise ValueError("Model mode does not match its provider/model binding")
     return profile.id
@@ -170,7 +170,7 @@ def resolve(
         mode = f"{model}-effort-{profile.reasoning_effort}"
 
     option = get_option(provider, model)
-    if option is None or option.key not in definition.allowed_keys:
+    if option is None or not model_allowed_for_slot(definition, provider, model):
         origin = "configured" if source == "settings" else source
         raise ValueError(
             f"invalid {origin} model binding for {slot_id.value}: {provider}:{model}"

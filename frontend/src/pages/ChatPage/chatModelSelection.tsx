@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { ChatGPTModel } from '@/shared/api/generated/model'
 import { LEGACY_DEEPSEEK_MODEL_PREFERENCES } from './chatModelPreferenceMigration'
 
 import deepseekIconUrl from '@/assets/icons/deepseek.svg'
@@ -15,7 +16,7 @@ const BrandIcon = ({ src, size = 16 }: { src: string; size?: number }) => (
   />
 )
 
-export const CHAT_REASONING_EFFORTS = ['off', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+export const CHAT_REASONING_EFFORTS = ['default', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const
 export type ChatReasoningEffort = (typeof CHAT_REASONING_EFFORTS)[number]
 
 export type ModelSelection = {
@@ -32,8 +33,8 @@ export type ChatModelProvider = {
   label: string
   icon: (size?: number) => ReactNode
   providerModel: string
-  contextWindow: number
-  maxOutputTokens: number
+  contextWindow: number | null
+  maxOutputTokens: number | null
   supportsVision: boolean
   /** Canonical runtime profile id for each product-visible effort. */
   effortModeIds: Partial<Record<ChatReasoningEffort, string>>
@@ -79,7 +80,8 @@ export const CHAT_MODEL_PROVIDERS: ChatModelProvider[] = [
       { id: 'gpt-6-astra', label: 'GPT-6 Astra', allowsOff: false },
       { id: 'gpt-6-sol', label: 'GPT-6 Sol', allowsOff: true },
       { id: 'gpt-6-luna', label: 'GPT-6 Luna', allowsOff: true },
-    ].map((model): ChatModelProvider => ({
+    ].filter((model) => provider === 'chatgpt' || ['gpt-6.1-sol', 'gpt-6.1-terra'].includes(model.id))
+    .map((model): ChatModelProvider => ({
       key: `${provider}:${model.id}`,
       provider,
       label: model.label,
@@ -89,12 +91,65 @@ export const CHAT_MODEL_PROVIDERS: ChatModelProvider[] = [
       maxOutputTokens: 128_000,
       supportsVision: true,
       effortModeIds: Object.fromEntries(
-        CHAT_REASONING_EFFORTS.filter((effort) => effort !== 'off' || model.allowsOff)
+        CHAT_REASONING_EFFORTS.filter((effort) => !['default', 'minimal', 'ultra'].includes(effort) && (effort !== 'off' || model.allowsOff))
           .map((effort) => [effort, `${provider}:${model.id}:effort:${effort === 'off' ? 'none' : effort}`])
       ),
     }))
   ),
 ]
+
+function chatGPTModelProvider(model: ChatGPTModel): ChatModelProvider {
+  const known = CHAT_MODEL_PROVIDERS.find((item) => item.key === `chatgpt:${model.id}`)
+  const efforts = model.efforts ?? (known
+    ? effortOptionsForProvider(known).map((effort) => effort === 'off' ? 'none' : effort)
+    : [])
+  const supported = efforts
+    .map((effort) => effort === 'none' ? 'off' : effort)
+    .filter((effort): effort is ChatReasoningEffort =>
+      CHAT_REASONING_EFFORTS.includes(effort as ChatReasoningEffort))
+  return {
+    key: `chatgpt:${model.id}`,
+    provider: 'chatgpt',
+    providerModel: model.id,
+    label: model.label ?? known?.label ?? model.id,
+    icon: (size) => <BrandIcon src={openaiIconUrl} size={size} />,
+    contextWindow: model.context_window ?? known?.contextWindow ?? null,
+    maxOutputTokens: model.max_output_tokens ?? known?.maxOutputTokens ?? null,
+    supportsVision: known?.supportsVision ?? false,
+    effortModeIds: Object.fromEntries((supported.length ? supported : ['default']).map(
+      (effort) => [effort, `chatgpt:${model.id}:effort:${effort === 'off' ? 'none' : effort}`]
+    )),
+  }
+}
+
+/** Account discovery supplies subscription choices independently of the API list. */
+export function withChatGPTModels(
+  catalog: ChatModelProvider[],
+  models: ChatGPTModel[] | undefined
+): ChatModelProvider[] {
+  if (!models || !catalog.some((item) => item.provider === 'chatgpt')) return catalog
+  return [
+    ...catalog.filter((item) => item.provider !== 'chatgpt'),
+    ...models.map(chatGPTModelProvider),
+  ]
+}
+
+function subscriptionSelection(
+  id: string
+): { provider: ChatModelProvider; effort: ChatReasoningEffort } | null {
+  const match = /^chatgpt:([^\s:]{1,200}):effort:(default|none|minimal|low|medium|high|xhigh|max|ultra)$/.exec(id)
+  if (!match) return null
+  const [, model, wireEffort] = match
+  const effort = (wireEffort === 'none' ? 'off' : wireEffort) as ChatReasoningEffort
+  const provider = chatGPTModelProvider({
+    id: model,
+    label: model,
+    efforts: [wireEffort],
+    context_window: null,
+    max_output_tokens: null,
+  })
+  return { provider, effort }
+}
 
 export const SETTINGS_MODEL_PROVIDERS = CHAT_MODEL_PROVIDERS
 export const DEFAULT_CHAT_MODEL_ID = 'deepseek-flash-effort-high'
@@ -123,7 +178,7 @@ function providerAndEffortForMode(
       return { provider, effort: null }
     }
   }
-  return null
+  return subscriptionSelection(id)
 }
 
 function selectionFor(provider: ChatModelProvider, id: string): ModelSelection {
@@ -136,10 +191,10 @@ function selectionFor(provider: ChatModelProvider, id: string): ModelSelection {
 }
 
 function resolveModel(id: string): ModelSelection {
-  id = LEGACY_DEEPSEEK_MODEL_PREFERENCES[id] ?? id
-  const resolved = providerAndEffortForMode(id)
+  const normalized = LEGACY_DEEPSEEK_MODEL_PREFERENCES[id] ?? id
+  const resolved = providerAndEffortForMode(normalized)
   if (resolved) {
-    return selectionFor(resolved.provider, id)
+    return selectionFor(resolved.provider, normalized)
   }
   const fallback = providerByKey('deepseek-flash')
   return selectionFor(fallback, DEFAULT_CHAT_MODEL_ID)
@@ -153,6 +208,8 @@ export function providerForChatModel(
   id: string,
   catalog: ChatModelProvider[] = CHAT_MODEL_PROVIDERS
 ): ChatModelProvider {
+  const resolved = providerAndEffortForMode(id, catalog)
+  if (resolved) return resolved.provider
   const selection = resolveModel(id)
   return (
     catalog.find((provider) => provider.provider === selection.provider && provider.providerModel === selection.providerModel) ??
@@ -188,6 +245,12 @@ export function chatModelIdForEffort(
 
 export function chatReasoningEffortLabel(effort: ChatReasoningEffort): string {
   switch (effort) {
+    case 'default':
+      return 'Default'
+    case 'minimal':
+      return 'Minimal'
+    case 'ultra':
+      return 'Ultra'
     case 'off':
       return 'Off'
     case 'low':
@@ -214,7 +277,7 @@ export function coerceEffortForProvider(
   if (provider.effortModeIds.low) return 'low'
   if (provider.effortModeIds.high) return 'high'
   if (provider.effortModeIds.max) return 'max'
-  return 'off'
+  return effortOptionsForProvider(provider)[0] ?? 'off'
 }
 
 export function chatModelModeIdsForProvider(provider: ChatModelProvider): string[] {
