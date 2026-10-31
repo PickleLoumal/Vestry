@@ -65,7 +65,13 @@ def test_valid_provider_key_reaches_storage_unchanged(monkeypatch) -> None:
     )
 
     assert response.status_code == 200
-    assert response.json() == {"configured": {"xai": True}}
+    assert response.json() == {
+        "configured": {"xai": True},
+        "available": {"xai": True},
+        "mode": "direct",
+        "models": {},
+        "service_status": "ready",
+    }
     assert captured == {
         "owner_user_id": "00000000-0000-0000-0000-000000000001",
         "provider": "xai",

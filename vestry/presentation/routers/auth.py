@@ -50,6 +50,7 @@ from vestry.presentation.schemas.auth import (
     UserProfileUpdateRequest,
     UserRuntimeCapabilities,
 )
+from vestry.runtime.online_session import bind_online_session, clear_online_session
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
@@ -132,6 +133,7 @@ async def user_logout(request: Request, response: Response) -> Response:
     from vestry.prompts.receipts import clear_reporting_session
 
     clear_reporting_session()
+    clear_online_session()
     response.delete_cookie(
         key=USER_SESSION_COOKIE_NAME,
         path="/",
@@ -178,6 +180,7 @@ async def sync_user_session(
 
     authorization = request.headers.get("authorization", "")
     if authorization.startswith("Bearer "):
+        bind_online_session(user.actor, authorization[7:])
         bind_reporting_session(user.actor, authorization[7:])
     return _auth_user_response(user)
 
@@ -196,6 +199,7 @@ async def sync_prompt_reporting_session(
         )
     authorization = request.headers.get("authorization", "")
     if authorization.startswith("Bearer "):
+        bind_online_session(user.actor, authorization[7:])
         bind_reporting_session(user.actor, authorization[7:])
     return Response(status_code=204)
 

@@ -1,0 +1,76 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "vestry-inference",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-31",
+  "workers_dev": true,
+  "vars": {
+    "SUPABASE_URL": "https://miederovawqkrcyvtkxk.supabase.co",
+    "SUPABASE_AUDIENCE": "authenticated",
+    "PROVIDER_ROUTES": {
+      "deepseek": {
+        "baseUrl": "https://gateway.ai.cloudflare.com/v1/beff84433e7089ebbe16b001994c44b7/vestry/custom-vestry-deepseek/",
+        "models": [
+          "deepseek-flash",
+          "deepseek-v4-pro"
+        ],
+        "endpoints": {
+          "responses": "responses",
+          "search": "v1/tools/search",
+          "fetch": "v1/tools/fetch"
+        },
+        "maxOutputTokens": 131072,
+        "keySecret": "DEEPSEEK_API_KEY",
+        "keyHeader": "authorization"
+      },
+      "openai": {
+        "baseUrl": "https://gateway.ai.cloudflare.com/v1/beff84433e7089ebbe16b001994c44b7/vestry/openai/",
+        "models": [
+          "gpt-6.1-sol",
+          "gpt-6.1-terra"
+        ],
+        "endpoints": {
+          "responses": "responses",
+          "chat-completions": "chat/completions"
+        },
+        "maxOutputTokens": 128000,
+        "keySecret": "OPENAI_API_KEY",
+        "keyHeader": "authorization"
+      },
+      "typesafe": {
+        "baseUrl": "https://api.typesafe.ai/",
+        "models": [
+          "jev-1.13.0"
+        ],
+        "endpoints": {
+          "systemone": "v1/systemone"
+        },
+        "maxOutputTokens": 1,
+        "keySecret": "TYPESAFE_API_KEY",
+        "keyHeader": "authorization"
+      }
+    }
+  },
+  "ratelimits": [
+    {
+      "name": "USER_RATE_LIMIT",
+      "namespace_id": "1001",
+      "simple": {
+        "limit": 60,
+        "period": 60
+      }
+    }
+  ],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    }
+  },
+  "account_id": "beff84433e7089ebbe16b001994c44b7",
+  "placement": {
+    "region": "aws:us-east-1"
+  }
+}

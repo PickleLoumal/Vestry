@@ -1,0 +1,295 @@
+from __future__ import annotations
+
+import json
+import time
+from unittest.mock import AsyncMock
+
+import httpx
+import jwt
+import pytest
+
+from vestry.config import settings
+from vestry.infrastructure.clients.inference_transport import (
+    inference_http_client,
+    managed_identity,
+)
+from vestry.ledger.tenancy import ledger_owner_scope
+from vestry.runtime.online_session import (
+    bind_online_session,
+    clear_online_session,
+    online_token,
+)
+from vestry.runtime.provider_credentials import (
+    provider_credentials_scope,
+    resolve_provider_api_key,
+)
+
+OWNER = "00000000-0000-0000-0000-000000000001"
+
+
+def token(owner=OWNER, *, expires=None, generation=1):
+    return jwt.encode(
+        {"sub": owner, "exp": expires or time.time() + 3600, "generation": generation},
+        "test-signing-key-that-is-not-used-in-production",
+        algorithm="HS256",
+    )
+
+
+@pytest.fixture(autouse=True)
+def managed(monkeypatch):
+    monkeypatch.setattr(settings, "inference_mode", "managed")
+    monkeypatch.setattr(settings, "inference_gateway_url", "https://inference.example")
+    bind_online_session(OWNER, token())
+    yield
+    clear_online_session()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "provider,path,operation",
+    [
+        ("openai", "/v1/responses", "responses"),
+        ("deepseek", "/responses", "responses"),
+        ("xai", "/v1/responses", "responses"),
+        ("glm", "/api/paas/v4/chat/completions", "chat-completions"),
+        ("qwen", "/v1/chat/completions", "chat-completions"),
+        ("gemini", "/v1beta/openai/chat/completions", "chat-completions"),
+        (
+            "gemini",
+            "/v1beta/models/gemini-test:streamGenerateContent?alt=sse",
+            "stream-generate-content",
+        ),
+        ("typesafe", "/v1/systemone", "systemone"),
+        ("deepseek", "/v1/tools/search", "search"),
+        ("deepseek", "/v1/tools/fetch", "fetch"),
+    ],
+)
+async def test_all_protocols_only_reach_cloud_with_fresh_user_token(
+    provider, path, operation
+):
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(200, json={"ok": True})
+
+    async with inference_http_client(
+        provider, transport=httpx.MockTransport(handler)
+    ) as client:
+        with (
+            ledger_owner_scope(OWNER),
+            provider_credentials_scope({provider: "old-local-key"}),
+        ):
+            for generation in (1, 2):
+                fresh = token(generation=generation)
+                bind_online_session(OWNER, fresh)
+                assert (
+                    resolve_provider_api_key(provider, explicit="explicit-key") == fresh
+                )
+                await client.post(
+                    "https://upstream.example" + path,
+                    json={"state": "unaltered"},
+                    headers={"x-api-key": "secret", "cookie": "private"},
+                )
+                wire = requests[-1]
+                assert (
+                    str(wire.url)
+                    == f"https://inference.example/v1/inference/{provider}/{operation}"
+                )
+                assert wire.headers["authorization"] == f"Bearer {fresh}"
+                assert "x-api-key" not in wire.headers and "cookie" not in wire.headers
+                assert json.loads(wire.content) == {"state": "unaltered"}
+                assert int(wire.headers["content-length"]) == len(wire.content)
+
+
+@pytest.mark.asyncio
+async def test_expiry_account_switch_logout_and_unconfigured_fail_closed(monkeypatch):
+    def no_network(_):
+        pytest.fail("Must reject before network I/O")
+
+    async with inference_http_client(
+        "openai", transport=httpx.MockTransport(no_network)
+    ) as client:
+        with ledger_owner_scope(OWNER):
+            identity = managed_identity("openai")
+            bind_online_session(OWNER, token(generation=2))
+            assert managed_identity("openai") == identity
+            bind_online_session("other", token("other"))
+            assert online_token() is None
+            with pytest.raises(RuntimeError, match="Sign in"):
+                await client.post("https://upstream.example/responses", json={})
+            bind_online_session(OWNER, token(expires=time.time() - 10))
+            assert resolve_provider_api_key("openai", explicit="old-key") is None
+            clear_online_session()
+            with pytest.raises(RuntimeError, match="Sign in"):
+                await client.post("https://upstream.example/responses", json={})
+            monkeypatch.setattr(settings, "inference_gateway_url", None)
+            with pytest.raises(RuntimeError, match="operator"):
+                await client.post("https://upstream.example/responses", json={})
+
+
+@pytest.mark.asyncio
+async def test_openai_native_tool_continuation_survives_token_refresh(monkeypatch):
+    from tests.test_openai_responses_client import MODEL, Fragments, terminal
+    from vestry.infrastructure.clients import openai_responses as native
+    from vestry.infrastructure.clients.responses_types import ResponseCompleted
+
+    monkeypatch.setattr(native, "record_ai_usage", AsyncMock())
+    bodies = []
+
+    def handler(request):
+        assert request.url.host == "inference.example"
+        bodies.append(json.loads(request.content))
+        output = (
+            [
+                {
+                    "type": "function_call",
+                    "id": "fc-1",
+                    "call_id": "call-1",
+                    "name": "calculate",
+                    "arguments": "{}",
+                    "status": "completed",
+                }
+            ]
+            if len(bodies) == 1
+            else None
+        )
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            stream=Fragments([terminal(output)]),
+        )
+
+    http = inference_http_client("openai", transport=httpx.MockTransport(handler))
+    client = native.OpenAIResponsesClient(http_client=http)
+    with ledger_owner_scope(OWNER):
+        events = [
+            e async for e in await client.create(model=MODEL, input="test", stream=True)
+        ]
+        complete = next(e for e in events if isinstance(e, ResponseCompleted))
+        bind_online_session(OWNER, token(generation=2))
+        events = [
+            e
+            async for e in await client.create(
+                model=MODEL,
+                input=[
+                    {
+                        "type": "function_call_output",
+                        "call_id": "call-1",
+                        "output": "42",
+                    }
+                ],
+                continuation_state=complete.continuation_state,
+                stream=True,
+            )
+        ]
+        assert any(isinstance(e, ResponseCompleted) for e in events)
+        assert bodies[-1]["store"] is False
+        assert "previous_response_id" not in bodies[-1]
+    await client.close()
+
+
+def test_old_onboarding_key_checkpoint_maps_to_next_screen():
+    from vestry.onboarding.models import OnboardingState, OnboardingStep
+
+    state = OnboardingState.started(owner_user_id=OWNER)
+    state.current_step = OnboardingStep.API_KEYS
+    assert state.to_dict()["current_step"] == "manual-account"
+    state.draft = {"source": "csv"}
+    assert state.to_dict()["current_step"] == "upload"
+
+
+def test_managed_deepseek_never_tells_user_to_fill_local_keys(monkeypatch):
+    from vestry.infrastructure.clients.deepseek_responses import DeepSeekResponsesClient
+
+    client = DeepSeekResponsesClient(api_key="old-personal-key")
+    with ledger_owner_scope(OWNER):
+        monkeypatch.setattr(settings, "inference_gateway_url", None)
+        assert not client.enabled
+        with pytest.raises(RuntimeError, match="cloud service has not been configured"):
+            client._require_enabled()
+        monkeypatch.setattr(
+            settings, "inference_gateway_url", "https://inference.example"
+        )
+        clear_online_session()
+        with pytest.raises(RuntimeError, match="online AI session"):
+            client._require_enabled()
+
+
+@pytest.mark.asyncio
+async def test_managed_catalog_uses_online_session_and_never_local_credentials(
+    monkeypatch,
+):
+    from tests.test_provider_credentials_router import _provider_credentials_app
+    from vestry.presentation.routers import provider_credentials as router
+
+    async def no_store(*_args):
+        pytest.fail("Managed service must not read or write user provider keys")
+
+    monkeypatch.setattr(router, "credential_status", no_store)
+    monkeypatch.setattr(router, "store_credential", no_store)
+    requests = []
+
+    def catalog(request):
+        requests.append(request)
+        assert request.url == "https://inference.example/v1/models"
+        assert request.headers["authorization"] == f"Bearer {online_token(OWNER)}"
+        return httpx.Response(200, json={"models": {"deepseek": ["deepseek-flash"]}})
+
+    original_client = httpx.AsyncClient
+    # The app test transport is created before replacing only the outbound client.
+    async with original_client(
+        transport=httpx.ASGITransport(_provider_credentials_app()),
+        base_url="http://local",
+    ) as client:
+        monkeypatch.setattr(
+            router.httpx,
+            "AsyncClient",
+            lambda **kwargs: original_client(
+                transport=httpx.MockTransport(catalog), **kwargs
+            ),
+        )
+        response = await client.get("/provider-credentials")
+        assert response.json() == {
+            "mode": "managed",
+            "configured": {},
+            "available": {"deepseek": True},
+            "models": {"deepseek": ["deepseek-flash"]},
+            "service_status": "ready",
+        }
+        assert (
+            await client.put(
+                "/provider-credentials/deepseek", json={"apiKey": "ignored"}
+            )
+        ).status_code == 409
+        clear_online_session()
+        assert (await client.get("/provider-credentials")).json()[
+            "service_status"
+        ] == "sign_in_required"
+        assert len(requests) == 1
+
+
+@pytest.mark.parametrize("effort,expected", [("high", "high"), ("default", "medium")])
+def test_saved_subscription_preferences_use_managed_api_without_new_key(
+    effort, expected
+):
+    from vestry.runtime.model_routing import (
+        ModelSlot,
+        SlotOverride,
+        UserModelPreferences,
+        resolve,
+    )
+
+    prefs = UserModelPreferences(
+        overrides={
+            ModelSlot.SKILL_DISCOVERY: SlotOverride(
+                provider="chatgpt",
+                model="gpt-6.1-sol",
+                mode=f"chatgpt:gpt-6.1-sol:effort:{effort}",
+            )
+        }
+    )
+    binding = resolve(ModelSlot.SKILL_DISCOVERY, prefs=prefs)
+    assert binding.provider == "openai"
+    assert binding.mode == f"openai:gpt-6.1-sol:effort:{expected}"
+    assert "API key" not in binding.label

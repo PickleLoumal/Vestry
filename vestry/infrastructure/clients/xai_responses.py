@@ -15,6 +15,10 @@ from vestry.infrastructure.ai_usage import (
     record_ai_usage,
     reported_active_context_tokens,
 )
+from vestry.infrastructure.clients.inference_transport import (
+    inference_http_client,
+    inference_unavailable_message,
+)
 from vestry.infrastructure.clients.responses_types import (
     AssistantMessagePhase,
     ResponseAssistantMessageDelta,
@@ -182,13 +186,16 @@ class XAIResponsesClient:
     def _require_enabled(self) -> None:
         if not self.enabled:
             raise RuntimeError(
-                "xAI Responses API not configured. "
-                "Set XAI_API_KEY or GROK_API_KEY in config/.env.local"
+                inference_unavailable_message(
+                    "xAI Responses API not configured. "
+                    "Set XAI_API_KEY or GROK_API_KEY in config/.env.local"
+                )
             )
 
     def _get_http(self) -> httpx.AsyncClient:
         if self._http is None or self._http.is_closed:
-            self._http = httpx.AsyncClient(
+            self._http = inference_http_client(
+                "xai",
                 base_url=self._base_url,
                 headers={
                     "Content-Type": "application/json",
@@ -527,9 +534,7 @@ class XAIResponsesClient:
                 if isinstance(item_id, str) and item_id:
                     function_calls[item_id] = {
                         **item,
-                        "_output_index": _event_output_index(
-                            data.get("output_index")
-                        ),
+                        "_output_index": _event_output_index(data.get("output_index")),
                     }
             if isinstance(item, dict) and item.get("type") == "web_search_call":
                 item_id = item.get("id")
@@ -563,9 +568,7 @@ class XAIResponsesClient:
                     output_index = _event_output_index(stored.get("output_index"))
                 native_phase = _native_assistant_message_phase(item.get("phase"))
                 if native_phase is None:
-                    native_phase = _native_assistant_message_phase(
-                        stored.get("phase")
-                    )
+                    native_phase = _native_assistant_message_phase(stored.get("phase"))
                 phase = _assistant_message_phase(native_phase)
                 if isinstance(item_id, str) and item_id and output_index is not None:
                     assistant_messages[item_id] = {
@@ -586,9 +589,7 @@ class XAIResponsesClient:
                     prior = function_calls.get(item_id, {})
                     output_index = _event_output_index(data.get("output_index"))
                     if output_index is None:
-                        output_index = _event_output_index(
-                            prior.get("_output_index")
-                        )
+                        output_index = _event_output_index(prior.get("_output_index"))
                     function_calls[item_id] = {
                         **item,
                         "_output_index": output_index,
@@ -654,9 +655,7 @@ class XAIResponsesClient:
             delta = data.get("delta")
             item_id = data.get("item_id")
             stored = (
-                assistant_messages.get(item_id, {})
-                if isinstance(item_id, str)
-                else {}
+                assistant_messages.get(item_id, {}) if isinstance(item_id, str) else {}
             )
             output_index = _event_output_index(data.get("output_index"))
             if output_index is None:

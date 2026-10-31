@@ -95,14 +95,21 @@ export function ChatModelEffortPicker({
   const credentialStatus = useGetProviderCredentialStatusProviderCredentialsGet({
     query: { staleTime: 15_000 },
   })
-  const configured = credentialStatus.data?.configured
+  const managed = credentialStatus.data?.mode === 'managed'
+  const configured = managed ? credentialStatus.data?.available : credentialStatus.data?.configured
   const chatGPTModels = useChatGPTModels()
   const providerHasKey = (provider: ChatModelProvider): boolean =>
-    provider.provider === 'chatgpt'
-      ? configured?.chatgpt === true &&
-        chatGPTModels.data?.models.some((model) => model.id === provider.providerModel) === true
-      : configured?.[provider.provider] === true
-  const catalog = [...withChatGPTModels(providers, chatGPTModels.data?.models)]
+    managed
+      ? credentialStatus.data?.models?.[
+          provider.provider === 'chatgpt' ? 'openai' : provider.provider
+        ]?.includes(provider.providerModel) === true
+      : provider.provider === 'chatgpt'
+        ? configured?.chatgpt === true &&
+          chatGPTModels.data?.models.some((model) => model.id === provider.providerModel) === true
+        : configured?.[provider.provider] === true
+  const catalog = managed
+    ? providers.filter((provider) => provider.provider !== 'chatgpt')
+    : [...withChatGPTModels(providers, chatGPTModels.data?.models)]
   const savedProvider = providerForChatModel(model)
   if (
     savedProvider.provider === 'chatgpt' &&
@@ -249,7 +256,7 @@ export function ChatModelEffortPicker({
           </div>
         </VestrySelectionMenuContent>
       </Popover>
-      {currentProvider.provider === 'chatgpt' && (
+      {!managed && currentProvider.provider === 'chatgpt' && (
         <span className="inline-flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
           Using ChatGPT plan
           <a

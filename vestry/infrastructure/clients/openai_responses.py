@@ -21,6 +21,12 @@ from openai import APIConnectionError, APIError, APIStatusError, AsyncOpenAI
 
 from vestry.config import settings
 from vestry.infrastructure.ai_usage import normalized_usage_dict, record_ai_usage
+from vestry.infrastructure.clients.inference_transport import (
+    inference_http_client,
+    inference_unavailable_message,
+    managed_identity,
+    managed_inference,
+)
 from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDelta,
     ResponseAssistantMessageDone,
@@ -33,10 +39,13 @@ from vestry.infrastructure.clients.responses_types import (
     response_web_search_activity_from_item,
 )
 from vestry.ledger.tenancy import get_ledger_owner_user_id
+from vestry.logging import get_logger
 from vestry.runtime import chatgpt_auth
 from vestry.runtime.json_types import normalize_json_input, thaw_json_value
 from vestry.runtime.provider_credentials import resolve_provider_api_key
 from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
+
+logger = get_logger(__name__)
 
 
 class OpenAIResponseError(RuntimeError):
@@ -61,6 +70,8 @@ class OpenAIResponseError(RuntimeError):
             )
         super().__init__(message)
         self.code = code
+        if managed_inference() and provider == "chatgpt":
+            provider = "openai"
         self.provider = provider
         self.status_code = status_code
         self.request_id = request_id
@@ -69,6 +80,10 @@ class OpenAIResponseError(RuntimeError):
 
 
 _NONRETRYABLE = {
+    "unsupported_country_region_territory",
+    "account_not_enabled",
+    "model_not_enabled",
+    "operation_not_enabled",
     "insufficient_quota",
     "billing_hard_limit_reached",
     "invalid_api_key",
@@ -195,8 +210,10 @@ class OpenAIResponsesClient:
 
     def _get_http(self) -> httpx.AsyncClient:
         if self._http is None or self._http.is_closed:
-            self._http = httpx.AsyncClient(
-                timeout=httpx.Timeout(self._timeout, connect=15), follow_redirects=False
+            self._http = inference_http_client(
+                "openai",
+                timeout=httpx.Timeout(self._timeout, connect=15),
+                follow_redirects=False,
             )
         return self._http
 
@@ -219,9 +236,16 @@ class OpenAIResponsesClient:
             return token, identity, profile
         key = self._api_key()
         if not key:
-            raise OpenAIResponseError("api_key_not_configured")
+            raise OpenAIResponseError(
+                inference_unavailable_message("api_key_not_configured")
+            )
         owner = get_ledger_owner_user_id() or "deployment"
-        return key, hashlib.sha256(f"{owner}:{key}".encode()).hexdigest(), None
+        identity = (
+            managed_identity(self.provider)
+            if managed_inference()
+            else hashlib.sha256(f"{owner}:{key}".encode()).hexdigest()
+        )
+        return key, identity, None
 
     async def create(
         self,
@@ -406,6 +430,15 @@ class OpenAIResponsesClient:
                     }
                 return
             except APIStatusError as exc:
+                logger.warning(
+                    "openai_request_rejected",
+                    provider=self.provider,
+                    transport_host=exc.request.url.host,
+                    status=exc.status_code,
+                    request_id=exc.response.headers.get("x-request-id"),
+                    cloudflare_ray=exc.response.headers.get("cf-ray"),
+                    cloudflare_placement=exc.response.headers.get("cf-placement"),
+                )
                 if (
                     profile
                     and auth_attempt == 0

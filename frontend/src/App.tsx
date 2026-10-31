@@ -32,7 +32,6 @@ import {
   DreamMemoryPage,
   ProfilePage,
   PrivacyDiagnosticsPage,
-  AiProviderKeysPage,
   AiUsagePage,
   PlanUsagePage,
   AiModelsPage,
@@ -160,7 +159,7 @@ function AppContent() {
                 <Route path="data-controls" element={<PrivacyDiagnosticsPage />} />
                 <Route path="privacy" element={<Navigate to="/settings/data-controls" replace />} />
                 <Route path="ai-models" element={<AiModelsPage />} />
-                <Route path="ai-providers" element={<AiProviderKeysPage />} />
+                <Route path="ai-providers" element={<Navigate to="/settings/ai-models" replace />} />
                 <Route path="ai-usage" element={<AiUsagePage />} />
                 <Route path="plan-usage" element={<PlanUsagePage />} />
                 <Route path="categories" element={<Navigate to="/categories" replace />} />

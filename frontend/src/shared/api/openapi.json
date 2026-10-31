@@ -30727,6 +30727,43 @@
             },
             "type": "object",
             "title": "Configured"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "managed",
+              "direct"
+            ],
+            "title": "Mode",
+            "default": "direct"
+          },
+          "available": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object",
+            "title": "Available"
+          },
+          "models": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Models"
+          },
+          "service_status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "sign_in_required",
+              "not_configured",
+              "unavailable"
+            ],
+            "title": "Service Status",
+            "default": "ready"
           }
         },
         "type": "object",

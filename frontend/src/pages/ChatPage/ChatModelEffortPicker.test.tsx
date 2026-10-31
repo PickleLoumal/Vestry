@@ -8,6 +8,9 @@ import { CHAT_MODEL_PROVIDERS } from './chatModelSelection'
 
 const credentialStatus = vi.hoisted(() => ({
   data: {
+    mode: 'direct' as 'direct' | 'managed',
+    available: {} as Record<string, boolean>,
+    models: {} as Record<string, string[]>,
     configured: {
       glm: true,
       deepseek: false,
@@ -33,6 +36,8 @@ const chatGPTModels = vi.hoisted(() => ({
 }))
 
 beforeEach(() => {
+  credentialStatus.data.mode = 'direct'
+  credentialStatus.data.models = {}
   credentialStatus.data.configured.openai = true
   credentialStatus.data.configured.chatgpt = true
   chatGPTModels.data.models = [{ id: 'gpt-6.1-sol' }]
@@ -266,4 +271,21 @@ it('selects a subscription model outside the API list using account effort level
   await user.click(screen.getByRole('button', { name: 'ModelDeepSeek V4.1 Flash' }))
   await user.click(screen.getByRole('button', { name: 'Account Extra', exact: true }))
   expect(onModelChange).toHaveBeenCalledWith('chatgpt:account-model:effort:low')
+})
+
+it('enables cloud models without local keys and ignores personal subscription models', async () => {
+  credentialStatus.data.mode = 'managed'
+  credentialStatus.data.configured.openai = false
+  credentialStatus.data.configured.chatgpt = false
+  credentialStatus.data.models = { openai: ['gpt-6.1-sol'], deepseek: ['deepseek-flash'] }
+  const user = userEvent.setup()
+  const onModelChange = vi.fn()
+  render(<ChatModelEffortPicker model="deepseek-flash-effort-high" onModelChange={onModelChange} />)
+  await user.click(screen.getByRole('button', { name: 'Select model' }))
+  await user.click(screen.getByRole('button', { name: 'ModelDeepSeek V4.1 Flash' }))
+  expect(screen.getByRole('button', { name: 'GPT-6.1 Sol', exact: true })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'GPT-6.1 Terra', exact: true })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'GPT-6.1 Sol', exact: true }))
+  expect(onModelChange).toHaveBeenLastCalledWith('openai:gpt-6.1-sol:effort:high')
+  expect(screen.queryByText('Using ChatGPT plan')).not.toBeInTheDocument()
 })

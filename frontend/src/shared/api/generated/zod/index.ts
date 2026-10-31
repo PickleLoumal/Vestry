@@ -27038,8 +27038,19 @@ export const GetProviderCredentialStatusProviderCredentialsGetHeader = zod.objec
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const getProviderCredentialStatusProviderCredentialsGetResponseModeDefault = `direct`
+export const getProviderCredentialStatusProviderCredentialsGetResponseServiceStatusDefault = `ready`
+
 export const GetProviderCredentialStatusProviderCredentialsGetResponse = zod.object({
   configured: zod.record(zod.string(), zod.boolean()),
+  mode: zod
+    .enum(['managed', 'direct'])
+    .default(getProviderCredentialStatusProviderCredentialsGetResponseModeDefault),
+  available: zod.record(zod.string(), zod.boolean()).optional(),
+  models: zod.record(zod.string(), zod.array(zod.string())).optional(),
+  service_status: zod
+    .enum(['ready', 'sign_in_required', 'not_configured', 'unavailable'])
+    .default(getProviderCredentialStatusProviderCredentialsGetResponseServiceStatusDefault),
 })
 
 /**
@@ -27059,8 +27070,19 @@ export const PutProviderCredentialProviderCredentialsProviderPutBody = zod.objec
   apiKey: zod.string().min(1).max(putProviderCredentialProviderCredentialsProviderPutBodyApiKeyMax),
 })
 
+export const putProviderCredentialProviderCredentialsProviderPutResponseModeDefault = `direct`
+export const putProviderCredentialProviderCredentialsProviderPutResponseServiceStatusDefault = `ready`
+
 export const PutProviderCredentialProviderCredentialsProviderPutResponse = zod.object({
   configured: zod.record(zod.string(), zod.boolean()),
+  mode: zod
+    .enum(['managed', 'direct'])
+    .default(putProviderCredentialProviderCredentialsProviderPutResponseModeDefault),
+  available: zod.record(zod.string(), zod.boolean()).optional(),
+  models: zod.record(zod.string(), zod.array(zod.string())).optional(),
+  service_status: zod
+    .enum(['ready', 'sign_in_required', 'not_configured', 'unavailable'])
+    .default(putProviderCredentialProviderCredentialsProviderPutResponseServiceStatusDefault),
 })
 
 /**

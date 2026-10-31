@@ -442,6 +442,8 @@ function createWindow(): BrowserWindow {
       webviewTag: false,
       allowRunningInsecureContent: false,
       experimentalFeatures: false,
+      // The authenticated SDK also serves local background Agent work.
+      backgroundThrottling: false,
     },
   })
 
@@ -453,7 +455,16 @@ function createWindow(): BrowserWindow {
   }
   win.on('resize', captureWindow)
   win.on('move', captureWindow)
-  win.on('close', () => { captureWindow(); if (win === mainWindow) saveWorkspace() })
+  win.on('close', event => {
+    captureWindow()
+    if (win === mainWindow) saveWorkspace()
+    // Packaged macOS keeps local agents alive in the Dock. Retain their existing
+    // authenticated renderer too; quit/update still use RuntimeLifecycle.
+    if (process.platform === 'darwin' && win === mainWindow && unbindQuitLifecycle && !runtimeIsStopping()) {
+      event.preventDefault()
+      win.hide()
+    }
+  })
   const contentsId = win.webContents.id
   win.once('closed', () => {
     rendererBootstraps.delete(contentsId)
@@ -1014,6 +1025,8 @@ function sidecarEnvironment(): Record<string, string | undefined> {
     VESTRY_DESKTOP_LIFECYCLE: app.isPackaged ? '1' : undefined,
     VESTRY_DESKTOP_DEV: app.isPackaged ? undefined : process.env.VESTRY_DESKTOP_DEV ?? '1',
     VESTRY_RUNTIME_MODE: 'local_app',
+    VESTRY_INFERENCE_MODE: 'managed',
+    VESTRY_INFERENCE_GATEWAY_URL: appConfig.inference?.gatewayUrl ?? process.env.VESTRY_INFERENCE_GATEWAY_URL,
     VESTRY_PROMPT_SOURCE: appConfig.prompts?.bundleUrl ? 'proxy' : process.env.VESTRY_PROMPT_SOURCE,
     VESTRY_PROMPT_BUNDLE_URL: appConfig.prompts?.bundleUrl ?? process.env.VESTRY_PROMPT_BUNDLE_URL,
     VESTRY_PROMPT_LABEL: appConfig.prompts?.label ?? 'production',
@@ -1465,6 +1478,7 @@ function handleDesktopBootFailure(error: unknown): void {
   clearTimeout(updaterStartupRetry)
   updaterController?.dispose()
   unbindQuitLifecycle?.()
+  unbindQuitLifecycle = undefined
   // Startup failure has no admitted user work. Reap only this launcher's owned
   // runtime, then bypass the interactive drain which requires a healthy backend.
   void (sidecar?.stop() ?? Promise.resolve()).catch(error => {
@@ -1476,7 +1490,7 @@ function handleDesktopBootFailure(error: unknown): void {
 app.whenReady().then(() => boot().catch(handleDesktopBootFailure))
 
 app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) focusOrCreateMainWindow()
+  focusOrCreateMainWindow()
 })
 
 app.on('window-all-closed', () => {

@@ -75,6 +75,12 @@ export function buildPublicAppConfig(environment) {
     throw new Error('Prompt distribution URL must be a credential-free /runtime/prompts endpoint')
   }
 
+  const inferenceGatewayUrl = requiredValue(environment, 'VESTRY_INFERENCE_GATEWAY_URL')
+  const inferenceUrl = requireHttpsUrl(inferenceGatewayUrl, 'AI service URL')
+  if (inferenceUrl.username || inferenceUrl.password || inferenceUrl.search || inferenceUrl.hash) {
+    throw new Error('AI service URL must be credential-free')
+  }
+
   requireHttpsUrl(supabaseUrl, 'Desktop Supabase URL')
   const sentryHosts = [
     requireDeSentryDsn(rendererDsn, 'Renderer Sentry DSN').hostname,
@@ -89,6 +95,12 @@ export function buildPublicAppConfig(environment) {
     supabaseUrl,
     supabasePublishableKey,
     prompts: { bundleUrl: promptBundleUrl, label: 'production' },
+    inference: { gatewayUrl: inferenceGatewayUrl },
+    // Google Desktop OAuth clients are public clients. No user tokens belong here.
+    ...(environment.VESTRY_GMAIL_OAUTH_CLIENT_ID ? { gmail: {
+      clientId: environment.VESTRY_GMAIL_OAUTH_CLIENT_ID,
+      clientSecret: environment.VESTRY_GMAIL_OAUTH_CLIENT_SECRET || undefined,
+    } } : {}),
     sentry: {
       enabled: true,
       desktopDsn,

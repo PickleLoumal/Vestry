@@ -7449,6 +7449,26 @@ export interface components {
             configured: {
                 [key: string]: boolean;
             };
+            /**
+             * Mode
+             * @default direct
+             * @enum {string}
+             */
+            mode: "managed" | "direct";
+            /** Available */
+            available?: {
+                [key: string]: boolean;
+            };
+            /** Models */
+            models?: {
+                [key: string]: string[];
+            };
+            /**
+             * Service Status
+             * @default ready
+             * @enum {string}
+             */
+            service_status: "ready" | "sign_in_required" | "not_configured" | "unavailable";
         };
         /**
          * CreditCardCycleSpendingProgress

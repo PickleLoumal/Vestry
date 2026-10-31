@@ -23,6 +23,10 @@ from vestry.infrastructure.ai_usage import (
     reported_active_context_tokens,
     resolve_ai_usage_context,
 )
+from vestry.infrastructure.clients.inference_transport import (
+    inference_http_client,
+    inference_unavailable_message,
+)
 from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDelta,
     ResponseAssistantMessageDone,
@@ -1575,13 +1579,17 @@ class DeepSeekResponsesClient:
         credential = self._credential()
         if credential is None:
             raise RuntimeError(
-                "DeepSeek API not configured. Set DEEPSEEK_API_KEY in config/.env.local"
+                inference_unavailable_message(
+                    "DeepSeek API not configured. "
+                    "Set DEEPSEEK_API_KEY in config/.env.local"
+                )
             )
         return credential
 
     def _get_http(self) -> httpx.AsyncClient:
         if self._http is None or self._http.is_closed:
-            self._http = httpx.AsyncClient(
+            self._http = inference_http_client(
+                "deepseek",
                 timeout=httpx.Timeout(self._timeout, connect=30),
             )
         return self._http

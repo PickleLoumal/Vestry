@@ -17,6 +17,7 @@ from contextvars import ContextVar, Token
 from dataclasses import dataclass
 from typing import Literal
 
+from vestry.config import settings
 from vestry.runtime.model_routing.catalog import (
     DEFAULT_VISION_MODE,
     DEFAULT_VISION_MODEL,
@@ -156,6 +157,19 @@ def resolve(
         if definition.has_enable_flag and override.enabled is not None:
             enabled = override.enabled
 
+    # Retained API model preferences use the platform account after migration.
+    if (
+        settings.inference_mode == "managed"
+        and provider == "chatgpt"
+        and get_option("openai", model) is not None
+    ):
+        provider = "openai"
+        mode = (
+            _default_mode_for_binding(provider, model)
+            if not mode or mode.endswith(":effort:default")
+            else mode.replace("chatgpt:", "openai:", 1)
+        )
+
     # DeepSeek retired these API models; preserve the selected effort at cutover.
     if provider == "deepseek" and model in {
         "deepseek-v4-flash",
@@ -190,6 +204,8 @@ def resolve(
     mode = _validated_mode(mode, provider=provider, model=model)
 
     label = option.label if option is not None else model
+    if settings.inference_mode == "managed":
+        label = label.removesuffix(" (API key)")
     return ResolvedModelBinding(
         slot=slot_id,
         provider=provider,

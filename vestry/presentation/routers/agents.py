@@ -2664,11 +2664,16 @@ def _model_preferences_response(
         ModelOptionSchema(
             provider=option.provider,
             model=option.model,
-            label=option.label,
+            label=(
+                option.label.removesuffix(" (API key)")
+                if settings.inference_mode == "managed"
+                else option.label
+            ),
             key=option.key,
         )
         for option in MODEL_OPTIONS
         if option.key in allowed
+        and (settings.inference_mode != "managed" or option.provider != "chatgpt")
     ]
     return ModelPreferencesResponse(
         version=prefs.version,

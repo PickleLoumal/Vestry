@@ -1,0 +1,263 @@
+import { createRemoteJWKSet, jwtVerify, customFetch } from 'jose'
+import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
+import { deepSeekGatewayCost } from './deepseek-cost.js'
+
+const MAX_BODY = 8 * 1024 * 1024
+const OPERATIONS = new Set([
+  'responses',
+  'chat-completions',
+  'systemone',
+  'search',
+  'fetch',
+])
+const PROVIDERS = new Set(['openai', 'deepseek', 'qwen', 'typesafe'])
+const error = (status, code) =>
+  Response.json({ error: { message: code, type: 'vestry_gateway', code } }, { status })
+
+export function createAuthenticator(fetchJwks = fetch) {
+  const jwks = new Map()
+  return async function verifyUser(request, env) {
+    const bearer = request.headers.get('authorization')
+    if (!bearer?.startsWith('Bearer ')) throw new Error('unauthenticated')
+    const issuer = `${env.SUPABASE_URL.replace(/\/$/, '')}/auth/v1`
+    let keys = jwks.get(issuer)
+    if (!keys) {
+      keys = createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks.json`), {
+        [customFetch]: fetchJwks,
+      })
+      jwks.set(issuer, keys)
+    }
+    const { payload } = await jwtVerify(bearer.slice(7), keys, {
+      issuer,
+      audience: env.SUPABASE_AUDIENCE || 'authenticated',
+      algorithms: ['ES256', 'RS256'],
+      requiredClaims: ['sub', 'exp', 'iat'],
+    })
+    if (
+      payload.role !== 'authenticated' ||
+      payload.is_anonymous === true ||
+      !/^[0-9a-f-]{36}$/i.test(payload.sub)
+    )
+      throw new Error('unauthenticated')
+    return payload.sub
+  }
+}
+
+function routesFor(env) {
+  const routes =
+    typeof env.PROVIDER_ROUTES === 'string'
+      ? JSON.parse(env.PROVIDER_ROUTES)
+      : env.PROVIDER_ROUTES || {}
+  for (const [provider, route] of Object.entries(routes)) {
+    const origin = new URL(route.baseUrl)
+    if (
+      origin.protocol !== 'https:' ||
+      origin.username ||
+      origin.password ||
+      origin.search ||
+      origin.hash
+    )
+      throw new Error('invalid upstream')
+    if (
+      !PROVIDERS.has(provider) ||
+      !Array.isArray(route.models) ||
+      !route.models.every((m) => typeof m === 'string' && /^[a-zA-Z0-9._-]+$/.test(m)) ||
+      !['authorization', 'x-api-key'].includes(route.keyHeader) ||
+      !Number.isSafeInteger(route.maxOutputTokens) ||
+      route.maxOutputTokens <= 0
+    )
+      throw new Error('invalid routes')
+    for (const [operation, path] of Object.entries(route.endpoints || {})) {
+      if (
+        !OPERATIONS.has(operation) ||
+        typeof path !== 'string' ||
+        !/^[a-zA-Z0-9_./:{}?=&-]+$/.test(path) ||
+        path.startsWith('/') ||
+        path.includes('..') ||
+        path.includes('://') ||
+        path.includes('#')
+      )
+        throw new Error('invalid route')
+    }
+  }
+  return routes
+}
+
+// Dependencies are explicit so tests exercise the real policy and streaming
+// boundary without contacting a model or using production credentials.
+export function createGateway({
+  authenticate = createAuthenticator(),
+  upstreamFetch = fetch,
+} = {}) {
+  const app = new Hono()
+  app.onError(() => error(503, 'service_unavailable'))
+  app.notFound(() => error(404, 'unknown_route'))
+  app.use('/v1/*', async (c, next) => {
+    const request = c.req.raw,
+      env = c.env
+    let userId
+    try {
+      userId = await authenticate(request, env)
+    } catch {
+      return error(401, 'sign_in_required')
+    }
+    if (
+      env.ALLOWED_USER_IDS &&
+      !env.ALLOWED_USER_IDS.split(',')
+        .map((x) => x.trim())
+        .includes(userId)
+    ) {
+      return error(403, 'account_not_enabled')
+    }
+    let routes
+    try {
+      routes = routesFor(env)
+    } catch {
+      return error(503, 'service_configuration_invalid')
+    }
+    c.set('userId', userId)
+    c.set('routes', routes)
+    await next()
+  })
+  app.get('/v1/models', (c) => {
+    const routes = c.get('routes'),
+      env = c.env
+    const models = Object.fromEntries(
+      Object.entries(routes)
+        .filter(([, route]) => env[route.keySecret])
+        .map(([provider, route]) => [provider, route.models])
+    )
+    return Response.json({ models }, { headers: { 'cache-control': 'no-store' } })
+  })
+  app.use(
+    '/v1/inference/*',
+    bodyLimit({ maxSize: MAX_BODY, onError: () => error(413, 'request_too_large') })
+  )
+  app.all('/v1/inference/:provider/:operation', async (c) => {
+    const request = c.req.raw,
+      env = c.env,
+      routes = c.get('routes'),
+      userId = c.get('userId')
+    const { provider, operation } = c.req.param()
+    const route = routes[provider]
+    if (!route || !env[route.keySecret]) return error(503, 'model_service_unavailable')
+    if (operation === 'health' && ['GET', 'HEAD'].includes(request.method))
+      return new Response(null, { status: 204 })
+    if (request.method !== 'POST') return error(405, 'method_not_allowed')
+    const endpoint = route.endpoints?.[operation]
+    if (!endpoint) return error(403, 'operation_not_enabled')
+    if (!env.USER_RATE_LIMIT) return error(503, 'rate_limit_not_configured')
+    const { success } = await env.USER_RATE_LIMIT.limit({ key: userId })
+    if (!success) return error(429, 'request_limit_reached')
+    let body
+    try {
+      body = await c.req.json()
+    } catch {
+      return error(400, 'invalid_request_body')
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body))
+      return error(400, 'invalid_request_body')
+    const isTool = operation === 'search' || operation === 'fetch'
+    const model = body.model
+    if (!isTool && !route.models.includes(model)) return error(403, 'model_not_enabled')
+    // Shared provider accounts only expose stateless inference. Conversation
+    // persistence and tool execution stay on the signed-in user's device.
+    if (body.previous_response_id || body.conversation || body.background === true)
+      return error(400, 'local_history_required')
+    if (operation === 'responses') body.store = false
+    if (!isTool && operation !== 'systemone') {
+      const target = body
+      const field = operation === 'responses'
+          ? 'max_output_tokens'
+          : 'max_completion_tokens' in body
+            ? 'max_completion_tokens'
+            : 'max_tokens'
+      if (typeof target !== 'object' || Array.isArray(target))
+        return error(400, 'invalid_generation_config')
+      const value = target[field] ?? route.maxOutputTokens
+      if (!Number.isSafeInteger(value) || value < 1 || value > route.maxOutputTokens)
+        return error(400, 'output_limit_exceeded')
+      target[field] = value
+      if (
+        body.max_tokens > route.maxOutputTokens ||
+        body.max_completion_tokens > route.maxOutputTokens
+      )
+        return error(400, 'output_limit_exceeded')
+    }
+    const url = new URL(
+      endpoint.replace('{model}', encodeURIComponent(model || '')),
+      route.baseUrl
+    )
+    const headers = {
+      'content-type': 'application/json',
+      [route.keyHeader]: `${route.keyHeader === 'authorization' ? 'Bearer ' : ''}${env[route.keySecret]}`,
+    }
+    if (url.origin === 'https://gateway.ai.cloudflare.com') {
+      if (!env.CF_AIG_TOKEN) return error(503, 'analytics_gateway_not_configured')
+      // Identity comes only from the verified Supabase JWT. Never forward
+      // client gateway headers: they could change attribution or log payloads.
+      headers['cf-aig-authorization'] = `Bearer ${env.CF_AIG_TOKEN}`
+      headers['cf-aig-metadata'] = JSON.stringify({ user_id: userId, provider, operation })
+      headers['cf-aig-collect-log'] = 'true'
+      headers['cf-aig-collect-log-payload'] = 'false'
+      headers['cf-aig-skip-cache'] = 'true'
+      headers['cf-aig-no-wholesale'] = 'true'
+      // The local provider adapter already owns retries.
+      headers['cf-aig-max-attempts'] = '1'
+      if (provider === 'deepseek' && !isTool) {
+        const pricing = deepSeekGatewayCost(model)
+        if (!pricing) return error(503, 'model_pricing_unavailable')
+        headers['cf-aig-custom-cost'] = JSON.stringify(pricing.rates)
+        headers['cf-aig-metadata'] = JSON.stringify({
+          user_id: userId, provider, operation, pricing_version: pricing.version,
+        })
+      }
+      if (operation === 'chat-completions' && body.stream === true) {
+        body.stream_options = { ...body.stream_options, include_usage: true }
+      }
+    }
+    let upstream
+    try {
+      upstream = await upstreamFetch(url.toString(), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        redirect: 'manual',
+        signal: request.signal,
+      })
+    } catch {
+      return error(502, 'model_connection_failed')
+    }
+    if (upstream.status >= 300 && upstream.status < 400) {
+      await upstream.body?.cancel()
+      return error(502, 'upstream_redirect_rejected')
+    }
+    if (!upstream.ok) {
+      // Log only known error categories and request correlation, never provider
+      // messages, request bodies, tokens or arbitrary upstream response fields.
+      const detail = await upstream.clone().json().catch(() => null)
+      const code = detail?.error?.code
+      console.warn({
+        event: 'inference_upstream_error',
+        provider,
+        status: upstream.status,
+        code: ['unsupported_country_region_territory', 'permission_denied',
+          'invalid_api_key', 'model_not_found', 'insufficient_quota'].includes(code)
+          ? code : 'unclassified_provider_error',
+        requestId: upstream.headers.get('x-request-id'),
+      })
+    }
+    const responseHeaders = new Headers({ 'cache-control': 'no-store' })
+    for (const name of [
+      'content-type', 'retry-after', 'x-request-id', 'request-id',
+      'cf-aig-log-id', 'cf-aig-request-id',
+    ]) {
+      if (upstream.headers.has(name)) responseHeaders.set(name, upstream.headers.get(name))
+    }
+    return new Response(upstream.body, { status: upstream.status, headers: responseHeaders })
+  })
+  return app
+}
+
+export default createGateway()

@@ -1,0 +1,16 @@
+{
+  "name": "@vestry/inference-gateway",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "hono": "^4.13.14",
+    "jose": "^6.1.0"
+  },
+  "devDependencies": {
+    "wrangler": "4.151.3"
+  }
+}

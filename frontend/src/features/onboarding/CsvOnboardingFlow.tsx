@@ -17,18 +17,14 @@ import {
   useState,
 } from 'react'
 
-import deepseekLogoUrl from '@/assets/icons/deepseek-color.svg'
-import typesafeLogoUrl from '@/assets/icons/typesafe-color.svg'
 import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import { AccountLabelWithLast4 } from '@/components/accounts/AccountLabelWithLast4'
 import { VestryLogo } from '@/components/brand/VestryLogo'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { ArrowDown01Icon, ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
-import { DesktopApiKeysCard } from '@/components/desktop/DesktopApiKeysCard'
 import { TimezoneMapSelectDialog } from '@/components/profile/TimezoneMapSelectDialog'
 import { getTimezoneDisplayParts } from '@/components/profile/timezoneDisplay'
-import { SubscriptionBrandMark } from '@/components/subscriptions/SubscriptionBrandMark'
 import { Button } from '@/components/ui/Button'
 import { UserApiError } from '@/lib/userClient'
 import { cn } from '@/lib/utils'
@@ -170,7 +166,6 @@ const STEP_NAMES: Record<CsvOnboardingStep, string> = {
 }
 
 const BASE_STEPS: CsvOnboardingStep[] = [
-  'api-keys',
   'manual-account',
   'categories',
   'financial-picture',
@@ -179,7 +174,6 @@ const BASE_STEPS: CsvOnboardingStep[] = [
 ]
 
 const CSV_STEPS: CsvOnboardingStep[] = [
-  'api-keys',
   'upload',
   'accounts',
   'categories',
@@ -422,7 +416,13 @@ export function CsvOnboardingFlow({
   const reduceMotion = useReducedMotion()
   const finishShake = useAnimationControls()
   const reviewCardRef = useRef<HTMLDivElement>(null)
-  const [step, setStep] = useState<CsvOnboardingStep>(initialStep)
+  const [step, setStep] = useState<CsvOnboardingStep>(
+    initialStep === 'api-keys'
+      ? initialSource === 'csv'
+        ? 'upload'
+        : 'manual-account'
+      : initialStep
+  )
   const [previewStep, setPreviewStep] = useState<CsvOnboardingStep | null>(null)
   const progressPreviewId = useId()
   const [prefill, setPrefill] = useState<CsvOnboardingPrefill | undefined>(initialPrefill)
@@ -481,7 +481,6 @@ export function CsvOnboardingFlow({
   const previewHasContent = [
     'profile-setup',
     'profile',
-    'api-keys',
     'manual-account',
     'accounts',
     'categories',
@@ -570,11 +569,7 @@ export function CsvOnboardingFlow({
         accountEditor.accountIndex === undefined
           ? undefined
           : nextValues.accounts[accountEditor.accountIndex]
-      const account = createAccountFromDraft(
-        current.form,
-        nextValues.timezone,
-        saved
-      )
+      const account = createAccountFromDraft(current.form, nextValues.timezone, saved)
       return {
         ...nextValues,
         accounts:
@@ -847,7 +842,10 @@ export function CsvOnboardingFlow({
       <header className="electron-drag-region fixed inset-x-0 top-0 z-30 grid h-20 grid-cols-[1fr_minmax(0,24rem)_1fr] items-center gap-6 bg-surface-soft px-6 sm:px-10">
         <VestryLogo className="electron-no-drag size-8 shrink-0" shape="rounded" />
         {step !== 'complete' ? (
-          <nav aria-label="Setup progress" className="electron-no-drag flex w-full max-w-sm min-w-0 gap-1.5">
+          <nav
+            aria-label="Setup progress"
+            className="electron-no-drag flex w-full max-w-sm min-w-0 gap-1.5"
+          >
             {steps.map((candidate, index) => (
               <div
                 key={candidate}
@@ -914,24 +912,7 @@ export function CsvOnboardingFlow({
                           </span>
                         </div>
                       ) : null}
-                      {candidate === 'api-keys' ? (
-                        <div
-                          role="img"
-                          aria-label="TypeSafe and DeepSeek"
-                          className="onboarding-provider-fan onboarding-provider-fan--preview"
-                        >
-                          <SubscriptionBrandMark
-                            name="TypeSafe"
-                            iconUrl={typesafeLogoUrl}
-                            className="onboarding-provider-tile onboarding-provider-tile--typesafe"
-                          />
-                          <SubscriptionBrandMark
-                            name="DeepSeek"
-                            iconUrl={deepseekLogoUrl}
-                            className="onboarding-provider-tile onboarding-provider-tile--deepseek"
-                          />
-                        </div>
-                      ) : null}
+
                       {candidate === 'manual-account' || candidate === 'accounts' ? (
                         values.accounts.length ? (
                           <div className="flex max-w-[min(40rem,calc(100vw-3rem))] gap-3 overflow-x-auto px-2 pt-1 pb-3">
@@ -1216,7 +1197,9 @@ export function CsvOnboardingFlow({
                             className="pointer-events-none absolute -inset-1 rounded-lg border border-dashed border-border-strong"
                           />
                         </span>
-                        <span className="onboarding-section-title text-muted-foreground">New account</span>
+                        <span className="onboarding-section-title text-muted-foreground">
+                          New account
+                        </span>
                       </button>
                     </motion.li>
                   ) : null}
@@ -1243,35 +1226,6 @@ export function CsvOnboardingFlow({
                     : 'max-w-sm'
             )}
           >
-            {step === 'api-keys' ? (
-              <div>
-                <div aria-hidden className="onboarding-provider-fan">
-                  <SubscriptionBrandMark
-                    name="TypeSafe"
-                    iconUrl={typesafeLogoUrl}
-                    size="lg"
-                    className="onboarding-provider-tile onboarding-provider-tile--typesafe"
-                  />
-                  <SubscriptionBrandMark
-                    name="DeepSeek"
-                    iconUrl={deepseekLogoUrl}
-                    size="lg"
-                    className="onboarding-provider-tile onboarding-provider-tile--deepseek"
-                  />
-                </div>
-                <StepHeading title="Connect your AI providers" />
-                <DesktopApiKeysCard
-                  appearance="onboarding"
-                  onBack={includeProfileSetup ? goBack : undefined}
-                  onContinue={goForward}
-                />
-                {error ? (
-                  <p role="alert" className="onboarding-detail mt-3 text-red-ink">
-                    {error}
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
             {step === 'profile-setup' ? (
               <form
                 className="mx-auto w-full max-w-[320px]"
@@ -1353,7 +1307,10 @@ export function CsvOnboardingFlow({
                       aria-haspopup="dialog"
                       disabled={busy}
                       onClick={() => setTimezonePickerOpen(true)}
-                      className={cn(fieldClassName, 'flex items-center justify-between gap-2 text-left')}
+                      className={cn(
+                        fieldClassName,
+                        'flex items-center justify-between gap-2 text-left'
+                      )}
                     >
                       <span className="flex min-w-0 items-center gap-2">
                         <span className="shrink-0 tabular-nums text-subtle">
@@ -1629,9 +1586,7 @@ export function CsvOnboardingFlow({
                     </div>
                   </div>
                   <fieldset>
-                    <legend className="onboarding-label mb-2 text-strong">
-                      Income stability
-                    </legend>
+                    <legend className="onboarding-label mb-2 text-strong">Income stability</legend>
                     <div className="overflow-hidden rounded-[10px] border border-border bg-background">
                       {[
                         { value: 'stable', label: 'Stable' },

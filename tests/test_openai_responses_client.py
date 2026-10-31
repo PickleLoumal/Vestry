@@ -672,3 +672,25 @@ async def test_native_client_completes_real_model_tool_loop_with_schema_repair(u
         assert sum(isinstance(event, RuntimeCompleted) for event in events) == 1
     finally:
         await transport_client.close()
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "unsupported_country_region_territory",
+        "model_not_enabled",
+        "account_not_enabled",
+        "operation_not_enabled",
+    ],
+)
+def test_forbidden_reason_is_preserved_without_provider_message(code):
+    failure = native._error(
+        {"error": {"code": code, "message": "private-provider-message"}},
+        provider="openai",
+        status=403,
+        headers={"x-request-id": "req-test"},
+    )
+    assert failure.code == code
+    assert failure.request_id == "req-test"
+    assert failure.retryable is False
+    assert "private-provider-message" not in str(failure)

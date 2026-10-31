@@ -111,11 +111,6 @@ export const PrivacyDiagnosticsPage = preloadable(() =>
     default: module.PrivacyDiagnosticsPage,
   }))
 )
-export const AiProviderKeysPage = preloadable(() =>
-  import('@/pages/AiProviderKeysPage').then((module) => ({
-    default: module.AiProviderKeysPage,
-  }))
-)
 export const AiUsagePage = preloadable(() =>
   import('@/pages/AiUsagePage').then((module) => ({ default: module.AiUsagePage }))
 )
@@ -169,7 +164,6 @@ const menuPages = {
   '/settings/icons': IconSettingsPage,
   '/settings/data-controls': PrivacyDiagnosticsPage,
   '/settings/ai-models': AiModelsPage,
-  '/settings/ai-providers': AiProviderKeysPage,
   '/settings/ai-usage': AiUsagePage,
   '/settings/plan-usage': PlanUsagePage,
   '/settings/skills': SkillsPage,

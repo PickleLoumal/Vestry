@@ -4,16 +4,20 @@ const mocks = vi.hoisted(() => ({
   post: vi.fn(),
   subscribe: vi.fn(),
   unsubscribe: vi.fn(),
+  initialize: vi.fn(),
+  startAutoRefresh: vi.fn(),
+  stopAutoRefresh: vi.fn(),
 }))
 vi.mock('@/lib/supabaseClient', () => ({
   getSupabaseAccessContext: mocks.context,
-  getSupabaseClient: () => ({ auth: { onAuthStateChange: mocks.subscribe } }),
+  getSupabaseClient: () => ({ auth: { onAuthStateChange: mocks.subscribe, initialize: mocks.initialize, startAutoRefresh: mocks.startAutoRefresh, stopAutoRefresh: mocks.stopAutoRefresh } }),
 }))
 vi.mock('@/lib/userClient', () => ({ userClient: { post: mocks.post } }))
 import { startPromptReporting } from './promptReporting'
 let stop: (() => void) | undefined
 beforeEach(() => {
   vi.useFakeTimers()
+  mocks.initialize.mockResolvedValue({})
   mocks.context.mockResolvedValue({ accessToken: 'first', userId: 'a' })
   mocks.post.mockResolvedValue(undefined)
   mocks.subscribe.mockReturnValue({
@@ -24,6 +28,7 @@ afterEach(() => {
   stop?.()
   stop = undefined
   vi.useRealTimers()
+  Object.defineProperty(window, 'vestryDesktop', { configurable: true, value: undefined })
   vi.resetAllMocks()
 })
 it('binds on startup and refresh, ignores another account, cleans up on logout', async () => {
@@ -68,4 +73,25 @@ it('does not bind stale async credentials after account cleanup', async () => {
   resolve({ accessToken: 'late', userId: 'a' })
   await vi.advanceTimersByTimeAsync(0)
   expect(mocks.post).not.toHaveBeenCalled()
+})
+
+it('rebinds the online session after a sidecar restart without a second refresh-token owner', async () => {
+  stop = startPromptReporting('a')
+  await vi.advanceTimersByTimeAsync(0)
+  mocks.context.mockResolvedValue({ accessToken: 'current', userId: 'a' })
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(mocks.post).toHaveBeenCalledTimes(2)
+  expect(mocks.post.mock.calls[1][2].headers.Authorization).toBe('Bearer current')
+})
+
+
+it('keeps the existing SDK refreshing in a hidden desktop window and stops on logout', async () => {
+  Object.defineProperty(window, 'vestryDesktop', { configurable: true, value: {} })
+  stop = startPromptReporting('a')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(mocks.initialize).toHaveBeenCalledOnce()
+  expect(mocks.startAutoRefresh).toHaveBeenCalledOnce()
+  stop()
+  stop = undefined
+  expect(mocks.stopAutoRefresh).toHaveBeenCalledOnce()
 })

@@ -13,6 +13,10 @@ import httpx
 
 from vestry.config import settings
 from vestry.infrastructure.ai_usage import record_ai_usage, resolve_ai_usage_context
+from vestry.infrastructure.clients.inference_transport import (
+    inference_http_client,
+    inference_unavailable_message,
+)
 from vestry.infrastructure.credit_costs import (
     mark_provider_usage_attempt_uncertain,
     start_provider_usage_attempt,
@@ -124,7 +128,9 @@ class DeepSeekWebSearchClient:
             provider_account_id=settings.deepseek_provider_account_id,
         )
         if credential is None:
-            raise DeepSeekWebSearchError("DeepSeek API is not configured")
+            raise DeepSeekWebSearchError(
+                inference_unavailable_message("DeepSeek API is not configured")
+            )
         return credential
 
     async def search(self, query: str, *, max_results: int = 10) -> dict[str, Any]:
@@ -192,7 +198,8 @@ class DeepSeekWebSearchClient:
         provider_request_id = attempt.fallback_provider_request_id
         headers = {"Authorization": f"Bearer {credential.api_key}"}
         owns_http = self._http is None
-        http = self._http or httpx.AsyncClient(
+        http = self._http or inference_http_client(
+            "deepseek",
             timeout=httpx.Timeout(self._timeout, connect=30.0),
             follow_redirects=False,
         )
