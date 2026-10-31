@@ -206,20 +206,7 @@ export async function listAutomationRuns(automationId: string, runId?: string, s
     signal
   )
   const response = ListAutomationRunsAutomationsAutomationIdRunsGetResponse.parse(raw)
-  return validatedAutomationRuns(response.runs)
-}
-
-function validatedAutomationRuns(runs: ParsedAutomationRun[]): AutomationRun[] {
-  for (const run of runs) {
-    for (const evidence of run.trigger_evidence_snapshot ?? []) {
-      for (const input of evidence.derivation?.inputs ?? []) {
-        if ((input.locator == null) === (input.alias == null)) {
-          throw new Error('Derivation input requires exactly one locator or alias')
-        }
-      }
-    }
-  }
-  return runs.map(normalizeAutomationRun)
+  return response.runs.map(normalizeAutomationRun)
 }
 
 export async function readAutomationOverview(signal?: AbortSignal) {
@@ -227,7 +214,7 @@ export async function readAutomationOverview(signal?: AbortSignal) {
   const response = AutomationOverviewSchema.parse(raw)
   return {
     automations: response.automations.map(normalizeAutomation),
-    runs: validatedAutomationRuns(response.runs),
+    runs: response.runs.map(normalizeAutomationRun),
   }
 }
 
