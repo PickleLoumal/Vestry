@@ -583,12 +583,21 @@ class _AssistantItemState:
         return "".join(self.chunks)
 
     @property
+    def has_structured_answer(self) -> bool:
+        # Requesting a schema does not guarantee that the provider obeys it.
+        # Use the same format decision for streamed prose and terminal actions.
+        return self.structured_answer and self.raw_text.lstrip().startswith("{")
+
+    @property
     def authored_text(self) -> str:
         raw = self.raw_text
         if not self.structured_answer:
             return raw
-        # Commentary remains ordinary prose on providers with explicit phases.
-        if self.phase == "commentary" and not raw.lstrip().startswith("{"):
+        # Wait for a format-bearing character before exposing leading whitespace;
+        # JSON formatting must not become part of the streamed Markdown.
+        if not raw.strip():
+            return ""
+        if not self.has_structured_answer:
             return raw
         try:
             partial = from_json(raw, allow_partial="trailing-strings")
@@ -3989,7 +3998,7 @@ class ModelToolLoop:
                         selected_final_item.raw_text
                     ).suggested_actions
                 )
-                if selected_final_item.structured_answer
+                if selected_final_item.has_structured_answer
                 else ()
             )
             final_text = selected_final_item.text
