@@ -14,44 +14,30 @@ from vestry.agents.quant.models import (
     VALID_DEEP_SCAN_WINDOWS,
 )
 from vestry.application.services.bookkeeping_defaults_contract import (
-    bookkeeping_defaults_materialized_output_schema,
     bookkeeping_defaults_output_schema,
-    validate_bookkeeping_defaults_materialized_result,
     validate_bookkeeping_defaults_result,
 )
 from vestry.application.services.budget_history import (
-    budget_history_materialized_output_schema,
     budget_history_output_schema,
-    validate_budget_history_materialized_result,
     validate_budget_history_result,
 )
 from vestry.application.services.budget_plan import (
-    budget_execution_materialized_output_schema,
     budget_execution_output_schema,
-    budget_plan_materialized_output_schema,
     budget_plan_output_schema,
-    validate_budget_execution_materialized_tool_output,
     validate_budget_execution_tool_output,
-    validate_budget_materialized_tool_output,
     validate_budget_tool_output,
 )
 from vestry.application.services.goal_tool_contract import (
     goal_tool_input_schema,
-    goal_tool_materialized_output_schema,
     goal_tool_output_schema,
-    validate_goal_materialized_tool_result,
     validate_goal_tool_result,
 )
 from vestry.application.services.ledger_read_contract import (
-    ledger_read_tool_materialized_output_schema,
     ledger_read_tool_output_schema,
-    validate_ledger_read_materialized_tool_result,
     validate_ledger_read_tool_result,
 )
 from vestry.application.services.ledger_transaction_query_contract import (
-    ledger_transaction_query_materialized_output_schema,
     ledger_transaction_query_output_schema,
-    validate_ledger_transaction_query_materialized_result,
     validate_ledger_transaction_query_result,
 )
 from vestry.application.services.proposal_models import (
@@ -60,16 +46,12 @@ from vestry.application.services.proposal_models import (
 )
 from vestry.application.services.quant_tool_contract import (
     NORMALIZED_QUANT_TOOL_NAMES,
-    quant_tool_materialized_output_schema,
     quant_tool_output_schema,
-    validate_quant_materialized_tool_result,
     validate_quant_tool_result,
 )
 from vestry.market.contracts import (
     NORMALIZED_MARKET_TOOL_NAMES,
-    market_tool_materialized_output_schema,
     market_tool_output_schema,
-    validate_market_materialized_tool_result,
     validate_market_tool_result,
 )
 from vestry.orchestrator.ask_user_question import ASK_USER_QUESTION_TOOL_NAME
@@ -1471,30 +1453,9 @@ def _quant_output_validator(name: str):
     return validate
 
 
-def _quant_materialized_output_validator(name: str):
-    def validate(payload: Any) -> dict[str, Any]:
-        return validate_quant_materialized_tool_result(name, payload)
-
-    return validate
-
-
 def _market_output_validator(name: str):
     def validate(payload: Any) -> dict[str, Any]:
         return validate_market_tool_result(name, payload)
-
-    return validate
-
-
-def _market_materialized_output_validator(name: str):
-    def validate(payload: Any) -> dict[str, Any]:
-        return validate_market_materialized_tool_result(name, payload)
-
-    return validate
-
-
-def _goal_materialized_output_validator(name: str):
-    def validate(payload: Any) -> dict[str, Any]:
-        return validate_goal_materialized_tool_result(name, payload)
 
     return validate
 
@@ -1504,8 +1465,6 @@ def _results_spec_for(name: str) -> ToolResultSpec:
         return ToolResultSpec(
             output_schema=goal_tool_output_schema(name),
             validate_output=lambda payload: validate_goal_tool_result(name, payload),
-            materialized_output_schema=goal_tool_materialized_output_schema(name),
-            validate_materialized_output=_goal_materialized_output_validator(name),
             model_view="evidence_only",
             model_projector=project_goal_result_for_model,
         )
@@ -1513,28 +1472,18 @@ def _results_spec_for(name: str) -> ToolResultSpec:
         if name == "budget_get_plan":
             output_schema = budget_plan_output_schema()
             validate_output = validate_budget_tool_output
-            materialized_output_schema = budget_plan_materialized_output_schema()
-            validate_materialized_output = validate_budget_materialized_tool_output
             model_projector = project_budget_plan_for_model
         elif name == "budget_analyze_execution":
             output_schema = budget_execution_output_schema()
             validate_output = validate_budget_execution_tool_output
-            materialized_output_schema = budget_execution_materialized_output_schema()
-            validate_materialized_output = (
-                validate_budget_execution_materialized_tool_output
-            )
             model_projector = project_budget_execution_for_model
         elif name == "budget_history_read":
             output_schema = budget_history_output_schema()
             validate_output = validate_budget_history_result
-            materialized_output_schema = budget_history_materialized_output_schema()
-            validate_materialized_output = validate_budget_history_materialized_result
             model_projector = None
         elif name in NORMALIZED_MARKET_TOOL_NAMES:
             output_schema = market_tool_output_schema(name)
             validate_output = _market_output_validator(name)
-            materialized_output_schema = market_tool_materialized_output_schema(name)
-            validate_materialized_output = _market_materialized_output_validator(name)
             model_projector = (
                 project_macro_indicators_for_model
                 if name == "market_macro_indicators"
@@ -1543,22 +1492,16 @@ def _results_spec_for(name: str) -> ToolResultSpec:
         elif name in NORMALIZED_QUANT_TOOL_NAMES:
             output_schema = quant_tool_output_schema(name)
             validate_output = _quant_output_validator(name)
-            materialized_output_schema = quant_tool_materialized_output_schema(name)
-            validate_materialized_output = _quant_materialized_output_validator(name)
             model_projector = {
                 "quant_account_snapshot": project_account_snapshot_for_model,
             }.get(name)
         else:
             output_schema = None
             validate_output = None
-            materialized_output_schema = None
-            validate_materialized_output = None
             model_projector = None
         return ToolResultSpec(
             output_schema=output_schema,
             validate_output=validate_output,
-            materialized_output_schema=materialized_output_schema,
-            validate_materialized_output=validate_materialized_output,
             model_view=(
                 "evidence_only" if name in _EVIDENCE_ONLY_TOOL_NAMES else "full"
             ),
@@ -1682,12 +1625,6 @@ def _bookkeeping_suggest_tool_def(
         results=ToolResultSpec(
             output_schema=bookkeeping_defaults_output_schema(),
             validate_output=validate_bookkeeping_defaults_result,
-            materialized_output_schema=(
-                bookkeeping_defaults_materialized_output_schema()
-            ),
-            validate_materialized_output=(
-                validate_bookkeeping_defaults_materialized_result
-            ),
             never_persist=True,
             model_view="full",
             model_projector=project_bookkeeping_defaults_for_model,
@@ -1777,19 +1714,6 @@ def _ledger_read_tool_def(
                 validate_ledger_transaction_query_result
                 if name == "ledger_transactions_query"
                 else lambda payload: validate_ledger_read_tool_result(name, payload)
-            ),
-            materialized_output_schema=(
-                ledger_transaction_query_materialized_output_schema()
-                if name == "ledger_transactions_query"
-                else ledger_read_tool_materialized_output_schema(name)
-            ),
-            validate_materialized_output=(
-                validate_ledger_transaction_query_materialized_result
-                if name == "ledger_transactions_query"
-                else lambda payload: validate_ledger_read_materialized_tool_result(
-                    name,
-                    payload,
-                )
             ),
             never_persist=True,
             model_view="full" if name == "ledger_categories_read" else "evidence_only",
@@ -1976,18 +1900,6 @@ def _proposal_lookup_tool_def(
             ),
             validate_output=(
                 lambda payload: validate_ledger_read_tool_result(name, payload)
-            )
-            if name == "subscription_search"
-            else None,
-            materialized_output_schema=(
-                ledger_read_tool_materialized_output_schema(name)
-                if name == "subscription_search"
-                else None
-            ),
-            validate_materialized_output=(
-                lambda payload: validate_ledger_read_materialized_tool_result(
-                    name, payload
-                )
             )
             if name == "subscription_search"
             else None,

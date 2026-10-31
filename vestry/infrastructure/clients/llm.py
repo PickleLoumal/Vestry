@@ -17,6 +17,11 @@ from vestry.config import settings
 from vestry.infrastructure.ai_usage import record_ai_usage
 from vestry.infrastructure.clients.deepseek_responses import DeepSeekResponsesClient
 from vestry.infrastructure.clients.glm_responses import GLMResponsesClient
+from vestry.infrastructure.clients.inference_transport import (
+    inference_http_client,
+    inference_unavailable_message,
+    managed_inference,
+)
 from vestry.infrastructure.clients.openai_responses import OpenAIResponsesClient
 from vestry.infrastructure.clients.qwen_responses import QwenResponsesClient
 from vestry.infrastructure.clients.response_turn_adapter import (
@@ -59,6 +64,8 @@ class _OpenAICompatToolCallBuffer:
 
 
 def _get_xai_client():
+    if managed_inference():
+        raise RuntimeError("Use the HTTP xAI adapter for managed inference")
     from xai_sdk import Client
 
     api_key = resolve_provider_api_key(
@@ -86,6 +93,8 @@ class AsyncLLMClient:
     ):
         self.timeout = timeout
         self._provider = provider or settings.llm_provider
+        if managed_inference() and self._provider == "chatgpt":
+            self._provider = "openai"
         self._provider_options = dict(provider_options or {})
 
         if self._provider in {"openai", "chatgpt"}:
@@ -146,7 +155,11 @@ class AsyncLLMClient:
             logger.warning(
                 "llm_client_no_config",
                 provider=self._provider,
-                reason=f"missing_{self._provider.upper()}_API_KEY",
+                reason=(
+                    "cloud_session_unavailable"
+                    if managed_inference()
+                    else f"missing_{self._provider.upper()}_API_KEY"
+                ),
             )
 
     async def close(self):
@@ -187,8 +200,10 @@ class AsyncLLMClient:
         if not self.enabled:
             provider_name = self._provider.upper()
             raise RuntimeError(
-                f"{provider_name} API key is not configured. "
-                "Save it in Settings → API keys."
+                inference_unavailable_message(
+                    f"{provider_name} API key is not configured. "
+                    "Save it in Settings → API keys."
+                )
             )
 
     def _create_openai_client(self):
@@ -197,6 +212,7 @@ class AsyncLLMClient:
         return openai.AsyncOpenAI(
             api_key=self._api_key(),
             base_url=self._base_url,
+            http_client=inference_http_client(self._provider),
         )
 
     @staticmethod
@@ -498,7 +514,7 @@ class AsyncLLMClient:
     async def chat(
         self,
         messages: list[dict[str, str]],
-        max_tokens: int | None = 512,
+        max_tokens: int | None = None,
         temperature: float = 0.2,
         json_mode: bool = False,
         enable_web_search: bool = False,
@@ -585,6 +601,7 @@ class AsyncLLMClient:
         client = openai.AsyncOpenAI(
             api_key=self._api_key(),
             base_url=self._base_url,
+            http_client=inference_http_client(self._provider),
         )
 
         started_at = time.perf_counter()

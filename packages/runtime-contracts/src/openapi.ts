@@ -4334,6 +4334,117 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/plugins/gmail/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Settings */
+        get: operations["settings_plugins_gmail_settings_get"];
+        /** Update Settings */
+        put: operations["update_settings_plugins_gmail_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/gmail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Status */
+        get: operations["status_plugins_gmail_get"];
+        put?: never;
+        post?: never;
+        /** Disconnect */
+        delete: operations["disconnect_plugins_gmail_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/gmail/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Login */
+        post: operations["login_plugins_gmail_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/gmail/login/{attempt_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Login Status */
+        get: operations["login_status_plugins_gmail_login__attempt_id__get"];
+        put?: never;
+        post?: never;
+        /** Cancel Login */
+        delete: operations["cancel_login_plugins_gmail_login__attempt_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/gmail/messages/{message_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Message
+         * @description Read one email explicitly opened by the user, without a model turn.
+         */
+        get: operations["preview_message_plugins_gmail_messages__message_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/gmail/sessions/{session_id}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Attachment
+         * @description Open an attachment through the same session file owner used by Gmail tools.
+         */
+        post: operations["preview_attachment_plugins_gmail_sessions__session_id__attachments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -7449,6 +7560,26 @@ export interface components {
             configured: {
                 [key: string]: boolean;
             };
+            /**
+             * Mode
+             * @default direct
+             * @enum {string}
+             */
+            mode: "managed" | "direct";
+            /** Available */
+            available?: {
+                [key: string]: boolean;
+            };
+            /** Models */
+            models?: {
+                [key: string]: string[];
+            };
+            /**
+             * Service Status
+             * @default ready
+             * @enum {string}
+             */
+            service_status: "ready" | "sign_in_required" | "not_configured" | "unavailable";
         };
         /**
          * CreditCardCycleSpendingProgress
@@ -16668,6 +16799,184 @@ export interface components {
             body: string;
             /** Aliases */
             aliases?: string[];
+        };
+        /** GmailConnectionStatus */
+        GmailConnectionStatus: {
+            /** Available */
+            available: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "connected" | "disconnected" | "reauth_required";
+            /** Email */
+            email: string | null;
+        };
+        /** GmailDisconnectResponse */
+        GmailDisconnectResponse: {
+            /** Remote Revocation Confirmed */
+            remote_revocation_confirmed: boolean;
+        };
+        /** GmailLoginResponse */
+        GmailLoginResponse: {
+            /** Id */
+            id: string;
+            /** Authorization Url */
+            authorization_url: string;
+        };
+        /** GmailLoginStatus */
+        GmailLoginStatus: {
+            /** Id */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "completed" | "failed" | "cancelled";
+            /** Error */
+            error: string | null;
+        };
+        /** GmailPreferences */
+        GmailPreferences: {
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * Default Tools Approval Mode
+             * @default auto
+             * @enum {string}
+             */
+            default_tools_approval_mode: "auto" | "prompt" | "writes" | "approve";
+            /** Tools */
+            tools?: {
+                [key: string]: components["schemas"]["ToolPreference"];
+            };
+        };
+        /** GmailSettingsResponse */
+        GmailSettingsResponse: {
+            preferences: components["schemas"]["GmailPreferences"];
+            /** Tools */
+            tools: components["schemas"]["GmailToolSummary"][];
+        };
+        /** GmailToolSummary */
+        GmailToolSummary: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Read Only */
+            read_only: boolean;
+        };
+        /** ToolPreference */
+        ToolPreference: {
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Approval Mode */
+            approval_mode?: ("auto" | "prompt" | "writes" | "approve") | null;
+        };
+        /**
+         * GmailMessagePreview
+         * @description The same normalized message returned by the native Gmail read tool.
+         */
+        GmailMessagePreview: {
+            /** Id */
+            id?: string | null;
+            /** Thread Id */
+            thread_id?: string | null;
+            /** Label Ids */
+            label_ids?: string[];
+            /**
+             * Snippet
+             * @default
+             */
+            snippet: string;
+            /** Internal Date */
+            internal_date?: string | null;
+            /** Raw */
+            raw?: string | null;
+            /** Url */
+            url?: string | null;
+            /**
+             * Format
+             * @default full
+             */
+            format: string;
+            payload?: components["schemas"]["ReadPart"] | null;
+            /** History Id */
+            history_id?: string | null;
+            /** Size Estimate */
+            size_estimate?: number | null;
+            /** Classification Label Values */
+            classification_label_values?: components["schemas"]["ClassificationLabel"][] | null;
+        };
+        /** ReadPart */
+        ReadPart: {
+            /**
+             * Part Id
+             * @default
+             */
+            part_id: string;
+            /** Mime Type */
+            mime_type: string;
+            /**
+             * Filename
+             * @default
+             */
+            filename: string;
+            /** Headers */
+            headers?: components["schemas"]["Header"][];
+            body: components["schemas"]["ReadBody"];
+            /** Parts */
+            parts?: components["schemas"]["ReadPart"][];
+        };
+        /** Header */
+        Header: {
+            /** Name */
+            name: string;
+            /** Value */
+            value: string;
+        };
+        /** ReadBody */
+        ReadBody: {
+            /**
+             * Size
+             * @default 0
+             */
+            size: number;
+            /** Attachment Id */
+            attachment_id?: string | null;
+            /** Content */
+            content?: string | null;
+            /** Base64 Url Content */
+            base64_url_content?: string | null;
+        };
+        /** ClassificationLabel */
+        ClassificationLabel: {
+            /** Label Id */
+            label_id: string;
+            /** Fields */
+            fields?: components["schemas"]["ClassificationField"][] | null;
+        };
+        /** ClassificationField */
+        ClassificationField: {
+            /** Field Id */
+            field_id: string;
+            /** Selection */
+            selection?: string | null;
+        };
+        /** ReadAttachment */
+        ReadAttachment: {
+            /** Message Id */
+            message_id: string;
+            /** Attachment Id */
+            attachment_id?: string | null;
+            /** Filename */
+            filename?: string | null;
         };
     };
     responses: never;
@@ -26392,6 +26701,317 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccessRequestListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    settings_plugins_gmail_settings_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GmailSettingsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_settings_plugins_gmail_settings_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GmailPreferences"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GmailPreferences"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    status_plugins_gmail_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GmailConnectionStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disconnect_plugins_gmail_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GmailDisconnectResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    login_plugins_gmail_login_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GmailLoginResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    login_status_plugins_gmail_login__attempt_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                attempt_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GmailLoginStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_login_plugins_gmail_login__attempt_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                attempt_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_message_plugins_gmail_messages__message_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                message_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GmailMessagePreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_attachment_plugins_gmail_sessions__session_id__attachments_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadAttachment"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatAttachmentReferenceModel"];
                 };
             };
             /** @description Validation Error */

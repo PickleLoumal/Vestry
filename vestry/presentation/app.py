@@ -57,6 +57,7 @@ from vestry.presentation.routers import (
     context,
     csv_imports,
     financial_missions,
+    gmail,
     goals,
     health,
     installments,
@@ -427,6 +428,7 @@ def create_app() -> FastAPI:
     app.include_router(onboarding.router, prefix="/onboarding", tags=["Onboarding"])
     app.include_router(provider_credentials.router)
     app.include_router(chatgpt.router)
+    app.include_router(gmail.router)
     app.include_router(csv_imports.router)
     app.include_router(landing.router, tags=["Landing"])
     app.include_router(landing.admin_router, tags=["Admin"])
@@ -783,6 +785,7 @@ def create_app() -> FastAPI:
         app.state.runtime_schema_ok = False
         logger.info("shutdown_cleanup_begin")
         from vestry.runtime.chatgpt_auth import close_login_attempts
+        from vestry.plugins.gmail.runtime import close_gmail_logins
 
         async def close_resource(name, operation):
             try:
@@ -799,6 +802,7 @@ def create_app() -> FastAPI:
             if stop is not None:
                 stop.set()
         await close_resource("chatgpt_logins", close_login_attempts)
+        await close_resource("gmail_logins", close_gmail_logins)
 
         # Signal every producer before awaiting any one of them. In particular,
         # Memory's periodic sleep must not consume the whole shutdown budget.

@@ -5,6 +5,7 @@ import { runAutomationNow } from '@/features/automations/api'
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import { type Dispatch, type SetStateAction, useCallback } from 'react'
 import { toast } from 'sonner'
+import type { SuggestedAction } from './AnswerFollowUps'
 import { chatModelReasoningEffort, getModelById } from './chatModelSelection'
 import type { ChatMention } from './mentions/types'
 import type { ChatMessage, ToolPermissionState } from './types'
@@ -23,6 +24,7 @@ interface UseAgentAnalyzeStreamOptions {
 interface UseAgentAnalyzeStreamResult {
   /** Explicit Stop only — never used for session switches (the run is server-owned). */
   interruptActiveRun: () => Promise<void>
+  handleFollowUp: (action: SuggestedAction) => Promise<void>
   handleSend: (payload?: ChatTurnSendPayload) => Promise<void>
   handleEditMessage: (messageId: number, newContent: string) => Promise<void>
   handleRegenerate: (messageId: number) => Promise<void>
@@ -92,8 +94,8 @@ export function useAgentAnalyzeStream({
     await interruptTurn(sessionId)
   }, [interruptTurn, sessionId])
 
-  const handleSend = useCallback(
-    async (payload?: ChatTurnSendPayload) => {
+  const sendTurn = useCallback(
+    async (payload?: ChatTurnSendPayload, preserveDraft = false) => {
       const query = payload?.query ?? input
       const queryMentions = payload?.mentions ?? mentions
       const images = payload?.images ?? []
@@ -103,8 +105,10 @@ export function useAgentAnalyzeStream({
       }
 
       const requestId = crypto.randomUUID()
-      setInput('')
-      setMentions([])
+      if (!preserveDraft) {
+        setInput('')
+        setMentions([])
+      }
 
       const selectedModel = getModelById(modelPreference)
       await submitTurn(sessionId, {
@@ -122,6 +126,14 @@ export function useAgentAnalyzeStream({
       })
     },
     [input, mentions, currentRoute, modelPreference, submitTurn, sessionId, setInput, setMentions]
+  )
+
+  const handleSend = useCallback((payload?: ChatTurnSendPayload) => sendTurn(payload), [sendTurn])
+  // A suggestion is a new intent, independent of any in-progress composer edit.
+  const handleFollowUp = useCallback(
+    (action: SuggestedAction) =>
+      sendTurn({ query: action.prompt, mentions: [], images: [], files: [] }, true),
+    [sendTurn]
   )
 
   const handleEditMessage = useCallback(
@@ -246,6 +258,7 @@ export function useAgentAnalyzeStream({
 
   return {
     interruptActiveRun,
+    handleFollowUp,
     handleSend,
     handleEditMessage,
     handleRegenerate,

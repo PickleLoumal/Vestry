@@ -56,14 +56,7 @@ def _normalize_request_id(
         raise ClarificationInputError(
             "invalid_request_id", "$.request_id", "Provide a non-empty request ID."
         )
-    normalized = candidate.strip()
-    if len(normalized) > 512:
-        raise ClarificationInputError(
-            "invalid_request_id",
-            "$.request_id",
-            "Keep the request ID within 512 characters.",
-        )
-    return normalized
+    return candidate.strip()
 
 
 def _normalize_questions(

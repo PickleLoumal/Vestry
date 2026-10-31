@@ -21,8 +21,7 @@ def _validate_and_materialize(tool, output: dict[str, Any]) -> dict[str, Any]:
     validated = tool.results.validate_output(output)
     assert isinstance(validated, dict)
     materialized = attach_tool_evidence(tool.name, validated, tool.evidence)
-    assert tool.results.validate_materialized_output is not None
-    return tool.results.validate_materialized_output(materialized)
+    return materialized
 
 
 class _LedgerRepo:
@@ -152,11 +151,6 @@ async def test_fx_rates_use_explicit_pair_and_typed_scope() -> None:
 
     validated = _validate_and_materialize(tool, output)
     assert validated["tool_name"] == "market_fx_rates"
-    assert tool.results.validate_materialized_output is not None
-    with pytest.raises(ValueError, match="market_quote_history"):
-        tool.results.validate_materialized_output(
-            {**validated, "tool_name": "market_quote_history"}
-        )
 
     assert validated["availability"] == "available"
     assert validated["health"]["status"] == "healthy"

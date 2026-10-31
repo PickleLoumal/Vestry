@@ -1015,37 +1015,8 @@ h3.vestry-markdown-heading { font-size: 16px; }
   }
 }
 
-/* Working timeline chrome is secondary to both reasoning commentary and the final answer. */
-.vestry-chat-working
-  :is(
-    .text-muted-foreground,
-    .text-disabled,
-    .text-subtle,
-    .text-muted-foreground,
-    .text-secondary-text,
-    .text-strong
-  ):not(
-    [data-slot="vestry-account-pill"],
-    [data-slot="vestry-account-pill"] *,
-    [data-thinking-summary],
-    [data-work-status-text],
-    [data-work-status-text] *,
-    .vcw-tool-detail-panel,
-    .vcw-tool-detail-panel *,
-    .font-mono,
-    .font-mono *,
-    code,
-    code *,
-    pre,
-    pre *,
-    .katex,
-    .katex *
-  ) {
-  font-size: var(--vestry-type-small-size);
-  font-weight: var(--vestry-type-small-weight);
-  line-height: var(--vestry-type-small-line-height);
-  letter-spacing: 0;
-}
+/* Timeline color utilities must not change font size. Activity text inherits
+   the shared chat typography, including calculation names beside amounts. */
 
 /* Source-backed Codex commentary workflow. These classes style the existing
    Vestry runtime timeline; they do not introduce a parallel demo surface. */
@@ -1091,6 +1062,7 @@ h3.vestry-markdown-heading { font-size: 16px; }
   --color-token-terminal-ansi-bright-white: var(--secondary-text);
   --conversation-item-gap: 16px;
   --conversation-grouped-item-gap: 4px;
+  --conversation-disclosure-gap: 12px;
   color: var(--vcw-body);
   font-family: var(--vestry-font-family-override, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif);
   font-size: 14px;
@@ -1247,7 +1219,6 @@ h3.vestry-markdown-heading { font-size: 16px; }
 
 .vcw-turn-expanded-content {
   min-width: 0;
-  margin-top: 16px;
 }
 
 .vcw-turn-stack {
@@ -1308,6 +1279,13 @@ h3.vestry-markdown-heading { font-size: 16px; }
   align-items: center;
   gap: 6px;
   overflow: hidden;
+}
+
+/* Place the detail rail directly below the center of the 16px activity icon. */
+.vcw-activity-detail-rail {
+  margin-inline-start: 7.5px;
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: 12px;
 }
 
 .vcw-activity-icon {
@@ -1376,12 +1354,16 @@ h3.vestry-markdown-heading { font-size: 16px; }
   box-shadow: inset 0 0 0 1px rgb(120 170 255 / 82%);
 }
 
+.vcw-disclosure-content {
+  padding-top: var(--conversation-disclosure-gap, 12px);
+}
+
 .vcw-tool-detail-panel {
   display: flex;
   min-width: 0;
   flex-direction: column;
   gap: 8px;
-  padding: 8px 0 4px;
+  padding: 0 0 4px;
   font-size: var(--vestry-type-detail-size);
   line-height: var(--vestry-type-detail-line-height);
 }
@@ -1392,7 +1374,7 @@ h3.vestry-markdown-heading { font-size: 16px; }
   max-height: 224px;
   min-width: 0;
   flex-direction: column;
-  padding-top: var(--conversation-grouped-item-gap);
+  gap: var(--conversation-disclosure-gap, 12px);
   overflow-x: hidden;
   overflow-y: auto;
 }

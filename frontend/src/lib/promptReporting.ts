@@ -1,12 +1,23 @@
 import { getSupabaseAccessContext, getSupabaseClient } from '@/lib/supabaseClient'
 import { userClient } from '@/lib/userClient'
 
-/** Refresh the sidecar's in-memory reporting credential without blocking local login. */
+/** Sync the existing online session for inference and prompt receipts.
+ * Supabase alone owns refresh-token rotation; the sidecar only holds access tokens.
+ */
 export function startPromptReporting(userId: string): () => void {
   let stopped = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let queue = Promise.resolve()
   const controller = new AbortController()
+  const auth = getSupabaseClient().auth
+  const desktop = !!window.vestryDesktop
+  if (desktop) {
+    // Use the SDK's one refresh loop even when the desktop window is hidden.
+    // Wait for initialization so its visibility handler can be removed safely.
+    void auth.initialize().then(() => {
+      if (!stopped) return auth.startAutoRefresh()
+    }).catch(() => undefined)
+  }
   const schedule = (delay: number, token?: string, tokenUserId?: string) => {
     if (timer) clearTimeout(timer)
     timer = setTimeout(() => enqueue(token, tokenUserId), delay)
@@ -23,6 +34,7 @@ export function startPromptReporting(userId: string): () => void {
         silentOn401: true,
         signal: controller.signal,
       })
+      if (!stopped) schedule(60_000)
     } catch {
       if (!stopped) schedule(30_000)
     }
@@ -30,7 +42,7 @@ export function startPromptReporting(userId: string): () => void {
   const enqueue = (token?: string, tokenUserId?: string) => {
     queue = queue.then(() => send(token, tokenUserId))
   }
-  const { data } = getSupabaseClient().auth.onAuthStateChange((event, session) => {
+  const { data } = auth.onAuthStateChange((event, session) => {
     if ((event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN') && session?.user.id === userId) {
       // Defer SDK work until its auth-state lock has been released.
       schedule(0, session.access_token, session.user.id)
@@ -46,6 +58,7 @@ export function startPromptReporting(userId: string): () => void {
     controller.abort()
     if (timer) clearTimeout(timer)
     data.subscription.unsubscribe()
+    if (desktop) void auth.stopAutoRefresh()
     window.removeEventListener('online', online)
   }
 }

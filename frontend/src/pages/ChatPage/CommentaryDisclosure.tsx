@@ -42,13 +42,13 @@ function CommentaryDisclosureContent({
   const verticalFade = useVerticalScrollFade(innerRef, scrollFade && open)
 
   useLayoutEffect(() => {
-    verticalFade.sync()
-  })
+    if (scrollFade && open) verticalFade.sync()
+  }, [children, open, scrollFade, verticalFade.sync])
 
   return (
     <div
       ref={innerRef}
-      className={`${scrollFade ? 'vertical-scroll-fade-mask' : ''} ${innerClassName}`.trim()}
+      className={`vcw-disclosure-content ${scrollFade ? 'vertical-scroll-fade-mask' : ''} ${innerClassName}`.trim()}
       data-scroll-fade-managed={scrollFade ? '' : undefined}
       onScroll={scrollFade ? verticalFade.sync : undefined}
       style={scrollFade ? verticalFade.style : undefined}

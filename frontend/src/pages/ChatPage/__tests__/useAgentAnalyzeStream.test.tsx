@@ -270,6 +270,22 @@ describe('useAgentAnalyzeStream — send', () => {
     expect(setInput).toHaveBeenCalledWith('')
   })
 
+  it('sends a suggested task as a new turn without clearing the composer draft', async () => {
+    const { result } = renderHook(() => useHarness({ input: 'my unfinished draft' }), { wrapper })
+    await completeInitialReplay()
+    setInput.mockClear()
+    await act(async () => {
+      await result.current.analyze.handleFollowUp({
+        kind: 'task', label: 'Build a dashboard', prompt: 'Build a dashboard from this analysis.',
+      })
+    })
+    expect(lastOp()).toMatchObject({ method: 'turn/start', params: {
+      threadId: SESSION_ID,
+      input: [{ type: 'text', text: 'Build a dashboard from this analysis.' }],
+    } })
+    expect(setInput).not.toHaveBeenCalled()
+  })
+
   it('passes the current route through canonical turn/start', async () => {
     const { result } = renderHook(
       () => useHarness({ input: 'what should I do here?', currentRoute: '/transactions' }),

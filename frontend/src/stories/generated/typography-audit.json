@@ -3494,7 +3494,7 @@
     "signature": "text-sm leading-6 text-zinc-500",
     "kind": "utility",
     "scope": "Core application",
-    "count": 14,
+    "count": 13,
     "sources": [
       {
         "source": "src/components/memory/DreamProfilePreview.tsx",
@@ -3512,12 +3512,6 @@
         "source": "src/pages/AiModelsPage.tsx",
         "lines": [
           207
-        ]
-      },
-      {
-        "source": "src/pages/AiProviderKeysPage.tsx",
-        "lines": [
-          24
         ]
       },
       {
@@ -5129,18 +5123,12 @@
     "signature": "text-2xl font-medium tracking-[-0.03em]",
     "kind": "utility",
     "scope": "Core application",
-    "count": 9,
+    "count": 8,
     "sources": [
       {
         "source": "src/pages/AiModelsPage.tsx",
         "lines": [
           206
-        ]
-      },
-      {
-        "source": "src/pages/AiProviderKeysPage.tsx",
-        "lines": [
-          23
         ]
       },
       {

@@ -126,6 +126,7 @@ dev database escape hatch).
 ## Packaging
 
 ```bash
+brew install poppler tesseract tesseract-lang
 npm run prepare:resources   # assembles resources/{backend,python,frontend,pg,.dylibs}
 npm run dist                # electron-builder → release/Vestry-<ver>-<arch>.dmg
 ```
@@ -137,6 +138,15 @@ python-build-standalone runtime (relocatable CPython), installs
 into that tree, rebuilds the frontend in `local_app` mode, and rsyncs the
 backend source. Unused extensions, including vector, are removed. Everything ships in `Resources/` outside the asar so binaries
 stay executable.
+
+PDF support also ships `Resources/pdf`: Poppler, Tesseract, their relocated
+native libraries, Poppler CMaps, and English/simplified/traditional Chinese OCR
+data. End users do not need Homebrew. `prepare-pdf-runtime.py` records engine
+versions, source hashes and bundled file hashes in `manifest.json`; the normal
+desktop signer signs these native files. Runtime verification exercises text,
+tables, page rendering and scanned-page OCR. The original OpenAI PDF plugin
+skill is bundled under `vestry/runtime/skills/library/pdf/upstream.md` with its
+Vestry host binding in `SKILL.md`.
 
 Release builds are signed with Developer ID, hardened-runtime enabled, and
 notarized. The `Desktop Beta` workflow fails closed when its signing,

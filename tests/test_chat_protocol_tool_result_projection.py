@@ -309,9 +309,7 @@ async def test_answer_document_rejects_an_incomplete_final_identity() -> None:
 
 
 @pytest.mark.asyncio
-async def test_generic_tool_result_projects_one_canonical_item_and_detail_sidecar() -> (
-    None
-):
+async def test_generic_tool_result_projects_one_complete_canonical_item() -> None:
     turn_control = _TurnControl()
     projector = ChatProtocolProjector(turn_control)  # type: ignore[arg-type]
     record = ChatRunEventRecord(
@@ -341,7 +339,6 @@ async def test_generic_tool_result_projects_one_canonical_item_and_detail_sideca
 
     assert [write.record_kind for write in turn_control.writes] == [
         "item_completed",
-        "sidecar",
     ]
     assert turn_control.writes[0].payload["item"] == {
         "type": "dynamicToolCall",
@@ -354,21 +351,12 @@ async def test_generic_tool_result_projects_one_canonical_item_and_detail_sideca
         "contentItems": [{"type": "inputText", "text": "Loaded recent spending"}],
         "success": True,
         "durationMs": 18,
-    }
-    assert turn_control.writes[1].payload == {
-        "method": "vestry/tool/result",
-        "params": {
-            "run_id": "turn-1",
-            "sequence": 2,
-            "call_id": "call-ledger-1",
-            "item_id": "provider-item-1",
-            "tool_name": "ledger_recent_spending_read",
-            "status": "success",
-            "summary": "Loaded recent spending",
-            "output": {"total": 420, "currency": "HKD"},
-            "artifacts": [],
-            "duration_ms": 18,
-        },
+        "display": None,
+        "executionGroup": None,
+        "output": {"total": 420, "currency": "HKD"},
+        "artifacts": [],
+        "outcome": None,
+        "summary": "Loaded recent spending",
     }
 
 
@@ -598,8 +586,38 @@ async def test_final_answer_seals_existing_item_even_with_empty_plain_text(
             user_id="user-1", thread_id="thread-1", after_sequence=after
         )
         replay_document = next(
-            r
-            for r in replay
-            if r.payload.get("method") == "vestry/answer/document"
+            r for r in replay if r.payload.get("method") == "vestry/answer/document"
         )
         assert protocol_record_notification(replay_document) == wire
+
+
+@pytest.mark.asyncio
+async def test_tool_start_preserves_scheduler_group_and_visibility() -> None:
+    turn_control = _TurnControl()
+    projector = ChatProtocolProjector(turn_control)  # type: ignore[arg-type]
+    group = {"id": "parallel-1", "mode": "parallel", "index": 0, "size": 2}
+    display = {"hidden": False, "state": "running"}
+    record = ChatRunEventRecord(
+        global_seq=2,
+        run_id="turn-1",
+        session_id="thread-1",
+        user_id="user-1",
+        seq=1,
+        item_kind="emitted_event",
+        event={
+            "event": "tool_call",
+            "call_id": "exec-1",
+            "tool_name": "analysis_exec",
+            "arguments": {"values": [{"key": "total", "expression": "1 + 2"}]},
+            "execution_group": group,
+            "display": display,
+        },
+        created_at=datetime(2026, 8, 15, tzinfo=UTC),
+    )
+    await projector.project(record, user_id="user-1", thread_id="thread-1")
+    assert len(turn_control.writes) == 1
+    item = turn_control.writes[0].payload["item"]
+    assert item["startedAtMs"] == int(record.created_at.timestamp() * 1000)
+    assert item["executionGroup"] == group
+    assert item["display"] == display
+    assert item["arguments"] == record.event["arguments"]

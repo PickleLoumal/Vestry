@@ -343,6 +343,8 @@ class XAISDKResponsesClient:
         return bool(self._resolved_api_key() or self._client is not None)
 
     def _resolved_api_key(self) -> str | None:
+        if settings.inference_mode == "managed":
+            raise RuntimeError("Use the HTTP xAI adapter for managed inference")
         return resolve_provider_api_key(
             "xai",
             explicit=self._explicit_api_key,

@@ -16,11 +16,13 @@ from typing import Final
 class PluginMentionDefinition:
     plugin_id: str
     label: str
-    skill_name: str
+    skill_name: str | None = None
+    plugin_namespace: str | None = None
 
 
 PLUGIN_MENTION_DEFINITIONS: Final = MappingProxyType(
     {
+        "gmail": PluginMentionDefinition(plugin_id="gmail", label="Gmail", plugin_namespace="gmail"),
         "goal": PluginMentionDefinition(
             plugin_id="goal",
             label="Goal",

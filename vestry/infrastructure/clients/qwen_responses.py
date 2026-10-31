@@ -30,6 +30,10 @@ from vestry.infrastructure.ai_usage import (
     record_ai_usage,
     reported_active_context_tokens,
 )
+from vestry.infrastructure.clients.inference_transport import (
+    inference_http_client,
+    inference_unavailable_message,
+)
 from vestry.infrastructure.clients.response_turn_adapter import (
     responses_input_to_openai_chat,
 )
@@ -1097,12 +1101,15 @@ class QwenResponsesClient:
     def _require_enabled(self) -> None:
         if not self.enabled:
             raise RuntimeError(
-                "Qwen API not configured. Set QWEN_API_KEY in config/.env.local"
+                inference_unavailable_message(
+                    "Qwen API not configured. Set QWEN_API_KEY in config/.env.local"
+                )
             )
 
     def _get_http(self) -> httpx.AsyncClient:
         if self._http is None or self._http.is_closed:
-            self._http = httpx.AsyncClient(
+            self._http = inference_http_client(
+                "qwen",
                 timeout=httpx.Timeout(self._timeout, connect=30),
                 verify=self._verify,
             )

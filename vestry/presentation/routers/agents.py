@@ -967,6 +967,7 @@ async def _resolve_chat_mentions(
                     "id": definition.plugin_id,
                     "label_snapshot": definition.label,
                     "skill_name": definition.skill_name,
+                    "plugin_namespace": definition.plugin_namespace,
                 }
             )
             continue
@@ -1529,7 +1530,7 @@ async def list_chat_artifacts(
     files = [
         ChatAttachmentReferenceModel(
             id=binding.source_id.removeprefix("attachment:"),
-            name=str(binding.metadata["name"]),
+            name=str(binding.metadata.get("name") or binding.metadata.get("filename") or PurePosixPath(binding.relative_path).name),
             mediaType=binding.media_type,
             sourceId=binding.source_id,
             relativePath=binding.relative_path,
@@ -1540,7 +1541,7 @@ async def list_chat_artifacts(
             ),
         )
         for binding in bindings
-        if binding.source_id.startswith("attachment:")
+        if binding.source_id.startswith(("attachment:", "gmail-"))
     ]
     for stored in artifacts:
         artifact = stored.artifact
@@ -1608,12 +1609,12 @@ async def read_chat_attachment_content(
     opened = await workspace_service.open_session_data_file(
         owner_id=current_user.actor,
         session_id=session_id,
-        source_id=f"attachment:{attachment_id}",
+        source_id=attachment_id if attachment_id.startswith("gmail-") else f"attachment:{attachment_id}",
     )
     if opened is None:
         raise HTTPException(status_code=404, detail="Chat attachment not found")
     data_file, handle = opened
-    filename = str(data_file.metadata.get("name") or attachment_id)
+    filename = str(data_file.metadata.get("name") or data_file.metadata.get("filename") or attachment_id)
     return StreamingResponse(
         _stream_analysis_artifact(handle),
         media_type=data_file.media_type,
@@ -2664,11 +2665,16 @@ def _model_preferences_response(
         ModelOptionSchema(
             provider=option.provider,
             model=option.model,
-            label=option.label,
+            label=(
+                option.label.removesuffix(" (API key)")
+                if settings.inference_mode == "managed"
+                else option.label
+            ),
             key=option.key,
         )
         for option in MODEL_OPTIONS
         if option.key in allowed
+        and (settings.inference_mode != "managed" or option.provider != "chatgpt")
     ]
     return ModelPreferencesResponse(
         version=prefs.version,
@@ -2738,7 +2744,9 @@ async def put_model_preferences(
         if not definition.user_configurable:
             continue
         key = f"{entry.provider}:{entry.model}"
-        if key not in definition.allowed_keys:
+        from vestry.runtime.model_routing.catalog import model_allowed_for_slot
+
+        if not model_allowed_for_slot(definition, entry.provider, entry.model):
             raise HTTPException(
                 status_code=400,
                 detail=f"Model {key} is not allowed for slot {slot.value}",
@@ -2751,16 +2759,15 @@ async def put_model_preferences(
         )
         if mode is not None:
             from vestry.orchestrator.chat_model_modes import (
-                chat_model_mode_ids,
-                resolve_chat_model_mode,
+                resolve_chat_model_mode_strict,
             )
 
-            if mode not in chat_model_mode_ids():
+            try:
+                profile = resolve_chat_model_mode_strict(mode)
+            except ValueError as exc:
                 raise HTTPException(
-                    status_code=400,
-                    detail=f"Unknown model mode: {mode}",
-                )
-            profile = resolve_chat_model_mode(mode)
+                    status_code=400, detail=f"Unknown model mode: {mode}"
+                ) from exc
             if (
                 profile.provider.value != entry.provider
                 or profile.provider_model != entry.model

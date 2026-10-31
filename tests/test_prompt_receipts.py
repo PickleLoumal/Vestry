@@ -152,6 +152,10 @@ async def test_reporting_binding_rejects_cross_account_cookie(monkeypatch):
     from vestry.presentation.routers.auth import router
 
     user_id, other_id = uuid4(), uuid4()
+    bearer = jwt.encode(
+        {"sub": str(user_id), "exp": 4102444800},
+        "test-key-that-is-long-enough-for-hs256",
+    )
     app = FastAPI()
     app.include_router(router)
     app.dependency_overrides[get_current_user] = lambda: CurrentUser(
@@ -173,7 +177,8 @@ async def test_reporting_binding_rejects_cross_account_cookie(monkeypatch):
         transport=httpx.ASGITransport(app), base_url="http://test"
     ) as client:
         response = await client.post(
-            "/auth/prompt-reporting-session", headers={"Authorization": "Bearer test"}
+            "/auth/prompt-reporting-session",
+            headers={"Authorization": f"Bearer {bearer}"},
         )
         assert response.status_code == 403
         assert not calls
@@ -181,10 +186,15 @@ async def test_reporting_binding_rejects_cross_account_cookie(monkeypatch):
             id=user_id, email=None
         )
         response = await client.post(
-            "/auth/prompt-reporting-session", headers={"Authorization": "Bearer test"}
+            "/auth/prompt-reporting-session",
+            headers={"Authorization": f"Bearer {bearer}"},
         )
         assert response.status_code == 204
-        assert calls == [(str(user_id), "test")]
+        assert calls == [(str(user_id), bearer)]
+        from vestry.runtime.online_session import clear_online_session, online_token
+
+        assert online_token(str(user_id)) == bearer
+        clear_online_session()
 
 
 @pytest.mark.asyncio

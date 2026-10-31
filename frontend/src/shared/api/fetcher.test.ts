@@ -326,34 +326,32 @@ describe('customFetch', () => {
     expect(calls[0]?.init.cache).toBe('no-store')
   })
 
-  it('fetches authenticated analysis artifacts as binary responses', async () => {
-    const sha256 = '4659fc0570122b0e0aa14f4ff7c261b1fe51795a01ba79963f462ebf40d7520d'
-    const { calls } = captureFetch(
-      async () =>
-        new Response('artifact bytes', {
-          status: 200,
-          headers: { 'content-type': 'text/plain', ETag: `"${sha256}"` },
-        })
-    )
+  it.each([undefined, '"proxy-cache-tag"', 'W/"weak-cache-tag"'])(
+    'validates artifact bytes independently of the optional ETag %s',
+    async (etag) => {
+      const sha256 = '4659fc0570122b0e0aa14f4ff7c261b1fe51795a01ba79963f462ebf40d7520d'
+      const { calls } = captureFetch(
+        async () =>
+          new Response('artifact bytes', {
+            status: 200,
+            headers: { 'content-type': 'text/plain', ...(etag ? { ETag: etag } : {}) },
+          })
+      )
 
-    const blob = await customFetchBlob(
-      '/agents/sessions/session-1/analysis-artifacts/workspace-1/cell-1/result',
-      { sha256, byteLength: 14 }
-    )
+      const blob = await customFetchBlob(
+        '/agents/sessions/session-1/analysis-artifacts/workspace-1/cell-1/result',
+        { sha256, byteLength: 14 }
+      )
 
-    expect(await blob.text()).toBe('artifact bytes')
-    const headers = new Headers(calls[0]?.init.headers)
-    expect(headers.get('Authorization')).toBe('Bearer supabase-access-token')
-    expect(headers.get('Accept')).toBe('*/*')
-    expect(calls[0]?.init.credentials).toBe('omit')
-  })
+      expect(await blob.text()).toBe('artifact bytes')
+      const headers = new Headers(calls[0]?.init.headers)
+      expect(headers.get('Authorization')).toBe('Bearer supabase-access-token')
+      expect(headers.get('Accept')).toBe('*/*')
+      expect(calls[0]?.init.credentials).toBe('omit')
+    }
+  )
 
   it.each([
-    {
-      name: 'ETag',
-      headers: { ETag: `"${'b'.repeat(64)}"` },
-      integrity: { sha256: 'a'.repeat(64), byteLength: 14 },
-    },
     {
       name: 'byte length',
       headers: { ETag: `"${'a'.repeat(64)}"` },

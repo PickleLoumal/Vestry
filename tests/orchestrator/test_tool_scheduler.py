@@ -661,7 +661,8 @@ async def test_scheduler_runs_safe_batches_with_cap_and_stable_order() -> None:
 
 
 @pytest.mark.asyncio
-async def test_parallel_display_group_excludes_hidden_skill_members() -> None:
+@pytest.mark.parametrize("hidden_tool", ["Skill", "tool_search"])
+async def test_parallel_display_group_excludes_hidden_members(hidden_tool: str) -> None:
     from vestry.orchestrator.tool_scheduler import (
         SchedulerToolResult,
         SchedulerToolStart,
@@ -690,7 +691,7 @@ async def test_parallel_display_group_excludes_hidden_skill_members() -> None:
             _buffered_call(
                 index=1,
                 call_id="call_hidden_skill",
-                tool_name="Skill",
+                tool_name=hidden_tool,
                 handler=_handler,
                 arguments={"skill": "fact-citation"},
                 permission=PermissionDecision.allow(),

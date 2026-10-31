@@ -12,15 +12,22 @@ export const VESTRY_DECISION_VISIBLE_MS = 1_000
 export function VestryDecisionStatusIcon({
   outcome,
 }: {
-  outcome: 'approved' | 'rejected'
+  outcome: 'approved' | 'rejected' | 'pending'
 }) {
   const approved = outcome === 'approved'
+  if (outcome === 'pending') {
+    return (
+      <svg className="size-3.5 shrink-0" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2 2" />
+      </svg>
+    )
+  }
 
   return (
     <span
       className={cn(
-        'inline-flex size-3.5 shrink-0 items-center justify-center rounded-full text-white',
-        approved ? 'bg-emerald-700' : 'bg-zinc-600'
+        'inline-flex size-3.5 shrink-0 items-center justify-center rounded-full',
+        approved ? 'bg-emerald-700 text-white' : 'bg-zinc-600 text-white'
       )}
     >
       <HugeiconsIcon
@@ -112,15 +119,18 @@ export function VestryDecisionPill({
   outcome,
   authorizedLabel = 'Authorized',
   declinedLabel = 'Declined',
+  pendingLabel = 'Pending review',
   className,
 }: {
-  outcome: VestryDecisionOutcome
+  outcome: VestryDecisionOutcome | 'pending'
   authorizedLabel?: string
   declinedLabel?: string
+  pendingLabel?: string
   className?: string
 }) {
   const authorized = outcome === 'authorized'
-  const label = authorized ? authorizedLabel : declinedLabel
+  const pending = outcome === 'pending'
+  const label = pending ? pendingLabel : authorized ? authorizedLabel : declinedLabel
 
   return (
     <output
@@ -128,11 +138,11 @@ export function VestryDecisionPill({
       aria-label={label}
       className={cn(
         'inline-flex h-8 items-center gap-1.5 rounded-full bg-background/60 dark:bg-popover pr-3 pl-2 text-[11px] leading-[13px] font-medium shadow-[0_1px_2px_rgba(0,0,0,calc(0.024*var(--shadow-strength))),0_0_0_1px_rgb(var(--surface-edge-rgb)/0.036)] dark:shadow-[0_0_0_1px_var(--border),0_4px_12px_#0000001a]',
-        authorized ? 'text-emerald-ink' : 'text-secondary-text',
+        pending ? 'text-[#d4a017] dark:text-yellow-ink' : authorized ? 'text-emerald-ink' : 'text-secondary-text',
         className
       )}
     >
-      <VestryDecisionStatusIcon outcome={authorized ? 'approved' : 'rejected'} />
+      <VestryDecisionStatusIcon outcome={pending ? 'pending' : authorized ? 'approved' : 'rejected'} />
       <span>{label}</span>
     </output>
   )

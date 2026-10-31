@@ -46,6 +46,8 @@ def is_user_hidden_tool_call(
 ) -> bool:
     """Return whether a call is intentionally absent from the user timeline."""
 
+    if tool_name == "tool_search":
+        return True
     if tool_name != SKILL_TOOL_NAME:
         return False
     skill_id = arguments.get("skill")
@@ -91,6 +93,8 @@ def _base_payload(
         "render_grouped": display.render_grouped,
         "state": state,
     }
+    if tool_name == "tool_search":
+        payload["hidden"] = True
     if label is not None:
         payload["label"] = label
     if tag is not None:

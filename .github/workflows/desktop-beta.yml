@@ -248,7 +248,7 @@ jobs:
           echo "VESTRY_RUNTIME_CACHE_ENTRY=${cache_entry}" >> "$GITHUB_ENV"
           if [[ -f "${cache_entry}/.complete" ]]; then
             mkdir -p desktop/resources
-            for directory in python pg .dylibs node; do
+            for directory in python pg .dylibs node pdf; do
               mkdir -p "desktop/resources/$directory"
               rsync -a --delete "${cache_entry}/${directory}/" "desktop/resources/${directory}/"
             done
@@ -358,6 +358,9 @@ jobs:
           SENTRY_DESKTOP_DSN: ${{ secrets.SENTRY_DESKTOP_DSN }}
           SENTRY_SIDECAR_DSN: ${{ secrets.SENTRY_SIDECAR_DSN }}
           VESTRY_PROMPT_BUNDLE_URL: ${{ vars.VESTRY_PROMPT_BUNDLE_URL }}
+          VESTRY_INFERENCE_GATEWAY_URL: https://vestry-inference.jiangjiajun2003080.workers.dev
+          VESTRY_GMAIL_OAUTH_CLIENT_ID: ${{ secrets.VESTRY_GMAIL_OAUTH_CLIENT_ID }}
+          VESTRY_GMAIL_OAUTH_CLIENT_SECRET: ${{ secrets.VESTRY_GMAIL_OAUTH_CLIENT_SECRET }}
         run: |
           set -euo pipefail
           node desktop/scripts/prepare-public-app-config.mjs desktop/config/app-config.json
@@ -390,6 +393,7 @@ jobs:
           if [[ "${{ steps.desktop-runtime-cache.outputs.cache-hit }}" == "true" ]]; then
             npm run prepare:resources --prefix desktop -- --skip-python
           else
+            brew install poppler tesseract tesseract-lang
             npm run prepare:resources --prefix desktop
           fi
 
@@ -439,7 +443,7 @@ jobs:
             fi
           }
           trap cleanup EXIT
-          for directory in python pg .dylibs node; do
+          for directory in python pg .dylibs node pdf; do
             mkdir -p "$temporary_cache/$directory"
             rsync -a "desktop/resources/${directory}/" "$temporary_cache/${directory}/"
           done

@@ -66,24 +66,18 @@ def test_compatibility_does_not_accept_tampered_content(change):
         AnswerDocument.model_validate_json(json.dumps(payload))
 
 
-def test_guardian_uses_same_history_hash_contract():
-    from types import SimpleNamespace
-    from unittest.mock import Mock
+def test_guardian_does_not_rehash_already_validated_answer(monkeypatch):
+    from tests.attribution.test_validation import _compile, _draft
+    from vestry.agents.guardian.agent import GuardianAgent
 
-    from vestry.attribution.validation import _validate_payload_hashes
+    answer, _ = _compile(_draft(), markdown="Balance [HKD 10.00](value:v1).")
 
-    doc = AnswerDocument.model_validate_json(json.dumps(legacy_document()))
-    graph = {"evidence": []}
-    from vestry.attribution.contracts import canonical_attribution_graph_hash
+    def duplicate_hash_check(*_args, **_kwargs):
+        pytest.fail("Guardian repeated the typed contract's content hash check")
 
-    attribution = SimpleNamespace(
-        model_dump=lambda **_: graph,
-        graph_hash=canonical_attribution_graph_hash(graph),
+    monkeypatch.setattr(AnswerDocument, "validate_digest", duplicate_hash_check)
+    monkeypatch.setattr(
+        "vestry.attribution.contracts.canonical_attribution_graph_hash",
+        duplicate_hash_check,
     )
-    issues = Mock()
-    _validate_payload_hashes(doc, attribution, issues)
-    issues.add.assert_not_called()
-    _validate_payload_hashes(
-        doc.model_copy(update={"plain_text": "tampered"}), attribution, issues
-    )
-    assert issues.add.call_args.args[0] == "DOCUMENT_DIGEST_MISMATCH"
+    assert GuardianAgent().validate(answer).is_valid

@@ -259,13 +259,14 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, st
             # labels, status descriptions). Keep their source-citation operation;
             # a value anchor still requires the exact typed field, never a guess.
             cell["datatype"] = str(literal["datatype"])
-        # Keep the source value and its identity in one copyable authoring token.
-        # A multiline literal cannot be a Markdown link label.
-        cell["value_marker"] = (
-            value_anchor(reference)
-            if "\n" in cell["value"] or "\r" in cell["value"]
-            else value_anchor(reference, cell.pop("value"))
-        )
+        # Financial quantities select the canonical display through [value:ref].
+        # Do not also advertise a second copy-and-edit Markdown representation.
+        if not isinstance(quantity, Mapping):
+            cell["value_marker"] = (
+                value_anchor(reference)
+                if "\n" in cell["value"] or "\r" in cell["value"]
+                else value_anchor(reference, cell.pop("value"))
+            )
     if isinstance(quantity, Mapping):
         # Formulas select this identity; the host resolves its exact Decimal.
         # The model only needs the display and scope, not a second numeric copy.

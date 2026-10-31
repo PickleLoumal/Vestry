@@ -228,7 +228,7 @@ async def test_goal_runtime_validates_then_attaches_one_evidence_set(
         item for item in _GOAL_TOOLS if item["name"] == "goal_definition_read"
     )
     tool_def = _custom_tool_def(schema, handler=raw_handler, group="goals")
-    assert tool_def.results.validate_materialized_output is not None
+    assert tool_def.results.validate_output is not None
     runtime_handler = build_runtime_tool_handlers(
         custom_tool_handlers={"goal_definition_read": raw_handler},
         attribution_run=AttributionRun.open(

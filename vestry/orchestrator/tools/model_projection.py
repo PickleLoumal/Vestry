@@ -1425,6 +1425,7 @@ def project_transactions_query_for_model(output: Any) -> Any:
             if key
             in {
                 "ref",
+                "value",
                 "value_marker",
                 "citation_marker",
                 "field_id",
@@ -1443,7 +1444,16 @@ def project_transactions_query_for_model(output: Any) -> Any:
 
     locators = {key: compact_cell(cell) for key, cell in locators.items()}
     records = {
-        key: {**record, "fields": [compact_cell(cell) for cell in record["fields"]]}
+        key: {
+            "fields": [
+                {
+                    name: value
+                    for name, value in compact_cell(cell).items()
+                    if name not in {"label", "field_label"}
+                }
+                for cell in record["fields"]
+            ]
+        }
         for key, record in records.items()
     }
     query_scope = output.get("query_scope")
@@ -1599,7 +1609,21 @@ def project_transactions_query_for_model(output: Any) -> Any:
     }
     if not output.get("include_items", True):
         projected.pop("items")
-    return projected
+
+    # Omitted optional metadata means absent, not false: retain explicit exclusion
+    # flags and every requested record/value while dropping empty envelopes.
+    def populated(value):
+        if isinstance(value, dict):
+            return {
+                key: populated(child)
+                for key, child in value.items()
+                if child is not None and child != [] and child != {}
+            }
+        if isinstance(value, list):
+            return [populated(child) for child in value]
+        return value
+
+    return populated(projected)
 
 
 def project_merchant_spending_summary_for_model(output: Any) -> Any:

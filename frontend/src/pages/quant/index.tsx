@@ -109,6 +109,7 @@ export function QuantPage() {
             kpiRow={
               <div className="flex min-w-0 flex-col gap-8">
                 <OverviewKpiRow
+                  cardGridClassName="gap-x-5"
                   period={overviewPeriod}
                   reportingCurrency={reportingCurrency}
                   selectedPeriod={period}
@@ -117,14 +118,14 @@ export function QuantPage() {
                   isLoading={overviewPeriodPending || reportingCurrencyLoading || !reportingCurrency}
                 />
                 {budgetPlan?.availability === 'available' ? (
-                  <BudgetOverview plan={budgetPlan} onSelectMonth={setBudgetMonth} />
+                  <BudgetOverview plan={budgetPlan} onSelectMonth={setBudgetMonth} className="gap-x-8" />
                 ) : null}
               </div>
             }
           />
 
           <section aria-label="Financial position">
-            <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
+            <div className="grid min-w-0 grid-cols-1 gap-y-6 gap-x-8 lg:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
               <div className="flex min-w-0 flex-col gap-8">
                 <OverviewExpertTeam />
                 <WeeklySummary />

@@ -26,13 +26,14 @@ import {
   SubscriptionsPage,
   SubscriptionDetailPage,
   SkillsPage,
+  PluginsPage,
+  PluginDetailPage,
   MemoryManagerPage,
   SuggestedPromptsSettingsPage,
   MemorySettingsPage,
   DreamMemoryPage,
   ProfilePage,
   PrivacyDiagnosticsPage,
-  AiProviderKeysPage,
   AiUsagePage,
   PlanUsagePage,
   AiModelsPage,
@@ -125,7 +126,8 @@ function AppContent() {
                 <Route path="/goals" element={<GoalsPage />} />
                 <Route path="/goals/new" element={<GoalCreatePage />} />
                 <Route path="/goals/:goalId" element={<GoalDetailPage />} />
-                <Route path="/plugins/*" element={<Navigate to="/chat" replace />} />
+                <Route path="/plugins" element={<PluginsPage />} />
+                <Route path="/plugins/:pluginId" element={<PluginDetailPage />} />
                 <Route path="/notifications" element={<NotificationsPage />} />
                 <Route path="/memory" element={<MemoryManagerPage />} />
                 <Route path="/mobile" element={<MobilePage />} />
@@ -160,7 +162,7 @@ function AppContent() {
                 <Route path="data-controls" element={<PrivacyDiagnosticsPage />} />
                 <Route path="privacy" element={<Navigate to="/settings/data-controls" replace />} />
                 <Route path="ai-models" element={<AiModelsPage />} />
-                <Route path="ai-providers" element={<AiProviderKeysPage />} />
+                <Route path="ai-providers" element={<Navigate to="/settings/ai-models" replace />} />
                 <Route path="ai-usage" element={<AiUsagePage />} />
                 <Route path="plan-usage" element={<PlanUsagePage />} />
                 <Route path="categories" element={<Navigate to="/categories" replace />} />

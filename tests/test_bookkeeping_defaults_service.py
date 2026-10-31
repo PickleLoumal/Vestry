@@ -15,7 +15,6 @@ from tests.support.analysis_runtime import (
     construction_only_proposal_service,
 )
 from vestry.application.services.bookkeeping_defaults_contract import (
-    validate_bookkeeping_defaults_materialized_result,
     validate_bookkeeping_defaults_result,
 )
 from vestry.domain.entities.transaction import Transaction, TransactionType
@@ -125,14 +124,6 @@ async def test_suggest_prefers_hsbc_for_mcdonalds_and_amount(
         as_of=date(2026, 3, 31),
     )
     validate_bookkeeping_defaults_result(out)
-    materialized = validate_bookkeeping_defaults_materialized_result(
-        {
-            **out,
-            "evidence": [],
-            "tool_name": "bookkeeping_suggest_defaults",
-        }
-    )
-    assert materialized["tool_name"] == "bookkeeping_suggest_defaults"
     assert set(out["matched_transaction_ids"]) >= {
         item["transaction_id"] for item in out["recent_matches"]
     }

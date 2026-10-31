@@ -19,6 +19,12 @@ def render_session_environment_fragment(inputs: SystemPromptInputs) -> str | Non
         if not label:
             continue
         if m.get("mention_type") == "plugin":
+            plugin_namespace = m.get("plugin_namespace")
+            if plugin_namespace:
+                lines.append(
+                    f"- Referenced plugin: {label} (native plugin: {plugin_namespace}). "
+                    f"Discover its tools using tool_search namespace `{plugin_namespace}` and use them for this request."
+                )
             skill_name = m.get("skill_name")
             if skill_name:
                 lines.append(

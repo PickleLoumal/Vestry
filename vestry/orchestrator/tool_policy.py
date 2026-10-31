@@ -292,6 +292,7 @@ class ToolPermissionContext:
     arguments: dict[str, object]
     tool_def: ToolDef
     request_ctx: ToolPoolRequest
+    actor_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

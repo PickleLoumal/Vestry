@@ -43,10 +43,11 @@ def test_normalize_strips_and_requires_shape() -> None:
         normalize_ask_user_question_arguments({"questions": []})
 
 
-def test_normalize_assigns_stable_question_ids_scoped_to_request() -> None:
+@pytest.mark.parametrize("request_id", ["call-question-1", "call-" + "x" * 763])
+def test_normalize_assigns_stable_question_ids_scoped_to_request(request_id) -> None:
     first = normalize_ask_user_question_arguments(
         _sample_questions_arg(),
-        request_id="call-question-1",
+        request_id=request_id,
     )
     replay = normalize_ask_user_question_arguments(first)
     other_request = normalize_ask_user_question_arguments(
@@ -55,6 +56,7 @@ def test_normalize_assigns_stable_question_ids_scoped_to_request() -> None:
     )
 
     assert replay == first
+    assert first["request_id"] == request_id
     assert (
         other_request["questions"][0]["question_id"]
         != first["questions"][0]["question_id"]

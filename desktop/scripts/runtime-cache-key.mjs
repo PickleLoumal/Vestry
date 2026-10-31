@@ -8,6 +8,7 @@ export function runtimeCacheKey(repo) {
     'desktop/requirements-runtime.lock', 'desktop/requirements-runtime-build.lock',
     'desktop/scripts/prepare-resources.sh', 'desktop/scripts/prepare-genui-resources.sh',
     'desktop/scripts/install-pg-contrib.sh', 'desktop/scripts/prune-runtime-bytecode.sh',
+    'desktop/scripts/prepare-pdf-runtime.py',
   ]
   const hash = crypto.createHash('sha256').update('runtime-layout-2\n')
   for (const name of inputs) hash.update(name).update('\0').update(fs.readFileSync(path.join(repo, name))).update('\0')

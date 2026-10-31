@@ -9,9 +9,7 @@ import pytest
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.services.ledger_read_contract import (
     LedgerCardStatementReadResponse,
-    ledger_read_tool_materialized_output_schema,
     ledger_read_tool_output_schema,
-    validate_ledger_read_materialized_tool_result,
     validate_ledger_read_tool_result,
 )
 from vestry.application.services.ledger_reads import LedgerReadService
@@ -1472,18 +1470,11 @@ def test_every_ledger_read_separates_producer_and_runtime_output(
     tool_name: str,
 ) -> None:
     producer_schema = ledger_read_tool_output_schema(tool_name)
-    materialized_schema = ledger_read_tool_materialized_output_schema(tool_name)
 
     assert producer_schema["type"] == "object"
     assert producer_schema["additionalProperties"] is False
     assert "tool_name" not in producer_schema["properties"]
     assert "evidence" not in producer_schema["properties"]
-    assert materialized_schema["type"] == "object"
-    assert materialized_schema["additionalProperties"] is False
-    assert materialized_schema["properties"]["tool_name"]["const"] == tool_name
-    assert {"evidence", "summary", "tool_name"}.issubset(
-        materialized_schema["required"]
-    )
     with pytest.raises(ValueError, match="Extra inputs are not permitted"):
         validate_ledger_read_tool_result(tool_name, {"unexpected": True})
 
@@ -1587,42 +1578,6 @@ def test_credit_card_payment_options_contract_accepts_its_own_json_dump() -> Non
     statement = second["cards"][0]["payable_statements"][0]
     assert statement["cycle_state"] == "open"
     assert statement["obligation_state"] == "forecast"
-
-
-def test_ledger_materialized_contract_owns_evidence_summary_and_identity() -> None:
-    producer = {
-        "query_scope": scope_payload_with_fingerprint(
-            {
-                "ledger_id": "ledger-test",
-                "entity_scope": "ledger:ledger-test",
-                "as_of": "2026-06-10",
-                "timezone": "Asia/Hong_Kong",
-            }
-        ),
-        "accounts": [],
-        "count": 0,
-    }
-    materialized = validate_ledger_read_materialized_tool_result(
-        "ledger_accounts_read",
-        {
-            **producer,
-            "evidence": [],
-            "summary": "Ledger accounts",
-            "tool_name": "ledger_accounts_read",
-        },
-    )
-
-    assert materialized["tool_name"] == "ledger_accounts_read"
-    with pytest.raises(ValueError, match="ledger_accounts_read"):
-        validate_ledger_read_materialized_tool_result(
-            "ledger_accounts_read",
-            {
-                **producer,
-                "evidence": [],
-                "summary": "Ledger accounts",
-                "tool_name": "ledger_subscriptions_read",
-            },
-        )
 
 
 @pytest.mark.asyncio

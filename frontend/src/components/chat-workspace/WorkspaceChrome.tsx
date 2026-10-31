@@ -1,4 +1,6 @@
 import { VestryIcon } from "@/components/icons/VestryIcon";
+import { PluginLogo } from '@/components/plugins/PluginLogo';
+import { GMAIL_PRESENTATION } from '@/lib/pluginPresentation';
 import type { VestryIconName } from "@/components/icons/vestryIconCatalog";
 import { useIconStyle } from "@/components/icons/iconStylePreference";
 import { NavigationIcon } from "@/components/icons/NavigationIcon";
@@ -23,15 +25,15 @@ import "./workspaceChrome.css";
 import { HeightReveal } from '@/components/ui/HeightReveal';
 
 type FileIconName = "csv" | "spreadsheet" | "text-file" | "json" | "code" | "image" | "pdf" | "archive";
-export type WorkspaceIconName = keyof typeof assets | FileIconName | "memory" | "conversation" | "usage";
+export type WorkspaceIconName = keyof typeof assets | FileIconName | "memory" | "conversation" | "usage" | "gmail";
 const fileIcons = {
-  csv: { Icon: FileSpreadsheet, color: "" },
-  spreadsheet: { Icon: FileSpreadsheet, color: "" },
-  json: { Icon: FileJson, color: "" },
-  code: { Icon: FileCode, color: "" },
-  image: { Icon: FileImage, color: "" },
-  pdf: { Icon: FileText, color: "" },
-  archive: { Icon: FileArchive, color: "" },
+  csv: { Icon: FileSpreadsheet, color: "text-green-ink" },
+  spreadsheet: { Icon: FileSpreadsheet, color: "text-green-ink" },
+  json: { Icon: FileJson, color: "text-amber-ink" },
+  code: { Icon: FileCode, color: "text-blue-ink" },
+  image: { Icon: FileImage, color: "text-purple-ink" },
+  pdf: { Icon: FileText, color: "text-red-500" },
+  archive: { Icon: FileArchive, color: "text-amber-ink" },
   "text-file": { Icon: FileText, color: "" },
   document: { Icon: FileText, color: "" },
 };
@@ -66,18 +68,19 @@ export function WorkspaceIcon({
 }: { name: WorkspaceIconName; className?: string }) {
 	const id = useId().replace(/:/g, "");
   const iconStyle = useIconStyle();
+  if (name === 'gmail') return <span className={`cw-icon ${className}`}><PluginLogo plugin={GMAIL_PRESENTATION} size="mention" decorative /></span>;
   if (name === "conversation" || name === "memory")
     return <NavigationIcon icon={name === "memory" ? "ui_book_open" : "social"}
       classicIcon={name === "memory" ? BookOpen02Icon : Chatting01Icon}
-      className={`cw-icon ${className}`} size={16} style={{ scale: 1.25 }} />;
+      weight="light" className={`cw-icon ${className}`} size={16} style={{ scale: 1.25 }} />;
   if (iconStyle !== "classic") {
     const symbol = workspaceSymbols[name as keyof typeof workspaceSymbols];
     if (symbol)
       return <VestryIcon name={symbol} size={16}
-        className={`cw-icon ${className}`} />;
+        className={`cw-icon ${fileIcons[name as keyof typeof fileIcons]?.color ?? ''} ${className}`} />;
   }
 	if (name === "usage")
-		return <NavigationIcon icon="fin_calculator_polished_r10" className={`cw-icon ${className}`} size={16} aria-hidden="true" />;
+		return <NavigationIcon icon="fin_calculator_polished_r10" weight="light" className={`cw-icon ${className}`} size={16} aria-hidden="true" />;
 	if (name === "csv" || name === "spreadsheet" || name === "document" || name === "text-file" || name === "json" || name === "code" || name === "image" || name === "pdf" || name === "archive") {
 		const { Icon, color } = fileIcons[name];
 		return (

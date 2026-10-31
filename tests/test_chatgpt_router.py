@@ -63,7 +63,9 @@ async def test_model_discovery_uses_actor_and_active_profile_only(api, monkeypat
             },
             {
                 "slug": "unlisted-model",
-                "display_name": "Unlisted",
+                "display_name": "Account Extra",
+                "supported_reasoning_levels": [{"effort": "low"}, {"effort": "ultra"}],
+                "context_window": 500_000,
                 "visibility": "list",
             },
             {
@@ -82,12 +84,15 @@ async def test_model_discovery_uses_actor_and_active_profile_only(api, monkeypat
     assert [item["id"] for item in rows] == [
         "gpt-6.1-terra",
         "gpt-6.1-sol",
+        "unlisted-model",
         "gpt-6-sol",
     ]
     assert rows[0]["label"] == "Account Terra"
     assert rows[0]["efforts"] == ["none", "low", "medium", "high", "xhigh", "max"]
     assert "none" not in rows[1]["efforts"]
-    assert rows[2]["efforts"] == rows[0]["efforts"]
+    assert rows[2]["efforts"] == ["low", "ultra"]
+    assert rows[2]["context_window"] == 500_000
+    assert rows[3]["efforts"] == rows[0]["efforts"]
     assert rows[1]["label"] == "Account Sol"
 
 

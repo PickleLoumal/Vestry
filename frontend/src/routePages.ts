@@ -92,6 +92,12 @@ export const MemoryManagerPage = preloadable(() =>
     default: module.MemoryManagerPage,
   }))
 )
+export const PluginsPage = preloadable(() =>
+  import('@/pages/PluginsPage').then((module) => ({ default: module.PluginsPage }))
+)
+export const PluginDetailPage = preloadable(() =>
+  import('@/pages/PluginsPage').then((module) => ({ default: module.PluginDetailPage }))
+)
 export const SuggestedPromptsSettingsPage = preloadable(() =>
   import('@/pages/SuggestedPromptsSettingsPage').then((module) => ({
     default: module.SuggestedPromptsSettingsPage,
@@ -109,11 +115,6 @@ export const ProfilePage = preloadable(() =>
 export const PrivacyDiagnosticsPage = preloadable(() =>
   import('@/pages/PrivacyDiagnosticsPage').then((module) => ({
     default: module.PrivacyDiagnosticsPage,
-  }))
-)
-export const AiProviderKeysPage = preloadable(() =>
-  import('@/pages/AiProviderKeysPage').then((module) => ({
-    default: module.AiProviderKeysPage,
   }))
 )
 export const AiUsagePage = preloadable(() =>
@@ -162,6 +163,7 @@ const menuPages = {
   '/subscriptions': SubscriptionsPage,
   '/automations': AutomationsPage,
   '/memory': MemoryManagerPage,
+  '/plugins': PluginsPage,
   '/mobile': MobilePage,
   '/settings/profile': ProfilePage,
   '/settings/general': DesktopSettingsPage,
@@ -169,7 +171,6 @@ const menuPages = {
   '/settings/icons': IconSettingsPage,
   '/settings/data-controls': PrivacyDiagnosticsPage,
   '/settings/ai-models': AiModelsPage,
-  '/settings/ai-providers': AiProviderKeysPage,
   '/settings/ai-usage': AiUsagePage,
   '/settings/plan-usage': PlanUsagePage,
   '/settings/skills': SkillsPage,
@@ -181,5 +182,6 @@ const menuPages = {
 
 export async function preloadMenuPage(href: string) {
   const pathname = href.split(/[?#]/, 1)[0]
+  if (pathname.startsWith('/plugins/')) return PluginDetailPage.preload()
   await menuPages[pathname as keyof typeof menuPages]?.preload()
 }

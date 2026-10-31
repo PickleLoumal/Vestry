@@ -667,26 +667,6 @@ class GoalHealthSeriesToolResult(_GoalToolResult):
         return self
 
 
-class GoalPortfolioMaterializedToolResult(GoalPortfolioToolResult):
-    evidence: list[dict[str, Any]]
-    summary: str = Field(min_length=1)
-
-
-class GoalDefinitionMaterializedToolResult(GoalDefinitionToolResult):
-    evidence: list[dict[str, Any]]
-    summary: str = Field(min_length=1)
-
-
-class GoalFactorCatalogMaterializedToolResult(GoalFactorCatalogToolResult):
-    evidence: list[dict[str, Any]]
-    summary: str = Field(min_length=1)
-
-
-class GoalHealthSeriesMaterializedToolResult(GoalHealthSeriesToolResult):
-    evidence: list[dict[str, Any]]
-    summary: str = Field(min_length=1)
-
-
 _RESULT_MODELS: dict[str, type[_GoalToolResult]] = {
     "goal_portfolio_read": GoalPortfolioToolResult,
     "goal_definition_read": GoalDefinitionToolResult,
@@ -694,12 +674,6 @@ _RESULT_MODELS: dict[str, type[_GoalToolResult]] = {
     "goal_health_series_read": GoalHealthSeriesToolResult,
 }
 
-_MATERIALIZED_RESULT_MODELS: dict[str, type[_GoalToolResult]] = {
-    "goal_portfolio_read": GoalPortfolioMaterializedToolResult,
-    "goal_definition_read": GoalDefinitionMaterializedToolResult,
-    "goal_factor_catalog_read": GoalFactorCatalogMaterializedToolResult,
-    "goal_health_series_read": GoalHealthSeriesMaterializedToolResult,
-}
 
 _ARGUMENT_MODELS: dict[str, type[BaseModel]] = {
     "goal_portfolio_read": GoalPortfolioQueryArguments,
@@ -829,39 +803,12 @@ def goal_tool_output_schema(tool_name: str) -> dict[str, Any]:
     return model.model_json_schema()
 
 
-def goal_tool_materialized_output_schema(tool_name: str) -> dict[str, Any]:
-    try:
-        model = _MATERIALIZED_RESULT_MODELS[tool_name]
-    except KeyError as exc:
-        raise ValueError(f"Unsupported Goal read tool: {tool_name}") from exc
-    return model.model_json_schema()
-
-
 def validate_goal_tool_result(tool_name: str, payload: Any) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise TypeError("Goal tool result must be an object")
     assert_finite_numbers(payload, path="result")
     try:
         model = _RESULT_MODELS[tool_name]
-    except KeyError as exc:
-        raise ValueError(f"Unsupported Goal read tool: {tool_name}") from exc
-    validated = model.model_validate(payload)
-    return to_jsonable_python(
-        validated.model_dump(mode="json"),
-        temporal_mode="iso8601",
-        timedelta_mode="iso8601",
-    )
-
-
-def validate_goal_materialized_tool_result(
-    tool_name: str,
-    payload: Any,
-) -> dict[str, Any]:
-    if not isinstance(payload, dict):
-        raise TypeError("Materialized Goal tool result must be an object")
-    assert_finite_numbers(payload, path="result")
-    try:
-        model = _MATERIALIZED_RESULT_MODELS[tool_name]
     except KeyError as exc:
         raise ValueError(f"Unsupported Goal read tool: {tool_name}") from exc
     validated = model.model_validate(payload)
@@ -913,10 +860,8 @@ __all__ = [
     "GoalToolQueryScope",
     "goal_proposal_input_schema",
     "goal_tool_input_schema",
-    "goal_tool_materialized_output_schema",
     "goal_tool_output_schema",
     "make_goal_query_scope",
-    "validate_goal_materialized_tool_result",
     "validate_goal_proposal_arguments",
     "validate_goal_tool_arguments",
     "validate_goal_tool_result",

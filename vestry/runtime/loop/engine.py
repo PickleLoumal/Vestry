@@ -742,6 +742,7 @@ class VestryLoop:
             visibility=document.visibility,
             blocks=tuple(blocks),
             plain_text=document.plain_text,
+            suggested_actions=document.suggested_actions,
         )
         graph = verification.answer.attribution.with_issues(
             (*verification.answer.attribution.issues, issue)

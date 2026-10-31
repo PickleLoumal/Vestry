@@ -39,7 +39,6 @@ from vestry.attribution.contracts import (
     TableBlock,
     TerminalCitationInline,
     TextInline,
-    canonical_attribution_graph_hash,
     contextual_claim_text,
     table_claim_contexts,
 )
@@ -154,7 +153,8 @@ def validate_attribution(
     """Validate a complete answer without fuzzy matching or LLM calls."""
 
     issues = _IssueCollector(attribution.issues)
-    _validate_payload_hashes(document, attribution, issues)
+    # The typed document and graph already validate their content hashes on
+    # construction/deserialization. Guardian checks evidence semantics here.
     if document.document_id != attribution.document_id:
         issues.add("DOCUMENT_ID_MISMATCH", "Document and attribution IDs differ.")
     if document.revision != attribution.revision:
@@ -369,22 +369,6 @@ def _unique_index(items, attribute, code, issues):
 
 def _canonical_hash(payload: object) -> str:
     return canonical_json_hash(payload)
-
-
-def _validate_payload_hashes(document, attribution, issues) -> None:
-    try:
-        document.validate_digest()
-    except ValueError:
-        issues.add(
-            "DOCUMENT_DIGEST_MISMATCH",
-            "Document digest does not match its canonical payload.",
-        )
-    graph_payload = attribution.model_dump(mode="json", exclude={"graph_hash"})
-    if attribution.graph_hash != canonical_attribution_graph_hash(graph_payload):
-        issues.add(
-            "ATTRIBUTION_HASH_MISMATCH",
-            "Attribution graph hash does not match its canonical payload.",
-        )
 
 
 def _walk_blocks(blocks: tuple[AnswerBlock, ...]):

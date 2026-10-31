@@ -117,3 +117,49 @@ async def test_concurrent_page_updates_preserve_both_slots_and_another_actor():
                         "DELETE FROM rag_user_model_preferences WHERE actor = $1", actor
                     )
         await store.close()
+
+
+@pytest.mark.asyncio
+async def test_subscription_model_outside_api_allowlist_saves_and_reloads():
+    repo = StaticModelPreferencesRepository()
+    app = FastAPI()
+    app.include_router(router, prefix="/agents")
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        id=uuid4(), username="test", display_name=None, avatar_url=None, is_admin=False
+    )
+    app.dependency_overrides[get_model_preferences_repository] = lambda: repo
+    entry = {
+        "slot": "csv_import",
+        "provider": "chatgpt",
+        "model": "account-model",
+        "mode": "chatgpt:account-model:effort:ultra",
+        "enabled": True,
+    }
+    with TestClient(app) as client:
+        saved = client.put(
+            "/agents/model-preferences",
+            json={"scope": ["csv_import"], "slots": [entry]},
+        )
+        assert saved.status_code == 200, saved.text
+        loaded = client.get("/agents/model-preferences")
+        assert loaded.status_code == 200, loaded.text
+        slot = next(s for s in loaded.json()["slots"] if s["slot"] == "csv_import")
+        assert (slot["provider"], slot["model"], slot["mode"]) == (
+            entry["provider"],
+            entry["model"],
+            entry["mode"],
+        )
+        blocked = client.put(
+            "/agents/model-preferences",
+            json={
+                "scope": ["csv_import"],
+                "slots": [
+                    {
+                        **entry,
+                        "provider": "openai",
+                        "mode": "openai:account-model:effort:ultra",
+                    }
+                ],
+            },
+        )
+        assert blocked.status_code == 400

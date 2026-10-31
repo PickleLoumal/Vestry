@@ -10,7 +10,6 @@ import {
   BookOpen02Icon,
   CreditCardIcon,
   FileImportIcon,
-  Key01Icon,
   Knowledge02Icon,
   SecurityCheckIcon,
   Sun03Icon,
@@ -83,12 +82,6 @@ export const SETTINGS_PAGES = {
     href: '/settings/ai-models',
     icon: 'ui_brain',
     classicIcon: AiBrain01Icon,
-  },
-  keys: {
-    text: 'AI providers',
-    href: '/settings/ai-providers',
-    icon: 'ui_keys',
-    classicIcon: Key01Icon,
   },
   usage: {
     text: 'Analytics',
@@ -379,7 +372,6 @@ export function buildSettingsSections(
             .filter(isModelSettingsSlot)
             .map((slot) => ({ id: `settings-model-${slot.slot}`, text: slot.title })),
         },
-        { ...p.keys, keywords: ['providers', 'credentials', 'API keys'], settings: [f.deepseek, f.typesafe, f.openai, f.chatgpt] },
         { ...p.memory, settings: [f.learn, f.useMemory, f.organize, f.history] },
         {
           ...p.suggestions,

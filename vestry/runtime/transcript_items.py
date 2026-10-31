@@ -313,13 +313,24 @@ def provider_message_content_from_chat_input(
         )
         attachments.append(
             f"- {label}{f' ({details})' if details else ''}: "
-            f"$VESTRY_DATA_DIR/{relative_path}"
+            f"$VESTRY_DATA_DIR/{relative_path}; sourceId={item.get('sourceId', '')}"
         )
     attachment_context = (
         "\n\nAttached workspace files:\n" + "\n".join(attachments)
         if attachments
         else ""
     )
+    if any(
+        item.get("mediaType") == "application/pdf"
+        or str(item.get("name", "")).lower().endswith(".pdf")
+        for item in items
+        if item.get("type") == "file"
+    ):
+        attachment_context += (
+            "\nPDF attachments: load Skill pdf and its upstream.md companion. "
+            "Use pdf_read with sourceId for inspection, extraction, OCR, search "
+            "and page images. A file path alone is not the document contents."
+        )
     provider_text = f"{fallback_text}{attachment_context}"
     if not any(item.get("type") == "image" for item in items):
         return provider_text

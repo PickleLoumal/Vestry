@@ -23,6 +23,9 @@ import type { ChatAttachmentReferenceModel } from './generated/model'
 import { isLocalAppMode } from './runtime'
 import {
   type RuntimeEnvelope,
+  type NormalizedToolDisplay,
+  type ToolExecutionGroup,
+  type ToolResultEvent,
   type RuntimeStreamEvent,
   safeParseRuntimeStreamEvent,
 } from './streaming'
@@ -172,6 +175,7 @@ export type ChatThreadItem =
     }
   | {
       type: 'dynamicToolCall'
+      startedAtMs?: number | null
       id: string
       callId?: string | null
       namespace: string | null
@@ -181,6 +185,12 @@ export type ChatThreadItem =
       contentItems: unknown[] | null
       success: boolean | null
       durationMs: number | null
+      display?: NormalizedToolDisplay | null
+      executionGroup?: ToolExecutionGroup | null
+      output?: unknown
+      artifacts?: ToolResultEvent['artifacts']
+      outcome?: ToolResultEvent['outcome']
+      summary?: string | null
     }
 
 export interface ItemStartedMessage {

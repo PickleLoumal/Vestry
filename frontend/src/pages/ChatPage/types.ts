@@ -40,6 +40,7 @@ export type ThinkingTimelineEvent = LogChunk | ReasoningDeltaEvent
 
 /** Canonical, inspectable invocation details shared by live and restored tool rows. */
 export type ToolActivityDetails = {
+  startedAtMs?: number | null
   status: 'inProgress' | 'success' | 'error'
   arguments?: unknown
   summary?: string | null
@@ -60,6 +61,7 @@ export type WorkActivityItem = {
     | 'matching_capabilities'
     | 'assembling_context'
     | 'preparing_verification'
+    | 'checking_evidence'
     | 'starting_analysis'
     | 'context_compaction'
     | 'web_search'
@@ -144,6 +146,8 @@ export type RunTimelineItem =
       executionGroup?: ToolExecutionGroup
       /** Normalized invocation inputs and terminal result for the row disclosure. */
       details?: ToolActivityDetails
+      /** Per-invocation output chunks for one execution; polling never creates a second row. */
+      executionCalls?: Record<string, ToolActivityDetails>
     }
   | {
       kind: 'ask_question'

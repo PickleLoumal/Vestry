@@ -22,9 +22,7 @@ from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.application.services.ledger_transaction_query_contract import (
     LedgerTransactionQueryArgumentError,
     decode_ledger_transaction_cursor,
-    ledger_transaction_query_materialized_output_schema,
     ledger_transaction_query_output_schema,
-    validate_ledger_transaction_query_materialized_result,
     validate_ledger_transaction_query_result,
 )
 from vestry.attribution.anchors import value_anchor
@@ -351,17 +349,12 @@ async def test_transaction_query_finds_person_across_categories_and_binds_scope(
 
     enriched = _attach_evidence("ledger_transactions_query", output)
     producer_schema = ledger_transaction_query_output_schema()
-    materialized_schema = ledger_transaction_query_materialized_output_schema()
     assert "tool_name" not in producer_schema["properties"]
     assert "evidence" not in producer_schema["properties"]
-    assert materialized_schema["properties"]["tool_name"]["const"] == (
-        "ledger_transactions_query"
-    )
     with pytest.raises(ValueError, match="Extra inputs are not permitted"):
         validate_ledger_transaction_query_result(enriched)
-    materialized = validate_ledger_transaction_query_materialized_result(enriched)
-    assert materialized["tool_name"] == "ledger_transactions_query"
-    assert materialized["evidence"]
+    assert enriched["tool_name"] == "ledger_transactions_query"
+    assert enriched["evidence"]
 
     count = next(
         item for item in enriched["evidence"] if item["locator"] == "matched_count"

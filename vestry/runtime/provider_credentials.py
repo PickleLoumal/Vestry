@@ -231,6 +231,8 @@ async def clear_credential(owner_user_id: str, provider: str) -> None:
 
 
 async def load_actor_provider_credentials(owner_user_id: str) -> dict[str, str]:
+    if settings.inference_mode == "managed":
+        return {}
     with ledger_owner_scope(owner_user_id):
         async with session_scope() as session:
             result = await session.execute(
@@ -270,6 +272,14 @@ def resolve_provider_api_key(
     explicit: str | None = None,
     deployment_fallback: str | None = None,
 ) -> str | None:
+    if settings.inference_mode == "managed":
+        from vestry.runtime.online_session import online_token
+
+        if provider == "chatgpt":
+            return None  # Personal OAuth state is never a platform credential.
+        # In managed mode this is a Vestry access credential, never an upstream
+        # key. The inference HTTP boundary only sends it to our cloud endpoint.
+        return online_token() if settings.inference_gateway_url else None
     if explicit:
         return explicit
     normalized = normalize_provider(provider)
@@ -299,13 +309,19 @@ def resolve_metered_provider_credential(
     )
     if key is None:
         return None
-    account_id = provider_account_id.strip()
+    account_id = (
+        f"vestry-managed:{provider}"
+        if settings.inference_mode == "managed"
+        else provider_account_id.strip()
+    )
     if not account_id:
         raise RuntimeError(f"{provider} usage account id is not configured")
     if len(account_id) > 128:
         raise RuntimeError(f"{provider} usage account id exceeds 128 characters")
-    if explicit:
-        source: Literal["actor", "explicit", "deployment"] = "explicit"
+    if settings.inference_mode == "managed":
+        source: Literal["actor", "explicit", "deployment"] = "deployment"
+    elif explicit:
+        source = "explicit"
     elif provider_credentials_bound():
         source = "actor"
     else:

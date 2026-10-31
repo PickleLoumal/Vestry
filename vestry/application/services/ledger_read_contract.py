@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
-from functools import cache
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -11,7 +10,6 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
-    create_model,
     field_validator,
     model_validator,
 )
@@ -31,10 +29,9 @@ from vestry.presentation.schemas.subscriptions import SubscriptionResponse
 def _exact_decimal_from_json(value: Any) -> Any:
     """Accept the JSON string form a mode="json" dump produces for Decimal.
 
-    Tool handlers validate their result once and then dump it to JSON before
-    the runtime re-validates the same payload against this contract. A strict
-    Decimal field would reject its own serialized form, so the contract itself
-    must recognize the exact string round-trip. Floats stay rejected: they are
+    Producers may return Decimal values or their exact JSON string form. A
+    strict Decimal field would reject the latter, so the boundary contract
+    recognizes the exact string round-trip. Floats stay rejected: they are
     never an exact financial quantity.
     """
 
@@ -903,54 +900,6 @@ def ledger_tool_producer_output_schema(
     return model.model_json_schema()
 
 
-@cache
-def _ledger_materialized_result_model(
-    model: type[BaseModel],
-    tool_name: str,
-) -> type[BaseModel]:
-    """Build the exact runtime-owned envelope for one Ledger producer model."""
-
-    fields: dict[str, Any] = {
-        "evidence": (list[dict[str, Any]], ...),
-        "tool_name": (Literal[tool_name], ...),
-    }
-    if "summary" not in model.model_fields:
-        fields["summary"] = (str, Field(min_length=1))
-    return create_model(
-        f"{model.__name__}Materialized",
-        __base__=model,
-        **fields,
-    )
-
-
-def ledger_tool_materialized_output_schema(
-    *,
-    model: type[BaseModel],
-    tool_name: str,
-) -> dict[str, Any]:
-    """Return the closed post-evidence contract for one Ledger tool."""
-
-    return _ledger_materialized_result_model(model, tool_name).model_json_schema()
-
-
-def validate_ledger_tool_materialized_result(
-    *,
-    model: type[BaseModel],
-    tool_name: str,
-    payload: Any,
-) -> dict[str, Any]:
-    """Validate the runtime-owned evidence envelope for one Ledger result."""
-
-    if not isinstance(payload, dict):
-        raise TypeError("Materialized Ledger read tool output must be an object")
-    assert_finite_numbers(payload, path="result")
-    return (
-        _ledger_materialized_result_model(model, tool_name)
-        .model_validate(payload)
-        .model_dump(mode="json")
-    )
-
-
 def validate_ledger_read_tool_result(
     tool_name: str,
     payload: Any,
@@ -973,28 +922,3 @@ def ledger_read_tool_output_schema(tool_name: str) -> dict[str, Any]:
     if model is None:
         raise ValueError(f"unsupported Ledger read tool contract: {tool_name}")
     return ledger_tool_producer_output_schema(model=model)
-
-
-def validate_ledger_read_materialized_tool_result(
-    tool_name: str,
-    payload: Any,
-) -> dict[str, Any]:
-    """Validate a factual Ledger read after runtime evidence materialization."""
-
-    model = _LEDGER_READ_TOOL_MODELS.get(tool_name)
-    if model is None:
-        raise ValueError(f"unsupported Ledger read tool contract: {tool_name}")
-    return validate_ledger_tool_materialized_result(
-        model=model,
-        tool_name=tool_name,
-        payload=payload,
-    )
-
-
-def ledger_read_tool_materialized_output_schema(tool_name: str) -> dict[str, Any]:
-    """Return the exact post-evidence schema for a Ledger read ToolDef."""
-
-    model = _LEDGER_READ_TOOL_MODELS.get(tool_name)
-    if model is None:
-        raise ValueError(f"unsupported Ledger read tool contract: {tool_name}")
-    return ledger_tool_materialized_output_schema(model=model, tool_name=tool_name)

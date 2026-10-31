@@ -68,6 +68,12 @@ class Settings(BaseSettings):
             "serves Railway-hosted public pages without product data APIs."
         ),
     )
+    inference_mode: Literal["managed", "direct"] = Field(
+        default="managed", validation_alias="VESTRY_INFERENCE_MODE"
+    )
+    inference_gateway_url: str | None = Field(
+        default=None, validation_alias="VESTRY_INFERENCE_GATEWAY_URL"
+    )
     prompt_source: Literal["bundled", "langfuse", "proxy"] = Field(
         default="bundled", validation_alias="VESTRY_PROMPT_SOURCE"
     )
@@ -146,6 +152,19 @@ class Settings(BaseSettings):
         description=(
             "OS-protected ChatGPT wrapping key supplied by the desktop main process"
         ),
+    )
+
+    gmail_credential_encryption_key: str | None = Field(
+        default=None, repr=False,
+        validation_alias=AliasChoices("gmail_credential_encryption_key", "VESTRY_GMAIL_CREDENTIAL_KEY"),
+    )
+    gmail_oauth_client_id: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("gmail_oauth_client_id", "VESTRY_GMAIL_OAUTH_CLIENT_ID"),
+    )
+    gmail_oauth_client_secret: str | None = Field(
+        default=None, repr=False,
+        validation_alias=AliasChoices("gmail_oauth_client_secret", "VESTRY_GMAIL_OAUTH_CLIENT_SECRET"),
     )
 
     openai_api_key: str | None = None
@@ -1348,6 +1367,8 @@ class Settings(BaseSettings):
     @property
     def is_llm_configured(self) -> bool:
         """Check if LLM is configured for the selected provider."""
+        if self.inference_mode == "managed":
+            return bool(self.inference_gateway_url)
         if self.llm_provider == "openai":
             return bool(self.openai_api_key)
         if self.llm_provider == "chatgpt":
@@ -1368,12 +1389,16 @@ class Settings(BaseSettings):
 
     @property
     def is_search_configured(self) -> bool:
-        """Check if x.ai search is configured."""
+        """Report transport configuration; account availability is checked online."""
+        if self.inference_mode == "managed":
+            return bool(self.inference_gateway_url)
         return bool(self.xai_api_key)
 
     @property
     def is_xai_configured(self) -> bool:
-        """Check if x.ai Agent Tools is configured."""
+        """Report transport configuration; account availability is checked online."""
+        if self.inference_mode == "managed":
+            return bool(self.inference_gateway_url)
         return bool(self.xai_api_key)
 
     @property

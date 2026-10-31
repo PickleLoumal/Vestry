@@ -1,4 +1,6 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import { PluginLogo } from '@/components/plugins/PluginLogo'
+import { GmailPluginActions } from './GmailPluginActions'
 import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
 import { VestrySearchInput } from '@/components/ui/VestrySearchInput'
 import { Switch } from '@/components/ui/switch'
@@ -115,6 +117,8 @@ function PluginActions({ compact = false, plugin }: { compact?: boolean; plugin:
   const navigate = useNavigate()
   const tryNow = () => navigate(pluginPromptChatHref(plugin, plugin.prompts[0]))
 
+  if (plugin.id === 'gmail') return <GmailPluginActions compact={compact} onTry={tryNow} />
+
   if (compact) {
     return (
       // biome-ignore lint/a11y/useKeyWithClickEvents: this wrapper only prevents its nested native buttons from opening the parent card.
@@ -174,23 +178,6 @@ function PluginActions({ compact = false, plugin }: { compact?: boolean; plugin:
         <HugeiconsIcon icon={BubbleChatIcon} size={16} strokeWidth={1.6} />
         Try now
       </button>
-    </div>
-  )
-}
-
-function PluginLogo({
-  plugin,
-  size = 'large',
-}: { plugin: Pick<VestryPlugin, 'logo' | 'name'>; size?: 'large' | 'small' }) {
-  return (
-    <div
-      className={`flex shrink-0 items-center justify-center overflow-hidden border border-token-border-default bg-transparent ${size === 'large' ? 'size-[60px] rounded-2xl' : 'size-10 rounded-lg'}`}
-    >
-      <img
-        alt={`${plugin.name} plugin icon`}
-        className="h-full w-full object-contain"
-        src={plugin.logo}
-      />
     </div>
   )
 }
@@ -542,25 +529,27 @@ export function PluginDetailPage() {
                 {plugin.overview}
               </p>
 
-              <DetailSection count={plugin.skills.length} title="Skills">
-                {plugin.skills.map((skill) => (
-                  <ResourceRow
-                    actions={
-                      <Switch
-                        checked={skillEnabled[skill.name] ?? true}
-                        aria-label={`${skillEnabled[skill.name] === false ? 'Enable' : 'Disable'} ${skill.name}`}
-                        className="data-[state=checked]:bg-[#5856d6] data-[state=unchecked]:bg-surface-pressed"
-                        onCheckedChange={(checked) =>
-                          setSkillEnabled((current) => ({ ...current, [skill.name]: checked }))
-                        }
-                      />
-                    }
-                    description={skill.description}
-                    key={skill.name}
-                    name={skill.name}
-                  />
-                ))}
-              </DetailSection>
+              {plugin.skills.length > 0 && (
+                <DetailSection count={plugin.skills.length} title="Skills">
+                  {plugin.skills.map((skill) => (
+                    <ResourceRow
+                      actions={
+                        <Switch
+                          checked={skillEnabled[skill.name] ?? true}
+                          aria-label={`${skillEnabled[skill.name] === false ? 'Enable' : 'Disable'} ${skill.name}`}
+                          className="data-[state=checked]:bg-[#5856d6] data-[state=unchecked]:bg-surface-pressed"
+                          onCheckedChange={(checked) =>
+                            setSkillEnabled((current) => ({ ...current, [skill.name]: checked }))
+                          }
+                        />
+                      }
+                      description={skill.description}
+                      key={skill.name}
+                      name={skill.name}
+                    />
+                  ))}
+                </DetailSection>
+              )}
 
               <DetailSection title="Information">
                 <dl className="px-[var(--detail-page-inline-inset)]">

@@ -543,49 +543,6 @@ BudgetExecutionProducerResult = Annotated[
 _BUDGET_EXECUTION_PRODUCER_RESULT_ADAPTER = TypeAdapter(BudgetExecutionProducerResult)
 
 
-class _BudgetPlanDefinitionAvailableToolResult(
-    _BudgetPlanDefinitionAvailableProducerResult
-):
-    evidence: list[dict[str, Any]]
-    summary: str = Field(min_length=1)
-    tool_name: Literal["budget_get_plan"]
-
-
-class _BudgetPlanDefinitionUnavailableToolResult(
-    _BudgetPlanDefinitionUnavailableProducerResult
-):
-    evidence: list[dict[str, Any]]
-    summary: str = Field(min_length=1)
-    tool_name: Literal["budget_get_plan"]
-
-
-BudgetPlanToolResult = Annotated[
-    _BudgetPlanDefinitionAvailableToolResult
-    | _BudgetPlanDefinitionUnavailableToolResult,
-    Field(discriminator="availability"),
-]
-_BUDGET_PLAN_TOOL_RESULT_ADAPTER = TypeAdapter(BudgetPlanToolResult)
-
-
-class _BudgetExecutionAvailableToolResult(_BudgetExecutionAvailableProducerResult):
-    evidence: list[dict[str, Any]]
-    summary: str = Field(min_length=1)
-    tool_name: Literal["budget_analyze_execution"]
-
-
-class _BudgetExecutionUnavailableToolResult(_BudgetExecutionUnavailableProducerResult):
-    evidence: list[dict[str, Any]]
-    summary: str = Field(min_length=1)
-    tool_name: Literal["budget_analyze_execution"]
-
-
-BudgetExecutionToolResult = Annotated[
-    _BudgetExecutionAvailableToolResult | _BudgetExecutionUnavailableToolResult,
-    Field(discriminator="availability"),
-]
-_BUDGET_EXECUTION_TOOL_RESULT_ADAPTER = TypeAdapter(BudgetExecutionToolResult)
-
-
 class BudgetPlanReadRepository(Protocol):
     async def get_plan(
         self,
@@ -669,18 +626,8 @@ def budget_plan_output_schema() -> dict[str, Any]:
     return _BUDGET_PLAN_PRODUCER_RESULT_ADAPTER.json_schema()
 
 
-def budget_plan_materialized_output_schema() -> dict[str, Any]:
-    return _BUDGET_PLAN_TOOL_RESULT_ADAPTER.json_schema()
-
-
 def validate_budget_tool_output(payload: Any) -> dict[str, Any]:
     return _BUDGET_PLAN_PRODUCER_RESULT_ADAPTER.validate_python(payload).model_dump(
-        mode="json"
-    )
-
-
-def validate_budget_materialized_tool_output(payload: Any) -> dict[str, Any]:
-    return _BUDGET_PLAN_TOOL_RESULT_ADAPTER.validate_python(payload).model_dump(
         mode="json"
     )
 
@@ -689,22 +636,10 @@ def budget_execution_output_schema() -> dict[str, Any]:
     return _BUDGET_EXECUTION_PRODUCER_RESULT_ADAPTER.json_schema()
 
 
-def budget_execution_materialized_output_schema() -> dict[str, Any]:
-    return _BUDGET_EXECUTION_TOOL_RESULT_ADAPTER.json_schema()
-
-
 def validate_budget_execution_tool_output(payload: Any) -> dict[str, Any]:
     return _BUDGET_EXECUTION_PRODUCER_RESULT_ADAPTER.validate_python(
         payload
     ).model_dump(mode="json")
-
-
-def validate_budget_execution_materialized_tool_output(
-    payload: Any,
-) -> dict[str, Any]:
-    return _BUDGET_EXECUTION_TOOL_RESULT_ADAPTER.validate_python(payload).model_dump(
-        mode="json"
-    )
 
 
 def budget_plan_definition_from_read(
@@ -777,13 +712,9 @@ __all__ = [
     "BudgetPlanReadResult",
     "BudgetPlanService",
     "BudgetPlanUnavailable",
-    "budget_execution_materialized_output_schema",
     "budget_execution_output_schema",
     "budget_plan_definition_from_read",
-    "budget_plan_materialized_output_schema",
     "budget_plan_output_schema",
-    "validate_budget_execution_materialized_tool_output",
     "validate_budget_execution_tool_output",
-    "validate_budget_materialized_tool_output",
     "validate_budget_tool_output",
 ]

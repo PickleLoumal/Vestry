@@ -60,27 +60,6 @@ describe('SettingsLayout', () => {
     )
   })
 
-  it('exposes AI providers to every authenticated user', () => {
-    render(
-      <QueryClientProvider
-        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-      >
-        <MemoryRouter initialEntries={['/settings/ai-providers']}>
-          <Routes>
-            <Route path="/settings" element={<SettingsLayout />}>
-              <Route path="ai-providers" element={<div>AI provider keys page</div>} />
-            </Route>
-          </Routes>
-        </MemoryRouter>
-      </QueryClientProvider>
-    )
-
-    expect(screen.getByRole('link', { name: 'AI providers' })).toHaveAttribute(
-      'href',
-      '/settings/ai-providers'
-    )
-  })
-
   it('keeps primary destinations out of settings navigation', () => {
     render(
       <QueryClientProvider
@@ -100,6 +79,7 @@ describe('SettingsLayout', () => {
     expect(screen.queryByRole('link', { name: 'Categories' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Memory' })).toHaveAttribute('href', '/settings/memory')
     expect(screen.queryByRole('link', { name: 'CSV imports' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /AI service|AI providers/ })).not.toBeInTheDocument()
   })
 
   function renderSearch() {
@@ -144,9 +124,9 @@ describe('SettingsLayout', () => {
     for (const icon of icons()) expect(icon).toHaveAttribute('data-classic-icon')
     act(() => setIconStyle('vestry'))
 
-    fireEvent.change(search, { target: { value: 'keys' } })
-    expect(screen.getByRole('link', { name: 'AI providers' }).querySelector('svg'))
-      .toHaveAttribute('data-vestry-icon', 'ui_keys')
+    fireEvent.change(search, { target: { value: 'Skills' } })
+    expect(screen.getByRole('link', { name: 'Skills' }).querySelector('svg'))
+      .toHaveAttribute('data-vestry-icon', 'ui_skills_procedure')
     expect(screen.getByRole('button', { name: 'Clear search' }).querySelector('svg'))
       .toHaveAttribute('data-vestry-icon', 'ui_close')
     for (const icon of icons()) expect(icon).toHaveAttribute('data-vestry-icon')

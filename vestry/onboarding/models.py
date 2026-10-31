@@ -73,9 +73,16 @@ class OnboardingState:
         def timestamp(value: datetime | None) -> str | None:
             return value.isoformat() if value is not None else None
 
+        step = self.current_step
+        if step == OnboardingStep.API_KEYS:
+            step = (
+                OnboardingStep.UPLOAD
+                if self.draft.get("source") == "csv"
+                else OnboardingStep.MANUAL_ACCOUNT
+            )
         return {
             "status": self.status.value,
-            "current_step": self.current_step.value if self.current_step else None,
+            "current_step": step.value if step else None,
             "version": self.version,
             "draft": self.draft,
             "created_at": timestamp(self.created_at),

@@ -85,17 +85,12 @@ describe('CsvOnboardingFlow', () => {
     expect(profileStep).toHaveAccessibleDescription('Alex')
     expect(screen.queryByText(/Step 1 ·/)).not.toBeInTheDocument()
 
-    const providersStep = screen.getByRole('button', { name: 'Go to step 2: AI providers' })
-    await user.hover(providersStep)
-    expect(screen.getByRole('img', { name: 'TypeSafe and DeepSeek' })).toBeInTheDocument()
-    expect(profileStep).not.toHaveAttribute('aria-describedby')
-
-    const accountsStep = screen.getByRole('button', { name: 'Go to step 3: Add accounts' })
+    const accountsStep = screen.getByRole('button', { name: 'Go to step 2: Add accounts' })
     await user.hover(accountsStep)
     expect(accountsStep).toHaveAccessibleDescription('Everyday Savings')
     expect(screen.queryByRole('img', { name: 'TypeSafe and DeepSeek' })).not.toBeInTheDocument()
 
-    const categoriesStep = screen.getByRole('button', { name: 'Go to step 4: Categories' })
+    const categoriesStep = screen.getByRole('button', { name: 'Go to step 3: Categories' })
     await user.hover(categoriesStep)
     expect(categoriesStep).toHaveAccessibleDescription('Essentials')
     expect(screen.queryByText('Housing')).not.toBeInTheDocument()
@@ -295,11 +290,11 @@ describe('CsvOnboardingFlow', () => {
     await user.click(screen.getByRole('button', { name: 'Continue' }))
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Connect your AI providers' })).toBeVisible()
+      expect(screen.getByRole('heading', { name: 'Add your first account' })).toBeVisible()
     })
     expect(container.querySelector('main')).toBe(flow)
     expect(onCheckpoint).toHaveBeenCalledWith(
-      'api-keys',
+      'manual-account',
       expect.objectContaining({ preferredName: 'Jane Smith', timezone: 'Asia/Tokyo' }),
       { timezone: 'Asia/Hong_Kong' }
     )
@@ -321,42 +316,17 @@ describe('CsvOnboardingFlow', () => {
     expect(screen.queryByRole('button', { name: /Go to step \d+: source/ })).not.toBeInTheDocument()
   })
 
-  it('restores the key step, saves credentials separately, and checkpoints no secrets', async () => {
-    const user = userEvent.setup()
-    const onCheckpoint = vi.fn()
-    credentials.get.mockResolvedValue({ configured: { typesafe: true } })
-    render(
-      <CsvOnboardingFlow initialStep="api-keys" includeProfileSetup onCheckpoint={onCheckpoint} />
-    )
-    await user.type(screen.getByLabelText('DeepSeek API key'), 'test-secret-not-a-real-key')
-    await user.click(screen.getByRole('button', { name: 'Continue' }))
-    await waitFor(() =>
-      expect(screen.getByRole('heading', { name: 'Add your first account' })).toBeVisible()
-    )
-    expect(credentials.put).toHaveBeenCalledWith('/provider-credentials/deepseek', {
-      apiKey: 'test-secret-not-a-real-key',
-    })
-    expect(onCheckpoint).toHaveBeenCalledWith(
-      'manual-account',
-      expect.objectContaining({ source: 'manual' }),
-      undefined
-    )
-    expect(JSON.stringify(onCheckpoint.mock.calls)).not.toContain('test-secret-not-a-real-key')
-    await user.click(screen.getByRole('button', { name: 'Back' }))
-    await waitFor(() =>
-      expect(screen.getByRole('heading', { name: 'Connect your AI providers' })).toBeVisible()
-    )
+  it('resumes an old key checkpoint at account setup without requesting credentials', () => {
+    render(<CsvOnboardingFlow initialStep="api-keys" includeProfileSetup />)
+    expect(screen.getByRole('heading', { name: 'Add your first account' })).toBeVisible()
+    expect(screen.queryByLabelText('DeepSeek API key')).not.toBeInTheDocument()
+    expect(credentials.get).not.toHaveBeenCalled()
+    expect(credentials.put).not.toHaveBeenCalled()
   })
 
-  it('requires provider keys before leaving key setup', async () => {
-    const user = userEvent.setup()
-    const onCheckpoint = vi.fn()
-    render(<CsvOnboardingFlow initialStep="api-keys" onCheckpoint={onCheckpoint} />)
-    expect(screen.queryByRole('button', { name: 'Set up later' })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Continue' }))
-    expect(screen.getByRole('heading', { name: 'Connect your AI providers' })).toBeVisible()
-    expect(screen.getByRole('alert')).toHaveTextContent('Configure both API keys')
-    expect(onCheckpoint).not.toHaveBeenCalled()
+  it('resumes an old CSV key checkpoint at upload without requiring credentials', () => {
+    render(<CsvOnboardingFlow initialStep="api-keys" initialSource="csv" />)
+    expect(screen.getByRole('heading', { name: 'Upload your file' })).toBeVisible()
     expect(credentials.put).not.toHaveBeenCalled()
   })
 
@@ -503,10 +473,7 @@ describe('CsvOnboardingFlow', () => {
     expect(onCheckpoint).toHaveBeenLastCalledWith(
       'manual-account',
       expect.objectContaining({
-        accounts: [
-          expect.objectContaining({ ...accounts[0], cardArtId: art.id }),
-          accounts[1],
-        ],
+        accounts: [expect.objectContaining({ ...accounts[0], cardArtId: art.id }), accounts[1]],
         accountDrafts: [
           expect.objectContaining({
             form: expect.objectContaining({ name: 'Unfinished', cardLast4: '56' }),
@@ -682,6 +649,7 @@ describe('CsvOnboardingFlow', () => {
     credentials.get.mockResolvedValue({ configured: { typesafe: true, deepseek: true } })
     render(
       <CsvOnboardingFlow
+        includeProfileSetup
         initialSource="manual"
         initialStep="manual-account"
         prefill={{
@@ -721,7 +689,8 @@ describe('CsvOnboardingFlow', () => {
     expect(screen.getByLabelText('Card number')).toHaveValue('')
 
     await user.click(screen.getByRole('button', { name: 'Back' }))
-    await screen.findByRole('heading', { name: 'Connect your AI providers' })
+    await screen.findByRole('heading', { name: 'Welcome to Vestry' })
+    await user.type(screen.getByLabelText('What should we call you?'), 'Jane')
     await user.click(await screen.findByRole('button', { name: 'Continue' }))
     expect(await screen.findByLabelText('Card number')).toHaveValue('')
     expect(screen.getByLabelText('Account count')).toHaveTextContent('1')
@@ -753,7 +722,8 @@ describe('CsvOnboardingFlow', () => {
       expect(screen.queryByRole('list', { name: 'Added accounts' })).not.toBeInTheDocument()
     )
     await user.click(screen.getByRole('button', { name: 'Back' }))
-    await screen.findByRole('heading', { name: 'Connect your AI providers' })
+    await screen.findByRole('heading', { name: 'Welcome to Vestry' })
+    await user.type(screen.getByLabelText('What should we call you?'), 'Jane')
     await user.click(await screen.findByRole('button', { name: 'Continue' }))
     expect(await screen.findByLabelText('Card number')).toHaveValue('')
     expect(screen.queryByRole('list', { name: 'Added accounts' })).not.toBeInTheDocument()
@@ -1290,7 +1260,10 @@ describe('CsvOnboardingFlow', () => {
       'flex-col',
       'gap-1.5'
     )
-    expect(screen.getByTestId('financial-profile-avatar')).toHaveClass('border-4', 'border-background')
+    expect(screen.getByTestId('financial-profile-avatar')).toHaveClass(
+      'border-4',
+      'border-background'
+    )
     const profileCover = screen.getByTestId('financial-profile-cover')
     expect(profileCover).toHaveClass('rounded-[20px]')
     expect(profileCover.getAttribute('style')).toContain('radial-gradient')

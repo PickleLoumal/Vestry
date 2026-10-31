@@ -4,8 +4,14 @@ import { type ReactNode, createElement } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
 let shimmerMountCount = 0
+const previewSource = vi.hoisted(() => vi.fn())
+vi.mock('../ChatCsvPreview', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../ChatCsvPreview')>(),
+  useChatSourcePreview: () => previewSource,
+}))
 
-vi.mock('framer-motion', () => {
+vi.mock('framer-motion', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('framer-motion')>()
   const cache = new Map<string, ({ children, ...props }: { children?: ReactNode }) => JSX.Element>()
   const motion = new Proxy(
     {},
@@ -23,6 +29,7 @@ vi.mock('framer-motion', () => {
   )
 
   return {
+    ...actual,
     motion,
     AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
     useReducedMotion: () => true,
@@ -73,7 +80,13 @@ describe('ThinkingBlock', () => {
       />
     )
     expect(screen.getAllByText('挪威极光之旅')).toHaveLength(1)
-    expect(screen.getByText('计划旅行。')).toBeInTheDocument()
+    expect(screen.queryByText('计划旅行。')).not.toBeInTheDocument()
+    const preview = screen.getByRole('button', { name: 'Preview 挪威极光之旅' })
+    expect(preview).not.toHaveAttribute('aria-expanded')
+    fireEvent.click(preview)
+    expect(previewSource).toHaveBeenLastCalledWith(expect.objectContaining({
+      kind: 'memory', referenceId: 'goals/aurora-trip', body: expect.stringContaining('计划旅行。'),
+    }))
   })
 
   it('omits query and match-mode captions from memory search results', () => {
@@ -215,15 +228,12 @@ describe('ThinkingBlock', () => {
     })
     expect(disclosure).toHaveAttribute('aria-expanded', 'false')
     expect(disclosure).toHaveClass('vcw-tool-row-header')
-    const panel = document.getElementById(disclosure.getAttribute('aria-controls')!)
-    expect(panel).toHaveAttribute('aria-hidden', 'true')
-    expect(panel).toHaveAttribute('inert')
+    expect(document.getElementById(disclosure.getAttribute('aria-controls')!)).toBeNull()
 
     await user.click(disclosure)
 
     expect(disclosure).toHaveAttribute('aria-expanded', 'true')
-    expect(panel).toHaveAttribute('aria-hidden', 'false')
-    expect(panel).not.toHaveAttribute('inert')
+    expect(document.getElementById(disclosure.getAttribute('aria-controls')!)).toBeVisible()
     expect(screen.queryByText('Loaded current balances')).not.toBeInTheDocument()
     expect(screen.getByText('Net Worth').closest('tr')).toHaveTextContent(/420\s*HKD/)
     expect(screen.queryByText('Input')).not.toBeInTheDocument()
@@ -289,7 +299,7 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    await user.click(screen.getByRole('button', { name: /Executed analysis_exec/ }))
+    await user.click(screen.getByRole('button', { name: /Ran node/ }))
 
     expect(container.querySelector('[data-analysis-command-surface]')).not.toBeNull()
     expect(screen.getByLabelText(`$ ${command}`)).toBeVisible()
@@ -324,7 +334,7 @@ describe('ThinkingBlock', () => {
         }}
       />
     )
-    await user.click(screen.getByRole('button', { name: /analysis_exec/ }))
+    await user.click(screen.getByRole('button', { name: /Failed python3/ }))
     expect(screen.getByText('Command completed; result validation failed')).toBeVisible()
     expect(
       screen.getByText("derivation input 'aug_gift' is not bound or a result key")
@@ -358,7 +368,7 @@ describe('ThinkingBlock', () => {
         }}
       />
     )
-    await user.click(screen.getByRole('button', { name: /analysis_exec/ }))
+    await user.click(screen.getByRole('button', { name: /Ran python3/ }))
     expect(screen.getByText('Valid results published; some values rejected')).toBeVisible()
     expect(
       screen.getByText("value 'balance': incompatible currency and monthly rate")
@@ -675,13 +685,8 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    await user.click(screen.getByRole('button', { name: /Executed tool_search/ }))
-
-    const table = within(screen.getByRole('table', { name: 'Callable capabilities' }))
-    expect(table.getByRole('rowheader', { name: 'Goal Portfolio Read' })).toBeVisible()
-    expect(table.getByText('Goal')).toBeVisible()
-    expect(table.getByText('Ready')).toBeVisible()
-    expect(screen.queryByText('Found 1 callable capabilities.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Tool Search')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 
   it('renders subscription search matches as subscription records instead of a tool summary', async () => {
@@ -805,10 +810,9 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    const disclosure = screen.getByRole('button', { name: /Asked 1 question/ })
+    const disclosure = screen.getByRole('button', { name: /Answered 1 question/ })
     expect(disclosure).toHaveAttribute('aria-expanded', 'false')
-    const collapsedQuestion = screen.getByText('Which account?')
-    expect(collapsedQuestion.closest('.vcw-disclosure')).toHaveAttribute('aria-hidden', 'true')
+    expect(screen.queryByText('Which account?')).not.toBeInTheDocument()
 
     await user.click(disclosure)
 
@@ -852,7 +856,7 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    const disclosure = screen.getByRole('button', { name: /Asked 1 question/ })
+    const disclosure = screen.getByRole('button', { name: /Answered 1 question/ })
     expect(disclosure).toHaveAttribute('aria-expanded', 'false')
 
     await user.click(disclosure)
@@ -862,7 +866,7 @@ describe('ThinkingBlock', () => {
     expect(screen.getByText('Checking')).toBeVisible()
   })
 
-  it('renders a completed clarification with the canonical question result table', async () => {
+  it('renders completed clarification questions and answers without a duplicate summary', async () => {
     const user = userEvent.setup()
 
     render(
@@ -929,14 +933,13 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    const disclosure = screen.getByRole('button', { name: 'Completed Clarification' })
+    const disclosure = screen.getByRole('button', { name: 'Answered 2 questions' })
     await user.click(disclosure)
 
-    const table = within(screen.getByRole('table', { name: 'Clarification answers' }))
-    expect(table.getByRole('rowheader', { name: '晚餐用哪个账户支付？' })).toBeVisible()
-    expect(table.getByText('HSBC Mastercard')).toBeVisible()
-    expect(table.getByText('Budget tag')).toBeVisible()
-    expect(table.getByText('Unexpected Expenses')).toBeVisible()
+    expect(screen.getByText('晚餐用哪个账户支付？')).toBeVisible()
+    expect(screen.getByText('HSBC Mastercard')).toBeVisible()
+    expect(screen.getByText('宜家购物记入哪个预算标签？')).toBeVisible()
+    expect(screen.getByText('Unexpected Expenses')).toBeVisible()
     expect(screen.queryByText("Processing User's answer")).not.toBeInTheDocument()
     expect(screen.queryByText('ask_user_question')).not.toBeInTheDocument()
   })
@@ -1356,8 +1359,8 @@ describe('ThinkingBlock', () => {
 
     const timeline = within(screen.getByRole('region', { name: 'Work timeline' }))
     expect(screen.getByText('Working')).toHaveAttribute('data-thinking-summary')
-    expect(timeline.getByText('Searching')).toBeInTheDocument()
-    expect(timeline.getByText('Tool Search')).toBeInTheDocument()
+    expect(timeline.queryByText('Searching')).not.toBeInTheDocument()
+    expect(timeline.queryByText('Tool Search')).not.toBeInTheDocument()
     expect(timeline.queryByText('the tool catalog')).not.toBeInTheDocument()
     expect(screen.queryByText('Calling tool_search')).not.toBeInTheDocument()
   })
@@ -1442,10 +1445,7 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    expect(screen.getByText('Preparing your request')).not.toHaveAttribute(
-      'data-testid',
-      'thinking-shimmer'
-    )
+    expect(screen.queryByText('Preparing your request')).not.toBeInTheDocument()
     expect(screen.getAllByTestId('thinking-shimmer')).toHaveLength(1)
     expect(screen.getByTestId('thinking-shimmer')).toHaveTextContent('Thinking')
     expect(shimmerMountCount).toBe(1)
@@ -1459,17 +1459,16 @@ describe('ThinkingBlock', () => {
           type: 'log',
           agent: 'orchestrator',
           action: 'Asking 2 questions',
-          metadata: { tool: 'ask_user_question', status: 'pending' },
+          metadata: { tool: 'ask_user_question', status: 'pending', questions: [{ question: 'Which account?' }, { question: 'Which category?' }] },
         }}
       />
     )
 
-    const asking = screen.getByText('Asking')
-    const count = screen.getByText('2')
-    expect(asking).not.toHaveClass('w-14')
-    expect(asking).not.toHaveClass('w-20')
-    expect(asking.parentElement).toHaveTextContent('Asking 2 questions')
-    expect(count.parentElement).toBe(asking.parentElement?.children[1])
+    const asking = screen.getByRole('button', { name: 'Asking 2 questions' })
+    const count = within(asking).getByText('2')
+    expect(count).toHaveClass('text-foreground')
+    expect(asking).toHaveTextContent('Asking 2 questions')
+    expect(count.parentElement).not.toHaveClass('w-14', 'w-20')
   })
 
   it('keeps one shimmer mounted on the active tool when its stage changes', () => {
@@ -1598,7 +1597,7 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    await user.click(screen.getByRole('button', { name: 'Loading Transaction Match' }))
+    await user.click(screen.getByRole('button', { name: 'Found a strong recent match on 汇丰One(3197)' }))
 
     const defaults = within(screen.getByRole('table', { name: 'Suggested transaction defaults' }))
     expect(defaults.getByRole('rowheader', { name: 'Account' })).toBeInTheDocument()
@@ -1617,8 +1616,8 @@ describe('ThinkingBlock', () => {
     expect(diagnostics.getByText('recent rows / text similarity')).toBeInTheDocument()
     expect(diagnostics.getByText('麦当劳, 晚餐')).toBeInTheDocument()
     expect(
-      screen.queryByText('Found a strong recent match on 汇丰One(3197)')
-    ).not.toBeInTheDocument()
+      screen.getAllByText('Found a strong recent match on 汇丰One(3197)')
+    ).toHaveLength(1)
   })
 
   it('renders matched skill ids in the expanded skill-discovery row', async () => {
@@ -1647,7 +1646,7 @@ describe('ThinkingBlock', () => {
     expect(screen.getByTestId('thinking-shimmer')).toHaveTextContent('Matching')
     expect(screen.getByTestId('thinking-shimmer')).not.toHaveClass('w-20')
     expect(screen.getByText('2').parentElement).toHaveTextContent('2 skills')
-    await user.click(screen.getAllByRole('button')[0])
+    await user.click(screen.getByRole('button', { name: 'Matching 2 skills' }))
 
     expect(screen.getByText('Skills')).toBeInTheDocument()
     expect(screen.getByText('inv-stock-eval')).toBeInTheDocument()
@@ -1807,7 +1806,7 @@ describe('ThinkingBlock', () => {
     expect(timeline.getAllByText('pf finance manager').length).toBeGreaterThan(0)
   })
 
-  it('chooses row verbs from capability metadata instead of the internal tool name', () => {
+  it('uses the dedicated skill action and capability verbs for generic tools', () => {
     const completedStep = (
       callId: string,
       toolName: string,
@@ -1853,7 +1852,7 @@ describe('ThinkingBlock', () => {
     const timeline = within(screen.getByRole('region', { name: 'Work timeline' }))
     const readRow = timeline.getByText('Ledger book').parentElement?.parentElement
     const skillRow = timeline.getByText('finance-manager').parentElement?.parentElement
-    expect(readRow?.firstElementChild).toHaveTextContent('Read')
+    expect(readRow?.firstElementChild).toHaveTextContent('Learned')
     expect(skillRow?.firstElementChild).toHaveTextContent('Learning')
   })
 

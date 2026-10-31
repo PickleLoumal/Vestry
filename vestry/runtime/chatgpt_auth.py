@@ -547,6 +547,8 @@ async def _access_token(
 
 
 async def list_models(owner: str, profile_id: str) -> list[dict[str, Any]]:
+    if settings.inference_mode == "managed":
+        return []
     token = await access_token(owner, profile_id)
     try:
         payload = await _request(f"{RESOURCE}/models", token=token)
@@ -572,6 +574,8 @@ async def list_models(owner: str, profile_id: str) -> list[dict[str, Any]]:
 
 
 async def connection_status(owner: str) -> dict[str, Any]:
+    if settings.inference_mode == "managed":
+        return {"available": False, "active_profile_id": None, "profiles": []}
     if settings.runtime_mode != "local_app":
         return {"available": False, "active_profile_id": None, "profiles": []}
     _require_secure_storage()
@@ -704,6 +708,8 @@ async def cancel_login(owner: str, attempt_id: str) -> None:
 async def start_login(
     owner: str, profile_id: str | None = None, *, reconsent: bool = False
 ) -> dict[str, str]:
+    if settings.inference_mode == "managed":
+        raise ChatGPTAuthError("managed_inference_enabled")
     if settings.runtime_mode != "local_app":
         raise ChatGPTAuthError("local_runtime_required")
     _require_secure_storage()

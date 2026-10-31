@@ -336,7 +336,7 @@ async def mark_provider_usage_attempt_uncertain(
                     "provider_request_id": provider_request_id,
                     "provider_occurred_at": occurred_at,
                     "last_error_code": error_code.strip()[:64] or "unknown",
-                    "last_error_message": error_message.strip()[:512],
+                    "last_error_message": error_message.strip(),
                 },
             )
 

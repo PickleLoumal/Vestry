@@ -14,9 +14,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from vestry.application.services.ledger_read_contract import (
-    ledger_tool_materialized_output_schema,
     ledger_tool_producer_output_schema,
-    validate_ledger_tool_materialized_result,
     validate_ledger_tool_producer_result,
 )
 from vestry.attribution.scope import canonical_scope_payload, scope_fingerprint
@@ -579,23 +577,6 @@ def ledger_transaction_query_output_schema() -> dict[str, Any]:
     )
 
 
-def validate_ledger_transaction_query_materialized_result(
-    payload: Any,
-) -> dict[str, Any]:
-    return validate_ledger_tool_materialized_result(
-        model=LedgerTransactionsQueryResponse,
-        tool_name="ledger_transactions_query",
-        payload=payload,
-    )
-
-
-def ledger_transaction_query_materialized_output_schema() -> dict[str, Any]:
-    return ledger_tool_materialized_output_schema(
-        model=LedgerTransactionsQueryResponse,
-        tool_name="ledger_transactions_query",
-    )
-
-
 __all__ = [
     "LedgerTransactionCursor",
     "LedgerTransactionMatchFrontier",
@@ -606,10 +587,8 @@ __all__ = [
     "LedgerTransactionsQueryResponse",
     "decode_ledger_transaction_cursor",
     "encode_ledger_transaction_cursor",
-    "ledger_transaction_query_materialized_output_schema",
     "ledger_transaction_query_output_schema",
     "make_ledger_transaction_query_scope",
     "transaction_query_covers_match_set",
-    "validate_ledger_transaction_query_materialized_result",
     "validate_ledger_transaction_query_result",
 ]

@@ -3,7 +3,7 @@ import { waitForHealth } from './health'
 import { startRendererServer } from './renderer-server'
 import { installRendererRecovery } from './renderer-recovery'
 import { randomBytes } from 'node:crypto'
-import { chatGPTCredentialKey } from './chatgpt-keystore'
+import { chatGPTCredentialKey, gmailCredentialKey } from './chatgpt-keystore'
 import type { DesktopBackupStatus, DesktopBackupStage } from '../../packages/runtime-contracts/src/desktop-backup'
 import { confirmUpdateBoot } from './update-journal'
 import { parseUpdatePreferences, readUpdatePreferences, writeUpdatePreferences } from './update-preferences'
@@ -249,6 +249,7 @@ let menuBarTray: Tray | null = null
 let menuBarSnapshot: MenuBarSnapshot = EMPTY_MENU_BAR_SNAPSHOT
 let sidecar: SidecarManager | null = null
 let chatgptWrappingKey = ''
+let gmailWrappingKey = ''
 let backendAdmission: Promise<SidecarStatus> | undefined
 let rendererServer: Awaited<ReturnType<typeof startRendererServer>> | undefined
 let pendingNavigationPath: string | null = null
@@ -442,6 +443,8 @@ function createWindow(): BrowserWindow {
       webviewTag: false,
       allowRunningInsecureContent: false,
       experimentalFeatures: false,
+      // The authenticated SDK also serves local background Agent work.
+      backgroundThrottling: false,
     },
   })
 
@@ -453,7 +456,16 @@ function createWindow(): BrowserWindow {
   }
   win.on('resize', captureWindow)
   win.on('move', captureWindow)
-  win.on('close', () => { captureWindow(); if (win === mainWindow) saveWorkspace() })
+  win.on('close', event => {
+    captureWindow()
+    if (win === mainWindow) saveWorkspace()
+    // Packaged macOS keeps local agents alive in the Dock. Retain their existing
+    // authenticated renderer too; quit/update still use RuntimeLifecycle.
+    if (process.platform === 'darwin' && win === mainWindow && unbindQuitLifecycle && !runtimeIsStopping()) {
+      event.preventDefault()
+      win.hide()
+    }
+  })
   const contentsId = win.webContents.id
   win.once('closed', () => {
     rendererBootstraps.delete(contentsId)
@@ -1010,10 +1022,15 @@ function sidecarEnvironment(): Record<string, string | undefined> {
   const devOrigin = originOf(getDevRendererUrl() ?? '')
   return {
     VESTRY_CHATGPT_CREDENTIAL_KEY: chatgptWrappingKey,
+    VESTRY_GMAIL_CREDENTIAL_KEY: gmailWrappingKey,
+    VESTRY_GMAIL_OAUTH_CLIENT_ID: appConfig.gmail?.clientId ?? process.env.VESTRY_GMAIL_OAUTH_CLIENT_ID,
+    VESTRY_GMAIL_OAUTH_CLIENT_SECRET: appConfig.gmail?.clientSecret ?? process.env.VESTRY_GMAIL_OAUTH_CLIENT_SECRET,
     VESTRY_DESKTOP_BUILD_ID: app.isPackaged ? app.getVersion() : 'dev',
     VESTRY_DESKTOP_LIFECYCLE: app.isPackaged ? '1' : undefined,
     VESTRY_DESKTOP_DEV: app.isPackaged ? undefined : process.env.VESTRY_DESKTOP_DEV ?? '1',
     VESTRY_RUNTIME_MODE: 'local_app',
+    VESTRY_INFERENCE_MODE: 'managed',
+    VESTRY_INFERENCE_GATEWAY_URL: appConfig.inference?.gatewayUrl ?? process.env.VESTRY_INFERENCE_GATEWAY_URL,
     VESTRY_PROMPT_SOURCE: appConfig.prompts?.bundleUrl ? 'proxy' : process.env.VESTRY_PROMPT_SOURCE,
     VESTRY_PROMPT_BUNDLE_URL: appConfig.prompts?.bundleUrl ?? process.env.VESTRY_PROMPT_BUNDLE_URL,
     VESTRY_PROMPT_LABEL: appConfig.prompts?.label ?? 'production',
@@ -1275,6 +1292,7 @@ async function boot(): Promise<void> {
     : path.join(app.getPath('appData'), app.isPackaged ? 'Vestry' : 'Vestry-Dev')
   desktopStartupToken = ensureDesktopStartupToken(dataHome)
   chatgptWrappingKey = chatGPTCredentialKey(dataHome)
+  gmailWrappingKey = gmailCredentialKey(dataHome)
   const backendLogFile = path.join(app.getPath('logs'), 'vestry-backend.log')
   const preferredApiPort = app.isPackaged
     ? await resolvePackagedApiPort(dataHome, backendLogFile)
@@ -1465,6 +1483,7 @@ function handleDesktopBootFailure(error: unknown): void {
   clearTimeout(updaterStartupRetry)
   updaterController?.dispose()
   unbindQuitLifecycle?.()
+  unbindQuitLifecycle = undefined
   // Startup failure has no admitted user work. Reap only this launcher's owned
   // runtime, then bypass the interactive drain which requires a healthy backend.
   void (sidecar?.stop() ?? Promise.resolve()).catch(error => {
@@ -1476,7 +1495,7 @@ function handleDesktopBootFailure(error: unknown): void {
 app.whenReady().then(() => boot().catch(handleDesktopBootFailure))
 
 app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) focusOrCreateMainWindow()
+  focusOrCreateMainWindow()
 })
 
 app.on('window-all-closed', () => {

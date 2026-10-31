@@ -7,17 +7,19 @@ export function systemIconStrokeWidth(width: number | string): number {
   return Number((Number(width) * SYSTEM_ICON_STROKE_SCALE).toFixed(4))
 }
 
-const weightedIcons = new WeakMap<IconSvgElement, IconSvgElement>()
+const weightedIcons = new WeakMap<IconSvgElement, Map<number, IconSvgElement>>()
 
-export function systemIconArtwork(icon: IconSvgElement): IconSvgElement {
-  const cached = weightedIcons.get(icon)
+export function systemIconArtwork(icon: IconSvgElement, weightScale = 1): IconSvgElement {
+  const variants = weightedIcons.get(icon) ?? new Map<number, IconSvgElement>()
+  const cached = variants.get(weightScale)
   if (cached) return cached
   const weighted: IconSvgElement = icon.map(([tag, attributes]) => [
     tag,
     attributes.strokeWidth === undefined
       ? attributes
-      : { ...attributes, strokeWidth: systemIconStrokeWidth(attributes.strokeWidth) },
+      : { ...attributes, strokeWidth: systemIconStrokeWidth(Number(attributes.strokeWidth) * weightScale) },
   ])
-  weightedIcons.set(icon, weighted)
+  variants.set(weightScale, weighted)
+  weightedIcons.set(icon, variants)
   return weighted
 }

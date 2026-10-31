@@ -1,0 +1,71 @@
+{
+  "edition": 63,
+  "shape": "outline",
+  "opticalSize": 24,
+  "relativeScale": "medium",
+  "relativeScalePercent": 100,
+  "weight": 600,
+  "weightName": "Semibold",
+  "mode": "multicolor",
+  "inkToken": "tertiary",
+  "resolvedInk": "#959189",
+  "palette": [
+    "#555451",
+    "#8c8982"
+  ],
+  "customInk": "#555451",
+  "secondaryPaletteCustomized": false,
+  "neutralPreview": false,
+  "paintStyle": "gradient",
+  "opacity": 1,
+  "previewBackground": "default",
+  "colorScheme": "light",
+  "enclosure": "none",
+  "variableMode": "off",
+  "variableValue": 1,
+  "collections": "all",
+  "symbols": "all",
+  "bookCuration": {
+    "formalBaseCount": 265,
+    "displayedBaseCount": 264,
+    "excluded": [
+      "transport"
+    ],
+    "separateOptionalVariants": 2
+  },
+  "swatchEvidence": {
+    "primaryScreenshotRGB": [
+      85,
+      84,
+      81
+    ],
+    "secondaryScreenshotRGB": [
+      139,
+      137,
+      130
+    ],
+    "resolution": "Use HTML control defaults; screenshot secondary red channel differs by 1."
+  },
+  "sourceSha256": "dc5c22b33435b6b935510a825d17026166468ecee5e76d827a57ce4dee64f371",
+  "status": "approved formal configuration",
+  "inkBehavior": "Tertiary remains selected and resolves to #959189 in light appearance. Multicolor uses authored per-layer colors instead of replacing them with that ink.",
+  "rendererState": {
+    "mode": "multicolor",
+    "color": "#959189",
+    "weight": 600,
+    "paintStyle": "gradient",
+    "neutralPreview": false,
+    "size": 24,
+    "relativeScale": "medium",
+    "palette": [
+      "#555451",
+      "#8c8982"
+    ],
+    "opacity": 1,
+    "colorScheme": "light",
+    "variableMode": "off",
+    "variableValue": 1,
+    "secondaryPaletteCustomized": false,
+    "shape": "outline"
+  }
+}

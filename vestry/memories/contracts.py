@@ -93,6 +93,7 @@ class ListOutput(MemoryArguments):
 
 class ReadOutput(MemoryArguments):
     path: str
+    title: str | None = None
     start_line_number: int
     content: str
     truncated: bool

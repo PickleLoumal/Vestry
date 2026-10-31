@@ -25,6 +25,10 @@ OPENAI_MODELS = (
     OpenAIModel("gpt-6-sol", "GPT-6 Sol", ("none", *_REASONING)),
     OpenAIModel("gpt-6-luna", "GPT-6 Luna", ("none", *_REASONING)),
 )
+# Product restriction applies to API-key access, independently of subscriptions.
+OPENAI_API_MODELS = tuple(
+    model for model in OPENAI_MODELS if model.id in {"gpt-6.1-sol", "gpt-6.1-terra"}
+)
 OPENAI_DEFAULT_MODEL = "gpt-6.1-sol"
 
 

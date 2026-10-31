@@ -10,7 +10,7 @@ from vestry.runtime.model_routing.catalog import (
     ProviderId,
     get_option,
     get_slot_definition,
-    option_key,
+    model_allowed_for_slot,
 )
 
 
@@ -132,7 +132,7 @@ class UserModelPreferences:
                         f"deepseek-flash-effort-{profile.reasoning_effort}"
                     )
                 model = "deepseek-flash"
-            if option_key(provider, model) not in definition.allowed_keys:
+            if not model_allowed_for_slot(definition, provider, model):
                 continue
             if get_option(provider, model) is None:
                 continue

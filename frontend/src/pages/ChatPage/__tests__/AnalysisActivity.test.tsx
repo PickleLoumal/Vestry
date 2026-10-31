@@ -1,0 +1,33 @@
+import {render, screen, within, waitFor} from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import {it, expect} from 'vitest'
+import {AnalysisActivity} from '../AnalysisActivity'
+
+it('shows calculation names and values without expression text or the generated shell wrapper', async () => {
+  const user = userEvent.setup()
+  render(<AnalysisActivity isActive={false} details={{status:'success',arguments:{values:[{key:'total',label:'Total',expression:'2 + 3'}]},output:{status:'succeeded',command:'printf generated-internal-json',values:[{key:'total',value:5,unit:'items'}],ledger_results:[{operation:'sql',committed:true,statements:['SELECT amount FROM transactions'],row_count:1,rows:[{amount:'42',currency:'HKD'}]}]}}}/> )
+  await user.click(screen.getByRole('button',{name:'Calculated Total'}))
+  await waitFor(() => expect(screen.getByText('5 items')).toBeVisible())
+  expect(screen.queryByText('2 + 3')).not.toBeInTheDocument()
+  expect(screen.getByText('5 items').parentElement).toContainElement(within(screen.getByLabelText('Calculations')).getByText('Total'))
+  expect(screen.queryByText(/generated-internal-json/)).not.toBeInTheDocument()
+  expect(screen.getByText('SELECT amount FROM transactions')).toBeVisible()
+  const table = within(screen.getByRole('table',{name:'Ledger query results'}))
+  expect(table.getByText('42')).toBeVisible()
+})
+
+it('keeps concrete recipe titles and does not read ledger rows while collapsed', async () => {
+  const user = userEvent.setup()
+  let ledgerReads = 0
+  const output = {status:'succeeded', values:[{key:'share',value:'26.20694905720855101408916769',unit:'percent'}],
+    get ledger_results() { ledgerReads++; return [] },
+  }
+  render(<AnalysisActivity isActive={false} details={{status:'success',
+    arguments:{values:[{key:'share',label:'旅行分类支出占比',expression:'26.20694905720855101408916769'}, {key:'total',label:'行程支出',expression:'42'}]},output}}/>)
+  expect(screen.getByRole('button',{name:'Calculated 旅行分类支出占比, 行程支出'})).toBeInTheDocument()
+  expect(ledgerReads).toBe(0)
+  expect(screen.queryByLabelText('Calculations')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button'))
+  await waitFor(() => expect(screen.getByText('26.21%')).toBeVisible())
+  expect(ledgerReads).toBe(1)
+})

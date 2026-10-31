@@ -21,6 +21,11 @@ from pathlib import Path
 
 import httpx
 
+from vestry.infrastructure.clients.inference_transport import (
+    inference_http_client,
+    managed_inference,
+)
+
 from .drafts import build_drafts
 from .prompts import (
     EVENTS,
@@ -50,6 +55,10 @@ async def run_import(
     model: str = MODEL,
 ) -> dict:
     date.fromisoformat(as_of)
+    if managed_inference():
+        raise RuntimeError(
+            "Standalone CSV preview requires a signed-in Vestry session; use desktop import"
+        )
     if not api_key.strip():
         raise ValueError("A TypeSafe API key is required")
     P = output_dir.resolve()
@@ -112,8 +121,8 @@ async def run_import(
     parsed = list(csv.reader(io.StringIO(rawtext)))
     if not parsed:
         raise ValueError("CSV is empty")
-    async with httpx.AsyncClient(
-        headers={"Authorization": "Bearer " + api_key}, timeout=120
+    async with inference_http_client(
+        "typesafe", headers={"Authorization": "Bearer " + api_key}, timeout=120
     ) as client:
 
         async def invoke(state, questions, label):

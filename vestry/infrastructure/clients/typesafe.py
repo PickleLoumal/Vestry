@@ -12,6 +12,10 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from vestry.config import get_settings
 from vestry.infrastructure.ai_usage import record_ai_usage
+from vestry.infrastructure.clients.inference_transport import (
+    inference_http_client,
+    inference_unavailable_message,
+)
 from vestry.runtime.provider_credentials import resolve_provider_api_key
 
 API_BASE = "https://api.typesafe.ai/v1"
@@ -90,7 +94,11 @@ class TypeSafeClient:
             "typesafe", deployment_fallback=get_settings().typesafe_api_key
         )
         if not key:
-            raise TypeSafeError("Add a TypeSafe API key in AI providers to use Jev.")
+            raise TypeSafeError(
+                inference_unavailable_message(
+                    "Add a TypeSafe API key in AI providers to use Jev."
+                )
+            )
         if not questions:
             raise TypeSafeError("TypeSafe requires at least one question.")
         payload = {
@@ -110,7 +118,8 @@ class TypeSafeClient:
             raise TypeSafeError("TypeSafe candidates exceed the model context limit.")
         attempt_id = "typesafe-attempt:" + uuid4().hex
         started = time.perf_counter()
-        client = self._http or httpx.AsyncClient(
+        client = self._http or inference_http_client(
+            "typesafe",
             timeout=httpx.Timeout(self._timeout, connect=min(5.0, self._timeout)),
             follow_redirects=False,
             transport=self._transport,
@@ -148,7 +157,9 @@ class TypeSafeClient:
                 response.raise_for_status()
             except httpx.HTTPStatusError as exc:
                 message = (
-                    "TypeSafe rejected the API key. Update it in AI providers."
+                    inference_unavailable_message(
+                        "TypeSafe rejected the API key. Update it in AI providers."
+                    )
                     if response.status_code in {401, 403}
                     else "TypeSafe is busy. Please retry shortly."
                     if response.status_code in {429, 529}

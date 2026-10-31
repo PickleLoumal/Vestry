@@ -127,17 +127,6 @@ export async function prefetchNavigationData(
         staleTime: 30_000,
       })
     )
-  } else if (pathname === '/settings/ai-providers') {
-    const { getGetProviderCredentialStatusProviderCredentialsGetQueryOptions } = await import(
-      '@/shared/api/generated/endpoints/provider-credentials/provider-credentials'
-    )
-    reads.push(
-      warm(
-        getGetProviderCredentialStatusProviderCredentialsGetQueryOptions({
-          query: { staleTime: 15_000 },
-        })
-      )
-    )
   } else if (pathname === '/settings/archived-chats') {
     const { archivedSessionListQueryOptions } = await import(
       '@/features/chat/archivedSessionListQuery'

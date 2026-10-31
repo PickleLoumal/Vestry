@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal
 
-from vestry.runtime.providers.openai_models import OPENAI_MODELS
+from vestry.runtime.providers.openai_models import OPENAI_API_MODELS, OPENAI_MODELS
 
 ProviderId = Literal[
     "xai", "gemini", "glm", "deepseek", "qwen", "openai", "chatgpt", "typesafe"
@@ -39,7 +39,6 @@ class ModelSlot(StrEnum):
     GENUI = "genui"
     SESSION_TITLE = "session_title"
     CHAT_SUGGESTIONS = "chat_suggestions"
-    SUGGESTION_FACTS = "suggestion_facts"
     ATTRIBUTION_EVALUATOR = "attribution_evaluator"
     MEMORY_EXTRACTION = "memory_extraction"
     MEMORY_CONSOLIDATION = "memory_consolidation"
@@ -103,7 +102,7 @@ MODEL_OPTIONS: tuple[ModelOption, ...] = (
     *(
         ModelOption(provider, model.id, f"{model.label} ({label})")
         for provider, label in (("openai", "API key"), ("chatgpt", "ChatGPT"))
-        for model in OPENAI_MODELS
+        for model in (OPENAI_API_MODELS if provider == "openai" else OPENAI_MODELS)
     ),
     ModelOption("typesafe", "jev-1.13.0", "TypeSafe Jev 1.13"),
     DEFAULT_VISION_MODEL,
@@ -120,7 +119,20 @@ def option_key(provider: str, model: str) -> str:
 
 
 def get_option(provider: str, model: str) -> ModelOption | None:
-    return _OPTION_BY_KEY.get(option_key(provider, model))
+    option = _OPTION_BY_KEY.get(option_key(provider, model))
+    if option is None and provider == "chatgpt" and model:
+        return ModelOption("chatgpt", model, model)
+    return option
+
+
+def model_allowed_for_slot(
+    definition: SlotDefinition, provider: str, model: str
+) -> bool:
+    if provider == "chatgpt":
+        return bool(model) and any(
+            key.startswith("chatgpt:") for key in definition.allowed_keys
+        )
+    return option_key(provider, model) in definition.allowed_keys
 
 
 def _keys_for(*options: ModelOption) -> frozenset[str]:
@@ -139,16 +151,6 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
     """Build slot defaults. Env settings are applied in ``defaults_from_settings``."""
 
     return (
-        SlotDefinition(
-            slot=ModelSlot.SUGGESTION_FACTS,
-            group="Chat",
-            title="Suggestion fact combinations",
-            description="Jev selects ledger facts to explore together.",
-            default_provider="typesafe",
-            default_model="jev-1.13.0",
-            allowed_keys=frozenset({"typesafe:jev-1.13.0"}),
-            user_configurable=False,
-        ),
         SlotDefinition(
             slot=ModelSlot.CHAT_SUGGESTIONS,
             group="Chat",

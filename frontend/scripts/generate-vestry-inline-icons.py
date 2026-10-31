@@ -6,6 +6,11 @@ import xml.etree.ElementTree as ET
 
 root = Path(__file__).resolve().parents[1]
 sources = [root / f"public/icons/vestry/{edition}" for edition in ("edition59", "edition62", "interface-controls")]
+override_root = root / "public/icons/vestry/edition66/svg"
+source_overrides = {
+    str(path.relative_to(override_root)).removesuffix(".svg"): path
+    for path in override_root.rglob("*.svg")
+}
 dark_palette = json.loads((root / "src/components/icons/vestryDarkPalette.json").read_text())
 
 def themed_root(path):
@@ -45,7 +50,7 @@ for source in sources:
     for path in sorted((source / "svg").rglob("*.svg")):
         key = str(path.relative_to(source / "svg")).removesuffix(".svg")
         assert key not in icons, f"Duplicate icon variant: {key}"
-        icons[key] = compile_node(themed_root(path))
+        icons[key] = compile_node(themed_root(source_overrides.get(key, path)))
 for path in sorted((root / "public/icons/vestry/edition52/navigation").rglob("*.svg")):
     icons["navigation/" + str(path.relative_to(root / "public/icons/vestry/edition52/navigation")).removesuffix(".svg")] = compile_node(themed_root(path))
 output = root / "src/components/icons/vestryInlineData.json"

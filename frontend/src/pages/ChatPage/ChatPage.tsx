@@ -32,6 +32,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { type ComponentProps, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router'
 import { toast } from 'sonner'
+import { FollowUpContext } from './AnswerFollowUps'
 import { ASK_USER_QUESTION_TOOL_NAME, AskQuestionCard } from './AskQuestionCard'
 import { ChatApprovalModeControl } from './ChatApprovalModeControl'
 import { ChatCsvPreviewProvider } from './ChatCsvPreview'
@@ -311,6 +312,7 @@ export default function ChatPage({
     handleOpenQueuedTurnInSideChat,
     handleQueueingPreferenceChange,
     handleSend,
+    handleFollowUp,
     handleEditMessage,
     handleCancelMessageEdit,
     handleRegenerate,
@@ -1010,7 +1012,13 @@ export default function ChatPage({
     </div>
   )
 
+  const followUpContext = useMemo(
+    () => ({ send: handleFollowUp, disabled: isProcessing }),
+    [handleFollowUp, isProcessing]
+  )
+
   return (
+    <FollowUpContext.Provider value={followUpContext}>
     <ChatCsvPreviewProvider
       sessionId={sessionId}
       files={workspaceFiles}
@@ -1185,5 +1193,6 @@ export default function ChatPage({
         ) : null}
       </div>
     </ChatCsvPreviewProvider>
+    </FollowUpContext.Provider>
   )
 }

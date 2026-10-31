@@ -66,7 +66,13 @@ export function SuggestedPrompts({
   }, [actor, query.data, snapshot, paused, hovered, focused])
 
   const data = snapshot && snapshot.actor === actor ? snapshot.data : query.data
-  const available = data?.items?.length ? data.items : FALLBACK_SUGGESTED_PROMPTS
+  // Only an initial pending batch gets examples. A successful empty result is intentional.
+  const coldStart = data?.status === 'pending' && !data.generated_at && !data.items?.length
+  const available = data?.items?.length
+    ? data.items.filter((item) => item.title === item.prompt && [...item.prompt].length <= 80)
+    : coldStart
+      ? FALLBACK_SUGGESTED_PROMPTS
+      : []
   const disabled = !actor || query.data?.status === 'disabled'
   useEffect(() => {
     if (!visible || disabled || paused || hovered || focused || available.length <= 5) return
@@ -86,7 +92,7 @@ export function SuggestedPrompts({
   }, [visible])
 
   // On a first visit, read the persisted batch before choosing generic prompts.
-  if (!visible || disabled || (!data && query.isPending)) return null
+  if (!visible || disabled || (!data && query.isPending) || !available.length) return null
   const items = Array.from(
     { length: Math.min(5, available.length) },
     (_, index) => available[(offset + index) % available.length]
@@ -102,6 +108,7 @@ export function SuggestedPrompts({
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false)
       }}
     >
+      {coldStart && <span className="text-xs text-muted-foreground">Try a question</span>}
       {items.map((item, index) => (
         <motion.button
           key={`${offset}:${item.id}`}
@@ -123,7 +130,7 @@ export function SuggestedPrompts({
             aria-hidden="true"
             className="mt-[3px] shrink-0 text-subtle transition-colors group-hover:text-secondary-text"
           />
-          <span>{item.title}</span>
+          <span>{item.prompt}</span>
         </motion.button>
       ))}
     </div>

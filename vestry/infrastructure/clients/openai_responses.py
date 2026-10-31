@@ -21,6 +21,13 @@ from openai import APIConnectionError, APIError, APIStatusError, AsyncOpenAI
 
 from vestry.config import settings
 from vestry.infrastructure.ai_usage import normalized_usage_dict, record_ai_usage
+from vestry.infrastructure.clients.inference_transport import (
+    inference_http_client,
+    inference_unavailable_message,
+    managed_identity,
+    managed_inference,
+)
+from vestry.infrastructure.clients.provider_retry import ProviderRetryPolicy
 from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDelta,
     ResponseAssistantMessageDone,
@@ -33,11 +40,13 @@ from vestry.infrastructure.clients.responses_types import (
     response_web_search_activity_from_item,
 )
 from vestry.ledger.tenancy import get_ledger_owner_user_id
+from vestry.logging import get_logger
 from vestry.runtime import chatgpt_auth
 from vestry.runtime.json_types import normalize_json_input, thaw_json_value
 from vestry.runtime.provider_credentials import resolve_provider_api_key
-from vestry.runtime.providers.openai_models import openai_model
 from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
+
+logger = get_logger(__name__)
 
 
 class OpenAIResponseError(RuntimeError):
@@ -62,6 +71,8 @@ class OpenAIResponseError(RuntimeError):
             )
         super().__init__(message)
         self.code = code
+        if managed_inference() and provider == "chatgpt":
+            provider = "openai"
         self.provider = provider
         self.status_code = status_code
         self.request_id = request_id
@@ -70,6 +81,10 @@ class OpenAIResponseError(RuntimeError):
 
 
 _NONRETRYABLE = {
+    "unsupported_country_region_territory",
+    "account_not_enabled",
+    "model_not_enabled",
+    "operation_not_enabled",
     "insufficient_quota",
     "billing_hard_limit_reached",
     "invalid_api_key",
@@ -80,7 +95,13 @@ _NONRETRYABLE = {
     "subscription_sharing_usage_limit_exceeded",
     "subscription_sharing_usage_unavailable",
 }
-_TRANSIENT = {"rate_limit_exceeded", "server_error", "server_is_overloaded"}
+_TRANSIENT = {
+    "rate_limit_exceeded",
+    "request_limit_reached",
+    "slow_down",
+    "server_error",
+    "server_is_overloaded",
+}
 
 
 def _error(
@@ -196,8 +217,10 @@ class OpenAIResponsesClient:
 
     def _get_http(self) -> httpx.AsyncClient:
         if self._http is None or self._http.is_closed:
-            self._http = httpx.AsyncClient(
-                timeout=httpx.Timeout(self._timeout, connect=15), follow_redirects=False
+            self._http = inference_http_client(
+                "openai",
+                timeout=httpx.Timeout(self._timeout, connect=15),
+                follow_redirects=False,
             )
         return self._http
 
@@ -220,9 +243,16 @@ class OpenAIResponsesClient:
             return token, identity, profile
         key = self._api_key()
         if not key:
-            raise OpenAIResponseError("api_key_not_configured")
+            raise OpenAIResponseError(
+                inference_unavailable_message("api_key_not_configured")
+            )
         owner = get_ledger_owner_user_id() or "deployment"
-        return key, hashlib.sha256(f"{owner}:{key}".encode()).hexdigest(), None
+        identity = (
+            managed_identity(self.provider)
+            if managed_inference()
+            else hashlib.sha256(f"{owner}:{key}".encode()).hexdigest()
+        )
+        return key, identity, None
 
     async def create(
         self,
@@ -271,28 +301,14 @@ class OpenAIResponsesClient:
             )
 
         options = dict((extra_body or {}).get("provider_options") or {})
-        unknown = set(extra_body or {}) - {"provider_options"}
-        if unknown:
-            raise ValueError(f"Unsupported OpenAI request options: {sorted(unknown)}")
-        unknown_options = set(options) - {
-            "thinking",
-            "reasoning_effort",
-            "reasoning_mode",
-            "verbosity",
-        }
-        if unknown_options:
-            raise ValueError(
-                f"Unsupported OpenAI provider options: {sorted(unknown_options)}"
-            )
+        # Project supported wire fields. Product routing options such as `mode`
+        # are local metadata, not a reason to reject a valid model request.
         reasoning = dict(reasoning or {})
         if "reasoning_effort" in options:
             reasoning["effort"] = options["reasoning_effort"]
         elif options.get("thinking") is False:
             reasoning["effort"] = "none"
-        spec = openai_model(model)
         effort = reasoning.get("effort", "medium")
-        if spec and effort not in spec.efforts:
-            raise ValueError(f"Unsupported reasoning effort for {model}: {effort}")
         if options.get("reasoning_mode"):
             reasoning["mode"] = options["reasoning_mode"]
         reasoning.setdefault("summary", "auto")
@@ -338,10 +354,11 @@ class OpenAIResponsesClient:
                 "verbosity": options["verbosity"],
             }
         if self.provider == "openai":
+            # Runtime metadata stays with local accounting. Sending a second
+            # copy of the query here makes valid input hit metadata size limits.
             for name, value in {
                 "max_output_tokens": max_output_tokens,
                 "max_tool_calls": max_tool_calls,
-                "metadata": metadata,
             }.items():
                 if value is not None:
                     body[name] = value
@@ -349,23 +366,56 @@ class OpenAIResponsesClient:
                 body["temperature"] = temperature
         elif isinstance(tool_choice, dict) and tool_choice.get("type") == "function":
             body["tool_choice"] = {**tool_choice, "namespace": "vestry"}
-        sink: list[dict[str, Any]] = []
-        events = self._consume(
-            body,
-            token=token,
-            identity=identity,
-            profile=profile,
-            metadata=metadata,
-            sink=sink,
-        )
         if stream:
-            return events
-        async for _event in events:
-            pass
-        payload = sink[0]
-        if payload.get("status") != "completed":
-            raise OpenAIResponseError("response_incomplete", provider=self.provider)
-        return payload
+            # Streaming retries belong to ModelToolLoop, including tool safety.
+            return self._consume(
+                body,
+                token=token,
+                identity=identity,
+                profile=profile,
+                metadata=metadata,
+                sink=[],
+            )
+        attempt = 1
+        while True:
+            sink: list[dict[str, Any]] = []
+            observed = False
+            try:
+                async with aclosing(
+                    self._consume(
+                        body,
+                        token=token,
+                        identity=identity,
+                        profile=profile,
+                        metadata=metadata,
+                        sink=sink,
+                    )
+                ) as events:
+                    async for _event in events:
+                        observed = True
+                payload = sink[0]
+                if payload.get("status") != "completed":
+                    raise OpenAIResponseError(
+                        "response_incomplete", provider=self.provider
+                    )
+                return payload
+            except OpenAIResponseError as exc:
+                delay = (
+                    None
+                    if observed
+                    else ProviderRetryPolicy().delay_seconds(attempt, exc)
+                )
+                if delay is None:
+                    raise
+                logger.warning(
+                    "openai_non_stream_retry",
+                    provider=self.provider,
+                    attempt=attempt,
+                    delay_seconds=delay,
+                    error_code=exc.code,
+                )
+                await asyncio.sleep(delay)
+                attempt += 1
 
     async def _raw_events(
         self, body: dict[str, Any], token: str, profile: tuple[str, str] | None
@@ -420,6 +470,15 @@ class OpenAIResponsesClient:
                     }
                 return
             except APIStatusError as exc:
+                logger.warning(
+                    "openai_request_rejected",
+                    provider=self.provider,
+                    transport_host=exc.request.url.host,
+                    status=exc.status_code,
+                    request_id=exc.response.headers.get("x-request-id"),
+                    cloudflare_ray=exc.response.headers.get("cf-ray"),
+                    cloudflare_placement=exc.response.headers.get("cf-placement"),
+                )
                 if (
                     profile
                     and auth_attempt == 0
