@@ -1,4 +1,5 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import { PluginLogo } from '@/components/plugins/PluginLogo'
 import { GmailPluginActions } from './GmailPluginActions'
 import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
 import { VestrySearchInput } from '@/components/ui/VestrySearchInput'
@@ -177,23 +178,6 @@ function PluginActions({ compact = false, plugin }: { compact?: boolean; plugin:
         <HugeiconsIcon icon={BubbleChatIcon} size={16} strokeWidth={1.6} />
         Try now
       </button>
-    </div>
-  )
-}
-
-function PluginLogo({
-  plugin,
-  size = 'large',
-}: { plugin: Pick<VestryPlugin, 'logo' | 'name'>; size?: 'large' | 'small' }) {
-  return (
-    <div
-      className={`flex shrink-0 items-center justify-center overflow-hidden border border-token-border-default bg-transparent ${size === 'large' ? 'size-[60px] rounded-2xl' : 'size-10 rounded-lg'}`}
-    >
-      <img
-        alt={`${plugin.name} plugin icon`}
-        className="h-full w-full object-contain"
-        src={plugin.logo}
-      />
     </div>
   )
 }

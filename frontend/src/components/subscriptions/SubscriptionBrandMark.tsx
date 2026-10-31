@@ -22,6 +22,7 @@ interface SubscriptionBrandMarkProps {
   sourceUrl?: string | null
   iconSource?: string | null
   iconUrl?: string | null
+  iconPresentation?: SubscriptionIconPresentation
   size?: 'sm' | 'md' | 'lg'
   dimmed?: boolean
   className?: string
@@ -55,6 +56,7 @@ export function SubscriptionBrandMark({
   sourceUrl,
   iconSource,
   iconUrl: storedIconUrl,
+  iconPresentation,
   size = 'md',
   dimmed = false,
   fallback,
@@ -93,7 +95,9 @@ export function SubscriptionBrandMark({
   const [failedIconUrl, setFailedIconUrl] = useState<string | null>(null)
   const [artworkFit, setArtworkFit] = useState<{ url: string; transform?: string } | null>(null)
   const shouldShowIcon = iconUrl !== null && failedIconUrl !== iconUrl
-  const presentation = shouldShowIcon ? resolveEffectivePresentation(iconUrl) : 'logo'
+  const presentation = shouldShowIcon
+    ? (iconPresentation ?? resolveEffectivePresentation(iconUrl))
+    : 'logo'
   const isNative = presentation === 'native-app-icon'
   const isAppStoreArtwork = Boolean(iconUrl && /mzstatic\.com/i.test(iconUrl))
 

@@ -1,7 +1,7 @@
 import budgetPreviewBackground from '@/assets/plugin-backgrounds/budget-preview.png'
 import goalPreviewBackground from '@/assets/plugin-backgrounds/goal-preview.png'
-import budgetPluginIcon from '@/assets/plugin-icons/budget-tool.png'
-import goalPluginIcon from '@/assets/plugin-icons/goal-tool.png'
+import budgetPluginIcon from '@/assets/plugin-icons/budget-tool-mist-sage-fullbleed.png'
+import goalPluginIcon from '@/assets/plugin-icons/goal-tool-ocean-blue-fullbleed.png'
 import gmailPluginIcon from '@/assets/plugin-icons/gmail.png'
 
 export type VestryPluginSkill = {
