@@ -74,8 +74,15 @@ class ChatSuggestionStore:
         await conn.execute(
             """DELETE FROM rag_tool_result_snapshots
                WHERE user_id = $1
-                 AND session_id IN ($2, $2 || ':life', $2 || ':professional')
+                 AND session_id IN (
+                   $2, $2 || ':life', $2 || ':professional', $2 || ':context')
                  AND captured_at <= $3
+                 AND run_id IS DISTINCT FROM (
+                   SELECT research #>> '{context,attribution,run_id}'
+                   FROM memory.chat_suggestions WHERE user_id = $1)
+                 AND run_id IS DISTINCT FROM (
+                   SELECT work #>> '{context,research,attribution,run_id}'
+                   FROM memory.chat_suggestions WHERE user_id = $1)
                  AND run_id IS DISTINCT FROM (
                    SELECT research #>> '{attribution,run_id}'
                    FROM memory.chat_suggestions WHERE user_id = $1)
@@ -95,6 +102,26 @@ class ChatSuggestionStore:
             f"chat-suggestions:{actor}",
             now,
         )
+
+    async def invalidate_legacy_items(self, actor: str, *, now: datetime) -> bool:
+        """Retire old title/long-request batches once and queue replacement."""
+        async with self.memory._connection() as conn:
+            return (
+                await conn.fetchval(
+                    """UPDATE memory.chat_suggestions
+                   SET items='[]'::jsonb, desired_fingerprint='', manual_requested=TRUE,
+                       due_at=$2, last_error=NULL, failure_kind=NULL, attempts=0,
+                       work='{}'::jsonb, work_fingerprint=''
+                   WHERE user_id=$1 AND enabled
+                     AND EXISTS (SELECT 1 FROM jsonb_array_elements(items) AS item
+                       WHERE item->>'title' IS DISTINCT FROM item->>'prompt'
+                          OR length(item->>'prompt') > 80)
+                   RETURNING TRUE""",
+                    actor,
+                    now,
+                )
+                is True
+            )
 
     async def get(self, actor: str) -> dict[str, Any] | None:
         async with self.memory._connection() as conn:

@@ -17,7 +17,7 @@ function ready(prefix = 'Personal', count = 3): ChatSuggestionsResponse {
     items: Array.from({ length: count }, (_, i) => ({
       id: `${prefix}${i}`,
       title: `${prefix} question ${i}`,
-      prompt: `Complete ${prefix} prompt ${i}`,
+      prompt: `${prefix} question ${i}`,
     })),
   }
 }
@@ -51,22 +51,24 @@ describe('Suggested prompts availability and ownership', () => {
     expect(mocks.fetch).toHaveBeenCalledTimes(1)
   })
 
-  it.each(['pending', 'unavailable'])('fills the full fallback prompt while %s', async (status) => {
+  it('shows clearly labeled examples only for the first pending batch', async () => {
+    const status = 'pending'
     mocks.fetch.mockResolvedValue({ status, items: [] })
     const { onSelect } = setup()
     fireEvent.click(await screen.findByText(FALLBACK_SUGGESTED_PROMPTS[0].title))
     expect(onSelect).toHaveBeenCalledWith(FALLBACK_SUGGESTED_PROMPTS[0])
+    expect(screen.getByText('Try a question')).toBeInTheDocument()
     await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(1))
     expect(screen.queryByText(/Suggestions are unavailable/)).not.toBeInTheDocument()
     expect(mocks.fetch.mock.calls[0][1]).not.toHaveProperty('method', 'POST')
   })
-  it('retains useful fallback after an HTTP failure', async () => {
+  it('does not invent recommendations after an HTTP failure', async () => {
     mocks.fetch.mockRejectedValue(new Error('service offline'))
     const { client } = setup()
     await waitFor(() =>
       expect(client.getQueryState(['chat-suggestions', 'alice'])?.status).toBe('error')
     )
-    expect(screen.getByText(FALLBACK_SUGGESTED_PROMPTS[0].title)).toBeInTheDocument()
+    expect(screen.queryByLabelText('Suggested prompts')).not.toBeInTheDocument()
   })
   it('replaces fallback after recovery, defers updates during interaction, and displays five', async () => {
     mocks.fetch.mockResolvedValue({ status: 'pending', items: [] })
@@ -140,8 +142,40 @@ describe('Suggested prompts availability and ownership', () => {
     await act(async () => {
       await client.refetchQueries({ queryKey: ['chat-suggestions', 'alice'] })
     })
-    expect(await screen.findByText(FALLBACK_SUGGESTED_PROMPTS[0].title)).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByLabelText('Suggested prompts')).not.toBeInTheDocument()
+    )
     expect(screen.queryByText('Personal question 0')).not.toBeInTheDocument()
+  })
+
+  it.each(['pending', 'unavailable'])(
+    'keeps an empty published batch empty while %s',
+    async (status) => {
+      mocks.fetch.mockResolvedValue({
+        ...ready(),
+        items: [],
+        status,
+        // biome-ignore lint/style/useNamingConvention: API wire field.
+        generated_at: '2026-10-31T10:00:00Z',
+      })
+      const { client } = setup()
+      await waitFor(() =>
+        expect(client.getQueryState(['chat-suggestions', 'alice'])?.status).toBe('success')
+      )
+      expect(screen.queryByLabelText('Suggested prompts')).not.toBeInTheDocument()
+    }
+  )
+
+  it('hides legacy long-request rows until their replacement is generated', async () => {
+    const saved = ready()
+    saved.items[0].title = 'Old short title'
+    saved.items[0].prompt = 'The exact question that will be sent'
+    mocks.fetch.mockResolvedValue(saved)
+    const { onSelect } = setup()
+    await screen.findByText(saved.items[1].prompt)
+    expect(screen.queryByText(saved.items[0].prompt)).not.toBeInTheDocument()
+    expect(screen.queryByText('Old short title')).not.toBeInTheDocument()
+    expect(onSelect).not.toHaveBeenCalled()
   })
 
   it('reads the database before choosing generic prompts on a first visit', async () => {
@@ -166,7 +200,9 @@ describe('Suggested prompts availability and ownership', () => {
     mocks.fetch.mockResolvedValue({ status: 'unavailable', items: [] })
     rerender(view())
     expect(screen.queryByText('Alice question 0')).not.toBeInTheDocument()
-    expect(await screen.findByText(FALLBACK_SUGGESTED_PROMPTS[0].title)).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByLabelText('Suggested prompts')).not.toBeInTheDocument()
+    )
   })
   it('honors disabling the feature rather than showing fallback', async () => {
     mocks.fetch.mockResolvedValue({ status: 'disabled', items: [] })

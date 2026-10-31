@@ -39,7 +39,6 @@ class ModelSlot(StrEnum):
     GENUI = "genui"
     SESSION_TITLE = "session_title"
     CHAT_SUGGESTIONS = "chat_suggestions"
-    SUGGESTION_FACTS = "suggestion_facts"
     ATTRIBUTION_EVALUATOR = "attribution_evaluator"
     MEMORY_EXTRACTION = "memory_extraction"
     MEMORY_CONSOLIDATION = "memory_consolidation"
@@ -152,16 +151,6 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
     """Build slot defaults. Env settings are applied in ``defaults_from_settings``."""
 
     return (
-        SlotDefinition(
-            slot=ModelSlot.SUGGESTION_FACTS,
-            group="Chat",
-            title="Suggestion fact combinations",
-            description="Jev selects ledger facts to explore together.",
-            default_provider="typesafe",
-            default_model="jev-1.13.0",
-            allowed_keys=frozenset({"typesafe:jev-1.13.0"}),
-            user_configurable=False,
-        ),
         SlotDefinition(
             slot=ModelSlot.CHAT_SUGGESTIONS,
             group="Chat",
