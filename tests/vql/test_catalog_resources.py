@@ -10,7 +10,12 @@ from pydantic import ValidationError
 from tests.support.vql_database import relational_session
 from vestry.application.services.vql import build_catalog
 from vestry.application.services.vql_commands import build_command_executor
-from vestry.vql.catalog import SCHEMA_BASE, _schema_without_titles, describe_catalog
+from vestry.vql.catalog import (
+    SCHEMA_BASE,
+    _schema_without_titles,
+    command_schema,
+    describe_catalog,
+)
 from vestry.vql.contracts import Program
 from vestry.vql.sdk import ledger_client
 
@@ -50,6 +55,18 @@ def test_all_native_contract_components_are_resolvable(catalog):
         for reference in references(document):
             assert reference.startswith("#/$defs/")
             assert reference.removeprefix("#/$defs/") in document["$defs"]
+
+
+def test_proposal_schema_resolves_write_and_parameter_definitions_at_root(catalog):
+    _, commands = catalog
+    document = command_schema(commands)
+    Draft202012Validator.check_schema(document)
+    for reference in references(document):
+        target = document
+        for component in reference.removeprefix("#/").split("/"):
+            target = target[component.replace("~1", "/").replace("~0", "~")]
+    assert "Identifier" in document["$defs"]
+    assert "SourceAddress" in document["$defs"]
 
 
 def test_standard_json_schema_decodes_query_without_external_discovery():

@@ -265,6 +265,7 @@ def command_schema(commands):
         parameters = command.parameters.model_json_schema()
         definitions.update(parameters.pop("$defs", {}))
         shape = Write.model_json_schema()
+        definitions.update(shape.pop("$defs", {}))
         shape["properties"].update(
             {
                 "domain": {"type": "string", "const": command.domain},
