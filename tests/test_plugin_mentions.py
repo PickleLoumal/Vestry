@@ -8,12 +8,17 @@ from vestry.runtime.plugin_mentions import PLUGIN_MENTION_DEFINITIONS
 from vestry.runtime.skills.registry import SkillRegistry
 
 
-def test_every_mentionable_plugin_maps_to_an_installed_runtime_skill() -> None:
+def test_every_mentionable_plugin_maps_to_installed_capabilities() -> None:
     registry = SkillRegistry.default()
 
     assert PLUGIN_MENTION_DEFINITIONS
     for definition in PLUGIN_MENTION_DEFINITIONS.values():
-        assert registry.get(definition.skill_name) is not None
+        if definition.skill_name:
+            assert registry.get(definition.skill_name) is not None
+        else:
+            from vestry.orchestrator.tools.gmail import make_gmail_tools
+            assert definition.plugin_namespace == "gmail"
+            assert all(tool.catalog.namespace == "gmail" for tool in make_gmail_tools(None))
 
 
 def test_plugin_mention_survives_turn_context_round_trip_and_activates_skill() -> None:

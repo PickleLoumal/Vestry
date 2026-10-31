@@ -2,6 +2,7 @@ import budgetPreviewBackground from '@/assets/plugin-backgrounds/budget-preview.
 import goalPreviewBackground from '@/assets/plugin-backgrounds/goal-preview.png'
 import budgetPluginIcon from '@/assets/plugin-icons/budget-tool.png'
 import goalPluginIcon from '@/assets/plugin-icons/goal-tool.png'
+import gmailPluginIcon from '@/assets/plugin-icons/gmail.png'
 
 export type VestryPluginSkill = {
   name: string
@@ -9,11 +10,11 @@ export type VestryPluginSkill = {
 }
 
 export type VestryPlugin = {
-  id: 'goal' | 'budget'
+  id: 'goal' | 'budget' | 'gmail'
   name: string
   description: string
   longDescription: string
-  category: 'Financial Planning'
+  category: 'Financial Planning' | 'Communication'
   developer: 'Vestry'
   capabilities: readonly string[]
   prompts: readonly string[]
@@ -26,6 +27,28 @@ export type VestryPlugin = {
 }
 
 export const VESTRY_PLUGINS: readonly VestryPlugin[] = [
+  {
+    id: 'gmail',
+    name: 'Gmail',
+    description: 'Read and manage Gmail',
+    longDescription:
+      'Search your inbox, read conversations and attachments, draft and send replies, and organize email.',
+    category: 'Communication',
+    developer: 'Vestry',
+    capabilities: ['Interactive', 'Read', 'Write'],
+    prompts: [
+      'Summarize my unread emails',
+      'Find this month’s receipts and read the attachments',
+      'Draft a reply to my latest email',
+    ],
+    overview:
+      'Connect your Google account to work with Gmail directly in Vestry. Search and read messages, analyze attachments, manage drafts, send and forward emails, and organize your inbox with labels, archive, and Trash. You control which tools are enabled and when approval is needed.',
+    appHref: '/plugins/gmail',
+    logo: gmailPluginIcon,
+    promptAccent: '#EA4335',
+    previewBackground: goalPreviewBackground,
+    skills: [],
+  },
   {
     id: 'goal',
     name: 'Goal',

@@ -1,4 +1,5 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import { GmailPluginActions } from './GmailPluginActions'
 import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
 import { VestrySearchInput } from '@/components/ui/VestrySearchInput'
 import { Switch } from '@/components/ui/switch'
@@ -114,6 +115,8 @@ function PluginActions({ compact = false, plugin }: { compact?: boolean; plugin:
   const [menuOpen, setMenuOpen] = useState(false)
   const navigate = useNavigate()
   const tryNow = () => navigate(pluginPromptChatHref(plugin, plugin.prompts[0]))
+
+  if (plugin.id === 'gmail') return <GmailPluginActions compact={compact} onTry={tryNow} />
 
   if (compact) {
     return (
@@ -542,25 +545,27 @@ export function PluginDetailPage() {
                 {plugin.overview}
               </p>
 
-              <DetailSection count={plugin.skills.length} title="Skills">
-                {plugin.skills.map((skill) => (
-                  <ResourceRow
-                    actions={
-                      <Switch
-                        checked={skillEnabled[skill.name] ?? true}
-                        aria-label={`${skillEnabled[skill.name] === false ? 'Enable' : 'Disable'} ${skill.name}`}
-                        className="data-[state=checked]:bg-[#5856d6] data-[state=unchecked]:bg-surface-pressed"
-                        onCheckedChange={(checked) =>
-                          setSkillEnabled((current) => ({ ...current, [skill.name]: checked }))
-                        }
-                      />
-                    }
-                    description={skill.description}
-                    key={skill.name}
-                    name={skill.name}
-                  />
-                ))}
-              </DetailSection>
+              {plugin.skills.length > 0 && (
+                <DetailSection count={plugin.skills.length} title="Skills">
+                  {plugin.skills.map((skill) => (
+                    <ResourceRow
+                      actions={
+                        <Switch
+                          checked={skillEnabled[skill.name] ?? true}
+                          aria-label={`${skillEnabled[skill.name] === false ? 'Enable' : 'Disable'} ${skill.name}`}
+                          className="data-[state=checked]:bg-[#5856d6] data-[state=unchecked]:bg-surface-pressed"
+                          onCheckedChange={(checked) =>
+                            setSkillEnabled((current) => ({ ...current, [skill.name]: checked }))
+                          }
+                        />
+                      }
+                      description={skill.description}
+                      key={skill.name}
+                      name={skill.name}
+                    />
+                  ))}
+                </DetailSection>
+              )}
 
               <DetailSection title="Information">
                 <dl className="px-[var(--detail-page-inline-inset)]">

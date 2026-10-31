@@ -26,6 +26,8 @@ import {
   SubscriptionsPage,
   SubscriptionDetailPage,
   SkillsPage,
+  PluginsPage,
+  PluginDetailPage,
   MemoryManagerPage,
   SuggestedPromptsSettingsPage,
   MemorySettingsPage,
@@ -124,7 +126,8 @@ function AppContent() {
                 <Route path="/goals" element={<GoalsPage />} />
                 <Route path="/goals/new" element={<GoalCreatePage />} />
                 <Route path="/goals/:goalId" element={<GoalDetailPage />} />
-                <Route path="/plugins/*" element={<Navigate to="/chat" replace />} />
+                <Route path="/plugins" element={<PluginsPage />} />
+                <Route path="/plugins/:pluginId" element={<PluginDetailPage />} />
                 <Route path="/notifications" element={<NotificationsPage />} />
                 <Route path="/memory" element={<MemoryManagerPage />} />
                 <Route path="/mobile" element={<MobilePage />} />

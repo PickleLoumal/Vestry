@@ -47,6 +47,7 @@ import {
   SecurityCheckIcon,
   LogoutSquare01Icon,
   WorkflowCircle06Icon,
+  PackageOpenIcon,
 } from '@hugeicons/core-free-icons'
 import { NavigationIcon } from '@/components/icons/NavigationIcon'
 import { animate, motion, useMotionValue, useTransform } from 'framer-motion'
@@ -352,6 +353,11 @@ function buildSidebarSections({
           href: '/automations',
           icon: WorkflowCircle06Icon,
           badgeCount: unreadAutomationRuns,
+        },
+        {
+          text: 'Plugins',
+          href: '/plugins',
+          icon: PackageOpenIcon,
         },
         {
           text: 'Memory',

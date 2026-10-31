@@ -1,0 +1,206 @@
+"""Gmail participates in the ordinary execution snapshot, permissions and evidence."""
+
+import hashlib
+import json
+
+from vestry.attribution.tool_evidence import EvidenceObservation
+from vestry.orchestrator.tool_contract import (
+    ResourceClaim,
+    ToolCatalogSpec,
+    ToolDef,
+    ToolDisplaySpec,
+    ToolEvidenceSpec,
+    ToolPermissionSpec,
+    ToolResultSnapshotPolicy,
+    ToolResultSpec,
+    ToolRuntimeSpec,
+    ToolSemanticsSpec,
+)
+from vestry.orchestrator.tool_policy import PermissionDecision
+from vestry.orchestrator.tool_runtime_context import get_active_tool_invocation_context
+from vestry.plugins.gmail.contracts import CATALOG, Result
+from vestry.plugins.gmail.credentials import GmailError
+from vestry.plugins.gmail.mcp import call
+from vestry.plugins.gmail.policy import requires_approval
+from vestry.plugins.gmail.runtime import get_gmail_auth
+from vestry.plugins.gmail.service import SUMMARY_HEADERS, GmailService
+from vestry.runtime.contracts import ExecutionMode
+
+
+def _mime_text_values(payload: dict, locator: str = "payload"):
+    text = payload.get("body", {}).get("content")
+    if text:
+        yield f"{locator}.body.content", text
+    for index, part in enumerate(payload.get("parts", [])):
+        yield from _mime_text_values(part, f"{locator}.parts.{index}")
+
+
+def gmail_evidence(output: dict) -> list[EvidenceObservation]:
+    observations = []
+    messages = [
+        (f"messages.{index}", value)
+        for index, value in enumerate(output.get("messages", []))
+    ]
+    messages += [
+        (f"threads.{i}.messages.{j}", value)
+        for i, thread in enumerate(output.get("threads", []))
+        for j, value in enumerate(thread["messages"])
+    ]
+    messages += [
+        (f"drafts.{i}.message", draft["message"])
+        for i, draft in enumerate(output.get("drafts", []))
+        if draft.get("message")
+    ]
+    for locator, message in messages:
+        payload = message.get("payload") or {}
+        message_headers = payload.get("headers", [])
+        revision = hashlib.sha256(
+            json.dumps(message, sort_keys=True).encode()
+        ).hexdigest()
+        title = next(
+            (
+                header["value"]
+                for header in message_headers
+                if header["name"].lower() == "subject" and header["value"].strip()
+            ),
+            "Gmail message",
+        )
+        values = [
+            (f"payload.headers.{i}.value", header["value"])
+            for i, header in enumerate(message_headers)
+            if header["name"].lower() in {name.lower() for name in SUMMARY_HEADERS}
+        ]
+        values += list(_mime_text_values(payload))
+        if message.get("snippet"):
+            values.append(("snippet", message["snippet"]))
+        for field, text in values:
+            # Empty RFC message headers are valid mail data, not citable text.
+            # Keep them in the payload so evidence locators retain their indices.
+            if not text.strip():
+                continue
+            observations.append(
+                EvidenceObservation(
+                    source="document",
+                    kind="observation",
+                    label=title,
+                    display_value=text,
+                    locator=f"{locator}.{field}",
+                    url=message.get("url"),
+                    source_revision=revision,
+                    metadata={
+                        "plugin": "gmail",
+                        "message_id": message.get("id"),
+                        "thread_id": message.get("thread_id"),
+                        "trust": "external_untrusted",
+                        "format": message.get("format"),
+                        "snippet_only": field == "snippet",
+                    },
+                )
+            )
+    attachment = output.get("attachment")
+    if attachment and (attachment.get("preview") or "").strip():
+        observations.append(
+            EvidenceObservation(
+                source="document",
+                kind="observation",
+                label=attachment["filename"],
+                display_value=attachment["preview"],
+                locator="attachment.preview",
+                source_revision=attachment["sha256"],
+                metadata={
+                    "plugin": "gmail",
+                    "message_id": attachment["message_id"],
+                    "source_id": attachment["source_id"],
+                    "trust": "external_untrusted",
+                },
+            )
+        )
+    return observations
+
+
+def make_gmail_tools(workspace) -> tuple[ToolDef, ...]:
+    definitions = []
+    for capability in CATALOG:
+
+        def permission(context, _capability=capability):
+            preferences = get_gmail_auth().preferences(context.actor_id)
+            tool = preferences.tools.get(_capability.name)
+            if not preferences.enabled or (tool and not tool.enabled):
+                return PermissionDecision.deny(
+                    reason="Gmail tool is disabled in plugin settings."
+                )
+            mode = (
+                tool.approval_mode if tool else None
+            ) or preferences.default_tools_approval_mode
+            if requires_approval(_capability, mode):
+                return PermissionDecision.ask(
+                    reason="Gmail action requires approval under your plugin settings.",
+                    rule_id="gmail-tool-policy",
+                )
+            return PermissionDecision.allow()
+
+        def validate_output(value):
+            Result.model_validate(value)
+            return value
+
+        async def handler(arguments: dict, _name=capability.name):
+            context = get_active_tool_invocation_context()
+            actor = (context.actor_id or context.user_id) if context else None
+            if not actor or not context.session_id:
+                raise GmailError("authenticated_chat_required")
+            return await call(
+                GmailService(get_gmail_auth(), actor, context.session_id, workspace),
+                _name,
+                arguments,
+            )
+
+        definitions.append(
+            ToolDef(
+                name=f"gmail_{capability.name}",
+                input_schema=capability.input.model_json_schema(),
+                handler=handler,
+                description_builder=capability.description
+                + " Connect/reconnect Gmail in Plugins > Gmail if needed.",
+                catalog=ToolCatalogSpec(
+                    namespace="gmail",
+                    exposure="searchable",
+                    contract_version="1",
+                    permission_class="write" if capability.write else "read",
+                    resource_claims=(
+                        ResourceClaim(
+                            "gmail_mailbox",
+                            "*",
+                            "write" if capability.write else "read",
+                        ),
+                    ),
+                ),
+                runtime=ToolRuntimeSpec(
+                    execution_mode=ExecutionMode.EXTERNAL_WRITE
+                    if capability.write
+                    else ExecutionMode.READ
+                ),
+                semantics=ToolSemanticsSpec(
+                    interrupt_behavior="block" if capability.write else "cancel",
+                    is_destructive=(lambda _: True) if capability.destructive else None,
+                    is_open_world=lambda _, value=capability.open_world: value,
+                ),
+                permissions=ToolPermissionSpec(check_permissions=permission),
+                results=ToolResultSpec(
+                    output_schema=Result.model_json_schema(),
+                    validate_output=validate_output,
+                    snapshot_policy=ToolResultSnapshotPolicy.REQUIRED,
+                ),
+                evidence=ToolEvidenceSpec(
+                    extractors=(gmail_evidence,),
+                    source_override="document",
+                    default_summary="Gmail source",
+                ),
+                display=ToolDisplaySpec(
+                    user_facing_name="Gmail · " + capability.name.replace("_", " "),
+                    group="gmail",
+                    search_hint="Gmail email mailbox 邮件 邮箱",
+                    capability_kind="action" if capability.write else "read",
+                ),
+            )
+        )
+    return tuple(definitions)

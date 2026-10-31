@@ -70,6 +70,7 @@ export interface AppConfig {
   }
   prompts?: { bundleUrl: string; label?: string }
   inference?: { gatewayUrl: string }
+  gmail?: { clientId: string; clientSecret?: string }
   license?: { enforce?: boolean; graceDays?: number }
   updates?: {
     enabled?: boolean

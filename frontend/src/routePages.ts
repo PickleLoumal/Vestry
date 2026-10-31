@@ -92,6 +92,12 @@ export const MemoryManagerPage = preloadable(() =>
     default: module.MemoryManagerPage,
   }))
 )
+export const PluginsPage = preloadable(() =>
+  import('@/pages/PluginsPage').then((module) => ({ default: module.PluginsPage }))
+)
+export const PluginDetailPage = preloadable(() =>
+  import('@/pages/PluginsPage').then((module) => ({ default: module.PluginDetailPage }))
+)
 export const SuggestedPromptsSettingsPage = preloadable(() =>
   import('@/pages/SuggestedPromptsSettingsPage').then((module) => ({
     default: module.SuggestedPromptsSettingsPage,
@@ -157,6 +163,7 @@ const menuPages = {
   '/subscriptions': SubscriptionsPage,
   '/automations': AutomationsPage,
   '/memory': MemoryManagerPage,
+  '/plugins': PluginsPage,
   '/mobile': MobilePage,
   '/settings/profile': ProfilePage,
   '/settings/general': DesktopSettingsPage,
@@ -175,5 +182,6 @@ const menuPages = {
 
 export async function preloadMenuPage(href: string) {
   const pathname = href.split(/[?#]/, 1)[0]
+  if (pathname.startsWith('/plugins/')) return PluginDetailPage.preload()
   await menuPages[pathname as keyof typeof menuPages]?.preload()
 }

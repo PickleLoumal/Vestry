@@ -1817,6 +1817,7 @@ class TurnCoordinator:
                         arguments=dict(deferred.arguments),
                         tool_def=deferred_tool_def,
                         request_ctx=request_ctx,
+                        actor_id=pending.actor,
                     )
                 )
                 resource_claims = deferred_tool_def.resolve_resource_claims(

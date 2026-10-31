@@ -175,13 +175,15 @@ def _pending_plugin_skill_instruction(
     if not definitions:
         return None
     mappings = "\n".join(
-        f"- {definition.label}: `{definition.skill_name}`" for definition in definitions
+        f"- {definition.label}: load runtime skill `{definition.skill_name}` with Skill."
+        if definition.skill_name else
+        f"- {definition.label}: discover native plugin tools with tool_search namespace `{definition.plugin_namespace}` and use them."
+        for definition in definitions
     )
     return (
         "The user explicitly mentioned these Vestry plugins:\n"
         f"{mappings}\n"
-        "Load each named runtime skill with the Skill tool and use it for "
-        "this follow-up."
+        "Use the referenced capabilities for this follow-up."
     )
 
 
@@ -1270,6 +1272,7 @@ class ModelToolLoop:
                     arguments=arguments,
                     tool_def=tool_def,
                     request_ctx=self._execution_snapshot.request,
+                    actor_id=(metadata or {}).get("actor") or (metadata or {}).get("user_id"),
                 )
             )
             interrupt_behavior = tool_def.semantics.interrupt_behavior

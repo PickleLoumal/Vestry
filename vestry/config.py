@@ -154,6 +154,19 @@ class Settings(BaseSettings):
         ),
     )
 
+    gmail_credential_encryption_key: str | None = Field(
+        default=None, repr=False,
+        validation_alias=AliasChoices("gmail_credential_encryption_key", "VESTRY_GMAIL_CREDENTIAL_KEY"),
+    )
+    gmail_oauth_client_id: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("gmail_oauth_client_id", "VESTRY_GMAIL_OAUTH_CLIENT_ID"),
+    )
+    gmail_oauth_client_secret: str | None = Field(
+        default=None, repr=False,
+        validation_alias=AliasChoices("gmail_oauth_client_secret", "VESTRY_GMAIL_OAUTH_CLIENT_SECRET"),
+    )
+
     openai_api_key: str | None = None
     openai_base_url: str = "https://api.openai.com/v1"
     openai_model: str = "gpt-6.1-sol"

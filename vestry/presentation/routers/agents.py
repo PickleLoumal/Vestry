@@ -967,6 +967,7 @@ async def _resolve_chat_mentions(
                     "id": definition.plugin_id,
                     "label_snapshot": definition.label,
                     "skill_name": definition.skill_name,
+                    "plugin_namespace": definition.plugin_namespace,
                 }
             )
             continue
