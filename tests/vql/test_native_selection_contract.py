@@ -130,6 +130,23 @@ async def test_table_layout_has_one_owner_even_inside_a_paragraph():
 
 @pytest.mark.asyncio
 async def test_budget_history_keeps_reporting_currency():
+    from vestry.application.services.budget_plan import BudgetAllocationStatistics
+    from vestry.ledger.budget_statistics import BudgetStatistics
+
+    statistics = BudgetAllocationStatistics.model_validate(
+        BudgetStatistics.calculate(
+            monthly_amounts={
+                month: Decimal(value)
+                for month, value in zip(
+                    ["2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09"],
+                    ["10", "20", "30", "90", "100", "107.75"],
+                    strict=True,
+                )
+            },
+            currency="HKD",
+        )
+    )
+
     async def load(_):
         return {
             "currency": "HKD",
@@ -143,17 +160,7 @@ async def test_budget_history_keeps_reporting_currency():
                     "category_name": "Dining",
                     "allocated_amount": "100",
                     "spent": "120",
-                    "allocation_stats": {
-                        "months": [
-                            "2026-04",
-                            "2026-05",
-                            "2026-06",
-                            "2026-07",
-                            "2026-08",
-                            "2026-09",
-                        ],
-                        "three_month_average_amount": "99.25",
-                    },
+                    "allocation_stats": statistics.model_dump(mode="json"),
                 }
             ],
         }
@@ -200,3 +207,11 @@ async def test_budget_history_keeps_reporting_currency():
     assert average_fact.metadata["months"] == ["2026-07", "2026-08", "2026-09"]
     assert "99.25 HKD" in answer.document.plain_text
     assert not report.issues
+    from vestry.attribution.posthoc_verification import verify_answer_snapshot
+
+    replay = verify_answer_snapshot(
+        answer,
+        interaction_id=runtime.run.run_id,
+        source_snapshots=tuple(runtime.proofs),
+    )
+    assert replay.status == "passed", replay.model_dump_json()
