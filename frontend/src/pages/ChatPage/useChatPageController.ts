@@ -434,6 +434,7 @@ export function useChatPageController({
   const {
     interruptActiveRun,
     handleSend: runSend,
+    handleFollowUp,
     handleEditMessage: runEditMessage,
     handleRegenerate,
     handleToolPermissionDecision,
@@ -1242,6 +1243,7 @@ export function useChatPageController({
     handleOpenQueuedTurnInSideChat,
     handleQueueingPreferenceChange,
     handleSend,
+    handleFollowUp,
     handleEditMessage,
     handleCancelMessageEdit,
     handleRegenerate,

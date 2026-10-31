@@ -145,6 +145,8 @@ export interface AttributedAnswerRendererProps {
   postHocVerificationPending?: boolean
   /** Terminal previews retain their text without claiming ongoing verification. */
   streamComplete?: boolean
+  /** The canonical body has finished revealing, not merely receiving its stream. */
+  onRevealComplete?: (documentDigest: string) => void
   /** Opens the matching production evidence popover on first render, for embedded demos. */
   initialOpenEvidenceId?: string
   className?: string
@@ -3184,6 +3186,7 @@ export const AttributedAnswerRenderer = memo(function AttributedAnswerRenderer({
   postHocVerification,
   postHocVerificationPending = false,
   streamComplete = false,
+  onRevealComplete,
   initialOpenEvidenceId,
   className,
 }: AttributedAnswerRendererProps) {
@@ -3214,6 +3217,11 @@ export const AttributedAnswerRenderer = memo(function AttributedAnswerRenderer({
     revealOrigin: resolved.source.revealOrigin,
     target: visibleTarget,
   })
+  const revealedDocumentDigest =
+    streamComplete && !reveal.isRevealing ? document?.digest : undefined
+  useEffect(() => {
+    if (revealedDocumentDigest) onRevealComplete?.(revealedDocumentDigest)
+  }, [revealedDocumentDigest, onRevealComplete])
   const verifyingEvidenceIds = useMemo(
     () =>
       resolved.parsed

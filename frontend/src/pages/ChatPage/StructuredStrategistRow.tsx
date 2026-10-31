@@ -1,3 +1,4 @@
+import { AnswerFollowUps } from './AnswerFollowUps'
 import { WebSearchActivity } from './WebSearchActivity'
 import { SourceFavicon } from '@/components/widgets/SourceFavicon'
 import { VestryIcon } from '@/components/icons/VestryIcon'
@@ -408,11 +409,13 @@ const NarrativeSection = memo(function NarrativeSection({
   renderProposalRef,
   postHocVerification,
   postHocVerificationPending,
+  onRevealComplete,
 }: {
   msg: ChatMessage
   renderProposalRef: (groupId: string) => ReactNode
   postHocVerification?: PostHocVerificationResult | null
   postHocVerificationPending: boolean
+  onRevealComplete: (documentDigest: string) => void
 }) {
   const source = useMemo(() => {
     const revealOrigin = msg.answerRevealOrigin ?? (isTurnComplete(msg) ? 'immediate' : 'live')
@@ -476,6 +479,7 @@ const NarrativeSection = memo(function NarrativeSection({
           postHocVerification={postHocVerification}
           postHocVerificationPending={postHocVerificationPending}
           streamComplete={msg.streamComplete}
+          onRevealComplete={onRevealComplete}
         />
       </div>
     )
@@ -991,6 +995,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
       : null
   )
   const [verificationPending, setVerificationPending] = useState(false)
+  const [revealedDocumentDigest, setRevealedDocumentDigest] = useState<string | null>(null)
   const thinkingSteps = msg.thinkingSteps ?? NO_THINKING_STEPS
   const runTimeline = msg.runTimeline ?? NO_RUN_TIMELINE
   const proposalGroups = msg.proposalGroups ?? NO_PROPOSAL_GROUPS
@@ -1442,6 +1447,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
         renderProposalRef={renderProposalRef}
         postHocVerification={postHocRecord?.result}
         postHocVerificationPending={verificationPending}
+        onRevealComplete={setRevealedDocumentDigest}
       />
 
       <ToolPermissionSection
@@ -1465,6 +1471,10 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
         postHocVerification={postHocRecord?.result}
         verificationPending={verificationPending}
         onVerifyCitations={handleVerifyCitations}
+      />
+      <AnswerFollowUps
+        document={msg.document}
+        complete={msg.streamComplete === true && revealedDocumentDigest === msg.document?.digest}
       />
     </div>
   )

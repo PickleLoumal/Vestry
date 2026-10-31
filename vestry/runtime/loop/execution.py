@@ -18,6 +18,8 @@ from vestry.attribution.compiler import (
     AttributionContractError,
 )
 from vestry.attribution.contracts import (
+    AnswerDocument,
+    SuggestedAction,
     AttributedAnswer,
     AttributionIssue,
     AttributionRunSnapshot,
@@ -188,6 +190,7 @@ from vestry.runtime.loop.model_loop import (
     RuntimeReasoningDelta as LoopReasoningDelta,
 )
 from vestry.runtime.loop.models import (
+    ModelAnswer,
     AgentOutcome,
     ToolCallRecord,
     ToolResultRecord,
@@ -947,6 +950,7 @@ class _CollectedRuntimeOutput:
     artifacts: tuple[ArtifactPayload, ...]
     rollout_response_items: tuple[dict[str, Any], ...]
     final_response_identity: dict[str, Any] | None
+    suggested_actions: tuple[SuggestedAction, ...] = ()
 
 
 class _RuntimeEventCollector:
@@ -976,6 +980,7 @@ class _RuntimeEventCollector:
         self._loaded_skill_ids: set[str] = set()
         self._artifacts: list[ArtifactPayload] = []
         self._usage: TokenUsage | None = None
+        self._suggested_actions: tuple[SuggestedAction, ...] = ()
         self._rollout_response_items = [
             dict(item) for item in context.rollout_response_items
         ]
@@ -1093,6 +1098,7 @@ class _RuntimeEventCollector:
             artifacts=merge_artifact_payloads(self._artifacts),
             rollout_response_items=tuple(self._rollout_response_items),
             final_response_identity=self._final_response_identity,
+            suggested_actions=self._suggested_actions,
         )
 
     def _work_update(self, event: RuntimeWorkUpdate) -> None:
@@ -1590,6 +1596,7 @@ class _RuntimeEventCollector:
                 )
 
     def _completed(self, event: RuntimeCompleted) -> None:
+        self._suggested_actions = event.suggested_actions
         self._usage = TokenUsage(**event.usage)
         self._rollout_response_items = [
             item.model_dump(mode="json", exclude_none=True)
@@ -3566,6 +3573,11 @@ class AgentTurnExecutor:
             loop.run(
                 model=context.provider.model,
                 input=loop_input.items,
+                text=(
+                    ModelAnswer.response_format()
+                    if tool_registry.request.mode == "chat"
+                    else None
+                ),
                 temperature=self._temperature,
                 max_output_tokens=self._provider_output_token_budget(
                     context, admitted.turn_context
@@ -3684,6 +3696,7 @@ class AgentTurnExecutor:
             rollout_response_items=collected.rollout_response_items,
             final_response_identity=collected.final_response_identity,
             automation_finalization=tool_runtime_state.automation_finalization,
+            suggested_actions=collected.suggested_actions,
         )
 
     async def _compact_intent_frontier_if_needed(
@@ -4450,6 +4463,20 @@ class AnswerVerifier:
             internal_tool_names=internal_tool_names,
             internal_call_ids=internal_call_ids,
         )
+        if agent.suggested_actions:
+            document = answer.document
+            answer = answer.model_copy(
+                update={
+                    "document": AnswerDocument.create(
+                        document_id=document.document_id,
+                        revision=document.revision,
+                        visibility=document.visibility,
+                        blocks=document.blocks,
+                        plain_text=document.plain_text,
+                        suggested_actions=agent.suggested_actions,
+                    )
+                }
+            )
         compile_duration_ms = (time.perf_counter() - compile_started_at) * 1000
         authoring_issues = (
             *authoring_issues,

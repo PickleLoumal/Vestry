@@ -19,9 +19,11 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Literal, cast
 
 import sentry_sdk
+from pydantic_core import from_json
 from sentry_sdk.tracing import Span
 
-from vestry.attribution.contracts import AttributionRunSnapshot
+from vestry.attribution.contracts import AttributionRunSnapshot, SuggestedAction
+from vestry.runtime.loop.models import ModelAnswer
 from vestry.attribution.references import (
     MODEL_EVIDENCE_REFERENCE_RE,
     ModelEvidenceReferenceIndex,
@@ -574,14 +576,30 @@ class _AssistantItemState:
     retracted: bool = False
     control_prefix_status: Literal["pending", "passed", "artifact"] = "pending"
     control_prefix_buffer: str = ""
+    structured_answer: bool = False
 
     @property
     def raw_text(self) -> str:
         return "".join(self.chunks)
 
     @property
+    def authored_text(self) -> str:
+        raw = self.raw_text
+        if not self.structured_answer:
+            return raw
+        # Commentary remains ordinary prose on providers with explicit phases.
+        if self.phase == "commentary" and not raw.lstrip().startswith("{"):
+            return raw
+        try:
+            partial = from_json(raw, allow_partial="trailing-strings")
+        except ValueError:
+            return ""
+        markdown = partial.get("markdown", "") if isinstance(partial, dict) else ""
+        return markdown if isinstance(markdown, str) else ""
+
+    @property
     def text(self) -> str:
-        return visible_stream_text(self.raw_text, completed=self.completed)
+        return visible_stream_text(self.authored_text, completed=self.completed)
 
 
 def _assistant_preview_retractions(
@@ -620,6 +638,7 @@ class RuntimeCompleted:
         compare=False,
         repr=False,
     )
+    suggested_actions: tuple[SuggestedAction, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -2173,6 +2192,9 @@ class ModelToolLoop:
                         item_id=item_id,
                         output_index=output_index,
                         phase=phase,
+                        structured_answer=bool(
+                            text and text.get("format", {}).get("name") == "vestry_answer"
+                        ),
                     )
                     _items[item_id] = state
                     return state
@@ -2335,7 +2357,7 @@ class ModelToolLoop:
                     phase="commentary",
                     text=state.text,
                     output_index=state.output_index,
-                    memory_citation=split_citation(state.raw_text)[1],
+                    memory_citation=split_citation(state.authored_text)[1],
                 )
 
             def _register_final_candidate(
@@ -3033,7 +3055,7 @@ class ModelToolLoop:
                                 phase="commentary",
                                 text=state.text,
                                 output_index=state.output_index,
-                                memory_citation=split_citation(state.raw_text)[1],
+                                memory_citation=split_citation(state.authored_text)[1],
                             )
                         continue
 
@@ -3316,12 +3338,12 @@ class ModelToolLoop:
                             selected_final_item = state
 
             for state in assistant_items.values():
-                _, citation = split_citation(state.raw_text)
+                _, citation = split_citation(state.authored_text)
                 if citation is not None and self._memory_usage_recorder is not None:
                     await self._memory_usage_recorder(citation)
 
             if selected_final_item is not None:
-                _, citation = split_citation(selected_final_item.raw_text)
+                _, citation = split_citation(selected_final_item.authored_text)
                 final_response_identity = {
                     "response_id": last_completed.response_id,
                     "item_id": selected_final_item.item_id,
@@ -3356,7 +3378,7 @@ class ModelToolLoop:
                         response_item_from_message(
                             role="assistant",
                             content=state.text,
-                            memory_citation=split_citation(state.raw_text)[1],
+                            memory_citation=split_citation(state.authored_text)[1],
                             run_id=rollout_scope,
                             response_id=last_completed.response_id,
                             phase="commentary",
@@ -3959,11 +3981,23 @@ class ModelToolLoop:
                 turn_index = next_turn_index
                 continue
 
+            # Validate the provider's native response once it is complete. Only the
+            # markdown field streamed above; action metadata never enters prose.
+            actions = (
+                tuple(
+                    ModelAnswer.model_validate_json(
+                        selected_final_item.raw_text
+                    ).suggested_actions
+                )
+                if selected_final_item.structured_answer
+                else ()
+            )
             final_text = selected_final_item.text
             yield RuntimeTextDelta(text=final_text)
             yield RuntimeCompleted(
                 response_id=last_completed.response_id,
                 usage=accumulated_usage,
+                suggested_actions=actions,
                 response_items=tuple(rollout_response_items),
                 final_response_identity=final_response_identity,
             )
