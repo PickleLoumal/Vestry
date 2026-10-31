@@ -42,8 +42,8 @@ function CommentaryDisclosureContent({
   const verticalFade = useVerticalScrollFade(innerRef, scrollFade && open)
 
   useLayoutEffect(() => {
-    verticalFade.sync()
-  })
+    if (scrollFade && open) verticalFade.sync()
+  }, [children, open, scrollFade, verticalFade.sync])
 
   return (
     <div

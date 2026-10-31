@@ -1257,16 +1257,25 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
         case 'verification':
           return <ToolActivityRow step={item.step} isActive={isActive} />
 
-        case 'tool':
+        case 'tool': {
+          const questionPermission = item.toolName === ASK_USER_QUESTION_TOOL_NAME
+            ? toolPermissions.find(permission => permission.callId === item.callId)
+            : undefined
           return (
             <ToolActivityRow
               step={item.step}
+              toolName={item.toolName}
               liveEvidence={msg.liveEvidence}
-              details={item.details}
+              details={questionPermission ? {
+                ...item.details,
+                status: item.details?.status ?? (questionPermission.status === 'pending' ? 'inProgress' : questionPermission.status === 'denied' ? 'error' : 'success'),
+                arguments: questionPermission.arguments,
+              } : item.details}
               isActive={isActive}
               leadingVisual={context?.leadingVisual}
             />
           )
+        }
 
         case 'thinking':
           return <ThinkingTimelineRow item={item} runActive={timelineActive} />
@@ -1294,12 +1303,10 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
             )
           }
 
-          // The completed dynamic tool call owns the modern result surface
-          // (`Completed Clarification`). Keep this permission row only as a
-          // fallback for older persisted sessions that have no tool result.
+          // One completed tool row owns the Q&A, using the saved interaction's
+          // arguments above. Older sessions without that row render here.
           const hasCanonicalToolResult =
-            context?.matchingTool?.display?.interaction_kind === 'question' &&
-            context.matchingTool.display.result_surface === 'interaction'
+            context?.matchingTool?.toolName === ASK_USER_QUESTION_TOOL_NAME
           if (hasCanonicalToolResult) return null
 
           const action =
@@ -1405,7 +1412,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
           )
       }
     },
-    [displayedProposalGroups, dockedToolPermissionCallId, latestPermission, msg.liveEvidence]
+    [displayedProposalGroups, dockedToolPermissionCallId, latestPermission, msg.liveEvidence, toolPermissions]
   )
 
   const terminalTimeline = useMemo(

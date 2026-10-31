@@ -2,7 +2,7 @@ import gmailLogo from '@/assets/plugin-icons/gmail.png'
 
 export const GMAIL_PRESENTATION = { id: 'gmail', name: 'Gmail', logo: gmailLogo } as const
 
-// Activity wording from Codex 26.1027.30824's Gmail activity labels.
+// Codex-style activity labels, aligned with the actual Vestry operation.
 const gmailActivities: Record<string, readonly [string, string]> = {
   get_profile: ['Getting profile', 'Got profile'],
   search_email_ids: ['Searching emails', 'Searched emails'],
@@ -11,7 +11,7 @@ const gmailActivities: Record<string, readonly [string, string]> = {
   batch_read_email: ['Reading emails', 'Read emails'],
   read_email_thread: ['Reading email thread', 'Read email thread'],
   batch_read_email_threads: ['Reading email threads', 'Read email threads'],
-  read_attachment: ['Reading attachment', 'Read attachment'],
+  read_attachment: ['Getting attachment', 'Got attachment'],
   list_labels: ['Listing labels', 'Listed labels'],
   create_label: ['Creating label', 'Created label'],
   apply_labels_to_emails: ['Applying labels to emails', 'Applied labels to emails'],
@@ -31,14 +31,65 @@ export function pluginForTool(toolName: string | null | undefined) {
   return toolName?.startsWith('gmail_') ? GMAIL_PRESENTATION : null
 }
 
-export function pluginActivityLabel(toolName: string | null | undefined, state: string) {
+const record = (value: unknown): Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {}
+const text = (value: unknown): string => typeof value === 'string' ? value.trim() : ''
+const strings = (value: unknown): string[] => Array.isArray(value)
+  ? value.flatMap(item => text(item) ? [text(item)] : [])
+  : []
+
+function activityContext(operation: string, argumentsValue: unknown, outputValue: unknown): string {
+  const args = record(argumentsValue)
+  const output = record(outputValue)
+  let context = ''
+  switch (operation) {
+    case 'read_attachment':
+      context = text(record(output.attachment).filename) || text(args.filename)
+      break
+    case 'search_email_ids':
+    case 'search_emails':
+    case 'bulk_label_matching_emails':
+      context = text(args.query)
+      break
+    case 'create_label':
+      context = text(args.name)
+      break
+    case 'list_labels':
+      context = strings(args.label_names).join(', ')
+      break
+    case 'apply_labels_to_emails':
+      context = [...strings(args.add_label_names), ...strings(args.remove_label_names)].join(', ')
+      break
+    case 'forward_emails':
+      context = text(args.to)
+      break
+    default:
+      // Codex's batch_read_email label does not concatenate returned message subjects.
+      context = text(args.subject)
+  }
+  return context.replace(/\s+/g, ' ').trim()
+}
+
+export function pluginActivityLabel(
+  toolName: string | null | undefined,
+  state: string,
+  argumentsValue?: unknown,
+  outputValue?: unknown,
+) {
   if (!toolName || !pluginForTool(toolName)) return null
-  const activity = gmailActivities[toolName.slice('gmail_'.length)]
+  const operation = toolName.slice('gmail_'.length)
+  const activity = gmailActivities[operation]
   if (!activity) return null
-  if (state === 'error') return `Failed to ${toolName.slice('gmail_'.length).replaceAll('_', ' ')}`
-  if (state === 'success') return activity[1]
-  if (state === 'running' || state === 'inProgress') return activity[0]
-  return null
+  const label = state === 'error'
+    ? `Failed to ${operation === 'read_attachment' ? 'get attachment' : operation.replaceAll('_', ' ')}`
+    : state === 'success' ? activity[1]
+    : state === 'running' || state === 'inProgress' ? activity[0] : null
+  // Codex's Gmail formatter (Gn/M) limits invocation context to 40 characters.
+  const normalized = activityContext(operation, argumentsValue, outputValue)
+  const preview = normalized.length > 40 ? `${normalized.slice(0, 39).trimEnd()}…` : normalized
+  return label && preview ? `${label} "${preview}"` : label
 }
 
 export function pluginForSource(source: string) {

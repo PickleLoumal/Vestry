@@ -108,8 +108,20 @@ class LocalMemories:
         )
         end = starts[end_index] if end_index < len(starts) else len(text)
         selected = text[start:end]
+        title = None
+        if args.path.startswith("knowledge/") and text.startswith("---\n"):
+            from .wiki import decode_page
+
+            try:
+                title = decode_page(text)[0].title
+            except ValueError:
+                pass  # Reading a source must not depend on its wiki metadata being valid.
+        if title is None:
+            heading = re.search(r"^#\s+(.+)$", text, re.MULTILINE)
+            title = heading.group(1).strip() if heading else None
         return {
             "path": args.path,
+            "title": title,
             "start_line_number": offset,
             "content": selected,
             "truncated": end < len(text),

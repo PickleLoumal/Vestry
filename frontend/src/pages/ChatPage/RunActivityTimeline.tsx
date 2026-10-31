@@ -1,4 +1,5 @@
 import { Shimmer } from '@/components/ai-elements/shimmer'
+import { WorkspaceIcon } from '@/components/chat-workspace/WorkspaceChrome'
 import { useCoordinatedDisclosure } from './ChatScrollLayoutContext'
 import { CommentaryDisclosure } from './CommentaryDisclosure'
 import { PluginLogo } from '@/components/plugins/PluginLogo'
@@ -10,10 +11,10 @@ import {
   CommentaryTerminalIcon,
   CommentaryWrenchIcon,
 } from '@/components/ui/Icons'
-import { pluginForTool } from '@/lib/pluginPresentation'
+import { pluginActivityLabel, pluginForTool } from '@/lib/pluginPresentation'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
 import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
-import { memo, useId, useMemo } from 'react'
+import { Fragment, memo, useId, useMemo } from 'react'
 import type { ReactNode } from 'react'
 import { StreamingAgentMessage } from './StreamingAgentMessage'
 import { isRenderableRunTimelineItem, toolActivityStatus } from './chatStreamUtils'
@@ -117,8 +118,29 @@ function visibleItemsFor(items: RunTimelineItem[], active: boolean): RunTimeline
 }
 
 const isWebSearchTool = (item: ToolItem) => item.toolName.split('.').pop() === 'web_search'
+const isPdfTool = (item: ToolItem) => item.toolName.split('.').pop() === 'pdf_read'
+const TOOL_ACTIONS: Record<string, { completed: string; running: string }> = {
+  memories_read: { completed: 'personalized', running: 'Personalizing' },
+  ledger_accounts_read: { completed: 'read accounts', running: 'Reading accounts' },
+  ledger_transactions_query: { completed: 'queried transactions', running: 'Querying transactions' },
+}
+const PDF_ACTIONS = {
+  read: { completed: 'read', running: 'Reading' },
+  inspect: { completed: 'inspected', running: 'Inspecting' },
+  search: { completed: 'searched', running: 'Searching' },
+  view: { completed: 'viewed', running: 'Viewing' },
+}
+function pdfAction(item: ToolItem): keyof typeof PDF_ACTIONS {
+  for (const value of [item.details?.output, item.details?.arguments, item.step.metadata?.arguments]) {
+    if (value && typeof value === 'object' && 'action' in value
+      && typeof value.action === 'string' && Object.hasOwn(PDF_ACTIONS, value.action))
+      return value.action as keyof typeof PDF_ACTIONS
+  }
+  return 'read'
+}
 
 const ToolIcon = ({ item }: { item: ToolItem }) => {
+  if (isPdfTool(item)) return <WorkspaceIcon name="pdf" className="size-4 shrink-0 scale-125" />
   if (isWebSearchTool(item)) return <CommentaryGlobeIcon className="vcw-activity-icon" />
   const plugin = pluginForTool(item.toolName)
   if (plugin) return <PluginLogo plugin={plugin} size="mention" />
@@ -162,8 +184,8 @@ type ActivitySegment =
 function activitySegments(items: RunTimelineItem[]): ActivitySegment[] {
   const segments: ActivitySegment[] = []
   for (const item of items) {
-    // Interactive/plugin rows retain their own presentation; prose remains a boundary.
-    if (item.kind === 'tool' && !pluginForTool(item.toolName)) {
+    // Group adjacent calls; each row owns its actual result details.
+    if (item.kind === 'tool') {
       const previous = segments[segments.length - 1]
       if (previous?.kind === 'tools') previous.items.push(item)
       else segments.push({ kind: 'tools', items: [item] })
@@ -171,16 +193,42 @@ function activitySegments(items: RunTimelineItem[]): ActivitySegment[] {
   }
   return segments
 }
-function completedActions(items: ToolItem[]): string {
+function completedActions(items: ToolItem[]) {
   const actions = new Map<string, number>()
+  const pdfFiles = new Map<string, Set<string>>()
+  const plugins = new Map<string, NonNullable<ReturnType<typeof pluginForTool>>>()
   for (const item of items) {
+    const toolName = item.toolName.split('.').pop() ?? item.toolName
+    if (Object.hasOwn(TOOL_ACTIONS, toolName)) {
+      actions.set(`named:${toolName}`, 1)
+      continue
+    }
+    if (isPdfTool(item)) {
+      const action = `pdf:${pdfAction(item)}`
+      const sources = [item.details?.output, item.details?.arguments, item.step.metadata?.arguments]
+      const sourceId = sources.flatMap(value =>
+        value && typeof value === 'object' && 'source_id' in value
+          && typeof value.source_id === 'string' && value.source_id ? [value.source_id] : []
+      )[0]
+      const files = pdfFiles.get(action) ?? new Set<string>()
+      files.add(sourceId ?? item.callId)
+      pdfFiles.set(action, files)
+      actions.set(action, files.size)
+      continue
+    }
+    const plugin = pluginForTool(item.toolName)
+    if (plugin) {
+      actions.set(`plugin:${plugin.name}`, 1)
+      plugins.set(`plugin:${plugin.name}`, plugin)
+      continue
+    }
     const display = item.display ?? normalizeToolDisplay(item.step.metadata?.display)
     const kind = display?.capability_kind
     const action =
       kind === 'command' || item.toolName.startsWith('analysis_')
         ? 'command'
         : kind === 'read'
-          ? 'read'
+          ? `read:${display?.user_facing_name || toolName.replaceAll('_', ' ')}`
           : kind === 'skill'
             ? 'skill'
             : kind === 'search'
@@ -191,11 +239,14 @@ function completedActions(items: ToolItem[]): string {
     actions.set(action, (actions.get(action) ?? 0) + 1)
   }
   const parts = [...actions].map(([action, count]) => {
+    if (action.startsWith('named:')) return TOOL_ACTIONS[action.slice(6)].completed
+    if (action.startsWith('read:')) return `read ${action.slice(5)}`
+    if (action.startsWith('pdf:'))
+      return `${PDF_ACTIONS[action.slice(4) as keyof typeof PDF_ACTIONS].completed} ${count} ${count === 1 ? 'PDF' : 'PDFs'}`
+    if (action.startsWith('plugin:')) return `used ${action.slice('plugin:'.length)}`
     switch (action) {
       case 'command':
         return count === 1 ? 'ran a command' : 'ran commands'
-      case 'read':
-        return 'read data'
       case 'skill':
         return count === 1 ? 'read a skill' : 'read skills'
       case 'search':
@@ -203,11 +254,15 @@ function completedActions(items: ToolItem[]): string {
       case 'action':
         return 'performed actions'
       default:
-        return count === 1 ? 'loaded a tool' : 'loaded tools'
+        return count === 1 ? 'called a tool' : 'called tools'
     }
   })
-  const summary = parts.join(', ')
-  return summary.charAt(0).toUpperCase() + summary.slice(1)
+  const actionKeys = [...actions.keys()]
+  return parts.map((label, index) => ({
+    label: index === 0 ? label.charAt(0).toUpperCase() + label.slice(1) : label,
+    plugin: plugins.get(actionKeys[index]),
+    pdfCount: actionKeys[index].startsWith('pdf:') ? actions.get(actionKeys[index]) : undefined,
+  }))
 }
 function ToolActivities({
   items,
@@ -224,8 +279,18 @@ function ToolActivities({
   const running = active && items.some((item) => !isToolTimelineItemTerminal(item))
   const failed = items.some((item) => ['error', 'cancelled'].includes(toolActivityStatus(item)))
   const current = items.find((item) => item === foreground)
+  const currentAction = current ? TOOL_ACTIONS[current.toolName.split('.').pop() ?? current.toolName] : undefined
   const display = current?.display ?? normalizeToolDisplay(current?.step.metadata?.display)
-  const label = running && current ? display?.label || current.step.action : completedActions(items)
+  const summaryParts = completedActions(items)
+  const label = running && current
+    ? isPdfTool(current) ? `${PDF_ACTIONS[pdfAction(current)].running} PDFs`
+      : currentAction?.running || pluginActivityLabel(current.toolName, toolActivityStatus(current),
+        current.details?.arguments ?? current.step.metadata?.arguments, current.details?.output)
+      || display?.label || current.step.action
+    : summaryParts.map(part => part.label).join(', ')
+  const plugin = pluginForTool(items[0].toolName)
+  const sharedPlugin = plugin && items.every(item => pluginForTool(item.toolName)?.id === plugin.id)
+    ? plugin : null
   const disclosure = useCoordinatedDisclosure({
     autoExpanded: running || failed,
     source: 'timeline-group',
@@ -254,15 +319,42 @@ function ToolActivities({
         onClick={disclosure.toggle}
       >
         <span className="vcw-group-summary-with-icon">
-          {items.every(isWebSearchTool)
+          {sharedPlugin
+            ? <PluginLogo plugin={sharedPlugin} size="mention" />
+            : items.every(isPdfTool)
+            ? <WorkspaceIcon name="pdf" className="size-4 shrink-0 scale-125" />
+            : items.every(isWebSearchTool)
             ? <CommentaryGlobeIcon className="vcw-activity-icon" />
             : <CommentaryWrenchIcon className="vcw-activity-icon" />}
           {running && current ? (
-            <Shimmer as="span" cadenced textSwapOnChange={false}>
+            <Shimmer as="span" className="min-w-0 truncate" cadenced textSwapOnChange={false}>
               {label}
             </Shimmer>
           ) : (
-            <span>{label}</span>
+            <span className="min-w-0 truncate">
+              {summaryParts.map((part, index) => (
+                <Fragment key={part.label}>
+                  {index > 0 && ', '}
+                  {part.plugin && !sharedPlugin ? (
+                    <>
+                      {index === 0 ? 'Used' : 'used'}
+                      <span className="ml-1.5 inline-flex items-baseline gap-1.5 align-baseline">
+                        <span className="flex shrink-0 self-center">
+                          <PluginLogo plugin={part.plugin} size="inline" decorative />
+                        </span>
+                        <span>{part.plugin.name}</span>
+                      </span>
+                    </>
+                  ) : part.pdfCount !== undefined ? (
+                    <>
+                      {part.label.slice(0, part.label.indexOf(' '))}{' '}
+                      <span className="text-strong">{part.pdfCount}</span>{' '}
+                      {part.pdfCount === 1 ? 'PDF' : 'PDFs'}
+                    </>
+                  ) : part.label}
+                </Fragment>
+              ))}
+            </span>
           )}
         </span>
         <span
