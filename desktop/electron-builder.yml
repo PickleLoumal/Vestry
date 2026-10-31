@@ -31,6 +31,8 @@ extraResources:
     to: node
   - from: resources/python
     to: python
+  - from: resources/pdf
+    to: pdf
   - from: resources/frontend
     to: frontend
   - from: resources/pg

@@ -970,6 +970,8 @@ def _model_projection(value: Any) -> Any:
             if artifact_id := str(item.get("artifact_id") or "").strip():
                 projected["answer_token"] = artifact_anchor(artifact_id)
                 projected["render_contract"] = BLOCK_ANCHOR_RENDER_CONTRACT
+                if item.get("mime") == "application/pdf":
+                    projected["pdf_source_id"] = f"artifact:{artifact_id}"
             projected_artifacts.append(projected)
     from vestry.orchestrator.tools.ledger_execution_evidence import (
         project_ledger_execution_results,

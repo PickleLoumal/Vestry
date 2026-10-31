@@ -248,7 +248,7 @@ jobs:
           echo "VESTRY_RUNTIME_CACHE_ENTRY=${cache_entry}" >> "$GITHUB_ENV"
           if [[ -f "${cache_entry}/.complete" ]]; then
             mkdir -p desktop/resources
-            for directory in python pg .dylibs node; do
+            for directory in python pg .dylibs node pdf; do
               mkdir -p "desktop/resources/$directory"
               rsync -a --delete "${cache_entry}/${directory}/" "desktop/resources/${directory}/"
             done
@@ -390,6 +390,7 @@ jobs:
           if [[ "${{ steps.desktop-runtime-cache.outputs.cache-hit }}" == "true" ]]; then
             npm run prepare:resources --prefix desktop -- --skip-python
           else
+            brew install poppler tesseract tesseract-lang
             npm run prepare:resources --prefix desktop
           fi
 
@@ -439,7 +440,7 @@ jobs:
             fi
           }
           trap cleanup EXIT
-          for directory in python pg .dylibs node; do
+          for directory in python pg .dylibs node pdf; do
             mkdir -p "$temporary_cache/$directory"
             rsync -a "desktop/resources/${directory}/" "$temporary_cache/${directory}/"
           done

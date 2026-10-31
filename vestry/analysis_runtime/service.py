@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import importlib.metadata
 import os
 import secrets
@@ -74,6 +75,10 @@ class AnalysisRuntimePreparationError(ProcessError):
 
 
 class AnalysisWorkspaceExecutor(Protocol):
+    async def read_pdf(
+        self, *, owner_id: str, session_id: str, request: dict
+    ) -> dict: ...
+
     @property
     def execution_policy(self) -> AnalysisExecutionPolicy: ...
 
@@ -259,6 +264,10 @@ class AnalysisWorkspaceService:
                         # The desktop already ships PostgreSQL's CLI and libraries.
                         # Expose that installation to the existing command process.
                         read_roots = (*read_roots, Path(psql).resolve().parent.parent)
+                from vestry.analysis_runtime.pdf import native_root
+
+                if pdf_root := native_root():
+                    read_roots = (*read_roots, pdf_root)
                 sandbox_layout = SandboxLayout(
                     work_dir=layout.work_dir,
                     data_dir=layout.data_dir,
@@ -541,6 +550,114 @@ class AnalysisWorkspaceService:
         ):
             raise AnalysisWorkspaceError("Chat image attachment identity changed")
         return f"data:{data_file.media_type};base64,{data_file.content_base64}"
+
+    async def _open_pdf_source(self, *, owner_id: str, session_id: str, source_id: str):
+        if not source_id.startswith("artifact:"):
+            return await self.open_session_data_file(
+                owner_id=owner_id,
+                session_id=session_id,
+                source_id=source_id,
+            )
+        _, artifacts = await self.session_file_catalog(
+            owner_id=owner_id, session_id=session_id
+        )
+        scope = analysis_session_scope_id(owner_id=owner_id, session_id=session_id)
+        for stored in artifacts:
+            artifact = stored.artifact
+            identity = hashlib.sha256(
+                f"{stored.workspace_id}:{stored.execution_id}:{artifact.artifact_id}".encode()
+            ).hexdigest()
+            if source_id not in {
+                f"artifact:{identity}",
+                f"artifact:{stored.execution_id}:{artifact.artifact_id}",
+            }:
+                continue
+            _, handle = self.resolve_artifact(
+                stored.workspace_id,
+                stored.execution_id,
+                artifact.artifact_id,
+                expected_session_scope_id=scope,
+            )
+            return AnalysisDataBinding(
+                source_id=source_id,
+                relative_path=artifact.relative_path,
+                media_type=artifact.mime_type,
+                sha256=artifact.sha256,
+                byte_length=artifact.byte_length,
+                metadata={"name": Path(artifact.relative_path).name},
+            ), handle
+        return None
+
+    async def read_pdf(self, *, owner_id: str, session_id: str, request: dict) -> dict:
+        from vestry.analysis_runtime.pdf import PdfRequest, read_pdf, run_pdf_work
+
+        selection = PdfRequest.model_validate(request)
+        opened = await self._open_pdf_source(
+            owner_id=owner_id,
+            session_id=session_id,
+            source_id=selection.source_id,
+        )
+        if opened is None:
+            raise FileNotFoundError("PDF attachment does not exist in this session")
+        binding, handle = opened
+
+        def extract():
+            with handle:
+                content = handle.read()
+            if hashlib.sha256(content).hexdigest() != binding.sha256:
+                raise AnalysisWorkspaceError("PDF source identity changed")
+            return read_pdf(
+                content,
+                str(binding.metadata.get("name", binding.relative_path)),
+                selection,
+            )
+
+        return await run_pdf_work(extract)
+
+    async def provider_pdf_page_data_url(
+        self,
+        *,
+        owner_id: str,
+        session_id: str,
+        view: dict,
+    ) -> str:
+        from vestry.analysis_runtime.pdf import PdfRequest, render_page, run_pdf_work
+
+        selection = PdfRequest(
+            source_id=view["source_id"],
+            action="view",
+            start_page=view["page"],
+            dpi=view["dpi"],
+            crop=view.get("crop"),
+        )
+        opened = await self._open_pdf_source(
+            owner_id=owner_id,
+            session_id=session_id,
+            source_id=selection.source_id,
+        )
+        if opened is None:
+            raise FileNotFoundError("PDF attachment does not exist in this session")
+        binding, handle = opened
+        if (
+            binding.sha256 != view["sha256"]
+            or binding.byte_length != view["byte_length"]
+        ):
+            handle.close()
+            raise AnalysisWorkspaceError("PDF page source identity changed")
+
+        def render():
+            with handle:
+                content = handle.read()
+            if hashlib.sha256(content).hexdigest() != view["sha256"]:
+                raise AnalysisWorkspaceError("PDF page source identity changed")
+            return render_page(
+                content,
+                page=selection.start_page,
+                dpi=selection.dpi,
+                crop=selection.crop,
+            )
+
+        return await run_pdf_work(render)
 
     async def cancel_session(self, *, owner_id: str, session_id: str) -> None:
         self._require_initialized()

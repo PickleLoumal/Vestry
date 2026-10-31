@@ -129,6 +129,9 @@ def create_tool_registry(
     from vestry.orchestrator.tools.analysis_workspace import make_analysis_tool_defs
 
     tool_defs.extend(make_analysis_tool_defs(analysis_workspace_service))
+    from vestry.orchestrator.tools.pdf import make_pdf_tool
+
+    tool_defs.append(make_pdf_tool(analysis_workspace_service))
     from vestry.orchestrator.tools.ledger_diagnostics import (
         make_ledger_diagnostics_tool,
     )
