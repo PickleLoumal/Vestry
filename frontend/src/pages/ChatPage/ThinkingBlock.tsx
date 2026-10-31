@@ -1,3 +1,5 @@
+import { WebSearchActivity } from './WebSearchActivity'
+import { pluginActivityLabel } from '@/lib/pluginPresentation'
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { MemoryContent } from '@/components/memory/MemoryContent'
@@ -12,7 +14,7 @@ import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { CodexAnalysisShell } from '../../components/codex/CodexAnalysisShell'
+import { AnalysisActivity } from './AnalysisActivity'
 import { useChatScrollLayoutChange } from './ChatScrollLayoutContext'
 import { CommentaryDisclosure } from './CommentaryDisclosure'
 import {
@@ -25,7 +27,6 @@ import type {
   RunTimelineItem,
   ThinkingTimelineEvent,
   ToolActivityDetails,
-  WorkActivityItem,
 } from './types'
 
 type MetadataValue = Record<string, unknown>
@@ -82,14 +83,6 @@ type LedgerAccountDisplayRow = {
   lastActivityDate: string | null
 }
 
-type ToolSearchDisplayRow = {
-  toolRef: string
-  name: string
-  namespace: string | null
-  permission: string | null
-  readiness: string | null
-}
-
 type GoalPortfolioDisplayRow = {
   id: string
   title: string
@@ -129,10 +122,6 @@ const toNumberValue = (value: unknown): number | null => {
   return Number.isFinite(parsed) ? parsed : null
 }
 
-const formatWebSearchDate = (value: unknown): string | null => {
-  const date = toStringValue(value)
-  return date && /^\d{4}-\d{2}-\d{2}(?:T|$)/.test(date) ? date.slice(0, 10) : date
-}
 
 const formatMatchScore = (value: number): string => value.toFixed(2)
 
@@ -1044,37 +1033,6 @@ const standardToolTablesFromMetadata = (
     }
   }
 
-  if (name === 'web_search') {
-    const rows = toRecordArray(metadata.sources).flatMap((source, index) => {
-      const title = toStringValue(source.title)
-      const url = toStringValue(source.url)
-      if (!title || !url) return []
-      return [
-        {
-          key: `${index}-${url}`,
-          cells: {
-            title: { value: title, href: toSourceHref(url) },
-            date: textCell(formatWebSearchDate(source.published_at)),
-            source: textCell(toStringValue(source.source) ?? toSourceLabel(url)),
-            link: { value: 'Open result', href: toSourceHref(url) },
-          },
-        },
-      ]
-    })
-    if (rows.length === 0) return []
-    return [
-      {
-        ariaLabel: 'Web search',
-        columns: [
-          { key: 'title', label: 'Title' },
-          { key: 'date', label: 'Date' },
-          { key: 'source', label: 'Source' },
-          { key: 'link', label: 'URL' },
-        ],
-        rows,
-      },
-    ]
-  }
 
   if (name === 'Skill') {
     const skillId = toStringValue(metadata.skill_id)
@@ -1572,87 +1530,6 @@ const standardToolTablesFromMetadata = (
   return []
 }
 
-const webSearchTablesFromDetails = (
-  details: WorkActivityItem['details']
-): StandardToolTableData[] => {
-  if (!details || details.sources.length === 0) return []
-  const rows = details.sources.map((source, index) => ({
-    key: `${index}-${source.url}`,
-    cells: {
-      title: {
-        value: source.title ?? 'Untitled result',
-        href: toSourceHref(source.url),
-      },
-      date: { value: formatWebSearchDate(source.published_at) },
-      source: { value: source.source ?? toSourceLabel(source.url) },
-      link: { value: 'Open result', href: toSourceHref(source.url) },
-    },
-  }))
-  return [
-    {
-      ariaLabel: 'Web search',
-      columns: [
-        { key: 'title', label: 'Title' },
-        { key: 'date', label: 'Date' },
-        { key: 'source', label: 'Source' },
-        { key: 'link', label: 'URL' },
-      ],
-      rows,
-    },
-  ]
-}
-
-const toolSearchRowsFromMetadata = (
-  toolName: string | null,
-  metadata: MetadataValue
-): ToolSearchDisplayRow[] => {
-  if (toolName?.split('.').pop() !== 'tool_search' || !Array.isArray(metadata.results)) return []
-  return metadata.results.flatMap((value) => {
-    const result = asRecord(value)
-    const toolRef = toStringValue(result?.tool_ref)
-    const name = toStringValue(result?.name)
-    if (!result || !toolRef || !name) return []
-    return [
-      {
-        toolRef,
-        name,
-        namespace: toStringValue(result.namespace),
-        permission: toStringValue(result.permission_class),
-        readiness: toStringValue(result.readiness),
-      },
-    ]
-  })
-}
-
-const renderToolSearchTable = (rows: ToolSearchDisplayRow[]): ReactNode => (
-  <VestryDataTable aria-label="Callable capabilities">
-    <colgroup>
-      <col className="w-[42%]" />
-      <col className="w-[22%]" />
-      <col className="w-[20%]" />
-      <col className="w-[16%]" />
-    </colgroup>
-    <thead>
-      <tr>
-        <th scope="col">Capability</th>
-        <th scope="col">Namespace</th>
-        <th scope="col">Permission</th>
-        <th scope="col">Status</th>
-      </tr>
-    </thead>
-    <tbody>
-      {rows.map((row) => (
-        <tr key={row.toolRef}>
-          <th scope="row">{formatIndicatorLabel(row.name)}</th>
-          <td className="text-muted-foreground">{formatResultState(row.namespace)}</td>
-          <td className="text-muted-foreground">{formatResultState(row.permission)}</td>
-          <td className="text-muted-foreground">{formatResultState(row.readiness)}</td>
-        </tr>
-      ))}
-    </tbody>
-  </VestryDataTable>
-)
-
 const goalPortfolioRowsFromMetadata = (
   toolName: string | null,
   metadata: MetadataValue
@@ -1862,68 +1739,6 @@ type ToolDisplayData = {
 
 const asRecord = (v: unknown): Record<string, unknown> | null =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null
-
-type AnalysisCommandDisplay = {
-  command: string
-  output: string
-  status: 'running' | 'succeeded' | 'failed' | 'cancelled'
-  exitCode: number | null
-  validationMessage: string | null
-}
-
-const appendAnalysisLog = (current: string, addition: string): string => {
-  if (!addition) return current
-  if (!current) return addition
-  return `${current}${current.endsWith('\n') ? '' : '\n'}${addition}`
-}
-
-const analysisCommandDisplayFromMetadata = (
-  toolName: string | null,
-  details: ToolActivityDetails | null,
-  metadata: MetadataValue
-): AnalysisCommandDisplay | null => {
-  const normalizedToolName = toolName?.split('.').pop()
-  if (normalizedToolName !== 'analysis_exec' && normalizedToolName !== 'analysis_write') {
-    return null
-  }
-  const argumentsValue = asRecord(details?.arguments) ?? asRecord(metadata.arguments)
-  const command = toStringValue(metadata.command) ?? toStringValue(argumentsValue?.cmd)
-  if (!command) return null
-
-  const stdout = toStringValue(asRecord(metadata.stdout)?.text) ?? ''
-  const stderr = toStringValue(asRecord(metadata.stderr)?.text) ?? ''
-  const valueErrors = Array.isArray(metadata.value_errors)
-    ? metadata.value_errors.filter((value): value is string => typeof value === 'string')
-    : []
-  const rawStatus = toStringValue(metadata.status)
-  const status: AnalysisCommandDisplay['status'] =
-    rawStatus === 'running'
-      ? 'running'
-      : rawStatus === 'succeeded'
-        ? 'succeeded'
-        : rawStatus === 'cancelled'
-          ? 'cancelled'
-          : rawStatus === 'failed' || details?.status === 'error'
-            ? 'failed'
-            : details?.status === 'success'
-              ? 'succeeded'
-              : 'running'
-
-  return {
-    command,
-    output: appendAnalysisLog(
-      appendAnalysisLog(stdout, stderr),
-      [toStringValue(metadata.error_message), ...valueErrors].filter(Boolean).join('\n')
-    ),
-    status,
-    exitCode: toNumberValue(metadata.exit_code),
-    validationMessage: valueErrors.length
-      ? 'Valid results published; some values rejected'
-      : metadata.error_code === 'analysis_result_invalid'
-        ? 'Command completed; result validation failed'
-        : null,
-  }
-}
 
 const extractToolDisplayData = (
   toolName: string | null,
@@ -3056,37 +2871,49 @@ const toolResultText = (
   return null
 }
 
-export const webSearchActivityAction = (item: WorkActivityItem): string => {
-  const details = item.details
-  if (item.status === 'failed') {
-    return details?.error ? `Failed web search: ${details.error}` : 'Failed web search'
+/** Route specialized activities before computing generic tool tables and metadata. */
+export const ToolActivityRow = memo(function ToolActivityRow(props: Parameters<typeof GenericToolActivityRow>[0]) {
+  const {step, isActive = false, leadingVisual} = props
+  const eventMetadata = (step.metadata ?? {}) as MetadataValue
+  const toolName = toStringValue(eventMetadata.tool)
+  const details = props.details ?? legacyToolActivityDetails(eventMetadata, toolName)
+  const metadata = mergeToolResultMetadata(eventMetadata, asRecord(details?.output))
+  const effectiveToolName = toStringValue(metadata.tool_name) ?? toolName
+  const display = toToolDisplayMetadata(metadata.display)
+  if (effectiveToolName?.split('.').pop() === 'tool_search' || display?.hidden) return null
+  if (effectiveToolName?.split('.').pop() === 'web_search') {
+    const args = asRecord(details?.arguments)
+    const query = toStringValue(metadata.query) ?? toStringValue(args?.query)
+    return <WebSearchActivity active={isActive} item={{kind: 'work_activity',
+      itemId: toStringValue(eventMetadata.call_id) ?? 'web-search', activityKey: 'web_search',
+      status: details?.status === 'error' ? 'failed' : details?.status === 'success' ? 'completed' : 'started',
+      durationMs: details?.durationMs ?? null, metadata: {}, details: {
+        schema_version: 2, action: 'search', query, queries: query ? [query] : [], url: null, pattern: null,
+        error: toStringValue(metadata.error_message) ?? toStringValue(metadata.error),
+        sources: toRecordArray(metadata.sources).flatMap(source => typeof source.url === 'string' ? [{
+          url: source.url, title: toStringValue(source.title), published_at: toStringValue(source.published_at), source: toStringValue(source.source),
+        }] : []),
+      }}} />
+  }
+  if (['analysis_exec', 'analysis_write'].includes(effectiveToolName?.split('.').pop() ?? '') && !(details?.output && typeof details.output === 'object' && 'indicator_values' in details.output && Array.isArray(details.output.indicator_values))) {
+    return <AnalysisActivity details={details} isActive={isActive} leadingVisual={leadingVisual} />
   }
 
-  if (item.status === 'started') {
-    const query = details?.query ?? details?.queries[0] ?? null
-    return query ? `Searching: ${query}` : 'Searching the web'
-  }
-
-  const sourceCount = details?.sources.length ?? 0
-  return sourceCount > 0
-    ? `Searched ${sourceCount} ${sourceCount === 1 ? 'source' : 'sources'}`
-    : 'Searched the web'
-}
+  return <GenericToolActivityRow {...props}/>
+})
 
 /** Shared tool row used by both the legacy Thinking block and the ordered run timeline. */
-export const ToolActivityRow = ({
+const GenericToolActivityRow = ({
   step,
   liveEvidence = [],
   isActive = false,
   details: canonicalDetails,
-  webSearchDetails,
   leadingVisual,
 }: {
   step: LogChunk
   liveEvidence?: MaterializedToolEvidence[]
   isActive?: boolean
   details?: ToolActivityDetails
-  webSearchDetails?: WorkActivityItem['details']
   leadingVisual?: ReactNode
 }) => {
   const [isExpanded, setIsExpanded] = useState(false)
@@ -3101,12 +2928,6 @@ export const ToolActivityRow = ({
   const outputMetadata = asRecord(details?.output)
   const metadata = mergeToolResultMetadata(eventMetadata, outputMetadata)
   const effectiveToolName = toStringValue(metadata.tool_name) ?? toolName
-  const analysisCommandDisplay = analysisCommandDisplayFromMetadata(
-    effectiveToolName,
-    details,
-    metadata
-  )
-  const metadataKeys = Object.keys(metadata).sort()
   const display = toToolDisplayMetadata(metadata.display)
   const resultText = toolResultText(details, display)
   const shouldShimmer =
@@ -3131,28 +2952,17 @@ export const ToolActivityRow = ({
   const expenseTableData = expenseTableDataFromIndicators(indicatorValues)
   const ledgerTransactionRows = ledgerTransactionRowsFromMetadata(effectiveToolName, metadata)
   const ledgerAccountRows = ledgerAccountRowsFromMetadata(effectiveToolName, metadata)
-  const toolSearchRows = toolSearchRowsFromMetadata(effectiveToolName, metadata)
   const goalPortfolioRows = goalPortfolioRowsFromMetadata(effectiveToolName, metadata)
-  const webSearchTables = webSearchTablesFromDetails(webSearchDetails)
-  const standardToolTables = [
-    ...webSearchTables,
-    ...standardToolTablesFromMetadata(effectiveToolName, metadata),
-  ]
+  const standardToolTables = standardToolTablesFromMetadata(effectiveToolName, metadata)
   const memoryRead =
     effectiveToolName === 'memories_read' && typeof metadata.content === 'string'
       ? { path: String(metadata.path), content: metadata.content }
       : null
   const reasoning = toStringValue(metadata.reasoning) ?? toolDisplay.reasoning
   const artifactRef = display?.artifact_ref ?? null
-  const sourceItems =
-    webSearchDetails && webSearchDetails.sources.length > 0
-      ? webSearchDetails.sources.map((source) => ({
-          label: source.title ?? toSourceLabel(source.url),
-          href: toSourceHref(source.url),
-        }))
-      : sourceUris.length > 0
-        ? sourceUris.map((uri: string) => ({ label: toSourceLabel(uri), href: toSourceHref(uri) }))
-        : sources.map((s: string) => ({ label: s, href: undefined as string | undefined }))
+  const sourceItems = sourceUris.length > 0
+    ? sourceUris.map((uri: string) => ({ label: toSourceLabel(uri), href: toSourceHref(uri) }))
+    : sources.map((s: string) => ({ label: s, href: undefined as string | undefined }))
   const foundSourcesMatch = step.action.match(/Found\s+\d+\s+results\s+from\s+(\d+)\s+sources/)
   const synthesizingMatch = step.action.match(/Synthesizing\s+(\d+)\s+sources/)
   const actionCount = foundSourcesMatch
@@ -3160,9 +2970,7 @@ export const ToolActivityRow = ({
     : synthesizingMatch
       ? Number.parseInt(synthesizingMatch[1], 10)
       : 0
-  const totalSourceCount = webSearchDetails
-    ? webSearchDetails.sources.length
-    : actionCount > 0
+  const totalSourceCount = actionCount > 0
       ? actionCount
       : sourceCount
   const sourceOverflowCount =
@@ -3173,7 +2981,6 @@ export const ToolActivityRow = ({
   const hasMetadata = Boolean(
     resultText ||
       memoryRead ||
-      webSearchDetails ||
       sourceItems.length ||
       matchedSkills.length ||
       showTickers ||
@@ -3182,31 +2989,12 @@ export const ToolActivityRow = ({
       indicatorValues.length ||
       artifactRef ||
       reasoning ||
-      analysisCommandDisplay ||
       ledgerTransactionRows.length > 0 ||
       ledgerAccountRows.length > 0 ||
-      toolSearchRows.length > 0 ||
       goalPortfolioRows.length > 0 ||
       standardToolTables.length > 0 ||
       details?.artifacts?.length
   )
-  useEffect(() => {
-    if (!step.action.startsWith('Completed ') && !step.action.startsWith('Generated ')) {
-      return
-    }
-  }, [
-    step.action,
-    hasMetadata,
-    metadataKeys,
-    sourceItems.length,
-    indicatorValues.length,
-    tickerValues.length,
-    artifactRef,
-    reasoning,
-    sourceItems,
-    sources,
-    sourceUris,
-  ])
 
   const chevronControl = (
     <motion.span
@@ -3222,10 +3010,20 @@ export const ToolActivityRow = ({
       <ChevronRightIcon className="h-3 w-3" strokeWidth={1.5} />
     </motion.span>
   )
-  const header = display
+  const pluginLabel = pluginActivityLabel(
+    effectiveToolName,
+    display?.state ?? details?.status ?? (shouldShimmer ? 'running' : 'success')
+  )
+  const pluginHeader = (chevron: ReactNode) => (
+    <span className="flex min-w-0 items-center gap-1.5">
+      {renderStatusText(pluginLabel ?? '', shouldShimmer, 'font-normal text-subtle')}
+      {chevron}
+    </span>
+  )
+  const header = pluginLabel ? pluginHeader(chevronControl) : display
     ? renderStructuredToolHeaderAction(display, chevronControl, shouldShimmer)
     : renderAlignedToolHeaderAction(displayAction, chevronControl, shouldShimmer)
-  const staticHeader = display
+  const staticHeader = pluginLabel ? pluginHeader(null) : display
     ? renderStructuredToolHeaderAction(display, null, shouldShimmer)
     : renderAlignedToolHeaderAction(displayAction, null, shouldShimmer)
   const headerWithVisual = (
@@ -3240,11 +3038,11 @@ export const ToolActivityRow = ({
       {staticHeader}
     </span>
   )
-  const headerAriaLabel = display
+  const headerAriaLabel = pluginLabel ?? (display
     ? display.transparent_wrapper && display.label
       ? display.label
       : `${structuredToolVerb(display, shouldShimmer)} ${display.user_facing_name}`
-    : displayAction.replace(/^Completed\s+/, `${TOOL_FINISHED_VERB} `)
+    : displayAction.replace(/^Completed\s+/, `${TOOL_FINISHED_VERB} `))
 
   const hasStructuredPrimaryResult = Boolean(
     memoryRead ||
@@ -3254,19 +3052,17 @@ export const ToolActivityRow = ({
       showIndicators ||
       ledgerTransactionRows.length ||
       ledgerAccountRows.length ||
-      toolSearchRows.length ||
       goalPortfolioRows.length ||
       standardToolTables.length
   )
   const hasPrimaryResult = Boolean(
-    (resultText && !analysisCommandDisplay) || hasStructuredPrimaryResult
+    resultText || hasStructuredPrimaryResult
   )
   const metadataPanel = (
     <div className="vcw-tool-detail-panel vestry-type-detail">
-      {analysisCommandDisplay ? <CodexAnalysisShell {...analysisCommandDisplay} /> : null}
       {hasPrimaryResult ? (
         <div
-          className={`vcw-tool-result-surface${expenseTableData || tickerValues.length || indicatorValues.length || ledgerTransactionRows.length || ledgerAccountRows.length || toolSearchRows.length || goalPortfolioRows.length || standardToolTables.length ? ' vcw-tool-result-table-surface' : ''}`}
+          className={`vcw-tool-result-surface${expenseTableData || tickerValues.length || indicatorValues.length || ledgerTransactionRows.length || ledgerAccountRows.length || goalPortfolioRows.length || standardToolTables.length ? ' vcw-tool-result-table-surface' : ''}`}
         >
           {memoryRead ? (
             <div className="vcw-tool-result-content space-y-3">
@@ -3310,9 +3106,6 @@ export const ToolActivityRow = ({
               {renderLedgerAccountsTable(ledgerAccountRows)}
             </div>
           ) : null}
-          {toolSearchRows.length > 0 ? (
-            <div className="vcw-tool-result-content">{renderToolSearchTable(toolSearchRows)}</div>
-          ) : null}
           {goalPortfolioRows.length > 0 ? (
             <div className="vcw-tool-result-content">
               {renderGoalPortfolioTable(goalPortfolioRows)}
@@ -3338,8 +3131,7 @@ export const ToolActivityRow = ({
             ))}
           </div>
         )}
-      {!webSearchDetails &&
-        sourceItems.length > 0 &&
+      {sourceItems.length > 0 &&
         renderMetaRow(
           'Sources',
           <div className="flex flex-wrap gap-2 items-center">

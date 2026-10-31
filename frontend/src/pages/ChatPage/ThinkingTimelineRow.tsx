@@ -171,7 +171,7 @@ export const ThinkingTimelineRow = ({
           onPointerDown={markUserScrollIntent}
           data-scroll-fade-managed
           style={verticalFade.style}
-          className="vertical-scroll-fade-mask mt-2 max-h-56 overflow-y-auto border-l border-border pl-3"
+          className="vertical-scroll-fade-mask max-h-56 overflow-y-auto vcw-activity-detail-rail"
         >
           <p className="vestry-type-normal whitespace-pre-wrap text-subtle" data-work-status-text>
             {reasoningText}

@@ -289,7 +289,7 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    await user.click(screen.getByRole('button', { name: /Executed analysis_exec/ }))
+    await user.click(screen.getByRole('button', { name: /Ran node/ }))
 
     expect(container.querySelector('[data-analysis-command-surface]')).not.toBeNull()
     expect(screen.getByLabelText(`$ ${command}`)).toBeVisible()
@@ -324,7 +324,7 @@ describe('ThinkingBlock', () => {
         }}
       />
     )
-    await user.click(screen.getByRole('button', { name: /analysis_exec/ }))
+    await user.click(screen.getByRole('button', { name: /Failed python3/ }))
     expect(screen.getByText('Command completed; result validation failed')).toBeVisible()
     expect(
       screen.getByText("derivation input 'aug_gift' is not bound or a result key")
@@ -358,7 +358,7 @@ describe('ThinkingBlock', () => {
         }}
       />
     )
-    await user.click(screen.getByRole('button', { name: /analysis_exec/ }))
+    await user.click(screen.getByRole('button', { name: /Ran python3/ }))
     expect(screen.getByText('Valid results published; some values rejected')).toBeVisible()
     expect(
       screen.getByText("value 'balance': incompatible currency and monthly rate")
@@ -675,13 +675,8 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    await user.click(screen.getByRole('button', { name: /Executed tool_search/ }))
-
-    const table = within(screen.getByRole('table', { name: 'Callable capabilities' }))
-    expect(table.getByRole('rowheader', { name: 'Goal Portfolio Read' })).toBeVisible()
-    expect(table.getByText('Goal')).toBeVisible()
-    expect(table.getByText('Ready')).toBeVisible()
-    expect(screen.queryByText('Found 1 callable capabilities.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Tool Search')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 
   it('renders subscription search matches as subscription records instead of a tool summary', async () => {
@@ -1356,8 +1351,8 @@ describe('ThinkingBlock', () => {
 
     const timeline = within(screen.getByRole('region', { name: 'Work timeline' }))
     expect(screen.getByText('Working')).toHaveAttribute('data-thinking-summary')
-    expect(timeline.getByText('Searching')).toBeInTheDocument()
-    expect(timeline.getByText('Tool Search')).toBeInTheDocument()
+    expect(timeline.queryByText('Searching')).not.toBeInTheDocument()
+    expect(timeline.queryByText('Tool Search')).not.toBeInTheDocument()
     expect(timeline.queryByText('the tool catalog')).not.toBeInTheDocument()
     expect(screen.queryByText('Calling tool_search')).not.toBeInTheDocument()
   })
@@ -1442,10 +1437,7 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    expect(screen.getByText('Preparing your request')).not.toHaveAttribute(
-      'data-testid',
-      'thinking-shimmer'
-    )
+    expect(screen.queryByText('Preparing your request')).not.toBeInTheDocument()
     expect(screen.getAllByTestId('thinking-shimmer')).toHaveLength(1)
     expect(screen.getByTestId('thinking-shimmer')).toHaveTextContent('Thinking')
     expect(shimmerMountCount).toBe(1)

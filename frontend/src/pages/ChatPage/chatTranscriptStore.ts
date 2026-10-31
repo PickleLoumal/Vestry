@@ -22,7 +22,9 @@ import {
   type PostHocVerificationRecord,
   parsePostHocVerificationRecord,
 } from '@/shared/api/posthocVerification'
+import { normalizeToolDisplay } from '@/shared/api/streaming'
 import type {
+  ToolExecutionGroup,
   FinancialMissionUpdatedEvent,
   RuntimeEnvelope,
   RuntimeStreamEvent,
@@ -64,7 +66,7 @@ import type {
   ToolActivityDetails,
 } from './types'
 
-export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 4
+export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 5
 
 export type TranscriptHydrationSource = 'pending' | 'events'
 
@@ -130,7 +132,10 @@ interface ActiveTurn {
     add: (chunk: ThinkingTimelineEvent) => void
     flush: () => void
   }
-  timelineThrottle: { add: (item: PendingTimelineItem) => void; flush: () => void }
+  timelineThrottle: {
+    add: (item: PendingTimelineItem) => void
+    flush: () => void
+  }
   answerThrottle: { add: (action: ChatPageAction) => void; flush: () => void }
 }
 
@@ -187,7 +192,10 @@ export interface ChatTranscriptReplica {
     sessionState: ChatSessionStateMessage | null
     pendingSessionState: PendingSessionState | null
     turnRows: Map<string, number>
-    detachedTurns: Map<string, Omit<ActiveTurn, 'thinkingThrottle' | 'timelineThrottle' | 'answerThrottle'>>
+    detachedTurns: Map<
+      string,
+      Omit<ActiveTurn, 'thinkingThrottle' | 'timelineThrottle' | 'answerThrottle'>
+    >
     activeRun: Omit<ActiveTurn, 'thinkingThrottle' | 'timelineThrottle' | 'answerThrottle'> | null
   }
 }
@@ -446,7 +454,8 @@ export class ChatTranscriptStore {
     if (Object.is(this.snapshots.get(sessionId), snapshot)) return
     this.snapshots.set(sessionId, snapshot)
     const runtime = this.runtimes.get(sessionId)
-    if (runtime) runtime.materializationId = `${this.materializationEpoch}:${++this.materializationSequence}`
+    if (runtime)
+      runtime.materializationId = `${this.materializationEpoch}:${++this.materializationSequence}`
     this.pendingSessions.add(sessionId)
   }
 
@@ -573,7 +582,9 @@ export class ChatTranscriptStore {
         // Publish the legacy reasoning field with the timeline, not per token.
         // Otherwise useSyncExternalStore observes a new message for every delta
         // even though the visible timeline is nominally coalesced.
-        const latestThinking = items.findLast((item) => item.kind === 'thinking')
+        const latestThinking = items.reduce<
+          Extract<RunTimelineItem, { kind: 'thinking' }> | undefined
+        >((latest, item) => (item.kind === 'thinking' ? item : latest), undefined)
         if (latestThinking?.kind === 'thinking') {
           this.dispatchSilent(
             sessionId,
@@ -589,12 +600,18 @@ export class ChatTranscriptStore {
       flush: throttle.flush,
       add: (item: PendingTimelineItem) => {
         const runtime = this.runtimes.get(sessionId)
-        const run = runtime?.activeRun?.loadingMessageId === loadingMessageId
-          ? runtime.activeRun
-          : [...(runtime?.detachedTurns.values() ?? [])].find(turn => turn.loadingMessageId === loadingMessageId)
+        const run =
+          runtime?.activeRun?.loadingMessageId === loadingMessageId
+            ? runtime.activeRun
+            : [...(runtime?.detachedTurns.values() ?? [])].find(
+                (turn) => turn.loadingMessageId === loadingMessageId
+              )
         const key = 'itemId' in item ? item.itemId : 'callId' in item ? item.callId : null
         if (run && key && !run.timelineFirstSequence.has(key)) {
-          run.timelineFirstSequence.set(key, run.itemFirstSequence.get(key) ?? runtime?.currentSequence ?? 0)
+          run.timelineFirstSequence.set(
+            key,
+            run.itemFirstSequence.get(key) ?? runtime?.currentSequence ?? 0
+          )
         }
         throttle.add(item)
       },
@@ -990,7 +1007,11 @@ export class ChatTranscriptStore {
     runtime.replayFrames = []
     runtime.replayFrameKeys.clear()
     runtime.seenThreadItemIds.clear()
-    this.patch(sessionId, { historyReady: false, historyError: null, hydrationSource: 'pending' })
+    this.patch(sessionId, {
+      historyReady: false,
+      historyError: null,
+      hydrationSource: 'pending',
+    })
     this.emit()
   }
 
@@ -1170,7 +1191,10 @@ export class ChatTranscriptStore {
         )
       }
       if (replayedRuntime.activeRun?.runId) {
-        replayedRuntime.detachedTurns.set(replayedRuntime.activeRun.runId, replayedRuntime.activeRun)
+        replayedRuntime.detachedTurns.set(
+          replayedRuntime.activeRun.runId,
+          replayedRuntime.activeRun
+        )
       }
       replayedRuntime.activeRun = null
     }
@@ -1290,7 +1314,8 @@ export class ChatTranscriptStore {
       this.ensureCanonicalTurn(sessionId, runtime, pending.activeTurnId)
     } else {
       flushTurnThrottles(runtime.activeRun)
-      if (runtime.activeRun?.runId) runtime.detachedTurns.set(runtime.activeRun.runId, runtime.activeRun)
+      if (runtime.activeRun?.runId)
+        runtime.detachedTurns.set(runtime.activeRun.runId, runtime.activeRun)
       runtime.activeRun = null
       this.patch(sessionId, { isProcessing: false, activeRunId: null })
     }
@@ -1348,11 +1373,18 @@ export class ChatTranscriptStore {
       } = runtime.activeRun
       activeRun = state
     }
-    const detachedTurns = new Map([...runtime.detachedTurns].map(([id, turn]) => {
-      flushTurnThrottles(turn)
-      const { thinkingThrottle: _thinking, timelineThrottle: _timeline, answerThrottle: _answer, ...state } = turn
-      return [id, state] as const
-    }))
+    const detachedTurns = new Map(
+      [...runtime.detachedTurns].map(([id, turn]) => {
+        flushTurnThrottles(turn)
+        const {
+          thinkingThrottle: _thinking,
+          timelineThrottle: _timeline,
+          answerThrottle: _answer,
+          ...state
+        } = turn
+        return [id, state] as const
+      })
+    )
     const snapshot = this.getSnapshot(sessionId)
     return structuredClone({
       projectionVersion: this.projectionVersion,
@@ -1386,14 +1418,25 @@ export class ChatTranscriptStore {
       return true
     }
     if (snapshot.historyReady && replica.replaySeq < runtime.replaySeq) return true
-    if (snapshot.historyReady && !snapshot.historyError && replica.replaySeq === runtime.replaySeq && runtime.activeRun?.runId === null) return true
-    if (snapshot.messages.some(message => {
-      if (!message.document) return false
-      const incoming = replica.snapshot.messages.find(row => row.interactionId === message.interactionId && row.role === message.role)
-      const revision = message.document.revision
-      const incomingRevision = incoming?.document?.revision ?? 0
-      return incomingRevision < revision
-    })) return true
+    if (
+      snapshot.historyReady &&
+      !snapshot.historyError &&
+      replica.replaySeq === runtime.replaySeq &&
+      runtime.activeRun?.runId === null
+    )
+      return true
+    if (
+      snapshot.messages.some((message) => {
+        if (!message.document) return false
+        const incoming = replica.snapshot.messages.find(
+          (row) => row.interactionId === message.interactionId && row.role === message.role
+        )
+        const revision = message.document.revision
+        const incomingRevision = incoming?.document?.revision ?? 0
+        return incomingRevision < revision
+      })
+    )
+      return true
     const alreadyRepresented = runtime.materializationId === replica.materializationId
     if (snapshot.historyReady && alreadyRepresented) {
       this.patch(sessionId, { historyError: null })
@@ -1410,7 +1453,10 @@ export class ChatTranscriptStore {
         // Replica data crosses a window/storage boundary; validate here before
         // passing the canonical pair to the typed reducer and renderer.
         ...(message.document || message.attribution
-          ? parseAttributedAnswer({ document: message.document, attribution: message.attribution })
+          ? parseAttributedAnswer({
+              document: message.document,
+              attribution: message.attribution,
+            })
           : {}),
         ...(message.answerRevealOrigin ? { answerRevealOrigin: 'immediate' as const } : {}),
       }))
@@ -1423,12 +1469,17 @@ export class ChatTranscriptStore {
       replayFrames: [],
       replayFrameKeys: new Set<string>(),
       replaySeq: checkpoint.replaySeq,
-      detachedTurns: new Map([...checkpoint.runtime.detachedTurns].map(([id, turn]) => [id, {
-        ...turn,
-        thinkingThrottle: this.makeThrottle(sessionId, turn.loadingMessageId),
-        timelineThrottle: this.makeTimelineThrottle(sessionId, turn.loadingMessageId),
-        answerThrottle: this.makeAnswerThrottle(sessionId),
-      }])),
+      detachedTurns: new Map(
+        [...checkpoint.runtime.detachedTurns].map(([id, turn]) => [
+          id,
+          {
+            ...turn,
+            thinkingThrottle: this.makeThrottle(sessionId, turn.loadingMessageId),
+            timelineThrottle: this.makeTimelineThrottle(sessionId, turn.loadingMessageId),
+            answerThrottle: this.makeAnswerThrottle(sessionId),
+          },
+        ])
+      ),
       activeRun: checkpoint.runtime.activeRun
         ? {
             ...checkpoint.runtime.activeRun,
@@ -1496,7 +1547,8 @@ export class ChatTranscriptStore {
       case 'item/started': {
         const run = this.ensureCanonicalTurn(sessionId, runtime, notification.turnId)
         const startedItem = run.canonicalItems.get(notification.item.id)
-        if (!run.itemFirstSequence.has(notification.item.id)) run.itemFirstSequence.set(notification.item.id, runtime.currentSequence)
+        if (!run.itemFirstSequence.has(notification.item.id))
+          run.itemFirstSequence.set(notification.item.id, runtime.currentSequence)
         // The provider assigns an assistant item's semantic phase when the
         // canonical item starts. Repeated lifecycle frames must never reset a
         // streamed item or change the surface that owns it.
@@ -1520,7 +1572,8 @@ export class ChatTranscriptStore {
       case 'item/completed': {
         const run = this.ensureCanonicalTurn(sessionId, runtime, notification.turnId)
         const startedItem = run.canonicalItems.get(notification.item.id)
-        if (!run.itemFirstSequence.has(notification.item.id)) run.itemFirstSequence.set(notification.item.id, runtime.currentSequence)
+        if (!run.itemFirstSequence.has(notification.item.id))
+          run.itemFirstSequence.set(notification.item.id, runtime.currentSequence)
         if (notification.item.type === 'agentMessage') {
           // A provisional item resolves once at completion. A known phase
           // remains immutable, and an unresolved completion is only a retraction.
@@ -1544,7 +1597,10 @@ export class ChatTranscriptStore {
           run.answerThrottle.flush()
           this.dispatchSilent(
             sessionId,
-            chatPageActions.retractCanonicalAssistantItem(run.loadingMessageId, notification.item.id)
+            chatPageActions.retractCanonicalAssistantItem(
+              run.loadingMessageId,
+              notification.item.id
+            )
           )
         }
         run.canonicalItems.set(notification.item.id, cloneThreadItem(notification.item))
@@ -1562,7 +1618,12 @@ export class ChatTranscriptStore {
             notification.completedAtMs,
             answerRevealOrigin
           )
-          if (notification.item.type === 'agentMessage' && startedItem?.type === 'agentMessage' && startedItem.phase === null && notification.item.phase === 'commentary') {
+          if (
+            notification.item.type === 'agentMessage' &&
+            startedItem?.type === 'agentMessage' &&
+            startedItem.phase === null &&
+            notification.item.phase === 'commentary'
+          ) {
             run.timelineThrottle.flush()
             this.restoreTimelineItemOrder(sessionId, run, notification.item.id)
           }
@@ -1581,21 +1642,25 @@ export class ChatTranscriptStore {
 
   private restoreTimelineItemOrder(sessionId: string, run: ActiveTurn, itemId: string): void {
     const snapshot = this.getSnapshot(sessionId)
-    const message = snapshot.messages.find(row => row.id === run.loadingMessageId)
+    const message = snapshot.messages.find((row) => row.id === run.loadingMessageId)
     const timeline = message?.runTimeline
-    const index = timeline?.findIndex(item => 'itemId' in item && item.itemId === itemId) ?? -1
+    const index = timeline?.findIndex((item) => 'itemId' in item && item.itemId === itemId) ?? -1
     const firstSequence = run.itemFirstSequence.get(itemId)
     if (!timeline || index < 0 || firstSequence === undefined) return
     const earlier = timeline.findIndex((item, position) => {
       if (position >= index) return false
       const key = 'itemId' in item ? item.itemId : 'callId' in item ? item.callId : null
-      return key !== null && (run.timelineFirstSequence.get(key) ?? -1) > firstSequence
+      return key != null && (run.timelineFirstSequence.get(key) ?? -1) > firstSequence
     })
     if (earlier < 0) return
     const reordered = [...timeline]
     const [item] = reordered.splice(index, 1)
     reordered.splice(earlier, 0, item!)
-    this.patch(sessionId, { messages: snapshot.messages.map(row => row.id === run.loadingMessageId ? { ...row, runTimeline: reordered } : row) })
+    this.patch(sessionId, {
+      messages: snapshot.messages.map((row) =>
+        row.id === run.loadingMessageId ? { ...row, runTimeline: reordered } : row
+      ),
+    })
   }
 
   private ensureCanonicalTurn(
@@ -1607,7 +1672,8 @@ export class ChatTranscriptStore {
     const detached = runtime.detachedTurns.get(turnId)
     if (detached) {
       flushTurnThrottles(runtime.activeRun)
-      if (runtime.activeRun?.runId) runtime.detachedTurns.set(runtime.activeRun.runId, runtime.activeRun)
+      if (runtime.activeRun?.runId)
+        runtime.detachedTurns.set(runtime.activeRun.runId, runtime.activeRun)
       runtime.detachedTurns.delete(turnId)
       runtime.activeRun = detached
       return detached
@@ -1619,10 +1685,15 @@ export class ChatTranscriptStore {
       return runtime.activeRun
     }
     flushTurnThrottles(runtime.activeRun)
-    const existingRowId = runtime.turnRows.get(turnId) ?? this.getSnapshot(sessionId).messages.find(
-      row => row.role === 'strategist' && row.interactionId === turnId
-    )?.id
-    const rows = existingRowId === undefined ? this.appendRemoteTurnRows(sessionId) : { loadingMessageId: existingRowId }
+    const existingRowId =
+      runtime.turnRows.get(turnId) ??
+      this.getSnapshot(sessionId).messages.find(
+        (row) => row.role === 'strategist' && row.interactionId === turnId
+      )?.id
+    const rows =
+      existingRowId === undefined
+        ? this.appendRemoteTurnRows(sessionId)
+        : { loadingMessageId: existingRowId }
     runtime.turnRows.set(turnId, rows.loadingMessageId)
     const activeRun: ActiveTurn = {
       runId: turnId,
@@ -1736,8 +1807,11 @@ export class ChatTranscriptStore {
           // Canonical arrays are mutable; capture this event's parts, but defer
           // joining the growing text until the unchanged throttle boundary.
           run.timelineThrottle.add({
-            kind: 'deferred_thinking', itemId: item.id,
-            summary: item.summary.slice(), content: item.content.slice(), completedAtMs,
+            kind: 'deferred_thinking',
+            itemId: item.id,
+            summary: item.summary.slice(),
+            content: item.content.slice(),
+            completedAtMs,
           })
           if (completedAtMs !== null) run.timelineThrottle.flush()
         }
@@ -1874,6 +1948,8 @@ export class ChatTranscriptStore {
           item.callId ?? item.id,
           item.tool,
           {
+            display: item.display,
+            execution_group: item.executionGroup,
             namespace: item.namespace,
             arguments: item.arguments,
             content_items: item.contentItems,
@@ -1885,11 +1961,18 @@ export class ChatTranscriptStore {
               item.status === 'completed' && item.success === false
                 ? 'error'
                 : canonicalToolDetailStatus(item.status),
+            startedAtMs: item.startedAtMs,
             arguments: item.arguments,
-            output: item.contentItems,
+            output: item.output === undefined ? item.contentItems : item.output,
+            artifacts: item.artifacts,
+            outcome: item.outcome,
+            summary: item.summary,
             durationMs: item.durationMs,
           }
         )
+        if (item.status !== 'inProgress' && item.output !== undefined) {
+          this.applyToolResultEffects(sessionId, run, item.tool, item.output, item.success === true)
+        }
     }
   }
 
@@ -1908,6 +1991,10 @@ export class ChatTranscriptStore {
       callId,
       toolName,
       itemId,
+      display: normalizeToolDisplay(metadata.display),
+      ...(metadata.execution_group
+        ? { executionGroup: metadata.execution_group as ToolExecutionGroup }
+        : {}),
       step: {
         type: 'log',
         agent: 'orchestrator',
@@ -2125,8 +2212,50 @@ export class ChatTranscriptStore {
     } catch (error) {
       if (event.event !== 'answer_document') throw error
       recordWebSocketProtocolError()
-      this.applyProtocolFailureSilent(sessionId, runtime, event.run_id, 'Invalid answer publication')
+      this.applyProtocolFailureSilent(
+        sessionId,
+        runtime,
+        event.run_id,
+        'Invalid answer publication'
+      )
       this.emit()
+    }
+  }
+
+  private applyToolResultEffects(
+    sessionId: string,
+    run: ActiveTurn,
+    toolName: string,
+    output: unknown,
+    success: boolean
+  ): void {
+    // A command can commit before exiting or yielding, including on failure.
+    if (
+      (toolName === 'analysis_exec' || toolName === 'analysis_write') &&
+      typeof output === 'object' &&
+      output !== null &&
+      !Array.isArray(output) &&
+      'unlimited' in output &&
+      output.unlimited === true
+    ) {
+      this.onDataChanged?.('all')
+    }
+    const liveEvidence = materializedEvidenceFromToolOutput(output)
+    if (liveEvidence.length > 0) {
+      this.dispatch(
+        sessionId,
+        chatPageActions.upsertLiveEvidence(run.loadingMessageId, liveEvidence)
+      )
+    }
+    if (success) {
+      const proposalGroup = proposalGroupFromToolOutput(toolName, output)
+      if (proposalGroup) {
+        if (proposalGroup.status === 'approved') this.onDataChanged?.()
+        this.dispatch(
+          sessionId,
+          chatPageActions.upsertProposalGroup(run.loadingMessageId, proposalGroup)
+        )
+      }
     }
   }
 
@@ -2180,33 +2309,14 @@ export class ChatTranscriptStore {
         return
       }
       case 'tool_result': {
-        // A command can commit before exiting or yielding, including on failure.
-        if (
-          (event.tool_name === 'analysis_exec' || event.tool_name === 'analysis_write') &&
-          typeof event.output === 'object' &&
-          event.output !== null &&
-          !Array.isArray(event.output) &&
-          event.output.unlimited === true
-        ) {
-          this.onDataChanged?.('all')
-        }
-        const liveEvidence = materializedEvidenceFromToolOutput(event.output)
-        if (liveEvidence.length > 0) {
-          this.dispatch(
-            sessionId,
-            chatPageActions.upsertLiveEvidence(run.loadingMessageId, liveEvidence)
-          )
-        }
-        if (event.status === 'success') {
-          const proposalGroup = proposalGroupFromToolOutput(event.tool_name, event.output)
-          if (proposalGroup) {
-            if (proposalGroup.status === 'approved') this.onDataChanged?.()
-            this.dispatch(
-              sessionId,
-              chatPageActions.upsertProposalGroup(run.loadingMessageId, proposalGroup)
-            )
-          }
-        }
+        // Read compatibility for persisted protocols predating canonical tool details.
+        this.applyToolResultEffects(
+          sessionId,
+          run,
+          event.tool_name,
+          event.output,
+          event.status === 'success'
+        )
         return
       }
       case 'evidence_frontier_updated': {
@@ -2270,7 +2380,10 @@ export class ChatTranscriptStore {
           const previous = currentMessage.document
           if (event.document.revision < previous.revision) return
           if (event.document.revision === previous.revision) {
-            if (event.document.digest !== previous.digest || event.attribution.graph_hash !== currentMessage.attribution?.graph_hash)
+            if (
+              event.document.digest !== previous.digest ||
+              event.attribution.graph_hash !== currentMessage.attribution?.graph_hash
+            )
               throw new Error('Answer document revision conflict')
             return
           }
@@ -2280,7 +2393,10 @@ export class ChatTranscriptStore {
           document: event.document,
           attribution: event.attribution,
         }
-        if (answer.attribution.run_id !== event.run_id || answer.attribution.session_id !== sessionId)
+        if (
+          answer.attribution.run_id !== event.run_id ||
+          answer.attribution.session_id !== sessionId
+        )
           throw new Error('Answer document does not identify the active conversation')
         this.dispatch(
           sessionId,

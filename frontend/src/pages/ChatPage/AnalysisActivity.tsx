@@ -1,0 +1,268 @@
+import { CommandActivitySummary } from './CommandActivitySummary'
+import { Shimmer } from '@/components/ai-elements/shimmer'
+import { CodexAnalysisShell } from '@/components/codex/CodexAnalysisShell'
+import { MoneyParts } from '@/components/common/MoneyParts'
+import { ChevronRightIcon } from '@/components/ui/Icons'
+import { memo, useId, useState } from 'react'
+import type { ReactNode } from 'react'
+import { useChatScrollLayoutChange } from './ChatScrollLayoutContext'
+import { CommentaryDisclosure } from './CommentaryDisclosure'
+import type { ToolActivityDetails } from './types'
+
+const record = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {}
+const rows = (value: unknown): Record<string, unknown>[] =>
+  Array.isArray(value) ? value.map(record) : []
+const text = (value: unknown): string =>
+  typeof value === 'string' || typeof value === 'number' ? String(value) : ''
+
+/** One execution owns its command, formula/ledger results and accumulated output. */
+export function AnalysisActivity({
+  details,
+  isActive,
+  leadingVisual,
+}: {
+  details: ToolActivityDetails | null
+  isActive: boolean
+  leadingVisual?: ReactNode
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const panelId = useId()
+  const layout = useChatScrollLayoutChange()
+  const input = record(details?.arguments)
+  const output = record(details?.output)
+  const recipes = rows(input.values)
+  const formulaOnly = recipes.length > 0 && !text(input.cmd)
+  const command = formulaOnly ? '' : text(input.cmd) || text(output.command)
+  const status =
+    output.status === 'running' ||
+    output.status === 'succeeded' ||
+    output.status === 'failed' ||
+    output.status === 'cancelled'
+      ? output.status
+      : details?.status === 'error'
+        ? 'failed'
+        : details?.status === 'success'
+          ? 'succeeded'
+          : 'running'
+  const verb =
+    status === 'running'
+      ? formulaOnly
+        ? 'Calculating'
+        : 'Running'
+      : status === 'cancelled'
+        ? 'Stopped'
+        : status === 'failed'
+          ? 'Failed'
+          : formulaOnly
+            ? 'Calculated'
+            : 'Ran'
+  const name = formulaOnly
+    ? recipes.map((value) => text(value.label) || text(value.key)).join(', ')
+    : command.split('\n').find((line) => line.trim()) || 'command'
+  const label = `${verb} ${name}`
+  return (
+    <div className="vestry-type-normal flex min-w-0 flex-col" data-analysis-activity>
+      <button
+        type="button"
+        className="vestry-type-normal flex min-w-0 items-center gap-1.5 text-left"
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        aria-label={formulaOnly ? label : undefined}
+        onClick={() => {
+          layout.beginLayoutChange({
+            source: 'tool-row',
+            action: expanded ? 'collapse' : 'expand',
+            targetId: panelId,
+            label,
+          })
+          setExpanded(!expanded)
+        }}
+      >
+        {leadingVisual}
+        {formulaOnly ? (
+          <>
+            {isActive && status === 'running' ? (
+              <Shimmer as="span" cadenced>
+                {verb}
+              </Shimmer>
+            ) : (
+              <span className="text-subtle">{verb}</span>
+            )}
+            <span className="min-w-0 truncate text-strong" title={name}>
+              {name}
+            </span>
+          </>
+        ) : (
+          <CommandActivitySummary
+            command={command}
+            status={status}
+            expanded={expanded}
+            startedAtMs={
+              typeof output.started_at === 'string' &&
+              Number.isFinite(Date.parse(output.started_at))
+                ? Date.parse(output.started_at)
+                : details?.startedAtMs
+            }
+            durationMs={
+              typeof output.duration_ms === 'number' ? output.duration_ms : details?.durationMs
+            }
+          />
+        )}
+        <ChevronRightIcon
+          className={`size-3 shrink-0 text-subtle ${expanded ? 'rotate-90' : ''}`}
+        />
+      </button>
+      <CommentaryDisclosure
+        id={panelId}
+        open={expanded}
+        onAnimationComplete={layout.finishLayoutChange}
+      >
+        {expanded && (
+          <AnalysisDetails
+            details={details}
+            command={command}
+            status={status}
+          />
+        )}
+      </CommentaryDisclosure>
+    </div>
+  )
+}
+
+const AnalysisDetails = memo(function AnalysisDetails({
+  details,
+  command,
+  status,
+}: {
+  details: ToolActivityDetails | null
+  command: string
+  status: 'running' | 'succeeded' | 'failed' | 'cancelled'
+}) {
+  const input = record(details?.arguments)
+  const output = record(details?.output)
+  const recipes = rows(input.values)
+  const values = rows(output.values)
+  const valuesByKey = new Map(values.map((value) => [value.key, value]))
+  const ledger = rows(output.ledger_results)
+  const errors = [
+    text(output.error_message),
+    ...(Array.isArray(output.value_errors) ? output.value_errors.map(text) : []),
+  ].filter(Boolean)
+  const diagnostics = [
+    text(record(output.stdout).text),
+    text(record(output.stderr).text),
+    ...errors,
+  ]
+    .filter(Boolean)
+    .join('\n')
+  const calculationRows = recipes.length ? recipes : values
+  return (
+    <div className="vestry-type-normal flex min-w-0 flex-col gap-2 pb-1">
+      {calculationRows.length > 0 && (
+        <dl aria-label="Calculations" className="space-y-2 vcw-activity-detail-rail">
+          {calculationRows.map((recipe, index) => {
+            const value = valuesByKey.get(recipe.key)
+            return (
+              <div key={text(recipe.key) || index} className="flex min-w-0 items-baseline gap-3">
+                <dt className="min-w-0 truncate text-strong" title={text(recipe.label) || text(recipe.key)}>{text(recipe.label) || text(recipe.key)}</dt>
+                <dd className="shrink-0 whitespace-nowrap">
+                  {value ? (
+                    text(value.currency) ? (
+                      <MoneyParts amount={text(value.value)} currency={text(value.currency)} minorClassName="text-[1em] leading-[inherit]" />
+                    ) : ['percent', '%'].includes(text(value.unit)) &&
+                      Number.isFinite(Number(value.value)) ? (
+                      `${Number(value.value).toLocaleString('en-US', { maximumFractionDigits: 2 })}%`
+                    ) : (
+                      `${text(value.value)} ${text(value.unit)}`
+                    )
+                  ) : status === 'running' ? (
+                    'Calculating…'
+                  ) : (
+                    'No published result'
+                  )}
+                  {value && text(value.per_unit) ? `/${text(value.per_unit)}` : ''}
+                </dd>
+              </div>
+            )
+          })}
+        </dl>
+      )}
+      {ledger.map((result, index) => {
+        const resultRows = rows(result.rows)
+        const columns = Object.keys(resultRows[0] ?? {})
+        return (
+          <div key={text(result.source_revision) || index} data-ledger-operation>
+            <p className="text-strong">
+              {text(result.operation) === 'sql'
+                ? 'Ledger query'
+                : text(result.operation).replaceAll('_', ' ')}{' '}
+              · {String(result.row_count ?? 0)} rows ·{' '}
+              {result.committed === true ? 'Committed' : 'Not committed'}
+            </p>
+            {Array.isArray(result.statements) && (
+              <pre className="overflow-x-auto whitespace-pre-wrap break-words text-subtle">
+                {result.statements.map(text).join(';\n')}
+              </pre>
+            )}
+            {resultRows.length > 0 && (
+              <div className="max-h-48 overflow-auto">
+                <table aria-label="Ledger query results" className="w-full text-left">
+                  <thead>
+                    <tr>
+                      {columns.map((column) => (
+                        <th key={column} className="px-2 py-1 font-medium">
+                          {column}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {resultRows.slice(0, 20).map((row, rowIndex) => (
+                      <tr key={rowIndex}>
+                        {columns.map((column) => (
+                          <td key={column} className="px-2 py-1">
+                            {row[column] == null
+                              ? '—'
+                              : typeof row[column] === 'object'
+                                ? JSON.stringify(row[column])
+                                : String(row[column])}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {resultRows.length > 20 && <p className="text-subtle">Showing first 20 rows</p>}
+          </div>
+        )
+      })}
+      {command ? (
+        <CodexAnalysisShell
+          command={command}
+          output={diagnostics}
+          status={status}
+          exitCode={typeof output.exit_code === 'number' ? output.exit_code : null}
+          validationMessage={
+            Array.isArray(output.value_errors) && output.value_errors.length
+              ? 'Valid results published; some values rejected'
+              : output.error_code === 'analysis_result_invalid'
+                ? 'Command completed; result validation failed'
+                : null
+          }
+        />
+      ) : (
+        diagnostics && (
+          <pre className="whitespace-pre-wrap break-words text-subtle">{diagnostics}</pre>
+        )
+      )}
+      {details?.artifacts?.map((artifact) => (
+        <p key={artifact.artifact_id}>{artifact.name}</p>
+      ))}
+    </div>
+  )
+})

@@ -43,10 +43,10 @@ function sourcesForMessage(message: SourceMessage): ChatSourceBrowseEntry[] {
     add(source.uri, source.title === source.metadata?.tool_name ? null : source.title)
   }
   for (const evidence of message.attribution?.evidence ?? []) {
-    if (evidence.source !== 'web') continue
+    if (evidence.source !== 'web' && evidence.metadata?.plugin !== 'gmail') continue
     const title =
       evidence.metadata?.source_title ??
-      (evidence.tool_name === 'web_search' ? evidence.label : null)
+      (evidence.tool_name === 'web_search' || evidence.metadata?.plugin === 'gmail' ? evidence.label : null)
     add(evidence.metadata?.url, title)
   }
   for (const item of message.runTimeline ?? []) {

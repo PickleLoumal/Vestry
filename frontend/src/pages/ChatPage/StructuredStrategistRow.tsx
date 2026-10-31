@@ -1,3 +1,4 @@
+import { WebSearchActivity } from './WebSearchActivity'
 import { SourceFavicon } from '@/components/widgets/SourceFavicon'
 import { VestryIcon } from '@/components/icons/VestryIcon'
 import { toastIcons } from '@/components/ui/toast-icons'
@@ -47,7 +48,7 @@ import { collectChatSources, type ChatSourceBrowseEntry } from './chatSources'
 import { ASK_USER_QUESTION_TOOL_NAME } from './AskQuestionCard'
 import { RunActivityTimeline } from './RunActivityTimeline'
 import type { RunTimelineRenderContext } from './RunActivityTimeline'
-import { ThinkingBlock, ToolActivityRow, webSearchActivityAction } from './ThinkingBlock'
+import { ThinkingBlock, ToolActivityRow } from './ThinkingBlock'
 import { ThinkingTimelineRow } from './ThinkingTimelineRow'
 import { ToolPermissionCard } from './ToolPermissionCard'
 import { ChatSourceAttachment } from './ChatCsvPreview'
@@ -291,7 +292,7 @@ const WORK_ACTIVITY_COPY: Record<
 }
 
 const workActivityAction = (item: WorkActivityItem): string => {
-  if (item.activityKey === 'web_search') return webSearchActivityAction(item)
+  if (item.activityKey === 'web_search') return 'Searching the web'
   if (item.status !== 'completed') return WORK_ACTIVITY_COPY[item.activityKey][item.status]
 
   if (item.activityKey === 'reviewing_context') {
@@ -1236,53 +1237,8 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
           )
 
         case 'work_activity': {
-          const webSearchSourceCount =
-            item.activityKey === 'web_search' ? (item.details?.sources.length ?? 0) : 0
-          return (
-            <ToolActivityRow
-              step={{
-                type: 'log',
-                agent: 'orchestrator',
-                action: workActivityAction(item),
-                metadata: {
-                  ...item.metadata,
-                  activity_key: item.activityKey,
-                  status: item.status,
-                  ...(item.durationMs != null ? { duration_ms: item.durationMs } : {}),
-                  ...(item.activityKey === 'web_search'
-                    ? {
-                        display: {
-                          schema_version: 2,
-                          user_facing_name:
-                            webSearchSourceCount > 0
-                              ? `${webSearchSourceCount} ${webSearchSourceCount === 1 ? 'source' : 'sources'}`
-                              : 'the web',
-                          group: 'research',
-                          capability_kind: 'search',
-                          interaction_kind: 'none',
-                          activity_surface: 'work',
-                          result_surface: 'work',
-                          collapse_kind: 'search',
-                          result_kind: 'table',
-                          transparent_wrapper: false,
-                          render_grouped: false,
-                          hidden: false,
-                          state:
-                            item.status === 'started'
-                              ? 'running'
-                              : item.status === 'failed'
-                                ? 'error'
-                                : 'success',
-                        },
-                      }
-                    : {}),
-                },
-              }}
-              isActive={isActive && item.status === 'started'}
-              webSearchDetails={item.activityKey === 'web_search' ? item.details : undefined}
-              leadingVisual={context?.leadingVisual}
-            />
-          )
+          if (item.activityKey === 'web_search') return <WebSearchActivity item={item} active={isActive} />
+          return <ToolActivityRow step={{ type: 'log', agent: 'orchestrator', action: workActivityAction(item), metadata: { ...item.metadata, status: item.status } }} isActive={isActive && item.status === 'started'} />
         }
 
         case 'work_update':

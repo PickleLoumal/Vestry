@@ -1,3 +1,4 @@
+import { pluginForSource } from '@/lib/pluginPresentation'
 import { Globe02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -16,6 +17,8 @@ export function sourceFaviconUrl(source: string): string | undefined {
 
 /** Radix owns cached-image detection, source changes, and loading/error fallback. */
 export function SourceFavicon({ domain, className }: { domain: string; className?: string }) {
+  const plugin = pluginForSource(domain)
+  if (plugin) return <img src={plugin.logo} alt="" aria-hidden="true" className={cn('inline-flex size-4 shrink-0 object-contain', className)} />
   const src = sourceFaviconUrl(domain)
   return (
     <Avatar key={src ?? 'no-source'} aria-hidden="true"

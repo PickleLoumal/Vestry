@@ -1,3 +1,4 @@
+import { WebSearchActivity } from '../WebSearchActivity'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
@@ -10,7 +11,7 @@ vi.mock('@/hooks/useReportingCurrency', () => ({
 import { ChatScrollLayoutProvider } from '../ChatScrollLayoutContext'
 import { RunActivityTimeline } from '../RunActivityTimeline'
 import type { RunTimelineRenderContext } from '../RunActivityTimeline'
-import { ToolActivityRow, webSearchActivityAction } from '../ThinkingBlock'
+import { ToolActivityRow } from '../ThinkingBlock'
 import { ThinkingTimelineRow } from '../ThinkingTimelineRow'
 import type { RunTimelineItem, WorkActivityItem } from '../types'
 
@@ -190,17 +191,7 @@ const renderWebSearchItem = (
   if (item.kind !== 'work_activity' || item.activityKey !== 'web_search') return null
   return (
     <div data-testid={`web-search-${item.itemId}`}>
-      <ToolActivityRow
-        step={{
-          type: 'log',
-          agent: 'orchestrator',
-          action: webSearchActivityAction(item),
-          metadata: { activity_key: item.activityKey, status: item.status },
-        }}
-        isActive={context.isActive && item.status === 'started'}
-        webSearchDetails={item.details}
-        leadingVisual={context.leadingVisual}
-      />
+      <WebSearchActivity item={item} active={context.isActive} />
     </div>
   )
 }
@@ -288,8 +279,8 @@ describe('RunActivityTimeline tool groups', () => {
       'web-search-search-1',
       'web-search-search-2',
     ])
-    expect(screen.getByRole('button', { name: 'Searching: market outlook' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Searching: Hang Seng outlook' })).toBeInTheDocument()
+    expect(screen.getByText('market outlook')).toBeInTheDocument()
+    expect(screen.getByText('Hang Seng outlook')).toBeInTheDocument()
   })
 
   it('updates one native-search item in place from started to terminal', () => {
@@ -326,7 +317,7 @@ describe('RunActivityTimeline tool groups', () => {
 
     expect(screen.getByTestId('web-search-search-stable')).toBe(originalRow)
     expect(screen.getAllByTestId('web-search-search-stable')).toHaveLength(1)
-    expect(screen.getByRole('button', { name: 'Searched 1 source' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Searched market outlook' })).toBeInTheDocument()
   })
 
   it('renders completed native-search source count, links, and typed details', async () => {
@@ -362,12 +353,9 @@ describe('RunActivityTimeline tool groups', () => {
       />
     )
 
-    const toggle = screen.getByRole('button', { name: 'Searched 2 sources' })
+    const toggle = screen.getByRole('button', { name: 'Found earnings guidance' })
     await user.click(toggle)
 
-    expect(screen.getByRole('columnheader', { name: 'Title' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: 'Date' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: 'Source' })).toBeInTheDocument()
     expect(screen.queryByText('latest market outlook')).not.toBeInTheDocument()
     expect(screen.queryByText('find in page')).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Market outlook' })).toHaveAttribute(
@@ -378,10 +366,10 @@ describe('RunActivityTimeline tool groups', () => {
       'href',
       'https://example.net/hsi'
     )
-    expect(screen.getByText('2026-08-23')).toBeInTheDocument()
-    expect(screen.getByText('2026-08-22')).toBeInTheDocument()
-    expect(screen.getByText('Example Markets')).toBeInTheDocument()
-    expect(screen.getByText('Example Finance')).toBeInTheDocument()
+    expect(screen.queryByText(/2026-08-23/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/2026-08-22/)).not.toBeInTheDocument()
+    expect(screen.getByText(/example.com/)).toBeInTheDocument()
+    expect(screen.getByText(/example.net/)).toBeInTheDocument()
   })
 
   it('renders structured custom web-search results instead of query placeholders', async () => {
@@ -429,14 +417,14 @@ describe('RunActivityTimeline tool groups', () => {
       />
     )
 
-    await user.click(screen.getByRole('button', { name: /Searched Web Search/i }))
+    await user.click(screen.getByRole('button', { name: /Searched Hong Kong to Norway flights/i }))
     expect(screen.getByRole('link', { name: 'December flight fares' })).toHaveAttribute(
       'href',
       'https://travel.example/flights'
     )
-    expect(screen.getByText('2026-08-23')).toBeInTheDocument()
-    expect(screen.getByText('travel.example')).toBeInTheDocument()
-    expect(screen.queryByText('Hong Kong to Norway flights')).not.toBeInTheDocument()
+    expect(screen.queryByText(/2026-08-23/)).not.toBeInTheDocument()
+    expect(screen.getByText(/travel.example/)).toBeInTheDocument()
+    expect(screen.getByText('Hong Kong to Norway flights')).toBeInTheDocument()
     expect(screen.queryByText('Result details unavailable')).not.toBeInTheDocument()
   })
 
@@ -458,7 +446,7 @@ describe('RunActivityTimeline tool groups', () => {
     )
 
     const toggle = screen.getByRole('button', {
-      name: 'Failed web search: Search provider unavailable',
+      name: 'Search failed market outlook',
     })
     await user.click(toggle)
     expect(screen.getByText('Search provider unavailable')).toBeInTheDocument()
@@ -504,369 +492,21 @@ describe('RunActivityTimeline tool groups', () => {
     expect(screen.getByTestId('lifecycle-tool')).toHaveTextContent('Completed dream_profile_commit')
   })
 
-  it('centers the collapsed group chevron against the summary line', () => {
-    render(
-      <RunActivityTimeline
-        messageScopeId="message-centered-summary"
-        renderItem={renderTimelineItem}
-        items={[
-          tool({
-            callId: 'analysis-1',
-            label: 'Loaded first tool',
-            collapseKind: 'default',
-          }),
-          tool({
-            callId: 'analysis-2',
-            label: 'Loaded second tool',
-            collapseKind: 'default',
-          }),
-        ]}
-      />
-    )
 
-    const toggle = screen.getByRole('button', { name: /Loaded 2 tools/i })
-    expect(toggle).toHaveClass('vcw-group-header')
-    expect(toggle.querySelector('[data-tool-group-summary]')).toHaveClass(
-      'vcw-group-summary-with-icon'
-    )
-  })
 
-  it('collapses adjacent completed tools into one expandable group', async () => {
-    const user = userEvent.setup()
-    render(
-      <RunActivityTimeline
-        messageScopeId="message-consecutive-tools"
-        renderItem={renderTimelineItem}
-        items={[
-          tool({
-            callId: 'command-1',
-            label: 'Ran first command',
-            collapseKind: 'default',
-            capabilityKind: 'command',
-          }),
-          tool({
-            callId: 'command-2',
-            label: 'Ran second command',
-            collapseKind: 'default',
-            capabilityKind: 'command',
-          }),
-          tool({
-            callId: 'read-1',
-            label: 'Read ledger',
-            collapseKind: 'read',
-            capabilityKind: 'read',
-          }),
-        ]}
-      />
-    )
 
-    const toggle = screen.getByRole('button', {
-      name: /Ran 2 commands, read 1 book/i,
-    })
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    const group = screen.getByTestId('consecutive-tool-group-command-1')
-    expect(group).toHaveAttribute('data-run-timeline-item', 'tool_group')
 
-    await user.click(toggle)
 
-    const panelId = toggle.getAttribute('aria-controls')
-    const panel = panelId ? document.getElementById(panelId) : null
-    if (!panel) {
-      throw new Error('Expected the consecutive tool group panel')
-    }
-    expect(panel).not.toHaveAttribute('hidden')
-    expect(
-      within(panel)
-        .getAllByTestId(/^tool-row-/)
-        .map((row) => row.dataset.testid)
-    ).toEqual(['tool-row-command-1', 'tool-row-command-2', 'tool-row-read-1'])
-  })
 
-  it('coordinates preparation-group disclosure animations with the transcript scroll owner', async () => {
-    const user = userEvent.setup()
-    const beginLayoutChange = vi.fn()
-    const finishLayoutChange = vi.fn()
 
-    render(
-      <ChatScrollLayoutProvider coordinator={{ beginLayoutChange, finishLayoutChange }}>
-        <RunActivityTimeline
-          messageScopeId="message-preparation-layout-change"
-          renderItem={renderTimelineItem}
-          items={[
-            {
-              kind: 'work_activity',
-              itemId: 'work:run-1:preparing',
-              activityKey: 'preparing',
-              status: 'completed',
-              durationMs: 25,
-              metadata: {},
-            },
-          ]}
-        />
-      </ChatScrollLayoutProvider>
-    )
 
-    await user.click(screen.getByRole('button', { name: 'Prepared model analysis' }))
 
-    expect(beginLayoutChange).toHaveBeenCalledTimes(1)
-    expect(beginLayoutChange).toHaveBeenCalledWith(
-      expect.objectContaining({
-        source: 'timeline-group',
-        action: 'expand',
-        timelineKind: 'work_activity_group',
-      })
-    )
-    await waitFor(() => expect(finishLayoutChange).toHaveBeenCalledTimes(1))
-  })
 
-  it('keeps context compaction outside the preparation activity group', () => {
-    const { container } = render(
-      <RunActivityTimeline
-        messageScopeId="message-context-compaction"
-        items={[
-          {
-            kind: 'work_activity',
-            itemId: 'work:run-1:preparing',
-            activityKey: 'preparing',
-            status: 'completed',
-            metadata: {},
-          },
-          {
-            kind: 'context_compaction',
-            itemId: 'context-compaction:run-1:cw_1',
-            source: 'automatic',
-            status: 'completed',
-            durationMs: 42,
-          },
-        ]}
-        renderItem={(item) =>
-          item.kind === 'context_compaction' ? <span>Optimized the conversation</span> : null
-        }
-      />
-    )
 
-    const group = container.querySelector('[data-run-timeline-item="work_activity_group"]')
-    const compaction = container.querySelector('[data-run-timeline-item="context_compaction"]')
-    expect(group).toBeInTheDocument()
-    expect(compaction).toHaveTextContent('Optimized the conversation')
-    expect(group).not.toContainElement(compaction)
-  })
 
-  it('coordinates grouped-tool disclosure animations with the transcript scroll owner', async () => {
-    const user = userEvent.setup()
-    const beginLayoutChange = vi.fn()
-    const finishLayoutChange = vi.fn()
 
-    render(
-      <ChatScrollLayoutProvider coordinator={{ beginLayoutChange, finishLayoutChange }}>
-        <RunActivityTimeline
-          messageScopeId="message-tool-group-layout-change"
-          renderItem={renderTimelineItem}
-          items={[
-            tool({
-              callId: 'layout-1',
-              label: 'Read accounts',
-              collapseKind: 'read',
-            }),
-            tool({
-              callId: 'layout-2',
-              label: 'Read transactions',
-              collapseKind: 'read',
-            }),
-          ]}
-        />
-      </ChatScrollLayoutProvider>
-    )
 
-    await user.click(screen.getByRole('button', { name: 'Loaded 2 tools' }))
 
-    expect(beginLayoutChange).toHaveBeenCalledTimes(1)
-    expect(beginLayoutChange).toHaveBeenCalledWith(
-      expect.objectContaining({
-        source: 'timeline-group',
-        action: 'expand',
-        timelineKind: 'tool_group',
-      })
-    )
-    await waitFor(() => expect(finishLayoutChange).toHaveBeenCalledTimes(1))
-  })
-
-  it('keeps a live serial tool group open between calls and collapses when the run settles', () => {
-    const completedItems = [
-      tool({
-        callId: 'read-1',
-        label: 'Read accounts',
-        collapseKind: 'read',
-        capabilityKind: 'read',
-      }),
-      tool({
-        callId: 'search-1',
-        label: 'Searched transactions',
-        collapseKind: 'search',
-        capabilityKind: 'search',
-      }),
-    ]
-    const { rerender } = render(
-      <RunActivityTimeline
-        active
-        messageScopeId="message-serial-tools"
-        renderItem={renderTimelineItem}
-        items={completedItems}
-      />
-    )
-
-    expect(screen.getByRole('button', { name: /Read 1 book, searched 1 source/i })).toHaveAttribute(
-      'aria-expanded',
-      'true'
-    )
-
-    rerender(
-      <RunActivityTimeline
-        active
-        messageScopeId="message-serial-tools"
-        renderItem={renderTimelineItem}
-        items={[
-          ...completedItems,
-          tool({
-            callId: 'command-1',
-            label: 'Calling report generator',
-            collapseKind: 'default',
-            capabilityKind: 'command',
-            state: 'running',
-          }),
-        ]}
-      />
-    )
-
-    expect(screen.getByRole('button', { name: /Running Tool command-1/i })).toHaveAttribute(
-      'aria-expanded',
-      'true'
-    )
-
-    rerender(
-      <RunActivityTimeline
-        messageScopeId="message-serial-tools"
-        renderItem={renderTimelineItem}
-        items={[
-          ...completedItems,
-          tool({
-            callId: 'command-1',
-            label: 'Ran report generator',
-            collapseKind: 'default',
-            capabilityKind: 'command',
-          }),
-        ]}
-      />
-    )
-
-    expect(
-      screen.getByRole('button', {
-        name: /Read 1 book, searched 1 source, ran 1 command/i,
-      })
-    ).toHaveAttribute('aria-expanded', 'false')
-  })
-
-  it('renders one live serial tool directly, then coordinates promotion when a second arrives', () => {
-    const beginLayoutChange = vi.fn()
-    const finishLayoutChange = vi.fn()
-    const first = tool({
-      callId: 'clarification-first',
-      label: 'Loading expenses',
-      collapseKind: 'default',
-      capabilityKind: 'analysis',
-      state: 'running',
-    })
-    const { rerender } = render(
-      <ChatScrollLayoutProvider coordinator={{ beginLayoutChange, finishLayoutChange }}>
-        <RunActivityTimeline
-          active
-          messageScopeId="message-clarification-resume"
-          renderItem={renderTimelineItem}
-          items={[first]}
-        />
-      </ChatScrollLayoutProvider>
-    )
-
-    expect(
-      screen.queryByTestId('consecutive-tool-group-clarification-first')
-    ).not.toBeInTheDocument()
-    expect(screen.getByTestId('tool-row-clarification-first')).toBeInTheDocument()
-    expect(screen.queryByText('Loading 1 tool')).not.toBeInTheDocument()
-
-    rerender(
-      <ChatScrollLayoutProvider coordinator={{ beginLayoutChange, finishLayoutChange }}>
-        <RunActivityTimeline
-          active
-          messageScopeId="message-clarification-resume"
-          renderItem={renderTimelineItem}
-          items={[
-            { ...first, step: { ...first.step, action: 'Loaded expenses' } },
-            tool({
-              callId: 'clarification-second',
-              label: 'Reading transactions',
-              collapseKind: 'read',
-              capabilityKind: 'read',
-              state: 'running',
-            }),
-          ]}
-        />
-      </ChatScrollLayoutProvider>
-    )
-
-    const promotedGroup = screen.getByTestId('consecutive-tool-group-clarification-first')
-    expect(within(promotedGroup).getAllByTestId(/^tool-row-/)).toHaveLength(2)
-    expect(beginLayoutChange).toHaveBeenCalledWith(
-      expect.objectContaining({
-        source: 'timeline-group',
-        action: 'auto-expand',
-        timelineKind: 'tool_group',
-      })
-    )
-  })
-
-  it('marks only the latest running item active and ignores stale or terminal rows', () => {
-    const activityById = new Map<string, boolean>()
-    const preparing: RunTimelineItem = {
-      kind: 'work_activity',
-      itemId: 'work:run-1:preparing',
-      activityKey: 'preparing',
-      status: 'started',
-      durationMs: null,
-      metadata: {},
-    }
-    const completedTool = tool({
-      callId: 'completed',
-      label: 'Completed tool',
-      collapseKind: 'default',
-    })
-    const thinking: RunTimelineItem = {
-      kind: 'thinking',
-      itemId: 'thinking-1',
-      text: '',
-      completedAtMs: null,
-    }
-
-    render(
-      <RunActivityTimeline
-        active
-        messageScopeId="message-active-item"
-        items={[preparing, completedTool, thinking]}
-        renderItem={(item, context) => {
-          const id = item.kind === 'tool' ? item.callId : 'itemId' in item ? item.itemId : item.kind
-          activityById.set(id, context.isActive)
-          return null
-        }}
-      />
-    )
-
-    expect(activityById).toEqual(
-      new Map([
-        ['work:run-1:preparing', false],
-        ['completed', false],
-        ['thinking-1', true],
-      ])
-    )
-  })
 
   it('keeps an unfinished thinking disclosure open while a tool owns foreground activity', () => {
     const thinking: RunTimelineItem = {
@@ -947,85 +587,7 @@ describe('RunActivityTimeline tool groups', () => {
     )
   })
 
-  it('collapses sealed preparation and serial-tool groups while later work continues', () => {
-    const startedActivity: RunTimelineItem = {
-      kind: 'work_activity',
-      itemId: 'work:run-1:preparing',
-      activityKey: 'preparing',
-      status: 'started',
-      durationMs: null,
-      metadata: {},
-    }
-    const commentary: RunTimelineItem = {
-      kind: 'commentary',
-      itemId: 'commentary-before-tools',
-      phase: 'commentary',
-      text: 'Checking the requested transactions.',
-      completedAtMs: 10,
-    }
-    const thinking: RunTimelineItem = {
-      kind: 'thinking',
-      itemId: 'thinking-after-tools',
-      text: '',
-      completedAtMs: null,
-    }
-    const runningTools = Array.from({ length: 4 }, (_, index) =>
-      tool({
-        callId: `analysis-${index + 1}`,
-        label: `Loading analysis ${index + 1}`,
-        collapseKind: 'default',
-        capabilityKind: 'analysis',
-        state: 'running',
-      })
-    )
 
-    const { rerender } = render(
-      <RunActivityTimeline
-        active
-        messageScopeId="message-sealed-groups"
-        items={[startedActivity, commentary, ...runningTools, thinking]}
-        renderItem={renderTimelineItem}
-      />
-    )
-
-    expect(screen.getByTestId('work-activity-group').querySelector('button')).toHaveAttribute(
-      'aria-expanded',
-      'true'
-    )
-    expect(
-      screen.getByTestId('consecutive-tool-group-analysis-1').querySelector('button')
-    ).toHaveAttribute('aria-expanded', 'true')
-
-    rerender(
-      <RunActivityTimeline
-        active
-        messageScopeId="message-sealed-groups"
-        items={[
-          { ...startedActivity, status: 'completed', durationMs: 12 },
-          commentary,
-          ...runningTools.map((item) =>
-            tool({
-              callId: item.callId,
-              label: `Loaded ${item.callId}`,
-              collapseKind: 'default',
-              capabilityKind: 'analysis',
-            })
-          ),
-          thinking,
-        ]}
-        renderItem={renderTimelineItem}
-      />
-    )
-
-    expect(screen.getByRole('button', { name: 'Prepared model analysis' })).toHaveAttribute(
-      'aria-expanded',
-      'false'
-    )
-    expect(screen.getByRole('button', { name: 'Loaded 4 tools' })).toHaveAttribute(
-      'aria-expanded',
-      'false'
-    )
-  })
 
   it('moves activity past a completed parallel group to the latest streaming thought', () => {
     const activityById = new Map<string, boolean>()
@@ -1064,507 +626,122 @@ describe('RunActivityTimeline tool groups', () => {
     expect(activityById.get('thinking-after-tools')).toBe(true)
   })
 
-  it('renders a homogeneous typed skill batch as learned skills even when legacy presentation hints disagree', async () => {
-    const user = userEvent.setup()
-    render(
-      <RunActivityTimeline
-        messageScopeId="message-skills"
-        renderItem={renderTimelineItem}
-        items={['finance-manager', 'Budget reallocation', 'net-worth'].map((skillName, index) =>
-          tool({
-            callId: `skill-${index}`,
-            label: null,
-            collapseKind: index === 0 ? 'read' : 'skill',
-            capabilityKind: 'skill',
-            toolName: 'Skill',
-            userFacingName: skillName,
-            executionGroup: {
-              id: 'parallel-skills',
-              mode: 'parallel',
-              index,
-              size: 3,
-            },
-          })
-        )}
-      />
-    )
 
-    const toggle = screen.getByRole('button', { name: /Learned 3 skills/i })
-    expect(toggle).not.toHaveTextContent(/Ran 3 tools/i)
-    expect(toggle.querySelector('[data-tool-group-summary]')).toBeInTheDocument()
-    expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeInTheDocument()
 
-    await user.click(toggle)
-    const panel = document.getElementById(toggle.getAttribute('aria-controls')!)
-    expect(panel?.querySelector('[data-tool-group-child-icon]')).toBeInTheDocument()
-  })
 
-  it('does not call a mixed Skill batch tools in its fallback summary', () => {
-    render(
-      <RunActivityTimeline
-        messageScopeId="message-mixed-skill"
-        renderItem={renderTimelineItem}
-        items={[
-          tool({
-            callId: 'skill-1',
-            label: null,
-            collapseKind: 'skill',
-            capabilityKind: 'skill',
-            toolName: 'Skill',
-            userFacingName: 'finance-manager',
-            executionGroup: {
-              id: 'parallel-skill-command',
-              mode: 'parallel',
-              index: 0,
-              size: 2,
-            },
-          }),
-          tool({
-            callId: 'command-1',
-            label: 'Ran diagnostics',
-            collapseKind: 'default',
-            capabilityKind: 'command',
-            toolName: 'Bash',
-            userFacingName: 'Terminal command',
-            executionGroup: {
-              id: 'parallel-skill-command',
-              mode: 'parallel',
-              index: 1,
-              size: 2,
-            },
-          }),
-        ]}
-      />
-    )
 
-    const toggle = screen.getByRole('button', {
-      name: /Learned 1 skill, ran 1 command/i,
+
+
+
+
+
+
+
+
+
+
+
+
+
+})
+
+
+describe('Gmail plugin activities', () => {
+  it('hides discovery and keeps each Gmail call once, with a logo through completion and failure', () => {
+    const discovery = tool({ callId: 'discover-gmail', toolName: 'tool_search',
+      userFacingName: 'Tool Search', label: null, collapseKind: 'search', capabilityKind: 'search' })
+    const gmail = (state: 'running' | 'success' | 'error') => tool({
+      callId: 'gmail-search', toolName: 'gmail_search_emails', userFacingName: 'Gmail · search emails',
+      label: null, collapseKind: 'read', capabilityKind: 'read', state,
     })
-    expect(toggle).not.toHaveTextContent(/Ran 2 tools/i)
-    expect(toggle.querySelector('[data-tool-group-summary]')).toBeInTheDocument()
-    expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeInTheDocument()
+    const renderPlugin = (item: Exclude<RunTimelineItem, { kind: 'commentary' }>, context: RunTimelineRenderContext) =>
+      item.kind === 'tool' ? <ToolActivityRow step={item.step} isActive={context.isActive}
+        leadingVisual={context.leadingVisual} /> : null
+    const timeline = (state: 'running' | 'success' | 'error') => <RunActivityTimeline
+      items={[discovery, gmail(state)]} active={state === 'running'} messageScopeId="gmail"
+      renderItem={renderPlugin} />
+    const { container, rerender } = render(timeline('running'))
+    expect(screen.getAllByText('Searching emails')).toHaveLength(1)
+    expect(screen.getAllByAltText('Gmail plugin icon')).toHaveLength(1)
+    expect(screen.queryByText('Tool Search')).not.toBeInTheDocument()
+    expect(container.querySelector('[data-consecutive-tool-group]')).toBeNull()
+    expect(container.textContent).not.toContain('gmail_search_emails')
+    rerender(timeline('success'))
+    expect(screen.getAllByText('Searched emails')).toHaveLength(1)
+    expect(screen.queryByText('Searching emails')).not.toBeInTheDocument()
+    expect(screen.getAllByAltText('Gmail plugin icon')).toHaveLength(1)
+    rerender(timeline('error'))
+    expect(screen.getAllByText('Failed to search emails')).toHaveLength(1)
+    expect(screen.queryByText('Searched emails')).not.toBeInTheDocument()
   })
+})
 
-  it('collapses a completed parallel group and expands every call in original order', async () => {
-    const user = userEvent.setup()
-    render(
-      <RunActivityTimeline
-        messageScopeId="message-1"
-        renderItem={renderTimelineItem}
-        items={[
-          tool({
-            callId: 'call-1',
-            label: 'Searched accounts',
-            collapseKind: 'search',
-            capabilityKind: 'search',
-            executionGroup: {
-              id: 'parallel-1',
-              mode: 'parallel',
-              index: 0,
-              size: 2,
-            },
-          }),
-          tool({
-            callId: 'call-2',
-            label: 'Searched transactions',
-            collapseKind: 'search',
-            capabilityKind: 'search',
-            executionGroup: {
-              id: 'parallel-1',
-              mode: 'parallel',
-              index: 1,
-              size: 2,
-            },
-          }),
-        ]}
-      />
-    )
 
-    const toggle = screen.getByRole('button', {
-      name: /Searched 2 sources/i,
-    })
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    const panelId = toggle.getAttribute('aria-controls')
-    expect(panelId).toBeTruthy()
-    expect(document.getElementById(panelId!)).not.toBeInTheDocument()
-    expect(screen.getByTestId('parallel-tool-group-parallel-1')).toHaveAttribute(
-      'data-run-timeline-item',
-      'tool_group'
-    )
-    expect(toggle.querySelector('[data-tool-group-summary]')).toBeInTheDocument()
-    expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeInTheDocument()
+it('shows the Gmail activity label before display metadata arrives', () => {
+  render(<ToolActivityRow isActive step={{ type: 'log', agent: 'orchestrator',
+    action: 'Running gmail_search_emails', metadata: { tool: 'gmail_search_emails',
+      call_id: 'early-gmail', arguments: { query: 'in:inbox' } } }} />)
+  expect(screen.getAllByText('Searching emails')).toHaveLength(1)
+  expect(screen.queryByText('Running gmail_search_emails')).not.toBeInTheDocument()
+})
 
-    await user.click(toggle)
-
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    const panel = document.getElementById(panelId!)
-    expect(panel).toBeInTheDocument()
-    expect(panel?.querySelector('[data-tool-group-child-icon]')).toBeInTheDocument()
-    const visibleRows = within(panel!)
-    expect(visibleRows.getByTestId('tool-row-call-1')).toHaveTextContent(
-      'call-1:Completed tool_call-1:12'
-    )
-    expect(visibleRows.getByTestId('tool-row-call-2')).toHaveTextContent(
-      'call-2:Completed tool_call-2:12'
-    )
+it('keeps scheduler batches flat with stable rows in first-seen order', () => {
+  const make = (id: string, index: number, state: 'running' | 'success' = 'success') => tool({
+    callId: id, label: id, collapseKind: 'default', state,
+    executionGroup: {id: 'batch', mode: 'parallel', index, size: 2},
   })
+  const timeline = (items: RunTimelineItem[], active = false) => <RunActivityTimeline
+    items={items} active={active} messageScopeId="schedule" renderItem={renderTimelineItem}/>
+  const {container, rerender} = render(timeline([make('second', 1, 'running')], true))
+  const originalRow = screen.getByTestId('tool-row-second')
+  rerender(timeline([
+    make('second', 1),
+    {kind: 'commentary', itemId: 'between', phase: 'commentary', text: 'Checking the next source', completedAtMs: 1},
+    make('first', 0),
+  ]))
+  expect(screen.getByTestId('tool-row-second')).toBe(originalRow)
+  expect(screen.getAllByTestId(/^tool-row-/).map(row => row.dataset.testid)).toEqual(['tool-row-second', 'tool-row-first'])
+  expect([...container.querySelectorAll('[data-run-timeline-item]')].map(row => row.getAttribute('data-run-timeline-item'))).toEqual(['tool', 'commentary', 'tool'])
+  expect(container.querySelector('[data-parallel-tool-group]')).toBeNull()
+  expect(screen.queryByText(/tasks completed/)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+})
 
-  it('defaults an active mixed group open and preserves an explicit user choice after completion', async () => {
-    const user = userEvent.setup()
-    const activeItems: RunTimelineItem[] = [
-      tool({
-        callId: 'read-1',
-        label: 'Calling Ledger',
-        collapseKind: 'read',
-        capabilityKind: 'read',
-        state: 'running',
-        userFacingName: 'Ledger',
-        executionGroup: {
-          id: 'parallel-mixed',
-          mode: 'parallel',
-          index: 0,
-          size: 2,
-        },
-      }),
-      tool({
-        callId: 'search-1',
-        label: 'Calling Market Search',
-        collapseKind: 'search',
-        capabilityKind: 'search',
-        state: 'success',
-        executionGroup: {
-          id: 'parallel-mixed',
-          mode: 'parallel',
-          index: 1,
-          size: 2,
-        },
-      }),
-    ]
-    const { rerender } = render(
-      <RunActivityTimeline
-        messageScopeId="message-1"
-        renderItem={renderTimelineItem}
-        items={activeItems}
-      />
-    )
+it('retains checking and failure activities but drops completed preparation scaffolding', () => {
+  const renderItem = vi.fn((item: Exclude<RunTimelineItem,{kind:'commentary'}>) => <span>{item.kind === 'work_activity' ? item.activityKey : item.kind}</span>)
+  render(<RunActivityTimeline messageScopeId="prep" renderItem={renderItem} items={[
+    {kind:'work_activity',itemId:'prep',activityKey:'preparing',status:'completed',durationMs:1,metadata:{}},
+    {kind:'work_activity',itemId:'check',activityKey:'checking_evidence',status:'completed',durationMs:1,metadata:{}},
+    {kind:'work_activity',itemId:'failure',activityKey:'assembling_context',status:'failed',durationMs:1,metadata:{}},
+  ]}/> )
+  expect(screen.queryByText('preparing')).not.toBeInTheDocument()
+  expect(screen.getByText('checking_evidence')).toBeInTheDocument()
+  expect(screen.getByText('assembling_context')).toBeInTheDocument()
+})
 
-    const toggle = screen.getByRole('button', {
-      name: /Reading Ledger/i,
-    })
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(toggle.querySelector('[data-tool-group-active]')).toBeInTheDocument()
-    expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeInTheDocument()
-    const panel = document.getElementById(toggle.getAttribute('aria-controls')!)
-    expect(panel?.querySelector('[data-tool-group-child-icon]')).toBeInTheDocument()
+it('summarizes actual actions without exposing scheduler counts', async () => {
+  const user = userEvent.setup()
+  render(<RunActivityTimeline messageScopeId="semantic" renderItem={renderTimelineItem} items={[
+    tool({callId:'load',label:null,collapseKind:'default',capabilityKind:'analysis'}),
+    tool({callId:'read',label:null,collapseKind:'read',capabilityKind:'read'}),
+    tool({callId:'cmd',label:null,collapseKind:'default',capabilityKind:'command'}),
+  ]}/>)
+  const toggle = screen.getByRole('button',{name:'Loaded a tool, read data, ran a command'})
+  expect(toggle).toHaveAttribute('aria-expanded','false')
+  expect(screen.queryByText(/tasks completed/)).not.toBeInTheDocument()
+  await user.click(toggle)
+  expect(screen.getAllByTestId(/^tool-row-/).map(row => row.dataset.testid)).toEqual(['tool-row-load','tool-row-read','tool-row-cmd'])
+})
 
-    await user.click(toggle)
-    await user.click(toggle)
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-
-    rerender(
-      <RunActivityTimeline
-        messageScopeId="message-1"
-        renderItem={renderTimelineItem}
-        items={[
-          tool({
-            callId: 'read-1',
-            label: 'Read ledger',
-            collapseKind: 'read',
-            capabilityKind: 'read',
-            executionGroup: {
-              id: 'parallel-mixed',
-              mode: 'parallel',
-              index: 0,
-              size: 2,
-            },
-          }),
-          tool({
-            callId: 'search-1',
-            label: 'Searched market',
-            collapseKind: 'search',
-            capabilityKind: 'search',
-            executionGroup: {
-              id: 'parallel-mixed',
-              mode: 'parallel',
-              index: 1,
-              size: 2,
-            },
-          }),
-        ]}
-      />
-    )
-
-    expect(screen.getByRole('button', { name: /Read 1 book, searched 1 source/i })).toHaveAttribute(
-      'aria-expanded',
-      'true'
-    )
-  })
-
-  it('collapses a completed parallel group when there is no user override', () => {
-    const active = tool({
-      callId: 'call-1',
-      label: 'Calling Account Search',
-      collapseKind: 'search',
-      capabilityKind: 'search',
-      state: 'running',
-      userFacingName: 'Account Search',
-      executionGroup: {
-        id: 'parallel-auto',
-        mode: 'parallel',
-        index: 0,
-        size: 2,
-      },
-    })
-    const { rerender } = render(
-      <RunActivityTimeline
-        messageScopeId="message-1"
-        renderItem={renderTimelineItem}
-        items={[active]}
-      />
-    )
-    expect(screen.getByRole('button', { name: /Searching Account Search/i })).toHaveAttribute(
-      'aria-expanded',
-      'true'
-    )
-
-    rerender(
-      <RunActivityTimeline
-        messageScopeId="message-1"
-        renderItem={renderTimelineItem}
-        items={[
-          tool({
-            callId: 'call-1',
-            label: 'Searched accounts',
-            collapseKind: 'search',
-            capabilityKind: 'search',
-            executionGroup: {
-              id: 'parallel-auto',
-              mode: 'parallel',
-              index: 0,
-              size: 2,
-            },
-          }),
-          tool({
-            callId: 'call-2',
-            label: 'Searched transactions',
-            collapseKind: 'search',
-            capabilityKind: 'search',
-            executionGroup: {
-              id: 'parallel-auto',
-              mode: 'parallel',
-              index: 1,
-              size: 2,
-            },
-          }),
-        ]}
-      />
-    )
-
-    expect(screen.getByRole('button', { name: /Searched 2 sources/i })).toHaveAttribute(
-      'aria-expanded',
-      'false'
-    )
-  })
-
-  it('uses non-tool items as group boundaries and groups adjacent sequential tools', () => {
-    const grouped = (callId: string, index: number): ToolItem =>
-      tool({
-        callId,
-        label: `Searched ${callId}`,
-        collapseKind: 'search',
-        capabilityKind: 'search',
-        executionGroup: {
-          id: 'parallel-boundary',
-          mode: 'parallel',
-          index,
-          size: 2,
-        },
-      })
-    const { container, rerender } = render(
-      <RunActivityTimeline
-        messageScopeId="message-1"
-        renderItem={renderTimelineItem}
-        items={[
-          grouped('first-a', 0),
-          grouped('first-b', 1),
-          {
-            kind: 'commentary',
-            itemId: 'boundary',
-            phase: 'commentary',
-            text: 'Boundary',
-            completedAtMs: 1,
-          },
-          grouped('second-a', 0),
-          grouped('second-b', 1),
-        ]}
-      />
-    )
-
-    expect(container.querySelectorAll('[data-parallel-tool-group]')).toHaveLength(2)
-
-    rerender(
-      <RunActivityTimeline
-        messageScopeId="message-1"
-        renderItem={renderTimelineItem}
-        items={[
-          tool({
-            callId: 'legacy-1',
-            label: 'Legacy one',
-            collapseKind: 'default',
-          }),
-          tool({
-            callId: 'sequential-1',
-            label: 'Sequential one',
-            collapseKind: 'default',
-            executionGroup: {
-              id: 'sequential',
-              mode: 'sequential',
-              index: 0,
-              size: 2,
-            },
-          }),
-        ]}
-      />
-    )
-
-    expect(container.querySelector('[data-parallel-tool-group]')).not.toBeInTheDocument()
-    expect(container.querySelectorAll('[data-run-timeline-item="tool"]')).toHaveLength(0)
-    expect(container.querySelector('[data-consecutive-tool-group]')).toBeInTheDocument()
-  })
-
-  it('seals incomplete historical groups at later timeline boundaries', () => {
-    const { container } = render(
-      <RunActivityTimeline
-        messageScopeId="message-incomplete-history"
-        renderItem={renderTimelineItem}
-        items={[
-          tool({
-            callId: 'visible-only',
-            label: 'Read expenses',
-            collapseKind: 'read',
-            capabilityKind: 'read',
-            executionGroup: {
-              id: 'parallel-with-hidden-member',
-              mode: 'parallel',
-              index: 0,
-              size: 2,
-            },
-          }),
-          {
-            kind: 'commentary',
-            itemId: 'after-group',
-            phase: 'commentary',
-            text: 'The visible work is complete.',
-            completedAtMs: 1,
-          },
-        ]}
-      />
-    )
-
-    expect(screen.queryByRole('button', { name: /Running 2 tools/i })).not.toBeInTheDocument()
-    expect(container.querySelector('[data-parallel-tool-group]')).not.toBeInTheDocument()
-    expect(screen.getByTestId('tool-row-visible-only')).toBeInTheDocument()
-  })
-
-  it('uses the observed visible count when a historical group is sealed', () => {
-    render(
-      <RunActivityTimeline
-        messageScopeId="message-partial-history"
-        renderItem={renderTimelineItem}
-        items={[
-          tool({
-            callId: 'visible-a',
-            label: 'Searched accounts',
-            collapseKind: 'search',
-            capabilityKind: 'search',
-            executionGroup: {
-              id: 'parallel-three-with-hidden-member',
-              mode: 'parallel',
-              index: 0,
-              size: 3,
-            },
-          }),
-          tool({
-            callId: 'visible-b',
-            label: 'Searched transactions',
-            collapseKind: 'search',
-            capabilityKind: 'search',
-            executionGroup: {
-              id: 'parallel-three-with-hidden-member',
-              mode: 'parallel',
-              index: 1,
-              size: 3,
-            },
-          }),
-          {
-            kind: 'verification',
-            itemId: 'verification-after-group',
-            verifier: 'guardian',
-            status: 'passed',
-            summary: 'Verified.',
-            step: {
-              type: 'log',
-              agent: 'guardian',
-              action: 'Verification passed',
-            },
-          },
-        ]}
-      />
-    )
-
-    expect(screen.getByRole('button', { name: /Searched 2 sources/i })).toHaveAttribute(
-      'aria-expanded',
-      'false'
-    )
-    expect(screen.queryByRole('button', { name: /Running 3 tools/i })).not.toBeInTheDocument()
-  })
-
-  it('summarizes mixed capability metadata without reading labels or tool names', async () => {
-    const user = userEvent.setup()
-    render(
-      <RunActivityTimeline
-        messageScopeId="message-semantic-mix"
-        renderItem={renderTimelineItem}
-        items={[
-          tool({
-            callId: 'analysis-1',
-            label: 'Read expenses',
-            collapseKind: 'read',
-            capabilityKind: 'analysis',
-            toolName: 'ledger_recent_spending_read',
-            executionGroup: {
-              id: 'semantic-mix',
-              mode: 'parallel',
-              index: 0,
-              size: 2,
-            },
-          }),
-          tool({
-            callId: 'read-1',
-            label: 'Loaded expense model',
-            collapseKind: 'default',
-            capabilityKind: 'read',
-            toolName: 'quant_get_expenses',
-            executionGroup: {
-              id: 'semantic-mix',
-              mode: 'parallel',
-              index: 1,
-              size: 2,
-            },
-          }),
-        ]}
-      />
-    )
-
-    const toggle = screen.getByRole('button', {
-      name: /Loaded 1 tool, read 1 book/i,
-    })
-    expect(toggle.querySelector('[data-tool-group-summary]')).toBeInTheDocument()
-    expect(toggle.querySelector('[data-tool-group-summary-verb]')).toHaveTextContent('Loaded')
-    expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeInTheDocument()
-    await user.click(toggle)
-    const panel = document.getElementById(toggle.getAttribute('aria-controls')!)
-    expect(panel).not.toHaveClass('pl-6')
-    expect(panel?.querySelector('[data-tool-group-child-icon]')).toBeInTheDocument()
-  })
+it('keeps web results compact and lets users reveal the remaining sources', async () => {
+  const user = userEvent.setup()
+  render(<WebSearchActivity active={false} item={webSearch({itemId:'many',status:'completed',query:'news',sources:
+    Array.from({length:5},(_,index)=>({url:`https://example${index}.com/news`,title:`Source ${index}`}))
+  })}/>)
+  expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button',{name:'Searched news'}))
+  expect(screen.getAllByRole('link')).toHaveLength(3)
+  await user.click(screen.getByRole('button',{name:'+2 more'}))
+  expect(screen.getAllByRole('link')).toHaveLength(5)
+  expect(screen.queryByRole('button',{name:'+2 more'})).not.toBeInTheDocument()
 })

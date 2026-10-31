@@ -1,3 +1,5 @@
+import { gmailCitationPreview } from './gmailCitationPreview'
+import { pluginForSource } from '@/lib/pluginPresentation'
 import { SourceFavicon } from './SourceFavicon'
 import { webCitationExcerpt } from './webCitationExcerpt'
 import { webPublicationDate } from './webPublicationDate'
@@ -1634,7 +1636,7 @@ const EvidenceInspector = ({
   )
 }
 
-const WebCitation = ({ evidence, context, sentence, edgeIds }: {
+const SourceCitation = ({ evidence, context, sentence, edgeIds }: {
   edgeIds: readonly string[]
   evidence: EvidenceItem[]
   context: RenderContext
@@ -1651,8 +1653,8 @@ const WebCitation = ({ evidence, context, sentence, edgeIds }: {
     } catch { /* Sources without a public URL remain inspectable. */ }
     return {
       item, url,
-      host: url?.hostname.replace(/^www\./, '') ?? metadataString(item, 'publisher') ?? 'Source',
-      title: metadataString(item, 'source_title') ?? source?.title ?? item.label,
+      host: (url ? pluginForSource(url.href)?.name : null) ?? url?.hostname.replace(/^www\./, '') ?? metadataString(item, 'publisher') ?? 'Source',
+      title: metadataString(item, 'source_title') ?? (metadataString(item, 'plugin') === 'gmail' ? item.label : source?.title ?? item.label),
       publishedAt: webPublicationDate(item),
     }
   })
@@ -1664,9 +1666,13 @@ const WebCitation = ({ evidence, context, sentence, edgeIds }: {
       (entry.url ? other.url?.href === entry.url.href : other.item.evidence_id === entry.item.evidence_id)
       && other.publishedAt
     )?.publishedAt,
-    excerpt: webCitationExcerpt(context.attribution, edgeIds, entries
-      .filter((other) => entry.url ? other.url?.href === entry.url.href : other.item.evidence_id === entry.item.evidence_id)
-      .map((other) => other.item)),
+    excerpt: metadataString(entry.item, 'plugin') === 'gmail'
+      ? gmailCitationPreview(entries
+          .filter((other) => entry.url ? other.url?.href === entry.url.href : other.item.evidence_id === entry.item.evidence_id)
+          .map((other) => other.item))
+      : webCitationExcerpt(context.attribution, edgeIds, entries
+          .filter((other) => entry.url ? other.url?.href === entry.url.href : other.item.evidence_id === entry.item.evidence_id)
+          .map((other) => other.item)),
   }))
   const selected = sources[Math.min(index, sources.length - 1)]
   const first = sources[0]
@@ -1678,7 +1684,7 @@ const WebCitation = ({ evidence, context, sentence, edgeIds }: {
     </span>
     <span className="line-clamp-2 break-words text-[12px] font-normal leading-[18px] text-foreground">{selected.title}</span>
     {selected.excerpt && selected.excerpt !== selected.title ? (
-      <span className="mt-1.5 line-clamp-3 max-h-[51px] break-words text-[11px] leading-[17px] text-muted-foreground">{selected.excerpt}</span>
+      <span className="mt-1.5 line-clamp-3 whitespace-normal break-words text-[11px] leading-[17px] text-muted-foreground">{selected.excerpt.replace(/\s+/g, ' ').trim()}</span>
     ) : null}
     {selected.publishedAt ? (
       <span className="mt-2 block font-sans proportional-nums text-[12px] leading-[18px] text-muted-foreground">
@@ -1692,7 +1698,7 @@ const WebCitation = ({ evidence, context, sentence, edgeIds }: {
   </>
   return <Popover onOpenChange={(open) => { if (open) setIndex(0) }}>
     <PopoverTrigger asChild>
-      <button type="button" aria-label={`Inspect ${sources.length} web sources`}
+      <button type="button" aria-label={`Inspect ${sources.length} ${evidence.every((item) => item.source === 'web') ? 'web sources' : 'plugin sources'}`}
         onClick={() => context.onEvidenceSelect?.(first.item.evidence_id)}
         className="mx-1 inline-flex max-w-[15rem] items-center gap-1 rounded-md bg-foreground/5 px-1.5 py-0.5 align-baseline font-mono text-[10px] font-normal leading-4 text-muted-foreground outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-subtle">
         <span className="flex shrink-0 -space-x-1" aria-hidden="true">
@@ -2610,8 +2616,8 @@ const renderInline = (inline: InlineNode, context: RenderContext, path: string):
     if (!item) throw new ProtocolViolation(`Unknown evidence "${evidenceId}"`)
     return item
   })
-  if (evidence.length > 0 && evidence.every((item) => item.source === 'web')) {
-    return <WebCitation key={path} evidence={evidence} context={context} edgeIds={group.edge_ids}
+  if (evidence.length > 0 && evidence.every((item) => item.source === 'web' || metadataString(item, 'plugin') === 'gmail')) {
+    return <SourceCitation key={path} evidence={evidence} context={context} edgeIds={group.edge_ids}
       sentence={context.displaySpans.get(sentenceSpan.span_id) ?? sentenceSpan.quote} />
   }
   return (
@@ -2646,6 +2652,23 @@ const InlineSequence = ({
   return (
     <>
       {inlines.map((inline, index) => {
+        if (inline.type === 'link' && pluginForSource(inline.href)) {
+          const next = inlines.slice(index + 1).find((candidate) =>
+            !(candidate.type === 'text' && !candidate.text.trim()) && candidate.type !== 'soft_break'
+          )
+          if (next?.type === 'terminal_citation') {
+            const group = context.attribution.citation_groups.find((candidate) =>
+              candidate.citation_group_id === next.citation_group_id)
+            const ids = group ? canonicalCitationEvidenceIds(context.attribution, group) : []
+            // Only fold a link into its own canonical citation, never an
+            // unrelated link or evidence inferred from the URL alone.
+            if (ids.length > 0 && ids.every((id) => {
+              const evidence = context.evidenceById.get(id)
+              return evidence && metadataString(evidence, 'plugin') === 'gmail' &&
+                (metadataString(evidence, 'url') ?? sourceForEvidence(evidence, context)?.uri) === inline.href
+            })) return null
+          }
+        }
         const inlinePath = `${path}.inline.${index}`
         const cached = elements.get(inline)
         if (cached?.path === inlinePath) return cached.node

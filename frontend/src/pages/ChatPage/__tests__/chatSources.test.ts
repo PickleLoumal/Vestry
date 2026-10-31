@@ -176,3 +176,10 @@ describe('conversation source projection', () => {
     })
   })
 })
+
+
+it('uses Gmail evidence titles without changing its document source type', () => {
+  const message = { attribution: { sources: [], evidence: [{ source: 'document',
+    label: 'Mailbox update', metadata: { plugin: 'gmail', url: 'https://mail.google.com/mail/u/0/#all/1' } }] } } as unknown as ChatMessage
+  expect(collectChatSources([message])).toEqual([{ url: 'https://mail.google.com/mail/u/0/#all/1', domain: 'mail.google.com', title: 'Mailbox update' }])
+})
