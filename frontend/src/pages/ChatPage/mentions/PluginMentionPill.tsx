@@ -9,7 +9,7 @@ export function PluginMentionPill({ mention }: { mention: PluginChatMention }) {
   const label = plugin?.name ?? mention.label_snapshot
 
   return (
-    <span className="relative inline-flex align-middle" style={{ font: 'inherit' }}>
+    <span className="relative inline" style={{ font: 'inherit' }}>
       <button
         type="button"
         onClick={(event) => {
@@ -18,13 +18,15 @@ export function PluginMentionPill({ mention }: { mention: PluginChatMention }) {
           if (plugin) navigate(`/plugins/${encodeURIComponent(plugin.id)}`)
         }}
         disabled={!plugin}
-        className="inline-flex h-5 max-w-full items-center gap-1 rounded-md bg-transparent px-0.5 align-middle text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong disabled:cursor-default disabled:opacity-70"
+        className="inline-flex max-w-full items-baseline gap-1 rounded-md bg-transparent px-0.5 align-baseline text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong disabled:cursor-default disabled:opacity-70"
         style={{ font: 'inherit', color: plugin?.promptAccent }}
         data-plugin-mention-id={mention.id}
         aria-label={`Plugin ${label}`}
       >
         {plugin ? (
-          <PluginLogo plugin={plugin} size="mention" decorative />
+          <span className="flex shrink-0 self-center">
+            <PluginLogo plugin={plugin} size="mention" decorative />
+          </span>
         ) : null}
         <span className="max-w-[16rem] truncate" style={{ font: 'inherit' }}>
           {label}

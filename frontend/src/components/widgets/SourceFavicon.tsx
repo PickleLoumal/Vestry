@@ -18,8 +18,7 @@ export function sourceFaviconUrl(source: string): string | undefined {
 /** Radix owns cached-image detection, source changes, and loading/error fallback. */
 export function SourceFavicon({ domain, className }: { domain: string; className?: string }) {
   const plugin = pluginForSource(domain)
-  if (plugin) return <img src={plugin.logo} alt="" aria-hidden="true" className={cn('inline-flex size-4 shrink-0 object-contain', className)} />
-  const src = sourceFaviconUrl(domain)
+  const src = plugin?.logo ?? sourceFaviconUrl(domain)
   return (
     <Avatar key={src ?? 'no-source'} aria-hidden="true"
       className={cn('inline-flex size-4 items-center justify-center overflow-hidden rounded-full bg-transparent', className)}>

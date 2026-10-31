@@ -5,6 +5,7 @@ const SIZE_CLASS = {
   large: 'size-[60px]',
   small: 'size-10',
   mention: 'size-4',
+  inline: 'size-5',
 } as const
 
 export function PluginLogo({
