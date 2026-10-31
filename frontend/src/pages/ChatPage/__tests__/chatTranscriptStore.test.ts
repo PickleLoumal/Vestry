@@ -1218,7 +1218,6 @@ describe('ChatTranscriptStore canonical projection', () => {
         confidence: 1,
         source_authority: 'current_run_live',
         presentations: [],
-        fingerprint: 'b'.repeat(64),
         source_span_ids: ['evidence-balance:span:1'],
         metadata: {},
       },
@@ -1234,7 +1233,6 @@ describe('ChatTranscriptStore canonical projection', () => {
         sequence: version,
         frontier_version: version,
         frontier_size: 1,
-        snapshot_hash: 'a'.repeat(64),
         cause_call_id: 'call-ledger-1',
         added,
         proof_status: proofStatus,
@@ -1271,7 +1269,6 @@ describe('ChatTranscriptStore canonical projection', () => {
       expect(tool?.step.metadata).toMatchObject({
         evidence_frontier_version: 3,
         evidence_proof_status: 'available',
-        evidence_snapshot_hash: 'a'.repeat(64),
       })
     })
   })

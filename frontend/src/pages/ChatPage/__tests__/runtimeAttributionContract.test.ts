@@ -6,11 +6,12 @@ import openApiContract from '@/shared/api/openapi.json'
 import { RuntimeStreamEventSchema, safeParseRuntimeStreamEvent } from '@/shared/api/streaming'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import {
-  AttributionGraphSnapshotSchema,
+  AnswerBlockSchema,
+  CanonicalLiteralSchema,
   CanonicalQuantitySchema,
   EVIDENCE_WIRE_KEYS_BY_SCHEMA,
-  FormulaRecordSchema,
   FinalResponseIdentitySchema,
+  FormulaRecordSchema,
   ProvenanceLocatorSchema,
   ProviderAttemptSummarySchema,
   canonicalJsonString,
@@ -20,6 +21,68 @@ import {
 const digest = (value: string): string => bytesToHex(sha256(new TextEncoder().encode(value)))
 
 describe('typed answer runtime contract', () => {
+  it('retains one shared domain-function collection and output selector', () => {
+    const formula = {
+      kind: 'domain_function', formula_id: 'pace-projection',
+      output_evidence_id: 'forecast', input_evidence_ids: ['pace-inputs'],
+      output_path: 'projected_month_end_amount',
+    }
+    expect(FormulaRecordSchema.parse(formula)).toEqual(formula)
+    expect(openApiContract.components.schemas.DomainFunctionDerivationDraft.properties.inputs.minItems).toBe(1)
+    expect(openApiContract.components.schemas.EvidenceItem.properties.structured).toBeDefined()
+  })
+  it('retains complete input identities for ordered literal aggregates', () => {
+    const formula = {
+      kind: 'literal_extremum', formula_id: 'earliest-charge',
+      output_evidence_id: 'earliest', input_evidence_ids: ['date-a', 'date-b'],
+      operation: 'min', evaluator_version: 'arrow-extremum-v1',
+    }
+    expect(FormulaRecordSchema.parse(formula)).toEqual(formula)
+    expect(FormulaRecordSchema.safeParse({ ...formula, input_evidence_ids: [] }).success).toBe(false)
+    expect(openApiContract.components.schemas.LiteralExtremumDerivationDraft.properties.operation.enum).toEqual(['min', 'max'])
+  })
+  it('replays a calendar derivation with one exact source date', () => {
+    const formula = {
+      kind: 'date_bucket',
+      formula_id: 'calendar-month',
+      output_evidence_id: 'month-2026-10',
+      input_evidence_ids: ['charge-date-2026-10-15'],
+      unit: 'month',
+      evaluator_version: 'arrow-calendar-v1',
+    }
+    expect(FormulaRecordSchema.parse(formula)).toEqual(formula)
+    expect(FormulaRecordSchema.safeParse({ ...formula, unit: 'fiscal_year' }).success).toBe(false)
+    expect(FormulaRecordSchema.safeParse({ ...formula, input_evidence_ids: [] }).success).toBe(false)
+    expect(openApiContract.components.schemas.DateBucketDerivationDraft.properties.unit.enum).toContain(
+      'month'
+    )
+  })
+  it('preserves a typed source null without accepting a string as null evidence', () => {
+    const literal = {
+      datatype: 'null',
+      lexical_value: 'null',
+      semantic_key: { field_id: 'funding_plan', entity_id: 'goal-1' },
+    }
+    expect(CanonicalLiteralSchema.parse(literal)).toMatchObject(literal)
+    expect(CanonicalLiteralSchema.safeParse({ ...literal, lexical_value: 'None' }).success).toBe(
+      false
+    )
+    expect(openApiContract.components.schemas.CanonicalLiteral.properties.datatype.enum).toContain(
+      'null'
+    )
+  })
+  it('preserves a result-backed table identity for replay', () => {
+    const block = {
+      type: 'table',
+      block_id: 't1',
+      header: [],
+      rows: [],
+      result_evidence_id: 'run:call:1',
+      result_columns: ['amount'],
+    }
+    expect(AnswerBlockSchema.parse(block)).toEqual(block)
+    expect(AnswerBlockSchema.safeParse({ ...block, unknown: true }).success).toBe(false)
+  })
   it('fills nested provider usage defaults when the attempt summary is absent', () => {
     const summary = ProviderAttemptSummarySchema.parse(undefined)
     expect(summary).toEqual({
@@ -318,7 +381,6 @@ describe('typed answer runtime contract', () => {
             confidence: 1,
             source_authority: 'current_run_live',
             presentations: [],
-            fingerprint: 'a'.repeat(64),
             source_span_ids: ['source-span-transaction-date'],
             metadata: {},
           },
@@ -331,7 +393,6 @@ describe('typed answer runtime contract', () => {
             source_revision: 'ledger-v1',
             locator: 'items.0.transaction_date',
             record_key: 'tx-1',
-            value_hash: 'a'.repeat(64),
           },
         ],
         claims: [
@@ -465,27 +526,59 @@ describe('typed answer runtime contract', () => {
     ).toBe(true)
   })
 
-  it.each(['completed', 'retracted'])('requires a resolved phase unless an item is retracted: %s', (status) => {
-    expect(RuntimeStreamEventSchema.safeParse({
-      event: 'assistant_message', run_id: 'run-typed', sequence: 2, node: 'model',
-      item_id: 'answer-1', phase: null, status, output_index: 0, text: 'Provisional prose',
-    }).success).toBe(status === 'retracted')
-  })
+  it.each(['completed', 'retracted'])(
+    'requires a resolved phase unless an item is retracted: %s',
+    (status) => {
+      expect(
+        RuntimeStreamEventSchema.safeParse({
+          event: 'assistant_message',
+          run_id: 'run-typed',
+          sequence: 2,
+          node: 'model',
+          item_id: 'answer-1',
+          phase: null,
+          status,
+          output_index: 0,
+          text: 'Provisional prose',
+        }).success
+      ).toBe(status === 'retracted')
+    }
+  )
 
-  it.each([null, 'commentary', 'final_answer'])('retracts a private item with no text: %s', (phase) => {
-    const result = safeParseRuntimeStreamEvent({
-      event: 'assistant_message', run_id: 'run-private', sequence: 2, node: 'model',
-      item_id: 'answer-private', phase, status: 'retracted', output_index: 0, text: '',
-    })
-    expect(result.success).toBe(true)
-    if (result.success && result.data.event === 'assistant_message') expect(result.data.text).toBe('')
-  })
+  it.each([null, 'commentary', 'final_answer'])(
+    'retracts a private item with no text: %s',
+    (phase) => {
+      const result = safeParseRuntimeStreamEvent({
+        event: 'assistant_message',
+        run_id: 'run-private',
+        sequence: 2,
+        node: 'model',
+        item_id: 'answer-private',
+        phase,
+        status: 'retracted',
+        output_index: 0,
+        text: '',
+      })
+      expect(result.success).toBe(true)
+      if (result.success && result.data.event === 'assistant_message')
+        expect(result.data.text).toBe('')
+    }
+  )
 
   it.each(['', ' \n\t'])('still rejects a completed item without visible text: %j', (text) => {
-    expect(safeParseRuntimeStreamEvent({
-      event: 'assistant_message', run_id: 'run-empty', sequence: 2, node: 'model',
-      item_id: 'answer-empty', phase: 'final_answer', status: 'completed', output_index: 0, text,
-    }).success).toBe(false)
+    expect(
+      safeParseRuntimeStreamEvent({
+        event: 'assistant_message',
+        run_id: 'run-empty',
+        sequence: 2,
+        node: 'model',
+        item_id: 'answer-empty',
+        phase: 'final_answer',
+        status: 'completed',
+        output_index: 0,
+        text,
+      }).success
+    ).toBe(false)
   })
 
   it('requires the canonical answer document to identify the final assistant item', () => {

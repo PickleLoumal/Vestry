@@ -6,7 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export interface SubscriptionOccurrenceBindingResponse {
-  occurrence_key: string
-  transaction_id: string
-}
+export type TableProfileColumns = { [key: string]: string }

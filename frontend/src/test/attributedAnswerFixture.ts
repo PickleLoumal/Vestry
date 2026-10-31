@@ -25,7 +25,7 @@ export const attributedAnswerFixture = (
       digest: HASH,
     },
     attribution: {
-      schema_version: 3,
+      schema_version: 4,
       graph_id: 'graph_run-typed',
       run_id: runId,
       session_id: sessionId,

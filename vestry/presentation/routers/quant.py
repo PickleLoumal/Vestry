@@ -26,9 +26,9 @@ from vestry.agents.quant.overview_period import (
     OverviewPeriodRangeError,
     QuantOverviewPeriodReader,
 )
+from vestry.domain.fx import MissingFxRatesError
 from vestry.domain.interfaces import IQuantAgent
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
-from vestry.ledger.repositories.fx import MissingFxRatesError
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 from vestry.presentation.dependencies import (

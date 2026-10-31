@@ -6,7 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export interface SubscriptionPauseIntervalResponse {
-  paused_from: string
-  resumed_on: string | null
+export interface EvidenceDerivationInput {
+  locator?: string | null
+  evidence_id?: string | null
 }

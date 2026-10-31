@@ -54,64 +54,6 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
-@lru_cache(maxsize=1)
-def _ledger_execution_row_models():
-    """Reuse the public commands at the coding-runtime composition boundary."""
-    from copy import deepcopy
-
-    from pydantic import ConfigDict, Field, create_model
-
-    from vestry.application.services.transaction_import_source import (
-        TransactionImportSource,
-    )
-    from vestry.ledger.business_date import ledger_business_date
-    from vestry.presentation.schemas.accounts import AccountCreateRequest
-    from vestry.presentation.schemas.categories import CategoryCreateRequest
-    from vestry.presentation.schemas.reconciliations import (
-        TargetBalanceReconcileRequest,
-    )
-    from vestry.presentation.schemas.transactions import TransactionCreateRequest
-
-    transaction = create_model(
-        "CodingTransactionCreate",
-        __base__=TransactionCreateRequest,
-        description=(str, Field(default="", max_length=500)),
-        transaction_date=(
-            TransactionCreateRequest.model_fields["transaction_date"].annotation,
-            Field(alias="date", default_factory=ledger_business_date),
-        ),
-        external_ref=(str | None, Field(default=None, max_length=255)),
-    )
-    target_fields = {
-        name: (field.annotation, deepcopy(field))
-        for name, field in TargetBalanceReconcileRequest.model_fields.items()
-        if name != "expected_current_balance"
-    }
-    target_fields["account_id"] = (str, Field(min_length=1))
-    correction_fields = dict(target_fields)
-    annotation, difference = correction_fields.pop("target_balance")
-    difference = deepcopy(difference)
-    difference.description = "Signed account-balance change as a decimal string"
-    correction_fields["difference_amount"] = (annotation, difference)
-    correction_fields["import_source"] = (TransactionImportSource | None, None)
-    config = ConfigDict(extra="forbid")
-    return {
-        "create_accounts": create_model(
-            "CodingAccountCreate", __base__=AccountCreateRequest, __config__=config
-        ),
-        "create_categories": create_model(
-            "CodingCategoryCreate", __base__=CategoryCreateRequest, __config__=config
-        ),
-        "create_transactions": transaction,
-        "reconcile_balances": create_model(
-            "CodingTargetBalance", __config__=config, **target_fields
-        ),
-        "correct_balances": create_model(
-            "CodingBalanceCorrection", __config__=config, **correction_fields
-        ),
-    }
-
-
 # =====================================================
 # Agent Factories (Singletons via lru_cache)
 # =====================================================
@@ -170,11 +112,11 @@ def get_proposal_service() -> ProposalService:
     """
     Get the proposal lifecycle service singleton.
     """
-    from vestry.agents.ledger.tools import create_default_proposal_service
-
-    return create_default_proposal_service(
-        market_data_provider=get_market_data_engine()
+    from vestry.application.services.ledger_commands.service import (
+        build_proposal_service,
     )
+
+    return build_proposal_service(market_data_provider=get_market_data_engine())
 
 
 @lru_cache(maxsize=1)
@@ -304,33 +246,56 @@ def get_analysis_workspace_service() -> AnalysisWorkspaceService:
         return (home,) if home.exists() else ()
 
     settings = get_settings()
-    database_environment = {
-        "VESTRY_LEDGER_DSN": settings.ledger_db_dsn.replace(
-            "postgresql+asyncpg://", "postgresql://", 1
-        ),
-        "VESTRY_RUNTIME_DSN": settings.runtime_dsn.replace(
-            "postgresql+asyncpg://", "postgresql://", 1
-        ),
-        "VESTRY_LEDGER_SCHEMA": settings.ledger_db_schema or "public",
-    }
-    if settings.runtime_mode == "local_app":
-        from vestry.desktop.embedded_pg import resolve_pg_bin_dir
+    from vestry.application.services.vql import build_domain_engine
+    from vestry.application.services.vql_commands import build_command_executor
+    from vestry.vql.catalog import describe_catalog
 
-        database_environment["VESTRY_PSQL"] = str(resolve_pg_bin_dir() / "psql")
-    from vestry.application.services.ledger_execution import LedgerExecutionService
+    async def query(arguments):
+        from vestry.orchestrator.vql_runtime import (
+            current_vql_context,
+            prepare_vql,
+            publish_vql_result,
+        )
 
-    return AnalysisWorkspaceService(
+        context = current_vql_context()
+        prepared = await prepare_vql(arguments, context, engine=query_engine)
+        bundle = await query_engine.execute_prepared(
+            prepared.handler_arguments["query"]
+        )
+        return await publish_vql_result(arguments, bundle, context)
+
+    async def write(arguments):
+        from vestry.orchestrator.vql_runtime import (
+            current_vql_context,
+            publish_vql_result,
+            write_reference_value,
+        )
+
+        context = current_vql_context()
+        bundle = await command_engine.execute(
+            arguments, resolve_reference=lambda ref: write_reference_value(ref, context)
+        )
+        return await publish_vql_result(arguments, bundle, current_vql_context())
+
+    def catalog(**selectors):
+        return describe_catalog(
+            query_engine.catalog, command_engine.commands.values(), **selectors
+        )
+
+    workspace = AnalysisWorkspaceService(
         Path(settings.analysis_workspace_root).expanduser(),
         read_roots=read_roots,
-        database_environment=lambda: dict(database_environment),
-        ledger_execute_operation=LedgerExecutionService(
-            market_data_provider=get_market_data_engine(),
-            row_models=_ledger_execution_row_models(),
-        ).execute,
+        domain_query=query,
+        domain_write=write,
+        domain_catalog=catalog,
         execution_policy=AnalysisExecutionPolicy(
             terminate_grace_seconds=settings.analysis_terminate_grace_seconds,
         ),
     )
+
+    query_engine = build_domain_engine(get_market_data_engine(), workspace)
+    command_engine = build_command_executor(get_market_data_engine())
+    return workspace
 
 
 _tool_definition_registry_build_lock = Lock()
@@ -341,7 +306,6 @@ def _build_tool_definition_registry():
     """Build the immutable tool definition registry once per process."""
     from vestry.orchestrator.tools import create_tool_registry
 
-    quant = get_quant_agent()
     market_data_provider = get_market_data_engine()
     proposal = get_proposal_service()
     dream_consolidation_service = get_dream_consolidation_service()
@@ -352,7 +316,6 @@ def _build_tool_definition_registry():
     if automation_service is None:
         raise RuntimeError("Automation tool owner is unavailable")
     return create_tool_registry(
-        quant_agent=quant,
         market_data_provider=market_data_provider,
         proposal_service=proposal,
         memory_tools=get_memories(),
@@ -407,46 +370,6 @@ def get_provider_registry() -> ProviderRegistry:
     return get_runtime_provider_registry()
 
 
-@lru_cache(maxsize=1)
-def get_bookkeeping_schema_provider():
-    async def _provider() -> list[str]:
-        from vestry.ledger.repositories.transaction import LedgerTransactionRepository
-        from vestry.ledger.tag_query import bookkeeping_tag_schema_lines
-
-        repo = LedgerTransactionRepository(
-            market_data_provider=get_market_data_engine()
-        )
-        accounts, categories = await asyncio.gather(
-            repo.get_account_identities(), repo.get_categories()
-        )
-
-        tag_lines = bookkeeping_tag_schema_lines()
-        account_lines = [
-            f"Account: {name}; id={account['id']}; "
-            f"ledger_id={account.get('ledger_id')}; "
-            f"currency={account.get('currency_code')}; type={account.get('type')}"
-            for account in accounts
-            if isinstance((name := account.get("name")), str) and name.strip()
-        ]
-        category_lines = [
-            f"Category [{category_type}]: {path}; id={category['id']}; "
-            f"leaf={bool(category.get('is_leaf'))}"
-            for category in categories
-            if isinstance(
-                (path := category.get("full_path") or category.get("name")), str
-            )
-            and path.strip()
-            and isinstance((category_type := category.get("type") or "unknown"), str)
-        ]
-        # Prompt keeps first 120 lines; emit tags before accounts/categories.
-        budget = 120 - len(tag_lines)
-        ac_cap = min(40, max(0, budget // 2))
-        cat_cap = max(0, budget - ac_cap)
-        return [*tag_lines, *account_lines[:ac_cap], *category_lines[:cat_cap]]
-
-    return _provider
-
-
 def _build_vestry_loop() -> VestryLoop:
     """Build the framework-free Vestry Loop from production services."""
     from vestry.attribution.evaluation import ShadowEvaluationRunner
@@ -490,7 +413,6 @@ def _build_vestry_loop() -> VestryLoop:
         services=build_loop_services(
             tool_registry=tool_registry,
             system_prompt_builder=build_unified_system_prompt,
-            bookkeeping_schema_provider=get_bookkeeping_schema_provider(),
             proposal_service=get_proposal_service(),
             memory_service=memory_service,
             memories=get_memories(),

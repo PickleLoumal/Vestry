@@ -7,14 +7,14 @@
  */
 
 /**
- * Monthly burn rate statistics.
+ * Statistics of monthly max(expense - income, 0); surplus months are zero.
  */
 export interface BurnRate {
-  /** Average monthly burn rate */
+  /** Mean of monthly max(expense - income, 0) */
   mean: number
-  /** Median monthly burn rate */
+  /** Median of monthly max(expense - income, 0) */
   median: number
-  /** Standard deviation */
+  /** Sample standard deviation of monthly max(expense - income, 0) */
   std: number
   /** Median Absolute Deviation - robust outlier metric */
   mad: number

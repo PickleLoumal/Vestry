@@ -31,6 +31,7 @@ export interface PostHocVerificationResult {
   interactionId: string
   graphId: string
   graphHash: string
+  projectionGraphHash?: string | null
   runId: string
   sessionId: string
   documentId: string

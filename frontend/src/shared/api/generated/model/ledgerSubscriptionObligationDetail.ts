@@ -5,7 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { LedgerSubscriptionObligationDetailSchedule } from './ledgerSubscriptionObligationDetailSchedule'
+import type { VestryPresentationSchemasFinancialWireSubscriptionScheduleRevisionResponse } from './vestryPresentationSchemasFinancialWireSubscriptionScheduleRevisionResponse'
 
 export interface LedgerSubscriptionObligationDetail {
   frequency: string
@@ -15,7 +15,7 @@ export interface LedgerSubscriptionObligationDetail {
   category_path?: string | null
   tags?: string[]
   auto_post: boolean
-  schedule: LedgerSubscriptionObligationDetailSchedule
+  schedule: VestryPresentationSchemasFinancialWireSubscriptionScheduleRevisionResponse
   source_url?: string | null
   active: boolean
 }

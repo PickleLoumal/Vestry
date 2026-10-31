@@ -8,6 +8,6 @@
 
 export interface LedgerCurrencyTotal {
   currency: string
-  amount: number
+  amount: string
   count: number
 }

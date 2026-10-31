@@ -7,21 +7,25 @@
  */
 import type { LedgerAccountReadItemCardNetwork } from './ledgerAccountReadItemCardNetwork'
 import type { LedgerAccountReadItemDebtClass } from './ledgerAccountReadItemDebtClass'
-import type { LedgerAccountReadItemLiquidityClass } from './ledgerAccountReadItemLiquidityClass'
 import type { LedgerAccountReadItemStatementPaymentStatus } from './ledgerAccountReadItemStatementPaymentStatus'
+import type { LedgerAccountReadItemType } from './ledgerAccountReadItemType'
 
 export interface LedgerAccountReadItem {
   id: string
   name: string
-  type: string
+  /** Stored account classification, independent of the account name and balance sign. A credit card with a positive balance remains credit_card. */
+  type: LedgerAccountReadItemType
   currency_code: string
+  /** Posted journal balance in currency_code, including the opening balance as of the observation date. This is the account position used for net worth. Positive credit-card balances are accounting credits; negative balances are liabilities. Unposted installment commitments and statement settlement amounts are separate measures. */
+  posted_balance: number
+  /** Current balance in currency_code. For credit cards this is posted ledger balance minus unposted installment commitments: positive means overpayment, negative means accounting liability. It is not the statement amount due or the posted balance used by net-worth positions. */
   current_balance: number
   statement_payment_status?: LedgerAccountReadItemStatementPaymentStatus
   /** Unposted installment commitments in the account currency. For credit cards, current_balance is posted ledger balance minus this amount; net-worth asset breakdowns use posted balances and carry installments separately as liabilities. */
   installment_outstanding_amount?: number | null
   opening_balance_as_of?: string | null
-  account_role?: string | null
-  liquidity_class?: LedgerAccountReadItemLiquidityClass
+  /** Whether the account is designated as liquid. Only positive balances of included asset accounts contribute to liquid assets. This flag does not establish a specific withdrawal date or investment risk. */
+  is_liquid?: boolean
   debt_class?: LedgerAccountReadItemDebtClass
   include_net_worth: boolean
   is_system?: boolean

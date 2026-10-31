@@ -12,22 +12,24 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
+from vestry.application.services.ledger_commands.context import CommandRequestContext
+from vestry.application.services.ledger_commands.service import submit_proposal
 from vestry.application.services.ledger_history_action import (
-    LedgerHistoryProposalRequest,
+    LedgerHistoryPreviewReference,
     LedgerHistoryReadRequest,
     LedgerHistoryReadResult,
-    propose_ledger_history,
+    prepare_ledger_history,
     read_ledger_history,
 )
 from vestry.application.services.ledger_history_repair import LedgerRepairConflict
 from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.application.services.proposal_models import GroupedProposalToolResult
 from vestry.application.services.proposals import ProposalService
+from vestry.domain.fx import MissingFxRatesError
 from vestry.ledger.analysis_scope import CategoryView, FinancialAnalysisScope
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
-from vestry.ledger.repositories.fx import MissingFxRatesError
 from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.presentation.dependencies import (
@@ -74,19 +76,23 @@ async def preview_ledger_history(
 
 @router.post("/history/proposals", response_model=GroupedProposalToolResult)
 async def propose_ledger_history_repair(
-    request: LedgerHistoryProposalRequest,
+    request: LedgerHistoryPreviewReference,
     session_id: UUID = Query(...),
     current_user: CurrentUser = Depends(get_current_user),
     proposal_service: ProposalService = Depends(get_proposal_service),
 ) -> GroupedProposalToolResult:
     try:
         with ledger_owner_scope(current_user.actor):
-            result = await propose_ledger_history(
+            prepared = await prepare_ledger_history(
                 request,
                 owner=current_user.actor,
                 session_id=str(session_id),
-                proposal_service=proposal_service,
             )
+        result = await submit_proposal(
+            prepared,
+            proposal_service=proposal_service,
+            context=CommandRequestContext(str(session_id), current_user.actor),
+        )
         return GroupedProposalToolResult.model_validate(result)
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
@@ -238,7 +244,12 @@ async def get_ledger_cashflow(
         as_of=ledger_business_date(),
     )
     try:
-        items = await repo.get_monthly_cashflow(window=window)
+        scope = FinancialAnalysisScope.create(
+            ledger_id=await repo.resolved_ledger_id(),
+            window=window,
+            reporting_currency=await repo.get_reporting_currency(),
+        )
+        items = await repo.get_monthly_cashflow(scope=scope)
     except MissingFxRatesError as exc:
         raise missing_fx_http_exception(exc) from exc
     return {"items": items, "total": len(items), "window": window.metadata()}

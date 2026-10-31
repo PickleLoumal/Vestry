@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { LedgerSubscriptionObligationDetail } from './ledgerSubscriptionObligationDetail'
+import type { LedgerSubscriptionUpcomingPaymentItemAccountType } from './ledgerSubscriptionUpcomingPaymentItemAccountType'
 import type { LedgerSubscriptionUpcomingPaymentItemCardNetwork } from './ledgerSubscriptionUpcomingPaymentItemCardNetwork'
 import type { LedgerSubscriptionUpcomingPaymentItemPaymentEffect } from './ledgerSubscriptionUpcomingPaymentItemPaymentEffect'
 import type { LedgerSubscriptionUpcomingPaymentItemStatus } from './ledgerSubscriptionUpcomingPaymentItemStatus'
@@ -15,14 +16,14 @@ export interface LedgerSubscriptionUpcomingPaymentItem {
   account_name: string
   card_network: LedgerSubscriptionUpcomingPaymentItemCardNetwork
   card_last4?: string | null
-  account_type?: string | null
+  account_type?: LedgerSubscriptionUpcomingPaymentItemAccountType
   payment_effect: LedgerSubscriptionUpcomingPaymentItemPaymentEffect
   projected_statement_date?: string | null
   projected_payment_due_date?: string | null
   source_id: string
   occurrence_key: string
   name: string
-  amount: number
+  amount: string
   currency: string
   due_date: string
   status: LedgerSubscriptionUpcomingPaymentItemStatus

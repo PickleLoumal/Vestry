@@ -5,11 +5,14 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { FlowPeriod } from './flowPeriod'
 
 /**
  * Current calendar month-to-date income vs same day-range in the previous month.
  */
 export interface IncomeMtdMonthComparison {
+  current_period: FlowPeriod
+  prior_period: FlowPeriod
   /** Sum of income from month-start through today (reporting currency) */
   current_mtd_income?: number
   /** Sum of income from prior month 1st through the matching calendar day (clamped to that month's length) */

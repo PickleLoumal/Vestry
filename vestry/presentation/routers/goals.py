@@ -12,12 +12,12 @@ from vestry.application.services.goal_funding_contract import (
     GoalFundingBindingActionability,
     GoalTransferQuote,
 )
+from vestry.domain.fx import MissingFxRatesError
 from vestry.domain.goals import (
     GoalCommandStateConflictError,
     GoalIdempotencyConflictError,
 )
 from vestry.ledger.business_date import ledger_business_date
-from vestry.ledger.repositories.fx import MissingFxRatesError
 from vestry.logging import get_logger
 from vestry.presentation.dependencies import get_current_user
 from vestry.presentation.dependencies.providers import get_market_data_engine

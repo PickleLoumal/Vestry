@@ -25,6 +25,7 @@ export interface TransactionUpdateRequest {
   fx_fee_currency?: string | null
   fx_rate_source?: string | null
   description?: string | null
+  notes?: string | null
   date?: string | null
   source_account_id?: string | null
   destination_account_id?: string | null

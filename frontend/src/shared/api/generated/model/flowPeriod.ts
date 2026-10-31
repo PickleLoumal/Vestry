@@ -6,4 +6,10 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type ValidationErrorCtx = { [key: string]: unknown }
+/**
+ * Inclusive transaction-date bounds owned by the financial calculation.
+ */
+export interface FlowPeriod {
+  start_date: string
+  end_date: string
+}

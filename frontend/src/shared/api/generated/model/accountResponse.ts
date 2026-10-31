@@ -8,7 +8,6 @@
 import type { AccountBalanceChangesResponse } from './accountBalanceChangesResponse'
 import type { AccountResponseCardNetwork } from './accountResponseCardNetwork'
 import type { AccountResponseDebtClass } from './accountResponseDebtClass'
-import type { AccountResponseLiquidityClass } from './accountResponseLiquidityClass'
 import type { CreditCardProfileResponse } from './creditCardProfileResponse'
 
 /**
@@ -21,7 +20,7 @@ export interface AccountResponse {
   name: string
   /** Primary account type (asset, liability, or credit_card) */
   type: string
-  liquidity_class?: AccountResponseLiquidityClass
+  is_liquid: boolean
   debt_class?: AccountResponseDebtClass
   /** Currency code */
   currency_code: string
@@ -34,8 +33,6 @@ export interface AccountResponse {
   opening_balance_as_of?: string | null
   /** When this account was archived; null for active accounts. */
   archived_at?: string | null
-  /** Account role */
-  account_role?: string | null
   /** Include in net worth */
   include_net_worth: boolean
   /** Whether this account is managed by a Vestry system workflow */

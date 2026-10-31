@@ -613,7 +613,7 @@ describe('ThinkingBlock', () => {
                 type: 'checking',
                 currency_code: 'HKD',
                 current_balance: 28450.25,
-                account_role: 'operating',
+
                 include_net_worth: true,
                 last_activity_date: '2026-08-15',
               },
@@ -623,7 +623,7 @@ describe('ThinkingBlock', () => {
                 type: 'credit_card',
                 currency_code: 'HKD',
                 current_balance: -1520,
-                account_role: 'liability',
+
                 include_net_worth: true,
                 last_activity_date: '2026-08-14',
               },

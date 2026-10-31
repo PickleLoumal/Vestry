@@ -14,7 +14,7 @@ export interface LedgerPaymentOccurrenceItem {
   occurrence_date: string
   status: LedgerPaymentOccurrenceItemStatus
   name: string
-  amount: number
+  amount: string
   currency: string
   account_id: string
   category_id?: string | null

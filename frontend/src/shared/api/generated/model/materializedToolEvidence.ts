@@ -14,6 +14,7 @@ import type { EvidenceItem } from './evidenceItem'
 export interface MaterializedToolEvidence {
   /** @pattern ^v[1-9][0-9]*$ */
   model_ref: string
+  locator?: string | null
   handle: EvidenceHandle
   item: EvidenceItem
 }

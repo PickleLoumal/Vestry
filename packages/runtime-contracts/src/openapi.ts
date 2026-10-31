@@ -212,7 +212,7 @@ export interface paths {
         put?: never;
         /**
          * Pairing Qr
-         * @description Issue a binding only from the authenticated desktop loopback interface.
+         * @description Issue a binding only from the authenticated local desktop interface.
          */
         post: operations["pairing_qr_sync_pairing_qr_post"];
         delete?: never;
@@ -4613,8 +4613,11 @@ export interface components {
              * @enum {string}
              */
             account_type: "asset" | "liability" | "credit_card";
-            /** Liquidity Class */
-            liquidity_class?: ("cash" | "marketable" | "restricted" | "illiquid" | "unclassified") | null;
+            /**
+             * Is Liquid
+             * @default true
+             */
+            is_liquid: boolean;
             /** Debt Class */
             debt_class?: ("mortgage" | "other" | "unclassified") | null;
             /** Currency Code */
@@ -4650,7 +4653,7 @@ export interface components {
              * @description Safe display-only last four digits of the payment card
              */
             card_last4?: string | null;
-            /** @description Required for credit_card accounts; provide closing_date and due_date as concrete dates. */
+            /** @description Optional credit card metadata; when a billing calendar is known, provide closing_date and due_date together. */
             credit_card?: components["schemas"]["CreditCardProfileInput"] | null;
             /** @description Optional confirmed previous statement to seed a new credit card */
             seed_statement?: components["schemas"]["CreditCardSeedStatementInput"] | null;
@@ -4840,8 +4843,8 @@ export interface components {
              * @description Primary account type (asset, liability, or credit_card)
              */
             type: string;
-            /** Liquidity Class */
-            liquidity_class?: ("cash" | "marketable" | "restricted" | "illiquid" | "unclassified") | null;
+            /** Is Liquid */
+            is_liquid: boolean;
             /** Debt Class */
             debt_class?: ("mortgage" | "other" | "unclassified") | null;
             /**
@@ -4871,11 +4874,6 @@ export interface components {
              * @description When this account was archived; null for active accounts.
              */
             archived_at?: string | null;
-            /**
-             * Account Role
-             * @description Account role
-             */
-            account_role?: string | null;
             /**
              * Include Net Worth
              * @description Include in net worth
@@ -4948,8 +4946,11 @@ export interface components {
              * @description Primary account type (asset, liability, or credit_card)
              */
             account_type?: ("asset" | "liability" | "credit_card") | null;
-            /** Liquidity Class */
-            liquidity_class?: ("cash" | "marketable" | "restricted" | "illiquid" | "unclassified") | null;
+            /**
+             * Is Liquid
+             * @default true
+             */
+            is_liquid: boolean;
             /** Debt Class */
             debt_class?: ("mortgage" | "other" | "unclassified") | null;
             /**
@@ -5430,8 +5431,11 @@ export interface components {
             account_type?: ("asset" | "liability" | "credit_card") | null;
             /** Account Currency */
             account_currency?: string | null;
-            /** Liquidity Class */
-            liquidity_class?: ("cash" | "marketable" | "restricted" | "illiquid" | "unclassified") | null;
+            /**
+             * Is Liquid
+             * @default false
+             */
+            is_liquid: boolean;
             /** Debt Class */
             debt_class?: ("mortgage" | "other" | "unclassified") | null;
             /** Name */
@@ -5921,6 +5925,7 @@ export interface components {
         Body_upload_chat_attachment_agents_sessions__session_id__attachments_post: {
             /**
              * File
+             * Format: binary
              * @description Chat workspace file
              */
             file: string;
@@ -5929,6 +5934,7 @@ export interface components {
         Body_upload_csv_imports_csv_post: {
             /**
              * File
+             * Format: binary
              * @description Transaction CSV file
              */
             file: string;
@@ -5947,7 +5953,10 @@ export interface components {
         };
         /** Body_upload_user_avatar_auth_me_avatar_post */
         Body_upload_user_avatar_auth_me_avatar_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** BookkeepingActivityDay */
@@ -5987,7 +5996,10 @@ export interface components {
             amount: string;
             /** Currency */
             currency: string;
-            /** Date */
+            /**
+             * Date
+             * Format: date
+             */
             date: string;
             /** Score */
             score?: number | null;
@@ -6033,11 +6045,24 @@ export interface components {
         BudgetAllocationStatistics: {
             /** Months */
             months: string[];
-            /** Mean Amount */
+            /** Calculation */
+            calculation: {
+                [key: string]: unknown;
+            };
+            /**
+             * Mean Amount
+             * @description Mean complete-month spending in the reporting currency.
+             */
             mean_amount: number;
-            /** Three Month Average Amount */
+            /**
+             * Three Month Average Amount
+             * @description Mean spending over the latest three complete calendar months.
+             */
             three_month_average_amount: number;
-            /** Standard Deviation Amount */
+            /**
+             * Standard Deviation Amount
+             * @description Population standard deviation of complete-month spending.
+             */
             standard_deviation_amount: number;
             /** Coefficient Of Variation */
             coefficient_of_variation: number | null;
@@ -6230,7 +6255,10 @@ export interface components {
             categories?: components["schemas"]["BudgetHistoryCategorySpending"][] | null;
             /** Total Amount */
             total_amount: number;
-            /** Utilization Pct */
+            /**
+             * Utilization Pct
+             * @description Actual budget utilization: spent / allocated budget * 100; monetary usage, not elapsed calendar time.
+             */
             utilization_pct: number;
             /** Currency */
             currency: string;
@@ -6260,7 +6288,10 @@ export interface components {
             start_month: string;
             /** End Month */
             end_month: string;
-            /** As Of */
+            /**
+             * As Of
+             * Format: date
+             */
             as_of: string;
             /** Timezone */
             timezone: string;
@@ -6302,7 +6333,10 @@ export interface components {
             start_month: string;
             /** End Month */
             end_month: string;
-            /** As Of Date */
+            /**
+             * As Of Date
+             * Format: date
+             */
             as_of_date: string;
             /** Points */
             points: components["schemas"]["BudgetHistoryPoint"][];
@@ -6351,6 +6385,13 @@ export interface components {
             effective_month: string;
             /** Total Amount */
             total_amount: number;
+            /**
+             * Period Month Count
+             * @description Duration of this calendar-month budget. Divide a period amount by this duration to obtain a monthly rate.
+             * @default 1
+             * @constant
+             */
+            period_month_count: 1;
             /** Currency */
             currency: string;
             /** Allocated Amount */
@@ -6363,17 +6404,35 @@ export interface components {
             spent: number;
             /** Remaining */
             remaining: number;
-            /** Utilization Pct */
+            /**
+             * Utilization Pct
+             * @description Actual budget utilization: spent / allocated budget * 100; monetary usage, not elapsed calendar time.
+             */
             utilization_pct: number;
-            /** Period Start */
+            /**
+             * Period Start
+             * Format: date
+             */
             period_start: string;
-            /** Period End */
+            /**
+             * Period End
+             * Format: date
+             */
             period_end: string;
-            /** As Of Date */
+            /**
+             * As Of Date
+             * Format: date
+             */
             as_of_date: string;
-            /** Period Day Count */
+            /**
+             * Period Day Count
+             * @description Total calendar days in the budget period.
+             */
             period_day_count: number;
-            /** Elapsed Day Count */
+            /**
+             * Elapsed Day Count
+             * @description Calendar days elapsed in the budget period as of as_of_date.
+             */
             elapsed_day_count: number;
             /** Remaining Day Count */
             remaining_day_count: number;
@@ -6412,7 +6471,10 @@ export interface components {
             spent: number;
             /** Remaining */
             remaining: number;
-            /** Utilization Pct */
+            /**
+             * Utilization Pct
+             * @description Actual budget utilization: spent / allocated budget * 100; monetary usage, not elapsed calendar time.
+             */
             utilization_pct: number;
             /** Overspend Amount */
             overspend_amount: number;
@@ -6442,6 +6504,10 @@ export interface components {
         };
         /** BudgetPlanPace */
         BudgetPlanPace: {
+            /** Calculation */
+            calculation?: {
+                [key: string]: unknown;
+            } | null;
             /**
              * Health
              * @default unknown
@@ -6455,9 +6521,15 @@ export interface components {
             status: "on_pace" | "reserve" | "deficit" | "past" | "future" | "no_budget";
             /** Expected Amount */
             expected_amount: number;
-            /** Expected Pct */
+            /**
+             * Expected Pct
+             * @description Expected spending / total budget * 100, according to expected_basis (planned pace or historical blend).
+             */
             expected_pct: number;
-            /** Actual Pct */
+            /**
+             * Actual Pct
+             * @description Actual spending / total budget * 100.
+             */
             actual_pct: number;
             /** Delta Pct */
             delta_pct: number;
@@ -6548,7 +6620,10 @@ export interface components {
             entity_scope: string;
             /** Month */
             month: string;
-            /** As Of */
+            /**
+             * As Of
+             * Format: date
+             */
             as_of: string;
             /** Timezone */
             timezone: string;
@@ -6618,7 +6693,10 @@ export interface components {
             spent: number;
             /** Remaining */
             remaining: number;
-            /** Utilization Pct */
+            /**
+             * Utilization Pct
+             * @description Actual budget utilization: spent / allocated budget * 100; monetary usage, not elapsed calendar time.
+             */
             utilization_pct: number;
             /** Overspend Amount */
             overspend_amount: number;
@@ -6766,22 +6844,22 @@ export interface components {
         };
         /**
          * BurnRate
-         * @description Monthly burn rate statistics.
+         * @description Statistics of monthly max(expense - income, 0); surplus months are zero.
          */
         BurnRate: {
             /**
              * Mean
-             * @description Average monthly burn rate
+             * @description Mean of monthly max(expense - income, 0)
              */
             mean: number;
             /**
              * Median
-             * @description Median monthly burn rate
+             * @description Median of monthly max(expense - income, 0)
              */
             median: number;
             /**
              * Std
-             * @description Standard deviation
+             * @description Sample standard deviation of monthly max(expense - income, 0)
              */
             std: number;
             /**
@@ -6821,7 +6899,7 @@ export interface components {
              * Datatype
              * @enum {string}
              */
-            datatype: "string" | "date" | "datetime" | "boolean" | "identifier";
+            datatype: "string" | "date" | "datetime" | "boolean" | "identifier" | "null";
             semantic_key: components["schemas"]["LiteralSemanticKey"];
         };
         /**
@@ -6924,7 +7002,10 @@ export interface components {
          * @description Request payload for creating a category.
          */
         CategoryCreateRequest: {
-            /** Name */
+            /**
+             * Name
+             * @description Name within an income/expense type and parent. Different types or parents may share the same name; returned IDs identify each category.
+             */
             name: string;
             /**
              * Category Type
@@ -7255,6 +7336,7 @@ export interface components {
             byteLength: number;
             /** Contenthref */
             contentHref: string;
+            table?: components["schemas"]["TableProfile"] | null;
         };
         /** ChatGPTConnectionStatus */
         ChatGPTConnectionStatus: {
@@ -8962,6 +9044,38 @@ export interface components {
             /** Row Ids */
             row_ids: string[];
         };
+        /**
+         * DateBucketDerivationDraft
+         * @description Calendar truncation of a date or timestamp in its declared timezone.
+         */
+        DateBucketDerivationDraft: {
+            /**
+             * Kind
+             * @default date_bucket
+             * @constant
+             */
+            kind: "date_bucket";
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "year" | "quarter" | "month" | "week" | "day";
+            /**
+             * Timezone
+             * @default UTC
+             */
+            timezone: string;
+            /**
+             * Evaluator Version
+             * @default arrow-calendar-v1
+             * @constant
+             */
+            evaluator_version: "arrow-calendar-v1";
+            /** Inputs */
+            inputs: [
+                components["schemas"]["EvidenceDerivationInput"]
+            ];
+        };
         /** DecideDuplicateAction */
         DecideDuplicateAction: {
             /**
@@ -8976,13 +9090,6 @@ export interface components {
              * @enum {string}
              */
             decision: "confirmed_duplicate" | "not_duplicate";
-        };
-        /** DerivationInputObservation */
-        DerivationInputObservation: {
-            /** Locator */
-            locator?: string | null;
-            /** Alias */
-            alias?: string | null;
         };
         /**
          * DiagMonthResponse
@@ -9015,6 +9122,24 @@ export interface components {
             quant_ssot: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * DomainFunctionDerivationDraft
+         * @description One output of a versioned domain calculation over captured inputs.
+         */
+        DomainFunctionDerivationDraft: {
+            /**
+             * Kind
+             * @default domain_function
+             * @constant
+             */
+            kind: "domain_function";
+            /** Inputs */
+            inputs: [
+                components["schemas"]["EvidenceDerivationInput"]
+            ];
+            /** Output Path */
+            output_path: string;
         };
         /**
          * DreamProfileComparisonResponse
@@ -9227,6 +9352,13 @@ export interface components {
             /** Value */
             value: string | null;
         };
+        /** EvidenceDerivationInput */
+        EvidenceDerivationInput: {
+            /** Locator */
+            locator?: string | null;
+            /** Evidence Id */
+            evidence_id?: string | null;
+        };
         /**
          * EvidenceHandle
          * @description Run-local synthesis alias for a canonical evidence item.
@@ -9268,6 +9400,10 @@ export interface components {
             display_value: string;
             quantity?: components["schemas"]["CanonicalQuantity"] | null;
             literal?: components["schemas"]["CanonicalLiteral"] | null;
+            /** Structured */
+            structured?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | components["schemas"]["JsonValue"][] | null;
             /** Source Revision */
             source_revision: string;
             /** Locator */
@@ -9283,8 +9419,6 @@ export interface components {
              * @default []
              */
             presentations: components["schemas"]["QuantityPresentationTransform"][];
-            /** Fingerprint */
-            fingerprint: string;
             /** Source Span Ids */
             source_span_ids: string[];
             /** Metadata */
@@ -9331,6 +9465,10 @@ export interface components {
             /** Numeric Value */
             numeric_value?: string | null;
             literal?: components["schemas"]["CanonicalLiteral"] | null;
+            /** Structured */
+            structured?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | components["schemas"]["JsonValue"][] | null;
             /** Unit */
             unit?: string | null;
             /** Currency */
@@ -9385,7 +9523,8 @@ export interface components {
             semantic_role: "observation" | "goal_threshold" | "policy_threshold" | "formula_constant" | "conversion_factor";
             /** Allowed Display Quantums */
             allowed_display_quantums?: string[];
-            derivation?: components["schemas"]["VerifiableDerivationObservation"] | null;
+            /** Derivation */
+            derivation?: components["schemas"]["VerifiableDerivationObservation"] | components["schemas"]["DateBucketDerivationDraft"] | components["schemas"]["PeriodEquivalentDerivationDraft"] | components["schemas"]["LiteralExtremumDerivationDraft"] | components["schemas"]["DomainFunctionDerivationDraft"] | null;
             unresolved_derivation?: components["schemas"]["UnresolvedDerivationObservation"] | null;
         };
         /**
@@ -9407,40 +9546,37 @@ export interface components {
         ExpenseChartAverages: {
             /**
              * One Month Daily
-             * @description Mean of the 30 daily expense points (1M tab)
-             * @default 0
+             * @description Mean of the current daily expense series; null without a series
              */
-            one_month_daily: number;
+            one_month_daily?: number | null;
             /**
              * Three Month
-             * @description Mean monthly expense over the last 3 cash-flow months
-             * @default 0
+             * @description Mean monthly expense over the last 3 cash-flow months; null when fewer than 3 months are available
              */
-            three_month: number;
+            three_month?: number | null;
             /**
              * Six Month
-             * @description Mean monthly expense over the last 6 cash-flow months
-             * @default 0
+             * @description Mean monthly expense over the last 6 cash-flow months; null when fewer than 6 months are available
              */
-            six_month: number;
+            six_month?: number | null;
             /**
              * One Year
-             * @description Mean monthly expense over the last 12 cash-flow months
-             * @default 0
+             * @description Mean monthly expense over the last 12 cash-flow months; null when fewer than 12 months are available
              */
-            one_year: number;
+            one_year?: number | null;
             /**
              * All Months
-             * @description Mean monthly expense across all months in the cash-flow series
-             * @default 0
+             * @description Mean monthly expense across all months in the cash-flow series; null when the series is empty
              */
-            all_months: number;
+            all_months?: number | null;
         };
         /**
          * ExpenseMtdMonthComparison
          * @description Current month-to-date expense versus the prior month's same day range.
          */
         ExpenseMtdMonthComparison: {
+            current_period: components["schemas"]["FlowPeriod"];
+            prior_period: components["schemas"]["FlowPeriod"];
             /**
              * Current Mtd Expense
              * @description Sum of expenses from month-start through today in reporting currency
@@ -9482,7 +9618,7 @@ export interface components {
         };
         /**
          * ExpenseOverviewDayPoint
-         * @description One day in the rolling 30-day expense overview (ledger reporting currency).
+         * @description One expense day with the prior month's calendar-aligned comparison.
          */
         ExpenseOverviewDayPoint: {
             /**
@@ -9497,7 +9633,7 @@ export interface components {
             expense: number;
             /**
              * Prior Period Expense
-             * @description Expense on the day 30 calendar days earlier (prior rolling window)
+             * @description Expense on the same day-of-month in the prior month, clamped to its end
              */
             prior_period_expense: number;
             /**
@@ -9507,7 +9643,7 @@ export interface components {
             by_category?: components["schemas"]["ExpenseOverviewDayCategory"][];
             /**
              * Prior By Category
-             * @description Category breakdown for the comparison calendar day (30 days earlier)
+             * @description Category breakdown for the prior month's aligned calendar day
              */
             prior_by_category?: components["schemas"]["ExpenseOverviewDayCategory"][];
         };
@@ -9516,23 +9652,25 @@ export interface components {
          * @description Daily expense series for the overview 1M tab.
          */
         ExpenseOverviewOneMonth: {
+            current_period: components["schemas"]["FlowPeriod"];
+            prior_period: components["schemas"]["FlowPeriod"];
             /** Days */
             days?: components["schemas"]["ExpenseOverviewDayPoint"][];
             /**
              * Daily Average Expense
-             * @description Mean daily expense across the 30-day window
+             * @description Current-period expense divided by its calendar-day count
              * @default 0
              */
             daily_average_expense: number;
             /**
              * Current Window Total Expense
-             * @description Sum of daily expenses in the current 30-day window
+             * @description Recorded expense in current_period's inclusive date bounds
              * @default 0
              */
             current_window_total_expense: number;
             /**
              * Prior Window Total Expense
-             * @description Sum of daily expenses in the immediately preceding 30-day window
+             * @description Recorded expense in prior_period's inclusive date bounds
              * @default 0
              */
             prior_window_total_expense: number;
@@ -9867,19 +10005,36 @@ export interface components {
         FinancialStructure: {
             liquidity_coverage?: components["schemas"]["LiquidityCoverageMetric"] | null;
             /** Mortgage Debt */
-            mortgage_debt?: number | string | null;
-            /** Other Debt */
-            other_debt?: number | string | null;
+            mortgage_debt?: (number | string) | null;
+            /**
+             * Other Debt
+             * @description Total non-mortgage liabilities: posted account liabilities, including negative asset balances, plus remaining installment commitments. This is a cross-account total, not a bank-card balance or amount due.
+             */
+            other_debt?: (number | string) | null;
             /**
              * Installment Commitments
-             * @description Remaining installment commitments not yet posted into account balances
+             * @description Contractual remaining installment obligations, included in total liabilities as separate positions from posted account balances
              * @default 0
              */
             installment_commitments: number | string;
             /** Liquid Assets */
-            liquid_assets: number | string | null;
-            /** Cash Assets */
-            cash_assets?: number | string | null;
+            liquid_assets: (number | string) | null;
+        };
+        /**
+         * FlowPeriod
+         * @description Inclusive transaction-date bounds owned by the financial calculation.
+         */
+        FlowPeriod: {
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
         };
         /** GlobalSearchGroup */
         GlobalSearchGroup: {
@@ -11395,6 +11550,8 @@ export interface components {
          * @description Current calendar month-to-date income vs same day-range in the previous month.
          */
         IncomeMtdMonthComparison: {
+            current_period: components["schemas"]["FlowPeriod"];
+            prior_period: components["schemas"]["FlowPeriod"];
             /**
              * Current Mtd Income
              * @description Sum of income from month-start through today (reporting currency)
@@ -11410,7 +11567,7 @@ export interface components {
         };
         /**
          * IncomeOverviewDayPoint
-         * @description One day in the rolling 30-day income overview (ledger reporting currency).
+         * @description One income day with the prior month's calendar-aligned comparison.
          */
         IncomeOverviewDayPoint: {
             /**
@@ -11425,7 +11582,7 @@ export interface components {
             income: number;
             /**
              * Prior Period Income
-             * @description Income on the day 30 calendar days earlier (prior rolling window)
+             * @description Income on the same day-of-month in the prior month, clamped to its end
              */
             prior_period_income: number;
             /**
@@ -11435,7 +11592,7 @@ export interface components {
             by_category?: components["schemas"]["ExpenseOverviewDayCategory"][];
             /**
              * Prior By Category
-             * @description Category breakdown for the comparison calendar day (30 days earlier)
+             * @description Category breakdown for the prior month's aligned calendar day
              */
             prior_by_category?: components["schemas"]["ExpenseOverviewDayCategory"][];
         };
@@ -11444,23 +11601,25 @@ export interface components {
          * @description Daily income series for the overview 1M tab (mirror of expense overview).
          */
         IncomeOverviewOneMonth: {
+            current_period: components["schemas"]["FlowPeriod"];
+            prior_period: components["schemas"]["FlowPeriod"];
             /** Days */
             days?: components["schemas"]["IncomeOverviewDayPoint"][];
             /**
              * Daily Average Income
-             * @description Mean daily income across the 30-day window
+             * @description Current-period income divided by its calendar-day count
              * @default 0
              */
             daily_average_income: number;
             /**
              * Current Window Total Income
-             * @description Sum of daily income in the current 30-day window
+             * @description Recorded income in current_period's inclusive date bounds
              * @default 0
              */
             current_window_total_income: number;
             /**
              * Prior Window Total Income
-             * @description Sum of daily income in the immediately preceding 30-day window
+             * @description Recorded income in prior_period's inclusive date bounds
              * @default 0
              */
             prior_window_total_income: number;
@@ -11516,16 +11675,16 @@ export interface components {
             name: string;
             amount_basis: components["schemas"]["InstallmentAmountBasis"];
             /** Amount */
-            amount: number;
+            amount: number | string;
             /** @default none */
             fee_basis: components["schemas"]["InstallmentFeeBasis"];
             /** Fee Amount */
-            fee_amount?: number | null;
+            fee_amount?: number | string | null;
             /**
              * Regular Payment Amount
              * @description Optional assertion, never an independent accounting input
              */
-            regular_payment_amount?: number | null;
+            regular_payment_amount?: number | string | null;
             /** Currency */
             currency: string;
             /**
@@ -11672,16 +11831,16 @@ export interface components {
             name: string;
             amount_basis: components["schemas"]["InstallmentAmountBasis"];
             /** Amount */
-            amount: number;
+            amount: number | string;
             /** @default none */
             fee_basis: components["schemas"]["InstallmentFeeBasis"];
             /** Fee Amount */
-            fee_amount?: number | null;
+            fee_amount?: number | string | null;
             /**
              * Regular Payment Amount
              * @description Optional assertion, never an independent accounting input
              */
-            regular_payment_amount?: number | null;
+            regular_payment_amount?: number | string | null;
             /** Currency */
             currency: string;
             /**
@@ -11772,7 +11931,10 @@ export interface components {
              * @enum {string}
              */
             frequency: "weekly" | "monthly" | "yearly";
-            /** Start Date */
+            /**
+             * Start Date
+             * Format: date
+             */
             start_date: string;
             /** Next Due Date */
             next_due_date?: string | null;
@@ -11860,7 +12022,10 @@ export interface components {
             remaining_principal?: number | null;
             /** Remaining Fee */
             remaining_fee?: number | null;
-            /** Start Date */
+            /**
+             * Start Date
+             * Format: date
+             */
             start_date: string;
             /** Next Due Date */
             next_due_date?: string | null;
@@ -11916,7 +12081,10 @@ export interface components {
         InstallmentScheduleItem: {
             /** Sequence */
             sequence: number;
-            /** Due Date */
+            /**
+             * Due Date
+             * Format: date
+             */
             due_date: string;
             /** Total */
             total: number;
@@ -11941,16 +12109,16 @@ export interface components {
             name: string;
             amount_basis: components["schemas"]["InstallmentAmountBasis"];
             /** Amount */
-            amount: number;
+            amount: number | string;
             /** @default none */
             fee_basis: components["schemas"]["InstallmentFeeBasis"];
             /** Fee Amount */
-            fee_amount?: number | null;
+            fee_amount?: number | string | null;
             /**
              * Regular Payment Amount
              * @description Optional assertion, never an independent accounting input
              */
-            regular_payment_amount?: number | null;
+            regular_payment_amount?: number | string | null;
             /** Currency */
             currency: string;
             /**
@@ -12053,11 +12221,23 @@ export interface components {
             id: string;
             /** Name */
             name: string;
-            /** Type */
-            type: string;
+            /**
+             * Type
+             * @description Stored account classification, independent of the account name and balance sign. A credit card with a positive balance remains credit_card.
+             * @enum {string}
+             */
+            type: "asset" | "liability" | "credit_card";
             /** Currency Code */
             currency_code: string;
-            /** Current Balance */
+            /**
+             * Posted Balance
+             * @description Posted journal balance in currency_code, including the opening balance as of the observation date. This is the account position used for net worth. Positive credit-card balances are accounting credits; negative balances are liabilities. Unposted installment commitments and statement settlement amounts are separate measures.
+             */
+            posted_balance: number;
+            /**
+             * Current Balance
+             * @description Current balance in currency_code. For credit cards this is posted ledger balance minus unposted installment commitments: positive means overpayment, negative means accounting liability. It is not the statement amount due or the posted balance used by net-worth positions.
+             */
             current_balance: number;
             /** Statement Payment Status */
             statement_payment_status?: ("payment_required" | "forecast_only" | "no_payment_required") | null;
@@ -12068,10 +12248,12 @@ export interface components {
             installment_outstanding_amount?: number | null;
             /** Opening Balance As Of */
             opening_balance_as_of?: string | null;
-            /** Account Role */
-            account_role?: string | null;
-            /** Liquidity Class */
-            liquidity_class?: ("cash" | "marketable" | "restricted" | "illiquid" | "unclassified") | null;
+            /**
+             * Is Liquid
+             * @description Whether the account is designated as liquid. Only positive balances of included asset accounts contribute to liquid assets. This flag does not establish a specific withdrawal date or investment risk.
+             * @default false
+             */
+            is_liquid: boolean;
             /** Debt Class */
             debt_class?: ("mortgage" | "other" | "unclassified") | null;
             /** Include Net Worth */
@@ -12141,15 +12323,15 @@ export interface components {
             /** Source Status */
             source_status: string;
             /** Settlement Remaining Due */
-            settlement_remaining_due: number;
+            settlement_remaining_due: string;
             /** Remaining Due */
-            remaining_due: number;
+            remaining_due: string;
             /** Statement Balance */
-            statement_balance?: number | null;
+            statement_balance?: string | null;
             /** Minimum Payment Due */
-            minimum_payment_due?: number | null;
+            minimum_payment_due?: string | null;
             /** Paid Amount */
-            paid_amount?: number | null;
+            paid_amount?: string | null;
             /** Closing Date */
             closing_date?: string | null;
             /** Is Confirmed */
@@ -12209,7 +12391,7 @@ export interface components {
             /** Card Last4 */
             card_last4?: string | null;
             /** Account Type */
-            account_type?: string | null;
+            account_type?: ("asset" | "liability" | "credit_card") | null;
             /**
              * Payment Effect
              * @enum {string}
@@ -12226,10 +12408,13 @@ export interface components {
             /** Name */
             name: string;
             /** Amount */
-            amount: number;
+            amount: string;
             /** Currency */
             currency: string;
-            /** Due Date */
+            /**
+             * Due Date
+             * Format: date
+             */
             due_date: string;
             /**
              * Status
@@ -12254,9 +12439,12 @@ export interface components {
             /** Currency */
             currency: string;
             /** Current Balance */
-            current_balance: string;
-            /** Liquidity Class */
-            liquidity_class?: ("cash" | "marketable" | "restricted" | "illiquid" | "unclassified") | null;
+            current_balance: number;
+            /**
+             * Is Liquid
+             * @default false
+             */
+            is_liquid: boolean;
             /** Managed By Goal Id */
             managed_by_goal_id?: string | null;
         };
@@ -12300,7 +12488,10 @@ export interface components {
             query_scope: components["schemas"]["LedgerCreditCardPaymentQueryScope"];
             /** Scope Fingerprint */
             scope_fingerprint: string;
-            /** As Of */
+            /**
+             * As Of
+             * Format: date
+             */
             as_of: string;
             /** Timezone */
             timezone: string;
@@ -12321,7 +12512,10 @@ export interface components {
             entity_scope: string;
             /** Account Id */
             account_id: string | null;
-            /** As Of */
+            /**
+             * As Of
+             * Format: date
+             */
             as_of: string;
             /** Timezone */
             timezone: string;
@@ -12334,20 +12528,26 @@ export interface components {
         LedgerCreditCardPaymentStatement: {
             /** Statement Id */
             statement_id: string;
-            /** Closing Date */
+            /**
+             * Closing Date
+             * Format: date
+             */
             closing_date: string;
-            /** Due Date */
+            /**
+             * Due Date
+             * Format: date
+             */
             due_date: string;
             /** Statement Balance */
-            statement_balance: string;
+            statement_balance: number;
             /** Remaining Due */
-            remaining_due: string;
+            remaining_due: number;
             /** Minimum Payment Due */
-            minimum_payment_due: string;
+            minimum_payment_due: number;
             /** Paid Amount */
-            paid_amount: string;
+            paid_amount: number;
             /** Cash Paid Amount */
-            cash_paid_amount: string;
+            cash_paid_amount: number;
             /** Is Confirmed */
             is_confirmed: boolean;
             /**
@@ -12384,12 +12584,12 @@ export interface components {
             /** Currency */
             currency: string;
             /** Amount */
-            amount: number;
+            amount: string;
             /** Count */
             count: number;
         };
-        /** LedgerHistoryProposalRequest */
-        LedgerHistoryProposalRequest: {
+        /** LedgerHistoryPreviewReference */
+        LedgerHistoryPreviewReference: {
             /** Preview Ref */
             preview_ref: string;
         };
@@ -12474,11 +12674,11 @@ export interface components {
             /** Remaining Payments */
             remaining_payments: number;
             /** Total Amount */
-            total_amount?: number | null;
+            total_amount?: string | null;
             /** Original Amount */
-            original_amount?: number | null;
+            original_amount?: string | null;
             /** Fee Per Period */
-            fee_per_period?: number | null;
+            fee_per_period?: string | null;
             /** Source Transaction Id */
             source_transaction_id?: string | null;
         };
@@ -12496,7 +12696,7 @@ export interface components {
             /** Card Last4 */
             card_last4?: string | null;
             /** Account Type */
-            account_type?: string | null;
+            account_type?: ("asset" | "liability" | "credit_card") | null;
             /**
              * Payment Effect
              * @enum {string}
@@ -12513,10 +12713,13 @@ export interface components {
             /** Name */
             name: string;
             /** Amount */
-            amount: number;
+            amount: string;
             /** Currency */
             currency: string;
-            /** Due Date */
+            /**
+             * Due Date
+             * Format: date
+             */
             due_date: string;
             /**
              * Status
@@ -12574,11 +12777,20 @@ export interface components {
             ledger_id: string;
             /** Entity Scope */
             entity_scope: string;
-            /** As Of */
+            /**
+             * As Of
+             * Format: date
+             */
             as_of: string;
-            /** Horizon Start */
+            /**
+             * Horizon Start
+             * Format: date
+             */
             horizon_start: string;
-            /** Horizon Date */
+            /**
+             * Horizon Date
+             * Format: date
+             */
             horizon_date: string;
             /** Timezone */
             timezone: string;
@@ -12598,7 +12810,10 @@ export interface components {
             source_type: "installment" | "subscription";
             /** Source Id */
             source_id: string;
-            /** Occurrence Date */
+            /**
+             * Occurrence Date
+             * Format: date
+             */
             occurrence_date: string;
             /**
              * Status
@@ -12608,7 +12823,7 @@ export interface components {
             /** Name */
             name: string;
             /** Amount */
-            amount: number;
+            amount: string;
             /** Currency */
             currency: string;
             /** Account Id */
@@ -12630,11 +12845,20 @@ export interface components {
             items: components["schemas"]["LedgerPaymentOccurrenceItem"][];
             /** Count */
             count: number;
-            /** Start Date */
+            /**
+             * Start Date
+             * Format: date
+             */
             start_date: string;
-            /** End Date */
+            /**
+             * End Date
+             * Format: date
+             */
             end_date: string;
-            /** As Of */
+            /**
+             * As Of
+             * Format: date
+             */
             as_of: string;
         };
         /** LedgerPendingCardStatement */
@@ -12643,9 +12867,15 @@ export interface components {
             id: string;
             /** Account Id */
             account_id: string;
-            /** Due Date */
+            /**
+             * Due Date
+             * Format: date
+             */
             due_date: string;
-            /** Closing Date */
+            /**
+             * Closing Date
+             * Format: date
+             */
             closing_date: string;
             /** Statement Balance */
             statement_balance: number;
@@ -12689,13 +12919,18 @@ export interface components {
             /** Id */
             id: string;
             /** Amount */
-            amount: number;
+            amount: string;
             /** Currency */
             currency: string;
-            /** Transaction Date */
+            /**
+             * Transaction Date
+             * Format: date
+             */
             transaction_date: string;
             /** Description */
             description: string;
+            /** Notes */
+            notes?: string | null;
             /** Source Account Id */
             source_account_id?: string | null;
             /** Source Account */
@@ -12789,10 +13024,7 @@ export interface components {
             tags?: string[];
             /** Auto Post */
             auto_post: boolean;
-            /** Schedule */
-            schedule: {
-                [key: string]: unknown;
-            };
+            schedule: components["schemas"]["vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"];
             /** Source Url */
             source_url?: string | null;
             /** Active */
@@ -12800,11 +13032,18 @@ export interface components {
         };
         /** LedgerSubscriptionQueryScope */
         LedgerSubscriptionQueryScope: {
+            /** Relational Predicates */
+            relational_predicates?: {
+                [key: string]: unknown;
+            }[];
             /** Ledger Id */
             ledger_id: string;
             /** Entity Scope */
             entity_scope: string;
-            /** As Of */
+            /**
+             * As Of
+             * Format: date
+             */
             as_of: string;
             /** Timezone */
             timezone: string;
@@ -12832,24 +13071,71 @@ export interface components {
             name: string;
             /** Source Url */
             source_url?: string | null;
-            /** Amount */
+            /** Icon Source */
+            icon_source?: string | null;
+            /** Icon Key */
+            icon_key?: string | null;
+            /** Icon Url */
+            icon_url?: string | null;
+            /**
+             * Amount
+             * @description Contract charge for one recurrence, in the contract currency.
+             */
             amount: number;
             /** Currency */
             currency: string;
-            /** Frequency */
-            frequency: string;
+            schedule: components["schemas"]["vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"];
+            /** Schedule Revisions */
+            schedule_revisions: components["schemas"]["vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"][];
             /** Next Due Date */
-            next_due_date?: string | null;
+            next_due_date: string | null;
+            /** Next Due Occurrence Key */
+            next_due_occurrence_key: string | null;
+            /** Outstanding Occurrence Keys */
+            outstanding_occurrence_keys: string[];
+            /** Posted Occurrence Keys */
+            posted_occurrence_keys: string[];
+            /** Occurrence Bindings */
+            occurrence_bindings: components["schemas"]["vestry__presentation__schemas__financial_wire__SubscriptionOccurrenceBindingResponse"][];
+            /** Pause Intervals */
+            pause_intervals: components["schemas"]["vestry__presentation__schemas__subscriptions__SubscriptionPauseIntervalResponse"][];
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Version */
+            version: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
             /** Category Id */
             category_id?: string | null;
-            /** Category */
-            category?: string | null;
             /** Tags */
             tags: string[];
             /** Auto Post */
             auto_post: boolean;
             /** Active */
             active: boolean;
+            /** Frequency */
+            frequency: string;
+            /**
+             * Category Name
+             * @description Stored leaf category name.
+             */
+            category_name?: string | null;
+            /**
+             * Category Path
+             * @description Stored category hierarchy; null means unclassified, not a model-inferred category.
+             */
+            category_path?: string | null;
         };
         /** LedgerSubscriptionUpcomingPaymentItem */
         LedgerSubscriptionUpcomingPaymentItem: {
@@ -12865,7 +13151,7 @@ export interface components {
             /** Card Last4 */
             card_last4?: string | null;
             /** Account Type */
-            account_type?: string | null;
+            account_type?: ("asset" | "liability" | "credit_card") | null;
             /**
              * Payment Effect
              * @enum {string}
@@ -12882,10 +13168,13 @@ export interface components {
             /** Name */
             name: string;
             /** Amount */
-            amount: number;
+            amount: string;
             /** Currency */
             currency: string;
-            /** Due Date */
+            /**
+             * Due Date
+             * Format: date
+             */
             due_date: string;
             /**
              * Status
@@ -12913,7 +13202,10 @@ export interface components {
             };
             /** Active Only */
             active_only: boolean;
-            /** As Of */
+            /**
+             * As Of
+             * Format: date
+             */
             as_of: string;
             query_scope: components["schemas"]["LedgerSubscriptionQueryScope"];
             /** Scope Fingerprint */
@@ -12935,7 +13227,7 @@ export interface components {
              */
             payment_effect: "cash_payment" | "debt_charge" | "unknown";
             /** Amount */
-            amount: number;
+            amount: string;
             /** Count */
             count: number;
         };
@@ -12950,9 +13242,15 @@ export interface components {
             horizon_days: number;
             /** Include Overdue */
             include_overdue: boolean;
-            /** As Of */
+            /**
+             * As Of
+             * Format: date
+             */
             as_of: string;
-            /** Horizon Date */
+            /**
+             * Horizon Date
+             * Format: date
+             */
             horizon_date: string;
             /** Timezone */
             timezone: string;
@@ -12985,11 +13283,11 @@ export interface components {
              */
             state: "available" | "unavailable" | "not_applicable";
             /** Months */
-            months: number | string | null;
+            months: (number | string) | null;
             /** Liquid Assets */
-            liquid_assets?: number | string | null;
+            liquid_assets?: (number | string) | null;
             /** Average Monthly Expense */
-            average_monthly_expense?: number | string | null;
+            average_monthly_expense?: (number | string) | null;
             /** Reason */
             reason?: string | null;
         };
@@ -13003,6 +13301,31 @@ export interface components {
             next_cursor: string | null;
             /** Truncated */
             truncated: boolean;
+        };
+        /**
+         * LiteralExtremumDerivationDraft
+         * @description An ordered literal aggregate over the complete non-null input set.
+         */
+        LiteralExtremumDerivationDraft: {
+            /**
+             * Kind
+             * @default literal_extremum
+             * @constant
+             */
+            kind: "literal_extremum";
+            /**
+             * Operation
+             * @enum {string}
+             */
+            operation: "min" | "max";
+            /**
+             * Evaluator Version
+             * @default arrow-extremum-v1
+             * @constant
+             */
+            evaluator_version: "arrow-extremum-v1";
+            /** Inputs */
+            inputs: components["schemas"]["EvidenceDerivationInput"][];
         };
         /**
          * LiteralSemanticKey
@@ -13071,6 +13394,8 @@ export interface components {
         MaterializedToolEvidence: {
             /** Model Ref */
             model_ref: string;
+            /** Locator */
+            locator?: string | null;
             handle: components["schemas"]["EvidenceHandle"];
             item: components["schemas"]["EvidenceItem"];
         };
@@ -13243,7 +13568,65 @@ export interface components {
             reporting_currency: string;
             /** Assets Breakdown */
             assets_breakdown: components["schemas"]["AssetBreakdownItem"][];
+            /** Positions */
+            positions?: components["schemas"]["NetWorthPosition"][];
             financial_structure?: components["schemas"]["FinancialStructure"] | null;
+        };
+        /**
+         * NetWorthPosition
+         * @description One included balance-sheet contribution, before aggregation.
+         */
+        NetWorthPosition: {
+            /** Position Id */
+            position_id: string;
+            /**
+             * Position Kind
+             * @description Posted balance-sheet role: asset_balance, overdraft_liability, credit_balance_asset, card_debt, liability_balance or zero_balance. credit_balance_asset is a positive journal balance on a card or liability account; it is independent of historical statement dues and does not establish withdrawal access, interest or credit limit. installment_commitment is the separate remaining contractual liability, excluded from the posted account position.
+             * @enum {string}
+             */
+            position_kind: "asset_balance" | "overdraft_liability" | "credit_balance_asset" | "card_debt" | "liability_balance" | "zero_balance" | "installment_commitment";
+            /** Account Id */
+            account_id: string;
+            /** Installment Id */
+            installment_id: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Account Type
+             * @description Stored account classification, independent of the account name and balance sign. A credit card with a positive balance remains credit_card.
+             * @enum {string}
+             */
+            account_type: "asset" | "liability" | "credit_card";
+            /** Source Currency */
+            source_currency: string;
+            /**
+             * Source Contribution
+             * @description Signed net-worth contribution in the source currency.
+             */
+            source_contribution: number | string;
+            /** Currency */
+            currency: string;
+            /**
+             * Asset Amount
+             * @description This position's gross asset contribution in reporting currency.
+             */
+            asset_amount: number | string;
+            /**
+             * Liability Amount
+             * @description This position's gross liability contribution in reporting currency.
+             */
+            liability_amount: number | string;
+            /**
+             * Net Worth Contribution
+             * @description asset_amount minus liability_amount for this position only. A credit card's displayed current balance also includes its separate installment positions.
+             */
+            net_worth_contribution: number | string;
+            /** Is Liquid */
+            is_liquid: boolean;
+            /** Debt Class */
+            debt_class: ("mortgage" | "other" | "unclassified") | null;
+            /** Included In Liquid Assets */
+            included_in_liquid_assets: boolean;
         };
         /** NotRecurringReviewDetails */
         NotRecurringReviewDetails: Record<string, never>;
@@ -13488,6 +13871,27 @@ export interface components {
              */
             transaction_type: "expense" | "income";
         };
+        /**
+         * PeriodEquivalentDerivationDraft
+         * @description Explicit recurring-rate conversion; ordinary arithmetic never changes cadence.
+         */
+        PeriodEquivalentDerivationDraft: {
+            /**
+             * Kind
+             * @default period_equivalent
+             * @constant
+             */
+            kind: "period_equivalent";
+            /**
+             * Per Unit
+             * @enum {string}
+             */
+            per_unit: "year" | "quarter" | "month" | "week" | "day";
+            /** Inputs */
+            inputs: [
+                components["schemas"]["EvidenceDerivationInput"]
+            ];
+        };
         PositiveDecimalString: string;
         /** PostHocCitationVerification */
         PostHocCitationVerification: {
@@ -13567,6 +13971,8 @@ export interface components {
             graph_id: string;
             /** Graph Hash */
             graph_hash: string;
+            /** Projection Graph Hash */
+            projection_graph_hash?: string | null;
             /** Run Id */
             run_id: string;
             /** Session Id */
@@ -14138,22 +14544,22 @@ export interface components {
             income_summary: components["schemas"]["CategorySummary"][];
             net_worth?: components["schemas"]["NetWorth"] | null;
             /** Avg Monthly Income */
-            avg_monthly_income?: number | string | null;
+            avg_monthly_income?: (number | string) | null;
             /** Avg Monthly Expense */
-            avg_monthly_expense?: number | string | null;
+            avg_monthly_expense?: (number | string) | null;
             /** Avg Monthly Net Flow */
-            avg_monthly_net_flow?: number | string | null;
+            avg_monthly_net_flow?: (number | string) | null;
             resilience_floor?: components["schemas"]["ResilienceFloor"] | null;
             /**
              * Savings Rate Ratio
              * @description Savings divided by income as a ratio (0.2 means 20%).
              */
-            savings_rate_ratio?: number | null;
+            savings_rate_ratio?: (number | string) | null;
             /**
              * Savings Rate Percent
              * @description Savings divided by income as a percentage (20 means 20%).
              */
-            savings_rate_percent?: number | null;
+            savings_rate_percent?: (number | string) | null;
             account_activity?: components["schemas"]["AccountActivitySeries"] | null;
             expense_overview_1m?: components["schemas"]["ExpenseOverviewOneMonth"] | null;
             income_overview_1m?: components["schemas"]["IncomeOverviewOneMonth"] | null;
@@ -15144,7 +15550,10 @@ export interface components {
             items: components["schemas"]["SubscriptionResponse"][];
             /** Total */
             total: number;
-            /** As Of */
+            /**
+             * As Of
+             * Format: date
+             */
             as_of: string;
         };
         /** SubscriptionMetadataPatch */
@@ -15166,22 +15575,24 @@ export interface components {
             /** Auto Post */
             auto_post?: boolean;
         };
-        /** SubscriptionOccurrenceBindingResponse */
-        SubscriptionOccurrenceBindingResponse: {
-            /** Occurrence Key */
-            occurrence_key: string;
-            /** Transaction Id */
-            transaction_id: string;
-        };
         /** SubscriptionOccurrenceListResponse */
         SubscriptionOccurrenceListResponse: {
             /** Items */
             items: components["schemas"]["SubscriptionOccurrenceResponse"][];
-            /** Start Date */
+            /**
+             * Start Date
+             * Format: date
+             */
             start_date: string;
-            /** End Date */
+            /**
+             * End Date
+             * Format: date
+             */
             end_date: string;
-            /** As Of */
+            /**
+             * As Of
+             * Format: date
+             */
             as_of: string;
         };
         /** SubscriptionOccurrenceResponse */
@@ -15194,7 +15605,10 @@ export interface components {
             occurrence_key: string;
             /** Schedule Revision Id */
             schedule_revision_id: string;
-            /** Due Date */
+            /**
+             * Due Date
+             * Format: date
+             */
             due_date: string;
             /** Amount */
             amount: number;
@@ -15206,13 +15620,6 @@ export interface components {
             category_id: string | null;
             /** Tags */
             tags: string[];
-        };
-        /** SubscriptionPauseIntervalResponse */
-        SubscriptionPauseIntervalResponse: {
-            /** Paused From */
-            paused_from: string;
-            /** Resumed On */
-            resumed_on: string | null;
         };
         /** SubscriptionRecurringReviewDetails */
         SubscriptionRecurringReviewDetails: {
@@ -15243,9 +15650,9 @@ export interface components {
             amount: number;
             /** Currency */
             currency: string;
-            schedule: components["schemas"]["SubscriptionScheduleRevisionResponse"];
+            schedule: components["schemas"]["vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"];
             /** Schedule Revisions */
-            schedule_revisions: components["schemas"]["SubscriptionScheduleRevisionResponse"][];
+            schedule_revisions: components["schemas"]["vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"][];
             /** Next Due Date */
             next_due_date: string | null;
             /** Next Due Occurrence Key */
@@ -15255,16 +15662,25 @@ export interface components {
             /** Posted Occurrence Keys */
             posted_occurrence_keys: string[];
             /** Occurrence Bindings */
-            occurrence_bindings: components["schemas"]["SubscriptionOccurrenceBindingResponse"][];
+            occurrence_bindings: components["schemas"]["vestry__presentation__schemas__financial_wire__SubscriptionOccurrenceBindingResponse"][];
             /** Pause Intervals */
-            pause_intervals: components["schemas"]["SubscriptionPauseIntervalResponse"][];
-            /** As Of */
+            pause_intervals: components["schemas"]["vestry__presentation__schemas__subscriptions__SubscriptionPauseIntervalResponse"][];
+            /**
+             * As Of
+             * Format: date
+             */
             as_of: string;
             /** Version */
             version: number;
-            /** Created At */
+            /**
+             * Created At
+             * Format: date-time
+             */
             created_at: string;
-            /** Updated At */
+            /**
+             * Updated At
+             * Format: date-time
+             */
             updated_at: string;
             /** Category Id */
             category_id?: string | null;
@@ -15291,24 +15707,6 @@ export interface components {
             subscription_date?: string;
             /** Timezone */
             timezone: string;
-        };
-        /** SubscriptionScheduleRevisionResponse */
-        SubscriptionScheduleRevisionResponse: {
-            /** Revision Id */
-            revision_id: string;
-            /**
-             * Frequency
-             * @enum {string}
-             */
-            frequency: "weekly" | "monthly" | "quarterly" | "yearly";
-            /** Effective From */
-            effective_from: string;
-            /** Effective Until */
-            effective_until: string | null;
-            /** Timezone */
-            timezone: string;
-            /** Subscription Date */
-            subscription_date: string;
         };
         /** SubscriptionUpdateRequest */
         SubscriptionUpdateRequest: {
@@ -15366,6 +15764,23 @@ export interface components {
              * @default true
              */
             enabled: boolean;
+        };
+        /** TableProfile */
+        TableProfile: {
+            /** Format */
+            format: string;
+            /** Columns */
+            columns?: {
+                [key: string]: string;
+            };
+            /** Row Count */
+            row_count?: number | null;
+            /** Read Options */
+            read_options?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /** Error */
+            error?: string | null;
         };
         /** TargetBalancePreviewRequest */
         TargetBalancePreviewRequest: {
@@ -15650,12 +16065,12 @@ export interface components {
             amount: number | string;
             /**
              * Currency
-             * @description Account currency for a same-currency write
+             * @description Currency of amount. When different from the account currency, the ledger preserves the original amount and resolves dated FX settlement. Provide settled_amount for an actual recorded settlement.
              */
             currency?: string | null;
             /**
              * Entry Kind
-             * @description Journal entry kind for journal-backed writes
+             * @description Optional journal kind. Omit to derive purchase/income/transfer and foreign_purchase/fx_exchange from type and currencies.
              */
             entry_kind?: string | null;
             /**
@@ -15667,7 +16082,7 @@ export interface components {
             original_currency?: string | null;
             /**
              * Settled Amount
-             * @description Settled account-currency amount recorded on postings
+             * @description Actual account-currency settlement. Required for transfers between different account currencies; it is the received destination amount. For an expense/income, omission uses the dated reference FX rate.
              */
             settled_amount?: number | string | null;
             /** Settled Currency */
@@ -15731,7 +16146,7 @@ export interface components {
             exclude_from_ei: boolean;
             /**
              * Notes
-             * @description Optional notes
+             * @description Full source/user notes, preserved with the journal revision
              */
             notes?: string | null;
             /**
@@ -15739,8 +16154,6 @@ export interface components {
              * @description Retry-safe write key. Reusing the key with the same payload returns the original transaction; a different payload is rejected.
              */
             idempotency_key?: string | null;
-            /** @description Original source occurrence; merged transfers retain both sides */
-            import_source?: components["schemas"]["TransactionImportSource"] | null;
         };
         /**
          * TransactionCreateResponse
@@ -15843,7 +16256,10 @@ export interface components {
             tag_confidence: "none" | "low" | "medium" | "high";
             /** Ledger Id */
             ledger_id: string;
-            /** As Of */
+            /**
+             * As Of
+             * Format: date
+             */
             as_of: string;
             /** Scope Fingerprint */
             scope_fingerprint: string;
@@ -15859,31 +16275,6 @@ export interface components {
             success: boolean;
             /** Message */
             message: string;
-        };
-        /** TransactionImportSource */
-        TransactionImportSource: {
-            /** Provider */
-            provider: string;
-            /** External Id */
-            external_id: string;
-            /**
-             * Destination External Id
-             * @description The destination-side source occurrence of a merged transfer
-             */
-            destination_external_id?: string | null;
-            /**
-             * Record Kind
-             * @default transaction
-             * @enum {string}
-             */
-            record_kind: "transaction" | "balance_adjustment";
-            /**
-             * Balance Effect
-             * @description Backfill requires approved preservation of dated balances; ordinary movement changes balances.
-             * @default movement
-             * @enum {string}
-             */
-            balance_effect: "movement" | "backfill";
         };
         /**
          * TransactionListResponse
@@ -16034,6 +16425,8 @@ export interface components {
             fx_gain_loss_currency?: string | null;
             /** Description */
             description: string;
+            /** Notes */
+            notes?: string | null;
             /**
              * Date
              * Format: date
@@ -16135,6 +16528,8 @@ export interface components {
             fx_gain_loss_currency?: string | null;
             /** Description */
             description: string;
+            /** Notes */
+            notes?: string | null;
             /**
              * Date
              * Format: date
@@ -16267,6 +16662,8 @@ export interface components {
             fx_rate_source?: string | null;
             /** Description */
             description?: string | null;
+            /** Notes */
+            notes?: string | null;
             /** Date */
             date?: string | null;
             /** Source Account Id */
@@ -16391,10 +16788,6 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
-            /** Input */
-            input?: unknown;
-            /** Context */
-            ctx?: Record<string, never>;
         };
         /**
          * VerifiableDerivationObservation
@@ -16415,7 +16808,7 @@ export interface components {
              */
             evaluator_version: "decimal-expression-v1";
             /** Inputs */
-            inputs: components["schemas"]["DerivationInputObservation"][];
+            inputs: components["schemas"]["EvidenceDerivationInput"][];
             /**
              * Precision
              * @default 28
@@ -16668,6 +17061,47 @@ export interface components {
             body: string;
             /** Aliases */
             aliases?: string[];
+        };
+        /** SubscriptionOccurrenceBindingResponse */
+        vestry__presentation__schemas__financial_wire__SubscriptionOccurrenceBindingResponse: {
+            /** Occurrence Key */
+            occurrence_key: string;
+            /** Transaction Id */
+            transaction_id: string;
+        };
+        /** SubscriptionScheduleRevisionResponse */
+        vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse: {
+            /** Revision Id */
+            revision_id: string;
+            /**
+             * Frequency
+             * @enum {string}
+             */
+            frequency: "weekly" | "monthly" | "quarterly" | "yearly";
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /** Effective Until */
+            effective_until: string | null;
+            /** Timezone */
+            timezone: string;
+            /**
+             * Subscription Date
+             * Format: date
+             */
+            subscription_date: string;
+        };
+        /** SubscriptionPauseIntervalResponse */
+        vestry__presentation__schemas__subscriptions__SubscriptionPauseIntervalResponse: {
+            /**
+             * Paused From
+             * Format: date
+             */
+            paused_from: string;
+            /** Resumed On */
+            resumed_on: string | null;
         };
     };
     responses: never;
@@ -20649,7 +21083,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["LedgerHistoryProposalRequest"];
+                "application/json": components["schemas"]["LedgerHistoryPreviewReference"];
             };
         };
         responses: {

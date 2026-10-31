@@ -158,7 +158,7 @@ const answer = {
     digest: HASH,
   },
   attribution: {
-    schema_version: 3,
+    schema_version: 4,
     graph_id: 'graph_run-1',
     run_id: 'run-1',
     session_id: 'session-1',
@@ -202,7 +202,6 @@ const answer = {
         locator: 'accounts.available_cash',
         captured_at: '2026-07-20T10:00:00Z',
         confidence: 1,
-        fingerprint: HASH,
         source_span_ids: ['es_cash'],
         metadata: {},
       },
@@ -220,7 +219,6 @@ const answer = {
         locator: 'expenses.monthly',
         captured_at: '2026-07-20T10:00:00Z',
         confidence: 1,
-        fingerprint: HASH,
         source_span_ids: ['es_expense'],
         metadata: {},
       },
@@ -233,7 +231,6 @@ const answer = {
         source_revision: 'ledger:42',
         locator: 'accounts.available_cash',
         record_key: 'cash',
-        value_hash: HASH,
       },
       {
         kind: 'structured',
@@ -242,7 +239,6 @@ const answer = {
         source_revision: 'ledger:42',
         locator: 'expenses.monthly',
         record_key: 'expense',
-        value_hash: HASH,
       },
     ],
     claims: [
@@ -885,6 +881,25 @@ describe('AttributedAnswerRenderer', () => {
     expect(screen.getByRole('dialog', { name: 'Evidence for this sentence' })).toHaveTextContent(
       'Monthly expense'
     )
+  })
+
+  it('shows every source owned by a joint numeric mention without duplicating the value', () => {
+    const joint = structuredClone(answer)
+    joint.attribution.evidence[1] = {
+      ...joint.attribution.evidence[0],
+      evidence_id: 'ev_run-1_expense',
+      label: 'Second account balance',
+      source_span_ids: ['es_expense'],
+    }
+    joint.attribution.edges[0].bindings[1].value_mention_ids = ['m_value']
+    joint.attribution.edges[0].bindings[1].role = 'premise'
+    const { container } = render(<AttributedAnswerRenderer source={canonicalSource(joint)} />)
+    expect(container.querySelectorAll('[data-evidence-id]')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect evidence for Available cash' }))
+    const dialog = screen.getByRole('dialog', { name: 'Evidence for Available cash' })
+    expect(dialog).toHaveTextContent('Available cash')
+    expect(dialog).toHaveTextContent('Second account balance')
+    expect(within(dialog).getAllByText('HKD 40,000')).toHaveLength(2)
   })
 
   it('shimmers every cited numeric value while post-hoc verification is running', () => {

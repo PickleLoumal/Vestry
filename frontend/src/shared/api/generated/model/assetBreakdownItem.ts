@@ -7,13 +7,12 @@
  */
 import type { AssetBreakdownItemAccountType } from './assetBreakdownItemAccountType'
 import type { AssetBreakdownItemDebtClass } from './assetBreakdownItemDebtClass'
-import type { AssetBreakdownItemLiquidityClass } from './assetBreakdownItemLiquidityClass'
 
 export interface AssetBreakdownItem {
   account_id?: string | null
   account_type?: AssetBreakdownItemAccountType
   account_currency?: string | null
-  liquidity_class?: AssetBreakdownItemLiquidityClass
+  is_liquid?: boolean
   debt_class?: AssetBreakdownItemDebtClass
   name: string
   value: number | string

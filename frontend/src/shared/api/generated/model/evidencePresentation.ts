@@ -11,7 +11,6 @@ import type { EvidencePresentationAmounts } from './evidencePresentationAmounts'
  * Server-derived display; immutable source text and identity stay separate.
  */
 export interface EvidencePresentation {
-  /** @minLength 1 */
   value: string
   amounts?: EvidencePresentationAmounts
 }

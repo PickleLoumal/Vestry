@@ -37,9 +37,17 @@ def _normalize_name(value: str | None) -> str | None:
 class CategoryCreateRequest(BaseModel):
     """Request payload for creating a category."""
 
-    model_config = ConfigDict(strict=False)
+    model_config = ConfigDict(strict=False, extra="forbid")
 
-    name: str = Field(..., min_length=1, max_length=255)
+    name: str = Field(
+        ...,
+        min_length=1,
+        max_length=255,
+        description=(
+            "Name within an income/expense type and parent. Different types or "
+            "parents may share the same name; returned IDs identify each category."
+        ),
+    )
     category_type: Literal["income", "expense"] = Field(default="expense")
     parent_id: str | None = None
     notes: str | None = None

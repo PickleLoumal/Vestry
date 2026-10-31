@@ -14,6 +14,5 @@ export interface EvidenceHandle {
   alias: string
   /** @minLength 1 */
   evidence_id: string
-  /** @minLength 1 */
   display_value: string
 }

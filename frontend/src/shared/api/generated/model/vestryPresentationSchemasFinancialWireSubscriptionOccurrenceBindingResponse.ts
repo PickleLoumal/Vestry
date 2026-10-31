@@ -6,7 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export interface LedgerHistoryProposalRequest {
-  /** @pattern ^tr_[a-z0-9]+$ */
-  preview_ref: string
+export interface VestryPresentationSchemasFinancialWireSubscriptionOccurrenceBindingResponse {
+  occurrence_key: string
+  transaction_id: string
 }

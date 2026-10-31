@@ -54,6 +54,7 @@ from vestry.presentation.schemas.accounts import (
     CreditCardStatementPaymentResponse,
     CreditCardStatementResponse,
 )
+from vestry.presentation.schemas.financial_wire import financial_wire_type
 from vestry.presentation.schemas.ledger_reads import (
     LedgerAccountsReadResponse,
     LedgerCardStatementReadResponse,
@@ -78,7 +79,7 @@ def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse
         id=account_data.get("id", ""),
         name=account_data.get("name", ""),
         type=account_data.get("type", ""),
-        liquidity_class=account_data.get("liquidity_class"),
+        is_liquid=account_data.get("is_liquid"),
         debt_class=account_data.get("debt_class"),
         currency_code=account_data["currency_code"],
         current_balance=float(account_data.get("current_balance", 0) or 0),
@@ -90,7 +91,7 @@ def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse
             else None
         ),
         reporting_currency=account_data.get("reporting_currency"),
-        account_role=account_data.get("account_role"),
+
         include_net_worth=account_data.get("include_net_worth", True),
         is_system=bool(account_data.get("is_system", False)),
         system_purpose=account_data.get("system_purpose"),
@@ -310,7 +311,7 @@ async def get_account_preview(
 
 @router.get(
     "/read-summary",
-    response_model=LedgerAccountsReadResponse,
+    response_model=financial_wire_type(LedgerAccountsReadResponse),
 )
 async def read_accounts_summary(
     current_user: CurrentUser = Depends(get_current_user),
@@ -332,7 +333,7 @@ async def read_accounts_summary(
 
 @router.get(
     "/credit-cards/statement-preview",
-    response_model=LedgerCardStatementReadResponse,
+    response_model=financial_wire_type(LedgerCardStatementReadResponse),
 )
 async def read_credit_card_statement_preview(
     current_user: CurrentUser = Depends(get_current_user),
@@ -355,7 +356,7 @@ async def read_credit_card_statement_preview(
 
 @router.get(
     "/credit-cards/payment-options",
-    response_model=LedgerCreditCardPaymentOptionsReadResponse,
+    response_model=financial_wire_type(LedgerCreditCardPaymentOptionsReadResponse),
 )
 async def read_credit_card_payment_options(
     as_of: date,
@@ -588,10 +589,8 @@ async def update_account(
             name=request.name,
             currency_code=request.currency_code,
             account_type=request.account_type,
-            liquidity_class=(
-                request.liquidity_class
-                if "liquidity_class" in request.model_fields_set
-                else _UNSET
+            is_liquid=(
+                request.is_liquid if "is_liquid" in request.model_fields_set else _UNSET
             ),
             debt_class=(
                 request.debt_class
@@ -750,7 +749,7 @@ async def create_account(
         created = await repo.create_account(
             name=request.name,
             account_type=request.account_type,
-            liquidity_class=request.liquidity_class,
+            is_liquid=request.is_liquid,
             debt_class=request.debt_class,
             currency_code=request.currency_code,
             opening_balance=request.opening_balance,

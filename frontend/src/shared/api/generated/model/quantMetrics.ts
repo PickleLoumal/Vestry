@@ -33,9 +33,9 @@ export interface QuantMetrics {
   avg_monthly_net_flow?: number | string | null
   resilience_floor?: ResilienceFloor | null
   /** Savings divided by income as a ratio (0.2 means 20%). */
-  savings_rate_ratio?: number | null
+  savings_rate_ratio?: number | string | null
   /** Savings divided by income as a percentage (20 means 20%). */
-  savings_rate_percent?: number | null
+  savings_rate_percent?: number | string | null
   account_activity?: AccountActivitySeries | null
   expense_overview_1m?: ExpenseOverviewOneMonth | null
   income_overview_1m?: IncomeOverviewOneMonth | null

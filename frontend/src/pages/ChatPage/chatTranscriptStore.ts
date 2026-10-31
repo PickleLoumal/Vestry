@@ -2231,7 +2231,6 @@ export class ChatTranscriptStore {
             metadata: {
               evidence_frontier_version: event.frontier_version,
               evidence_frontier_size: event.frontier_size,
-              evidence_snapshot_hash: event.snapshot_hash,
               evidence_proof_status: event.proof_status,
               evidence_proof_attempts: event.proof_attempts,
               evidence_proof_error_type: event.proof_error_type,

@@ -30,7 +30,7 @@ import type {
   GetLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetParams,
   GroupedProposalToolResult,
   HTTPValidationError,
-  LedgerHistoryProposalRequest,
+  LedgerHistoryPreviewReference,
   LedgerHistoryReadRequest,
   LedgerHistoryReadResult,
   LedgerListResponse,
@@ -191,7 +191,7 @@ export const getProposeLedgerHistoryRepairLedgersHistoryProposalsPostUrl = (
  * @summary Propose Ledger History Repair
  */
 export const proposeLedgerHistoryRepairLedgersHistoryProposalsPost = async (
-  ledgerHistoryProposalRequest: LedgerHistoryProposalRequest,
+  ledgerHistoryPreviewReference: LedgerHistoryPreviewReference,
   params: ProposeLedgerHistoryRepairLedgersHistoryProposalsPostParams,
   options?: RequestInit
 ): Promise<GroupedProposalToolResult> => {
@@ -201,7 +201,7 @@ export const proposeLedgerHistoryRepairLedgersHistoryProposalsPost = async (
       ...options,
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(ledgerHistoryProposalRequest),
+      body: JSON.stringify(ledgerHistoryPreviewReference),
     }
   )
 }
@@ -214,7 +214,7 @@ export const getProposeLedgerHistoryRepairLedgersHistoryProposalsPostMutationOpt
     Awaited<ReturnType<typeof proposeLedgerHistoryRepairLedgersHistoryProposalsPost>>,
     TError,
     {
-      data: LedgerHistoryProposalRequest
+      data: LedgerHistoryPreviewReference
       params: ProposeLedgerHistoryRepairLedgersHistoryProposalsPostParams
     },
     TContext
@@ -223,7 +223,7 @@ export const getProposeLedgerHistoryRepairLedgersHistoryProposalsPostMutationOpt
   Awaited<ReturnType<typeof proposeLedgerHistoryRepairLedgersHistoryProposalsPost>>,
   TError,
   {
-    data: LedgerHistoryProposalRequest
+    data: LedgerHistoryPreviewReference
     params: ProposeLedgerHistoryRepairLedgersHistoryProposalsPostParams
   },
   TContext
@@ -238,7 +238,7 @@ export const getProposeLedgerHistoryRepairLedgersHistoryProposalsPostMutationOpt
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof proposeLedgerHistoryRepairLedgersHistoryProposalsPost>>,
     {
-      data: LedgerHistoryProposalRequest
+      data: LedgerHistoryPreviewReference
       params: ProposeLedgerHistoryRepairLedgersHistoryProposalsPostParams
     }
   > = (props) => {
@@ -254,7 +254,7 @@ export type ProposeLedgerHistoryRepairLedgersHistoryProposalsPostMutationResult 
   Awaited<ReturnType<typeof proposeLedgerHistoryRepairLedgersHistoryProposalsPost>>
 >
 export type ProposeLedgerHistoryRepairLedgersHistoryProposalsPostMutationBody =
-  LedgerHistoryProposalRequest
+  LedgerHistoryPreviewReference
 export type ProposeLedgerHistoryRepairLedgersHistoryProposalsPostMutationError = HTTPValidationError
 
 /**
@@ -269,7 +269,7 @@ export const useProposeLedgerHistoryRepairLedgersHistoryProposalsPost = <
       Awaited<ReturnType<typeof proposeLedgerHistoryRepairLedgersHistoryProposalsPost>>,
       TError,
       {
-        data: LedgerHistoryProposalRequest
+        data: LedgerHistoryPreviewReference
         params: ProposeLedgerHistoryRepairLedgersHistoryProposalsPostParams
       },
       TContext
@@ -280,7 +280,7 @@ export const useProposeLedgerHistoryRepairLedgersHistoryProposalsPost = <
   Awaited<ReturnType<typeof proposeLedgerHistoryRepairLedgersHistoryProposalsPost>>,
   TError,
   {
-    data: LedgerHistoryProposalRequest
+    data: LedgerHistoryPreviewReference
     params: ProposeLedgerHistoryRepairLedgersHistoryProposalsPostParams
   },
   TContext

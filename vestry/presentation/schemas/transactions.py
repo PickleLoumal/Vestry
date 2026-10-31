@@ -15,9 +15,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from vestry.application.services.bookkeeping_defaults_contract import (
     BookkeepingDefaultsResult,
 )
-from vestry.application.services.transaction_import_source import (
-    TransactionImportSource,
-)
 from vestry.application.services.transaction_parse_contract import (
     TransactionParseRequest as TransactionParseRequest,
 )
@@ -70,11 +67,18 @@ class TransactionCreateRequest(BaseModel):
         default=None,
         min_length=3,
         max_length=3,
-        description="Account currency for a same-currency write",
+        description=(
+            "Currency of amount. When different from the account currency, the "
+            "ledger preserves the original amount and resolves dated FX settlement. "
+            "Provide settled_amount for an actual recorded settlement."
+        ),
     )
     entry_kind: str | None = Field(
         default=None,
-        description="Journal entry kind for journal-backed writes",
+        description=(
+            "Optional journal kind. Omit to derive purchase/income/transfer and "
+            "foreign_purchase/fx_exchange from type and currencies."
+        ),
     )
     original_amount: Decimal | None = Field(
         default=None,
@@ -85,7 +89,11 @@ class TransactionCreateRequest(BaseModel):
     settled_amount: Decimal | None = Field(
         default=None,
         gt=0,
-        description="Settled account-currency amount recorded on postings",
+        description=(
+            "Actual account-currency settlement. Required for transfers between "
+            "different account currencies; it is the received destination amount. "
+            "For an expense/income, omission uses the dated reference FX rate."
+        ),
     )
     settled_currency: str | None = Field(default=None, min_length=3, max_length=3)
     executed_fx_rate: Decimal | None = Field(
@@ -127,7 +135,8 @@ class TransactionCreateRequest(BaseModel):
         description="Exclude this transaction from expense/income analytics",
     )
     notes: str | None = Field(
-        default=None, max_length=1000, description="Optional notes"
+        default=None,
+        description="Full source/user notes, preserved with the journal revision",
     )
     idempotency_key: str | None = Field(
         default=None,
@@ -138,11 +147,6 @@ class TransactionCreateRequest(BaseModel):
             "the original transaction; a different payload is rejected."
         ),
     )
-    import_source: TransactionImportSource | None = Field(
-        default=None,
-        description="Original source occurrence; merged transfers retain both sides",
-    )
-
     @field_validator("tags", mode="before")
     @classmethod
     def validate_tags(cls, v: object) -> list[str]:
@@ -209,6 +213,7 @@ class TransactionUpdateRequest(BaseModel):
     fx_fee_currency: str | None = Field(default=None, min_length=3, max_length=3)
     fx_rate_source: str | None = Field(default=None, max_length=64)
     description: str | None = Field(default=None, min_length=1, max_length=500)
+    notes: str | None = None
     transaction_date: Annotated[
         date_type | None,
         Field(alias="date", default=None),
@@ -280,6 +285,7 @@ class TransactionReceipt(BaseModel):
     fx_gain_loss_amount: float | None = None
     fx_gain_loss_currency: str | None = None
     description: str
+    notes: str | None = None
     transaction_date: Annotated[date_type, Field(alias="date")]
     source_account: str
     source_account_id: str | None = None

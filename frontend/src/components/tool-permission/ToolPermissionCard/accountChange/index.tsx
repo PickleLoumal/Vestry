@@ -76,6 +76,8 @@ export function AccountChangeProposal({
                     account.account_type ?? 'asset',
                     Number(account.opening_balance ?? 0)
                   ),
+                is_liquid:
+                  (account.account_type ?? 'asset') === 'asset' && (account.is_liquid ?? true),
                 include_net_worth: account.include_net_worth ?? true,
                 card_network: account.card_network ?? 'generic',
                 card_last4: account.card_last4?.padEnd(4, '•') ?? '••••',

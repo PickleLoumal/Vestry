@@ -11,6 +11,7 @@ import type { EvidenceItemKind } from './evidenceItemKind'
 import type { EvidenceItemMetadata } from './evidenceItemMetadata'
 import type { EvidenceItemSource } from './evidenceItemSource'
 import type { EvidenceItemSourceAuthority } from './evidenceItemSourceAuthority'
+import type { EvidenceItemStructured } from './evidenceItemStructured'
 import type { EvidencePresentation } from './evidencePresentation'
 import type { QuantityPresentationTransform } from './quantityPresentationTransform'
 
@@ -30,10 +31,10 @@ export interface EvidenceItem {
   kind: EvidenceItemKind
   /** @minLength 1 */
   label: string
-  /** @minLength 1 */
   display_value: string
   quantity?: CanonicalQuantity | null
   literal?: CanonicalLiteral | null
+  structured?: EvidenceItemStructured
   /** @minLength 1 */
   source_revision: string
   /** @minLength 1 */
@@ -42,11 +43,6 @@ export interface EvidenceItem {
   confidence?: number | null
   source_authority?: EvidenceItemSourceAuthority
   presentations?: QuantityPresentationTransform[]
-  /**
-   * @minLength 64
-   * @maxLength 64
-   */
-  fingerprint: string
   /** @minItems 1 */
   source_span_ids: string[]
   metadata?: EvidenceItemMetadata

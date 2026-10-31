@@ -1,17 +1,19 @@
-import { splitStreamingMarkdown, LIVE_EVIDENCE_MARKER } from '@/components/widgets/answerMarkdown'
-import {
-  AnswerMarkdown,
-  createAnswerMarkdownComponents,
-} from '@/components/widgets/AnswerMarkdownView'
+import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import {
   LiveEvidenceInline,
   prepareEvidencePreview,
 } from '@/components/widgets/AttributedAnswerRenderer'
 import {
+  LIVE_EVIDENCE_MARKER,
+  type ParsedMarkdownBlock,
+  remarkParsedAnswer,
+  splitStreamingMarkdown,
+} from '@/components/widgets/answerMarkdown'
+import { answerPresentation } from '@/components/widgets/answerPresentation'
+import {
   createLiveEvidenceIndex,
   resolveLiveEvidenceReferences,
 } from '@/components/widgets/liveEvidenceReferences'
-import { answerPresentation } from '@/components/widgets/answerPresentation'
 import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
 import {
   Children,
@@ -24,7 +26,8 @@ import {
   useRef,
   useState,
 } from 'react'
-import { type Components, defaultUrlTransform } from 'react-markdown'
+import ReactMarkdown, { type Components, defaultUrlTransform } from 'react-markdown'
+import rehypeKatex from 'rehype-katex'
 
 type MarkdownAstNode = {
   type: string
@@ -50,10 +53,7 @@ const remarkLiveEvidence = () => (tree: MarkdownAstNode) => {
       for (const match of child.value.matchAll(LIVE_EVIDENCE_MARKER)) {
         const start = match.index ?? 0
         if (start > cursor) {
-          nextChildren.push({
-            type: 'text',
-            value: child.value.slice(cursor, start),
-          })
+          nextChildren.push({ type: 'text', value: child.value.slice(cursor, start) })
         }
         const kind = match[1]?.toLowerCase()
         const references = match[2]
@@ -61,7 +61,7 @@ const remarkLiveEvidence = () => (tree: MarkdownAstNode) => {
           .map((reference) => reference.trim())
           .filter(Boolean)
           .join(',')
-        if ((kind === 'value' || kind === 'cite') && references) {
+        if ((kind === 'fact' || kind === 'value' || kind === 'cite') && references) {
           nextChildren.push({
             type: 'link',
             url: `${LIVE_EVIDENCE_PROTOCOL}${kind}:${references}`,
@@ -81,8 +81,6 @@ const remarkLiveEvidence = () => (tree: MarkdownAstNode) => {
   }
   visit(tree)
 }
-
-const MARKDOWN_PLUGINS = [remarkLiveEvidence]
 
 type MarkdownAnimationState = {
   active: boolean
@@ -186,9 +184,41 @@ const markdownNodeKey = (
 ): string => `${type}:${node?.position?.start?.offset ?? 0}`
 
 const MARKDOWN_COMPONENTS: Components = {
-  ...createAnswerMarkdownComponents((children, tag, node) => (
-    <AnimatedChildren nodeKey={markdownNodeKey(tag, node)}>{children}</AnimatedChildren>
-  )),
+  p: ({ children, node }) => (
+    <p className={answerPresentation.paragraph}>
+      <AnimatedChildren nodeKey={markdownNodeKey('p', node)}>{children}</AnimatedChildren>
+    </p>
+  ),
+  h1: ({ children, node }) => (
+    <h1 className={answerPresentation.heading1}>
+      <AnimatedChildren nodeKey={markdownNodeKey('h1', node)}>{children}</AnimatedChildren>
+    </h1>
+  ),
+  h2: ({ children, node }) => (
+    <h2 className={answerPresentation.heading2}>
+      <AnimatedChildren nodeKey={markdownNodeKey('h2', node)}>{children}</AnimatedChildren>
+    </h2>
+  ),
+  h3: ({ children, node }) => (
+    <h3 className={answerPresentation.heading3}>
+      <AnimatedChildren nodeKey={markdownNodeKey('h3', node)}>{children}</AnimatedChildren>
+    </h3>
+  ),
+  h4: ({ children, node }) => (
+    <h4 className={answerPresentation.heading4}>
+      <AnimatedChildren nodeKey={markdownNodeKey('h4', node)}>{children}</AnimatedChildren>
+    </h4>
+  ),
+  h5: ({ children, node }) => (
+    <h5 className={answerPresentation.heading4}>
+      <AnimatedChildren nodeKey={markdownNodeKey('h5', node)}>{children}</AnimatedChildren>
+    </h5>
+  ),
+  h6: ({ children, node }) => (
+    <h6 className={answerPresentation.heading4}>
+      <AnimatedChildren nodeKey={markdownNodeKey('h6', node)}>{children}</AnimatedChildren>
+    </h6>
+  ),
   a: ({ children, href, node }) => {
     const liveEvidence = useContext(LiveEvidenceContext)
     const chunkKey = useContext(MarkdownChunkKeyContext)
@@ -198,9 +228,12 @@ const MARKDOWN_COMPONENTS: Components = {
       return <LiveEvidenceInline kind="value" text={text} references={references} />
     }
     if (href?.startsWith(LIVE_EVIDENCE_PROTOCOL)) {
-      const [kind, rawReferences] = href.slice(LIVE_EVIDENCE_PROTOCOL.length).split(':', 2)
+      const marker = href.slice(LIVE_EVIDENCE_PROTOCOL.length)
+      const separator = marker.indexOf(':')
+      const kind = marker.slice(0, separator)
+      const rawReferences = marker.slice(separator + 1)
       const references = resolveLiveEvidenceReferences(rawReferences ?? '', liveEvidence)
-      if ((kind === 'value' || kind === 'cite') && references.length > 0) {
+      if ((kind === 'fact' || kind === 'value' || kind === 'cite') && references.length > 0) {
         return (
           <FadeSegment segmentId={`${chunkKey}:${markdownNodeKey(`evidence-${kind}`, node)}`}>
             <LiveEvidenceInline kind={kind} references={references} />
@@ -220,23 +253,72 @@ const MARKDOWN_COMPONENTS: Components = {
       </a>
     )
   },
+  strong: ({ children, node }) => (
+    <strong className="font-semibold text-foreground">
+      <AnimatedChildren nodeKey={markdownNodeKey('strong', node)}>{children}</AnimatedChildren>
+    </strong>
+  ),
+  code: ({ children, className }) => (
+    <code className={className || answerPresentation.inlineCode}>{children}</code>
+  ),
+  pre: ({ children }) => <pre className={answerPresentation.codeBlock}>{children}</pre>,
+  hr: () => <hr className={answerPresentation.thematicBreak} />,
+  blockquote: ({ children }) => (
+    <blockquote className={answerPresentation.blockquote}>{children}</blockquote>
+  ),
+  ol: ({ children, start }) => (
+    <ol start={start} className={`${answerPresentation.list} list-decimal`}>
+      {children}
+    </ol>
+  ),
+  ul: ({ children }) => <ul className={`${answerPresentation.list} list-disc`}>{children}</ul>,
+  li: ({ children, node }) => (
+    <li className={answerPresentation.listItem}>
+      <AnimatedChildren nodeKey={markdownNodeKey('li', node)}>{children}</AnimatedChildren>
+    </li>
+  ),
+  table: ({ children }) => (
+    <div className={answerPresentation.tableViewport}>
+      <VestryDataTable stickyChatHeader className={answerPresentation.table}>
+        {children}
+      </VestryDataTable>
+    </div>
+  ),
+  thead: ({ children }) => <thead>{children}</thead>,
+  tr: ({ children }) => <tr>{children}</tr>,
+  th: ({ children, style }) => (
+    <th className={answerPresentation.tableHeadCell} style={style}>
+      {children}
+    </th>
+  ),
+  td: ({ children, style }) => (
+    <td className={answerPresentation.tableBodyCell} style={style}>
+      {children}
+    </td>
+  ),
 }
 
-const MarkdownChunk = memo(({ markdown, chunkKey }: { markdown: string; chunkKey: string }) => (
-  <MarkdownChunkKeyContext.Provider value={chunkKey}>
-    <AnswerMarkdown
-      remarkPlugins={MARKDOWN_PLUGINS}
-      components={MARKDOWN_COMPONENTS}
-      urlTransform={(url) =>
-        url.startsWith(LIVE_EVIDENCE_PROTOCOL) || url.toLowerCase().startsWith('value:')
-          ? url
-          : defaultUrlTransform(url)
-      }
-    >
-      {prepareEvidencePreview(markdown)}
-    </AnswerMarkdown>
-  </MarkdownChunkKeyContext.Provider>
-))
+const MarkdownChunk = memo(
+  ({ block, chunkKey }: { block: ParsedMarkdownBlock; chunkKey: string }) => (
+    <MarkdownChunkKeyContext.Provider value={chunkKey}>
+      <ReactMarkdown
+        remarkPlugins={[[remarkParsedAnswer, block.tree], remarkLiveEvidence]}
+        rehypePlugins={[rehypeKatex]}
+        components={MARKDOWN_COMPONENTS}
+        skipHtml
+        urlTransform={(url) =>
+          url.startsWith(LIVE_EVIDENCE_PROTOCOL) || url.toLowerCase().startsWith('value:')
+            ? url
+            : defaultUrlTransform(url)
+        }
+      >
+        {block.markdown}
+      </ReactMarkdown>
+    </MarkdownChunkKeyContext.Provider>
+  ),
+  (previous, next) =>
+    previous.block.markdown === next.block.markdown && previous.chunkKey === next.chunkKey
+)
 
 MarkdownChunk.displayName = 'MarkdownChunk'
 
@@ -302,7 +384,10 @@ export const StreamingAgentMessage = memo(
     liveEvidence?: MaterializedToolEvidence[]
   }) => {
     const revealed = useSmoothStreamingText(markdown, isStreaming)
-    const chunks = useMemo(() => splitStreamingMarkdown(revealed.markdown), [revealed.markdown])
+    const chunks = useMemo(
+      () => splitStreamingMarkdown(prepareEvidencePreview(revealed.markdown)),
+      [revealed.markdown]
+    )
     const settledKeys = useRef(new Set<string>())
     const animation = useMemo(
       () => ({ active: isStreaming, settledKeys: settledKeys.current }),
@@ -316,14 +401,14 @@ export const StreamingAgentMessage = memo(
             <MarkdownChunk
               key={`stream-block-${index}`}
               chunkKey={`stream-block-${index}`}
-              markdown={chunk}
+              block={chunk}
             />
           ))}
           {chunks.pending ? (
             <MarkdownChunk
               key={`stream-block-${chunks.completed.length}`}
               chunkKey={`stream-block-${chunks.completed.length}`}
-              markdown={chunks.pending}
+              block={chunks.pending}
             />
           ) : null}
         </LiveEvidenceContext.Provider>

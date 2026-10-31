@@ -13,9 +13,9 @@ import type { LiquidityCoverageMetric } from './liquidityCoverageMetric'
 export interface FinancialStructure {
   liquidity_coverage?: LiquidityCoverageMetric | null
   mortgage_debt?: number | string | null
+  /** Total non-mortgage liabilities: posted account liabilities, including negative asset balances, plus remaining installment commitments. This is a cross-account total, not a bank-card balance or amount due. */
   other_debt?: number | string | null
-  /** Remaining installment commitments not yet posted into account balances */
+  /** Contractual remaining installment obligations, included in total liabilities as separate positions from posted account balances */
   installment_commitments?: number | string
   liquid_assets: number | string | null
-  cash_assets?: number | string | null
 }

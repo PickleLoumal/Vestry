@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { LedgerInstallmentObligationDetail } from './ledgerInstallmentObligationDetail'
+import type { LedgerInstallmentUpcomingPaymentItemAccountType } from './ledgerInstallmentUpcomingPaymentItemAccountType'
 import type { LedgerInstallmentUpcomingPaymentItemCardNetwork } from './ledgerInstallmentUpcomingPaymentItemCardNetwork'
 import type { LedgerInstallmentUpcomingPaymentItemPaymentEffect } from './ledgerInstallmentUpcomingPaymentItemPaymentEffect'
 import type { LedgerInstallmentUpcomingPaymentItemStatus } from './ledgerInstallmentUpcomingPaymentItemStatus'
@@ -15,14 +16,14 @@ export interface LedgerInstallmentUpcomingPaymentItem {
   account_name: string
   card_network: LedgerInstallmentUpcomingPaymentItemCardNetwork
   card_last4?: string | null
-  account_type?: string | null
+  account_type?: LedgerInstallmentUpcomingPaymentItemAccountType
   payment_effect: LedgerInstallmentUpcomingPaymentItemPaymentEffect
   projected_statement_date?: string | null
   projected_payment_due_date?: string | null
   source_id: string
   occurrence_key: string
   name: string
-  amount: number
+  amount: string
   currency: string
   due_date: string
   status: LedgerInstallmentUpcomingPaymentItemStatus

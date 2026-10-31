@@ -5,6 +5,7 @@ import { ChatCsvPreviewProvider, ChatSourceAttachment } from '@/pages/ChatPage/C
 import { proposalSource } from '@/pages/ChatPage/chatWorkspaceFiles'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { IWorkbookData } from '@univerjs/presets'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ReplySpreadsheet from './ProposalSpreadsheet'
 
@@ -220,7 +221,8 @@ describe('spreadsheet confirmation handoff', () => {
     render(
       <ChatCsvPreviewProvider sessionId="combined-export" files={[source]}>
         <ChatSourceAttachment file={source} />
-      </ChatCsvPreviewProvider>
+      </ChatCsvPreviewProvider>,
+      { wrapper: MemoryRouter }
     )
     fireEvent.click(screen.getByRole('button', { name: 'Open Review.csv' }))
     expect(await screen.findByTestId('proposal-workbook')).toHaveAttribute('data-editable', 'false')
@@ -311,7 +313,8 @@ describe('spreadsheet confirmation handoff', () => {
     const { container, rerender } = render(
       <ChatCsvPreviewProvider sessionId="source-test" files={[source]}>
         <p>Chat</p>
-      </ChatCsvPreviewProvider>
+      </ChatCsvPreviewProvider>,
+      { wrapper: MemoryRouter }
     )
     fireEvent.click(screen.getByRole('button', { name: 'Environment and sources' }))
     fireEvent.click(screen.getByRole('button', { name: 'Review.csv' }))
@@ -366,7 +369,8 @@ describe('spreadsheet confirmation handoff', () => {
     const { rerender } = render(
       <ChatCsvPreviewProvider sessionId="close-test" files={[source]}>
         <ChatSourceAttachment file={source} />
-      </ChatCsvPreviewProvider>
+      </ChatCsvPreviewProvider>,
+      { wrapper: MemoryRouter }
     )
     const open = screen.getByRole('button', { name: 'Open Review.csv' })
     expect(open).toHaveTextContent('Open')

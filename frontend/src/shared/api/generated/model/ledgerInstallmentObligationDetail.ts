@@ -20,8 +20,8 @@ export interface LedgerInstallmentObligationDetail {
   installments_total: number
   installments_paid: number
   remaining_payments: number
-  total_amount?: number | null
-  original_amount?: number | null
-  fee_per_period?: number | null
+  total_amount?: string | null
+  original_amount?: string | null
+  fee_per_period?: string | null
   source_transaction_id?: string | null
 }

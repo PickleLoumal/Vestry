@@ -5,8 +5,6 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { JsonValue } from './jsonValue'
 
-export interface DerivationInputObservation {
-  locator?: string | null
-  alias?: string | null
-}
+export type EvidenceItemStructured = { [key: string]: JsonValue } | JsonValue[] | null

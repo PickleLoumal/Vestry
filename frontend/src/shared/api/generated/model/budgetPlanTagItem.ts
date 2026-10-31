@@ -13,6 +13,7 @@ export interface BudgetPlanTagItem {
   allocated_amount: number
   spent: number
   remaining: number
+  /** Actual budget utilization: spent / allocated budget * 100; monetary usage, not elapsed calendar time. */
   utilization_pct: number
   overspend_amount: number
   overspend_pct: number
