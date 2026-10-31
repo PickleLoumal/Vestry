@@ -69,7 +69,7 @@ export function WorkspaceIcon({
   if (name === "conversation" || name === "memory")
     return <NavigationIcon icon={name === "memory" ? "ui_book_open" : "social"}
       classicIcon={name === "memory" ? BookOpen02Icon : Chatting01Icon}
-      className={`cw-icon ${className}`} size={16} style={{ scale: 1.25 }} />;
+      weight="light" className={`cw-icon ${className}`} size={16} style={{ scale: 1.25 }} />;
   if (iconStyle !== "classic") {
     const symbol = workspaceSymbols[name as keyof typeof workspaceSymbols];
     if (symbol)
@@ -77,7 +77,7 @@ export function WorkspaceIcon({
         className={`cw-icon ${className}`} />;
   }
 	if (name === "usage")
-		return <NavigationIcon icon="fin_calculator_polished_r10" className={`cw-icon ${className}`} size={16} aria-hidden="true" />;
+		return <NavigationIcon icon="fin_calculator_polished_r10" weight="light" className={`cw-icon ${className}`} size={16} aria-hidden="true" />;
 	if (name === "csv" || name === "spreadsheet" || name === "document" || name === "text-file" || name === "json" || name === "code" || name === "image" || name === "pdf" || name === "archive") {
 		const { Icon, color } = fileIcons[name];
 		return (

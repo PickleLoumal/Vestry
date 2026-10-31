@@ -122,6 +122,7 @@ export function SettingsLayout() {
               <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
                 <NavigationIcon
                   icon="ui_back"
+                  weight="light"
                   classicIcon={ArrowLeft01Icon}
                   size={15}
                   strokeWidth={1.6}
@@ -163,6 +164,7 @@ export function SettingsLayout() {
                         >
                           <NavigationIcon
                             icon={result.icon}
+                            weight="light"
                             classicIcon={result.classicIcon}
                             size={15}
                             strokeWidth={1.6}
@@ -215,6 +217,7 @@ export function SettingsLayout() {
                             >
                               <NavigationIcon
                                 icon={item.icon}
+                                weight="light"
                                 classicIcon={item.classicIcon}
                                 size={15}
                                 strokeWidth={1.6}

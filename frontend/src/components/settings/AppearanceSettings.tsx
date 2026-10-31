@@ -43,7 +43,7 @@ export function AppearanceSettings({ open: controlledOpen, onOpenChange }: {
         label="Appearance"
         className="sidebar-menu-typography h-[26px] gap-1.5"
         value={theme === 'system' ? `System (${resolvedTheme === 'dark' ? 'Dark' : 'Light'})` : current.label}
-        icon={<NavigationIcon icon={current.vestryIcon} classicIcon={current.icon} size={15} strokeWidth={1.6} aria-hidden />}
+        icon={<NavigationIcon icon={current.vestryIcon} weight="light" classicIcon={current.icon} size={15} strokeWidth={1.6} aria-hidden />}
         active={open}
         aria-controls={open ? optionsId : undefined}
         onSelect={() => setOpen(!open)}
@@ -75,7 +75,7 @@ export function AppearanceSettings({ open: controlledOpen, onOpenChange }: {
                 key={value}
                 className="sidebar-menu-typography h-[26px] gap-1.5"
                 label={label}
-                icon={<NavigationIcon icon={vestryIcon} classicIcon={icon} size={16} strokeWidth={1.6} aria-hidden />}
+                icon={<NavigationIcon icon={vestryIcon} weight="light" classicIcon={icon} size={16} strokeWidth={1.6} aria-hidden />}
                 selected={theme === value}
                 onSelect={() => {
                   setTheme(value)

@@ -22,6 +22,7 @@ export interface VestryIconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {
   classicSize?: number | string
   monochromeColor?: string
   inheritColor?: boolean
+  weightScale?: number
   respectPreference?: boolean
   previewAppearance?: IconAppearance
 }
@@ -131,6 +132,7 @@ export const VestryIcon = memo(forwardRef<SVGSVGElement, VestryIconProps>(functi
     classicSize,
     respectPreference = true,
     inheritColor = false,
+    weightScale = 1,
     monochromeColor,
     previewAppearance,
     style,
@@ -159,7 +161,7 @@ export const VestryIcon = memo(forwardRef<SVGSVGElement, VestryIconProps>(functi
         ref={ref}
         icon={legacyIcon}
         size={classicSize ?? size}
-        strokeWidth={interfaceIcon ? systemIconStrokeWidth(1.7) : 1.7}
+        strokeWidth={(interfaceIcon ? systemIconStrokeWidth(1.7) : 1.7) * weightScale}
         className={props.className}
         style={{ ...style, ...(!interfaceIcon && monochromeColor ? { color: monochromeColor } : {}), scale: 1 }}
         role={label ? 'img' : undefined}
@@ -175,7 +177,7 @@ export const VestryIcon = memo(forwardRef<SVGSVGElement, VestryIconProps>(functi
   // The pencil needs 1.5x optical sizing; compensate its stroke in every mode,
   // including mask geometry, rather than only the multicolor asset.
   const opticalStrokeScale = opticalVariant === 'navigation' && name === 'pencil' ? 1.2 / 1.5 : 1
-  const strokeScale = opticalStrokeScale * (interfaceIcon ? SYSTEM_ICON_STROKE_SCALE : 1)
+  const strokeScale = opticalStrokeScale * (interfaceIcon ? SYSTEM_ICON_STROKE_SCALE : 1) * weightScale
   const translation = opticalTranslations[name]
   // Runtime callers and hot reload can briefly reference an unavailable symbol.
   // Keep the page usable while retaining the requested ID in data-vestry-icon.

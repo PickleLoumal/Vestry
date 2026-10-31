@@ -29,7 +29,7 @@ export function ConversationSourceLink({
   })
   const title = data?.titles?.[sessionId] || 'Past conversation'
   const icon = (
-    <NavigationIcon icon="social" classicIcon={Chatting01Icon} size={16} style={{ scale: 1.25 }} className="size-4 shrink-0" aria-hidden="true" />
+    <NavigationIcon icon="social" weight="light" classicIcon={Chatting01Icon} size={16} style={{ scale: 1.25 }} className="size-4 shrink-0" aria-hidden="true" />
   )
   if (onOpen)
     return (
