@@ -11,26 +11,37 @@ import hashlib
 import json
 import math
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Literal
 
-from pydantic import Field, field_serializer, field_validator, model_validator
+from pydantic import (
+    Field,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
 from vestry.attribution.contracts import (
     AttributionModel,
     CanonicalLiteral,
     CanonicalQuantity,
+    DateBucketDerivationDraft,
     DecimalExpressionDerivationDraft,
+    DomainFunctionDerivationDraft,
     EvidenceAuthorityClass,
     EvidenceDerivationInput,
     EvidenceDraft,
     EvidenceHandle,
     EvidenceItem,
     EvidenceSource,
+    LiteralExtremumDerivationDraft,
+    PeriodEquivalentDerivationDraft,
     QuantityPresentationTransform,
     QuantitySemanticKey,
     QuantitySemanticRole,
+    StructuredValue,
 )
 from vestry.attribution.quantity_parser import (
     normalize_visible_unit,
@@ -56,6 +67,7 @@ _SHARE_UNITS = frozenset({"share", "shares"})
 _NON_SOURCE_RESULT_KEYS = frozenset(
     {
         "_artifacts",
+        "_answer_submitted",
         "claim_constraints",
         "evidence",
         "summary",
@@ -88,11 +100,21 @@ def _decimal_from_raw(value: Any) -> Decimal:
 
 
 def source_value_matches(raw_value: Any, item: EvidenceDraft | EvidenceItem) -> bool:
+    if item.structured is not None:
+        return canonical_tool_value(raw_value) == item.structured
     if item.literal is not None:
+        if item.literal.datatype == "null":
+            return raw_value is None
+        if item.literal.datatype == "datetime":
+            try:
+                candidate = datetime.fromisoformat(str(raw_value)).isoformat()
+            except ValueError:
+                return False
+            return candidate == item.literal.lexical_value
         if isinstance(raw_value, bool):
             candidate = "true" if raw_value else "false"
         else:
-            candidate = str(raw_value).strip()
+            candidate = str(raw_value)
         return candidate == item.literal.lexical_value
     if item.quantity is None:
         if isinstance(raw_value, bool):
@@ -111,19 +133,9 @@ class MaterializedToolEvidence(AttributionModel):
     """One model-visible handle paired with its canonical evidence record."""
 
     model_ref: str = Field(pattern=r"^v[1-9][0-9]*$")
+    locator: str | None = Field(default=None, min_length=1)
     handle: EvidenceHandle
     item: EvidenceItem
-
-
-class DerivationInputObservation(AttributionModel):
-    locator: str | None = Field(default=None, min_length=1)
-    alias: str | None = Field(default=None, pattern=r"^e_[a-f0-9]{20}$")
-
-    @model_validator(mode="after")
-    def validate_reference(self) -> DerivationInputObservation:
-        if (self.locator is None) == (self.alias is None):
-            raise ValueError("derivation input requires exactly one locator or alias")
-        return self
 
 
 class VerifiableDerivationObservation(AttributionModel):
@@ -137,7 +149,7 @@ class VerifiableDerivationObservation(AttributionModel):
 
     expression: str = Field(min_length=1)
     evaluator_version: Literal["decimal-expression-v1"] = "decimal-expression-v1"
-    inputs: tuple[DerivationInputObservation, ...] = Field(min_length=1)
+    inputs: tuple[EvidenceDerivationInput, ...]
     precision: int = Field(default=28, ge=1)
     rounding_mode: str = Field(default="ROUND_HALF_EVEN", min_length=1)
 
@@ -168,10 +180,13 @@ class EvidenceObservation(AttributionModel):
         "observation",
     ]
     label: str = Field(min_length=1)
-    display_value: str = Field(min_length=1)
+    display_value: str
     locator: str = Field(min_length=1)
     numeric_value: Decimal | None = None
     literal: CanonicalLiteral | None = None
+    structured: StructuredValue | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     unit: str | None = None
     currency: str | None = None
     scope: str | None = None
@@ -196,7 +211,14 @@ class EvidenceObservation(AttributionModel):
     source_authority: EvidenceAuthorityClass | None = None
     semantic_role: QuantitySemanticRole = "observation"
     allowed_display_quantums: tuple[Decimal, ...] = ()
-    derivation: VerifiableDerivationObservation | None = None
+    derivation: (
+        VerifiableDerivationObservation
+        | DateBucketDerivationDraft
+        | PeriodEquivalentDerivationDraft
+        | LiteralExtremumDerivationDraft
+        | DomainFunctionDerivationDraft
+        | None
+    ) = None
     unresolved_derivation: UnresolvedDerivationObservation | None = None
 
     @field_serializer("numeric_value", when_used="json")
@@ -220,8 +242,14 @@ class EvidenceObservation(AttributionModel):
     def validate_observation(self) -> EvidenceObservation:
         if self.numeric_value is not None and not self.numeric_value.is_finite():
             raise ValueError("numeric_value must be finite")
-        if self.numeric_value is not None and self.literal is not None:
-            raise ValueError("evidence observation cannot be numeric and literal")
+        if (
+            sum(
+                value is not None
+                for value in (self.numeric_value, self.literal, self.structured)
+            )
+            > 1
+        ):
+            raise ValueError("evidence observation owns one canonical value type")
         if (
             self.literal is not None
             and self.display_value != self.literal.lexical_value
@@ -281,31 +309,70 @@ def canonical_tool_result_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
     runtime enrichment without erasing canonical source fields.
     """
 
-    canonical = canonical_tool_value(
+    return canonical_tool_value(
         {
             key: value
             for key, value in payload.items()
             if key not in _NON_SOURCE_RESULT_KEYS
         }
     )
-    if not isinstance(canonical, dict):  # defensive; ``payload`` is a Mapping
-        raise TypeError("canonical tool result payload must be an object")
-    return canonical
 
 
 def tool_result_payload_hash(*, tool_name: str, payload: Mapping[str, Any]) -> str:
     """Hash one canonical tool result with its tool contract identity."""
 
+    return canonical_tool_result_hash(
+        tool_name=tool_name, payload=canonical_tool_result_payload(payload)
+    )
+
+
+def canonical_tool_result_hash(*, tool_name: str, payload: dict[str, Any]) -> str:
+    """Seal an already normalized source payload without normalizing it again."""
+
     canonical = json.dumps(
         {
             "tool_name": tool_name,
-            "payload": canonical_tool_result_payload(payload),
+            "payload": payload,
         },
         ensure_ascii=False,
         separators=(",", ":"),
         sort_keys=True,
     ).encode("utf-8")
     return hashlib.sha256(canonical).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class ToolResultContent:
+    """Run-owned source, captured once before evidence/presentation enrichment.
+
+    The canonical payload is owned by this record. Consumers read it; wire and
+    durable decoders independently verify their input rather than accepting a
+    producer-supplied digest as a trusted content record.
+    """
+
+    tool_name: str
+    payload: dict[str, Any]
+    payload_hash: str
+
+    @property
+    def source_revision(self) -> str:
+        explicit = self.payload.get("source_revision") or self.payload.get("revision")
+        return (
+            explicit.strip()
+            if isinstance(explicit, str) and explicit.strip()
+            else f"sha256:{self.payload_hash}"
+        )
+
+    @classmethod
+    def capture(cls, tool_name: str, payload: Mapping[str, Any]) -> ToolResultContent:
+        canonical = canonical_tool_result_payload(payload)
+        return cls(
+            tool_name=tool_name,
+            payload=canonical,
+            payload_hash=canonical_tool_result_hash(
+                tool_name=tool_name, payload=canonical
+            ),
+        )
 
 
 def observation_to_evidence(
@@ -351,6 +418,19 @@ def observation_to_evidence(
                 for key, item in nested_metadata.items()
             }
         )
+    if value.kind == "simulation":
+        # Evidence kind describes the proof (observation or calculation), not
+        # whether the financial value was observed. Preserve the producer's
+        # scenario basis across that projection.
+        metadata["value_kind"] = "simulation"
+    if quantity is None and value.unit is not None:
+        # Validity and numeric type are independent. A NULL has no finite
+        # CanonicalQuantity but keeps the producer's type for source reuse.
+        metadata["quantity_type"] = {
+            name: getattr(value, name)
+            for name in ("unit", "currency", "per_unit", "measure")
+            if getattr(value, name) is not None
+        }
     metadata.update(
         {
             key: canonical_tool_value(item)
@@ -373,13 +453,20 @@ def observation_to_evidence(
 
     captured_at = value.captured_at or value.query_timestamp
     confidence = value.confidence
-    if value.derivation is not None:
+    if isinstance(
+        value.derivation,
+        (
+            DateBucketDerivationDraft,
+            PeriodEquivalentDerivationDraft,
+            LiteralExtremumDerivationDraft,
+            DomainFunctionDerivationDraft,
+        ),
+    ):
+        derivation = value.derivation
+    elif value.derivation is not None:
         derivation = DecimalExpressionDerivationDraft(
             expression=value.derivation.expression,
-            inputs=tuple(
-                EvidenceDerivationInput.model_validate(item.model_dump())
-                for item in value.derivation.inputs
-            ),
+            inputs=value.derivation.inputs,
             precision=value.derivation.precision,
             rounding_mode=value.derivation.rounding_mode,
         )
@@ -392,6 +479,7 @@ def observation_to_evidence(
         display_value=display_value,
         quantity=quantity,
         literal=value.literal,
+        structured=value.structured,
         source_revision=value.source_revision or source_revision,
         locator=locator,
         captured_at=str(captured_at) if captured_at not in (None, "") else None,
@@ -527,6 +615,67 @@ def _presentation_transform(
     )
 
 
+def observation_identity(value: EvidenceObservation) -> dict[str, str | None]:
+    """Resolve producer-owned coordinates before consuming a quantity.
+
+    Source scopes provide defaults only for observations, never for formulas.
+    Capture and evidence publication share this owner so transformations do not
+    consume an unscoped value that acquires a different identity at publication.
+    """
+    metadata = value.metadata
+    metadata_map = metadata if isinstance(metadata, Mapping) else {}
+    raw_scope_payload = metadata_map.get("scope_payload")
+    scope_payload = raw_scope_payload if isinstance(raw_scope_payload, Mapping) else {}
+    # A measured input owns its period. The surrounding calculation may combine
+    # a closing position with interval flows; its window is not a second period
+    # identity for that input.
+    temporal_scope = (
+        value.temporal_scope
+        or value.period_id
+        or metadata_map.get("temporal_scope")
+        or metadata_map.get("period_id")
+        or metadata_map.get("period")
+        or metadata_map.get("period_end_date")
+        or (
+            _temporal_scope_from_query_scope(scope_payload)
+            if value.derivation is None
+            else None
+        )
+    )
+    # Resolve the measured subject once. Related account/category IDs and storage
+    # record keys are not declarations of that subject. A formula's source ledger
+    # identifies ownership, not the subject of its result.
+    entity_scope = (
+        value.entity_scope
+        or metadata_map.get("entity_scope")
+        or value.entity_id
+        or metadata_map.get("entity_id")
+        or (
+            (
+                scope_payload.get("entity_scope")
+                or (
+                    f"ledger:{scope_payload['ledger_id']}"
+                    if scope_payload.get("ledger_id") not in (None, "")
+                    else None
+                )
+            )
+            if value.derivation is None
+            else None
+        )
+    )
+    aggregation = value.aggregation or metadata_map.get("aggregation")
+    scenario_id = value.scenario_id or metadata_map.get("scenario_id")
+    return {
+        name: str(item) if item not in (None, "") else None
+        for name, item in {
+            "temporal_scope": temporal_scope,
+            "entity_scope": entity_scope,
+            "aggregation": aggregation,
+            "scenario_id": scenario_id,
+        }.items()
+    }
+
+
 def _canonical_quantity(value: EvidenceObservation) -> CanonicalQuantity | None:
     raw_number = value.numeric_value
     if raw_number is None:
@@ -562,41 +711,12 @@ def _canonical_quantity(value: EvidenceObservation) -> CanonicalQuantity | None:
         dimension = "scalar"
         canonical_unit = normalize_visible_unit(unit) or "1"
 
-    metadata = value.metadata
-    metadata_map = metadata if isinstance(metadata, Mapping) else {}
-    raw_scope_payload = metadata_map.get("scope_payload")
-    scope_payload = raw_scope_payload if isinstance(raw_scope_payload, Mapping) else {}
-    temporal_scope = (
-        value.temporal_scope
-        or metadata_map.get("temporal_scope")
-        or metadata_map.get("period")
-        or metadata_map.get("period_end_date")
-        or (
-            _temporal_scope_from_query_scope(scope_payload)
-            if value.derivation is None
-            else None
-        )
-    )
-    # A formula's source ledger identifies ownership, not the subject of its
-    # result (for example a category average or a cross-account difference).
-    entity_scope = (
-        value.entity_scope
-        or metadata_map.get("entity_scope")
-        or (
-            (
-                scope_payload.get("entity_scope")
-                or (
-                    f"ledger:{scope_payload['ledger_id']}"
-                    if scope_payload.get("ledger_id") not in (None, "")
-                    else None
-                )
-            )
-            if value.derivation is None
-            else None
-        )
-    )
-    aggregation = value.aggregation or metadata_map.get("aggregation")
-    scenario_id = value.scenario_id or metadata_map.get("scenario_id")
+    metadata_map = value.metadata or {}
+    identity = observation_identity(value)
+    temporal_scope = identity["temporal_scope"]
+    entity_scope = identity["entity_scope"]
+    aggregation = identity["aggregation"]
+    scenario_id = identity["scenario_id"]
     semantic_key = _semantic_quantity_key(
         value,
         metadata=metadata_map,
@@ -615,12 +735,10 @@ def _canonical_quantity(value: EvidenceObservation) -> CanonicalQuantity | None:
         currency=currency,
         per_unit=value.per_unit,
         measure=value.measure,
-        entity_scope=str(entity_scope) if entity_scope not in (None, "") else None,
-        temporal_scope=(
-            str(temporal_scope) if temporal_scope not in (None, "") else None
-        ),
-        aggregation=str(aggregation) if aggregation not in (None, "") else None,
-        scenario_id=str(scenario_id) if scenario_id not in (None, "") else None,
+        entity_scope=entity_scope,
+        temporal_scope=temporal_scope,
+        aggregation=aggregation,
+        scenario_id=scenario_id,
         semantic_key=semantic_key,
     )
 
@@ -643,22 +761,10 @@ def _semantic_quantity_key(
     )
     if metric_id in (None, ""):
         return None
-    entity_id = (
-        value.entity_id
-        # The producer's subject is authoritative. Account/category metadata
-        # can describe a relationship without being the measured entity.
-        or value.entity_scope
-        or metadata.get("entity_id")
-        or metadata.get("category_id")
-        or metadata.get("account_id")
-        or metadata.get("source_record_key")
-        or entity_scope
-    )
-    period_id = value.period_id or metadata.get("period_id") or temporal_scope
     return QuantitySemanticKey(
         metric_id=str(metric_id),
-        entity_id=str(entity_id) if entity_id not in (None, "") else None,
-        period_id=str(period_id) if period_id not in (None, "") else None,
+        entity_id=str(entity_scope) if entity_scope not in (None, "") else None,
+        period_id=str(temporal_scope) if temporal_scope not in (None, "") else None,
         aggregation=(str(aggregation) if aggregation not in (None, "") else None),
         scenario_id=(str(scenario_id) if scenario_id not in (None, "") else None),
         canonical_unit=canonical_unit,
@@ -692,11 +798,10 @@ def _to_decimal(value: Any) -> Decimal:
 
 
 def canonical_tool_value(value: Any) -> Any:
+    if value is None or isinstance(value, (str, int, bool)):
+        return value
     if isinstance(value, Mapping):
-        return {
-            str(key): canonical_tool_value(item)
-            for key, item in sorted(value.items(), key=lambda pair: str(pair[0]))
-        }
+        return {str(key): canonical_tool_value(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [canonical_tool_value(item) for item in value]
     if isinstance(value, Decimal):
@@ -707,13 +812,10 @@ def canonical_tool_value(value: Any) -> Any:
         if not math.isfinite(value):
             raise ValueError("tool result cannot contain non-finite numbers")
         return format(Decimal(str(value)), "f")
-    if value is None or isinstance(value, (str, int, bool)):
-        return value
     return str(value)
 
 
 __all__ = [
-    "DerivationInputObservation",
     "EvidenceObservation",
     "MaterializedToolEvidence",
     "UnresolvedDerivationObservation",

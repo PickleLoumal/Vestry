@@ -524,6 +524,7 @@ async def reset_runtime(
                     ("public", "rag_intent_tool_executions", "user_id"),
                     ("public", "rag_tool_continuations", "user_id"),
                     ("public", "rag_tool_result_snapshots", "user_id"),
+                    ("public", "rag_tool_result_sources", "user_id"),
                     ("public", "rag_posthoc_verifications", "user_id"),
                     ("public", "rag_intent_checkpoints", "user_id"),
                     ("public", "rag_run_accounting_events", "user_id"),

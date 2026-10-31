@@ -8,7 +8,6 @@ from decimal import Decimal
 import pytest
 
 from tests.support.responses import assistant_message_events
-from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
 from vestry.attribution.references import ModelEvidenceReferenceIndex
 from vestry.attribution.run import AttributionRun
@@ -17,23 +16,14 @@ from vestry.orchestrator.tool_contract import ToolDef, ToolResultSpec
 from vestry.orchestrator.tool_result_store import prepare_tool_result
 
 
-def test_category_facts_keep_distinct_identity_for_duplicate_leaf_names():
-    from tests.test_tool_result_projection import _materialize_model_evidence
-    from tests.test_tools_registry_golden import _build_registry
-    from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
-    from vestry.orchestrator.tool_result_store import project_tool_model_output
+@pytest.mark.asyncio
+async def test_category_facts_keep_distinct_identity_for_duplicate_leaf_names():
+    from tests.vql.test_native_projection import project_source, rows
 
-    tool = next(
-        tool
-        for tool in _build_registry().tool_defs
-        if tool.name == "ledger_categories_read"
-    )
     source = {
         "ledger_id": "ledger-1",
-        "total": 2,
-        "include_archived": False,
         "source_revision": "revision-1",
-        "availability": "available",
+        "total": 2,
         "items": [
             {
                 "id": key,
@@ -41,59 +31,34 @@ def test_category_facts_keep_distinct_identity_for_duplicate_leaf_names():
                 "full_path": f"{parent} / Other",
                 "type": "expense",
                 "parent_id": parent,
-                "depth": 1,
-                "is_leaf": True,
-                "is_budgetable": True,
                 "transaction_count": 2,
-                "notes": None,
-                "icon_key": None,
-                "color": None,
+                "depth": 1,
                 "sort_order": 0,
-                "archived_at": None,
-                "created_at": None,
-                "last_applied_at": None,
             }
             for key, parent in (("cat-a", "Dining"), ("cat-b", "Travel"))
         ],
     }
-    source = tool.results.validate_output(source)
-    attached = attach_tool_evidence(tool.name, source, tool.evidence)
-    materialized = _materialize_model_evidence(tool_name=tool.name, output=attached)
-    projected = project_tool_model_output(materialized, tool)
-    canonical_by_ref = {
-        row["model_ref"]: row["item"] for row in materialized["evidence"]
-    }
-    for index, item in enumerate(projected["items"]):
-        assert item["id"] == source["items"][index]["id"]
+    _bundle, snapshot, model = await project_source("category", ["default"], source)
+    fields = rows(model, "default")
+    refs = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
+    for index, row in enumerate(fields):
         for field in ("name", "full_path", "transaction_count"):
-            cell = item[field]
-            evidence = canonical_by_ref[cell["ref"]]
-            assert evidence["locator"] == f"items.{index}.{field}"
-            assert evidence["metadata"]["authoring_record"]["record_id"] == item["id"]
-            assert cell["value_marker"] == value_anchor(
-                cell["ref"], evidence["display_value"]
+            evidence = refs.evidence_for_authoring_reference(row[field]["ref"])
+            assert evidence.locator == f"sources.0.data.items.{index}.{field}"
+            assert (
+                evidence.metadata["authoring_record"]["record_id"]
+                == source["items"][index]["id"]
             )
-    assert projected["items"][0]["name"]["ref"] != projected["items"][1]["name"]["ref"]
+            assert "value_marker" not in row[field]
+    assert fields[0]["name"]["ref"] != fields[1]["name"]["ref"]
 
 
-def test_upcoming_occurrence_context_is_lossless_and_keeps_independent_sources():
+@pytest.mark.asyncio
+async def test_upcoming_occurrence_context_is_lossless_and_keeps_independent_sources():
     from copy import deepcopy
 
-    from tests.test_tool_result_projection import _materialize_model_evidence
-    from tests.test_tools_registry_golden import _build_registry
-    from vestry.attribution.references import model_evidence_cell
-    from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
-    from vestry.orchestrator.tools.model_projection import (
-        project_upcoming_payments_for_model,
-    )
+    from tests.vql.test_native_projection import project_source, rows
 
-    tool = next(
-        tool
-        for tool in _build_registry().tool_defs
-        if tool.name == "ledger_upcoming_payments_read"
-    )
-    # Equal amounts and labels do not identify a plan; changed source detail
-    # also stays separate even when the canonical source ID is unchanged.
     obligations = [
         {
             "source_type": "subscription",
@@ -117,45 +82,23 @@ def test_upcoming_occurrence_context_is_lossless_and_keeps_independent_sources()
         )
     ]
     source = {
-        "tool_name": tool.name,
         "obligations": obligations,
         "count": len(obligations),
         "query_scope": {"as_of": "2026-10-13", "horizon_date": "2026-12-31"},
     }
-    attached = attach_tool_evidence(tool.name, source, tool.evidence)
-    materialized = _materialize_model_evidence(tool_name=tool.name, output=attached)
-    captured = deepcopy(materialized)
-    projected = project_upcoming_payments_for_model(materialized)
-    groups = projected["scheduled_debt_charges"]["obligations"]
-    assert len(groups) == 3
-    assert materialized == captured
-    assert "_source_position" not in json.dumps(projected)
-    indexed = {
-        row["item"]["locator"]: model_evidence_cell(row["model_ref"], row["item"])
-        for row in materialized["evidence"]
-    }
-    positions = {row["occurrence_key"]: i for i, row in enumerate(obligations)}
-    refs = set()
-    for group in groups:
-        first = positions[group["occurrences"][0]["occurrence_key"]]
-        assert group["name"] == indexed[f"obligations.{first}.name"]
-        shared = group.get("shared_occurrence_field_attributes", {})
-        for occurrence in group["occurrences"]:
-            position = positions[occurrence["occurrence_key"]]
-            for field, source_field in (
-                ("amount", "amount"),
-                ("scheduled_charge_date", "due_date"),
-                ("status", "status"),
-            ):
-                restored = {
-                    **shared.get(field, {}),
-                    **occurrence[field],
-                }
-                assert restored == indexed[f"obligations.{position}.{source_field}"]
-                assert restored["ref"] not in refs
-                refs.add(restored["ref"])
-    assert "shared_occurrence_field_attributes" in groups[0]
-    assert "shared_occurrence_field_attributes" not in groups[1]
+    before = deepcopy(source)
+    _bundle, snapshot, model = await project_source(
+        "payment", ["default"], source, {"as_of": "2026-10-13", "horizon_days": 90}
+    )
+    fields = rows(model, "default")
+    assert len(fields) == 4
+    refs = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
+    for index, row in enumerate(fields):
+        for field in ("name", "amount", "due_date", "status"):
+            evidence = refs.evidence_for_authoring_reference(row[field]["ref"])
+            assert evidence.locator == f"sources.0.data.obligations.{index}.{field}"
+    assert len({row["amount"]["ref"] for row in fields}) == 4
+    assert source == before
 
 
 def _result():
@@ -201,6 +144,7 @@ def _result():
         "evidence": [
             MaterializedToolEvidence(
                 model_ref=refs.reference_for_evidence_id(handle.evidence_id),
+                locator=by_id[handle.evidence_id].locator,
                 handle=handle,
                 item=by_id[handle.evidence_id],
             ).model_dump(mode="json")
@@ -210,14 +154,11 @@ def _result():
     return snapshot, output
 
 
-def test_subscription_search_nested_schedule_and_pause_fields_keep_source_refs():
+@pytest.mark.asyncio
+async def test_subscription_schedule_and_pause_relations_keep_source_refs():
     from copy import deepcopy
 
-    from tests.test_tool_result_projection import _materialize_model_evidence
-    from vestry.orchestrator.tools.evidence import _attach_evidence
-    from vestry.orchestrator.tools.model_projection import (
-        project_subscriptions_for_model,
-    )
+    from tests.vql.test_native_projection import project_source, rows
 
     source = {
         "count": 1,
@@ -229,34 +170,53 @@ def test_subscription_search_nested_schedule_and_pause_fields_keep_source_refs()
                 "currency": "HKD",
                 "active": False,
                 "schedule": {"frequency": "monthly", "effective_from": "2026-08-01"},
+                "schedule_revisions": [
+                    {
+                        "revision_id": "revision-1",
+                        "frequency": "monthly",
+                        "subscription_date": "2026-08-01",
+                        "effective_from": "2026-08-01",
+                        "effective_until": None,
+                        "timezone": "Asia/Hong_Kong",
+                    }
+                ],
                 "pause_intervals": [{"paused_from": "2026-09-01", "resumed_on": None}],
+                "occurrence_bindings": [
+                    {
+                        "occurrence_key": "revision-1:2026-08-01",
+                        "transaction_id": "tx-1",
+                    }
+                ],
                 "tags": ["Fixed expenses"],
             }
         ],
     }
     before = deepcopy(source)
-    attached = _attach_evidence("subscription_search", source)
-    materialized = _materialize_model_evidence(
-        tool_name="subscription_search", output=attached
+    bundle, snapshot, model = await project_source(
+        "subscription",
+        ["default", "schedule", "pauses", "bindings"],
+        source,
+        {"as_of": "2026-10-13", "active_only": False},
     )
-    row = project_subscriptions_for_model(materialized)["subscriptions"][0]
-    by_ref = {item["model_ref"]: item["item"] for item in materialized["evidence"]}
-    cells = {
-        "schedule.frequency": row["schedule"]["frequency"],
-        "schedule.effective_from": row["schedule"]["effective_from"],
-        "pause_intervals.0.paused_from": row["pause_intervals"][0]["paused_from"],
-        "tags.0": row["tags"][0],
-    }
-    assert row["frequency"] == row["schedule"]["frequency"]
-    assert row["pause_intervals"][0]["resumed_on"] is None
+    assert len(bundle["sources"]) == 1
+    refs = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
+    for view, field, path in (
+        ("default", "schedule.frequency", "schedule.frequency"),
+        ("schedule", "effective_from", "schedule_revisions.0.effective_from"),
+        ("pauses", "paused_from", "pause_intervals.0.paused_from"),
+        ("pauses", "resumed_on", "pause_intervals.0.resumed_on"),
+        ("bindings", "transaction_id", "occurrence_bindings.0.transaction_id"),
+    ):
+        cell = rows(model, view)[0][field]
+        evidence = refs.evidence_for_authoring_reference(cell["ref"])
+        assert evidence.locator == "sources.0.data.subscriptions.0." + path
+    assert (
+        refs.evidence_for_authoring_reference(
+            rows(model, "pauses")[0]["resumed_on"]["ref"]
+        ).literal.datatype
+        == "null"
+    )
     assert source == before
-    for path, cell in cells.items():
-        evidence = by_ref[cell["ref"]]
-        assert evidence["locator"] == f"subscriptions.0.{path}"
-        assert evidence["metadata"]["authoring_record"]["record_id"] == "paused-sub"
-        assert cell["value_marker"] == value_anchor(
-            cell["ref"], evidence["display_value"]
-        )
 
 
 @pytest.mark.parametrize("view", ["full", "analysis", "evidence_only"])
@@ -282,11 +242,11 @@ def test_all_views_expose_the_same_evidence_identity_without_private_graph(view)
     assert cells[0]["ref"] == "v1"
     assert cells[0]["analysis_value_kind"] == "simulation"
     assert cells[0]["scenario_id"] == "income_interruption"
-    assert cells[0]["value_marker"] == value_anchor("v1", "HKD 100.00")
+    assert "value_marker" not in cells[0]
     assert "citation_marker" not in cells[0]
     assert "formula_ref" not in cells[0]
     assert cells[1]["ref"] == "v2"
-    assert cells[1]["citation_marker"] == "[cite:v2]"
+    assert "citation_marker" not in cells[1]
     assert "value_marker" not in cells[1]
     assert cells[1]["url"] == "https://example.com/news"
     assert "evidence_id" not in json.dumps(cells)
@@ -333,7 +293,7 @@ async def test_tool_frontier_tracks_evidence_without_injecting_a_second_catalog(
         calls.append(arguments)
         return output
 
-    authored_value_1 = value_anchor("v1", "HKD 100.00")
+    authored_value_1 = "[value:v1]"
     client = _FakeResponsesClient(
         streams=[
             [

@@ -1,9 +1,18 @@
 """Persisted, attributed conversation turns."""
+
 from __future__ import annotations
-from datetime import datetime, timezone
+
+from datetime import UTC, datetime
 from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from vestry.attribution.contracts import AnswerDocument, AttributedAnswer, AttributionGraphSnapshot
+
+from vestry.attribution.contracts import (
+    AnswerDocument,
+    AttributedAnswer,
+    AttributionGraphSnapshot,
+)
+
 
 class Interaction(BaseModel):
     """
@@ -19,8 +28,8 @@ class Interaction(BaseModel):
     response_summary: str = Field(
         description=(
             "Plain-text projection for search and session-title context; equals "
-            "document.plain_text when an attributed answer exists, "
-            "otherwise run status text. "
+            "document.plain_text when an attributed answer exists, otherwise "
+            "run status text. "
             "Answer rendering uses document and attribution."
         )
     )
@@ -52,6 +61,12 @@ class Interaction(BaseModel):
         default=None,
         description="Canonical claim-evidence attribution graph",
     )
+    stored_attribution_hash: str | None = Field(
+        default=None,
+        exclude=True,
+        repr=False,
+        description="Original stored graph identity, before schema projection",
+    )
     interaction_kind: str | None = Field(
         default=None,
         description="Explicit interaction category for replay and analytics",
@@ -65,7 +80,7 @@ class Interaction(BaseModel):
         description="Serialized tool permission cards emitted during the interaction",
     )
     created_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
+        default_factory=lambda: datetime.now(UTC),
         description="Timestamp when the interaction was created (timezone-aware UTC)",
     )
     success: bool = Field(
@@ -90,7 +105,7 @@ class Interaction(BaseModel):
             raise ValueError("a successful chat turn requires an attributed answer")
 
         if self.document is not None and self.attribution is not None:
-            AttributedAnswer(
+            AttributedAnswer.from_validated_parts(
                 document=self.document,
                 attribution=self.attribution,
             )

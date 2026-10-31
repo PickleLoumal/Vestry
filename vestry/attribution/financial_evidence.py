@@ -3,17 +3,67 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
-from typing import TYPE_CHECKING, Any
+from decimal import (
+    ROUND_HALF_UP,
+    Decimal,
+    InvalidOperation,
+    localcontext,
+)
+from typing import TYPE_CHECKING, Any, Literal
 
 from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.attribution.tool_evidence import (
     materialize_observations as _base_materialize_observations,
 )
 from vestry.ledger.currencies import currency_minor_units, quantize_currency_amount
+from vestry.vql.sdk.ledger_client.presentation import format_quantity_display
 
 if TYPE_CHECKING:
-    from vestry.attribution.contracts import EvidenceItem, EvidencePresentation
+    from vestry.attribution.contracts import (
+        CanonicalQuantity,
+        EvidenceItem,
+        EvidencePresentation,
+    )
+
+
+def period_metadata(scope: Mapping[str, Any]) -> dict[str, Any]:
+    """Preserve explicit unbounded endpoints, separately from missing metadata."""
+    return {
+        **({"period": scope["period"]} if scope.get("period") else {}),
+        **{
+            f"period_{key}": scope[key]
+            for key in ("start_date", "end_date")
+            if key in scope
+        },
+    }
+
+
+def extract_availability_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
+    """Keep missing/partial data citable at the source, before transport wrapping."""
+    health = payload.get("health")
+    status = (
+        str(health.get("status") or "").strip().lower()
+        if isinstance(health, dict)
+        else ""
+    )
+    if status not in {"partial", "empty", "unavailable"}:
+        return []
+    return [
+        EvidenceObservation(
+            source="ledger",
+            kind="context",
+            label="Data availability",
+            display_value=status.title(),
+            locator="health.status",
+            scope="user_financial",
+            captured_at=payload.get("retrieved_at"),
+            metadata={
+                "health_status": status,
+                "retrieved_at": payload.get("retrieved_at"),
+                "source_issues": payload.get("source_issues") or [],
+            },
+        )
+    ]
 
 
 def coerce_finite_decimal(value: Any) -> Decimal | None:
@@ -69,8 +119,11 @@ def format_currency(
     return value
 
 
-def format_percent(value: Decimal) -> str:
-    return f"{value:.2f}%"
+def format_percent(
+    value: Decimal, *, unit: Literal["percent", "percentage_point"] = "percent"
+) -> str:
+    suffix = {"percent": "%", "percentage_point": " pp"}[unit]
+    return f"{value:.2f}{suffix}"
 
 
 def format_decimal(value: Decimal) -> str:
@@ -84,6 +137,40 @@ def format_decimal(value: Decimal) -> str:
         context.prec = max(context.prec, value.adjusted() + digits + 2)
         rounded = value.quantize(Decimal(1).scaleb(-digits))
     return f"{rounded:,.{digits}f}".rstrip("0").rstrip(".")
+
+
+def format_quantity(
+    value: Decimal,
+    unit: str,
+    *,
+    currency: str | None = None,
+    per_unit: str | None = None,
+    measure: str | None = None,
+) -> str:
+    """Render the complete quantity, including a unitless numerator's cadence."""
+    if currency:
+        return format_currency(value, currency, per_unit=per_unit, measure=measure)
+    if unit in {"percent", "percentage_point"}:
+        display = format_percent(value, unit=unit)
+    else:
+        display = format_decimal(value)
+        if unit not in {"1", "scalar", "ratio", "multiple", "x", "rate", "count"}:
+            display += f" {unit}"
+    return f"{display}/{per_unit}" if per_unit else display
+
+
+def format_quantity_reference(
+    quantity: CanonicalQuantity, *, format_spec: str | None, scale: str
+) -> str:
+    """Present an owned quantity without creating a new observation or formula."""
+    return format_quantity_display(
+        quantity.decimal_value,
+        unit=quantity.canonical_unit,
+        currency=quantity.currency,
+        per_unit=quantity.per_unit,
+        format_spec=format_spec,
+        scale=scale,
+    )
 
 
 def materialize_financial_observations(
@@ -118,6 +205,8 @@ def _financial_observation_contract(value: Mapping[str, Any]) -> dict[str, Any]:
     )
     if period_id:
         row["period_id"] = str(period_id)
+        if not row.get("temporal_scope"):
+            row["temporal_scope"] = str(period_id)
     if not row.get("aggregation"):
         aggregation = metadata.get("aggregation") or metadata.get("group_by")
         if aggregation:
@@ -143,6 +232,10 @@ def _financial_observation_contract(value: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _period_id_from_metadata(metadata: Mapping[str, Any]) -> str | None:
+    if "period_start_date" in metadata and "period_end_date" in metadata:
+        start = metadata["period_start_date"]
+        end = metadata["period_end_date"]
+        return f"{start or '..'}/{end or '..'}"
     start = metadata.get("period_start_date") or metadata.get("start_date")
     end = metadata.get("period_end_date") or metadata.get("end_date")
     if start and end:
@@ -155,6 +248,7 @@ __all__ = [
     "format_currency",
     "format_decimal",
     "format_percent",
+    "format_quantity",
     "materialize_financial_observations",
 ]
 

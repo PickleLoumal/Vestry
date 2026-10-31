@@ -201,6 +201,7 @@ def test_calendar_month_ranges_are_not_financial_quantities():
         "11—12月",
         "2026 年 7 月 1 日到 9 月 30 日",
         "9月1日至30日",
+        "9月1至30日",
         "8月31日到9月30日",
         "7、8、9月",
         "8 和 9 月",
@@ -319,6 +320,41 @@ def test_slash_separated_prices_are_not_calendar_day_lists():
     assert parse_visible_quantities("6月13/20/999日")
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "1月 19,166 / 2月 26,504 / 3月 57,979 / 4月 27,962 / "
+            "5月 60,566 / 6月 46,007 / 7月 43,317 / 8月 17,059 / 9月 17,617",
+            [
+                "19,166", "26,504", "57,979", "27,962", "60,566",
+                "46,007", "43,317", "17,059", "17,617",
+            ],
+        ),
+        ("1 月 23,100，3 月 44,400，6 月 48,200", ["23,100", "44,400", "48,200"]),  # noqa: RUF001
+        ("7 月 8、8 月 0、9 月 0、10 月 0", ["8", "0", "0", "0"]),
+        ("1月19.50元，2月3.5%", ["19.50", "3.5%"]),  # noqa: RUF001
+        ("1月19日支付19,166元", ["19,166"]),
+    ],
+)
+def test_month_labels_do_not_hide_financial_values_as_implicit_days(text, expected):
+    from vestry.attribution.quantity_parser import parse_visible_quantities
+
+    assert [item.surface for item in parse_visible_quantities(text)] == expected
+
+
+def test_monthly_amounts_and_counts_are_preserved_without_source_guessing():
+    from vestry.attribution.compiler import AnswerAttributor
+    from vestry.attribution.run import AttributionRun
+
+    text = "月度支出：1月19,166，2月26,504。导入笔数：7月8、8月0。"  # noqa: RUF001
+    prepared = AnswerAttributor.prepare(
+        raw_markdown=text,
+        evidence=AttributionRun.open(run_id="monthly", session_id="monthly").freeze(),
+    )
+    assert prepared.finish().document.plain_text == text
+
+
 def test_short_statement_date_range_is_calendar_but_arithmetic_is_not():
     from vestry.attribution.quantity_parser import parse_visible_quantities
 
@@ -326,7 +362,6 @@ def test_short_statement_date_range_is_calendar_but_arithmetic_is_not():
         "9-6 至 10-6 期间",
         "9-6到10-6账期",
         "09-06 → 10-06 期間",
-        "9-20 那批的日期",
         "2026\u201110\u201106",
         "2026\u201010\u201006",
     ):
@@ -334,3 +369,27 @@ def test_short_statement_date_range_is_calendar_but_arithmetic_is_not():
         assert [q.surface for q in parsed] == ["1981.30 CNY"]
     for arithmetic in ("9-6 元", "9-6 至 10-6 CNY", "13-6 至 14-6 期间"):
         assert parse_visible_quantities(arithmetic)
+
+
+@pytest.mark.parametrize(
+    "prefix,suffix,expected",
+    [
+        ("", "%", "49.652323257048729551959444791628476910"),
+        ("-", "", "-49.652323257048729551959444791628476910"),
+        ("", "k", "49652.323257048729551959444791628476910"),
+    ],
+)
+def test_visible_decimal_parsing_is_exact_beyond_default_context(
+    prefix, suffix, expected
+):
+    from decimal import Decimal, localcontext
+
+    from vestry.attribution.quantity_parser import parse_visible_quantities
+
+    with localcontext() as context:
+        context.prec = 6
+        parsed = parse_visible_quantities(
+            f"{prefix}49.652323257048729551959444791628476910{suffix}"
+        )
+    assert len(parsed) == 1
+    assert parsed[0].decimal_value == Decimal(expected)

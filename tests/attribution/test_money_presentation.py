@@ -95,7 +95,7 @@ def test_history_gets_current_display_without_changing_proof_or_hashes():
     )
     assert evidence.display_value == "HKD 31,701.46/月"
     assert evidence.evidence_id == answer.attribution.evidence[0].evidence_id
-    assert evidence.fingerprint == answer.attribution.evidence[0].fingerprint
+    assert evidence.quantity == answer.attribution.evidence[0].quantity
     assert restored.attribution.graph_hash == answer.attribution.graph_hash
     assert restored.document == answer.document
     assert old["attribution"]["evidence"][0].get("presentation") is None
@@ -107,7 +107,7 @@ def test_server_recomputes_presentation_instead_of_trusting_unhashed_text():
     restored = EvidenceItem.model_validate(item, strict=False)
     assert restored.presentation.value == "31,701.46 HKD/month"
     assert restored.quantity.decimal_value == Decimal("31701.46")
-    assert restored.fingerprint == item["fingerprint"]
+    assert restored.evidence_id == item["evidence_id"]
     assert restored.display_value == item["display_value"]
 
 
@@ -127,12 +127,12 @@ def test_fx_presentation_uses_rate_precision_without_mutating_source_proof(
     )
     payload = answer.model_dump(mode="json")
     evidence = payload["attribution"]["evidence"][0]
-    original_fingerprint = evidence["fingerprint"]
+    original_quantity = evidence["quantity"]
     evidence["presentation"] = {"value": "1.17 HKD/CNY", "amounts": {}}
     restored = EvidenceItem.model_validate(evidence, strict=False)
     assert restored.presentation.value == expected
     assert restored.quantity.decimal_value == Decimal(value)
-    assert restored.fingerprint == original_fingerprint
+    assert restored.quantity.model_dump(mode="json") == original_quantity
     assert restored.display_value == f"HKD {value}/{base}"
 
 

@@ -180,8 +180,6 @@ _V14_MIGRATION_NAME = "20261003-responses-loop-state-v14-progress-history"
 
 def _upgrade_progress_history(payload: dict) -> dict:
     """Retain the known frontier and all committed work under the current schema."""
-    from vestry.runtime.loop_state import ResponsesLoopState
-
     state = dict(payload["loop_state"])
     if state.get("schema_version") != 13:
         raise ValueError("Progress history migration requires v13 state")
@@ -190,8 +188,65 @@ def _upgrade_progress_history(payload: dict) -> dict:
         [last_fingerprint] if last_fingerprint is not None else []
     )
     state["schema_version"] = 14
-    validated = ResponsesLoopState.model_validate(state)
-    return {**payload, "loop_state": validated.to_payload()}
+    upgraded = {**payload, "loop_state": state}
+    _upgrade_answer_state(upgraded)
+    return upgraded
+
+
+def _upgrade_answer_state(payload: dict) -> dict:
+    """Move a retained draft into ordinary history; remove the selector state."""
+    from vestry.runtime.transcript_items import ModelResponseItem
+
+    state = dict(payload["loop_state"])
+    if state.get("schema_version") != 14:
+        raise ValueError("Answer state migration requires v14 state")
+    draft = state.pop("answer_draft", None)
+    if draft is not None:
+        draft = ModelResponseItem.model_validate(draft).model_dump(
+            mode="json", exclude_none=True
+        )
+        items = list(state["response_items"])
+        if not any(item.get("item_id") == draft["item_id"] for item in items):
+            items.append(draft)
+        state["response_items"] = items
+    state["schema_version"] = 15
+    upgraded = {**payload, "loop_state": state}
+    _upgrade_progress_state(upgraded)
+    return upgraded
+
+
+def _upgrade_progress_state(payload: dict) -> dict:
+    """Discard retired progress hashes; retain all committed work and evidence."""
+    from vestry.runtime.loop_state import ResponsesLoopState
+
+    state = dict(payload["loop_state"])
+    if state.get("schema_version") != 15:
+        raise ValueError("Progress-state migration requires v15 state")
+    del state["seen_frontier_fingerprints"]
+    del state["repeated_frontier_count"]
+    state.update(schema_version=16, empty_response_count=0)
+    return {
+        **payload,
+        "loop_state": ResponsesLoopState.model_validate(state).to_payload(),
+    }
+
+
+async def migrate_responses_loop_state_v16(memory: RuntimeStore) -> bool:
+    return await _migrate_live_loop_state(
+        memory,
+        version=16,
+        migration_name="20261016-responses-loop-state-v16-remove-progress-hashes",
+        upgrade=_upgrade_progress_state,
+    )
+
+
+async def migrate_responses_loop_state_v15(memory: RuntimeStore) -> bool:
+    return await _migrate_live_loop_state(
+        memory,
+        version=15,
+        migration_name="20261015-responses-loop-state-v15-answer-history",
+        upgrade=_upgrade_answer_state,
+    )
 
 
 async def migrate_responses_loop_state_v12(memory: RuntimeStore) -> bool:
@@ -221,7 +276,7 @@ async def migrate_responses_loop_state_v14(memory: RuntimeStore) -> bool:
     )
 
 
-def responses_loop_state_live_check(*, column: str, version: int = 14) -> str:
+def responses_loop_state_live_check(*, column: str, version: int = 16) -> str:
     """One SQL contract for fresh tables and upgraded recovery rows."""
     closeout_check = (
         f"AND jsonb_typeof({column} #> "
@@ -234,7 +289,19 @@ def responses_loop_state_live_check(*, column: str, version: int = 14) -> str:
         f"AND jsonb_typeof({column} #> "
         "'{loop_state,seen_frontier_fingerprints}') = 'array' "
         f"AND NOT ({column}->'loop_state' ? 'last_frontier_fingerprint')"
-        if version >= 14 else ""
+        if 14 <= version < 16
+        else ""
+    )
+    if version >= 16:
+        progress_check = (
+            f"AND jsonb_typeof({column} #> "
+            "'{loop_state,empty_response_count}') = 'number' "
+            f"AND NOT ({column}->'loop_state' ?| ARRAY["
+            "'last_frontier_fingerprint', 'seen_frontier_fingerprints', "
+            "'repeated_frontier_count'])"
+        )
+    answer_check = (
+        f"AND NOT ({column}->'loop_state' ? 'answer_draft')" if version >= 15 else ""
     )
     state_check = f"""(
         jsonb_typeof({column}->'loop_state') = 'object'
@@ -248,6 +315,7 @@ def responses_loop_state_live_check(*, column: str, version: int = 14) -> str:
         ])
         {closeout_check}
         {progress_check}
+        {answer_check}
     ) IS TRUE"""
     if column == "checkpoint":
         return f"""CHECK (status NOT IN ('active', 'claimed') OR (
@@ -290,6 +358,8 @@ async def _migrate_live_loop_state(
                 12: "vestry:responses-loop-state-v12:evidence-working-set",
                 13: "vestry:responses-loop-state-v13:proposal-completion",
                 14: "vestry:responses-loop-state-v14:progress-history",
+                15: "vestry:responses-loop-state-v15:answer-history",
+                16: "vestry:responses-loop-state-v16:remove-progress-hashes",
             }[version],
         )
         if await conn.fetchval(
@@ -304,7 +374,7 @@ async def _migrate_live_loop_state(
             "IN ACCESS EXCLUSIVE MODE"
         )
         for table in ("rag_intent_checkpoints", "rag_tool_continuations"):
-            for constraint_version in (11, 12, 13, 14):
+            for constraint_version in (11, 12, 13, 14, 15, 16):
                 await conn.execute(
                     f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS "
                     f"{table}_loop_state_v{constraint_version}_live"
@@ -322,6 +392,8 @@ async def _migrate_live_loop_state(
                 12: "'11'::jsonb",
                 13: "'12'::jsonb, '13'::jsonb",
                 14: "'13'::jsonb",
+                15: "'14'::jsonb",
+                16: "'15'::jsonb",
             }[version]
             rows = await conn.fetch(
                 f"SELECT * FROM {table} WHERE status IN ({statuses}) "
@@ -377,6 +449,8 @@ __all__ = [
     "migrate_responses_loop_state_v12",
     "migrate_responses_loop_state_v13",
     "migrate_responses_loop_state_v14",
+    "migrate_responses_loop_state_v15",
+    "migrate_responses_loop_state_v16",
     "responses_loop_state_hardcut_sql",
     "responses_loop_state_live_check",
     "responses_loop_state_v11_hardcut_sql",

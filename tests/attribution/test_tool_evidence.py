@@ -2,16 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import date
 from decimal import Decimal
 
 import pytest
 
 from vestry.agents.guardian import GuardianAgent
 from vestry.agents.quant.evidence import extract_quant_evidence
-from vestry.application.services.ledger_transaction_query_contract import (
-    make_ledger_transaction_query_scope,
-)
+from vestry.application.services.vql import build_catalog
 from vestry.attribution.anchors import value_anchor
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import (
@@ -26,6 +23,7 @@ from vestry.attribution.run import (
 )
 from vestry.attribution.scope import (
     scope_fingerprint,
+    scope_payload_with_fingerprint,
 )
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
@@ -38,12 +36,10 @@ from vestry.attribution.tool_evidence import (
 from vestry.orchestrator.tool_contract import (
     ToolDef,
     ToolEvidenceSpec,
-    ToolOutputContractError,
 )
-from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
+from vestry.orchestrator.tool_evidence_runtime import materialize_tool_evidence
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tools.evidence import (
-    _attach_evidence,
     _evidence_spec_for_tool,
 )
 
@@ -80,7 +76,10 @@ def _formula_issue_codes(
 def _decimal_derivation_for_handles(handles) -> DecimalExpressionDerivationDraft:
     return DecimalExpressionDerivationDraft(
         expression="x0-x1",
-        inputs=tuple(EvidenceDerivationInput(alias=handle.alias) for handle in handles),
+        inputs=tuple(
+            EvidenceDerivationInput(evidence_id=handle.evidence_id)
+            for handle in handles
+        ),
     )
 
 
@@ -445,7 +444,9 @@ def test_monthly_income_and_expense_trends_have_row_level_evidence_identity() ->
 
 
 def test_category_period_comparison_materializes_ranked_change_evidence() -> None:
-    from vestry.agents.quant.tools import _category_period_comparison
+    from vestry.application.services.financial_analysis import (
+        _category_period_comparison,
+    )
 
     comparisons = _category_period_comparison(
         current=[
@@ -704,8 +705,11 @@ def test_period_comparison_omits_undefined_rate_when_previous_total_is_zero() ->
 def test_tool_extraction_publishes_only_drafts_with_deterministic_revision() -> None:
     payload = {"balance": {"currency": "HKD", "net_worth": "123.40"}}
 
-    first = _attach_evidence("quant_get_balance", payload)
-    second = _attach_evidence("quant_get_balance", payload)
+    spec = ToolEvidenceSpec(
+        extractors=build_catalog(None).resolve("financial", "balance").extractors
+    )
+    first = materialize_tool_evidence("vql", payload, spec).payload
+    second = materialize_tool_evidence("vql", payload, spec).payload
 
     assert "facts" not in first
     assert first["evidence"] == second["evidence"]
@@ -729,9 +733,46 @@ def test_source_revision_ignores_presentation_only_summary_changes() -> None:
     assert first == second
 
 
+def test_source_resolution_is_shared_within_attachment_not_between_results(monkeypatch):
+    from vestry.orchestrator import tool_evidence_runtime
+
+    original = tool_evidence_runtime.resolve_source_locator
+    calls = []
+
+    def measured(payload, locator):
+        calls.append((payload["amount"], locator))
+        return original(payload, locator)
+
+    monkeypatch.setattr(tool_evidence_runtime, "resolve_source_locator", measured)
+    spec = ToolEvidenceSpec(
+        extractors=(
+            lambda _payload: [
+                EvidenceObservation(
+                    source="ledger",
+                    kind="observation",
+                    label="Amount",
+                    display_value="1 HKD",
+                    numeric_value=Decimal("1"),
+                    unit="currency",
+                    currency="HKD",
+                    locator="amount",
+                )
+            ],
+        ),
+    )
+    matched = materialize_tool_evidence("vql", {"amount": "1"}, spec).payload
+    changed = materialize_tool_evidence("vql", {"amount": "2"}, spec).payload
+    assert calls == [("1", "amount"), ("2", "amount")]
+    assert (
+        matched["evidence"][0]["metadata"]["confidence_basis"] == "source_value_match"
+    )
+    assert "confidence_basis" not in changed["evidence"][0]["metadata"]
+    assert len(changed["evidence"]) == 1
+
+
 def test_ledger_reads_keep_ledger_as_the_direct_evidence_source() -> None:
-    output = _attach_evidence(
-        "ledger_accounts_read",
+    output = materialize_tool_evidence(
+        "vql",
         {
             "accounts": [
                 {
@@ -741,7 +782,8 @@ def test_ledger_reads_keep_ledger_as_the_direct_evidence_source() -> None:
                 }
             ]
         },
-    )
+        ToolEvidenceSpec(extractors=build_catalog(None).resolve("account").extractors),
+    ).payload
 
     assert output["evidence"][0]["source"] == "ledger"
     assert len(output["evidence"][0]["metadata"]["source_content_hash"]) == 64
@@ -779,10 +821,11 @@ def test_unresolvable_observations_fail_closed_before_citation() -> None:
     previous = evidence_registry.TOOL_EVIDENCE_CONFIGS.get("__missing_proof__")
     evidence_registry.TOOL_EVIDENCE_CONFIGS["__missing_proof__"] = config
     try:
-        with pytest.raises(ToolOutputContractError):
-            evidence_registry._attach_evidence(
+        with pytest.raises(ValueError, match="does not resolve"):
+            materialize_tool_evidence(
                 "__missing_proof__",
                 {"metrics": {}},
+                evidence_registry._evidence_spec_for_tool("__missing_proof__"),
             )
     finally:
         if previous is None:
@@ -825,7 +868,7 @@ def test_attachment_validates_scope_without_changing_source_hash() -> None:
         tool_name="quant_scoped_read",
         payload=payload,
     )
-    output = attach_tool_evidence("quant_scoped_read", payload, spec)
+    output = materialize_tool_evidence("quant_scoped_read", payload, spec).payload
 
     expected_fingerprint = scope_fingerprint(query_scope)
     assert output["query_scope"] == query_scope
@@ -869,7 +912,7 @@ def test_attachment_keeps_replayable_derivation_without_materialized_output() ->
         ),
     )
 
-    output = attach_tool_evidence(
+    output = materialize_tool_evidence(
         "quant_scoped_read",
         {
             "metrics": {
@@ -878,7 +921,7 @@ def test_attachment_keeps_replayable_derivation_without_materialized_output() ->
             }
         },
         spec,
-    )
+    ).payload
 
     draft = EvidenceDraft.model_validate_json(
         json.dumps(output["evidence"][0], ensure_ascii=False)
@@ -957,18 +1000,183 @@ def test_related_account_and_category_do_not_replace_the_measured_entity(
     assert keys[0] != keys[1]
 
 
+@pytest.mark.parametrize(
+    "declared",
+    [
+        {"entity_scope": "installment:plan"},
+        {"entity_id": "installment:plan"},
+        {"metadata": {"entity_scope": "installment:plan"}},
+        {"metadata": {"entity_id": "installment:plan"}},
+        {"entity_scope": "installment:plan", "entity_id": "related-card"},
+    ],
+)
+def test_quantity_subject_has_one_owner_across_public_identity_fields(declared):
+    metadata = {
+        "account_id": "related-card",
+        "category_id": "related-category",
+        "source_record_key": "storage-row",
+        "scope_payload": {"ledger_id": "ledger-owner"},
+        **declared.get("metadata", {}),
+    }
+    source = EvidenceObservation(
+        source="ledger",
+        kind="metric",
+        label="Installment liability",
+        display_value="100.00 HKD",
+        numeric_value=Decimal(100),
+        unit="currency",
+        currency="HKD",
+        locator="amount",
+        measure="installment_liability",
+        **{key: value for key, value in declared.items() if key != "metadata"},
+        metadata=metadata,
+    )
+    evidence = observation_to_evidence(source, source_revision="current-read")
+    assert evidence.quantity.entity_scope == "installment:plan"
+    assert evidence.quantity.semantic_key.entity_id == "installment:plan"
+    assert evidence.metadata["scope_payload"] == {"ledger_id": "ledger-owner"}
+    assert evidence.metadata["account_id"] == "related-card"
+
+
+def test_related_record_ids_do_not_invent_a_calculation_subject():
+    source = EvidenceObservation(
+        source="calc",
+        kind="derived",
+        label="Difference between two subscriptions",
+        display_value="5.00 HKD",
+        numeric_value=Decimal(5),
+        unit="currency",
+        currency="HKD",
+        locator="difference",
+        measure="cash_flow_amount",
+        derivation={
+            "expression": "x0 - x1",
+            "inputs": ({"locator": "a"}, {"locator": "b"}),
+        },
+        metadata={
+            "account_id": "shared-card",
+            "category_id": "shared-category",
+            "source_record_key": "storage-row",
+            "scope_payload": {"ledger_id": "owner"},
+        },
+    )
+    evidence = observation_to_evidence(source, source_revision="current-read")
+    assert evidence.quantity.entity_scope is None
+    assert evidence.quantity.semantic_key.entity_id is None
+
+
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        {"temporal_scope": "2026-10-26"},
+        {"period_id": "2026-10-26"},
+        {"metadata": {"temporal_scope": "2026-10-26"}},
+        {"metadata": {"period_id": "2026-10-26"}},
+        {
+            "temporal_scope": "2026-10-26",
+            "period_id": "2026-08-01/2026-10-26",
+        },
+    ],
+)
+def test_quantity_period_uses_measured_input_not_enclosing_calculation_window(
+    declaration,
+):
+    window = {
+        "ledger_id": "ledger",
+        "start_date": "2026-08-01",
+        "end_date": "2026-10-26",
+    }
+    item = observation_to_evidence(
+        EvidenceObservation(
+            source="ledger",
+            kind="metric",
+            label="Closing liquid assets used in runway",
+            numeric_value=Decimal("96761.72"),
+            display_value="96,761.72 HKD",
+            unit="currency",
+            currency="HKD",
+            measure="liquid_assets_amount",
+            entity_scope="ledger:ledger",
+            locator="runway.inputs.liquid_assets",
+            **{key: value for key, value in declaration.items() if key != "metadata"},
+            metadata={"scope_payload": window, **declaration.get("metadata", {})},
+        ),
+        source_revision="current-position",
+    )
+    assert item.quantity.temporal_scope == "2026-10-26"
+    assert item.quantity.semantic_key.period_id == "2026-10-26"
+    assert item.metadata["scope_payload"] == window
+    assert item.quantity.decimal_value == Decimal("96761.72")
+
+
+@pytest.mark.parametrize("kind", ["income", "expense"])
+def test_category_amount_and_share_keep_the_producer_subject(kind):
+    collection = "sources" if kind == "income" else "categories"
+    payload = {
+        "reporting_currency": "HKD",
+        f"{kind}_breakdown": {
+            "currency": "HKD",
+            f"total_{kind}": "200",
+            "period_start_date": "2026-01-01",
+            "period_end_date": "2026-01-31",
+            collection: [
+                {
+                    "name": "Shared leaf name",
+                    "category_id": identity,
+                    "path": f"{identity}/Shared leaf name",
+                    "amount": "100",
+                    "percentage": "50",
+                }
+                for identity in ("first", "second")
+            ],
+        },
+    }
+    observed = [
+        observation_to_evidence(o, source_revision="current-read")
+        for o in extract_quant_evidence(payload)
+        if o.metadata.get("category_id") in {"first", "second"}
+    ]
+    assert len(observed) == 4
+    for evidence in observed:
+        subject = f"category:{evidence.metadata['category_id']}"
+        assert evidence.quantity.entity_scope == subject
+        assert evidence.quantity.semantic_key.entity_id == subject
+    assert {e.quantity.entity_scope for e in observed} == {
+        "category:first",
+        "category:second",
+    }
+
+
 def test_attachment_owns_tool_identity_and_evidence() -> None:
-    output = attach_tool_evidence(
+    output = materialize_tool_evidence(
         "ledger_accounts_read",
         {"tool_name": "wrong_tool", "evidence": [{"forged": True}]},
         ToolEvidenceSpec(requires_evidence=False),
-    )
+    ).payload
 
     assert output["tool_name"] == "ledger_accounts_read"
     assert output["evidence"] == []
 
 
-def test_attachment_rejects_a_mismatched_scope_fingerprint() -> None:
+def test_attachment_preserves_owned_scope_without_rehashing(monkeypatch) -> None:
+    from vestry.orchestrator import tool_evidence_runtime
+
+    scope = scope_payload_with_fingerprint(
+        {
+            "ledger_id": "ledger-1",
+            "entity_scope": "ledger:ledger-1",
+            "as_of": "2026-07-24",
+        }
+    )
+    fingerprint = scope["scope_fingerprint"]
+    scope_payload = {
+        key: value for key, value in scope.items() if key != "scope_fingerprint"
+    }
+
+    def unexpected_hash(_scope):
+        pytest.fail("Evidence attachment rehashed an already owned scope")
+
+    monkeypatch.setattr(tool_evidence_runtime, "scope_fingerprint", unexpected_hash)
     spec = ToolEvidenceSpec(
         extractors=(
             lambda _payload: [
@@ -981,25 +1189,28 @@ def test_attachment_rejects_a_mismatched_scope_fingerprint() -> None:
                     unit="currency",
                     currency="HKD",
                     locator="balance",
+                    metadata={
+                        "scope_payload": scope_payload,
+                        "scope_fingerprint": fingerprint,
+                    },
                 )
             ],
         ),
     )
-
-    with pytest.raises(ValueError, match="query scope fingerprint"):
-        attach_tool_evidence(
-            "quant_scoped_read",
-            {
-                "query_scope": {
-                    "ledger_id": "ledger-1",
-                    "entity_scope": "ledger:ledger-1",
-                    "as_of": "2026-07-24",
-                    "scope_fingerprint": "0" * 64,
-                },
-                "balance": "1.00",
-            },
-            spec,
-        )
+    result = materialize_tool_evidence(
+        "scoped_read",
+        {
+            "query_scope": scope,
+            "scope_payload": scope_payload,
+            "scope_fingerprint": fingerprint,
+            "balance": "1.00",
+        },
+        spec,
+    )
+    assert len(result.drafts) == 1
+    assert result.drafts[0].metadata["scope_payload"] == scope_payload
+    assert result.drafts[0].metadata["scope_fingerprint"] == fingerprint
+    assert result.drafts[0].quantity.decimal_value == Decimal("1.00")
 
 
 def test_strict_financial_attachment_rejects_an_unresolved_locator() -> None:
@@ -1026,80 +1237,7 @@ def test_strict_financial_attachment_rejects_an_unresolved_locator() -> None:
     )
 
     with pytest.raises(ValueError, match="does not resolve"):
-        attach_tool_evidence("ledger_transactions_query", {"items": []}, spec)
-
-
-def test_transaction_query_promotes_matched_count_with_canonical_scope() -> None:
-    query_scope = make_ledger_transaction_query_scope(
-        ledger_id="ledger-1",
-        as_of=date(2026, 7, 25),
-        timezone="Asia/Hong_Kong",
-        start_date=date(2026, 2, 1),
-        end_date=date(2026, 7, 25),
-        transaction_types=["expense"],
-        text_query="Kiona",
-        text_match="contains",
-        account_ids_any=[],
-        category_ids_any=[],
-        tags_any=[],
-        currencies_any=[],
-        amount_min=None,
-        amount_max=None,
-        sort_by="transaction_date",
-        sort_direction="desc",
-        cursor_offset=4,
-        limit=20,
-    )
-    output = _attach_evidence(
-        "ledger_transactions_query",
-        {
-            "availability": "available",
-            "summary_text": "Transaction detail query completed.",
-            "query_scope": query_scope,
-            "scope_fingerprint": query_scope["scope_fingerprint"],
-            "source_revision": "a" * 64,
-            "match_frontier": {
-                "algorithm": "ledger-transaction-frontier-v1",
-                "source_revision": "a" * 64,
-                "record_keys": ["tx-1", "tx-2", "tx-3", "tx-4"],
-            },
-            "items": [],
-            "matched_count": 4,
-            "returned_count": 0,
-            "returned_date_totals": [],
-            "returned_period_totals": [],
-            "next_cursor": None,
-            "has_more": False,
-        },
-    )
-
-    count = next(
-        item for item in output["evidence"] if item["locator"] == "matched_count"
-    )
-    assert count["display_value"] == "4"
-    assert count["quantity"] == {
-        "decimal_value": "4",
-        "dimension": "count",
-        "canonical_unit": "count",
-        "currency": None,
-        "per_unit": None,
-        "temporal_scope": "2026-02-01/2026-07-25",
-        "entity_scope": "ledger:ledger-1",
-        "aggregation": None,
-        "scenario_id": None,
-        "measure": "transaction_count",
-        "semantic_role": "observation",
-        "semantic_key": {
-            "metric_id": "transaction_count",
-            "entity_id": "ledger:ledger-1",
-            "period_id": "2026-02-01/2026-07-25",
-            "aggregation": None,
-            "scenario_id": None,
-            "canonical_unit": "count",
-        },
-    }
-    assert count["metadata"]["api_endpoint"] == "tool:ledger_transactions_query"
-    assert count["metadata"]["scope_fingerprint"] == query_scope["scope_fingerprint"]
+        materialize_tool_evidence("ledger_transactions_query", {"items": []}, spec)
 
 
 @pytest.mark.asyncio
@@ -1225,7 +1363,8 @@ async def test_runtime_handler_materializes_stable_evidence_without_value_dedupe
     ]
     assert len(run.freeze().evidence) == 4
     assert "source_content_hash" not in first["evidence"][0]["item"]["metadata"]
-    assert len(run.freeze().evidence[0].metadata["source_content_hash"]) == 64
+    assert "source_content_hash" not in run.freeze().evidence[0].metadata
+    assert len(run.freeze().sources[0].content_hash) == 64
     assert [snapshot.call_id for snapshot in snapshots] == [
         "call-7",
         "call-8",
@@ -1416,7 +1555,7 @@ async def test_runtime_tool_error_keeps_exception_detail_internal() -> None:
     "raw, supplied, expected", [(42, None, 1.0), (41, None, None), (42, 0.6, 0.6)]
 )
 def test_source_value_confidence_requires_an_exact_match(raw, supplied, expected):
-    output = attach_tool_evidence(
+    output = materialize_tool_evidence(
         "ledger_value",
         {"amount": raw},
         ToolEvidenceSpec(
@@ -1436,7 +1575,7 @@ def test_source_value_confidence_requires_an_exact_match(raw, supplied, expected
                 ],
             )
         ),
-    )
+    ).payload
     evidence = output["evidence"][0]
     assert evidence["confidence"] == expected
     assert (evidence["metadata"].get("confidence_basis") == "source_value_match") == (
@@ -1460,7 +1599,6 @@ def test_derived_confidence_checks_source_operands_without_a_duplicate_result_fi
     expected,
 ):
     from vestry.attribution.tool_evidence import (
-        DerivationInputObservation,
         VerifiableDerivationObservation,
     )
 
@@ -1489,17 +1627,17 @@ def test_derived_confidence_checks_source_operands_without_a_duplicate_result_fi
             derivation=VerifiableDerivationObservation(
                 expression=expression,
                 inputs=(
-                    DerivationInputObservation(locator="category_amount"),
-                    DerivationInputObservation(locator="total_amount"),
+                    EvidenceDerivationInput(locator="category_amount"),
+                    EvidenceDerivationInput(locator="total_amount"),
                 ),
             ),
         )
     )
-    output = attach_tool_evidence(
+    output = materialize_tool_evidence(
         "budget_get_plan",
         {"category_amount": source_amount, "total_amount": 25000},
         ToolEvidenceSpec(extractors=(lambda _: observations,)),
-    )
+    ).payload
     derived = output["evidence"][-1]
     assert derived["confidence"] == expected
     assert derived["metadata"].get("confidence_basis") == (

@@ -1,4 +1,4 @@
-"""Typed producer and materialized contracts for canonical market tools."""
+"""Typed producer contracts for canonical market tools."""
 
 from __future__ import annotations
 
@@ -223,33 +223,10 @@ class MarketQuoteHistoryResult(MarketToolProducerResult):
         return self
 
 
-class MarketFxRatesToolResult(MarketFxRatesResult):
-    evidence: list[dict[str, Any]]
-    summary: str = Field(min_length=1)
-    tool_name: Literal["market_fx_rates"]
-
-
-class MarketMacroIndicatorsToolResult(MarketMacroIndicatorsResult):
-    evidence: list[dict[str, Any]]
-    summary: str = Field(min_length=1)
-    tool_name: Literal["market_macro_indicators"]
-
-
-class MarketQuoteHistoryToolResult(MarketQuoteHistoryResult):
-    evidence: list[dict[str, Any]]
-    summary: str = Field(min_length=1)
-    tool_name: Literal["market_quote_history"]
-
-
 _PRODUCER_MODELS: dict[MarketToolName, type[MarketToolProducerResult]] = {
     "market_fx_rates": MarketFxRatesResult,
     "market_macro_indicators": MarketMacroIndicatorsResult,
     "market_quote_history": MarketQuoteHistoryResult,
-}
-_MATERIALIZED_MODELS: dict[MarketToolName, type[MarketToolProducerResult]] = {
-    "market_fx_rates": MarketFxRatesToolResult,
-    "market_macro_indicators": MarketMacroIndicatorsToolResult,
-    "market_quote_history": MarketQuoteHistoryToolResult,
 }
 NORMALIZED_MARKET_TOOL_NAMES = frozenset(_PRODUCER_MODELS)
 
@@ -264,10 +241,6 @@ def market_tool_output_schema(tool_name: str) -> dict[str, Any]:
     return _PRODUCER_MODELS[_market_tool_name(tool_name)].model_json_schema()
 
 
-def market_tool_materialized_output_schema(tool_name: str) -> dict[str, Any]:
-    return _MATERIALIZED_MODELS[_market_tool_name(tool_name)].model_json_schema()
-
-
 def validate_market_tool_result(
     tool_name: str,
     payload: Any,
@@ -277,21 +250,6 @@ def validate_market_tool_result(
     validated = _PRODUCER_MODELS[canonical_name].model_validate(payload)
     if validated.query_scope.tool_name != canonical_name:
         raise ValueError("market result tool identity mismatch")
-    return validated.model_dump(mode="json")
-
-
-def validate_market_materialized_tool_result(
-    tool_name: str,
-    payload: Any,
-) -> dict[str, Any]:
-    assert_finite_numbers(payload, path="result")
-    canonical_name = _market_tool_name(tool_name)
-    validated = _MATERIALIZED_MODELS[canonical_name].model_validate(payload)
-    if (
-        validated.query_scope.tool_name != canonical_name
-        or validated.tool_name != canonical_name
-    ):
-        raise ValueError("market materialized result tool identity mismatch")
     return validated.model_dump(mode="json")
 
 
@@ -320,8 +278,6 @@ __all__ = [
     "NORMALIZED_MARKET_TOOL_NAMES",
     "MarketToolQueryScope",
     "make_market_query_scope",
-    "market_tool_materialized_output_schema",
     "market_tool_output_schema",
-    "validate_market_materialized_tool_result",
     "validate_market_tool_result",
 ]

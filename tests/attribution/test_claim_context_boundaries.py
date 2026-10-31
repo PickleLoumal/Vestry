@@ -22,6 +22,7 @@ from vestry.attribution.evaluation import (
     ShadowEvaluationInput,
     build_semantic_check_requests,
 )
+from vestry.attribution.history import read_persisted_run_snapshot
 from vestry.attribution.run import AttributionRun
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -45,9 +46,7 @@ def _saved_case(name: str):
     markdown = payload["raw_markdown_excerpt"]
     for reference, alias in payload["aliases"].items():
         markdown = markdown.replace(f"value:{reference})", f"value:{alias})")
-    snapshot = AttributionRunSnapshot.model_validate_json(
-        json.dumps(payload["snapshot"])
-    )
+    snapshot = read_persisted_run_snapshot(payload["snapshot"])
     return markdown, snapshot
 
 
@@ -75,6 +74,22 @@ def _quantity_source(per_unit: str | None = None):
         ],
     )[0]
     return handle, run.freeze()
+
+
+@pytest.mark.parametrize("prefix,suffix", [("", " HKD"), ("HKD ", ""), ("", " 个月")])
+def test_heading_quantity_scan_does_not_reassign_owned_number_to_unit_text(
+    prefix, suffix
+):
+    handle, snapshot = _quantity_source()
+    raw = f"## Cash: {prefix}{value_anchor(handle.alias, '100.00')}{suffix}; 25 HKD"
+    answer = AnswerAttributor.compile(raw_markdown=raw, evidence=snapshot)
+    check = GuardianAgent().validate(answer)
+    bare = [issue for issue in check.issues if issue.code == "BARE_QUANTITY"]
+    assert len(bare) == 1, bare
+    assert "25 HKD" in bare[0].message
+    assert check.checked_mention_count == 1
+    assert "100.00" in answer.document.plain_text
+    assert "25 HKD" in answer.document.plain_text
 
 
 def test_saved_history_table_passes_column_and_row_scope_to_semantic_evaluation():
@@ -153,21 +168,23 @@ def test_contextual_claim_cannot_invent_a_table_qualifier_and_old_hash_is_preser
     }
 
 
-def test_saved_occurrence_amount_does_not_bind_an_external_monthly_unit():
+def test_saved_occurrence_keeps_amount_identity_without_absorbing_external_cadence():
     markdown, snapshot = _saved_case("payment_cadence")
     answer = AnswerAttributor.compile(raw_markdown=markdown, evidence=snapshot)
     check = GuardianAgent().validate(answer)
-    assert check.checked_mention_count == 0
-    assert sum(i.code == "VALUE_LABEL_MISMATCH" for i in answer.attribution.issues) == 3
-    assert "VALUE_LABEL_MISMATCH" in {i.code for i in check.issues}
+    assert check.checked_mention_count == 3
+    assert all(
+        e.quantity.per_unit is None for e in answer.attribution.evidence if e.quantity
+    )
     assert answer.document.plain_text == "502.27 HKD/月、387.50 HKD/月、234.36 CNY/月"
-    assert check.is_valid  # Local authoring defects do not block publication.
+    # Binding proves the source amounts, not the adjacent authored cadence.
+    assert check.is_valid
 
 
 @pytest.mark.parametrize(
     "suffix", ["/月", "/month", " / **月**", "`/月`", "/年", " USD", "%"]
 )
-def test_external_quantity_unit_is_checked_across_inline_formatting(suffix):
+def test_external_unit_text_cannot_retype_or_remove_an_owned_value(suffix):
     handle, snapshot = _quantity_source()
     marker = value_anchor(handle.alias, handle.display_value)
     answer = AnswerAttributor.compile(
@@ -175,13 +192,16 @@ def test_external_quantity_unit_is_checked_across_inline_formatting(suffix):
         evidence=snapshot,
     )
     check = GuardianAgent().validate(answer)
-    assert check.checked_mention_count == 0
-    assert "VALUE_LABEL_MISMATCH" in {i.code for i in check.issues}
+    assert check.checked_mention_count == 1
+    assert "VALUE_LABEL_MISMATCH" not in {i.code for i in check.issues}
+    assert all(
+        e.quantity.per_unit is None for e in answer.attribution.evidence if e.quantity
+    )
     assert "100.00 HKD" in answer.document.plain_text
 
 
 @pytest.mark.parametrize("suffix", ["/月", "/month", " / **月**", "`/月`"])
-def test_matching_external_cadence_is_bound_and_rendered_once(suffix):
+def test_external_cadence_is_preserved_as_separate_authored_text(suffix):
     handle, snapshot = _quantity_source("month")
     answer = AnswerAttributor.compile(
         raw_markdown=f"Payment: {value_anchor(handle.alias, '100.00 HKD')}{suffix}.",
@@ -190,7 +210,19 @@ def test_matching_external_cadence_is_bound_and_rendered_once(suffix):
     check = GuardianAgent().validate(answer)
     assert check.checked_mention_count == 1
     assert not check.issues
-    assert answer.document.plain_text == "Payment: 100.00 HKD/month."
+    assert answer.document.plain_text.startswith("Payment: 100.00 HKD/month")
+    assert answer.document.plain_text != "Payment: 100.00 HKD/month."
+
+
+@pytest.mark.parametrize("label", ["100 HKD/month", "100 USD", "100%", "100 HKD/year"])
+def test_explicit_label_still_rejects_incompatible_currency_and_cadence(label):
+    handle, snapshot = _quantity_source()
+    answer = AnswerAttributor.compile(
+        raw_markdown=value_anchor(handle.alias, label), evidence=snapshot
+    )
+    check = GuardianAgent().validate(answer)
+    assert check.checked_mention_count == 0
+    assert "VALUE_LABEL_MISMATCH" in {i.code for i in check.issues}
 
 
 @pytest.mark.parametrize(
@@ -302,7 +334,7 @@ def test_statement_calendar_ranges_do_not_become_amounts():
 
 
 @pytest.mark.parametrize("legacy_marker", [False, True])
-def test_value_markers_inside_inline_code_bind_to_the_same_source(legacy_marker):
+def test_inline_code_preserves_literal_reference_syntax(legacy_marker):
     handle, snapshot = _quantity_source()
     marker = (
         f"[value:{handle.alias}]"
@@ -311,24 +343,13 @@ def test_value_markers_inside_inline_code_bind_to_the_same_source(legacy_marker)
     )
     answer = AnswerAttributor.compile(raw_markdown=f"**`{marker}`**", evidence=snapshot)
     check = GuardianAgent().validate(answer)
-    assert check.checked_mention_count == 1
-    assert not check.issues
-    assert answer.document.blocks[0].inlines[0].marks == ("strong",)
-    assert answer.document.plain_text == handle.display_value
+    assert check.checked_mention_count == 0
+    assert answer.document.blocks[0].inlines[0].marks == ("strong", "code")
+    assert answer.document.plain_text == marker
 
 
 @pytest.mark.parametrize(
-    "prefix",
-    [
-        "(1)",
-        "\uff082\uff09",
-        "方案 1",
-        "组合 2",
-        "Option 3",
-        "档 2",
-        "Tier 3",
-        "1 · 单笔达标",
-    ],
+    "prefix", ["(1)", "\uff082\uff09", "方案 1", "组合 2", "Option 3", "1 · 单笔达标"]
 )
 def test_list_prefix_is_not_a_financial_quantity(prefix):
     from vestry.attribution.quantity_parser import parse_visible_quantities

@@ -13,7 +13,9 @@ from vestry.attribution.run import AttributionRun
 from vestry.attribution.scope import scope_fingerprint
 from vestry.attribution.source_locator import resolve_source_locator_context
 from vestry.attribution.source_snapshot import ToolResultSnapshot
-from vestry.orchestrator.tools.evidence import _attach_evidence
+from vestry.application.services.vql import build_catalog
+from vestry.orchestrator.tool_contract import ToolEvidenceSpec
+from vestry.orchestrator.tool_evidence_runtime import materialize_tool_evidence
 
 
 @pytest.mark.parametrize(
@@ -59,14 +61,17 @@ def test_payment_detail_keeps_its_declared_occurrence_and_full_record_proof(nest
         "source_currency_totals": [total],
         "query_scope": {**scope, "scope_fingerprint": fingerprint},
     }
-    attached = _attach_evidence("ledger_upcoming_payments_read", payload)
+    attached = materialize_tool_evidence(
+        "vql", payload,
+        ToolEvidenceSpec(extractors=build_catalog(None).resolve("payment").extractors),
+    ).payload
     drafts = tuple(
         EvidenceDraft.model_validate_json(json.dumps(item))
         for item in attached["evidence"]
     )
     run = AttributionRun.open(run_id="record-run", session_id="record-session")
     handles = run.ingest_tool_result(
-        call_id="record-call", tool_name="ledger_upcoming_payments_read", drafts=drafts
+        call_id="record-call", tool_name="vql", drafts=drafts
     )
     answer = AnswerAttributor.compile(
         raw_markdown="\n\n".join(
@@ -80,7 +85,7 @@ def test_payment_detail_keeps_its_declared_occurrence_and_full_record_proof(nest
         session_id=run.session_id,
         run_id=run.run_id,
         call_id="record-call",
-        tool_name="ledger_upcoming_payments_read",
+        tool_name="vql",
         arguments={},
         payload=payload,
         ledger_id="ledger-test",
@@ -119,7 +124,7 @@ def test_payment_detail_keeps_its_declared_occurrence_and_full_record_proof(nest
         session_id=run.session_id,
         run_id=run.run_id,
         call_id="record-call",
-        tool_name="ledger_upcoming_payments_read",
+        tool_name="vql",
         arguments={},
         payload=changed,
         ledger_id="ledger-test",

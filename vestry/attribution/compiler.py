@@ -1,14 +1,13 @@
-"""The sole provider-Markdown to attributed answer adapter."""
+"""Compile authored prose and native result tables into attributed answers."""
 
 from __future__ import annotations
 
-import ast
 import hashlib
 import re
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
-from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
 from typing import Literal
 
 from markdown_it import MarkdownIt
@@ -17,8 +16,8 @@ from markdown_it.token import Token
 from mdit_py_plugins.dollarmath import dollarmath_plugin
 from mdit_py_plugins.tasklists import tasklists_plugin
 
-from vestry.attribution.anchors import AUTHORING_TOKEN_RE
 from vestry.attribution.anchors import MARKER_RE as _MARKER_RE
+from vestry.attribution.anchors import RESULT_ANCHOR_REFERENCE_PATTERN
 from vestry.attribution.contracts import (
     AnswerBlock,
     AnswerDocument,
@@ -63,23 +62,21 @@ from vestry.attribution.contracts import (
     contextual_claim_text,
     table_claim_contexts,
 )
-from vestry.attribution.formula_semantics import (
-    infer_formula_quantity_signature,
-    quantity_signature,
-)
+from vestry.attribution.dependencies import EvidenceDependencies
+from vestry.attribution.financial_evidence import format_quantity_reference
 from vestry.attribution.markdown import cjk_emphasis_plugin
 from vestry.attribution.quantity_parser import (
-    ParsedVisibleQuantity,
     normalize_visible_unit,
     parse_adjacent_quantity_unit,
-    parse_count_value_label,
-    parse_currency_prefix,
+    parse_value_label,
     parse_visible_quantities,
+    percentage_as_ratio,
     source_entity_names,
     source_entity_spans,
 )
-from vestry.attribution.references import EvidenceRecordIndex
-from vestry.ledger.currencies import is_supported_currency
+from vestry.attribution.references import (
+    ModelEvidenceReferenceIndex,
+)
 
 _CLAIM_BOUNDARY_RE = re.compile(
     # CJK prose normally has no whitespace after sentence punctuation. Latin
@@ -115,6 +112,8 @@ class _RawInline:
         "hard_break",
         "evidence",
         "citation",
+        "result",
+        "records",
     ]
     text: str = ""
     marks: tuple[TextMark, ...] = ()
@@ -123,7 +122,9 @@ class _RawInline:
     evidence_ids: tuple[str, ...] = ()
     issue_code: str | None = None
     issue_evidence_id: str | None = None
-    value_slot: bool = False
+    display_value: str | None = None
+    format_spec: str | None = None
+    scale: str = "units"
 
 
 @dataclass(slots=True)
@@ -145,15 +146,15 @@ class _CompilationState:
     evidence_by_id: dict[str, EvidenceItem] = field(init=False)
     evidence_by_alias: dict[str, EvidenceItem] = field(init=False)
     formula_by_output: dict[str, FormulaRecord] = field(init=False)
+    result_evidence_ids: list[str] = field(default_factory=list)
+    result_presentation_ids: set[str] = field(default_factory=set)
     entity_names: tuple[str, ...] = field(init=False)
-    record_literals: dict[str, tuple[EvidenceItem, ...]] = field(init=False)
-    literal_pattern: re.Pattern[str] | None = field(init=False)
+    references: ModelEvidenceReferenceIndex = field(init=False)
 
     def __post_init__(self) -> None:
+        self.references = ModelEvidenceReferenceIndex.from_snapshot(self.snapshot)
         self.entity_names = source_entity_names(self.snapshot.evidence)
-        self.evidence_by_id = {
-            item.evidence_id: item for item in self.snapshot.evidence
-        }
+        self.evidence_by_id = self.references.evidence_by_id
         self.evidence_by_alias = {
             handle.alias: self.evidence_by_id[handle.evidence_id]
             for handle in self.snapshot.handles
@@ -161,101 +162,20 @@ class _CompilationState:
         self.formula_by_output = {
             formula.output_evidence_id: formula for formula in self.snapshot.formulas
         }
-        records = EvidenceRecordIndex.from_snapshot(self.snapshot).records
-        labels = {
-            item.literal.lexical_value
-            for item in self.snapshot.evidence
-            if item.literal is not None and item.literal.datatype != "boolean"
-        }
-        self.literal_pattern = (
-            re.compile(
-                "|".join(
-                    re.escape(text)
-                    for text in sorted(labels, key=lambda text: (-len(text), text))
-                )
-            )
-            if labels
-            else None
-        )
-        accounts: dict[str, list[EvidenceItem]] = defaultdict(list)
-        for record in records:
-            for child in record.fields:
-                item = child.evidence
-                if (
-                    item.literal is not None
-                    and item.metadata.get("entity_type") == "account"
-                ):
-                    accounts[record.record_id].append(item)
-        self.record_literals = {}
-        record_keys: dict[str, frozenset[tuple[str, str, str]]] = {}
-        for record in records:
-            literals = [
-                child.evidence for child in record.fields if child.evidence.literal
-            ]
-            # A foreign key, not a matching account label, establishes ownership.
-            account_ids = {
-                child.evidence.metadata.get("account_id") for child in record.fields
-            }
-            if len(account_ids) == 1:
-                literals.extend(accounts.get(next(iter(account_ids)), ()))
-            for child in record.fields:
-                self.record_literals[child.evidence.evidence_id] = tuple(literals)
-                record_keys[child.evidence.evidence_id] = frozenset(
-                    {
-                        (
-                            child.evidence.origin_call_id,
-                            record.schema_id,
-                            record.record_id,
-                        )
-                    }
-                )
-
-        visiting: set[str] = set()
-
-        def calculation_record(eid: str) -> frozenset[tuple[str, str, str]]:
-            if eid in record_keys:
-                return record_keys[eid]
-            formula = self.formula_by_output.get(eid)
-            if formula is None or eid in visiting:
-                return frozenset()
-            visiting.add(eid)
-            keys: set[tuple[str, str, str]] = set()
-            literals: dict[str, EvidenceItem] = {}
-            complete = True
-            for input_id in formula.input_evidence_ids:
-                source_keys = calculation_record(input_id)
-                if source_keys:
-                    keys.update(source_keys)
-                    literals.update(
-                        (item.evidence_id, item)
-                        for item in self.record_literals.get(input_id, ())
-                    )
-                else:
-                    quantity = self.evidence_by_id[input_id].quantity
-                    # FX rates/declared constants do not select a second record.
-                    # An unrelated amount or a multi-record aggregate does.
-                    complete &= quantity is not None and (
-                        quantity.semantic_role
-                        in {"formula_constant", "conversion_factor"}
-                        or (
-                            quantity.currency is not None
-                            and is_supported_currency(quantity.per_unit or "")
-                        )
-                    )
-            visiting.remove(eid)
-            record_keys[eid] = frozenset(keys) if complete else frozenset()
-            if complete and len(keys) == 1:
-                self.record_literals[eid] = tuple(literals.values())
-            return record_keys[eid]
-
-        for evidence_id in self.formula_by_output:
-            calculation_record(evidence_id)
 
     def next_id(self, kind: str) -> str:
         attribute = f"{kind}_seq"
         value = getattr(self, attribute) + 1
         setattr(self, attribute, value)
         return f"{self.snapshot.run_id}:{kind}:{value:04d}"
+
+    def evidence_for_reference(self, reference: str) -> EvidenceItem | None:
+        """Bind a native coordinate or a canonical document identity directly."""
+        return (
+            self.references.evidence_for_reference(reference)
+            or self.evidence_by_alias.get(reference)
+            or self.evidence_by_id.get(reference)
+        )
 
 
 class AnswerAttributor:
@@ -274,8 +194,84 @@ class AnswerAttributor:
     ) -> AttributedAnswer:
         if not raw_markdown.strip():
             raise AttributionContractError("Answer markdown must not be blank")
+        prepared = AnswerAttributor.prepare(
+            raw_markdown=raw_markdown, evidence=evidence
+        )
+        return prepared.finish(
+            visibility=visibility,
+            revision=revision,
+            document_id=document_id,
+            artifact_evidence_ids=artifact_evidence_ids,
+            artifact_source_ids=artifact_source_ids,
+        )
+
+    @staticmethod
+    def prepare(
+        *, raw_markdown: str, evidence: AttributionRunSnapshot
+    ) -> PreparedAnswer:
         compiler = _MarkdownAttributionCompiler(evidence)
-        blocks = compiler.compile_blocks(raw_markdown)
+        tokens = compiler.parse(raw_markdown)
+        return PreparedAnswer(
+            compiler,
+            tokens,
+        )
+
+    @staticmethod
+    def compile_results(
+        *,
+        references: tuple[str, ...],
+        evidence: AttributionRunSnapshot,
+        visibility: Literal["user", "transient"] = "user",
+        revision: int = 1,
+        document_id: str | None = None,
+        layout: Literal["table", "records"] = "table",
+        format_spec: str | None = None,
+    ) -> AttributedAnswer:
+        """Render VQL result references directly, without a model or Markdown.
+
+        Each reference identifies an immutable result whose VQL view owns its
+        selected columns. The same cell compiler and graph closure serve native
+        reports and tables embedded in an agent answer.
+        """
+        compiler = _MarkdownAttributionCompiler(evidence)
+        blocks = tuple(
+            block
+            for reference in references
+            for block in (
+                compiler._result_records(
+                    compiler._result_root(reference),
+                    presentation=_RawInline(type="result", format_spec=format_spec),
+                )
+                if layout == "records"
+                else (
+                    compiler._result_table(
+                        compiler.state.next_id("block"),
+                        compiler._result_root(reference),
+                        presentation=_RawInline(type="result", format_spec=format_spec),
+                    ),
+                )
+            )
+        )
+        return AnswerAttributor._finish(
+            compiler,
+            blocks,
+            visibility=visibility,
+            revision=revision,
+            document_id=document_id,
+        )
+
+    @staticmethod
+    def _finish(
+        compiler,
+        blocks,
+        *,
+        visibility,
+        revision,
+        document_id,
+        artifact_evidence_ids=(),
+        artifact_source_ids=(),
+    ) -> AttributedAnswer:
+        evidence = compiler.state.snapshot
         compiler.bind_table_contexts(blocks)
         plain_text = _plain_text_for_blocks(blocks, compiler.state.evidence_by_id)
         resolved_document_id = document_id or evidence.run_id
@@ -292,7 +288,7 @@ class AnswerAttributor:
             _answer_graph_closure(
                 state.snapshot,
                 state.edges,
-                artifact_evidence_ids,
+                (*artifact_evidence_ids, *state.result_evidence_ids),
                 artifact_source_ids,
                 document_text=plain_text,
             )
@@ -321,6 +317,31 @@ class AnswerAttributor:
         )
 
 
+@dataclass
+class PreparedAnswer:
+    compiler: _MarkdownAttributionCompiler
+    tokens: list[Token]
+
+    def finish(
+        self,
+        *,
+        visibility="user",
+        revision=1,
+        document_id=None,
+        artifact_evidence_ids=(),
+        artifact_source_ids=(),
+    ) -> AttributedAnswer:
+        return AnswerAttributor._finish(
+            self.compiler,
+            self.compiler.compile_tokens(self.tokens),
+            visibility=visibility,
+            revision=revision,
+            document_id=document_id,
+            artifact_evidence_ids=artifact_evidence_ids,
+            artifact_source_ids=artifact_source_ids,
+        )
+
+
 def _attribution_marker(state: StateInline, silent: bool) -> bool:
     """Reserve answer anchors before Markdown consumes them as link labels."""
     match = _MARKER_RE.match(state.src, state.pos)
@@ -338,7 +359,12 @@ class _MarkdownAttributionCompiler:
         snapshot: AttributionRunSnapshot,
     ) -> None:
         self.state = _CompilationState(snapshot=snapshot)
-        self._markdown = (
+
+    def compile_blocks(self, raw_markdown: str) -> tuple[AnswerBlock, ...]:
+        return self.compile_tokens(self.parse(raw_markdown))
+
+    def parse(self, raw_markdown: str) -> list[Token]:
+        markdown = (
             MarkdownIt("commonmark")
             .use(cjk_emphasis_plugin)
             .enable("table")
@@ -351,12 +377,12 @@ class _MarkdownAttributionCompiler:
             )
             .use(tasklists_plugin)
         )
-        self._markdown.inline.ruler.before(
-            "link", "attribution_marker", _attribution_marker
-        )
+        markdown.inline.ruler.before("link", "attribution_marker", _attribution_marker)
 
-    def compile_blocks(self, raw_markdown: str) -> tuple[AnswerBlock, ...]:
-        tokens = self._markdown.parse(raw_markdown)
+        self._markdown = markdown
+        return markdown.parse(raw_markdown)
+
+    def compile_tokens(self, tokens: list[Token]) -> tuple[AnswerBlock, ...]:
         blocks, index = self._parse_sequence(tokens, 0, closing=None)
         if index != len(tokens):
             raise AttributionContractError(
@@ -432,18 +458,8 @@ class _MarkdownAttributionCompiler:
                 if special is not None:
                     blocks.append(special)
                 else:
-                    raw = self._parse_inlines(inline.children or [])
-                    bound = self._bind_claims(
-                        block_id,
-                        raw,
-                        container_id=block_id,
-                        terminal_citations=True,
-                    )
-                    # A detached citation marker has no visible document role.
-                    # _bind_claims records the authoring warning; omitting the
-                    # empty paragraph keeps rendering and replay canonical.
-                    if bound:
-                        blocks.append(ParagraphBlock(block_id=block_id, inlines=bound))
+                    raw = self._parse_inlines(inline.children or [], result_blocks=True)
+                    blocks.extend(self._paragraph_blocks(block_id, raw))
                 index += 3
                 continue
 
@@ -584,7 +600,6 @@ class _MarkdownAttributionCompiler:
         date_columns: set[int] = set()
         index += 1
         cell_seq = 0
-        row_references: tuple[str, ...] = ()
         while index < len(tokens) and tokens[index].type != "table_close":
             token = tokens[index]
             if token.type == "thead_open":
@@ -593,20 +608,6 @@ class _MarkdownAttributionCompiler:
                 in_header = False
             elif token.type == "tr_open":
                 current_row = []
-                row_ids: list[str] = []
-                cursor = index + 1
-                while cursor < len(tokens) and tokens[cursor].type != "tr_close":
-                    if tokens[cursor].type == "inline":
-                        row_ids.extend(
-                            eid
-                            for part in self._parse_inlines(
-                                tokens[cursor].children or []
-                            )
-                            for eid in part.evidence_ids
-                            if not part.issue_code
-                        )
-                    cursor += 1
-                row_references = tuple(dict.fromkeys(row_ids))
             elif token.type == "tr_close":
                 if current_row is None:
                     raise AttributionContractError("Malformed Markdown table row")
@@ -623,8 +624,6 @@ class _MarkdownAttributionCompiler:
                     raise AttributionContractError("Markdown table cell outside a row")
                 column_index = len(current_row)
                 raw = self._parse_inlines(inline.children or [])
-                if not in_header:
-                    raw = self._bind_record_literals(raw, row_references)
                 if in_header and _is_structural_ordinal_table_header(
                     raw,
                     self.state.evidence_by_id,
@@ -650,15 +649,7 @@ class _MarkdownAttributionCompiler:
                         inlines=(
                             self._materialize_structural(raw)
                             if (
-                                (
-                                    column_index in structural_ordinal_columns
-                                    and re.fullmatch(
-                                        r"(?:\d+[.)]?|[-—])",
-                                        _raw_visible_text(
-                                            raw, self.state.evidence_by_id
-                                        ).strip(),
-                                    )
-                                )
+                                column_index in structural_ordinal_columns
                                 or (
                                     column_index in date_columns
                                     and _is_calendar_day(
@@ -691,7 +682,7 @@ class _MarkdownAttributionCompiler:
         self,
         block_id: str,
         content: str,
-    ) -> ArtifactRefBlock | ProposalRefBlock | None:
+    ) -> ArtifactRefBlock | ProposalRefBlock | TableBlock | ParagraphBlock | None:
         match = _MARKER_RE.fullmatch(content.strip())
         if match is None:
             return None
@@ -703,9 +694,180 @@ class _MarkdownAttributionCompiler:
             return ProposalRefBlock(block_id=block_id, group_id=reference_id)
         return None
 
-    def _parse_inlines(self, tokens: list[Token]) -> list[_RawInline]:
+    def _paragraph_blocks(
+        self, block_id: str, raw: list[_RawInline]
+    ) -> list[AnswerBlock]:
+        """Realize source references as data; citations are explicit inline nodes."""
+        blocks = []
+        segment = []
+
+        def flush():
+            if not segment:
+                return
+            inlines = self._bind_claims(
+                block_id, segment, container_id=block_id, terminal_citations=True
+            )
+            if inlines:
+                blocks.append(ParagraphBlock(block_id=block_id, inlines=inlines))
+            segment.clear()
+
+        for item in raw:
+            if item.type in {"result", "records"}:
+                flush()
+                if blocks and blocks[-1].block_id == block_id:
+                    block_id = self.state.next_id("block")
+                root = self.state.evidence_by_id[item.evidence_ids[0]]
+                if item.type == "records":
+                    blocks.extend(self._result_records(root, presentation=item))
+                else:
+                    blocks.append(self._result_table(block_id, root, presentation=item))
+                block_id = self.state.next_id("block")
+            else:
+                segment.append(item)
+        flush()
+        return blocks
+
+    def _result_citation(self, reference: str) -> _RawInline:
+        root = self._result_root(reference)
+        exists = root is not None and isinstance(root.metadata.get("vql_result"), dict)
+        return _RawInline(
+            type="citation",
+            evidence_ids=(root.evidence_id,) if exists else (),
+            issue_code=None if exists else "UNKNOWN_EVIDENCE_ALIAS",
+        )
+
+    def _result_root(self, reference: str) -> EvidenceItem | None:
+        return (
+            self.state.evidence_for_reference(reference)
+            if re.fullmatch(RESULT_ANCHOR_REFERENCE_PATTERN, reference)
+            else None
+        )
+
+    def _result_table(
+        self,
+        block_id: str,
+        root: EvidenceItem | None,
+        *,
+        presentation: _RawInline | None = None,
+    ) -> TableBlock | ParagraphBlock:
+        """Realize an immutable result directly as typed cells, never Markdown."""
+        manifest = root.metadata.get("vql_result") if root else None
+        if not isinstance(manifest, dict):
+            raise AttributionContractError("Table layout requires a VQL result")
+        self.state.result_evidence_ids.append(root.evidence_id)
+        if presentation_id := manifest.get("presentation_id"):
+            self.state.result_presentation_ids.add(presentation_id)
+        columns = manifest.get("default_columns") or list(manifest["columns"])
+        if not columns or any(c not in manifest["columns"] for c in columns):
+            raise AttributionContractError("Unknown result column")
+        header = tuple(
+            TableCell(
+                cell_id=f"{block_id}:header:{i}",
+                inlines=self._materialize_structural(
+                    [
+                        _RawInline(
+                            type="text", text=manifest["columns"][c].get("label", c)
+                        )
+                    ]
+                ),
+            )
+            for i, c in enumerate(columns)
+        )
+        rows = []
+        for ordinal, row in enumerate(manifest["rows"]):
+            cells = []
+            for col, column in enumerate(columns):
+                raw = [self._result_field(root, manifest, row, column, presentation)]
+                cell_id = f"{block_id}:cell:{ordinal}:{col}"
+                cells.append(
+                    TableCell(
+                        cell_id=cell_id,
+                        inlines=self._bind_table_cell(
+                            block_id, raw, container_id=cell_id
+                        ),
+                    )
+                )
+            rows.append(tuple(cells))
+        return TableBlock(
+            block_id=block_id,
+            header=header,
+            rows=tuple(rows),
+            result_evidence_id=root.evidence_id,
+            result_columns=tuple(columns),
+        )
+
+    def _result_field(self, root, manifest, row, column, presentation=None):
+        locator = row["cells"].get(column)
+        if locator is None:
+            return _RawInline(type="text", text="—")
+        binding = manifest.get("evidence_bindings", {}).get(locator)
+        item = (
+            self.state.references.evidence_by_id.get(binding)
+            if binding
+            else self.state.references.evidence_by_locator.get(
+                (root.origin_run_id, root.origin_call_id, locator)
+            )
+        )
+        if item is None:
+            raise AttributionContractError("Result field evidence is unavailable")
+        display = None
+        if (
+            item.quantity is not None
+            and presentation is not None
+            and (presentation.format_spec is not None or presentation.scale != "units")
+        ):
+            display = format_quantity_reference(
+                item.quantity,
+                format_spec=presentation.format_spec,
+                scale=presentation.scale,
+            )
+        return _RawInline(
+            type="evidence",
+            text=item.display_value,
+            evidence_ids=(item.evidence_id,),
+            display_value=display,
+        )
+
+    def _result_records(self, root, *, presentation=None):
+        """Render complete selected rows; financial interpretation belongs to VQL."""
+        manifest = root.metadata.get("vql_result")
+        if not isinstance(manifest, dict):
+            raise AttributionContractError("Record layout requires a VQL result")
+        columns = manifest.get("default_columns") or list(manifest["columns"])
+        self.state.result_evidence_ids.append(root.evidence_id)
+        if identity := manifest.get("presentation_id"):
+            self.state.result_presentation_ids.add(identity)
+        blocks = []
+        for row in manifest["rows"]:
+            raw = []
+            for index, column in enumerate(columns):
+                label = manifest["columns"][column].get("label", column)
+                raw.append(
+                    _RawInline(type="text", text=(", " if index else "") + label + ": ")
+                )
+                raw.append(
+                    self._result_field(root, manifest, row, column, presentation)
+                )
+            block_id = self.state.next_id("block")
+            blocks.append(
+                ParagraphBlock(
+                    block_id=block_id,
+                    inlines=self._bind_claims(
+                        block_id, raw, container_id=block_id, terminal_citations=True
+                    ),
+                )
+            )
+        return blocks
+
+    def _parse_inlines(
+        self,
+        tokens: list[Token],
+        *,
+        result_blocks: bool = False,
+        initial_marks: tuple[TextMark, ...] = (),
+    ) -> list[_RawInline]:
         result: list[_RawInline] = []
-        marks: list[TextMark] = []
+        marks: list[TextMark] = list(initial_marks)
         index = 0
         while index < len(tokens):
             token = tokens[index]
@@ -722,22 +884,9 @@ class _MarkdownAttributionCompiler:
             elif token.type == "text":
                 result.extend(self._split_text_markers(token.content, tuple(marks)))
             elif token.type == "code_inline":
-                if any(
-                    match.group("reference")
-                    or (match.group("kind") or "").lower() in {"value", "cite"}
-                    for match in AUTHORING_TOKEN_RE.finditer(token.content)
-                ):
-                    nested = self._markdown.parseInline(token.content)[0].children or []
-                    inlines = self._parse_inlines(nested)
-                    for inline in inlines:
-                        inline.marks = tuple(dict.fromkeys((*marks, *inline.marks)))
-                    result.extend(inlines)
-                else:
-                    result.append(
-                        _RawInline(
-                            type="text", text=token.content, marks=(*marks, "code")
-                        )
-                    )
+                result.append(
+                    _RawInline(type="text", text=token.content, marks=(*marks, "code"))
+                )
             elif token.type == "link_open":
                 close_index = index + 1
                 text_parts: list[str] = []
@@ -752,9 +901,9 @@ class _MarkdownAttributionCompiler:
                 label = "".join(text_parts)
                 href = token.attrGet("href") or "#"
                 if href.lower().startswith("value:"):
-                    evidence = self.state.evidence_by_alias.get(href[6:])
-                    value_affixes = (
-                        _value_label_affixes(label, evidence)
+                    evidence = self.state.evidence_for_reference(href[6:])
+                    value_parts = (
+                        _value_label_parts(label, evidence)
                         if evidence is not None
                         else None
                     )
@@ -762,25 +911,24 @@ class _MarkdownAttributionCompiler:
                         "UNKNOWN_EVIDENCE_ALIAS"
                         if evidence is None
                         else "VALUE_LABEL_MISMATCH"
-                        if value_affixes is None
-                        and not value_label_matches(label, evidence)
+                        if value_parts is None
                         else None
                     )
-                    if value_affixes and value_affixes[0]:
+                    if value_parts and value_parts[0]:
                         result.append(
                             _RawInline(
-                                type="text", text=value_affixes[0], marks=tuple(marks)
+                                type="text", text=value_parts[0], marks=tuple(marks)
                             )
                         )
+                    numeral = value_parts[1] if value_parts is not None else label
                     result.append(
                         _RawInline(
                             type="text" if code else "evidence",
                             # Affixes already own separate text nodes. Keep
                             # only this node's numeral for unit-error demotion.
-                            text=evidence.display_value
-                            if evidence is not None and value_affixes is not None
-                            else label,
+                            text=numeral,
                             marks=tuple(marks),
+                            display_value=numeral if evidence and not code else None,
                             issue_code=code,
                             issue_evidence_id=(
                                 evidence.evidence_id if evidence and code else None
@@ -790,12 +938,46 @@ class _MarkdownAttributionCompiler:
                             else (),
                         )
                     )
-                    if value_affixes and value_affixes[1]:
+                    if value_parts and value_parts[2]:
                         result.append(
                             _RawInline(
-                                type="text", text=value_affixes[1], marks=tuple(marks)
+                                type="text", text=value_parts[2], marks=tuple(marks)
                             )
                         )
+                elif href.lower().startswith("result:"):
+                    if result_blocks:
+                        root = self._result_root(href[7:])
+                        if root is not None and isinstance(
+                            root.metadata.get("vql_result"), dict
+                        ):
+                            result.append(
+                                _RawInline(
+                                    type="result",
+                                    text=label,
+                                    evidence_ids=(root.evidence_id,),
+                                )
+                            )
+                        else:
+                            result.append(
+                                _RawInline(
+                                    type="text",
+                                    text=label,
+                                    marks=tuple(marks),
+                                    issue_code="UNKNOWN_EVIDENCE_ALIAS",
+                                )
+                            )
+                    else:
+                        result.append(
+                            _RawInline(type="text", text=label, marks=tuple(marks))
+                        )
+                        result.append(self._result_citation(href[7:]))
+                elif href.lower().startswith("cite:"):
+                    result.append(
+                        _RawInline(type="text", text=label, marks=tuple(marks))
+                    )
+                    result.extend(
+                        self._split_text_markers(f"[cite:{href[5:]}]", tuple(marks))
+                    )
                 else:
                     result.append(
                         _RawInline(
@@ -818,199 +1000,7 @@ class _MarkdownAttributionCompiler:
                     _RawInline(type="text", text=token.content, marks=tuple(marks))
                 )
             index += 1
-        self._bind_slot_labels(result)
-        self._bind_adjacent_units(result)
         return result
-
-    def _bind_slot_labels(self, raw: list[_RawInline]) -> None:
-        """Treat an adjacent value label as the existing explicit-link grammar.
-
-        The slot selects identity before inspecting text. This never searches
-        the frontier by value. Conflicting labels retain the author's value and
-        take the same mismatch path as ``[label](value:ref)``.
-        """
-        for index in range(len(raw) - 1, -1, -1):
-            item = raw[index]
-            if not item.value_slot or item.type != "evidence":
-                continue
-            evidence = self.state.evidence_by_id[item.evidence_ids[0]]
-            start = index
-            while start and (
-                raw[start - 1].type == "text"
-                and not raw[start - 1].issue_code
-                and "code" not in raw[start - 1].marks
-            ):
-                start -= 1
-            prefixes = raw[start:index]
-            text = "".join(prefix.text for prefix in prefixes)
-            stripped = text.rstrip()
-            label_start: int | None = None
-            if evidence.literal is not None:
-                label = evidence.literal.lexical_value
-                if stripped.endswith(label):
-                    offset = len(stripped) - len(label)
-                    if not offset or not (
-                        stripped[offset - 1].isascii()
-                        and stripped[offset - 1].isalnum()
-                        and label[0].isascii()
-                        and label[0].isalnum()
-                    ):
-                        label_start = offset
-            elif quantities := parse_visible_quantities(text):
-                last = quantities[-1]
-                tail = text[last.end :]
-                _, _, end = parse_adjacent_quantity_unit(tail)
-                if not tail[end:].strip():
-                    label_start = last.start
-            if label_start is None:
-                continue
-            label = stripped[label_start:]
-            if not value_label_matches(label, evidence):
-                item.type = "text"
-                item.text = ""
-                item.issue_code = "VALUE_LABEL_MISMATCH"
-                item.issue_evidence_id = evidence.evidence_id
-                item.evidence_ids = ()
-                continue
-            cursor = 0
-            for prefix in prefixes:
-                end = cursor + len(prefix.text)
-                if cursor <= label_start < end:
-                    item.marks = tuple(dict.fromkeys((*prefix.marks, *item.marks)))
-                prefix.text = prefix.text[: max(0, label_start - cursor)]
-                cursor = end
-            affixes = _value_label_affixes(label, evidence)
-            if affixes is not None:
-                if affixes[1]:
-                    raw.insert(
-                        index + 1,
-                        _RawInline(type="text", text=affixes[1], marks=item.marks),
-                    )
-                if affixes[0]:
-                    raw.insert(
-                        index,
-                        _RawInline(type="text", text=affixes[0], marks=item.marks),
-                    )
-
-    def _has_count_denominator(self, evidence_id: str) -> bool:
-        formula = self.state.formula_by_output.get(evidence_id)
-        if formula is None:
-            return False
-        expression = ast.parse(formula.expression, mode="eval").body
-        while (
-            isinstance(expression, ast.Call)
-            and isinstance(expression.func, ast.Name)
-            and expression.func.id == "round"
-        ):
-            expression = expression.args[0]
-        if not isinstance(expression, ast.BinOp) or not isinstance(
-            expression.op, ast.Div
-        ):
-            return False
-        signatures = tuple(
-            quantity_signature(self.state.evidence_by_id[ref].quantity)
-            for ref in formula.input_evidence_ids
-        )
-        try:
-            denominator = infer_formula_quantity_signature(
-                ast.unparse(expression.right), signatures
-            )
-        except ValueError:
-            return False
-        return denominator[0] == "count"
-
-    def _bind_adjacent_units(self, raw: list[_RawInline]) -> None:
-        for index, item in enumerate(raw):
-            if item.type != "evidence":
-                continue
-            evidence = self.state.evidence_by_id[item.evidence_ids[0]]
-            quantity = evidence.quantity
-            if quantity is None:
-                continue
-            if (
-                quantity.dimension == "currency"
-                and index
-                and raw[index - 1].type == "text"
-            ):
-                prefix = raw[index - 1]
-                currency, start = parse_currency_prefix(prefix.text)
-                if currency and currency not in (quantity.currency, quantity.per_unit):
-                    item.type = "text"
-                    item.evidence_ids = ()
-                    item.issue_code = "VALUE_LABEL_MISMATCH"
-                    continue
-                displayed = parse_visible_quantities(item.text)
-                if currency and len(displayed) == 1 and displayed[0].unit == currency:
-                    prefix.text = prefix.text[:start]
-            if index + 1 == len(raw) or raw[index + 1].type != "text":
-                continue
-            suffixes: list[_RawInline] = []
-            for following in raw[index + 1 :]:
-                if following.type != "text":
-                    break
-                suffixes.append(following)
-            suffix_text = "".join(suffix.text for suffix in suffixes)
-            unit, per_unit, end = parse_adjacent_quantity_unit(suffix_text)
-            if not end:
-                continue
-            next_index = index + 1 + len(suffixes)
-            if (
-                unit is None
-                and is_supported_currency(per_unit)
-                and not suffix_text[end:].strip()
-                and next_index < len(raw)
-                and raw[next_index].type == "evidence"
-            ):
-                # In "[value:a] / CNY [value:b]", the currency introduces b;
-                # the slash separates amounts, not the unit of a.
-                following_quantity = self.state.evidence_by_id[
-                    raw[next_index].evidence_ids[0]
-                ].quantity
-                if following_quantity and following_quantity.currency == per_unit:
-                    continue
-            # A percentage may qualify money ("8% HKD spending"). That
-            # currency does not replace its already explicit percent unit.
-            if quantity.dimension == "percentage" and is_supported_currency(unit):
-                continue
-            if (
-                per_unit == "count"
-                and quantity.dimension == "currency"
-                and quantity.per_unit is None
-                and self._has_count_denominator(evidence.evidence_id)
-            ):
-                # A source-backed per-record average is money divided by a
-                # dimensionless count. Its prose qualifier does not change
-                # the canonical currency unit.
-                per_unit = None
-            if (
-                unit is not None
-                and unit != normalize_visible_unit(quantity.canonical_unit)
-            ) or (
-                per_unit is not None
-                and per_unit != normalize_visible_unit(quantity.per_unit)
-            ):
-                item.type = "text"
-                item.issue_evidence_id = evidence.evidence_id
-                item.evidence_ids = ()
-                item.issue_code = "VALUE_LABEL_MISMATCH"
-                continue
-            # The canonical marker already renders its unit. Consume only that
-            # repeated qualifier, preserving any following authored prose.
-            displayed = parse_visible_quantities(evidence.display_value)
-            if len(displayed) == 1:
-                has_unit = (
-                    unit is None or normalize_visible_unit(displayed[0].unit) == unit
-                )
-                display_tail = evidence.display_value[displayed[0].end :]
-                _, displayed_per_unit, _ = parse_adjacent_quantity_unit(display_tail)
-                if has_unit and (per_unit is None or displayed_per_unit == per_unit):
-                    remaining = end
-                    for suffix in suffixes:
-                        consumed = min(remaining, len(suffix.text))
-                        suffix.text = suffix.text[consumed:]
-                        remaining -= consumed
-                        if not remaining:
-                            break
 
     def _split_text_markers(
         self,
@@ -1031,12 +1021,21 @@ class _MarkdownAttributionCompiler:
                 raise AttributionContractError(
                     f"[{kind}:…] must be the only content in its Markdown block"
                 )
-            if kind == "value":
+            if kind in {"value", "fact"}:
                 evidence = (
-                    self.state.evidence_by_alias.get(raw_ids[0])
+                    self.state.evidence_for_reference(raw_ids[0])
                     if len(raw_ids) == 1
                     else None
                 )
+                result_reference = (
+                    evidence is not None and "vql_result" in evidence.metadata
+                )
+                if result_reference:
+                    evidence = None
+                if kind == "fact" and evidence is not None:
+                    result.append(
+                        _RawInline(type="text", text=f"{evidence.label}: ", marks=marks)
+                    )
                 result.append(
                     _RawInline(
                         type="evidence" if evidence is not None else "text",
@@ -1049,17 +1048,19 @@ class _MarkdownAttributionCompiler:
                         else (),
                         issue_code=None
                         if evidence is not None
+                        else "INVALID_VALUE_MARKER"
+                        if result_reference
                         else "UNKNOWN_EVIDENCE_ALIAS"
                         if len(raw_ids) == 1
                         else "INVALID_VALUE_MARKER",
-                        value_slot=True,
                     )
                 )
             else:
                 evidence_items = tuple(
                     item
-                    for alias in raw_ids
-                    if (item := self.state.evidence_by_alias.get(alias)) is not None
+                    for reference in raw_ids
+                    if (item := self.state.evidence_for_reference(reference))
+                    is not None
                 )
                 result.append(
                     _RawInline(
@@ -1088,15 +1089,6 @@ class _MarkdownAttributionCompiler:
     ) -> tuple[InlineNode, ...]:
         output: list[InlineNode] = []
         for sentence in _segment_sentences(raw):
-            sentence = self._bind_record_literals(
-                sentence,
-                tuple(
-                    eid
-                    for part in sentence
-                    if not part.issue_code
-                    for eid in part.evidence_ids
-                ),
-            )
             trailing_break = bool(sentence and sentence[-1].type == "hard_break")
             sentence_content = sentence[:-1] if trailing_break else sentence
             sentence_nodes: list[InlineNode] = []
@@ -1149,7 +1141,7 @@ class _MarkdownAttributionCompiler:
 
                 claim_id = self.state.next_id("claim")
                 edge_id = self.state.next_id("edge")
-                typed, evidence_ids, value_mentions = self._materialize_segment(
+                typed, evidence_ids, value_nodes = self._materialize_segment(
                     segment,
                     claim_id=claim_id,
                     edge_id=edge_id,
@@ -1226,13 +1218,18 @@ class _MarkdownAttributionCompiler:
                         support_mode = "direct"
                         formula_id = None
 
-                    value_evidence_ids = set(value_mentions)
+                    value_evidence_ids = {
+                        evidence_id
+                        for item in segment
+                        if item.type == "evidence"
+                        for evidence_id in item.evidence_ids
+                    }
                     opaque_derivation = formula is None and any(
                         item.kind == "observation" and item.quantity is not None
                         for item in evidence_items
                     )
                     exact_value_cell = _is_exact_value_cell(
-                        typed,
+                        segment,
                         self.state.evidence_by_id,
                     )
                     binding_checked = not opaque_derivation and bool(value_evidence_ids)
@@ -1242,9 +1239,7 @@ class _MarkdownAttributionCompiler:
                     bindings = tuple(
                         EvidenceBinding(
                             evidence_id=evidence_id,
-                            value_mention_ids=tuple(
-                                value_mentions.get(evidence_id, ())
-                            ),
+                            value_mention_ids=tuple(value_nodes.get(evidence_id, ())),
                             evidence_span_ids=self.state.evidence_by_id[
                                 evidence_id
                             ].source_span_ids,
@@ -1273,12 +1268,14 @@ class _MarkdownAttributionCompiler:
                         else 0.0,
                         evaluator="deterministic-attributor-v2",
                         explanation=(
-                            "This exact evidence cell is deterministically bound "
-                            "to its canonical value and source."
+                            (
+                                "This evidence cell is deterministically bound to its "
+                                "canonical value and source."
+                            )
                             if deterministic_support
                             else (
-                                "Semantic support has not been established "
-                                "on the hot path."
+                                "Semantic support has not been established on the hot "
+                                "path."
                             )
                         ),
                     )
@@ -1404,82 +1401,6 @@ class _MarkdownAttributionCompiler:
             terminal_citations=False,
         )
 
-    def _bind_record_literals(
-        self,
-        raw: list[_RawInline],
-        selected_ids: tuple[str, ...],
-    ) -> list[_RawInline]:
-        """Realize exact fields of explicitly selected records in the same row/sentence.
-
-        Numbers never select records. Matching a name alone never selects one
-        either. Conflicting field identities stay unbound; the normal compiler
-        and Guardian still own the resulting claim and all its provenance.
-        """
-        candidates: dict[str, dict[tuple, EvidenceItem]] = defaultdict(dict)
-        values_by_identity: dict[tuple, set[str]] = defaultdict(set)
-        for eid in selected_ids:
-            for item in self.state.record_literals.get(eid, ()):
-                literal = item.literal
-                key = literal.semantic_key
-                identity = (key.field_id, key.entity_id, key.period_id, key.scenario_id)
-                candidates[literal.lexical_value].setdefault(identity, item)
-                values_by_identity[identity].add(literal.lexical_value)
-        exact = {
-            text: next(iter(items.values()))
-            for text, items in candidates.items()
-            if len(items) == 1
-            and text
-            and text not in {"true", "false"}
-            and len(values_by_identity[next(iter(items))]) == 1
-        }
-        if not exact or self.state.literal_pattern is None:
-            return raw
-        result: list[_RawInline] = []
-        for part in raw:
-            if part.type != "text" or part.issue_code:
-                result.append(part)
-                continue
-            cursor = 0
-            for match in self.state.literal_pattern.finditer(part.text):
-                if match[0] not in exact:
-                    continue
-                start, end = match.span()
-                # Preserve whole source labels (e.g. Pro is not ProMax).
-                if (
-                    start
-                    and part.text[start - 1].isascii()
-                    and part.text[start - 1].isalnum()
-                    and match[0][0].isascii()
-                    and match[0][0].isalnum()
-                ) or (
-                    end < len(part.text)
-                    and part.text[end].isascii()
-                    and part.text[end].isalnum()
-                    and match[0][-1].isascii()
-                    and match[0][-1].isalnum()
-                ):
-                    continue
-                if start > cursor:
-                    result.append(
-                        _RawInline(
-                            type="text", text=part.text[cursor:start], marks=part.marks
-                        )
-                    )
-                result.append(
-                    _RawInline(
-                        type="evidence",
-                        text=match[0],
-                        marks=part.marks,
-                        evidence_ids=(exact[match[0]].evidence_id,),
-                    )
-                )
-                cursor = end
-            if cursor < len(part.text):
-                result.append(
-                    _RawInline(type="text", text=part.text[cursor:], marks=part.marks)
-                )
-        return result
-
     def _bind_heading(
         self,
         block_id: str,
@@ -1581,7 +1502,7 @@ class _MarkdownAttributionCompiler:
     ) -> tuple[list[InlineNode], tuple[str, ...], dict[str, list[str]]]:
         nodes: list[InlineNode] = []
         evidence_ids: list[str] = []
-        value_mentions: dict[str, list[str]] = defaultdict(list)
+        value_nodes: dict[str, list[str]] = defaultdict(list)
         for item in raw:
             if item.issue_code:
                 self.state.issues.append(
@@ -1620,9 +1541,23 @@ class _MarkdownAttributionCompiler:
             elif item.type == "hard_break":
                 nodes.append(HardBreakInline(node_id=leaf_id))
             elif item.type == "evidence":
+                evidence = self.state.evidence_by_id[item.evidence_ids[0]]
+                if evidence.quantity is None and evidence.source != "web":
+                    for evidence_id in item.evidence_ids:
+                        value_nodes[evidence_id].append(leaf_id)
+                    nodes.append(
+                        TextInline(
+                            node_id=leaf_id,
+                            text=item.display_value
+                            if item.display_value is not None
+                            else evidence.display_value,
+                            marks=item.marks,
+                        )
+                    )
+                    continue
                 mention_id = self.state.next_id("mention")
                 for evidence_id in item.evidence_ids:
-                    value_mentions[evidence_id].append(mention_id)
+                    value_nodes[evidence_id].append(mention_id)
                 nodes.append(
                     EvidenceValueInline(
                         node_id=leaf_id,
@@ -1631,135 +1566,86 @@ class _MarkdownAttributionCompiler:
                         claim_id=claim_id,
                         edge_id=edge_id,
                         marks=item.marks,
+                        display_value=item.display_value,
                     )
                 )
-        return nodes, tuple(evidence_ids), dict(value_mentions)
+        return nodes, tuple(evidence_ids), dict(value_nodes)
 
 
-def _value_label_affixes(label: str, evidence: EvidenceItem) -> tuple[str, str] | None:
-    quantity = evidence.quantity
-    if quantity is not None and quantity.dimension == "ratio":
-        # The producer renders a bare ratio; the authored multiplier is prose,
-        # just as a count classifier is. Keep it without treating money/scalars
-        # as ratios, or replacing a different numerical value.
-        match = re.fullmatch(r"(.+?)(\s*(?:倍|times))", label)
-        if (
-            match is not None
-            and value_label_matches(match[1], evidence)
-            and match[1] == evidence.display_value
-        ):
-            return "", match[2]
-    return _count_value_label_affixes(label, evidence)
-
-
-def _count_value_label_affixes(
+def _value_label_parts(
     label: str, evidence: EvidenceItem
-) -> tuple[str, str] | None:
-    quantity = evidence.quantity
-    if (
-        quantity is None
-        or quantity.dimension != "count"
-        or quantity.canonical_unit != "count"
-        or re.fullmatch(r"[0-9]+", evidence.display_value) is None
-    ):
-        return None
-    parsed = parse_count_value_label(label)
-    if parsed is None or parsed[0].decimal_value != quantity.decimal_value:
-        return None
-    _, prefix, suffix = parsed
-    number_end = len(label) - len(suffix) if suffix else len(label)
-    if label[len(prefix) : number_end] != evidence.display_value:
-        return None
-    return parsed[1:]
-
-
-def value_label_matches(label: str, evidence: EvidenceItem) -> bool:
-    """Resolve an explicit reference by its quantity, not typography."""
+) -> tuple[str, str, str] | None:
+    """Bind one explicitly selected quantity; surrounding prose stays prose."""
     if label == evidence.display_value:
-        return True
-    if evidence.literal is not None and evidence.literal.datatype == "date":
-        # A selected date keeps its ISO identity. Calendar presentation may omit
-        # the year, but every authored component must agree with that identity.
-        # Do not parse ambiguous slash dates or infer a date from surrounding prose.
-        match = re.fullmatch(
-            r"(?:(?P<year>[0-9]{4})年)?(?P<month>[0-9]{1,2})月(?P<day>[0-9]{1,2})日",
-            label,
-        )
-        if match is not None:
-            selected = date.fromisoformat(evidence.literal.lexical_value)
-            return (
-                (match["year"] is None or int(match["year"]) == selected.year)
-                and int(match["month"]) == selected.month
-                and int(match["day"]) == selected.day
-            )
-        return False
+        return "", label, ""
     quantity = evidence.quantity
-    if (
-        quantity is not None
-        and quantity.dimension == "count"
-        and quantity.canonical_unit == "count"
-        and re.fullmatch(r"[0-9]+", evidence.display_value)
-    ):
-        return _count_value_label_affixes(label, evidence) is not None
-    visible = parse_visible_quantities(label)
-    canonical = parse_visible_quantities(evidence.display_value)
-    if quantity is None or len(visible) != 1 or len(canonical) != 1:
-        return False
-    authored, source = visible[0], canonical[0]
-    # The explicit reference owns the canonical unit. An omitted unit is not
-    # a conflicting unit; publication still renders the complete source value.
-    source_unit = normalize_visible_unit(source.unit)
-    if (
-        source_unit is None
-        and quantity.dimension == "count"
-        and quantity.canonical_unit == "count"
-    ):
-        # Count presentation is a bare number; its typed unit still allows
-        # authored count classifiers such as "笔" or "transactions".
-        source_unit = "count"
+    if quantity is None:
+        if evidence.literal is not None and evidence.literal.datatype == "date":
+            match = re.fullmatch(
+                r"(?:(?P<year>[0-9]{4})年)?(?P<month>[0-9]{1,2})月(?P<day>[0-9]{1,2})日",
+                label,
+            )
+            if match is not None:
+                selected = date.fromisoformat(evidence.literal.lexical_value)
+                if (
+                    (match["year"] is None or int(match["year"]) == selected.year)
+                    and int(match["month"]) == selected.month
+                    and int(match["day"]) == selected.day
+                ):
+                    return "", label, ""
+        return None
+    parsed = parse_value_label(label)
+    if parsed is None:
+        return None
+    authored, prefix, suffix = parsed
+    if quantity.dimension == "count" and quantity.canonical_unit == "count":
+        if (
+            normalize_visible_unit(authored.unit) not in {None, "count"}
+            or authored.decimal_value != quantity.decimal_value
+            or authored.decimal_value != authored.decimal_value.to_integral_value()
+        ):
+            return None
+        return (
+            prefix,
+            label[len(prefix) : len(label) - len(suffix) if suffix else None],
+            suffix,
+        )
+    explicit_unit = normalize_visible_unit(authored.unit)
+    source_unit = normalize_visible_unit(quantity.canonical_unit)
+    if source_unit in {"1", "scalar", "multiple", "x", "ratio"}:
+        source_unit = "ratio"
+        authored = percentage_as_ratio(authored)
     if (
         authored.unit is not None
         and normalize_visible_unit(authored.unit) != source_unit
     ):
-        return False
-
-    # A frequency has the same unit aliases as a duration (month / 月).
-    # Normalize only the slash-delimited unit, leaving other prose intact.
-    def remainder(text: str, parsed: ParsedVisibleQuantity) -> tuple[str, str]:
-        suffix = text[parsed.end :].strip()
-        if suffix.startswith("/"):
-            suffix = "/" + str(normalize_visible_unit(suffix[1:].strip()))
-        return text[: parsed.start].strip(), suffix
-
-    authored_prefix, authored_suffix = remainder(label, authored)
-    source_prefix, source_suffix = remainder(evidence.display_value, source)
-    if (
-        not authored_suffix
-        and quantity.per_unit
-        and source_suffix == "/" + str(normalize_visible_unit(quantity.per_unit))
+        return None
+    if explicit_unit == "ratio" and quantity.dimension != "ratio":
+        return None
+    suffix = label[authored.end :]
+    _, per_unit, _ = parse_adjacent_quantity_unit(suffix)
+    if suffix.lstrip().startswith("/") and (
+        per_unit is None or per_unit != normalize_visible_unit(quantity.per_unit)
     ):
-        authored_suffix = source_suffix
-    if (authored_prefix, authored_suffix) != (source_prefix, source_suffix):
-        return False
-    if authored.decimal_value == quantity.decimal_value:
-        return True
-    if quantity.dimension == "count":
-        return False
-    # A selected source owns the exact value; a display preset is not a second
-    # source of truth. Verify the author's rounding at its stated precision.
-    rounding = (
-        evidence.presentations[0].rounding_mode
-        if evidence.presentations
-        else ROUND_HALF_UP
-        if quantity.dimension == "currency"
-        else ROUND_HALF_EVEN
-    )
-    try:
-        return authored.decimal_value == quantity.decimal_value.quantize(
-            authored.granularity, rounding=rounding
+        return None
+
+    if authored.decimal_value != quantity.decimal_value:
+        if quantity.dimension == "count":
+            return None
+        rounding = (
+            evidence.presentations[0].rounding_mode
+            if evidence.presentations
+            else ROUND_HALF_UP
+            if quantity.dimension == "currency"
+            else ROUND_HALF_EVEN
         )
-    except InvalidOperation:
-        return False
+        from vestry.attribution.quantity_parser import quantize_visible
+
+        if authored.decimal_value != quantize_visible(
+            quantity.decimal_value, authored.granularity, rounding=rounding
+        ):
+            return None
+    return label[: authored.start], label[authored.start : authored.end], suffix
 
 
 def _require_inline(tokens: list[Token], index: int) -> Token:
@@ -1812,29 +1698,13 @@ def _split_raw_inlines(
         for match in boundary_re.finditer(item.text):
             end = match.start()
             if end > cursor:
-                current.append(
-                    _RawInline(
-                        type=item.type,
-                        text=item.text[cursor:end],
-                        marks=item.marks,
-                        href=item.href,
-                        title=item.title,
-                    )
-                )
+                current.append(replace(item, text=item.text[cursor:end]))
             if current:
                 segments.append(current)
                 current = []
             cursor = end
         if cursor < len(item.text):
-            current.append(
-                _RawInline(
-                    type=item.type,
-                    text=item.text[cursor:],
-                    marks=item.marks,
-                    href=item.href,
-                    title=item.title,
-                )
-            )
+            current.append(replace(item, text=item.text[cursor:]))
     if current:
         segments.append(current)
     return segments
@@ -1891,7 +1761,7 @@ def _is_structural_ordinal_table_header(
     evidence: dict[str, EvidenceItem],
 ) -> bool:
     text = _raw_visible_text(raw, evidence).strip().casefold()
-    return text in {"#", "no", "no.", "rank", "index", "序号", "排名", "行号", "排序"}
+    return text in {"#", "no", "no.", "rank", "index", "序号", "排名", "行号"}
 
 
 def _is_structural_segment(
@@ -1912,7 +1782,11 @@ def _raw_visible_text(raw: list[_RawInline], evidence: dict[str, EvidenceItem]) 
         if item.type in {"text", "link", "inline_math"}:
             parts.append(item.text)
         elif item.type == "evidence":
-            parts.append(evidence[item.evidence_ids[0]].display_value)
+            parts.append(
+                item.display_value
+                if item.display_value is not None
+                else evidence[item.evidence_ids[0]].display_value
+            )
         elif item.type in {"soft_break", "hard_break"}:
             parts.append("\n")
     return "".join(parts)
@@ -1927,7 +1801,11 @@ def _inline_visible_text(
         if isinstance(inline, TextInline | LinkInline):
             parts.append(inline.text)
         elif isinstance(inline, EvidenceValueInline):
-            parts.append(evidence[inline.evidence_id].display_value)
+            parts.append(
+                inline.display_value
+                if inline.display_value is not None
+                else evidence[inline.evidence_id].display_value
+            )
         elif isinstance(inline, InlineMath):
             parts.append(inline.value)
         elif isinstance(inline, SoftBreakInline | HardBreakInline):
@@ -1947,7 +1825,11 @@ def _span_for_typed_segment(
         if isinstance(inline, TextInline | LinkInline):
             text = inline.text
         elif isinstance(inline, EvidenceValueInline):
-            text = evidence[inline.evidence_id].display_value
+            text = (
+                inline.display_value
+                if inline.display_value is not None
+                else evidence[inline.evidence_id].display_value
+            )
         elif isinstance(inline, InlineMath):
             text = inline.value
         elif isinstance(inline, SoftBreakInline | HardBreakInline):
@@ -2039,24 +1921,23 @@ def _classify_claim(
 
 
 def _is_exact_value_cell(
-    inlines: list[InlineNode],
+    inlines: list[_RawInline],
     evidence: dict[str, EvidenceItem],
 ) -> bool:
-    """Recognize a value-only cell, with no unverified prose predicate."""
+    """Recognize source-selected values before choosing their display nodes."""
 
     values = [
-        evidence.get(inline.evidence_id)
+        evidence.get(evidence_id)
         for inline in inlines
-        if isinstance(inline, EvidenceValueInline)
+        if inline.type == "evidence"
+        for evidence_id in inline.evidence_ids
     ]
     if not values or any(
         item is None or (item.literal is None and item.quantity is None)
         for item in values
     ):
         return False
-    text = "".join(
-        inline.text for inline in inlines if isinstance(inline, TextInline | LinkInline)
-    )
+    text = "".join(inline.text for inline in inlines if inline.type in {"text", "link"})
     # A producer's exact field label and punctuation are a labelled cell, not
     # an authored economic predicate. Never infer synonyms or causal wording.
     if len(values) == 1:
@@ -2064,14 +1945,8 @@ def _is_exact_value_cell(
     if text.strip(" \t\r\n.,:;!?。；，：！？()（）"):  # noqa: RUF001
         return False
     return all(
-        isinstance(
-            inline,
-            EvidenceValueInline
-            | TextInline
-            | LinkInline
-            | SoftBreakInline
-            | HardBreakInline,
-        )
+        inline.type
+        in {"evidence", "citation", "text", "link", "soft_break", "hard_break"}
         for inline in inlines
     )
 
@@ -2172,18 +2047,14 @@ def _answer_graph_closure(
         if names:
             evidence_ids.add(item.evidence_id)
             names_needed.difference_update(names)
-    formula_by_output = {
-        formula.output_evidence_id: formula for formula in snapshot.formulas
-    }
+    graph = EvidenceDependencies(snapshot.evidence, snapshot.formulas)
     included_formula_ids: set[str] = set()
     pending = list(evidence_ids)
     while pending:
         evidence_id = pending.pop()
-        formula = formula_by_output.get(evidence_id)
-        if formula is None or formula.formula_id in included_formula_ids:
-            continue
-        included_formula_ids.add(formula.formula_id)
-        for input_id in formula.input_evidence_ids:
+        if formula := graph.formulas.get(evidence_id):
+            included_formula_ids.add(formula.formula_id)
+        for input_id in graph.inputs(evidence_id):
             if input_id not in evidence_ids:
                 evidence_ids.add(input_id)
                 pending.append(input_id)

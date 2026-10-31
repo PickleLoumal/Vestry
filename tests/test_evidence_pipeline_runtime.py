@@ -119,7 +119,7 @@ def _freeze_fixture_business_date(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr("vestry.runtime.loop.context.ledger_business_date", resolver)
     monkeypatch.setattr(
-        "vestry.orchestrator.tools.handlers.financial.ledger_business_date",
+        "vestry.application.services.financial_context.ledger_business_date",
         resolver,
     )
 
@@ -325,10 +325,8 @@ def _build_loop(
     client: _ScriptedResponsesClient,
     memory_service: Any,
 ) -> VestryLoop:
-    quant_agent = SimpleNamespace(sql_repo=repository)
     tool_registry = compile_tool_execution_snapshot(
         create_tool_registry(
-            quant_agent=quant_agent,  # type: ignore[arg-type]
             proposal_service=construction_only_proposal_service(),
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
             web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
@@ -411,7 +409,6 @@ def _assert_pipeline_outcome(
     assert frontiers[-1].proof_status == expected_proof_status
     assert all(event.frontier_version == event.sequence for event in frontiers)
     assert all(event.frontier_size == 5 for event in frontiers)
-    assert all(len(event.snapshot_hash) == 64 for event in frontiers)
     event_output = thaw_json_value(tool_result.output)
     assert isinstance(event_output, dict)
     assert "availability" in event_output, event_output

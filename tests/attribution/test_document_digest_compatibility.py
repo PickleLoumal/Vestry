@@ -66,24 +66,9 @@ def test_compatibility_does_not_accept_tampered_content(change):
         AnswerDocument.model_validate_json(json.dumps(payload))
 
 
-def test_guardian_uses_same_history_hash_contract():
-    from types import SimpleNamespace
-    from unittest.mock import Mock
-
-    from vestry.attribution.validation import _validate_payload_hashes
-
+def test_history_decode_authenticates_content_before_semantic_validation():
     doc = AnswerDocument.model_validate_json(json.dumps(legacy_document()))
-    graph = {"evidence": []}
-    from vestry.attribution.contracts import canonical_attribution_graph_hash
-
-    attribution = SimpleNamespace(
-        model_dump=lambda **_: graph,
-        graph_hash=canonical_attribution_graph_hash(graph),
-    )
-    issues = Mock()
-    _validate_payload_hashes(doc, attribution, issues)
-    issues.add.assert_not_called()
-    _validate_payload_hashes(
-        doc.model_copy(update={"plain_text": "tampered"}), attribution, issues
-    )
-    assert issues.add.call_args.args[0] == "DOCUMENT_DIGEST_MISMATCH"
+    assert AnswerDocument.model_validate_json(doc.model_dump_json()) == doc
+    tampered = doc.model_copy(update={"plain_text": "tampered"})
+    with pytest.raises(ValidationError, match="digest"):
+        AnswerDocument.model_validate_json(tampered.model_dump_json())

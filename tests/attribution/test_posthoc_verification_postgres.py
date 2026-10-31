@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import uuid
 from decimal import Decimal
@@ -11,19 +12,20 @@ import asyncpg
 import pytest
 
 from vestry.application.services.posthoc_verification import PostHocVerificationService
-from vestry.attribution.compiler import AnswerAttributor
-from vestry.attribution.run import AttributionRun
 from vestry.attribution.anchors import value_anchor
+from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import (
     AttributionRunSnapshot,
     CanonicalQuantity,
     EvidenceDraft,
     EvidenceHandle,
+    canonical_attribution_graph_hash,
 )
+from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import ToolResultProofRef, ToolResultSnapshot
 from vestry.attribution.tool_evidence import tool_result_payload_hash
-from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.infrastructure.runtime_store.models import Interaction
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 
 
 def _database_dsn(dsn: str, database: str) -> str:
@@ -43,10 +45,11 @@ def _run_snapshot_from_answer(answer) -> AttributionRunSnapshot:
         evidence_spans=graph.evidence_spans,
         handles=tuple(
             EvidenceHandle.create(
+                ordinal=ordinal,
                 evidence_id=item.evidence_id,
                 display_value=item.display_value,
             )
-            for item in graph.evidence
+            for ordinal, item in enumerate(graph.evidence, 1)
         ),
         formulas=graph.formulas,
     )
@@ -54,7 +57,10 @@ def _run_snapshot_from_answer(answer) -> AttributionRunSnapshot:
 
 @pytest.mark.integration
 @pytest.mark.asyncio
-async def test_postgres_resolves_cross_turn_proof_with_owner_isolation() -> None:
+@pytest.mark.parametrize("stored_version", [3, 4])
+async def test_postgres_resolves_cross_turn_proof_with_owner_isolation(
+    stored_version,
+) -> None:
     admin_dsn = os.getenv("VESTRY_TEST_RAG_POSTGRES_DSN", "").strip()
     if not admin_dsn:
         pytest.skip("Set VESTRY_TEST_RAG_POSTGRES_DSN for proof integration")
@@ -168,6 +174,27 @@ async def test_postgres_resolves_cross_turn_proof_with_owner_isolation() -> None
             )
         )
 
+        stored_graph = current_answer.attribution.model_dump(mode="json")
+        if stored_version == 3:
+            stored_graph["schema_version"] = 3
+            for item in stored_graph["evidence"]:
+                item["fingerprint"] = "a" * 64
+            for span in stored_graph["evidence_spans"]:
+                span["value_hash"] = "b" * 64
+            stored_graph["graph_hash"] = canonical_attribution_graph_hash(
+                {
+                    key: value
+                    for key, value in stored_graph.items()
+                    if key != "graph_hash"
+                }
+            )
+            async with memory._connection() as conn:
+                await conn.execute(
+                    "UPDATE rag_conversations SET attribution=$1::jsonb WHERE id=$2",
+                    json.dumps(stored_graph),
+                    current_run_id,
+                )
+
         record = await PostHocVerificationService(memory).verify(
             session_id=session_id,
             interaction_id=current_run_id,
@@ -180,6 +207,21 @@ async def test_postgres_resolves_cross_turn_proof_with_owner_isolation() -> None
         )
 
         assert record.result.status == "passed"
+        assert record.result.graph_hash == stored_graph["graph_hash"]
+        assert record.result.projection_graph_hash == (
+            current_answer.attribution.graph_hash if stored_version == 3 else None
+        )
+        assert (
+            await memory.get_posthoc_verification(
+                session_id=session_id, interaction_id=current_run_id, user_id=user_id
+            )
+            == record
+        )
+        async with memory._connection() as conn:
+            retained = await conn.fetchval(
+                "SELECT attribution FROM rag_conversations WHERE id=$1", current_run_id
+            )
+        assert json.loads(retained) == stored_graph
         assert other_owner_proofs == ()
     finally:
         if memory is not None:

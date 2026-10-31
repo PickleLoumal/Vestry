@@ -5,8 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from datetime import date, datetime
 from decimal import Decimal
+from graphlib import CycleError, TopologicalSorter
 from typing import Any, Literal
 
 from pydantic import Field
@@ -21,6 +23,7 @@ from vestry.attribution.contracts import (
     StructuredEvidenceSpan,
     TextEvidenceSpan,
 )
+from vestry.attribution.dependencies import EvidenceDependencies
 from vestry.attribution.quantity_parser import (
     normalize_visible_unit,
     parse_visible_quantities,
@@ -28,7 +31,6 @@ from vestry.attribution.quantity_parser import (
 from vestry.attribution.scope import (
     canonical_scope_payload,
     is_ledger_independent_formula_scope,
-    scope_fingerprint,
 )
 from vestry.attribution.source_locator import (
     ResolvedSourceLocator,
@@ -41,7 +43,7 @@ from vestry.attribution.tool_evidence import source_value_matches
 from vestry.attribution.validation import validate_attribution
 from vestry.canonical_json import canonical_json_bytes
 
-POSTHOC_ALGORITHM_VERSION = "snapshot-source-v21"
+POSTHOC_ALGORITHM_VERSION = "snapshot-source-v23"
 
 VerificationStatus = Literal["passed", "failed", "unverifiable", "not_applicable"]
 CheckStatus = Literal["passed", "failed", "unverifiable", "not_applicable"]
@@ -108,6 +110,9 @@ class PostHocVerificationResult(AttributionModel):
     interaction_id: str = Field(min_length=1)
     graph_id: str = Field(min_length=1)
     graph_hash: str = Field(min_length=64, max_length=64)
+    projection_graph_hash: str | None = Field(
+        default=None, min_length=64, max_length=64
+    )
     run_id: str = Field(min_length=1)
     session_id: str = Field(min_length=1)
     document_id: str = Field(min_length=1)
@@ -161,7 +166,9 @@ def _period_check(
 ) -> PostHocVerificationCheck:
     raw_start = item.metadata.get("period_start_date")
     raw_end = item.metadata.get("period_end_date")
-    if raw_start in (None, "") and raw_end in (None, ""):
+    has_start = "period_start_date" in item.metadata
+    has_end = "period_end_date" in item.metadata
+    if not has_start and not has_end:
         temporal_scope = (
             item.quantity.temporal_scope if item.quantity is not None else None
         ) or item.metadata.get("period")
@@ -205,22 +212,22 @@ def _period_check(
             "not_applicable",
             "The captured evidence has no explicit date range.",
         )
-    if not isinstance(raw_start, str) or not isinstance(raw_end, str):
+    if not has_start or not has_end:
         return _check(
             "PERIOD_RANGE_INCOMPLETE",
             "failed",
-            "Both generation-time period boundaries are required.",
+            "Both period endpoint declarations are required; null means unbounded.",
         )
     try:
-        start = date.fromisoformat(raw_start)
-        end = date.fromisoformat(raw_end)
-    except ValueError:
+        start = date.fromisoformat(raw_start) if raw_start is not None else None
+        end = date.fromisoformat(raw_end) if raw_end is not None else None
+    except (TypeError, ValueError):
         return _check(
             "PERIOD_RANGE_INVALID",
             "failed",
             "The generation-time period is not a valid ISO date range.",
         )
-    if start > end:
+    if start is not None and end is not None and start > end:
         return _check(
             "PERIOD_RANGE_INVALID",
             "failed",
@@ -244,7 +251,9 @@ def _period_check(
                     "failed",
                     "The bound source record has an invalid date.",
                 )
-            if not start <= record_date <= end:
+            if (start is not None and record_date < start) or (
+                end is not None and record_date > end
+            ):
                 return _check(
                     "SOURCE_RECORD_OUTSIDE_PERIOD",
                     "failed",
@@ -253,7 +262,7 @@ def _period_check(
     return _check(
         "PERIOD_RANGE_VALID",
         "passed",
-        "The captured period is complete, ordered, and consistent.",
+        "The declared period bounds are ordered and consistent with the source.",
     )
 
 
@@ -322,6 +331,9 @@ def _count_source_check(
             snapshot.canonical_payload,
             locator,
         )
+        source_payload = snapshot.canonical_payload
+        if source_locator := item.metadata.get("source_result_locator"):
+            source_payload = resolve_source_locator(source_payload, source_locator)[0]
     except (IndexError, KeyError, TypeError):
         return _check(
             "COUNT_SOURCE_UNRESOLVED",
@@ -336,15 +348,13 @@ def _count_source_check(
         )
     expected_revision = str(item.metadata.get("source_revision") or "").strip()
     if expected_revision:
-        frontier = snapshot.canonical_payload.get("match_frontier")
+        frontier = source_payload.get("match_frontier")
         frontier_revision = (
             str(frontier.get("source_revision") or "").strip()
             if isinstance(frontier, Mapping)
             else ""
         )
-        result_revision = str(
-            snapshot.canonical_payload.get("source_revision") or ""
-        ).strip()
+        result_revision = str(source_payload.get("source_revision") or "").strip()
         if (
             not result_revision
             or expected_revision != result_revision
@@ -374,6 +384,31 @@ def _count_source_check(
             "The count source filter must map source fields to accepted states.",
         )
     normalized_keys: list[str] = []
+    aggregation = str(
+        item.metadata.get("count_source_aggregation") or "records"
+    ).strip()
+    if aggregation == "positions":
+        bounds = item.metadata.get("count_source_range")
+        if (
+            not isinstance(bounds, list | tuple)
+            or len(bounds) != 2
+            or any(type(value) is not int for value in bounds)
+            or not 0 <= bounds[0] <= bounds[1] <= len(raw_values)
+            or source_filter
+            or identity_field
+        ):
+            return _check(
+                "COUNT_SOURCE_INVALID_RANGE",
+                "failed",
+                "The ordered-position interval is invalid.",
+            )
+        expected = item.quantity.decimal_value if item.quantity else None
+        matches = expected == Decimal(bounds[1] - bounds[0])
+        return _check(
+            "COUNT_SOURCE_RECOMPUTED" if matches else "COUNT_SOURCE_MISMATCH",
+            "passed" if matches else "failed",
+            "The ordered count resolves its interval in the complete shared frontier.",
+        )
     for value in raw_values:
         selected = True
         for path, accepted in source_filter.items():
@@ -463,7 +498,17 @@ def _scope_check(
         )
     field_parent = resolved_source.field_parent if resolved_source is not None else None
     source_scope_owner: Mapping[str, Any] | None = None
-    source_scope_locator = str(item.metadata.get("source_scope_locator") or "").strip()
+    # A formula result may be virtual; its explicit source-result identity
+    # still locates the immutable owner of the query scope.
+    source_scope_locator = str(
+        item.metadata.get("source_scope_locator")
+        or (
+            item.metadata.get("source_result_locator")
+            if resolved_source is None and item.kind == "calculation"
+            else ""
+        )
+        or ""
+    ).strip()
     if source_scope_locator:
         try:
             located_scope = resolve_source_locator_context(
@@ -476,7 +521,11 @@ def _scope_check(
             located_scope if isinstance(located_scope, Mapping) else None
         )
         source_scope = (
-            source_scope_owner.get("scope_payload")
+            (
+                source_scope_owner.get("scope_payload")
+                or source_scope_owner.get("query_scope")
+                or source_scope_owner.get("derived_scope")
+            )
             if source_scope_owner is not None
             else None
         )
@@ -497,7 +546,11 @@ def _scope_check(
             source_scope_owner = nested_observation
         elif resolved_source is not None and resolved_source.scope_record is not None:
             source_scope_owner = resolved_source.scope_record
-            source_scope = source_scope_owner.get("scope_payload")
+            source_scope = (
+                source_scope_owner.get("scope_payload")
+                or source_scope_owner.get("query_scope")
+                or source_scope_owner.get("derived_scope")
+            )
         else:
             source_scope = snapshot.canonical_payload.get("query_scope")
             source_scope_owner = (
@@ -518,23 +571,6 @@ def _scope_check(
             "failed",
             "The query scope is not canonical JSON.",
         )
-    expected = str(
-        (
-            source_scope_owner.get("scope_fingerprint")
-            if source_scope_owner is not None
-            else None
-        )
-        or source_scope.get("scope_fingerprint")
-        or snapshot.canonical_payload.get("scope_fingerprint")
-        or ""
-    )
-    recomputed = scope_fingerprint(source_scope_payload) if expected else ""
-    evidence_fingerprint = str(item.metadata.get("scope_fingerprint") or "")
-    record_fingerprint = (
-        str(source_scope_owner.get("scope_fingerprint") or "")
-        if source_scope_owner is not None
-        else ""
-    )
     query_entity_scope = str(
         source_scope_payload.get("entity_scope")
         or (
@@ -555,11 +591,7 @@ def _scope_check(
         )
     )
     scope_matches = (
-        stored_scope_payload == source_scope_payload
-        and bool(expected)
-        and recomputed == expected == evidence_fingerprint
-        and (not record_fingerprint or record_fingerprint == expected)
-        and ledger_scope_matches
+        stored_scope_payload == source_scope_payload and ledger_scope_matches
     )
     code_prefix = "OBLIGATION" if scope_kind == "obligation_query" else "QUERY"
     return _check(
@@ -567,11 +599,9 @@ def _scope_check(
         if scope_matches
         else f"{code_prefix}_SCOPE_MISMATCH",
         "passed" if scope_matches else "failed",
-        "The query scope, ledger identity, and fingerprint were reproduced "
-        "from the snapshot."
+        "The complete query scope and ledger identity match the source snapshot."
         if scope_matches
-        else "The query scope, ledger identity, or fingerprint is inconsistent "
-        "with its snapshot.",
+        else "The query scope or ledger identity is inconsistent with its snapshot.",
     )
 
 
@@ -587,9 +617,7 @@ def _issue_applies_to_evidence(
         return True
     if issue.claim_id is not None and issue.claim_id in claim_ids:
         return True
-    if issue.span_id is not None and issue.span_id in item.source_span_ids:
-        return True
-    return issue.code in {"DOCUMENT_DIGEST_MISMATCH", "ATTRIBUTION_HASH_MISMATCH"}
+    return issue.span_id is not None and issue.span_id in item.source_span_ids
 
 
 def _source_checks(
@@ -642,11 +670,7 @@ def _source_checks(
         for span in source_spans
         if (source := sources_by_id.get(span.source_id)) is not None
     }
-    metadata_hash = item.metadata.get("source_content_hash")
-    hash_matches = (
-        source_hashes == {snapshot.payload_hash}
-        and metadata_hash == snapshot.payload_hash
-    )
+    hash_matches = source_hashes == {snapshot.payload_hash}
     checks.append(
         _check(
             "SOURCE_PAYLOAD_HASH_BOUND"
@@ -781,14 +805,35 @@ def _source_checks(
 
     expected_currency = item.quantity.currency if item.quantity is not None else None
     if expected_currency is not None:
-        raw_currency = (
-            field_parent.get("currency")
-            if field_parent is not None
-            else snapshot.canonical_payload.get("currency")
-        )
-        if raw_currency in (None, ""):
-            raw_currency = snapshot.canonical_payload.get("currency")
-        if raw_currency in (None, "") and isinstance(raw_value, str):
+        currency_locator = item.metadata.get("source_currency_locator")
+        if currency_locator:
+            try:
+                raw_currency = resolve_source_locator(
+                    snapshot.canonical_payload, currency_locator
+                )[0]
+            except (IndexError, KeyError, TypeError):
+                raw_currency = None
+            if raw_currency in (None, ""):
+                checks.append(
+                    _check(
+                        "SOURCE_CURRENCY_UNRESOLVED",
+                        "failed",
+                        "The declared currency field is absent from the stored source.",
+                    )
+                )
+        else:
+            raw_currency = (
+                field_parent.get("currency")
+                if field_parent is not None
+                else snapshot.canonical_payload.get("currency")
+            )
+            if raw_currency in (None, ""):
+                raw_currency = snapshot.canonical_payload.get("currency")
+        if (
+            not currency_locator
+            and raw_currency in (None, "")
+            and isinstance(raw_value, str)
+        ):
             visible_quantities = parse_visible_quantities(raw_value)
             if len(visible_quantities) == 1:
                 raw_currency = normalize_visible_unit(visible_quantities[0].unit)
@@ -842,6 +887,7 @@ def verify_answer_snapshot(
     *,
     interaction_id: str,
     source_snapshots: Sequence[ToolResultSnapshot] = (),
+    stored_graph_hash: str | None = None,
 ) -> PostHocVerificationResult:
     """Verify every cited evidence value against immutable generation-time state.
 
@@ -849,19 +895,23 @@ def verify_answer_snapshot(
     in tables and other structured blocks can have value mentions
     without a terminal citation marker, so verification coverage is derived
     from edge bindings as well as citation groups.
+
+    A persistence reader may project an older graph schema. Its original digest
+    continues to identify the stored input; the projection digest also enters
+    the verification receipt. The store checks the original identity on save.
     """
 
     graph = answer.attribution
+    input_graph_hash = stored_graph_hash or graph.graph_hash
     if interaction_id != graph.run_id:
         raise ValueError("post-hoc interaction_id must match attribution run_id")
     report = validate_attribution(document=answer.document, attribution=graph)
-    evidence_by_id = {item.evidence_id: item for item in graph.evidence}
+    evidence_dependencies = EvidenceDependencies(graph.evidence, graph.formulas)
+    evidence_by_id = evidence_dependencies.evidence
     edge_by_id = {edge.edge_id: edge for edge in graph.edges}
     sources_by_id = {source.source_id: source for source in graph.sources}
     spans_by_id = {span.span_id: span for span in graph.evidence_spans}
-    formulas_by_output = {
-        formula.output_evidence_id: formula for formula in graph.formulas
-    }
+    formulas_by_output = evidence_dependencies.formulas
     formula_output_ids = set(formulas_by_output)
     snapshots_by_ref: dict[ToolResultProofRef, ToolResultSnapshot] = {}
     duplicate_snapshot_refs: set[ToolResultProofRef] = set()
@@ -872,16 +922,14 @@ def verify_answer_snapshot(
         snapshots_by_ref[ref] = snapshot
 
     citation_evidence: dict[str, tuple[str, ...]] = {}
-    presented_evidence_ids: list[str] = []
+    presented_evidence_ids: dict[str, None] = {}
+    claims_by_evidence: dict[str, set[str]] = {}
     for edge in graph.edges:
         for binding in edge.bindings:
+            claims_by_evidence.setdefault(binding.evidence_id, set()).add(edge.claim_id)
             item = evidence_by_id.get(binding.evidence_id)
-            if (
-                item is not None
-                and binding.value_mention_ids
-                and binding.evidence_id not in presented_evidence_ids
-            ):
-                presented_evidence_ids.append(binding.evidence_id)
+            if item is not None and binding.value_mention_ids:
+                presented_evidence_ids[binding.evidence_id] = None
     for group in graph.citation_groups:
         ids = tuple(
             dict.fromkeys(
@@ -894,40 +942,14 @@ def verify_answer_snapshot(
         )
         citation_evidence[group.citation_group_id] = ids
         for evidence_id in ids:
-            if evidence_id not in presented_evidence_ids:
-                presented_evidence_ids.append(evidence_id)
+            presented_evidence_ids[evidence_id] = None
     result_cache: dict[
         str, tuple[str, tuple[str, ...], tuple[PostHocVerificationCheck, ...]]
     ] = {}
-    visiting: set[str] = set()
 
-    def verify_evidence(
-        evidence_id: str,
-    ) -> tuple[str, tuple[str, ...], tuple[PostHocVerificationCheck, ...]]:
-        cached = result_cache.get(evidence_id)
-        if cached is not None:
-            return cached
-        if evidence_id in visiting:
-            result = (
-                "failed",
-                ("FORMULA_DEPENDENCY_CYCLE",),
-                (
-                    _check(
-                        "FORMULA_DEPENDENCY_CYCLE",
-                        "failed",
-                        "Formula dependency cycle detected.",
-                    ),
-                ),
-            )
-            result_cache[evidence_id] = result
-            return result
-        visiting.add(evidence_id)
+    def verify_one(evidence_id):
         item = evidence_by_id[evidence_id]
-        claim_ids = {
-            edge.claim_id
-            for edge in graph.edges
-            if any(binding.evidence_id == evidence_id for binding in edge.bindings)
-        }
+        claim_ids = claims_by_evidence.get(evidence_id, set())
         applicable_issues = tuple(
             issue
             for issue in report.issues
@@ -1015,7 +1037,7 @@ def verify_answer_snapshot(
         formula = formulas_by_output.get(evidence_id)
         if formula is not None:
             dependency_results = [
-                verify_evidence(input_id) for input_id in formula.input_evidence_ids
+                result_cache[input_id] for input_id in formula.input_evidence_ids
             ]
             dependency_statuses = [result[0] for result in dependency_results]
             if "failed" in dependency_statuses:
@@ -1065,21 +1087,49 @@ def verify_answer_snapshot(
             )
         )
         status = _status_from_checks(checks)
-        visiting.remove(evidence_id)
         result = status, reasons, tuple(checks)
         result_cache[evidence_id] = result
         return result
+
+    # Traverse the cited dependency closure once, without Python recursion.
+    dependencies = {}
+    pending = list(presented_evidence_ids)
+    while pending:
+        evidence_id = pending.pop()
+        if evidence_id in dependencies:
+            continue
+        inputs = tuple(evidence_dependencies.inputs(evidence_id))
+        dependencies[evidence_id] = inputs
+        pending.extend(inputs)
+    order = TopologicalSorter(dependencies)
+    # Structural validation owns the cycle diagnosis. The sorter still yields
+    # independent nodes; blocked dependencies remain failed.
+    with suppress(CycleError):
+        order.prepare()
+    while order.is_active():
+        ready = order.get_ready()
+        for evidence_id in ready:
+            verify_one(evidence_id)
+        order.done(*ready)
+    for evidence_id in dependencies.keys() - result_cache.keys():
+        result_cache[evidence_id] = (
+            "failed",
+            ("FORMULA_DEPENDENCY_CYCLE",),
+            (
+                _check(
+                    "FORMULA_DEPENDENCY_CYCLE",
+                    "failed",
+                    "Formula depends on a cyclic dependency graph.",
+                ),
+            ),
+        )
 
     evidence_results: list[PostHocEvidenceVerification] = []
     result_by_evidence_id: dict[str, PostHocEvidenceVerification] = {}
     for evidence_id in presented_evidence_ids:
         item = evidence_by_id[evidence_id]
-        claim_ids = {
-            edge.claim_id
-            for edge in graph.edges
-            if any(binding.evidence_id == evidence_id for binding in edge.bindings)
-        }
-        status, reason_codes, checks = verify_evidence(evidence_id)
+        claim_ids = claims_by_evidence.get(evidence_id, set())
+        status, reason_codes, checks = result_cache[evidence_id]
         result = PostHocEvidenceVerification(
             evidence_id=evidence_id,
             claim_ids=tuple(sorted(claim_ids)),
@@ -1182,7 +1232,12 @@ def verify_answer_snapshot(
         {
             "algorithm_version": POSTHOC_ALGORITHM_VERSION,
             "document_digest": answer.document.digest,
-            "graph_hash": graph.graph_hash,
+            "graph_hash": input_graph_hash,
+            **(
+                {"projection_graph_hash": graph.graph_hash}
+                if input_graph_hash != graph.graph_hash
+                else {}
+            ),
             "source_proofs": proof_inputs,
         }
     )
@@ -1193,7 +1248,10 @@ def verify_answer_snapshot(
         verification_id=f"phv_{verification_digest[:40]}",
         interaction_id=interaction_id,
         graph_id=graph.graph_id,
-        graph_hash=graph.graph_hash,
+        graph_hash=input_graph_hash,
+        projection_graph_hash=(
+            graph.graph_hash if input_graph_hash != graph.graph_hash else None
+        ),
         run_id=graph.run_id,
         session_id=graph.session_id,
         document_id=graph.document_id,

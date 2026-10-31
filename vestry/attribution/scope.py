@@ -18,25 +18,49 @@ _UNSCOPED_OBSERVATION_AUTHORITIES = frozenset(
 )
 
 
-def canonical_scope_payload(scope: Mapping[str, Any]) -> dict[str, Any]:
-    """Return the exact JSON object whose identity is fingerprinted."""
+def inherited_source_scope(metadata: Mapping[str, Any]) -> dict[str, Any]:
+    """Retain an owned selection across a value transformation, without hashing.
+
+    This does not assign a new source identity. Additional operands remain
+    explicit derivation edges; the primary source population is unchanged.
+    """
+    return {
+        key: metadata[key]
+        for key in (
+            "scope_payload",
+            "scope_fingerprint",
+            "source_scope_locator",
+            "is_partial",
+        )
+        if key in metadata
+    }
+
+
+def _scope_json(scope: Mapping[str, Any]) -> bytes:
+    def keys(value):
+        if isinstance(value, Mapping):
+            return {str(k): keys(v) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [keys(v) for v in value]
+        return value
 
     payload = {
-        str(key): value
+        str(key): keys(value)
         for key, value in scope.items()
         if str(key) != "scope_fingerprint"
     }
-    # Round-trip through canonical JSON so tuples, mapping subclasses, and key
-    # ordering cannot make producer and verifier hash different shapes.
-    return json.loads(
-        json.dumps(
-            payload,
-            allow_nan=False,
-            ensure_ascii=True,
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-    )
+    return json.dumps(
+        payload,
+        allow_nan=False,
+        ensure_ascii=True,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+
+
+def canonical_scope_payload(scope: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the exact JSON object whose identity is fingerprinted."""
+    return json.loads(_scope_json(scope))
 
 
 def scope_fingerprint(
@@ -44,26 +68,17 @@ def scope_fingerprint(
 ) -> str:
     """Hash the complete canonical query scope."""
 
-    encoded = json.dumps(
-        canonical_scope_payload(scope),
-        allow_nan=False,
-        ensure_ascii=True,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-    digest = hashlib.sha256(encoded).hexdigest()
-    return digest
+    return hashlib.sha256(_scope_json(scope)).hexdigest()
 
 
 def scope_payload_with_fingerprint(
     scope: Mapping[str, Any],
 ) -> dict[str, Any]:
     payload = canonical_scope_payload(scope)
+    encoded = _scope_json(payload)
     return {
         **payload,
-        "scope_fingerprint": scope_fingerprint(
-            payload,
-        ),
+        "scope_fingerprint": hashlib.sha256(encoded).hexdigest(),
     }
 
 
@@ -199,9 +214,11 @@ def formula_evidence_scope_payload(
     parameters: set[str] = set()
     untrusted_unscoped_input = False
     for item in inputs:
-        role = str(
-            item.get("quantity", {}).get("semantic_role") or "observation"
-        ).strip().lower()
+        role = (
+            str(item.get("quantity", {}).get("semantic_role") or "observation")
+            .strip()
+            .lower()
+        )
         if role not in QUANTITY_SEMANTIC_ROLES:
             raise ValueError("formula input semantic role is invalid")
         payload = item.get("scope_payload")

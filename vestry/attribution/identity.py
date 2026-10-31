@@ -18,26 +18,9 @@ from vestry.canonical_json import canonical_json_hash
 
 SOURCE_IDENTITY_VERSION = "attribution-source-v3"
 DERIVED_SOURCE_CONTENT_VERSION = "attribution-source-content-v3"
-EVIDENCE_CONTENT_IDENTITY_VERSION = "attribution-evidence-v3"
 FORMULA_IDENTITY_VERSION = "attribution-formula-v3"
 
 _ID_SAFE_RE = re.compile(r"[^A-Za-z0-9_-]+")
-_EVIDENCE_CONTENT_FIELDS = (
-    "tool_name",
-    "source",
-    "kind",
-    "label",
-    "display_value",
-    "quantity",
-    "literal",
-    "source_revision",
-    "locator",
-    "captured_at",
-    "confidence",
-    "source_authority",
-    "presentations",
-    "metadata",
-)
 
 
 class _JsonModel(Protocol):
@@ -45,10 +28,11 @@ class _JsonModel(Protocol):
 
 
 def _record_payload(record: Mapping[str, Any] | _JsonModel) -> dict[str, Any]:
-    payload = (
-        dict(record) if isinstance(record, Mapping) else record.model_dump(mode="json")
+    serialized = (
+        to_jsonable_python(dict(record))
+        if isinstance(record, Mapping)
+        else record.model_dump(mode="json")
     )
-    serialized = to_jsonable_python(payload)
     if not isinstance(serialized, dict):
         raise TypeError("attribution identity record must serialize to an object")
     return serialized
@@ -122,29 +106,6 @@ def source_record_id(
     return f"src_{safe_run_id}_{digest[:20]}"
 
 
-def evidence_content_identity_payload(
-    evidence: Mapping[str, Any] | _JsonModel,
-) -> dict[str, Any]:
-    """Return evidence content independent of occurrence and formula identity."""
-
-    record = _record_payload(evidence)
-    missing = [field for field in _EVIDENCE_CONTENT_FIELDS if field not in record]
-    if missing:
-        raise ValueError(
-            "evidence identity is missing persisted fields: " + ", ".join(missing)
-        )
-    return {
-        "identity_version": EVIDENCE_CONTENT_IDENTITY_VERSION,
-        "evidence": {field: record[field] for field in _EVIDENCE_CONTENT_FIELDS},
-    }
-
-
-def evidence_content_fingerprint(
-    evidence: Mapping[str, Any] | _JsonModel,
-) -> str:
-    return canonical_json_hash(evidence_content_identity_payload(evidence))
-
-
 def formula_identity_payload(
     formula: Mapping[str, Any] | _JsonModel,
 ) -> dict[str, Any]:
@@ -211,11 +172,6 @@ def rekey_persisted_attribution_payload(
             raise ValueError("evidence span references an unknown source identity")
         span["source_id"] = source_ids[str(old_source_id)]
 
-    for item in evidence:
-        if not isinstance(item, dict):
-            raise ValueError("attribution evidence must be an object")
-        item["fingerprint"] = evidence_content_fingerprint(item)
-
     formula_ids: dict[str, str] = {}
     for formula in formulas:
         if not isinstance(formula, dict):
@@ -244,12 +200,9 @@ def rekey_persisted_attribution_payload(
 
 __all__ = [
     "DERIVED_SOURCE_CONTENT_VERSION",
-    "EVIDENCE_CONTENT_IDENTITY_VERSION",
     "FORMULA_IDENTITY_VERSION",
     "SOURCE_IDENTITY_VERSION",
     "derived_source_content_hash",
-    "evidence_content_fingerprint",
-    "evidence_content_identity_payload",
     "formula_identity_payload",
     "formula_record_id",
     "rekey_persisted_attribution_payload",

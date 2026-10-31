@@ -11,7 +11,7 @@ from vestry.attribution.source_snapshot import ToolResultSnapshot
 from vestry.attribution.tool_evidence import MaterializedToolEvidence
 from vestry.memories.tools import memory_tools
 from vestry.orchestrator.tool_contract import ToolResultSnapshotPolicy
-from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
+from vestry.orchestrator.tool_evidence_runtime import materialize_tool_evidence
 from vestry.runtime.loop.execution import _compile_answer_for_delivery
 
 
@@ -32,7 +32,7 @@ def test_read_exposes_one_inline_source_and_preserves_memory_line_contract():
         ),
         "truncated": False,
     }
-    output = attach_tool_evidence(tool.name, payload, tool.evidence)
+    output = materialize_tool_evidence(tool.name, payload, tool.evidence).payload
     proof = ToolResultSnapshot.capture(
         interaction_id="r",
         user_id="u",
@@ -71,7 +71,7 @@ def test_read_exposes_one_inline_source_and_preserves_memory_line_contract():
         "source_authority": "historical_profile",
     }
     assert "evidence" not in projected
-    answer, _ = _compile_answer_for_delivery(
+    answer = _compile_answer_for_delivery(
         draft="The saved preference excludes this service from cuts. [cite:v1]",
         snapshot=snapshot,
         visibility="user",

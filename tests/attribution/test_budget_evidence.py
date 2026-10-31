@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
 from vestry.agents.guardian import GuardianAgent
-from vestry.agents.ledger.evidence import (
+from vestry.application.services.ledger_evidence import (
     extract_budget_plan_definition_evidence,
     extract_budget_plan_evidence,
 )
@@ -9,6 +14,56 @@ from vestry.attribution.anchors import value_anchor
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.tool_evidence import observations_to_evidence
+from vestry.ledger.budget_forecast import budget_scope_forecast
+from vestry.ledger.budget_pace import BudgetPaceCalculator
+
+
+@pytest.mark.parametrize(
+    "collection,key,identity",
+    [("categories", "category_name", "category_id"), ("tags", "tag", "tag")],
+)
+def test_each_budget_scope_keeps_the_calculator_units_and_input_closure(
+    collection, key, identity
+):
+    pace = budget_scope_forecast(
+        period_start=date(2026, 7, 1),
+        period_end=date(2026, 7, 31),
+        as_of_date=date(2026, 7, 20),
+        currency="HKD",
+        allocated=Decimal("1000"),
+        spent=Decimal("50"),
+        daily_spend=[Decimal("0")] * 19 + [Decimal("50")],
+    )["pace"]
+    payload = _payload([])
+    payload[collection] = [
+        {identity: "scope", key: "scope", "forecast": {"pace": pace}}
+    ]
+    observations = extract_budget_plan_evidence(payload)
+    prefix = f"/budget-plan/2026-07/{collection}/scope/forecast/pace/"
+    fields = {
+        o.locator.removeprefix(prefix): o
+        for o in observations
+        if o.locator.startswith(prefix)
+    }
+    assert set(BudgetPaceCalculator.output_units) <= fields.keys()
+    assert fields["expected_pct"].unit == "percent"
+    assert fields["historical_window_months"].unit == "month"
+    assert fields["historical_sample_count"].unit == "count"
+    assert fields["actual_pct"].entity_scope == (
+        "category:scope" if collection == "categories" else "budget_tag:scope"
+    )
+    assert fields["actual_pct"].derivation.inputs[0].locator == prefix + "calculation"
+    run = AttributionRun.open(run_id="scoped-pace", session_id="scoped-pace")
+    handles = run.ingest_tool_result(
+        call_id="budget",
+        tool_name="vql",
+        drafts=observations_to_evidence(observations, source_revision="scope"),
+    )
+    answer = AnswerAttributor.compile(
+        raw_markdown=" ".join(value_anchor(h.alias) for h in handles),
+        evidence=run.freeze(),
+    )
+    assert GuardianAgent().validate(answer).is_valid
 
 
 def _payload(categories: list[dict[str, object]]) -> dict[str, object]:
@@ -33,9 +88,68 @@ def _payload(categories: list[dict[str, object]]) -> dict[str, object]:
                 "allocated_amount": 1000,
                 "spent": 1200,
                 "remaining": -200,
+                "period_daily_budget_amount": 32.26,
+                "daily_budget_amount": -18.18,
+                "utilization_pct": 120,
+                "overspend_amount": 200,
+                "overspend_pct": 20,
+                "allocation_pct": 5,
             }
         ],
     }
+
+
+@pytest.mark.parametrize(
+    "collection,key,identity",
+    [("categories", "category_name", "category_id"), ("tags", "tag", "tag")],
+)
+def test_equal_statistics_keep_their_entity_and_actual_historical_window(
+    collection, key, identity
+):
+    from vestry.ledger.budget_statistics import BudgetStatistics
+
+    payload = _payload([])
+    payload[collection] = [
+        {
+            identity: name,
+            key: name,
+            "allocation_stats": BudgetStatistics.calculate(
+                monthly_amounts={
+                    month: Decimal(value)
+                    for month, value in zip(months, (0, 100, 150, 150), strict=True)
+                },
+                currency="HKD",
+            ),
+        }
+        for name, months in (
+            ("Dining", ["2026-01", "2026-02", "2026-03", "2026-04"]),
+            ("Travel", ["2026-03", "2026-04", "2026-05", "2026-06"]),
+        )
+    ]
+    facts = [
+        o
+        for o in extract_budget_plan_evidence(payload)
+        if "/allocation_stats/" in o.locator and o.numeric_value is not None
+    ]
+    assert len(facts) == 20
+    by_key = {
+        (o.metadata["budget_scope_name"], o.metadata["statistic"]): o for o in facts
+    }
+    dining = by_key["Dining", "mean_amount"]
+    travel = by_key["Travel", "mean_amount"]
+    assert dining.numeric_value == travel.numeric_value == Decimal("100.00")
+    assert dining.entity_scope != travel.entity_scope
+    assert dining.temporal_scope == "2026-01/2026-04"
+    assert travel.temporal_scope == "2026-03/2026-06"
+    three = by_key["Dining", "three_month_average_amount"]
+    assert three.temporal_scope == "2026-02/2026-04"
+    assert three.metadata["months"] == ["2026-02", "2026-03", "2026-04"]
+    assert dining.metadata["budget_plan_month"] == "2026-07"
+    assert dining.currency == "HKD"
+    assert dining.per_unit == "month"
+    assert dining.derivation is not None
+    assert by_key["Dining", "coefficient_of_variation"].unit == "ratio"
+    assert by_key["Dining", "active_months"].unit == "month"
 
 
 def test_budget_locators_use_stable_scope_identity_and_rfc6901_tags() -> None:
@@ -122,6 +236,41 @@ def test_budget_plan_definition_evidence_excludes_execution_metrics() -> None:
     assert not any("utilization" in locator for locator in locators)
 
 
+def test_budget_definition_unallocated_has_authoritative_formula_inputs() -> None:
+    observations = extract_budget_plan_definition_evidence(_payload([]))
+    run = AttributionRun.open(run_id="budget-definition", session_id="session-1")
+    run.ingest_tool_result(
+        call_id="definition",
+        tool_name="analysis_exec",
+        drafts=observations_to_evidence(observations, source_revision="budget-v1"),
+    )
+    snapshot = run.freeze()
+    unallocated = next(
+        item
+        for item in snapshot.evidence
+        if item.locator.endswith("/unallocated_amount")
+    )
+    formula = next(
+        item
+        for item in snapshot.formulas
+        if item.output_evidence_id == unallocated.evidence_id
+    )
+    inputs = [
+        item
+        for item in snapshot.evidence
+        if item.evidence_id in formula.input_evidence_ids
+    ]
+    assert {item.kind for item in inputs} == {"fact"}
+    assert {item.quantity.decimal_value for item in inputs} == {20000, 18000}
+    handle = next(
+        item for item in snapshot.handles if item.evidence_id == unallocated.evidence_id
+    )
+    answer = AnswerAttributor.compile(
+        raw_markdown=value_anchor(handle.alias, handle.display_value), evidence=snapshot
+    )
+    assert GuardianAgent().validate(answer).is_valid is True
+
+
 def test_budget_formulas_are_call_local_and_include_overspend_closure() -> None:
     observations = extract_budget_plan_evidence(
         _payload(
@@ -132,6 +281,12 @@ def test_budget_formulas_are_call_local_and_include_overspend_closure() -> None:
                     "allocated_amount": 900,
                     "spent": 1551,
                     "remaining": -651,
+                    "period_daily_budget_amount": 29.03,
+                    "daily_budget_amount": -59.18,
+                    "utilization_pct": 172.33,
+                    "overspend_amount": 651,
+                    "overspend_pct": 72.33,
+                    "allocation_pct": 4.5,
                 }
             ]
         )
@@ -199,3 +354,97 @@ def test_budget_formulas_are_call_local_and_include_overspend_closure() -> None:
     )
 
     assert GuardianAgent().validate(answer).is_valid is True
+
+
+def test_budget_evidence_preserves_producer_rounding_and_zero_measures() -> None:
+    from decimal import Decimal
+
+    payload = _payload(
+        [
+            {
+                "category_id": "cash",
+                "category_name": "Cash",
+                "allocated_amount": 200,
+                "spent": 70,
+                "remaining": 130,
+                "daily_budget_amount": 8.13,
+                "utilization_pct": 35,
+                "overspend_amount": 0,
+                "overspend_pct": 0,
+            }
+        ]
+    )
+    payload["remaining_day_count"] = 16
+    payload["daily_budget_amount"] = 812.5
+    payload["tags"] = []
+    payload["categories"].append(
+        {
+            "category_id": "unbudgeted",
+            "category_name": "Unbudgeted",
+            "allocated_amount": 0,
+            "spent": 2,
+            "remaining": -2,
+            "utilization_pct": 0,
+            "overspend_amount": 2,
+            "overspend_pct": 0,
+        }
+    )
+    # The shared producer uses monetary half-up; round(Decimal('8.125'), 2)
+    # would silently substitute 8.12 in the evidence layer.
+    observations = extract_budget_plan_evidence(payload)
+    by_path = {row.locator: row for row in observations}
+    prefix = "/budget-plan/2026-07/categories/cash"
+    daily = by_path[prefix + "/daily_budget_amount"]
+    assert daily.numeric_value == Decimal("8.13")
+    assert daily.derivation.rounding_mode == "ROUND_HALF_UP"
+    assert by_path[prefix + "/overspend_amount"].numeric_value == 0
+    assert by_path[prefix + "/overspend_pct"].numeric_value == 0
+
+    from vestry.attribution.formula_semantics import evaluate_decimal_expression
+
+    value, _, _ = evaluate_decimal_expression(
+        daily.derivation.expression,
+        (Decimal(130), Decimal(16)),
+        rounding_mode=daily.derivation.rounding_mode,
+    )
+    assert value == daily.numeric_value
+    run = AttributionRun.open(run_id="budget-zero", session_id="budget-zero")
+    handles = run.ingest_tool_result(
+        call_id="budget",
+        tool_name="vql",
+        drafts=observations_to_evidence(observations, source_revision="budget-zero"),
+    )
+    answer = AnswerAttributor.compile(
+        raw_markdown=" ".join(value_anchor(handle.alias) for handle in handles),
+        evidence=run.freeze(),
+    )
+    assert GuardianAgent().validate(answer).is_valid
+
+
+def test_closed_period_daily_allowance_is_source_zero_not_division_by_zero():
+    from decimal import Decimal
+
+    payload = _payload([])
+    payload.update(elapsed_day_count=31, remaining_day_count=0, daily_budget_amount=0)
+    payload["tags"][0]["daily_budget_amount"] = 0
+    observations = extract_budget_plan_evidence(payload)
+    daily = [o for o in observations if o.locator.endswith("/daily_budget_amount")]
+    assert len(daily) == 2
+    assert all(o.numeric_value == Decimal(0) and o.derivation is None for o in daily)
+    assert "Closed budget period" in daily[0].calculation_method
+    assert any(o.locator.endswith("/remaining_day_count") for o in observations)
+    run = AttributionRun.open(run_id="closed-budget", session_id="session")
+    handles = run.ingest_tool_result(
+        call_id="budget",
+        tool_name="vql",
+        drafts=observations_to_evidence(observations, source_revision="closed-budget"),
+    )
+    snapshot = run.freeze()
+    answer = AnswerAttributor.compile(
+        raw_markdown=" ".join(value_anchor(h.alias) for h in handles), evidence=snapshot
+    )
+    assert GuardianAgent().validate(answer).is_valid
+    # Complete graph compilation covers the source zero without fabricating a ratio.
+    assert not any(
+        i.code == "FORMULA_EVALUATION_ERROR" for i in answer.attribution.issues
+    )

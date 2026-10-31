@@ -3,7 +3,10 @@
 Single source of truth for the authoring syntax the attribution compiler
 parses out of model/tool answer text:
 
-- inline anchors: ``[value:<alias>]`` and ``[cite:<alias>[,<alias>...]]``
+- inline anchors: ``[fact:<alias>]`` renders the source-owned label and value;
+  ``[value:<alias>]`` renders a value and ``[cite:<alias>[,<alias>...]]`` a citation.
+- result anchors: ``[Result](result:<reference>)`` embed a table as a standalone block
+  or cite that result when used inline.
 - block anchors:  ``[artifact:<artifact_id>]`` and ``[proposal:<group_id>]``,
   which must be the only content of their Markdown block and compile into
   ``ArtifactRefBlock`` / ``ProposalRefBlock``.
@@ -18,29 +21,22 @@ from __future__ import annotations
 
 import re
 
+from vestry.vql.coordinates import RESULT_REFERENCE_PATTERN, RESULT_ROOT_PATTERN
+from vestry.vql.sdk.ledger_client.presentation import value_link
+
+RESULT_ANCHOR_REFERENCE_PATTERN = rf"(?:v[1-9][0-9]*|{RESULT_ROOT_PATTERN})"
+
 MARKER_RE = re.compile(
-    r"\[(?P<kind>value|cite|artifact|proposal):(?P<ids>[^\[\]\n]+)\]",
+    r"\[(?P<kind>fact|value|cite|artifact|proposal):(?P<ids>[^\[\]\n]+)\]",
     re.IGNORECASE,
 )
 
 # Native Markdown links carry the authored text and its evidence identity in
 # one occurrence. The compiler validates the parsed label, never nearby prose.
-VALUE_LINK_RE = re.compile(
-    r"\[(?P<label>(?:\\.|[^\[\]\\\n])*)\]\(value:(?P<reference>[^()\s]+)\)",
+REFERENCE_LINK_RE = re.compile(
+    r"\[(?P<label>(?:\\.|[^\[\]\\\n])*)\]"
+    r"\((?P<link_kind>value|result):(?P<reference>[^()\s]+)\)",
     re.IGNORECASE,
-)
-# Citation URLs are authoring references, never navigable answer links.
-CITATION_LINK_RE = re.compile(
-    r"\[(?P<label>(?:\\.|[^\[\]\\\n])*)\]\(cite:(?P<reference>[^()\s]+)\)",
-    re.IGNORECASE,
-)
-# Accept the long citation spelling at the authoring boundary; canonical
-# documents and producers continue to use cite.
-CITATION_MARKER_RE = re.compile(
-    r"\[citation:(?P<ids>[^\[\]\n]+)\]", re.IGNORECASE
-)
-AUTHORING_TOKEN_RE = re.compile(
-    f"(?:{VALUE_LINK_RE.pattern})|(?:{MARKER_RE.pattern})", re.IGNORECASE
 )
 
 # Block anchors are standalone Markdown paragraphs. Producers that emit more
@@ -74,25 +70,36 @@ def artifact_anchor(artifact_id: str) -> str:
     return f"[artifact:{_validated_reference_id(artifact_id, kind='artifact')}]"
 
 
+def result_anchor(reference: str) -> str:
+    if re.fullmatch(RESULT_ANCHOR_REFERENCE_PATTERN, reference) is None:
+        raise ValueError("A result anchor requires a result evidence reference")
+    return f"[Result](result:{reference})"
+
+
 def value_anchor(alias: str, display: str | None = None) -> str:
     """Select the canonical display, or bind an explicitly authored label."""
-    if re.fullmatch(r"[A-Za-z0-9_.-]+", alias) is None:
+    if re.fullmatch(rf"(?:[A-Za-z0-9_.-]+|{RESULT_REFERENCE_PATTERN})", alias) is None:
         raise ValueError("Invalid value annotation reference")
     if display is None:
         return f"[value:{alias}]"
-    if not display or "\n" in display or "\r" in display:
+    if not display:
         raise ValueError("Value annotations require a nonempty inline display")
-    label = re.sub(r"([\\\[\]*_`&<>~$|])", r"\\\1", display)
-    return f"[{label}](value:{alias})"
+    return value_link(alias, display)
+
+
+def fact_anchor(reference: str) -> str:
+    """Select a source-owned fact, including its producer label."""
+    return value_anchor(reference).replace("[value:", "[fact:", 1)
 
 
 __all__ = [
-    "AUTHORING_TOKEN_RE",
     "BLOCK_ANCHOR_RENDER_CONTRACT",
     "BLOCK_ANCHOR_SEPARATOR",
     "MARKER_RE",
-    "VALUE_LINK_RE",
+    "REFERENCE_LINK_RE",
     "artifact_anchor",
+    "fact_anchor",
     "proposal_anchor",
+    "result_anchor",
     "value_anchor",
 ]
