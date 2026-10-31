@@ -54,21 +54,31 @@ def parse_deepseek_web_search_response(
         raise DeepSeekWebSearchError("DeepSeek search returned no results array")
     sources = []
     seen = set()
+    skipped = False
     for item in results:
         if not isinstance(item, Mapping):
-            raise DeepSeekWebSearchError("Invalid DeepSeek search result")
+            skipped = True
+            continue
         url, title = _text(item.get("url")), _text(item.get("title"))
-        if not url or not title or urlparse(url).scheme not in {"http", "https"}:
-            raise DeepSeekWebSearchError("Invalid DeepSeek source identity")
-        parsed_url = urlparse(url)
-        if not parsed_url.hostname or parsed_url.username or parsed_url.password:
-            raise DeepSeekWebSearchError("Invalid DeepSeek source URL")
+        try:
+            parsed_url = urlparse(url or "")
+            valid_url = (
+                parsed_url.scheme in {"http", "https"}
+                and parsed_url.hostname
+                and not parsed_url.username
+                and not parsed_url.password
+            )
+        except ValueError:
+            valid_url = False
+        if not valid_url:
+            skipped = True
+            continue
         if url in seen:
             continue
         seen.add(url)
         sources.append(
             {
-                "title": title,
+                "title": title or url,
                 "url": url,
                 "published_at": _text(item.get("date")),
                 "source": _text(item.get("site_name")) or _source_name(url),
@@ -78,9 +88,12 @@ def parse_deepseek_web_search_response(
                 "content_truncated": len(_text(item.get("content")) or "") > 60_000,
             }
         )
+    if results and not sources:
+        raise DeepSeekWebSearchError("DeepSeek search returned no usable source URLs")
     return {
         "sources": sources[:max_results],
-        "truncated": len(sources) > max_results
+        "truncated": skipped
+        or len(sources) > max_results
         or any(source["content_truncated"] for source in sources[:max_results]),
     }
 
@@ -127,10 +140,7 @@ class DeepSeekWebSearchClient:
         )
         return {
             "query": normalized_query,
-            **parse_deepseek_web_search_response(
-                payload,
-                max_results=max_results,
-            ),
+            **payload,
         }
 
     async def fetch(self, url: str) -> dict[str, Any]:
@@ -213,8 +223,10 @@ class DeepSeekWebSearchClient:
             # Direct tools have no token usage. Successful non-empty results
             # are billed by request; malformed successes remain uncertain.
             if model == "deepseek-web-search":
-                parse_deepseek_web_search_response(payload, max_results=50)
-                billable = bool(payload["results"])
+                billable = bool(payload.get("results"))
+                payload = parse_deepseek_web_search_response(
+                    payload, max_results=body["count"]
+                )
             else:
                 if not isinstance(payload.get("content"), str):
                     raise DeepSeekWebSearchError("Invalid DeepSeek fetch content")

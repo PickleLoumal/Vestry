@@ -50,6 +50,34 @@ def test_parse_official_web_search_result_blocks() -> None:
     }
 
 
+def test_partial_search_keeps_usable_sources_and_uses_url_for_missing_title():
+    result = parse_deepseek_web_search_response(
+        {
+            "results": [
+                {"url": "https://example.com/untitled", "snippet": "Source text"},
+                {"title": "No URL"},
+                {"url": "https://[invalid"},
+                {"url": "javascript:alert(1)", "title": "Invalid"},
+                {"url": "https://user:secret@example.com", "title": "Credentials"},
+                None,
+                _provider_payload()["results"][0],
+            ]
+        },
+        max_results=10,
+    )
+    assert len(result["sources"]) == 2
+    assert result["sources"][0]["title"] == "https://example.com/untitled"
+    assert result["sources"][0]["snippet"] == "Source text"
+    assert result["truncated"] is True
+
+
+def test_all_invalid_sources_are_not_reported_as_a_genuine_empty_search():
+    with pytest.raises(DeepSeekWebSearchError, match="no usable source URLs"):
+        parse_deepseek_web_search_response(
+            {"results": [{"title": "Missing URL"}]}, max_results=10
+        )
+
+
 def test_parse_rejects_prose_without_structured_results() -> None:
     with pytest.raises(DeepSeekWebSearchError, match="results array"):
         parse_deepseek_web_search_response(
