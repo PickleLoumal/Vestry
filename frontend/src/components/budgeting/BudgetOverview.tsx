@@ -8,12 +8,14 @@ import { MonthlyPaceCard } from './MonthlyPaceCard'
 export function BudgetOverview({
   plan,
   onSelectMonth,
+  className,
 }: {
   plan: BudgetPlanResponse
   onSelectMonth: (month: string) => void
+  className?: string
 }) {
   return (
-    <BudgetOverviewPanels>
+    <BudgetOverviewPanels className={className}>
       <BudgetUtilizationHistory
         timezone={plan.timezone}
         selectedMonth={plan.month}
