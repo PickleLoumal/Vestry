@@ -1,7 +1,7 @@
 """Read-only classification of runtime-prepared rows.
 
 Does not parse files, change amounts/accounts/types, or write transactions.
-The proposal tool remains the only write preparation path.
+Classification suggestions never execute writes.
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ def prepare_units(items: list[dict[str, Any]], categories: list[dict[str, Any]])
                 "tags",
             )
         }
-        signal["record_kind"] = (item.get("import_source") or {}).get(
+        signal["record_kind"] = (next(iter(item.get("sources") or []), {})).get(
             "record_kind", "transaction"
         )
         key = json.dumps(signal, sort_keys=True, ensure_ascii=False, default=str)

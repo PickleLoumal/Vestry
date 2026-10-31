@@ -12,8 +12,9 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 
-from sqlalchemy import Date, String, and_, cast, func, or_, select
-from sqlalchemy.orm import load_only
+from sqlalchemy import Date, Integer, String, and_, case, cast, func, or_, select, true
+from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
+from sqlalchemy.orm import aliased, load_only
 
 from vestry.domain.entities import Transaction
 from vestry.domain.entities.transaction import TransactionType
@@ -34,6 +35,7 @@ from vestry.ledger.reporting_context import load_reporting_currency
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.base import LedgerRepositoryBase
+from vestry.ledger.repositories.journal_projection import journal_transaction_relation
 from vestry.ledger.tag_query import (
     CANONICAL_LEDGER_TAGS,
     TAG_QUERY_UNTAGGED,
@@ -45,7 +47,6 @@ from vestry.ledger.transaction_query import (
     LedgerTransactionQueryPage,
     LedgerTransactionQueryRequest,
     select_transaction_query_page,
-    validate_selected_transaction_snapshot,
 )
 from vestry.market.tools import MarketDataProvider
 
@@ -71,6 +72,160 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
     ) -> None:
         super().__init__(ledger_id=ledger_id, owner_user_id=owner_user_id)
         self._market_data_provider = market_data_provider
+
+    @staticmethod
+    def posted_relation(ledger_id, *, as_of, entry_kind=None, known_at=None):
+        """Composable posted records, with stored identities joined in SQL.
+
+        This is a relation, not a page. Selection, ordering and aggregation belong
+        to its consumer. Journal descriptions and category snapshots are returned
+        verbatim; current category names cannot rewrite historical bookings.
+        """
+        relation = journal_transaction_relation(known_at=known_at)
+        tx = relation.c
+        source = aliased(AccountModel, name="source_account")
+        destination = aliased(AccountModel, name="destination_account")
+        subscription = SubscriptionModel
+        plan = InstallmentModel
+        linked = aliased(InstallmentModel, name="source_plan")
+        source_plans = (
+            select(
+                func.jsonb_agg(aggregate_order_by(cast(linked.id, String), linked.id))
+            )
+            .where(
+                linked.ledger_id == tx.ledger_id,
+                linked.source_transaction_id == tx.id,
+            )
+            .correlate(relation)
+            .scalar_subquery()
+        )
+        occurrence = func.split_part(tx.external_ref, ":", 3)
+        periodic = and_(
+            tx.source_type.in_(("installment", "installment_fee")),
+            func.split_part(tx.external_ref, ":", 1) == tx.source_type,
+            func.split_part(tx.external_ref, ":", 2) == tx.source_id,
+            occurrence.op("~")(r"^[1-9][0-9]*$"),
+        )
+        adjustment = and_(
+            tx.source_type.in_(("installment", "installment_fee")),
+            func.split_part(tx.external_ref, ":", 1) == "installment_adjustment",
+            func.split_part(tx.external_ref, ":", 2) == tx.source_id,
+        )
+        installment_kind = case(
+            (adjustment, "adjustment"),
+            (and_(periodic, tx.source_type == "installment_fee"), "fee"),
+            (periodic, "charge"),
+        )
+        statement = (
+            select(
+                cast(tx.id, String).label("transaction_id"),
+                cast(tx.journal_entry_id, String).label("journal_entry_id"),
+                tx.entry_kind,
+                tx.type.label("transaction_type"),
+                tx.amount,
+                func.upper(tx.currency, type_=String).label("currency"),
+                tx.date.label("transaction_date"),
+                tx.description,
+                tx.recorded_at,
+                tx.notes,
+                tx.exclude_from_ei,
+                tx.exclude_from_budget,
+                cast(tx.account_id, String).label("source_account_id"),
+                source.name.label("source_account"),
+                source.type.label("source_account_type"),
+                source.is_system.label("source_account_is_system"),
+                source.system_purpose.label("source_account_system_purpose"),
+                cast(source.linked_account_id, String).label(
+                    "source_account_linked_account_id"
+                ),
+                cast(tx.counter_account_id, String).label("destination_account_id"),
+                destination.name.label("destination_account"),
+                destination.type.label("destination_account_type"),
+                destination.is_system.label("destination_account_is_system"),
+                destination.system_purpose.label("destination_account_system_purpose"),
+                cast(destination.linked_account_id, String).label(
+                    "destination_account_linked_account_id"
+                ),
+                cast(tx.account_id, String).label("account_id"),
+                source.name.label("account_name"),
+                source.card_network,
+                source.card_last4,
+                cast(tx.category_id, String).label("category_id"),
+                func.coalesce(
+                    tx.category_snapshot["path"].astext,
+                    tx.category_snapshot["name"].astext,
+                ).label("category"),
+                tx.tags,
+                cast(subscription.id, String).label("subscription_id"),
+                subscription.name.label("subscription_name"),
+                installment_kind.label("installment_kind"),
+                case((or_(periodic, adjustment), tx.source_id)).label(
+                    "installment_plan_id"
+                ),
+                func.coalesce(source_plans, cast("[]", JSONB)).label(
+                    "installment_source_plan_ids"
+                ),
+                case((periodic, cast(occurrence, Integer))).label(
+                    "installment_payment_number"
+                ),
+                case((periodic, plan.installments_total)).label(
+                    "installment_payments_total"
+                ),
+                tx.source_type,
+                tx.source_id,
+                tx.external_ref,
+            )
+            .join(
+                source,
+                and_(source.ledger_id == tx.ledger_id, source.id == tx.account_id),
+            )
+            .outerjoin(
+                destination,
+                and_(
+                    destination.ledger_id == tx.ledger_id,
+                    destination.id == tx.counter_account_id,
+                ),
+            )
+            .outerjoin(
+                subscription,
+                and_(
+                    subscription.ledger_id == tx.ledger_id,
+                    tx.source_type == "subscription",
+                    cast(subscription.id, String) == tx.source_id,
+                ),
+            )
+            .outerjoin(
+                plan,
+                and_(
+                    plan.ledger_id == tx.ledger_id,
+                    tx.source_type.in_(("installment", "installment_fee")),
+                    cast(plan.id, String) == tx.source_id,
+                ),
+            )
+            .where(tx.ledger_id == ledger_id, tx.date <= as_of)
+        )
+        return statement.where(tx.entry_kind == entry_kind) if entry_kind else statement
+
+    @staticmethod
+    def tag_relation(ledger_id, *, as_of, known_at=None):
+        relation = journal_transaction_relation(known_at=known_at)
+        tx = relation.c
+        tags = (
+            func.jsonb_array_elements_text(tx.tags)
+            .table_valued("tag", with_ordinality="position")
+            .render_derived(name="tag_item")
+        )
+        return (
+            select(
+                cast(tx.id, String).label("transaction_id"),
+                cast(tx.journal_entry_id, String).label("journal_entry_id"),
+                cast(tags.c.tag, String).label("tag"),
+                cast(tags.c.position, Integer).label("position"),
+            )
+            .select_from(relation)
+            .join(tags, true())
+            .where(tx.ledger_id == ledger_id, tx.date <= as_of)
+        )
 
     async def bookkeeping_activity(self, *, days: int = 365) -> dict[str, Any]:
         """Count current posted transactions by their original booking time.
@@ -116,7 +271,42 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             ],
         }
 
-    async def import_source_snapshot(self) -> list[dict[str, Any]]:
+    async def source_records(self, transaction_ids=None):
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            rows = await session.execute(
+                self.source_record_relation(ledger_id, transaction_ids)
+            )
+            return {
+                "items": [dict(row) for row in rows.mappings()],
+                "query_scope": {
+                    "ledger_id": str(ledger_id),
+                    "transaction_ids": transaction_ids,
+                },
+            }
+
+    def source_record_relation(self, ledger_id, transaction_ids=None):
+        source = TransactionSourceIdentityModel
+        query = select(
+            cast(source.transaction_id, String).label("transaction_id"),
+            source.provider,
+            source.external_id,
+            cast(source.source_account_id, String).label("account_id"),
+            source.record_kind,
+            source.is_primary,
+            source.source_data_json.label("data_json"),
+        ).where(source.ledger_id == ledger_id)
+        if transaction_ids is not None:
+            query = query.where(
+                source.transaction_id.in_(
+                    [self._coerce_uuid(value) for value in transaction_ids]
+                )
+            )
+        return query.order_by(
+            source.transaction_id, source.is_primary.desc(), source.id
+        )
+
+    async def source_snapshot(self) -> list[dict[str, Any]]:
         """Native amounts and provenance in one owner-scoped import read."""
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
@@ -143,6 +333,9 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 by_transaction.setdefault(str(identity.transaction_id), []).append(
                     {
                         "provider": identity.provider,
+                        "account_id": str(identity.source_account_id)
+                        if identity.source_account_id
+                        else None,
                         "entity_id": identity.entity_id,
                         "external_id": identity.external_id,
                     }
@@ -476,6 +669,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             }.get(str(row.type), TransactionType.EXPENSE),
             date=row.date,
             description=str(row.description or ""),
+            notes=row.notes,
             journal_entry_id=str(row.journal_entry_id),
             entry_kind=str(row.entry_kind),
             source_account_id=self._uuid_str(row.account_id),
@@ -489,6 +683,8 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
     async def query_transactions(
         self,
         request: LedgerTransactionQueryRequest,
+        *,
+        selection=None,
     ) -> LedgerTransactionQueryPage:
         """Return one source-revision-bound page plus the complete match frontier."""
 
@@ -511,6 +707,10 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 )
             if request.start_date is not None:
                 conditions.append(CurrentTransactionModel.date >= request.start_date)
+            if request.entry_kinds_any:
+                conditions.append(
+                    CurrentTransactionModel.entry_kind.in_(request.entry_kinds_any)
+                )
             if request.account_ids_any:
                 conditions.append(
                     or_(
@@ -554,77 +754,20 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             if request.amount_max is not None:
                 conditions.append(CurrentTransactionModel.amount <= request.amount_max)
 
-            complete_models = None
-            if request.limit is None:
-                # The complete result is also the revision frontier. Reuse it
-                # for evidence instead of reading every selected row again.
-                complete_models = list(
-                    await session.scalars(
-                        select(CurrentTransactionModel).where(and_(*conditions))
-                    )
-                )
-                frontier_rows = complete_models
-            else:
-                frontier_rows = (
-                    await session.execute(
-                        select(
-                            CurrentTransactionModel.id,
-                            CurrentTransactionModel.amount,
-                            CurrentTransactionModel.currency,
-                            CurrentTransactionModel.type,
-                            CurrentTransactionModel.date,
-                            CurrentTransactionModel.description,
-                            CurrentTransactionModel.journal_entry_id,
-                            CurrentTransactionModel.entry_kind,
-                            CurrentTransactionModel.exclude_from_ei,
-                            CurrentTransactionModel.exclude_from_budget,
-                            CurrentTransactionModel.account_id,
-                            CurrentTransactionModel.counter_account_id,
-                            CurrentTransactionModel.category_id,
-                            CurrentTransactionModel.tags,
-                        ).where(and_(*conditions))
-                    )
-                ).all()
-            candidates = [self._query_source_transaction(row) for row in frontier_rows]
+            # Page membership and source evidence share one database read. A
+            # second projection can omit fields or observe a different revision.
+            statement = select(CurrentTransactionModel).where(and_(*conditions))
+            if selection is not None:
+                statement = selection.apply(statement, CurrentTransactionModel)
+            models = list(await session.scalars(statement))
+            candidates = [self._query_source_transaction(row) for row in models]
             selection = select_transaction_query_page(candidates, request)
-            selected_ids = [
-                self._coerce_uuid(record_key)
-                for record_key in selection.selected_record_keys
+            model_by_id = {str(row.id): row for row in models}
+            ordered_models = [
+                model_by_id[record_key] for record_key in selection.selected_record_keys
             ]
-            selected_ids = [value for value in selected_ids if value is not None]
             account_models = {}
-            if selected_ids:
-                models = (
-                    complete_models
-                    if complete_models is not None
-                    else (
-                        (
-                            await session.execute(
-                                select(CurrentTransactionModel).where(
-                                    CurrentTransactionModel.ledger_id == ledger_id,
-                                    CurrentTransactionModel.id.in_(selected_ids),
-                                )
-                            )
-                        )
-                        .scalars()
-                        .all()
-                    )
-                )
-                model_by_id = {str(row.id): row for row in models}
-                ordered_models = [
-                    model_by_id[record_key]
-                    for record_key in selection.selected_record_keys
-                    if record_key in model_by_id
-                ]
-                # Validate source against source, before display enrichment
-                # normalizes legacy installment labels or resolves names.
-                validate_selected_transaction_snapshot(
-                    candidates=candidates,
-                    selected_rows=[
-                        self._query_source_transaction(row) for row in ordered_models
-                    ],
-                    selected_record_keys=selection.selected_record_keys,
-                )
+            if ordered_models:
                 account_models = await self._load_transaction_accounts(
                     session, ordered_models
                 )
@@ -1208,6 +1351,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             transaction_type=tx_type,
             date=row.date,
             description=description,
+            notes=row.notes,
             ledger_id=self._uuid_str(row.ledger_id),
             category=category_path or category_name,
             category_id=self._uuid_str(row.category_id),

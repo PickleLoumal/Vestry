@@ -2,22 +2,25 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from sqlalchemy import select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import String, and_, bindparam, column, func, insert, select, update
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
 
 from vestry.application.services.journal import (
     JournalCommand,
     Money,
     build_journal_spec,
 )
-from vestry.application.services.transaction_import_source import import_write_payload
+from vestry.application.services.transaction_provenance import (
+    normalize_transaction_provenance,
+)
+from vestry.domain.fx import MissingFxRatesError
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.category_visibility import is_internal_category_name
 from vestry.ledger.currencies import quantize_currency_amount
@@ -39,7 +42,7 @@ from vestry.ledger.models import (
     TransactionSourceIdentityModel,
 )
 from vestry.ledger.repositories.base import LedgerRepositoryBase
-from vestry.ledger.repositories.fx import LedgerFxService, MissingFxRatesError
+from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.ledger.services.account_write_lock import lock_ledger_accounts_for_write
 from vestry.ledger.services.historical_import import (
     apply_backfill_basis,
@@ -50,6 +53,13 @@ from vestry.logging import get_logger
 from vestry.market.tools import MarketDataProvider
 
 logger = get_logger(__name__)
+
+
+@dataclass
+class TransactionBatchResult:
+    rows: list[CurrentTransactionModel]
+    sources: list[TransactionSourceIdentityModel]
+    responses: dict
 
 
 WRITABLE_SYSTEM_ACCOUNT_PURPOSES = {
@@ -79,6 +89,7 @@ DOMAIN_MANAGED_SOURCE_TYPES = {
 
 POSTED_SUBSCRIPTION_EDITABLE_METADATA_FIELDS = {
     "description",
+    "notes",
     "category_id",
     "tags",
     "exclude_from_budget",
@@ -86,12 +97,12 @@ POSTED_SUBSCRIPTION_EDITABLE_METADATA_FIELDS = {
 }
 
 
-def _source_identity_from_payload(
+def _source_identities_from_payload(
     payload: dict[str, Any],
     *,
     source_account_id: uuid.UUID | None,
     fallback_external_id: str | None = None,
-) -> dict[str, Any] | None:
+) -> list[dict[str, Any]]:
     """Normalize real source identity without overloading human references.
 
     ``entity_id`` identifies the owning source entity (for example a
@@ -99,10 +110,26 @@ def _source_identity_from_payload(
     is the only field used for source-level uniqueness.
     """
 
+    if payload.get("sources"):
+        return [
+            {
+                "provider": record["provider"],
+                "source_account_id": uuid.UUID(record["account_id"])
+                if record.get("account_id")
+                else source_account_id,
+                "entity_id": None,
+                "external_id": record["external_id"],
+                "record_kind": record.get("record_kind", "transaction"),
+                "source_data_json": json.dumps(
+                    record.get("data", {}), ensure_ascii=False
+                ),
+            }
+            for record in payload["sources"]
+        ]
     provider = str(payload.get("source_type") or "").strip().lower()
     entity_id = str(payload.get("source_id") or "").strip() or None
     if not provider or provider == "transaction":
-        return None
+        return []
     external_id = str(
         payload.get("source_occurrence_id")
         or payload.get("source_event_id")
@@ -111,18 +138,17 @@ def _source_identity_from_payload(
         or ""
     ).strip()
     if not external_id:
-        return None
-    return {
-        "provider": provider or "external",
-        "source_account_id": (
-            uuid.UUID(payload["source_identity_account_id"])
-            if payload.get("source_identity_account_id")
-            else source_account_id
-        ),
-        "entity_id": entity_id,
-        "external_id": external_id,
-        "record_kind": str(payload.get("source_record_kind") or "transaction"),
-    }
+        return []
+    return [
+        {
+            "provider": provider or "external",
+            "source_account_id": source_account_id,
+            "entity_id": entity_id,
+            "external_id": external_id,
+            "record_kind": str(payload.get("source_record_kind") or "transaction"),
+            "source_data_json": "{}",
+        }
+    ]
 
 
 class LedgerTransactionModule(LedgerRepositoryBase):
@@ -143,222 +169,393 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             owner_user_id=owner_user_id,
         )
 
-    async def create(
-        self,
-        payload: dict[str, Any],
-        *,
-        session=None,
-        ledger_id=None,
-    ) -> dict[str, Any]:
-        payload = import_write_payload(payload)
+    async def create(self, payload: dict[str, Any], *, session=None, ledger_id=None):
         if session is not None:
-            resolved_ledger_id = ledger_id or await self._resolve_ledger_id(session)
-            return await self._create_transaction_idempotently(
-                session=session,
-                ledger_id=resolved_ledger_id,
-                payload=payload,
+            resolved = ledger_id or await self._resolve_ledger_id(session)
+            result = await self._write_batch(
+                [payload], session=session, ledger_id=resolved
             )
-
+            return result.responses[result.rows[0].id]
         async with session_scope() as owned_session:
-            resolved_ledger_id = ledger_id or await self._resolve_ledger_id(
-                owned_session
+            resolved = ledger_id or await self._resolve_ledger_id(owned_session)
+            result = await self._write_batch(
+                [payload], session=owned_session, ledger_id=resolved
             )
-            return await self._create_transaction_idempotently(
-                session=owned_session,
-                ledger_id=resolved_ledger_id,
-                payload=payload,
-            )
+            return result.responses[result.rows[0].id]
 
     async def create_many(self, payloads: list[dict[str, Any]], *, session, ledger_id):
-        """Create a batch through the same Journal semantics in one unit of work.
+        """Commit a set of transactions with the same semantics as a single write."""
+        return await self._write_batch(payloads, session=session, ledger_id=ledger_id)
 
-        Resolve each distinct account/category basis once. Flush all journal rows
-        before publishing their current projection; database triggers capture the
-        category ancestry. No per-record refresh or evidence repair is needed.
-        """
-        payloads = [import_write_payload(payload) for payload in payloads]
-        # These existing contracts own replay/backfill semantics. Keep them on
-        # their canonical implementation, within the same caller-owned commit.
-        if any(
-            p.get("idempotency_key")
-            or p.get("import_balance_effect")
-            or p.get("source_type")
-            for p in payloads
-        ):
-            ids = []
-            for payload in payloads:
-                response = await self.create(
-                    payload, session=session, ledger_id=ledger_id
-                )
-                ids.append(self._coerce_uuid(response["transaction"]["id"]))
-        else:
-            cache: dict = {}
-            prepared = [
-                await self._normalize_payload(
-                    session=session, ledger_id=ledger_id, payload=p, _lookup_cache=cache
-                )
-                for p in payloads
-            ]
-            aggregates = [
-                TransactionAggregateModel(id=uuid.uuid4(), ledger_id=ledger_id)
-                for _ in prepared
-            ]
-            session.add_all(aggregates)
-            ids = [aggregate.id for aggregate in aggregates]
-            await session.flush()
-            journals = []
-            for aggregate, normalized in zip(aggregates, prepared, strict=True):
-                journals.append(
-                    await self._add_journal_revision(
-                        session=session,
-                        aggregate=aggregate,
-                        normalized=normalized,
-                        supersedes_journal_entry_id=None,
-                        flush=False,
-                    )
-                )
-            # Keep the same FK/trigger visibility order as single creation,
-            # with one flush per table layer rather than per transaction.
-            await session.flush(journals)
-            await session.flush()
-        if not ids:
-            return []
-        rows = list(
-            (
-                await session.execute(
-                    select(CurrentTransactionModel).where(
-                        CurrentTransactionModel.id.in_(ids)
-                    )
+    async def _write_batch(self, payloads, *, session, ledger_id):
+        if not payloads:
+            return TransactionBatchResult([], [], {})
+        payloads = [normalize_transaction_provenance(payload) for payload in payloads]
+        account_ids = {
+            account_id
+            for payload in payloads
+            for account_id in self._resolve_accounts_for_write(
+                transaction_type=self._normalize_transaction_type(
+                    payload.get("transaction_type") or payload.get("type")
+                ),
+                source_id=payload.get("source_account_id"),
+                destination_id=payload.get("destination_account_id"),
+            )
+            if account_id is not None
+        }
+        # The existing balance-mutation lock is acquired once, in global order.
+        # It also serializes repeated source writes before the set lookup.
+        accounts = await lock_ledger_accounts_for_write(
+            session, ledger_id=ledger_id, account_ids=account_ids
+        )
+        rate_requests = set()
+        for payload in payloads:
+            kind = self._normalize_transaction_type(
+                payload.get("transaction_type") or payload.get("type")
+            )
+            source, destination = self._resolve_accounts_for_write(
+                transaction_type=kind,
+                source_id=payload.get("source_account_id"),
+                destination_id=payload.get("destination_account_id"),
+            )
+            rate_requests.update(
+                self._fx_requests(
+                    payload, kind, accounts[source], accounts.get(destination)
                 )
             )
-            .scalars()
-            .all()
+        rates = await self._fx_service.ensure_historical_rates(
+            tuple(rate_requests), session=session, ledger_id=ledger_id
+        )
+        category_ids = {
+            self._coerce_uuid(payload["category_id"])
+            for payload in payloads
+            if payload.get("category_id")
+        }
+        categories = {}
+        if category_ids:
+            # One existing category-tree lock covers the complete assignment set.
+            await session.get(LedgerModel, ledger_id, with_for_update={"read": True})
+            categories = {
+                row.id: row
+                for row in await session.scalars(
+                    select(CategoryModel).where(
+                        CategoryModel.ledger_id == ledger_id,
+                        CategoryModel.id.in_(category_ids),
+                    )
+                )
+            }
+        statement_ids = {
+            self._coerce_uuid(payload.get("source_id"))
+            for payload in payloads
+            if payload.get("source_type") == "credit_card_payment"
+        }
+        statements = (
+            {
+                row.id: row
+                for row in await session.scalars(
+                    select(CreditCardStatementModel).where(
+                        CreditCardStatementModel.ledger_id == ledger_id,
+                        CreditCardStatementModel.id.in_(statement_ids),
+                    )
+                )
+            }
+            if statement_ids
+            else {}
+        )
+        fee_category = (
+            await self._ensure_named_category(
+                session=session,
+                ledger_id=ledger_id,
+                name="fx_fee",
+                category_type="expense",
+            )
+            if any(p.get("fx_fee_amount") is not None for p in payloads)
+            else None
+        )
+        cache = {
+            "account_rows": accounts,
+            "fx_rates": rates,
+            "category_rows": categories,
+            "statement_rows": statements,
+            "fx_fee_category_id": fee_category,
+        }
+        prepared = [
+            await self._normalize_payload(
+                session=session,
+                ledger_id=ledger_id,
+                payload=payload,
+                _lookup_cache=cache,
+            )
+            for payload in payloads
+        ]
+        keys = [self._idempotency_key(payload) for payload in payloads]
+        identities = [
+            _source_identities_from_payload(
+                payload, source_account_id=self._coerce_uuid(item["account_id"])
+            )
+            for payload, item in zip(payloads, prepared, strict=True)
+        ]
+
+        def source_key(identity):
+            return (
+                identity["provider"],
+                identity["source_account_id"],
+                identity["external_id"],
+            )
+
+        by_key = {}
+        if any(keys):
+            existing = await session.scalars(
+                select(TransactionAggregateModel).where(
+                    TransactionAggregateModel.ledger_id == ledger_id,
+                    TransactionAggregateModel.idempotency_key.in_(
+                        [key for key in keys if key]
+                    ),
+                )
+            )
+            by_key = {row.idempotency_key: row for row in existing}
+        by_source = {}
+        source_rows = []
+        source_payloads = {}
+        source_keys = {
+            source_key(identity) for group in identities for identity in group
+        }
+        if source_keys:
+            # Array parameters keep a set lookup constant-sized at the protocol
+            # boundary; an expanded tuple IN reaches PostgreSQL's bind limit.
+            source_keys = list(source_keys)
+            incoming = (
+                func.unnest(
+                    bindparam("source_providers", type_=ARRAY(String)),
+                    bindparam("source_accounts", type_=ARRAY(UUID(as_uuid=True))),
+                    bindparam("source_ids", type_=ARRAY(String)),
+                )
+                .table_valued(
+                    column("provider", String),
+                    column("account_id", UUID(as_uuid=True)),
+                    column("external_id", String),
+                )
+                .render_derived(name="incoming_sources")
+            )
+            existing = await session.scalars(
+                select(TransactionSourceIdentityModel)
+                .join(
+                    incoming,
+                    and_(
+                        TransactionSourceIdentityModel.provider == incoming.c.provider,
+                        TransactionSourceIdentityModel.source_account_id
+                        == incoming.c.account_id,
+                        TransactionSourceIdentityModel.external_id
+                        == incoming.c.external_id,
+                    ),
+                )
+                .where(TransactionSourceIdentityModel.ledger_id == ledger_id),
+                {
+                    "source_providers": [key[0] for key in source_keys],
+                    "source_accounts": [key[1] for key in source_keys],
+                    "source_ids": [key[2] for key in source_keys],
+                },
+            )
+            existing = existing.all()
+            source_rows.extend(existing)
+            # Fetch each owning transaction once. Joining its request content
+            # onto every source would expand a multi-source transaction quadratically.
+            aggregates = (
+                {
+                    row.id: row
+                    for row in await session.scalars(
+                        select(TransactionAggregateModel).where(
+                            TransactionAggregateModel.id
+                            == func.any(
+                                bindparam(
+                                    "transaction_ids", type_=ARRAY(UUID(as_uuid=True))
+                                )
+                            )
+                        ),
+                        {
+                            "transaction_ids": list(
+                                {source.transaction_id for source in existing}
+                            )
+                        },
+                    )
+                }
+                if existing
+                else {}
+            )
+            source_payloads = {
+                (
+                    source.provider,
+                    source.source_account_id,
+                    source.external_id,
+                ): json.loads(source.source_data_json)
+                for source in existing
+            }
+            by_source = {
+                source_key(
+                    {
+                        "provider": source.provider,
+                        "source_account_id": source.source_account_id,
+                        "external_id": source.external_id,
+                    }
+                ): aggregates[source.transaction_id]
+                for source in existing
+            }
+        pending = []
+        ids = []
+        for payload, normalized, key, source_records in zip(
+            payloads, prepared, keys, identities, strict=True
+        ):
+            request_payload = (
+                self._request_payload(payload) if key or source_records else None
+            )
+            matches = {
+                existing.id: existing
+                for existing in [
+                    by_key.get(key),
+                    *(
+                        by_source.get(source_key(identity))
+                        for identity in source_records
+                    ),
+                ]
+                if existing is not None
+            }
+            if len(matches) > 1:
+                raise ValueError(
+                    "Source records already belong to different transactions"
+                )
+            aggregate = next(iter(matches.values()), None)
+            if aggregate is not None:
+                self._assert_idempotent_payload(aggregate, request_payload)
+                if any(
+                    source_payloads[source_key(identity)]
+                    != json.loads(identity["source_data_json"])
+                    for identity in source_records
+                ):
+                    raise ValueError(
+                        "Source identity was already used with different data"
+                    )
+            else:
+                aggregate = TransactionAggregateModel(
+                    id=uuid.uuid4(),
+                    ledger_id=ledger_id,
+                    idempotency_key=key,
+                    request_payload=request_payload,
+                )
+                pending.append(
+                    (
+                        aggregate,
+                        payload,
+                        normalized,
+                        source_records
+                        or _source_identities_from_payload(
+                            payload,
+                            source_account_id=self._coerce_uuid(
+                                normalized["account_id"]
+                            ),
+                            fallback_external_id=str(aggregate.id),
+                        ),
+                    )
+                )
+                if key:
+                    by_key[key] = aggregate
+                for identity in source_records:
+                    by_source[source_key(identity)] = aggregate
+                    source_payloads[source_key(identity)] = json.loads(
+                        identity["source_data_json"]
+                    )
+            ids.append(aggregate.id)
+        ids = list(dict.fromkeys(ids))
+        backfill_items = [
+            normalized
+            for _, payload, normalized, _sources in pending
+            if payload.get("balance_effect") == "backfill"
+        ]
+        if any(
+            payload.get("balance_effect") == "backfill" and not payload.get("sources")
+            for _, payload, _, _sources in pending
+        ):
+            raise ValueError("Backfill requires source records")
+        backfill = (
+            await capture_backfill_basis(
+                session, ledger_id, backfill_items, accounts=accounts
+            )
+            if backfill_items
+            else []
+        )
+        if pending:
+            session.add_all([aggregate for aggregate, _, _, _sources in pending])
+            await session.flush()
+            for aggregate, _payload, _normalized, sources in pending:
+                source_rows.extend(
+                    self._add_source_identities(
+                        session=session,
+                        aggregate=aggregate,
+                        records=sources,
+                    )
+                )
+            await self._add_journal_revisions(
+                session=session,
+                revisions=[
+                    (aggregate, normalized)
+                    for aggregate, _payload, normalized, _sources in pending
+                ],
+            )
+            await session.flush()
+            await apply_backfill_basis(
+                session,
+                ledger_id,
+                backfill,
+                [
+                    aggregate.id
+                    for aggregate, payload, _, _sources in pending
+                    if payload.get("balance_effect") == "backfill"
+                ],
+            )
+        rows = list(
+            await session.scalars(
+                select(CurrentTransactionModel).where(
+                    CurrentTransactionModel.id.in_(ids)
+                )
+            )
         )
         by_id = {row.id: row for row in rows}
         if len(by_id) != len(ids):
-            raise RuntimeError("created batch has missing current Journal revisions")
-        if not any(
-            p.get("idempotency_key")
-            or p.get("import_balance_effect")
-            or p.get("source_type")
-            for p in payloads
-        ):
-            accounts = {
-                key: value
-                for group in cache.get("accounts", {}).values()
-                for key, value in group.items()
-            }
-            fx_rows = (
-                list(
-                    (
-                        await session.execute(
-                            select(FxExecutionContextModel).where(
-                                FxExecutionContextModel.journal_entry_id.in_(
-                                    [r.journal_entry_id for r in rows]
-                                )
-                            )
+            raise ValueError("A transaction source is no longer posted")
+        fx_rows = (
+            list(
+                await session.scalars(
+                    select(FxExecutionContextModel).where(
+                        FxExecutionContextModel.journal_entry_id.in_(
+                            [row.journal_entry_id for row in rows]
                         )
                     )
-                    .scalars()
-                    .all()
                 )
-                if any(p["journal_spec"].fx_execution is not None for p in prepared)
-                else []
             )
-            basis = {
-                "accounts": accounts,
-                "fx": {row.journal_entry_id: row for row in fx_rows},
-            }
-            for row in rows:
-                response = await self._build_response(session, row, _read_basis=basis)
+            if any(item["journal_spec"].fx_execution is not None for item in prepared)
+            else []
+        )
+        basis = {
+            "accounts": accounts,
+            "fx": {row.journal_entry_id: row for row in fx_rows},
+        }
+        new_ids = {aggregate.id for aggregate, _, _, _sources in pending}
+        responses = {}
+        for row in rows:
+            response = await self._build_response(session, row, _read_basis=basis)
+            if row.id in new_ids:
                 await self._record_automation_event(
                     session,
                     event_type="ledger.transaction.created",
                     transaction=response["transaction"],
                     flush=False,
                 )
+            else:
+                response["idempotent_replay"] = True
+            responses[row.id] = response
+        if pending:
             await session.flush()
-        return [by_id[identity] for identity in ids]
-
-    async def _create_transaction_idempotently(
-        self,
-        *,
-        session,
-        ledger_id,
-        payload: dict[str, Any],
-    ) -> dict[str, Any]:
-        idempotency_key = self._idempotency_key(payload)
-        fingerprint = self._request_fingerprint(payload)
-        if idempotency_key is not None:
-            existing = await self._load_idempotent_transaction(
-                session=session,
-                ledger_id=ledger_id,
-                idempotency_key=idempotency_key,
-            )
-            if existing is not None:
-                return await self._idempotent_response(
-                    session,
-                    existing,
-                    fingerprint=fingerprint,
-                )
-
-        write_payload = dict(payload)
-        if idempotency_key is not None:
-            write_payload["idempotency_key"] = idempotency_key
-        write_payload["request_fingerprint"] = fingerprint
-
-        # The unique ledger/key constraint is the concurrency boundary. A nested
-        # transaction lets the losing concurrent request roll back its staged
-        # journal rows and then replay the committed winner cleanly.
-        begin_nested = getattr(session, "begin_nested", None)
-        if begin_nested is None:
-            return await self._create_transaction_in_session(
-                session=session,
-                ledger_id=ledger_id,
-                payload=write_payload,
-            )
-
-        try:
-            async with begin_nested():
-                return await self._create_transaction_in_session(
-                    session=session,
-                    ledger_id=ledger_id,
-                    payload=write_payload,
-                )
-        except IntegrityError:
-            existing = None
-            if idempotency_key is not None:
-                existing = await self._load_idempotent_transaction(
-                    session=session,
-                    ledger_id=ledger_id,
-                    idempotency_key=idempotency_key,
-                )
-            if existing is None:
-                existing = await self._load_source_transaction_from_payload(
-                    session=session,
-                    ledger_id=ledger_id,
-                    payload=write_payload,
-                )
-            if existing is None:
-                raise
-            return await self._idempotent_response(
-                session,
-                existing,
-                fingerprint=fingerprint,
-            )
-
-    async def _load_idempotent_transaction(
-        self,
-        *,
-        session,
-        ledger_id,
-        idempotency_key: str,
-    ):
-        return await session.scalar(
-            select(TransactionAggregateModel).where(
-                TransactionAggregateModel.ledger_id == ledger_id,
-                TransactionAggregateModel.idempotency_key == idempotency_key,
-            )
+        return TransactionBatchResult(
+            [by_id[identity] for identity in ids], source_rows, responses
         )
 
     def _idempotency_key(self, payload: dict[str, Any]) -> str | None:
@@ -370,85 +567,33 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             raise ValueError("idempotency_key must contain 8 to 255 characters")
         return key
 
-    def _request_fingerprint(self, payload: dict[str, Any]) -> str:
-        canonical_payload = {
-            key: value
-            for key, value in payload.items()
-            if key not in {"idempotency_key", "request_fingerprint"}
+    def _request_payload(self, payload: dict[str, Any]) -> dict:
+        # Source data already has an immutable owner in source identities.
+        # Retain command semantics once, without duplicating that data or hashing it.
+        content = {
+            key: value for key, value in payload.items() if key != "idempotency_key"
         }
-        encoded = json.dumps(
-            canonical_payload,
-            sort_keys=True,
-            separators=(",", ":"),
-            default=self._fingerprint_json_default,
-        ).encode("utf-8")
-        return hashlib.sha256(encoded).hexdigest()
+        if "sources" in content:
+            content["sources"] = [
+                {key: value for key, value in source.items() if key != "data"}
+                for source in content["sources"]
+            ]
+        return json.loads(json.dumps(content, default=self._request_json_default))
 
-    def _fingerprint_json_default(self, value: Any) -> str:
+    @staticmethod
+    def _request_json_default(value: Any) -> str:
         if isinstance(value, Decimal):
             return format(value.normalize(), "f")
         if hasattr(value, "isoformat"):
             return str(value.isoformat())
         return str(value)
 
-    def _assert_idempotent_payload(self, row, *, fingerprint: str) -> None:
-        recorded = getattr(row, "request_fingerprint", None)
-        if recorded is not None and recorded != fingerprint:
+    @staticmethod
+    def _assert_idempotent_payload(row, payload) -> None:
+        if row.request_payload is not None and row.request_payload != payload:
             raise ValueError(
                 "idempotency_key was already used with a different payload"
             )
-
-    async def _idempotent_response(
-        self,
-        session,
-        aggregate: TransactionAggregateModel,
-        *,
-        fingerprint: str,
-    ) -> dict[str, Any]:
-        self._assert_idempotent_payload(aggregate, fingerprint=fingerprint)
-        current = await self._load_current_transaction(session, aggregate.id)
-        if current is None:
-            raise ValueError("idempotent transaction is no longer posted")
-        response = await self._build_response(session, current)
-        response["idempotent_replay"] = True
-        return response
-
-    async def _load_source_transaction_from_payload(
-        self,
-        *,
-        session,
-        ledger_id,
-        payload: dict[str, Any],
-    ) -> TransactionAggregateModel | None:
-        transaction_type = self._normalize_transaction_type(
-            payload.get("transaction_type") or payload.get("type")
-        )
-        source_account_id, _ = self._resolve_accounts_for_write(
-            transaction_type=transaction_type,
-            source_id=payload.get("source_account_id"),
-            destination_id=payload.get("destination_account_id"),
-        )
-        identity = _source_identity_from_payload(
-            payload,
-            source_account_id=source_account_id,
-        )
-        if identity is None:
-            return None
-        return await session.scalar(
-            select(TransactionAggregateModel)
-            .join(
-                TransactionSourceIdentityModel,
-                TransactionSourceIdentityModel.transaction_id
-                == TransactionAggregateModel.id,
-            )
-            .where(
-                TransactionSourceIdentityModel.ledger_id == ledger_id,
-                TransactionSourceIdentityModel.provider == identity["provider"],
-                TransactionSourceIdentityModel.source_account_id
-                == identity["source_account_id"],
-                TransactionSourceIdentityModel.external_id == identity["external_id"],
-            )
-        )
 
     async def revision_snapshot(
         self,
@@ -545,7 +690,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             if (
                 committed is not None
                 and str(committed.supersedes_journal_entry_id) == str(expected_revision)
-                and committed.mutation_fingerprint == self._request_fingerprint(payload)
+                and committed.mutation_payload == self._request_payload(payload)
             ):
                 return await self._build_response(session, current)
             raise ValueError(
@@ -611,18 +756,11 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         # A partial unique index owns the single-current invariant. Flush the
         # predecessor transition before inserting its successor.
         await session.flush()
-        await self._add_journal_revision(
+        await self._add_journal_revisions(
             session=session,
-            aggregate=aggregate,
-            normalized=normalized,
+            revisions=[(aggregate, normalized)],
             supersedes_journal_entry_id=previous.id,
-            mutation_fingerprint=self._request_fingerprint(payload),
-        )
-        await self._assert_primary_source_identity_unchanged(
-            session=session,
-            aggregate=aggregate,
-            payload=merged_payload,
-            source_account_id=self._coerce_uuid(normalized["account_id"]),
+            mutation_payload=self._request_payload(payload),
         )
         await session.flush()
 
@@ -1075,6 +1213,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             entry_kind=previous.entry_kind,
             occurred_at=previous.occurred_at,
             description=previous.description,
+            notes=previous.notes,
             primary_category_id=previous.primary_category_id,
             external_ref=previous.external_ref,
             tags=list(previous.tags),
@@ -1166,10 +1305,11 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                     ledger_id=ledger_id,
                 )
         resolved = ledger_id or await self._resolve_ledger_id(session)
-        aggregate = await self._load_idempotent_transaction(
-            session=session,
-            ledger_id=resolved,
-            idempotency_key=key,
+        aggregate = await session.scalar(
+            select(TransactionAggregateModel).where(
+                TransactionAggregateModel.ledger_id == resolved,
+                TransactionAggregateModel.idempotency_key == key,
+            )
         )
         if aggregate is None:
             return None
@@ -1211,203 +1351,161 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             .all()
         )
 
-    async def _create_transaction_in_session(
-        self,
-        *,
-        session,
-        ledger_id,
-        payload: dict[str, Any],
-    ) -> dict[str, Any]:
-        normalized = await self._normalize_payload(
-            session=session,
-            ledger_id=ledger_id,
-            payload=payload,
-        )
-
-        backfill = []
-        if payload.get("import_balance_effect") == "backfill":
-            if not str(payload.get("source_type", "")).startswith("csv:"):
-                raise ValueError("Backfill requires an import source")
-            backfill = await capture_backfill_basis(session, ledger_id, normalized)
-
-        transaction_row = TransactionAggregateModel(
-            ledger_id=ledger_id,
-            idempotency_key=payload.get("idempotency_key"),
-            request_fingerprint=payload.get("request_fingerprint"),
-        )
-        session.add(transaction_row)
-        await session.flush()
-        await self._create_primary_source_identity(
-            session=session,
-            aggregate=transaction_row,
-            payload=payload,
-            source_account_id=self._coerce_uuid(normalized["account_id"]),
-        )
-        await self._add_journal_revision(
-            session=session,
-            aggregate=transaction_row,
-            normalized=normalized,
-            supersedes_journal_entry_id=None,
-        )
-        await session.flush()
-
-        await apply_backfill_basis(session, ledger_id, backfill, transaction_row.id)
-        current = await self._load_current_transaction(session, transaction_row.id)
-        if current is None:
-            raise RuntimeError("created transaction has no current Journal revision")
-        response = await self._build_response(session, current)
-        await self._record_automation_event(
-            session,
-            event_type="ledger.transaction.created",
-            transaction=response["transaction"],
-        )
-        return response
-
-    async def _add_journal_revision(
-        self,
-        *,
-        session,
-        aggregate: TransactionAggregateModel,
-        normalized: dict[str, Any],
-        supersedes_journal_entry_id,
-        mutation_fingerprint: str | None = None,
-        flush: bool = True,
-    ) -> JournalEntryModel:
-        spec = normalized["journal_spec"]
-        journal = JournalEntryModel(
-            id=uuid.uuid4(),
-            ledger_id=aggregate.ledger_id,
-            # Match snapshot/status-change system time. PostgreSQL now() is
-            # transaction-start time and can predate a snapshot in this UoW.
-            created_at=datetime.now(UTC),
-            transaction_id=aggregate.id,
-            entry_kind=spec.entry_kind,
-            occurred_at=spec.occurred_at,
-            description=spec.description,
-            primary_category_id=self._coerce_uuid(spec.primary_category_id),
-            external_ref=spec.external_ref,
-            tags=list(spec.tags),
-            exclude_from_budget=spec.exclude_from_budget,
-            exclude_from_ei=spec.exclude_from_ei,
-            status=spec.status,
-            mutation_fingerprint=mutation_fingerprint,
-            supersedes_journal_entry_id=supersedes_journal_entry_id,
-        )
-        session.add(journal)
-        if flush:
-            await session.flush()
-        for posting in spec.postings:
-            session.add(
-                PostingModel(
-                    ledger_id=aggregate.ledger_id,
-                    journal_entry_id=journal.id,
-                    account_id=self._coerce_uuid(posting.account_id),
-                    posting_role=posting.posting_role,
-                    amount_signed=posting.amount_signed,
-                    currency=posting.currency,
-                    category_id=self._coerce_uuid(posting.category_id),
+    async def _posting_category_snapshots(
+        self, session, revisions, *, supersedes_journal_entry_id
+    ):
+        saved = {}
+        if supersedes_journal_entry_id is not None:
+            for posting, primary in await session.execute(
+                select(PostingModel, JournalEntryModel.primary_category_id)
+                .join(
+                    JournalEntryModel,
+                    JournalEntryModel.id == PostingModel.journal_entry_id,
                 )
-            )
-        if spec.fx_execution is not None:
-            fx = spec.fx_execution
-            session.add(
-                FxExecutionContextModel(
-                    ledger_id=aggregate.ledger_id,
-                    journal_entry_id=journal.id,
-                    original_amount=fx.original_amount,
-                    original_currency=fx.original_currency,
-                    settled_amount=fx.settled_amount,
-                    settled_currency=fx.settled_currency,
-                    executed_rate=fx.executed_rate,
-                    rate_direction=fx.rate_direction,
-                    fee_amount=fx.fee_amount,
-                    fee_currency=fx.fee_currency,
-                    source=fx.source,
-                    reference_rate=fx.reference_rate,
-                    reference_rate_source=fx.reference_rate_source,
-                    gain_loss_amount=fx.gain_loss_amount,
-                    gain_loss_currency=fx.gain_loss_currency,
+                .where(PostingModel.journal_entry_id == supersedes_journal_entry_id)
+            ):
+                if posting.category_snapshot is not None:
+                    saved[posting.posting_role, posting.category_id or primary] = (
+                        posting.category_snapshot
+                    )
+        required = set()
+        for aggregate, normalized in revisions:
+            spec = normalized["journal_spec"]
+            for posting in spec.postings:
+                category = self._coerce_uuid(
+                    posting.category_id or spec.primary_category_id
                 )
-            )
-        return journal
+                if (
+                    category is not None
+                    and (posting.posting_role, category) not in saved
+                ):
+                    required.add((aggregate.ledger_id, category))
+        snapshots = {}
+        if required:
+            from sqlalchemy import tuple_
 
-    async def _create_primary_source_identity(
+            snapshots = {
+                (ledger, category): snapshot
+                for ledger, category, snapshot in await session.execute(
+                    select(
+                        CategoryModel.ledger_id,
+                        CategoryModel.id,
+                        func.vestry_category_snapshot(
+                            CategoryModel.ledger_id, CategoryModel.id
+                        ),
+                    ).where(
+                        tuple_(CategoryModel.ledger_id, CategoryModel.id).in_(required)
+                    )
+                )
+            }
+        return saved, snapshots
+
+    async def _add_journal_revisions(
         self,
         *,
         session,
-        aggregate: TransactionAggregateModel,
-        payload: dict[str, Any],
-        source_account_id: uuid.UUID | None,
+        revisions,
+        supersedes_journal_entry_id=None,
+        mutation_payload: dict | None = None,
     ) -> None:
-        desired = _source_identity_from_payload(
-            payload,
-            source_account_id=source_account_id,
-            fallback_external_id=str(aggregate.id),
+        saved_categories, category_snapshots = await self._posting_category_snapshots(
+            session, revisions, supersedes_journal_entry_id=supersedes_journal_entry_id
         )
-        if desired is None:
-            return
-        if desired["source_account_id"] not in {
-            source_account_id,
-            self._coerce_uuid(payload.get("destination_account_id")),
-        }:
-            raise ValueError("Source identity account must belong to the transaction")
-        session.add(
+        rows = []
+        for aggregate, normalized in revisions:
+            spec = normalized["journal_spec"]
+            rows.append(
+                {
+                    "id": uuid.uuid4(),
+                    "ledger_id": aggregate.ledger_id,
+                    # A revision follows its snapshot/status change, rather
+                    # than the earlier PostgreSQL transaction-start timestamp.
+                    "created_at": datetime.now(UTC),
+                    "transaction_id": aggregate.id,
+                    "entry_kind": spec.entry_kind,
+                    "occurred_at": spec.occurred_at,
+                    "description": spec.description,
+                    "notes": spec.notes,
+                    "primary_category_id": self._coerce_uuid(spec.primary_category_id),
+                    "external_ref": spec.external_ref,
+                    "tags": list(spec.tags),
+                    "exclude_from_budget": spec.exclude_from_budget,
+                    "exclude_from_ei": spec.exclude_from_ei,
+                    "status": spec.status,
+                    "mutation_payload": mutation_payload,
+                    "supersedes_journal_entry_id": supersedes_journal_entry_id,
+                }
+            )
+        # Explicit IDs and timestamps leave no ORM-generated defaults to fetch.
+        # RETURNING selects SQLAlchemy's insertmanyvalues execution, avoiding
+        # asyncpg executemany issuing one journal INSERT per row. Child records
+        # use the allocated IDs, independent of database RETURNING order.
+        await session.execute(
+            insert(JournalEntryModel).returning(JournalEntryModel.id),
+            rows,
+            execution_options={"render_nulls": True},
+        )
+        for row, (_, normalized) in zip(rows, revisions, strict=True):
+            spec = normalized["journal_spec"]
+            for posting in spec.postings:
+                category_id = self._coerce_uuid(
+                    posting.category_id or spec.primary_category_id
+                )
+                snapshot = saved_categories.get((posting.posting_role, category_id))
+                if snapshot is None and category_id is not None:
+                    snapshot = category_snapshots[row["ledger_id"], category_id]
+                session.add(
+                    PostingModel(
+                        ledger_id=row["ledger_id"],
+                        journal_entry_id=row["id"],
+                        account_id=self._coerce_uuid(posting.account_id),
+                        posting_role=posting.posting_role,
+                        amount_signed=posting.amount_signed,
+                        currency=posting.currency,
+                        category_id=self._coerce_uuid(posting.category_id),
+                        category_snapshot=snapshot,
+                    )
+                )
+            if spec.fx_execution is not None:
+                fx = spec.fx_execution
+                session.add(
+                    FxExecutionContextModel(
+                        ledger_id=row["ledger_id"],
+                        journal_entry_id=row["id"],
+                        original_amount=fx.original_amount,
+                        original_currency=fx.original_currency,
+                        settled_amount=fx.settled_amount,
+                        settled_currency=fx.settled_currency,
+                        executed_rate=fx.executed_rate,
+                        rate_direction=fx.rate_direction,
+                        fee_amount=fx.fee_amount,
+                        fee_currency=fx.fee_currency,
+                        source=fx.source,
+                        reference_rate=fx.reference_rate,
+                        reference_rate_source=fx.reference_rate_source,
+                        gain_loss_amount=fx.gain_loss_amount,
+                        gain_loss_currency=fx.gain_loss_currency,
+                    )
+                )
+
+    def _add_source_identities(
+        self,
+        *,
+        session,
+        aggregate: TransactionAggregateModel,
+        records: list[dict[str, Any]],
+    ) -> list[TransactionSourceIdentityModel]:
+        rows = [
             TransactionSourceIdentityModel(
                 ledger_id=aggregate.ledger_id,
                 transaction_id=aggregate.id,
-                is_primary=True,
+                is_primary=index == 0,
                 **desired,
             )
-        )
-        destination_external_id = payload.get("destination_source_occurrence_id")
-        if destination_external_id is not None:
-            destination_id = self._coerce_uuid(payload.get("destination_account_id"))
-            if destination_id is None:
-                raise ValueError("A destination source requires a transfer destination")
-            session.add(
-                TransactionSourceIdentityModel(
-                    ledger_id=aggregate.ledger_id,
-                    transaction_id=aggregate.id,
-                    is_primary=False,
-                    **{
-                        **desired,
-                        "source_account_id": destination_id,
-                        "external_id": str(destination_external_id),
-                    },
-                )
-            )
-
-    async def _assert_primary_source_identity_unchanged(
-        self,
-        *,
-        session,
-        aggregate: TransactionAggregateModel,
-        payload: dict[str, Any],
-        source_account_id: uuid.UUID | None,
-    ) -> None:
-        del source_account_id  # economic accounts may change across revisions
-        existing = await session.scalar(
-            select(TransactionSourceIdentityModel).where(
-                TransactionSourceIdentityModel.transaction_id == aggregate.id,
-                TransactionSourceIdentityModel.is_primary.is_(True),
-            )
-        )
-        requested_provider = str(payload.get("source_type") or "transaction").lower()
-        requested_entity = str(payload.get("source_id") or "").strip() or None
-        if existing is None:
-            if requested_provider not in {"", "transaction"}:
-                raise ValueError(
-                    "Transaction source identity is immutable; "
-                    "create a new source claim"
-                )
-            return
-        if (
-            requested_provider != existing.provider
-            or requested_entity != existing.entity_id
-        ):
-            raise ValueError(
-                "Transaction source identity is immutable; create a new source claim"
-            )
+            for index, desired in enumerate(records)
+        ]
+        session.add_all(rows)
+        return rows
 
     async def _load_current_transaction(
         self,
@@ -1486,8 +1584,15 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             day = self._to_date(payload.get("date") or payload.get("transaction_date"))
             if day > ledger_business_date():
                 raise ValueError("Actual payment date cannot be in the future")
-            statement = await session.get(
-                CreditCardStatementModel, self._coerce_uuid(payload.get("source_id"))
+            statement = (
+                _lookup_cache["statement_rows"].get(
+                    self._coerce_uuid(payload.get("source_id"))
+                )
+                if _lookup_cache is not None
+                else await session.get(
+                    CreditCardStatementModel,
+                    self._coerce_uuid(payload.get("source_id")),
+                )
             )
             if (
                 statement is None
@@ -1515,6 +1620,9 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                     for value in (account_id, counter_account_id)
                     if value is not None
                 ],
+                account_rows=_lookup_cache.get("account_rows")
+                if _lookup_cache is not None
+                else None,
             )
         account_rows = account_cache[account_key]
         source_row = account_rows[account_id]
@@ -1554,15 +1662,22 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                     previous_category_id
                     and str(payload.get("category_id")) == previous_category_id
                 ),
+                category_rows=_lookup_cache["category_rows"]
+                if _lookup_cache is not None
+                else None,
             )
         category_id = category_cache[category_key]
         fx_fee_category_id = None
         if payload.get("fx_fee_amount") is not None:
-            fx_fee_category_id = await self._ensure_named_category(
-                session=session,
-                ledger_id=ledger_id,
-                name="fx_fee",
-                category_type="expense",
+            fx_fee_category_id = (
+                _lookup_cache["fx_fee_category_id"]
+                if _lookup_cache is not None
+                else await self._ensure_named_category(
+                    session=session,
+                    ledger_id=ledger_id,
+                    name="fx_fee",
+                    category_type="expense",
+                )
             )
 
         payload = await self._payload_with_automatic_fx(
@@ -1572,6 +1687,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             transaction_type=transaction_type,
             source_row=source_row,
             destination_row=destination_row,
+            rates=_lookup_cache.get("fx_rates") if _lookup_cache is not None else None,
         )
 
         command = self._build_command(
@@ -1608,6 +1724,36 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             "journal_spec": journal_spec,
         }
 
+    def _fx_requests(self, payload, transaction_type, source_row, destination_row):
+        original, settled = self._fx_currencies(
+            payload, transaction_type, source_row, destination_row
+        )
+        day = self._to_date(payload.get("date") or payload.get("transaction_date"))
+        requests = set()
+        if transaction_type == "transfer" and original != source_row.currency.upper():
+            requests.add((original, source_row.currency.upper(), day))
+            original = source_row.currency.upper()
+        if original != settled:
+            requests.add((original, settled, day))
+        return requests
+
+    @staticmethod
+    def _fx_currencies(payload, transaction_type, source_row, destination_row):
+        original = str(
+            payload.get("original_currency")
+            or payload.get("currency")
+            or source_row.currency
+        ).upper()
+        settled = str(
+            payload.get("settled_currency")
+            or (
+                destination_row.currency
+                if transaction_type == "transfer" and destination_row is not None
+                else source_row.currency
+            )
+        ).upper()
+        return original, settled
+
     async def _payload_with_automatic_fx(
         self,
         *,
@@ -1617,23 +1763,31 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         transaction_type: str,
         source_row: AccountModel,
         destination_row: AccountModel | None,
+        rates=None,
     ) -> dict[str, Any]:
         amount = self._to_decimal(
             payload.get("original_amount") or payload.get("amount")
         )
-        original_currency = str(
-            payload.get("original_currency")
-            or payload.get("currency")
-            or source_row.currency
-        ).upper()
-        settlement_currency = str(
-            payload.get("settled_currency")
-            or (
-                destination_row.currency
-                if transaction_type == "transfer" and destination_row is not None
-                else source_row.currency
+        original_currency, settlement_currency = self._fx_currencies(
+            payload, transaction_type, source_row, destination_row
+        )
+        day = self._to_date(payload.get("date") or payload.get("transaction_date"))
+        if rates is None:
+            rates = await self._fx_service.ensure_historical_rates(
+                tuple(
+                    self._fx_requests(
+                        payload, transaction_type, source_row, destination_row
+                    )
+                ),
+                session=session,
+                ledger_id=ledger_id,
             )
-        ).upper()
+
+        def rate_for(base, quote):
+            key = (base, quote, day)
+            if key not in rates:
+                raise MissingFxRatesError([{"from": base, "to": quote}])
+            return rates[key]
 
         source_currency = str(source_row.currency).upper()
         if transaction_type == "transfer" and original_currency != source_currency:
@@ -1654,15 +1808,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                     ),
                     "settled_currency": settlement_currency,
                 }
-            source_leg_rate = await self._fx_service.get_rate(
-                original_currency,
-                source_currency,
-                as_of=self._to_date(
-                    payload.get("date") or payload.get("transaction_date")
-                ),
-                session=session,
-                ledger_id=ledger_id,
-            )
+            source_leg_rate = rate_for(original_currency, source_currency)
             amount = quantize_currency_amount(
                 amount * source_leg_rate,
                 source_currency,
@@ -1690,17 +1836,8 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             )
 
         explicit_settled_amount = payload.get("settled_amount")
-        occurred_at = self._to_date(
-            payload.get("date") or payload.get("transaction_date")
-        )
         try:
-            rate = await self._fx_service.get_rate(
-                original_currency,
-                settlement_currency,
-                as_of=occurred_at,
-                session=session,
-                ledger_id=ledger_id,
-            )
+            rate = rate_for(original_currency, settlement_currency)
         except MissingFxRatesError:
             if explicit_settled_amount is None:
                 raise
@@ -1829,7 +1966,8 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             occurred_at=self._to_date(
                 payload.get("date") or payload.get("transaction_date")
             ),
-            description=str(payload.get("description") or payload.get("notes") or ""),
+            description=str(payload.get("description") or ""),
+            notes=payload.get("notes"),
             primary_category_id=category_id,
             source_account_id=self._uuid_str(source_row.id),
             destination_account_id=self._uuid_str(destination_row.id)
@@ -2050,11 +2188,14 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         ledger_id,
         transaction_type: str,
         account_ids: list[uuid.UUID],
+        account_rows: dict | None = None,
     ) -> dict[uuid.UUID, AccountModel]:
-        mapped = await lock_ledger_accounts_for_write(
-            session,
-            ledger_id=ledger_id,
-            account_ids=account_ids,
+        mapped = (
+            await lock_ledger_accounts_for_write(
+                session, ledger_id=ledger_id, account_ids=account_ids
+            )
+            if account_rows is None
+            else {key: account_rows[key] for key in account_ids if key in account_rows}
         )
         for row in mapped.values():
             if (
@@ -2107,6 +2248,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         transaction_type: str,
         category_id: str | None,
         allow_archived: bool = False,
+        category_rows=None,
     ) -> str | None:
         if not category_id:
             return None
@@ -2115,8 +2257,11 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             raise ValueError("category_id must be a valid UUID")
 
         # Serialize category assignment against tree edits and archival.
-        await session.get(LedgerModel, ledger_id, with_for_update={"read": True})
-        row = await session.get(CategoryModel, category_uuid)
+        if category_rows is None:
+            await session.get(LedgerModel, ledger_id, with_for_update={"read": True})
+            row = await session.get(CategoryModel, category_uuid)
+        else:
+            row = category_rows.get(category_uuid)
         if row is None or row.ledger_id != ledger_id:
             raise ValueError("Category not found in ledger")
 
@@ -2171,6 +2316,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             "amount": tx_row.amount,
             "currency": tx_row.currency,
             "description": tx_row.description,
+            "notes": tx_row.notes,
             "date": tx_row.date.isoformat(),
             "transaction_date": tx_row.date.isoformat(),
             "source_account_id": self._uuid_str(tx_row.account_id),
@@ -2280,6 +2426,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                 fx_row.gain_loss_currency if fx_row is not None else None
             ),
             "description": tx_row.description,
+            "notes": tx_row.notes,
             "date": tx_row.date.isoformat(),
             "source_account": source_account.name if source_account is not None else "",
             "source_account_id": self._uuid_str(tx_row.account_id),

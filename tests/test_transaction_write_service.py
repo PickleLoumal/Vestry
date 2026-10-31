@@ -11,7 +11,7 @@ import pytest
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.services.transaction_write import (
     LedgerTransactionModule,
-    _source_identity_from_payload,
+    _source_identities_from_payload,
 )
 from vestry.ledger.models import (
     AutomationEventOutboxModel,
@@ -28,7 +28,7 @@ def test_aggregate_root_contains_identity_not_mutable_economics() -> None:
     root_fields = TransactionAggregateModel.__dict__
     revision_fields = JournalEntryModel.__dict__
 
-    assert {"id", "ledger_id", "idempotency_key", "request_fingerprint"} <= set(
+    assert {"id", "ledger_id", "idempotency_key", "request_payload"} <= set(
         root_fields
     )
     assert not {
@@ -58,39 +58,42 @@ def test_immutable_navigation_has_no_delete_orphan_cascade() -> None:
 def test_source_identity_separates_entity_from_occurrence() -> None:
     account_id = uuid4()
 
-    assert _source_identity_from_payload(
+    assert _source_identities_from_payload(
         {
             "source_type": " Subscription ",
             "source_id": "sub-1",
             "source_occurrence_id": "2026-08",
         },
         source_account_id=account_id,
-    ) == {
-        "provider": "subscription",
-        "source_account_id": account_id,
-        "record_kind": "transaction",
-        "entity_id": "sub-1",
-        "external_id": "2026-08",
-    }
+    ) == [
+        {
+            "provider": "subscription",
+            "source_account_id": account_id,
+            "record_kind": "transaction",
+            "source_data_json": "{}",
+            "entity_id": "sub-1",
+            "external_id": "2026-08",
+        }
+    ]
 
 
 def test_manual_external_reference_is_not_an_idempotency_claim() -> None:
     assert (
-        _source_identity_from_payload(
+        _source_identities_from_payload(
             {
                 "source_type": "transaction",
                 "external_ref": "human-reference-42",
             },
             source_account_id=uuid4(),
         )
-        is None
+        == []
     )
 
 
 def test_domain_external_reference_never_overrides_occurrence_identity() -> None:
     account_id = uuid4()
 
-    identity = _source_identity_from_payload(
+    identity = _source_identities_from_payload(
         {
             "source_type": "subscription",
             "source_id": "sub-1",
@@ -102,19 +105,22 @@ def test_domain_external_reference_never_overrides_occurrence_identity() -> None
         source_account_id=account_id,
     )
 
-    assert identity == {
-        "provider": "subscription",
-        "source_account_id": account_id,
-        "record_kind": "transaction",
-        "entity_id": "sub-1",
-        "external_id": "occurrence-1",
-    }
+    assert identity == [
+        {
+            "provider": "subscription",
+            "source_account_id": account_id,
+            "record_kind": "transaction",
+            "source_data_json": "{}",
+            "entity_id": "sub-1",
+            "external_id": "occurrence-1",
+        }
+    ]
 
 
 def test_domain_identity_uses_idempotency_before_aggregate_fallback() -> None:
     account_id = uuid4()
 
-    identity = _source_identity_from_payload(
+    identity = _source_identities_from_payload(
         {
             "source_type": "subscription",
             "source_id": "sub-1",
@@ -125,32 +131,35 @@ def test_domain_identity_uses_idempotency_before_aggregate_fallback() -> None:
         fallback_external_id="aggregate-1",
     )
 
-    assert identity is not None
-    assert identity["external_id"] == "idempotency-1"
+    assert len(identity) == 1
+    assert identity[0]["external_id"] == "idempotency-1"
 
 
 def test_domain_source_gets_stable_fallback_identity() -> None:
     account_id = uuid4()
 
-    identity = _source_identity_from_payload(
+    identity = _source_identities_from_payload(
         {"source_type": "goal", "source_id": "goal-1"},
         source_account_id=account_id,
         fallback_external_id="transaction-root-id",
     )
 
-    assert identity == {
-        "provider": "goal",
-        "source_account_id": account_id,
-        "record_kind": "transaction",
-        "entity_id": "goal-1",
-        "external_id": "transaction-root-id",
-    }
+    assert identity == [
+        {
+            "provider": "goal",
+            "source_account_id": account_id,
+            "record_kind": "transaction",
+            "source_data_json": "{}",
+            "entity_id": "goal-1",
+            "external_id": "transaction-root-id",
+        }
+    ]
 
 
 def test_goal_source_identity_uses_the_goal_command_occurrence() -> None:
     account_id = uuid4()
 
-    identity = _source_identity_from_payload(
+    identity = _source_identities_from_payload(
         {
             "source_type": "goal",
             "source_id": "goal-1",
@@ -160,13 +169,16 @@ def test_goal_source_identity_uses_the_goal_command_occurrence() -> None:
         source_account_id=account_id,
     )
 
-    assert identity == {
-        "provider": "goal",
-        "source_account_id": account_id,
-        "record_kind": "transaction",
-        "entity_id": "goal-1",
-        "external_id": "goal-transfer-20260808",
-    }
+    assert identity == [
+        {
+            "provider": "goal",
+            "source_account_id": account_id,
+            "record_kind": "transaction",
+            "source_data_json": "{}",
+            "entity_id": "goal-1",
+            "external_id": "goal-transfer-20260808",
+        }
+    ]
 
 
 @pytest.mark.asyncio
@@ -211,52 +223,6 @@ async def test_outbox_event_is_staged_in_the_writer_session() -> None:
 
 
 @pytest.mark.asyncio
-async def test_matching_idempotency_key_replays_current_revision(monkeypatch) -> None:
-    ledger_id = uuid4()
-    payload = {
-        "type": "expense",
-        "amount": Decimal("10.00"),
-        "date": date(2026, 8, 7),
-        "description": "Lunch",
-        "source_account_id": str(uuid4()),
-        "idempotency_key": "manual-entry-20260807",
-    }
-    module = LedgerTransactionModule(
-        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-    )
-    aggregate = SimpleNamespace(
-        id=uuid4(),
-        request_fingerprint=module._request_fingerprint(payload),
-    )
-
-    class Session:
-        async def scalar(self, _statement):
-            return aggregate
-
-    current = SimpleNamespace(id=uuid4())
-    monkeypatch.setattr(
-        module,
-        "_load_current_transaction",
-        AsyncMock(return_value=current),
-    )
-    monkeypatch.setattr(
-        module,
-        "_build_response",
-        AsyncMock(return_value={"success": True, "transaction": {"id": "tx-1"}}),
-    )
-    monkeypatch.setattr(
-        module,
-        "_create_transaction_in_session",
-        AsyncMock(side_effect=AssertionError("duplicate write")),
-    )
-
-    result = await module.create(payload, session=Session(), ledger_id=ledger_id)
-
-    assert result["transaction"]["id"] == "tx-1"
-    assert result["idempotent_replay"] is True
-
-
-@pytest.mark.asyncio
 async def test_public_idempotency_lookup_returns_canonical_current_projection(
     monkeypatch,
 ) -> None:
@@ -293,34 +259,6 @@ async def test_public_idempotency_lookup_returns_canonical_current_projection(
         "transaction": {"id": "tx-1"},
         "idempotent_replay": True,
     }
-
-
-@pytest.mark.asyncio
-async def test_idempotency_key_rejects_a_different_payload() -> None:
-    ledger_id = uuid4()
-    module = LedgerTransactionModule(
-        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-    )
-    first = {
-        "type": "expense",
-        "amount": Decimal("10.00"),
-        "date": date(2026, 8, 7),
-        "description": "Lunch",
-        "source_account_id": str(uuid4()),
-        "idempotency_key": "manual-entry-20260808",
-    }
-    aggregate = SimpleNamespace(request_fingerprint=module._request_fingerprint(first))
-
-    class Session:
-        async def scalar(self, _statement):
-            return aggregate
-
-    with pytest.raises(ValueError, match="different payload"):
-        await module.create(
-            {**first, "amount": Decimal("20.00")},
-            session=Session(),
-            ledger_id=ledger_id,
-        )
 
 
 @pytest.mark.parametrize("retired_type", [None, "", "withdrawal", "deposit", "other"])
@@ -409,26 +347,6 @@ async def test_category_writer_accepts_a_parent_category() -> None:
     assert resolved == str(category_id)
 
 
-@pytest.mark.asyncio
-async def test_source_identity_cannot_change_during_revision() -> None:
-    aggregate = SimpleNamespace(id=uuid4())
-    existing = SimpleNamespace(provider="subscription", entity_id="sub-1")
-
-    class Session:
-        async def scalar(self, _statement):
-            return existing
-
-    with pytest.raises(ValueError, match="source identity is immutable"):
-        await LedgerTransactionModule(
-            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-        )._assert_primary_source_identity_unchanged(
-            session=Session(),
-            aggregate=aggregate,
-            payload={"source_type": "goal", "source_id": "goal-1"},
-            source_account_id=uuid4(),
-        )
-
-
 @pytest.mark.parametrize(
     ("source_type", "entry_kind"),
     [
@@ -510,7 +428,9 @@ async def test_revision_write_preserves_reviewed_fx_rate_after_rounding(monkeypa
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
     )
     monkeypatch.setattr(
-        module._fx_service, "get_rate", AsyncMock(return_value=Decimal("8"))
+        module._fx_service,
+        "ensure_historical_rates",
+        AsyncMock(return_value={("USD", "HKD", date(2026, 9, 22)): Decimal("8")}),
     )
     payload = {
         "amount": "17.74",

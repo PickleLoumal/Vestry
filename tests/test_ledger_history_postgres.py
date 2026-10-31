@@ -13,10 +13,12 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
 
 from tests.test_credit_card_lifecycle_postgres import card_case as _card_case
+from vestry.application.services.ledger_commands import service as command_service
 from vestry.application.services.ledger_history_action import (
-    LedgerHistoryProposalRequest,
+    LedgerHistoryPreviewReference,
     LedgerHistoryReadRequest,
-    propose_ledger_history,
+    load_ledger_history_preview,
+    prepare_ledger_history,
     read_ledger_history,
 )
 from vestry.application.services.ledger_history_repair import LedgerHistoryRepairService
@@ -52,14 +54,23 @@ async def prepared(c, tmp_path):
     service = ProposalService(
         store=PostgresProposalStore(), executors={"repair_ledger_history": svc.execute}
     )
-    result = await propose_ledger_history(
-        LedgerHistoryProposalRequest(preview_ref=preview["preview_ref"]),
+    prepared = await prepare_ledger_history(
+        LedgerHistoryPreviewReference(preview_ref=preview["preview_ref"]),
         owner=c["owner"],
         session_id=sid,
-        proposal_service=service,
         store=store,
     )
-    return svc, service, preview, result["proposal_group"]
+    from vestry.application.services.ledger_commands.context import (
+        CommandRequestContext,
+    )
+    from vestry.application.services.ledger_commands.service import submit_proposal
+
+    result = await submit_proposal(
+        prepared,
+        proposal_service=service,
+        context=CommandRequestContext(sid, c["owner"]),
+    )
+    return (svc, service, preview, result["proposal_group"])
 
 
 async def balances(c):
@@ -76,6 +87,32 @@ async def balances(c):
         )
         return await compute_account_balances(
             session=session, ledger_id=c["ledger"], accounts=accounts, as_of=DAY
+        )
+
+
+async def test_preview_reference_uses_the_runtime_result_session(card_case, tmp_path):
+    store = FileToolResultStore(base_dir=tmp_path)
+    sid = str(uuid4())
+    result = await read_ledger_history(
+        LedgerHistoryReadRequest(as_of=DAY, coverage_start=date(2026, 9, 1)),
+        owner=card_case["owner"],
+        session_id=sid,
+        market_data_provider=card_case["transactions"]._market_data_provider,
+        store=store,
+    )
+    reference = LedgerHistoryPreviewReference(preview_ref=result["preview_ref"])
+    fetched = store.fetch(
+        session_id=sid, reference_id=reference.preview_ref, view="full"
+    )["value"]
+    assert fetched["owner"] == card_case["owner"]
+    assert fetched["preview"]["verification"]["rollback_verified"]
+    loaded = await load_ledger_history_preview(
+        reference, owner=card_case["owner"], session_id=sid, store=store
+    )
+    assert loaded == fetched["preview"]
+    with pytest.raises(ValueError, match="owner and session"):
+        await load_ledger_history_preview(
+            reference, owner=str(uuid4()), session_id=sid, store=store
         )
 
 
@@ -112,17 +149,19 @@ async def test_repair_approval_and_backfill_preserve_balances(card_case, tmp_pat
         "description": "Historical balance fact",
         "exclude_from_budget": True,
         "exclude_from_ei": True,
-        "import_source": {
-            "provider": "fixture",
-            "external_id": str(uuid4()),
-            "record_kind": "balance_adjustment",
-            "balance_effect": "backfill",
-        },
+        "sources": [
+            {
+                "provider": "fixture",
+                "external_id": str(uuid4()),
+                "record_kind": "balance_adjustment",
+            }
+        ],
+        "balance_effect": "backfill",
     }
     await c["transactions"].create(payload)
     assert (await c["transactions"].create(payload))["idempotent_replay"]
     assert before == await balances(c)
-    with pytest.raises(RuntimeError, match="approval"):
+    with pytest.raises(RuntimeError, match="caller-owned unit of work"):
         await svc.execute(preview["preview"]["plan"])
 
 
@@ -173,13 +212,13 @@ async def test_failed_rehearsal_rolls_back_even_after_writer_runs(
         market_data_provider=c["transactions"]._market_data_provider,
     )
     before = await svc.snapshot(as_of=DAY)
-    original = svc._apply_plan
+    original = svc._commit
 
     async def fail_after_write(*args, **kwargs):
         await original(*args, **kwargs)
         raise RuntimeError("injected after write")
 
-    monkeypatch.setattr(svc, "_apply_plan", fail_after_write)
+    monkeypatch.setattr(svc, "_commit", fail_after_write)
     with pytest.raises(RuntimeError, match="injected"):
         await svc.preview(
             as_of=DAY,
@@ -236,13 +275,13 @@ async def test_cancelled_rehearsal_rolls_back_after_writer(card_case, monkeypatc
         market_data_provider=c["transactions"]._market_data_provider,
     )
     before = await svc.snapshot(as_of=DAY)
-    apply = svc._apply_plan
+    apply = svc._commit
 
     async def cancelled(*args, **kwargs):
         await apply(*args, **kwargs)
         raise asyncio.CancelledError()
 
-    monkeypatch.setattr(svc, "_apply_plan", cancelled)
+    monkeypatch.setattr(svc, "_commit", cancelled)
     with pytest.raises(asyncio.CancelledError):
         await svc.preview(
             as_of=DAY,
@@ -276,9 +315,7 @@ async def test_stale_batch_void_rolls_back_earlier_rows(card_case):
     with pytest.raises(ValueError, match="revision conflict"):
         async with session_scope() as session:
             await c["transactions"].void_many(
-                expected_revisions=revisions,
-                session=session,
-                ledger_id=c["ledger"],
+                expected_revisions=revisions, session=session, ledger_id=c["ledger"]
             )
     assert await balances(c) == before
     for transaction in transactions:
@@ -301,12 +338,14 @@ async def test_first_backfill_preserves_new_accounts_precise_observation(card_ca
             "source_account_id": c["cash"],
             "date": "2026-09-05",
             "description": "Earlier receipt included in the observed balance",
-            "import_source": {
-                "provider": "fixture",
-                "external_id": str(uuid4()),
-                "record_kind": "transaction",
-                "balance_effect": "backfill",
-            },
+            "sources": [
+                {
+                    "provider": "fixture",
+                    "external_id": str(uuid4()),
+                    "record_kind": "transaction",
+                }
+            ],
+            "balance_effect": "backfill",
         }
     )
     assert await balances(c) == before
@@ -324,7 +363,6 @@ async def test_first_backfill_preserves_new_accounts_precise_observation(card_ca
 async def test_rest_preview_proposal_and_existing_approval_share_one_writer(
     card_case, tmp_path, monkeypatch
 ):
-    from vestry.agents.ledger.tools import create_default_proposal_service
     from vestry.presentation.dependencies import (
         CurrentUser,
         get_current_user,
@@ -347,7 +385,7 @@ async def test_rest_preview_proposal_and_existing_approval_share_one_writer(
         is_admin=False,
     )
     app.dependency_overrides[get_market_data_engine] = lambda: provider
-    service = create_default_proposal_service(market_data_provider=provider)
+    service = command_service.build_proposal_service(market_data_provider=provider)
     app.dependency_overrides[get_proposal_service] = lambda: service
     store = FileToolResultStore(base_dir=tmp_path)
     monkeypatch.setattr(
@@ -388,3 +426,39 @@ async def test_rest_preview_proposal_and_existing_approval_share_one_writer(
         assert approved.status_code == 200, approved.text
         assert approved.json()["proposal_group"]["status"] == "approved"
         assert await balances(c) == before
+
+
+async def test_native_vql_history_repair_uses_domain_transaction_without_approval(
+    card_case, monkeypatch
+):
+    from vestry.application.services import ledger_history_action
+    from vestry.application.services.ledger_commands.context import (
+        command_request_scope,
+    )
+    from vestry.application.services.vql_commands import build_command_executor
+
+    case = card_case
+    provider = case["transactions"]._market_data_provider
+    before = await balances(case)
+
+    async def no_review(*_a, **_k):
+        raise AssertionError("Native intent must not rehearse or prepare approval")
+
+    monkeypatch.setattr(ledger_history_action, "load_ledger_history_preview", no_review)
+    monkeypatch.setattr(LedgerHistoryRepairService, "preview", no_review)
+    monkeypatch.setattr(
+        command_service.LedgerCommandService, "prepare_validated", no_review
+    )
+    with command_request_scope(session_id=str(uuid4()), actor=case["owner"]):
+        result = await build_command_executor(provider).execute(
+            {
+                "domain": "ledger",
+                "action": "repair_history",
+                "parameters": {
+                    "as_of": DAY.isoformat(),
+                    "coverage_start": "2026-09-01",
+                },
+            }
+        )
+    assert result["committed"] and result["observations"]
+    assert before == await balances(case)

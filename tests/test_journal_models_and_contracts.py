@@ -72,7 +72,7 @@ def test_transaction_schemas_lock_multi_currency_write_contract() -> None:
     assert "idempotency_key" in create_fields
     assert "idempotency_key" not in update_fields
     assert "idempotency_key" in ledger_models.TransactionAggregateModel.__dict__
-    assert "request_fingerprint" in ledger_models.TransactionAggregateModel.__dict__
+    assert "request_payload" in ledger_models.TransactionAggregateModel.__dict__
 
 
 def test_transaction_parse_response_exposes_category_identity_fields() -> None:

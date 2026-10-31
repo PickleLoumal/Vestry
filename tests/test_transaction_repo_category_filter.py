@@ -3,7 +3,6 @@
 from contextlib import asynccontextmanager
 from datetime import date
 from decimal import Decimal
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -149,12 +148,12 @@ class _TransactionQuerySession:
         self._execute_count = 0
 
     async def execute(self, _stmt):
+        return _Result([self._ledger])
+
+    async def scalars(self, _stmt):
         self._execute_count += 1
-        if self._execute_count == 1:
-            return _Result([self._ledger])
-        if self._execute_count == 2:
-            return _Result(self._rows)
-        raise AssertionError("an empty match page must not hydrate transaction rows")
+        assert self._execute_count == 1, "Transaction source must be read once"
+        return self._rows
 
     async def scalar(self, _stmt):
         return (
@@ -413,11 +412,8 @@ async def test_map_one_exposes_subscription_source_icon_metadata():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("changed", [False, True])
-@pytest.mark.parametrize("remove_guard", [False, True])
-async def test_query_snapshot_guard_compares_source_not_display(
-    monkeypatch, changed, remove_guard
-):
+@pytest.mark.parametrize("limit", [None, 50])
+async def test_query_selection_and_evidence_share_one_source_read(monkeypatch, limit):
     from vestry.ledger.repositories import transaction as module
 
     ledger_id, plan_id = uuid4(), uuid4()
@@ -439,38 +435,21 @@ async def test_query_snapshot_guard_compares_source_not_display(
         exclude_from_budget=False,
         exclude_from_ei=False,
     )
-    frontier = SimpleNamespace(
-        **{
-            key: getattr(row, key)
-            for key in (
-                "id",
-                "amount",
-                "currency",
-                "type",
-                "date",
-                "description",
-                "journal_entry_id",
-                "entry_kind",
-                "exclude_from_ei",
-                "exclude_from_budget",
-                "account_id",
-                "counter_account_id",
-                "category_id",
-                "tags",
-            )
-        }
-    )
-    if changed:
-        row.amount = Decimal("99.00")
 
     class Session(_SourceSession):
         def __init__(self):
             super().__init__({})
-            self.calls = 0
+            self.source_reads = 0
 
-        async def execute(self, _stmt):
-            self.calls += 1
-            return _Result([frontier] if self.calls == 1 else [row])
+        async def scalars(self, statement):
+            if (
+                statement.column_descriptions[0].get("entity")
+                is CurrentTransactionModel
+            ):
+                self.source_reads += 1
+                assert self.source_reads == 1
+                return [row]
+            return await super().scalars(statement)
 
         async def scalar(self, _stmt):
             return (
@@ -479,15 +458,13 @@ async def test_query_snapshot_guard_compares_source_not_display(
                 else None
             )
 
+    session = Session()
+
     @asynccontextmanager
     async def scope():
-        yield Session()
+        yield session
 
     monkeypatch.setattr(module, "session_scope", scope)
-    if remove_guard:
-        monkeypatch.setattr(
-            module, "validate_selected_transaction_snapshot", lambda **_: None
-        )
     repo = LedgerTransactionRepository(
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
     )
@@ -508,20 +485,15 @@ async def test_query_snapshot_guard_compares_source_not_display(
         sort_direction="desc",
         after_transaction_id=None,
         expected_source_revision=None,
-        limit=50,
+        limit=limit,
     )
-    if changed and not remove_guard:
-        with pytest.raises(ValueError, match="source snapshot changed"):
-            await repo.query_transactions(request)
-    else:
-        page = await repo.query_transactions(request)
-        assert page.rows[0].description == "Kyoto"
-        assert page.rows[0].amount == (
-            Decimal("99.00") if changed else Decimal("42.00")
-        )
-        # Guard ablation admits a real change; correct placement only admits
-        # harmless display normalization, with journal identity unchanged.
-        assert page.rows[0].journal_entry_id == str(frontier.journal_entry_id)
+    page = await repo.query_transactions(request)
+    assert session.source_reads == 1
+    assert page.rows[0].description == "Kyoto"
+    assert row.description == "Installment: Kyoto (3/12)"
+    assert page.rows[0].amount == Decimal("42.00")
+    assert page.rows[0].journal_entry_id == str(row.journal_entry_id)
+    assert page.record_keys == (str(row.id),)
 
 
 @pytest.mark.asyncio
