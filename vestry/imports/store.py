@@ -9195,7 +9195,7 @@ async def _resolve_confirmed_account(
         ledger_id=ledger_id,
         name=name,
         type=account_type,
-        liquidity_class="unclassified" if account_type == "asset" else None,
+        is_liquid=account_type == "asset",
         debt_class="unclassified" if account_type == "liability" else None,
         currency=currency,
         opening_balance=0,
@@ -9689,9 +9689,7 @@ async def _materialize_entity_proposals(
                     ledger_id=session_row.ledger_id,
                     name=name,
                     type=account_type,
-                    liquidity_class=(
-                        "unclassified" if account_type == "asset" else None
-                    ),
+                    is_liquid=account_type == "asset",
                     debt_class=(
                         "unclassified" if account_type == "liability" else None
                     ),

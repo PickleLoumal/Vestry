@@ -23,7 +23,6 @@ export function registerAccountCommands(yargs: Argv): Argv {
         .option("include-net-worth", { type: "boolean", describe: "Include in net worth" })
         .option("notes", { type: "string", describe: "Notes" })
         .option("display-order", { type: "number", default: 0, describe: "Display order" })
-        .option("account-role", { type: "string", describe: "Account role for update" })
         .option("yes", { type: "boolean", default: false, describe: "Skip confirmation prompts" }),
     async (argv) => {
       const api = createApiFromArgv(argv);
@@ -86,12 +85,11 @@ export function registerAccountCommands(yargs: Argv): Argv {
           if (
             argv.name === undefined &&
             argv.currencyCode === undefined &&
-            argv.accountRole === undefined &&
             argv.includeNetWorth === undefined &&
             argv.notes === undefined
           ) {
             throw new Error(
-              "No update fields provided. Use one of --name --currency-code --account-role --include-net-worth --notes."
+              "No update fields provided. Use one of --name --currency-code --include-net-worth --notes."
             );
           }
           const res = await api.put("/accounts/{account_id}", {
@@ -100,7 +98,6 @@ export function registerAccountCommands(yargs: Argv): Argv {
             body: {
               name: argv.name,
               currency_code: argv.currencyCode,
-              account_role: argv.accountRole,
               include_net_worth: argv.includeNetWorth,
               notes: argv.notes
             }

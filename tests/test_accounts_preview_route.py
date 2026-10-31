@@ -27,7 +27,7 @@ def test_account_preview_route_returns_account_and_recent_transactions() -> None
                     "type": "asset",
                     "currency_code": "HKD",
                     "current_balance": 1200.5,
-                    "account_role": "asset",
+
                     "include_net_worth": True,
                     "notes": None,
                     "card_network": "generic",

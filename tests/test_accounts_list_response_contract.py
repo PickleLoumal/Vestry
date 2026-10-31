@@ -51,9 +51,8 @@ def test_accounts_list_projects_decimal_balances_through_typed_response() -> Non
                     "current_balance": Decimal("1250.25"),
                     "current_balance_reporting": Decimal("1250.25"),
                     "reporting_currency": "HKD",
-                    "account_role": "asset",
                     "include_net_worth": True,
-                    "liquidity_class": "cash",
+                    "is_liquid": True,
                     "debt_class": None,
                     "is_system": False,
                     "managed_by_goal_id": None,
@@ -85,9 +84,8 @@ def test_accounts_list_projects_decimal_balances_through_typed_response() -> Non
                 "reporting_currency": "HKD",
                 "opening_balance_as_of": None,
                 "archived_at": None,
-                "account_role": "asset",
                 "include_net_worth": True,
-                "liquidity_class": "cash",
+                "is_liquid": True,
                 "debt_class": None,
                 "is_system": False,
                 "system_purpose": None,
@@ -103,6 +101,12 @@ def test_accounts_list_projects_decimal_balances_through_typed_response() -> Non
                     "default_funding_account_id": None,
                     "repayment_behavior": None,
                     "apr": None,
+                    "closing_date": None,
+                    "due_date": None,
+                    "cycle_start_date": None,
+                    "current_statement_date": None,
+                    "current_payment_due_date": None,
+                    "next_statement_due_date": None,
                     "planned_monthly_payment": 1000.0,
                     "installment_outstanding_amount": None,
                     "total_exposure_amount": None,
@@ -151,35 +155,36 @@ def test_account_liquidity_update_distinguishes_omission_false_and_rejects_null(
             "current_balance": 100,
             "current_balance_reporting": 100,
             "reporting_currency": "HKD",
-            "liquidity_class": "cash",
+            "is_liquid": True,
         }
 
-        async def get_account_by_id(self, account_id):
+        async def get_account_by_id(self, account_id, *, archived=None):
+            assert archived is None
             assert account_id == self.account["id"]
             return self.account
 
         async def update_account(self, **values):
-            if values["liquidity_class"] is not _UNSET:
-                self.account["liquidity_class"] = values["liquidity_class"]
+            if values["is_liquid"] is not _UNSET:
+                self.account["is_liquid"] = values["is_liquid"]
             return self.account
 
     client = TestClient(_app(Repo()))
     for payload, expected in [
-        ({"name": "Time deposit"}, "cash"),
-        ({"liquidity_class": "restricted"}, "restricted"),
-        ({"name": "Unlocked savings"}, "restricted"),
-        ({"liquidity_class": "cash"}, "cash"),
+        ({"name": "Time deposit"}, True),
+        ({"is_liquid": False}, False),
+        ({"name": "Unlocked savings"}, False),
+        ({"is_liquid": True}, True),
     ]:
         response = client.put("/accounts/asset-1", json=payload)
         assert response.status_code == 200, response.text
-        assert response.json()["account"]["liquidity_class"] == expected
-        assert client.get("/accounts/asset-1").json()["liquidity_class"] == expected
+        assert response.json()["account"]["is_liquid"] == expected
+        assert client.get("/accounts/asset-1").json()["is_liquid"] == expected
 
     assert (
-        client.put("/accounts/asset-1", json={"liquidity_class": "invalid"}).status_code
+        client.put("/accounts/asset-1", json={"is_liquid": "invalid"}).status_code
         == 422
     )
-    assert client.get("/accounts/asset-1").json()["liquidity_class"] == "cash"
+    assert client.get("/accounts/asset-1").json()["is_liquid"] is True
 
 
 @pytest.mark.parametrize("archived", [False, True])
@@ -194,6 +199,7 @@ def test_accounts_list_preserves_original_family_read_order(archived) -> None:
                     "id": identity,
                     "name": identity,
                     "type": kind,
+                    "is_liquid": kind == "asset",
                     "currency_code": "HKD",
                     "current_balance": Decimal("1250.25"),
                     "current_balance_reporting": Decimal("1250.25"),
@@ -265,9 +271,9 @@ def test_account_identities_keep_goal_and_system_metadata_without_balance_reads(
     assert response.status_code == 200, response.text
     assert response.json() == {"data": rows, "count": 1}
     repo.get_account_identities.assert_awaited_once_with(include_goal_virtual=True)
-    assert app.openapi()["paths"]["/accounts/identities"]["get"]["responses"][
-        "200"
-    ]["content"]["application/json"]["schema"] == {
+    assert app.openapi()["paths"]["/accounts/identities"]["get"]["responses"]["200"][
+        "content"
+    ]["application/json"]["schema"] == {
         "$ref": "#/components/schemas/AccountIdentitiesResponse"
     }
 

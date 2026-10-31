@@ -25,7 +25,11 @@ DAY = date(2026, 9, 14)
 
 @pytest.mark.asyncio
 async def test_classification_survives_rename_and_defaults_to_liquid(monkeypatch):
-    engine = create_async_engine(os.environ["VESTRY_TEST_POSTGRES_DSN"])
+    engine = create_async_engine(
+        os.environ["VESTRY_TEST_POSTGRES_DSN"].replace(
+            "postgresql://", "postgresql+asyncpg://", 1
+        )
+    )
     try:
         async with engine.connect() as connection:
             transaction = await connection.begin()
@@ -51,7 +55,7 @@ async def test_classification_survives_rename_and_defaults_to_liquid(monkeypatch
                                 opening_balance=Decimal(amount),
                                 opening_balance_as_of=DAY,
                                 created_at=datetime(2026, 1, 1, tzinfo=UTC),
-                                liquidity_class=liquidity,
+                                is_liquid=liquidity,
                                 debt_class=None,
                                 include_in_net_worth=included,
                             )
@@ -60,14 +64,15 @@ async def test_classification_survives_rename_and_defaults_to_liquid(monkeypatch
                                     "香港滙豐定期存款",
                                     "asset",
                                     "31000",
-                                    "restricted",
+                                    False,
                                     True,
                                 ),
-                                ("OKX", "asset", "1000", "marketable", True),
-                                ("Card surplus", "credit_card", "500", None, True),
-                                ("Debt", "credit_card", "-100", None, True),
-                                ("Excluded", "asset", "250", "cash", False),
-                                ("Empty", "asset", "0", "cash", True),
+                                ("OKX", "asset", "1000", True, True),
+                                ("Card surplus", "credit_card", "500", False, True),
+                                ("Debt", "credit_card", "-100", False, True),
+                                ("Overdraft", "asset", "-25", True, True),
+                                ("Excluded", "asset", "250", True, False),
+                                ("Empty", "asset", "0", True, True),
                             ]
                         ]
                         session.add_all(accounts)
@@ -91,10 +96,38 @@ async def test_classification_survives_rename_and_defaults_to_liquid(monkeypatch
                             await writes.update_account(str(accounts[0].id), name=name)
                             result = await repo.get_net_worth(as_of=DAY, exact=True)
                             assert result["total_assets"] == Decimal("32500")
-                            assert result["total_liabilities"] == Decimal("100")
+                            assert result["total_liabilities"] == Decimal("125")
                             assert result["financial_structure"][
                                 "liquid_assets"
                             ] == Decimal("1000")
+                            positions = {p["name"]: p for p in result["positions"]}
+                            assert "Excluded" not in positions
+                            assert "Empty" in positions
+                            assert positions["Overdraft"]["account_type"] == "asset"
+                            assert positions["Overdraft"]["liability_amount"] == 25
+                            assert (
+                                positions["Overdraft"]["net_worth_contribution"] == -25
+                            )
+                            assert not positions["Overdraft"][
+                                "included_in_liquid_assets"
+                            ]
+                            assert (
+                                positions["Card surplus"]["account_type"]
+                                == "credit_card"
+                            )
+                            assert positions["Card surplus"]["asset_amount"] == 500
+                            assert not positions["Card surplus"][
+                                "included_in_liquid_assets"
+                            ]
+                            for field, total in (
+                                ("asset_amount", "total_assets"),
+                                ("liability_amount", "total_liabilities"),
+                                ("net_worth_contribution", "net_worth"),
+                            ):
+                                assert (
+                                    sum(p[field] for p in positions.values())
+                                    == result[total]
+                                )
                             goal = await repo.get_goal_assessment_basis(
                                 position_dates=[DAY],
                                 flow_start_date=None,
@@ -105,21 +138,12 @@ async def test_classification_survives_rename_and_defaults_to_liquid(monkeypatch
                                 "liquid_assets"
                             ] == Decimal("1000")
                         for classification, expected in (
-                            ("cash", Decimal("32000")),
-                            ("unclassified", Decimal("32000")),
-                            (None, Decimal("32000")),
-                            ("marketable", Decimal("32000")),
-                            ("restricted", Decimal("1000")),
-                            ("illiquid", Decimal("1000")),
+                            (True, Decimal("32000")),
+                            (False, Decimal("1000")),
                         ):
                             await writes.update_account(
-                                str(accounts[0].id), liquidity_class=classification
+                                str(accounts[0].id), is_liquid=classification
                             )
-                            if classification is None:
-                                # Exercise a persisted NULL as well as the write
-                                # path's normalized unclassified representation.
-                                accounts[0].liquidity_class = None
-                                await session.flush()
                             result = await repo.get_net_worth(as_of=DAY, exact=True)
                             assert (
                                 result["financial_structure"]["liquid_assets"]
@@ -145,24 +169,22 @@ async def test_classification_survives_rename_and_defaults_to_liquid(monkeypatch
                         created = await writes.create_account(
                             name="Unknown", currency_code="HKD", business_date=DAY
                         )
-                        assert created["liquidity_class"] == "unclassified"
-                        assert "is_liquid" not in created
+                        assert created["is_liquid"] is True
+                        assert "liquidity_class" not in created
                         accounts[-1].is_system = True
                         await session.flush()
                         system_id = str(accounts[-1].id)
                         assert (
-                            await writes.update_account(
-                                system_id, liquidity_class="restricted"
-                            )
-                        )["liquidity_class"] == "restricted"
+                            await writes.update_account(system_id, is_liquid=False)
+                        )["is_liquid"] is False
                         assert (
                             await writes.update_account(
-                                system_id, name="Forbidden", liquidity_class="cash"
+                                system_id, name="Forbidden", is_liquid=True
                             )
                             is None
                         )
                         await session.refresh(accounts[-1])
-                        assert accounts[-1].liquidity_class == "restricted"
+                        assert accounts[-1].is_liquid is False
             finally:
                 await transaction.rollback()
     finally:
