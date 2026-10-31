@@ -31,7 +31,12 @@ from vestry.runtime import (
     ToolResultEvent,
     WorkActivityEvent,
 )
-from vestry.runtime.contracts import RunCompletedEvent, RunOutput, ToolDisplayPayload
+from vestry.runtime.contracts import (
+    EvidenceFrontierUpdatedEvent,
+    RunCompletedEvent,
+    RunOutput,
+    ToolDisplayPayload,
+)
 from vestry.runtime.loop.models import TurnOutcome, TurnRequest, TurnStatus
 from vestry.runtime.turn_coordinator import (
     TurnCoordinator,
@@ -537,6 +542,41 @@ async def test_persist_interaction_stores_reasoning_events_in_thinking_steps() -
         for step in interaction.thinking_steps
     )
     assert interaction.reasoning_text is None
+
+
+@pytest.mark.asyncio
+async def test_history_does_not_serialize_the_canonical_evidence_frontier(monkeypatch):
+    run_id = _make_run_id()
+    frontier = EvidenceFrontierUpdatedEvent(
+        run_id=run_id,
+        sequence=0,
+        frontier_version=0,
+        frontier_size=0,
+        cause_call_id="query",
+        proof_status="available",
+    )
+    events = (frontier, _make_completed_event(run_id, sequence=1))
+    request = _turn_request(run_id)
+    output = _run_output("The answer.", run_id=run_id)
+    outcome = _completed_outcome(request, events=events, output=output)
+    memory = MagicMock()
+    memory.store_interaction_history = AsyncMock()
+    svc = TurnCoordinator(
+        loop=MagicMock(),
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+        memory_service=memory,
+    )
+
+    def unused_copy(*_args, **_kwargs):
+        pytest.fail("History serialized the separately owned evidence frontier")
+
+    monkeypatch.setattr(EvidenceFrontierUpdatedEvent, "model_dump", unused_copy)
+    await svc._persist_interaction(request, outcome, events=events)
+    stored = memory.store_interaction_history.call_args.args[0]
+    assert [step["event"] for step in stored.thinking_steps] == ["run_completed"]
+    assert stored.document is output.document
+    assert stored.attribution is output.attribution
+    assert outcome.events[0] is frontier
 
 
 @pytest.mark.asyncio

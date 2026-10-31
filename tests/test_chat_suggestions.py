@@ -128,7 +128,6 @@ async def test_background_can_load_real_skill_and_read_dream_without_enabling_wr
     from vestry.runtime.model_routing import UserModelPreferences
 
     registry = create_tool_registry(
-        quant_agent=SimpleNamespace(),
         proposal_service=construction_only_proposal_service(),
         dream_consolidation_service=SimpleNamespace(),
         analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
@@ -1228,7 +1227,6 @@ async def test_source_selection_is_enforced_on_actual_discovered_tool_catalog():
     from vestry.runtime.loop.execution import compile_tool_snapshot_for_turn
 
     registry = create_tool_registry(
-        quant_agent=SimpleNamespace(),
         proposal_service=construction_only_proposal_service(),
         dream_consolidation_service=SimpleNamespace(),
         analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,

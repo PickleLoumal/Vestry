@@ -10,9 +10,7 @@ from vestry.attribution.anchors import proposal_anchor
 from vestry.orchestrator.tool_contract import ExecutionMode, ToolDef
 from vestry.runtime.json_types import (
     freeze_json_object,
-    freeze_json_value,
     thaw_json_object,
-    thaw_json_value,
 )
 
 if TYPE_CHECKING:
@@ -170,7 +168,9 @@ class ToolOutcome:
     response_action: ToolResponseAction
     summary: str
     error_code: str | None = None
-    canonical_output: object | None = field(default=None, repr=False)
+    # A JSON string owns the snapshot without recursively rebuilding Python
+    # proxy objects. Public consumers receive an independent decoded value.
+    _output_json: str | None = field(default=None, repr=False)
     details: Mapping[str, Any] = field(default_factory=dict, repr=False)
     internal_error_type: str | None = field(default=None, repr=False)
     # Only the live scheduler uses this; public and durable payloads omit it.
@@ -196,18 +196,12 @@ class ToolOutcome:
             error_type = self.internal_error_type.strip()
             object.__setattr__(self, "internal_error_type", error_type or None)
         object.__setattr__(self, "details", freeze_json_object(self.details))
-        if self.canonical_output is not None:
-            object.__setattr__(
-                self,
-                "canonical_output",
-                freeze_json_value(self.canonical_output),
-            )
         if self.kind is ToolOutcomeKind.SUCCEEDED and self.error_code is not None:
             raise ValueError("successful tool outcome cannot have an error_code")
         if self.kind is not ToolOutcomeKind.SUCCEEDED and self.error_code is None:
             raise ValueError("unsuccessful tool outcome requires an error_code")
         if self.kind is ToolOutcomeKind.SUCCEEDED:
-            if self.canonical_output is None:
+            if self._output_json is None:
                 raise ValueError("successful tool outcome requires canonical output")
             if self.response_action is not ToolResponseAction.CONTINUE:
                 raise ValueError("successful tool outcome must continue the loop")
@@ -250,15 +244,18 @@ class ToolOutcome:
                 )
         if self.kind is ToolOutcomeKind.HANDLER_FAILED:
             completed = self.execution_state is ToolHandlerExecutionState.COMPLETED
-            if completed != (self.canonical_output is not None):
+            if completed != (self._output_json is not None):
                 raise ValueError(
                     "completed handler-reported failures require canonical output"
                 )
         elif (
-            self.kind is not ToolOutcomeKind.SUCCEEDED
-            and self.canonical_output is not None
+            self.kind is not ToolOutcomeKind.SUCCEEDED and self._output_json is not None
         ):
             raise ValueError(f"{self.kind.value} cannot carry canonical output")
+
+    @property
+    def has_canonical_output(self) -> bool:
+        return self._output_json is not None
 
     @property
     def succeeded(self) -> bool:
@@ -291,7 +288,9 @@ class ToolOutcome:
             ),
             response_action=ToolResponseAction.CONTINUE,
             summary=_default_summary(tool_name, output),
-            canonical_output=output,
+            _output_json=json.dumps(
+                output, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+            ),
         )
 
     @classmethod
@@ -341,7 +340,9 @@ class ToolOutcome:
                     if isinstance(code, str) and code.strip()
                     else "tool_reported_failure"
                 ),
-                canonical_output=output,
+                _output_json=json.dumps(
+                    output, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+                ),
             )
         return cls.succeeded_result(
             tool_name=tool_name,
@@ -631,7 +632,9 @@ class ToolOutcome:
             )
         return replace(
             self,
-            canonical_output=output,
+            _output_json=json.dumps(
+                output, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+            ),
             summary=(
                 _default_summary(self.tool_name, output)
                 if self.succeeded
@@ -640,16 +643,16 @@ class ToolOutcome:
         )
 
     def canonical_payload(self) -> object | None:
-        if self.canonical_output is None:
+        if self._output_json is None:
             return None
-        return thaw_json_value(self.canonical_output)
+        return json.loads(self._output_json)
 
     def public_payload(self) -> object:
         if (
             self.kind in {ToolOutcomeKind.SUCCEEDED, ToolOutcomeKind.HANDLER_FAILED}
-            and self.canonical_output is not None
+            and self._output_json is not None
         ):
-            return thaw_json_value(self.canonical_output)
+            return json.loads(self._output_json)
         if self.kind is ToolOutcomeKind.DEFERRED:
             return {
                 **thaw_json_object(self.details),
@@ -665,15 +668,13 @@ class ToolOutcome:
         )
 
     def evidence(self) -> list[dict[str, Any]] | None:
-        output = self.canonical_output
+        output = self.canonical_payload()
         if not isinstance(output, Mapping):
             return None
         evidence = output.get("evidence")
-        if not isinstance(evidence, tuple):
+        if not isinstance(evidence, list):
             return None
-        materialized = [
-            thaw_json_object(item) for item in evidence if isinstance(item, Mapping)
-        ]
+        materialized = [item for item in evidence if isinstance(item, dict)]
         return materialized or None
 
     def audit_record(self) -> dict[str, Any]:
@@ -759,7 +760,16 @@ class ToolOutcome:
                 response_action=ToolResponseAction(required_strings["response_action"]),
                 summary=required_strings["summary"],
                 error_code=error_code,
-                canonical_output=payload.get("canonical_output"),
+                _output_json=(
+                    json.dumps(
+                        payload["canonical_output"],
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                        allow_nan=False,
+                    )
+                    if payload.get("canonical_output") is not None
+                    else None
+                ),
                 details=details,
                 internal_error_type=internal_error_type,
             )

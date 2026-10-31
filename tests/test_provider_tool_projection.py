@@ -8,6 +8,34 @@ from vestry.runtime.provider_tool_projection import (
 )
 
 
+def test_deepseek_disables_strict_without_rewriting_domain_schema():
+    from copy import deepcopy
+
+    from jsonschema import Draft202012Validator
+
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "$defs": {
+            "Filters": {
+                "type": "object",
+                "properties": {"date": {"type": "string"}},
+                "additionalProperties": False,
+            }
+        },
+        "properties": {"filters": {"$ref": "#/$defs/Filters"}},
+    }
+    original = deepcopy(schema)
+    tool = {"type": "function", "name": "query", "parameters": schema, "strict": True}
+    projected = project_provider_tools("deepseek", (tool,)).mutable_declarations()[0]
+    assert projected["strict"] is False
+    assert projected["parameters"] == original == schema
+    validator = Draft202012Validator(projected["parameters"])
+    assert validator.is_valid({})
+    assert validator.is_valid({"filters": {}})
+    assert not validator.is_valid({"filters": {"date": None}})
+
+
 @pytest.mark.parametrize("provider", ("deepseek", "glm", "qwen"))
 def test_function_tools_require_a_json_schema_object_root(provider: str) -> None:
     with pytest.raises(TypeError, match="JSON Schema object root"):

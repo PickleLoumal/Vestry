@@ -16,9 +16,8 @@ from vestry.attribution.source_snapshot import (
 )
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
+    ToolResultContent,
     observations_to_evidence,
-    source_revision_for_tool_result,
-    tool_result_payload_hash,
 )
 from vestry.attribution.user_evidence import (
     user_quantity_evidence,
@@ -36,9 +35,8 @@ class CurrentTurnEvidenceSource:
     """One non-tool source with a payload that resolves every evidence locator."""
 
     call_id: str
-    tool_name: str
     arguments: Mapping[str, Any]
-    payload: Mapping[str, Any]
+    content: ToolResultContent
     drafts: tuple[EvidenceDraft, ...]
 
 
@@ -91,9 +89,8 @@ def current_turn_evidence_sources(
         sources.append(
             CurrentTurnEvidenceSource(
                 call_id="user-query",
-                tool_name="user_input",
                 arguments={"source_revision": user_drafts[0].source_revision},
-                payload=user_payload,
+                content=ToolResultContent.capture("user_input", user_payload),
                 drafts=tuple(scoped_user_drafts),
             )
         )
@@ -107,10 +104,8 @@ def current_turn_evidence_sources(
                 for observation in automation_trigger_evidence
             ],
         }
-        source_revision = source_revision_for_tool_result(
-            tool_name="automation_trigger",
-            payload=payload,
-        )
+        content = ToolResultContent.capture("automation_trigger", payload)
+        source_revision = f"sha256:{content.payload_hash}"
         source_observations = tuple(
             observation.model_copy(
                 update={
@@ -138,9 +133,8 @@ def current_turn_evidence_sources(
         sources.append(
             CurrentTurnEvidenceSource(
                 call_id="automation-trigger",
-                tool_name="automation_trigger",
                 arguments={"source_revision": source_revision},
-                payload=payload,
+                content=content,
                 drafts=observations_to_evidence(
                     source_observations,
                     source_revision=source_revision,
@@ -161,15 +155,14 @@ async def persist_and_ingest_current_turn_evidence(
     """Persist every source proof, then materialize all current-turn evidence."""
 
     snapshots = tuple(
-        ToolResultSnapshot.capture(
+        ToolResultSnapshot.from_content(
             interaction_id=attribution_run.run_id,
             user_id=user_id,
             session_id=attribution_run.session_id,
             run_id=attribution_run.run_id,
             call_id=source.call_id,
-            tool_name=source.tool_name,
             arguments=source.arguments,
-            payload=source.payload,
+            content=source.content,
             ledger_id=ledger_id,
         )
         for source in sources
@@ -181,7 +174,7 @@ async def persist_and_ingest_current_turn_evidence(
         for source in sources:
             attribution_run.ingest_tool_result(
                 call_id=source.call_id,
-                tool_name=source.tool_name,
+                tool_name=source.content.tool_name,
                 drafts=source.drafts,
             )
     return tuple(persistence_results)
@@ -191,22 +184,17 @@ def _bind_source_payload(
     source: CurrentTurnEvidenceSource,
 ) -> CurrentTurnEvidenceSource:
     for draft in source.drafts:
-        resolve_source_locator(source.payload, draft.locator)
-    payload_hash = tool_result_payload_hash(
-        tool_name=source.tool_name,
-        payload=source.payload,
-    )
+        resolve_source_locator(source.content.payload, draft.locator)
     return CurrentTurnEvidenceSource(
         call_id=source.call_id,
-        tool_name=source.tool_name,
         arguments=source.arguments,
-        payload=source.payload,
+        content=source.content,
         drafts=tuple(
             draft.model_copy(
                 update={
                     "metadata": {
                         **draft.metadata,
-                        "source_content_hash": payload_hash,
+                        "source_content_hash": source.content.payload_hash,
                         "source_canonicalization_version": "tool-result-json-v1",
                     }
                 }

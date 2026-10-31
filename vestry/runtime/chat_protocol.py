@@ -16,6 +16,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from vestry.attribution.history import upgrade_persisted_answer_payload
 from vestry.runtime.chat_protocol_error import project_codex_turn_error
 from vestry.runtime.chat_run_events import (
     ITEM_KIND_ATTRIBUTION_FRONTIER,
@@ -946,6 +947,21 @@ def protocol_record_notification(record: ChatProtocolRecord) -> dict[str, Any] |
     elif record.record_kind == "sidecar":
         method = str(payload["method"])
         params = dict(payload["params"])
+        if method == "vestry/answer/document":
+            params = upgrade_persisted_answer_payload(params)
+        elif method == "vestry/evidence/frontierUpdated":
+            # Historical delivery records keep their original storage and refs.
+            params["added"] = [
+                {
+                    **entry,
+                    "item": {
+                        k: v for k, v in entry["item"].items() if k != "fingerprint"
+                    },
+                }
+                if "fingerprint" in entry["item"]
+                else entry
+                for entry in params["added"]
+            ]
         return {"method": method, "params": params, "seq": record.sequence}
     else:
         return None

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from types import MappingProxyType
@@ -15,7 +15,6 @@ from vestry.orchestrator.tool_contract import (
     ExecutionMode,
     ToolDef,
     ToolHandler,
-    ToolResultSnapshotPolicy,
     is_runtime_tool_handler_wrapper,
 )
 from vestry.orchestrator.tool_outcome import TOOL_INVOCATION_PIPELINE_REVISION
@@ -25,7 +24,7 @@ from vestry.runtime.provider_tool_projection import (
     project_provider_tools,
 )
 
-_SEARCH_PROTOCOL_TOOL_NAMES = frozenset({"tool_search", "use_tool"})
+_SEARCH_PROTOCOL_TOOL_NAMES = frozenset({"tool_search"})
 _MODEL_AUTHORED_AUTOMATION_FINALIZER = "automation_finalize"
 
 
@@ -45,8 +44,8 @@ def _validate_json_schema(schema: dict[str, Any]) -> None:
     )
 
 
-def _catalog_manifest(tool_defs: tuple[ToolDef, ...]) -> list[dict[str, Any]]:
-    return [
+def _catalog_revision(tool_defs: tuple[ToolDef, ...]) -> str:
+    manifest = [
         {
             "tool_ref": tool_def.tool_ref,
             "schema_digest": tool_def.schema_digest,
@@ -59,19 +58,12 @@ def _catalog_manifest(tool_defs: tuple[ToolDef, ...]) -> list[dict[str, Any]]:
         }
         for tool_def in sorted(tool_defs, key=lambda item: item.tool_ref)
     ]
-
-
-def _manifest_revision(manifest: list[dict[str, Any]]) -> str:
     encoded = json.dumps(
         manifest,
         sort_keys=True,
         separators=(",", ":"),
     ).encode("utf-8")
     return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
-
-
-def _catalog_revision(tool_defs: tuple[ToolDef, ...]) -> str:
-    return _manifest_revision(_catalog_manifest(tool_defs))
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,30 +167,22 @@ class ToolRegistry:
                     raise ValueError(f"capability alias {alias!r} is ambiguous")
                 aliases[alias] = tool_def.name
                 by_name[alias] = tool_def
-        # The complete declaration is immutable now. Validate every tool once,
-        # including searchable/disabled tools, before publishing the registry.
-        for tool_def in self.tool_defs:
-            _validate_execution_contract(tool_def)
         object.__setattr__(self, "_by_name", MappingProxyType(by_name))
         object.__setattr__(self, "_by_ref", MappingProxyType(by_ref))
-        manifest = _catalog_manifest(self.tool_defs)
-        revision = _manifest_revision(manifest)
+        revision = _catalog_revision(self.tool_defs)
         object.__setattr__(self, "_catalog_revision", revision)
         discovery_defs = tuple(
             tool_def
             for tool_def in self.tool_defs
             if tool_def.name not in _SEARCH_PROTOCOL_TOOL_NAMES
         )
-        discovery_refs = {tool.tool_ref for tool in discovery_defs}
         # Both identities belong to this immutable registry. Recomputing a
         # digest after a handler updates a captured cache or execution log
         # would invalidate discoveries without any catalog change.
         object.__setattr__(
             self,
             "_discovery_catalog_revision",
-            _manifest_revision(
-                [entry for entry in manifest if entry["tool_ref"] in discovery_refs]
-            )
+            _catalog_revision(discovery_defs)
             if len(discovery_defs) != len(self.tool_defs)
             else revision,
         )
@@ -277,10 +261,29 @@ class ToolExecutionSnapshot:
             return None
         return self.handlers.get(tool_def.name)
 
-    def provider_tools(self) -> list[dict[str, Any]]:
-        return [
+    def provider_tools(
+        self, discovered_refs: Iterable[str] = ()
+    ) -> list[dict[str, Any]]:
+        tools = [
             cast(dict[str, Any], thaw_json_value(tool)) for tool in self.rendered_tools
         ]
+        for reference in discovered_refs:
+            tool_def = self.registry.resolve_ref(reference)
+            if (
+                tool_def is not None
+                and tool_def.catalog.exposure == "searchable"
+                and tool_def.catalog.readiness == "ready"
+                and is_tool_admitted(
+                    tool_def,
+                    self.request,
+                    ignore_enabled_name_allowlist=(
+                        self.request.mode == "chat"
+                        and self.request.automation_id is None
+                    ),
+                )
+            ):
+                tools.append(tool_def.render_tool(self.request))
+        return tools
 
     def with_runtime_handlers(
         self,
@@ -375,7 +378,7 @@ def is_tool_admitted(
 
     # Background prompt research uses the canonical discovery/execution path,
     # but cannot ask questions, request permission, or mutate business state.
-    # Apply this before discovery allowlists so use_tool cannot bypass it.
+    # Apply this before discovery allowlists so discovery cannot bypass it.
     if request.mode == "chat_suggestions" and (
         tool_def.execution_mode is ExecutionMode.EXTERNAL_WRITE
         or not tool_def.is_read_only
@@ -418,9 +421,7 @@ def _is_tool_enabled(tool_def: ToolDef, request: ToolPoolRequest) -> bool:
     if not is_tool_admitted(tool_def, request):
         return False
 
-    # Searchable capabilities always execute through tool_search -> use_tool.
-    # Automation's enabled-tool snapshot admits the eventual target for policy
-    # evaluation; it must not project the target as a directly callable schema.
+    # Searchable declarations join the provider view after discovery.
     return tool_def.catalog.exposure != "searchable"
 
 
@@ -584,45 +585,6 @@ def _validate_execution_contract(tool_def: ToolDef) -> None:
                 tool_def,
                 f"output_schema is not valid JSON Schema: {exc.message}",
             ) from exc
-    has_materialized_schema = tool_def.results.materialized_output_schema is not None
-    has_materialized_validator = (
-        tool_def.results.validate_materialized_output is not None
-    )
-    if has_materialized_schema != has_materialized_validator:
-        raise _contract_error(
-            tool_def,
-            "materialized_output_schema and validate_materialized_output "
-            "must be declared together",
-        )
-    if tool_def.results.materialized_output_schema is not None:
-        materialized_schema = thaw_json_value(
-            tool_def.results.materialized_output_schema
-        )
-        if not isinstance(materialized_schema, dict):
-            raise _contract_error(
-                tool_def,
-                "materialized_output_schema must be a JSON object",
-            )
-        try:
-            _validate_json_schema(materialized_schema)
-        except SchemaError as exc:
-            raise _contract_error(
-                tool_def,
-                f"materialized_output_schema is not valid JSON Schema: {exc.message}",
-            ) from exc
-    if tool_def.results.model_projector is not None and not has_output_validator:
-        raise _contract_error(
-            tool_def,
-            "model_projector requires a validated output contract",
-        )
-    if (
-        tool_def.results.snapshot_policy is ToolResultSnapshotPolicy.REQUIRED
-        and not has_output_validator
-    ):
-        raise _contract_error(
-            tool_def,
-            "required result snapshots need a validated output contract",
-        )
     if tool_def.results.automation_completion_resolver is not None:
         if not has_output_validator:
             raise _contract_error(
@@ -811,6 +773,9 @@ def compile_tool_execution_snapshot(
         for tool_def in registry.tool_defs
         if (handler := tool_def.custom_handler) is not None
     }
+
+    for tool_def in registry.tool_defs:
+        _validate_execution_contract(tool_def)
 
     is_automation_request = (
         resolved_request.mode == "automation"

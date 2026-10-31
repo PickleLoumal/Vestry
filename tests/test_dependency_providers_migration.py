@@ -114,17 +114,19 @@ def test_native_memory_composition_uses_canonical_history_and_configuration(tmp_
     _clear_provider_caches()
     from vestry.memories.config import MemoryConfig
     runtime, registry, native = SimpleNamespace(), SimpleNamespace(), SimpleNamespace()
+    online_user_ids = Mock(return_value=())
     config = MemoryConfig()
     try:
         with (
             patch("vestry.config.get_settings", return_value=SimpleNamespace(memory_root=str(tmp_path), memories=config)),
             patch.object(providers, "get_runtime_store", return_value=runtime),
             patch.object(providers, "get_provider_registry", return_value=registry),
+            patch.object(providers, "get_app_update_bus", return_value=SimpleNamespace(online_user_ids=online_user_ids)),
             patch("vestry.memories.service.Memories", return_value=native) as owner,
         ):
             assert providers.get_memories() is native
             assert providers.get_memories() is native
-        owner.assert_called_once_with(root=tmp_path, runtime=runtime, control=ANY, providers=registry, config=config)
+        owner.assert_called_once_with(root=tmp_path, runtime=runtime, control=ANY, providers=registry, config=config, online_user_ids=online_user_ids)
     finally:
         _clear_provider_caches()
 

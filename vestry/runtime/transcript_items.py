@@ -7,12 +7,18 @@ user/assistant turn pairs, so replay can rebuild the exact prompt stream.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Mapping
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import Field, TypeAdapter, field_validator, model_validator
 
-from vestry.attribution.anchors import artifact_anchor, proposal_anchor, value_anchor
+from vestry.attribution.anchors import (
+    artifact_anchor,
+    proposal_anchor,
+    result_anchor,
+    value_anchor,
+)
 from vestry.attribution.contracts import (
     AnswerBlock,
     AnswerDocument,
@@ -241,6 +247,19 @@ class AttributionFrontierItem(RuntimeModel):
     run_id: str = Field(min_length=1)
     snapshot: AttributionRunSnapshot
 
+    @classmethod
+    def from_persisted(cls, payload: dict[str, Any]) -> AttributionFrontierItem:
+        from vestry.attribution.history import upgrade_persisted_run_snapshot
+
+        return cls.model_validate_json(
+            json.dumps(
+                {
+                    **payload,
+                    "snapshot": upgrade_persisted_run_snapshot(payload["snapshot"]),
+                }
+            )
+        )
+
 
 def response_item_from_message(
     *,
@@ -315,6 +334,10 @@ def provider_message_content_from_chat_input(
             f"- {label}{f' ({details})' if details else ''}: "
             f"$VESTRY_DATA_DIR/{relative_path}"
         )
+        if item.get("table") is not None:
+            attachments.append(
+                "  Table metadata: " + json.dumps(item["table"], ensure_ascii=False)
+            )
     attachment_context = (
         "\n\nAttached workspace files:\n" + "\n".join(attachments)
         if attachments
@@ -493,6 +516,7 @@ def _inline_markdown(
     *,
     table_cell: bool = False,
     evidence_references: Mapping[str, str] | None = None,
+    value_references: Mapping[str, str] | None = None,
     citation_references: Mapping[str, tuple[str, ...]] | None = None,
     claim_references: Mapping[str, Mapping[int, tuple[str, ...]]] | None = None,
 ) -> str:
@@ -521,6 +545,9 @@ def _inline_markdown(
 
     def append_inline(inline: InlineNode) -> None:
         if isinstance(inline, TextInline):
+            if reference := (value_references or {}).get(inline.node_id):
+                append(value_anchor(reference), inline.marks)
+                return
             if "code" in inline.marks:
                 text = _inline_code_markdown(inline.text, table_cell=table_cell)
                 marks = tuple(mark for mark in inline.marks if mark != "code")
@@ -545,17 +572,13 @@ def _inline_markdown(
             append("<br>" if table_cell else "  \n")
         elif isinstance(inline, EvidenceValueInline):
             reference = (evidence_references or {}).get(inline.evidence_id)
-            value = evidence_values.get(inline.evidence_id, inline.evidence_id)
+            source_value = evidence_values.get(inline.evidence_id, inline.evidence_id)
+            value = inline.display_value or source_value
             if reference is not None:
-                # History uses the same complete source slot as tool results.
-                # Multiline literals retain reference-only syntax because a
-                # Markdown link label cannot contain their line breaks.
-                marker = (
-                    value_anchor(reference, value)
-                    if "\n" not in value and "\r" not in value
-                    else value_anchor(reference)
+                append(
+                    value_anchor(reference, value if value != source_value else None),
+                    inline.marks,
                 )
-                append(marker, inline.marks)
                 return
             if "code" in inline.marks:
                 rendered = _inline_code_markdown(value, table_cell=table_cell)
@@ -595,7 +618,8 @@ def _inline_markdown(
             # Compiler claim ends on non-text leaves are whole-leaf boundaries.
             # Do not turn a partial value/math range into a different binding.
             value = (
-                evidence_values.get(inline.evidence_id, inline.evidence_id)
+                inline.display_value
+                or evidence_values.get(inline.evidence_id, inline.evidence_id)
                 if isinstance(inline, EvidenceValueInline)
                 else inline.value
                 if isinstance(inline, InlineMath)
@@ -624,6 +648,7 @@ def _blocks_markdown(
     evidence_values: Mapping[str, str],
     *,
     evidence_references: Mapping[str, str] | None = None,
+    value_references: Mapping[str, str] | None = None,
     citation_references: Mapping[str, tuple[str, ...]] | None = None,
     claim_references: Mapping[
         tuple[str, str], Mapping[str, Mapping[int, tuple[str, ...]]]
@@ -642,6 +667,7 @@ def _blocks_markdown(
             evidence_values,
             table_cell=table_cell,
             evidence_references=evidence_references,
+            value_references=value_references,
             citation_references=citation_references,
             claim_references=(claim_references or {}).get((block_id, container_id)),
         )
@@ -651,6 +677,7 @@ def _blocks_markdown(
             children,
             evidence_values,
             evidence_references=evidence_references,
+            value_references=value_references,
             citation_references=citation_references,
             claim_references=claim_references,
         )
@@ -678,6 +705,12 @@ def _blocks_markdown(
             )
             rendered = _indent_markdown(text, "> ", "> ")
         elif isinstance(block, TableBlock):
+            if block.result_evidence_id:
+                reference = (evidence_references or {}).get(
+                    block.result_evidence_id, block.result_evidence_id
+                )
+                rendered_blocks.append(result_anchor(reference))
+                continue
             width = max(
                 (len(block.header), *(len(row) for row in block.rows)),
                 default=0,
@@ -799,11 +832,29 @@ def model_visible_answer_text(
     evidence_values = {
         item.evidence_id: item.display_value for item in attribution.evidence
     }
+    from vestry.vql.coordinates import result_reference
+
+    evidence_references = {
+        **(evidence_references or {}),
+        **{
+            item.evidence_id: result_reference(manifest["presentation_id"])
+            for item in attribution.evidence
+            if (manifest := item.metadata.get("vql_result"))
+        },
+    }
     claim_references = claim_context_references(attribution, evidence_references or {})
+    value_references = {
+        node_id: evidence_references[binding.evidence_id]
+        for edge in attribution.edges
+        for binding in edge.bindings
+        if binding.evidence_id in evidence_references
+        for node_id in binding.value_mention_ids
+    }
     markdown = _blocks_markdown(
         document.blocks,
         evidence_values,
         evidence_references=evidence_references,
+        value_references=value_references,
         claim_references=claim_references,
     ).strip()
     return markdown or document.plain_text.strip()

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -16,13 +15,14 @@ from vestry.orchestrator.tools.registry import create_tool_registry
 
 
 def _validate_and_materialize(tool, output: dict[str, Any]) -> dict[str, Any]:
-    from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
+    from vestry.orchestrator.tool_evidence_runtime import materialize_tool_evidence
 
     validated = tool.results.validate_output(output)
     assert isinstance(validated, dict)
-    materialized = attach_tool_evidence(tool.name, validated, tool.evidence)
-    assert tool.results.validate_materialized_output is not None
-    return tool.results.validate_materialized_output(materialized)
+    materialized = materialize_tool_evidence(
+        tool.name, validated, tool.evidence
+    ).payload
+    return materialized
 
 
 class _LedgerRepo:
@@ -36,7 +36,7 @@ class _LedgerRepo:
 @pytest.fixture(autouse=True)
 def _use_scoped_market_repository(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "vestry.orchestrator.tools.handlers.financial.LedgerAnalyticsRepository",
+        "vestry.application.services.financial_context.LedgerAnalyticsRepository",
         lambda **_kwargs: _LedgerRepo(),
     )
 
@@ -133,7 +133,6 @@ async def test_fx_rates_use_explicit_pair_and_typed_scope() -> None:
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
             web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=_FxMarketDataEngine(),
-            quant_agent=SimpleNamespace(sql_repo=_LedgerRepo()),
         )
     )
     tool = next(item for item in snapshot.tool_defs if item.name == "market_fx_rates")
@@ -152,12 +151,6 @@ async def test_fx_rates_use_explicit_pair_and_typed_scope() -> None:
 
     validated = _validate_and_materialize(tool, output)
     assert validated["tool_name"] == "market_fx_rates"
-    assert tool.results.validate_materialized_output is not None
-    with pytest.raises(ValueError, match="market_quote_history"):
-        tool.results.validate_materialized_output(
-            {**validated, "tool_name": "market_quote_history"}
-        )
-
     assert validated["availability"] == "available"
     assert validated["health"]["status"] == "healthy"
     assert validated["base_currency"] == "HKD"
@@ -193,7 +186,6 @@ async def test_fx_failure_keeps_attempt_evidence_through_registered_tool() -> No
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
             web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=UnavailableProvider(),
-            quant_agent=SimpleNamespace(sql_repo=_LedgerRepo()),
         )
     )
     tool = next(item for item in snapshot.tool_defs if item.name == "market_fx_rates")
@@ -223,7 +215,6 @@ async def test_quote_provider_unavailable_is_a_typed_read_result() -> None:
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
             web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=_UnavailableQuoteMarketDataEngine(),
-            quant_agent=SimpleNamespace(sql_repo=_LedgerRepo()),
         )
     )
     tool = next(
@@ -266,7 +257,6 @@ async def test_macro_indicators_preserve_provider_and_typed_availability(
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
             web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=_MarketDataEngine(),
-            quant_agent=SimpleNamespace(sql_repo=_LedgerRepo()),
         )
     )
     tool = next(
@@ -325,7 +315,6 @@ async def test_macro_provider_failure_is_typed_unavailable_without_fake_rates(
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
             web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=_UnavailableMarketDataEngine(),
-            quant_agent=SimpleNamespace(sql_repo=_LedgerRepo()),
         )
     )
     tool = next(
@@ -359,7 +348,6 @@ async def test_macro_indicators_reject_a_historical_scope_the_provider_cannot_se
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
             web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=_MarketDataEngine(),
-            quant_agent=SimpleNamespace(sql_repo=_LedgerRepo()),
         )
     )
     tool = next(

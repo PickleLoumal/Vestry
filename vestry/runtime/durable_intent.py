@@ -15,9 +15,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SkipValidation, field_validator, model_validator
 
 from vestry.attribution.contracts import AttributionRunSnapshot
+from vestry.attribution.history import read_persisted_run_snapshot
+from vestry.infrastructure.runtime_store.attribution_records import (
+    append_snapshot,
+    load_snapshot,
+    snapshot_frontier,
+)
 from vestry.runtime.contracts import (
     ExecutionMode,
     FrozenJsonObject,
@@ -108,7 +114,7 @@ class IntentFrontierCheckpoint(RuntimeModel):
     continuation_state: FrozenJsonObject | None = None
     loop_state: ResponsesLoopState | None = None
     next_input: FrozenJsonValue = Field(default_factory=list)
-    attribution_snapshot: AttributionRunSnapshot | None = None
+    attribution_snapshot: SkipValidation[AttributionRunSnapshot] | None = None
     tool_runtime_state: FrozenJsonObject | None = None
     contract_snapshot: IntentContractSnapshot | None = None
     compacted: bool = False
@@ -123,6 +129,13 @@ class IntentFrontierCheckpoint(RuntimeModel):
         """
 
         return self.model_dump(mode="json", exclude_none=False)
+
+    @field_validator("attribution_snapshot", mode="before")
+    @classmethod
+    def _decode_attribution(cls, value):
+        return (
+            read_persisted_run_snapshot(value) if isinstance(value, Mapping) else value
+        )
 
     @field_validator("query")
     @classmethod
@@ -435,44 +448,16 @@ class DurableIntentCheckpointStore:
     def __init__(self, *, memory: Any, lease_seconds: float = 180.0) -> None:
         self._memory = memory
         self._lease_seconds = max(10.0, float(lease_seconds))
-        self._attribution_prefix = None
 
-    def _serialize_checkpoint(self, checkpoint: IntentFrontierCheckpoint):
-        """Reuse immutable graph bytes without changing storage or hash identity."""
-        values = checkpoint.model_dump(
-            mode="json", exclude_none=False, exclude={"attribution_snapshot"}
+    @staticmethod
+    def _checkpoint_payload(checkpoint):
+        payload = checkpoint.model_dump(mode="json", exclude={"attribution_snapshot"})
+        payload["attribution_snapshot"] = (
+            snapshot_frontier(checkpoint.attribution_snapshot)
+            if checkpoint.attribution_snapshot is not None
+            else None
         )
-
-        def encode(value):
-            return json.dumps(
-                value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-            )
-
-        keys = sorted((*values, "attribution_snapshot"))
-        split = keys.index("attribution_snapshot")
-        leading = (
-            "{"
-            + "".join(f"{encode(key)}:{encode(values[key])}," for key in keys[:split])
-            + '"attribution_snapshot":'
-        )
-        snapshot = checkpoint.attribution_snapshot
-        cached = self._attribution_prefix
-        if cached is None or cached[0] is not snapshot or cached[1] != leading:
-            encoded = (
-                "null" if snapshot is None else encode(snapshot.model_dump(mode="json"))
-            )
-            prefix = leading + encoded
-            cached = (snapshot, leading, prefix, hashlib.sha256(prefix.encode("utf-8")))
-            self._attribution_prefix = cached
-        suffix = (
-            "".join(
-                f",{encode(key)}:{encode(values[key])}" for key in keys[split + 1 :]
-            )
-            + "}"
-        )
-        digest = cached[3].copy()
-        digest.update(suffix.encode("utf-8"))
-        return cached[2] + suffix, "sha256:" + digest.hexdigest()
+        return payload
 
     async def admit(
         self,
@@ -488,8 +473,15 @@ class DurableIntentCheckpointStore:
 
         if checkpoint.frontier_index != 0 or checkpoint.phase != "admitted":
             raise ValueError("intent admission requires an admitted frontier zero")
-        payload, checkpoint_hash = self._serialize_checkpoint(checkpoint)
-        async with self._memory._connection() as conn:
+        serialized = self._checkpoint_payload(checkpoint)
+        payload = json.dumps(
+            serialized,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        checkpoint_hash = stable_payload_sha256(serialized)
+        async with self._memory._connection() as conn, conn.transaction():
             row = await conn.fetchrow(
                 """
                 INSERT INTO rag_intent_checkpoints (
@@ -509,6 +501,10 @@ class DurableIntentCheckpointStore:
                 lease_id,
                 self._lease_seconds,
             )
+            if row is not None and checkpoint.attribution_snapshot is not None:
+                await append_snapshot(
+                    conn, checkpoint.attribution_snapshot, user_id=checkpoint.user_id
+                )
         return row is not None
 
     async def save(
@@ -524,7 +520,14 @@ class DurableIntentCheckpointStore:
         lease has moved to another actor.
         """
 
-        payload, checkpoint_hash = self._serialize_checkpoint(checkpoint)
+        serialized = self._checkpoint_payload(checkpoint)
+        payload = json.dumps(
+            serialized,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        checkpoint_hash = stable_payload_sha256(serialized)
         async with self._memory._connection() as conn, conn.transaction():
             row = await conn.fetchrow(
                 """
@@ -552,6 +555,10 @@ class DurableIntentCheckpointStore:
                 self._lease_seconds,
                 checkpoint_hash,
             )
+            if row is not None and checkpoint.attribution_snapshot is not None:
+                await append_snapshot(
+                    conn, checkpoint.attribution_snapshot, user_id=checkpoint.user_id
+                )
             if row is not None and context_checkpoint is not None:
                 from vestry.runtime.chat_run_events import ChatRunEventStore
 
@@ -580,8 +587,15 @@ class DurableIntentCheckpointStore:
             or checkpoint.contract_snapshot is None
         ):
             raise ValueError("sealed admission requires a turn contract")
-        payload, checkpoint_hash = self._serialize_checkpoint(checkpoint)
-        async with self._memory._connection() as conn:
+        serialized = self._checkpoint_payload(checkpoint)
+        payload = json.dumps(
+            serialized,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        checkpoint_hash = stable_payload_sha256(serialized)
+        async with self._memory._connection() as conn, conn.transaction():
             row = await conn.fetchrow(
                 """
                 UPDATE rag_intent_checkpoints
@@ -601,6 +615,10 @@ class DurableIntentCheckpointStore:
                 payload,
                 checkpoint_hash,
             )
+            if row is not None and checkpoint.attribution_snapshot is not None:
+                await append_snapshot(
+                    conn, checkpoint.attribution_snapshot, user_id=checkpoint.user_id
+                )
         return row is not None
 
     async def owns_lease(
@@ -1446,7 +1464,7 @@ class DurableIntentCheckpointStore:
             return False
         return True
 
-    def _validate_checkpoint_row(
+    async def _validate_checkpoint_row(
         self,
         row: Mapping[str, Any],
         *,
@@ -1468,6 +1486,14 @@ class DurableIntentCheckpointStore:
                 "Stored durable intent checkpoint hash is invalid"
             )
         try:
+            if frontier := raw.get("attribution_snapshot"):
+                async with self._memory._connection() as conn:
+                    raw = {
+                        **raw,
+                        "attribution_snapshot": await load_snapshot(
+                            conn, frontier, user_id=user_id
+                        ),
+                    }
             checkpoint = IntentFrontierCheckpoint.model_validate(raw)
         except Exception as exc:
             raise DurableIntentCorruption(
@@ -1500,7 +1526,7 @@ class DurableIntentCheckpointStore:
                 run_id,
             )
         return (
-            self._validate_checkpoint_row(
+            await self._validate_checkpoint_row(
                 row,
                 user_id=user_id,
                 session_id=session_id,
@@ -1521,7 +1547,7 @@ class DurableIntentCheckpointStore:
     ) -> DurableIntentClaim:
         """Validate a newly fenced checkpoint before any provider/tool work."""
         try:
-            checkpoint = self._validate_checkpoint_row(
+            checkpoint = await self._validate_checkpoint_row(
                 row,
                 user_id=user_id,
                 session_id=session_id,

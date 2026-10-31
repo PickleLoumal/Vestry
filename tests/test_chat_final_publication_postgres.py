@@ -14,11 +14,9 @@ import pytest
 
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import AttributionRunSnapshot
-from vestry.infrastructure.runtime_store.models import Interaction
 from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.runtime.chat_run_events import ChatRunEventStore
 from vestry.runtime.chat_turn_control import (
-    ChatProtocolRecordWrite,
     ChatTurnControlError,
     PostgresChatTurnControl,
 )
@@ -179,116 +177,6 @@ async def durable_state(case):
         turn,
         state,
     )
-
-
-async def test_legacy_history_reads_sealed_answer_and_resolved_permission(case):
-    history = RuntimeStore(default_user_id="owner")
-    history._connection = case.memory._connection
-    pending = Interaction(
-        interaction_id=case.run_id,
-        session_id="thread",
-        query="Import records",
-        response_summary="Waiting for test balances",
-        success=False,
-        tool_permissions=[
-            {
-                "call_id": "question",
-                "tool_name": "ask_user_question",
-                "decision": "ask",
-                "status": "pending",
-                "arguments": {"question": "Which balance?"},
-            }
-        ],
-    )
-    await history._store_to_conversations(pending, user_id="owner")
-    commit = final_commit(case)
-    event = commit["preceding_events"][0]
-    await case.control.append_protocol_records(
-        user_id="owner",
-        thread_id="thread",
-        turn_id=case.run_id,
-        records=[
-            ChatProtocolRecordWrite(
-                "resolved",
-                0,
-                "sidecar",
-                {
-                    "method": "vestry/toolPermission/resolved",
-                    "params": {
-                        "call_id": "question",
-                        "decision": "allow",
-                        "answers": [{"question_id": "balance", "option_id": "test"}],
-                    },
-                },
-            ),
-            ChatProtocolRecordWrite(
-                "answer",
-                0,
-                "sidecar",
-                {
-                    "method": "vestry/answer/document",
-                    "params": event.model_dump(mode="json"),
-                },
-            ),
-        ],
-    )
-    # A draft or unsealed answer must never replace the pending history row.
-    before = await history.get_interaction(
-        session_id="thread",
-        interaction_id=case.run_id,
-        user_id="owner",
-    )
-    assert not before.success and before.document is None
-    assert (await history.retrieve_session_preview("thread", user_id="owner"))[0][
-        "preview_text"
-    ] is None
-    await case.control.append_protocol_records(
-        user_id="owner",
-        thread_id="thread",
-        turn_id=case.run_id,
-        records=[
-            ChatProtocolRecordWrite(
-                "terminal",
-                0,
-                "turn_completed",
-                {
-                    "turn": {"id": case.run_id, "status": "completed"},
-                },
-            )
-        ],
-    )
-    single = await history.get_interaction(
-        session_id="thread",
-        interaction_id=case.run_id,
-        user_id="owner",
-    )
-    recent = (await history.retrieve_session_history("thread", user_id="owner"))[0]
-    feedback = await history.set_interaction_feedback(
-        session_id="thread",
-        interaction_id=case.run_id,
-        actor="owner",
-        user_id="owner",
-        vote=1,
-    )
-    for result in (single, recent, feedback):
-        assert result.success and result.document == event.document
-        assert result.attribution == event.attribution
-        assert result.tool_permissions[0]["status"] == "allowed"
-        assert (
-            result.tool_permissions[0]["arguments"]["answers"][0]["option_id"] == "test"
-        )
-    assert feedback.feedback_vote == 1
-    assert await history.retrieve_session_preview("thread", user_id="owner") == [
-        {"id": case.run_id, "preview_text": "Verified answer"}
-    ]
-    assert await history.retrieve_session_history("thread", user_id="other") == []
-    assert await history.retrieve_session_preview("thread", user_id="other") == []
-    with pytest.raises(KeyError):
-        await history.get_interaction(
-            session_id="thread",
-            interaction_id=case.run_id,
-            user_id="other",
-        )
 
 
 @pytest.mark.parametrize("first", ["interrupt", "seal"])

@@ -93,7 +93,7 @@ def _request_payload(provider: str, model: str) -> dict[str, object]:
 
 
 def test_prepared_output_discovery_grants_require_matching_tool_search_call() -> None:
-    from vestry.orchestrator.tools.spec import _tool_search_def, _use_tool_def
+    from vestry.orchestrator.tools.spec import _tool_search_def
 
     async def handler(arguments: dict[str, object]) -> dict[str, object]:
         return dict(arguments)
@@ -135,9 +135,8 @@ def test_prepared_output_discovery_grants_require_matching_tool_search_call() ->
     )
     discovery_registry = ToolRegistry((allowed, forged, direct))
     search = _tool_search_def(handler=handler)
-    use_tool = _use_tool_def()
     response_registry = compile_tool_execution_snapshot(
-        ToolRegistry((*discovery_registry.tool_defs, search, use_tool)),
+        ToolRegistry((*discovery_registry.tool_defs, search)),
     )
 
     def raw_grant(tool_def: ToolDef) -> dict[str, str]:
@@ -208,8 +207,8 @@ def test_prepared_output_discovery_grants_require_matching_tool_search_call() ->
     assert allowed_grant.discovered_at_turn == 2
     resolved = resolve_effective_tool_call(
         call_id="use-after-permission-resume",
-        wire_tool_name="use_tool",
-        wire_arguments={"tool_ref": allowed.tool_ref, "arguments": {}},
+        wire_tool_name=allowed.name,
+        wire_arguments={},
         snapshot=response_registry,
         runtime_state=restored,
     )

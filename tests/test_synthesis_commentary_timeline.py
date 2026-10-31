@@ -95,16 +95,21 @@ def _financial_mission_projection(
 
 
 def _turn_context():
+    from vestry.runtime.loop.context import TurnContextSnapshot
     from vestry.runtime.loop.event_stream import RunEventEmitter
     from vestry.runtime.loop.models import TurnExecutionContext, TurnRequest
     from vestry.runtime.providers.contracts import ProviderName
 
+    request = TurnRequest(
+        run_id="run-commentary-node",
+        query="Analyze my finances",
+        provider=ProviderName.XAI,
+    )
     return TurnExecutionContext(
-        request=TurnRequest(
-            run_id="run-commentary-node",
-            query="Analyze my finances",
-            provider=ProviderName.XAI,
-        ),
+        request=request,
+        tool_pool_request=TurnContextSnapshot.from_turn_request(
+            request
+        ).tool_pool_request(),
         provider=_resolved_provider(),
         emitter=RunEventEmitter(run_id="run-commentary-node"),
     )
@@ -245,10 +250,17 @@ async def test_financial_mission_board_update_uses_same_turn_accepted_binding(
         ),
     )
 
-    await AgentTurnExecutor(
+    executor = AgentTurnExecutor(
         tool_registry=tool_registry,
         system_prompt_builder=lambda **_: "You are helpful.",
-    )(context)
+    )
+    context = replace(
+        context,
+        tool_pool_request=await executor.prepare_tool_pool(
+            context.request, context.provider
+        ),
+    )
+    await executor(context)
 
     mission_timeline = [
         event

@@ -34,6 +34,7 @@ from vestry.runtime.loop.compaction import (
     ContextCompactionLimitError,
     estimate_provider_input_budget,
 )
+from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop.context_assembly import MessageTranscriptStore
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.models import TurnExecutionContext, TurnRequest
@@ -532,6 +533,9 @@ def _context(
         metadata={"session_id": "session-compact", "actor": "dev-token"},
     )
     return TurnExecutionContext(
+        tool_pool_request=TurnContextSnapshot.from_turn_request(
+            request
+        ).tool_pool_request(),
         request=request,
         provider=ResolvedProvider(
             name=ProviderName.XAI,

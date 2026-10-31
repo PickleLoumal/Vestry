@@ -927,15 +927,13 @@ class EvidenceFrontierUpdatedEvent(RuntimeEventBase):
     items. ``frontier_version`` is the run-local state-transition revision (and
     therefore advances for proof-only transitions); its one-to-one mapping to
     the durable run sequence makes live delivery and replay idempotent.
-    ``snapshot_hash`` authenticates the complete canonical
-    ``AttributionRunSnapshot`` at this revision; the final answer graph remains
-    the sole claim-to-evidence publication authority.
+    Source proofs and the final answer graph own attribution; a progress event
+    carries no second whole-run digest.
     """
 
     event: Literal["evidence_frontier_updated"] = "evidence_frontier_updated"
     frontier_version: int = Field(ge=0)
     frontier_size: int = Field(ge=0)
-    snapshot_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
     cause_call_id: str = Field(min_length=1)
     added: tuple[MaterializedToolEvidence, ...] = ()
     proof_status: Literal["pending", "available", "missing"]

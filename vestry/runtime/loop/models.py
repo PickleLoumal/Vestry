@@ -14,6 +14,7 @@ from vestry.automation.publication import (
     AutomationFinalizationDraft,
     AutomationPublication,
 )
+from vestry.orchestrator.tool_pool import ToolPoolRequest
 from vestry.runtime.contracts import (
     ArtifactPayload,
     FinalResponseIdentity,
@@ -232,6 +233,7 @@ class TurnExecutionContext:
     request: TurnRequest
     provider: ResolvedProvider
     emitter: RunEventEmitter
+    tool_pool_request: ToolPoolRequest
     route: TurnRoute = TurnRoute.AGENTIC
     execution_kind: TurnExecutionKind = TurnExecutionKind.CHAT
     recommended_skill_ids: tuple[str, ...] = ()
@@ -316,6 +318,12 @@ class VerificationOutcome:
     publication: AutomationPublication | None = None
 
 
+class TurnToolPoolService(Protocol):
+    async def __call__(
+        self, request: TurnRequest, provider: ResolvedProvider
+    ) -> ToolPoolRequest: ...
+
+
 class AgentTurnService(Protocol):
     async def __call__(self, context: TurnExecutionContext) -> AgentOutcome: ...
 
@@ -330,6 +338,7 @@ class AnswerVerificationService(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class VestryLoopServices:
+    tool_pool: TurnToolPoolService
     agent: AgentTurnService
     verification: AnswerVerificationService
 

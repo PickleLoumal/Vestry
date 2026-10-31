@@ -22,6 +22,7 @@ from vestry.runtime.contracts import (
     VerificationEvent,
     WorkActivityEvent,
 )
+from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop.engine import VestryLoop
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.models import (
@@ -41,6 +42,10 @@ from vestry.runtime.providers.contracts import (
     ProviderName,
     ResolvedProvider,
 )
+
+
+async def _tool_pool(request, _provider):
+    return TurnContextSnapshot.from_turn_request(request).tool_pool_request()
 
 
 class _Client:
@@ -124,10 +129,6 @@ def _artifact() -> ArtifactPayload:
         evidence_ids=(),
         derivation_ids=(),
     )
-
-
-
-
 
 
 class _Agent:
@@ -251,7 +252,7 @@ def _loop(
 ) -> VestryLoop:
     return VestryLoop(
         services=VestryLoopServices(
-
+            tool_pool=_tool_pool,
             agent=agent,
             verification=verification,
         ),
@@ -294,7 +295,6 @@ async def test_loop_builds_typed_output_with_verification_before_finalization() 
     verifier = _Verifier(trace)
     registry = _ProviderRegistry()
     loop = _loop(
-
         agent=agent,
         verification=verifier,
         provider_registry=registry,
@@ -365,7 +365,6 @@ async def test_loop_rejects_conflicting_artifacts_across_tool_results() -> None:
     artifact = _artifact()
     conflicting = artifact.model_copy(update={"name": "different-name.json"})
     loop = _loop(
-
         agent=_Agent(artifacts=(artifact, conflicting)),
         verification=_Verifier(),
     )
@@ -388,7 +387,6 @@ async def test_shadow_submission_failure_cannot_reverse_a_completed_turn() -> No
             raise RuntimeError("shadow scheduler unavailable")
 
     loop = _loop(
-
         agent=_Agent(markdown="Runway looks stable."),
         verification=_Verifier(),
         shadow_evaluation_runner=_RejectingShadowRunner(),
@@ -436,7 +434,6 @@ async def test_loop_stream_yields_each_event_then_one_terminal_outcome() -> None
 async def test_provider_resolution_failure_returns_one_canonical_terminal() -> None:
     registry = _ProviderRegistry(error=RuntimeError("provider registry exploded"))
     loop = _loop(
-
         agent=_Agent(),
         verification=_Verifier(),
         provider_registry=registry,
@@ -476,7 +473,6 @@ async def test_service_failure_preserves_event_prefix_and_closes_once(
     agent: Any = explode if stage == "agent" else _Agent()
     verification: Any = explode if stage == "verification" else _Verifier()
     loop = _loop(
-
         agent=agent,
         verification=verification,
     )
@@ -506,7 +502,6 @@ async def test_cancelling_a_live_turn_returns_retryable_terminal_failure() -> No
     release = asyncio.Event()
     agent = _Agent(markdown="This should not complete.", wait_until=release)
     loop = _loop(
-
         agent=agent,
         verification=_Verifier(),
     )
@@ -583,7 +578,6 @@ async def test_matching_proposal_result_and_answer_anchor_complete() -> None:
         },
     )
     loop = _loop(
-
         agent=_Agent(
             markdown="Proposal ready.\n\n[proposal:group-1]",
             tool_results=(proposal_result,),
@@ -615,7 +609,6 @@ async def test_missing_proposal_anchor_is_reconciled_and_completes() -> None:
         },
     )
     loop = _loop(
-
         agent=_Agent(
             markdown="Proposal ready for review.",
             tool_results=(proposal_result,),
@@ -672,7 +665,6 @@ async def test_proposal_anchor_mismatch_is_reconciled_without_hiding_answer(
     tool_results: tuple[ToolResultRecord, ...],
 ) -> None:
     loop = _loop(
-
         agent=_Agent(markdown=markdown, tool_results=tool_results),
         verification=_Verifier(),
     )
@@ -707,7 +699,6 @@ async def test_data_named_proposal_does_not_create_an_answer_interaction() -> No
         output={"proposal": {"group_id": "data-group"}},
     )
     loop = _loop(
-
         agent=_Agent(markdown="Analysis complete.", tool_results=(result,)),
         verification=_Verifier(),
     )
@@ -747,9 +738,8 @@ async def test_output_duration_measures_the_whole_turn(
         clock.now = 101.25
         return result
     loop = _loop(
-
-        agent=generate,
-        verification=verify,
+        agent=_Agent(),
+        verification=_Verifier(),
     )
 
     outcome = await loop.invoke(_agentic_request("run-total-duration"))
@@ -766,7 +756,6 @@ async def test_output_duration_measures_the_whole_turn(
 
 def test_loop_rejects_an_emitter_owned_by_another_run() -> None:
     loop = _loop(
-
         agent=_Agent(),
         verification=_Verifier(),
     )
@@ -785,14 +774,19 @@ async def test_provider_http_status_survives_terminal_failure_for_background_pol
     from vestry.infrastructure.clients.deepseek_responses import DeepSeekHTTPError
 
     async def explode(*_args):
-        raise DeepSeekHTTPError(status_code=402, message="Balance required",
-                               error_code=None, provider_request_id=None,
-                               retry_after_seconds=None)
+        raise DeepSeekHTTPError(
+            status_code=402,
+            message="Balance required",
+            error_code=None,
+            provider_request_id=None,
+            retry_after_seconds=None,
+        )
 
     outcome = await _loop(agent=explode, verification=_Verifier()).invoke(
         _agentic_request("background-balance-failure")
     )
     assert outcome.error.details["provider_status_code"] == 402
-    error = SuggestionResearchError(outcome.error.message,
-                                   outcome.error.details["provider_status_code"])
+    error = SuggestionResearchError(
+        outcome.error.message, outcome.error.details["provider_status_code"]
+    )
     assert suggestion_failure_kind(error) == "provider"

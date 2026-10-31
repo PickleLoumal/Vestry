@@ -1,0 +1,140 @@
+"""Native VQL data returned by query/write, independent of document nodes."""
+
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any, Literal, NotRequired, TypedDict
+
+from .presentation import format_quantity_display, value_link
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeValueCell:
+    """An exact typed source value and its immutable evidence identity.
+
+    Formatting the cell inserts its source-owned value and reference. Use cells
+    directly in prose, for example f"Net worth: {balance['rows'][0]['net_worth']}".
+    Python formatting retains that identity: f"{amount:,.0f}" or f"{ratio:.1%}".
+    amount.format(".1f", scale="万") changes display scale without new arithmetic.
+    value is the exact machine value for data interchange; calculations use VQL
+    and reference(cell). Units are resolved from the source's relation metadata.
+    """
+
+    ref: str
+    value: Decimal | date | datetime | str | bool | dict | list | None
+    datatype: str
+    answer_token: str | None = None
+    unit: str = "1"
+    currency: str | None = None
+    per_unit: str | None = None
+
+    def __str__(self) -> str:
+        return self.answer_token if self.answer_token is not None else str(self.value)
+
+    def __repr__(self) -> str:
+        return repr(str(self))
+
+    def __format__(self, format_spec: str) -> str:
+        return self.format(format_spec)
+
+    def format(self, format_spec: str = "", *, scale: str = "units") -> str:
+        """Present this source directly; formatting never changes its exact value."""
+        if not format_spec and scale == "units":
+            return str(self)
+        if self.datatype != "decimal":
+            return format(self.value, format_spec)
+        return value_link(
+            self.ref,
+            format_quantity_display(
+                self.value,
+                unit=self.currency or self.unit,
+                currency=self.currency,
+                per_unit=self.per_unit,
+                format_spec=format_spec or None,
+                scale=scale,
+            ),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeMissingCell:
+    """A declared field absent from this source row, with no invented evidence.
+
+    This differs from an explicit source NULL, whose datatype is 'null' and
+    whose ref resolves to that stored NULL observation.
+    """
+
+    ref: None = None
+    value: None = None
+    datatype: Literal["missing"] = "missing"
+
+
+class RuntimeTable(TypedDict):
+    """A complete immutable relation with typed cells and their source identities."""
+
+    result_id: str
+    ref: str
+    answer_token: str
+    """Inserts this native table into the answer."""
+    row_count: RuntimeValueCell
+    """Source-owned returned-record count, including zero; .value is the count."""
+    columns: dict[str, dict[str, Any]]
+    """Complete field schemas and shared evidence."""
+    rows: list[dict[str, RuntimeValueCell | RuntimeMissingCell]]
+    evidence: NotRequired[dict[str, Any]]
+    row_evidence: NotRequired[list[list[dict[str, Any]]]]
+    cell_evidence: NotRequired[list[dict[str, dict[str, Any]]]]
+    default_columns: list[str]
+    grain: list[str]
+    meaning: str
+    relation: dict[str, str]
+    availability: str
+    coverage: Literal["complete", "partial"]
+    scope: dict[str, Any]
+
+
+class RuntimeResult(TypedDict):
+    """Named tables with exact typed values, financial definitions and references.
+
+    items['balance'] selects the output named balance. Each row maps field names
+    to cells with value, datatype and ref. Table ref selects the native table;
+    result_id identifies it across calls. Complete evidence stays in the runtime.
+    """
+
+    protocol: Literal["vql/1"]
+    committed: NotRequired[bool]
+    items: dict[str, RuntimeTable]
+
+
+class RuntimeOperation(TypedDict):
+    """An executable operation's argument schema and result field definitions."""
+
+    domain: str
+    parameters: dict[str, Any]
+    """JSON Schema: properties maps argument names to schemas; required lists
+    mandatory arguments. Local $defs resolve references within this document.
+    """
+    columns: dict[str, dict[str, Any]]
+    """Maps each result field name directly to its schema and financial meaning."""
+    default_columns: list[str]
+    grain: list[str]
+    meaning: str
+    view: NotRequired[str]
+    action: NotRequired[str]
+    effect: NotRequired[str]
+    effect_when_present: NotRequired[str]
+    execution: NotRequired[str]
+    temporal_basis: NotRequired[str]
+    relational_fields: NotRequired[list[str]]
+    results: NotRequired[dict[str, dict[str, Any]]]
+
+
+class RuntimeCatalog(TypedDict):
+    """Complete operations keyed by domain.view or domain.action.
+
+    Selectors filter the same qualified keys without introducing nested mappings.
+    """
+
+    protocol: Literal["vql/1"]
+    relations: dict[str, RuntimeOperation]
+    commands: dict[str, RuntimeOperation]

@@ -294,7 +294,6 @@ def test_evidence_frontier_version_tracks_durable_state_transition() -> None:
         sequence=5,
         frontier_version=5,
         frontier_size=1,
-        snapshot_hash="a" * 64,
         cause_call_id="call-ledger",
         proof_status="pending",
     )
@@ -900,6 +899,14 @@ async def test_completed_interaction_recovery_rehydrates_jsonb_tuple_fields(
         sequence=0,
         input="Recover this persisted answer.",
     )
+    frontier = EvidenceFrontierUpdatedEvent(
+        run_id=run_id,
+        sequence=1,
+        frontier_version=1,
+        frontier_size=0,
+        cause_call_id="query",
+        proof_status="available",
+    )
     artifact = ArtifactPayload(
         schema_version=2,
         artifact_id="artifact-recovery",
@@ -915,7 +922,7 @@ async def test_completed_interaction_recovery_rehydrates_jsonb_tuple_fields(
     )
     completed = RunCompletedEvent(
         run_id=run_id,
-        sequence=1,
+        sequence=2,
         output=RunOutput(
             document=answer.document,
             attribution=answer.attribution,
@@ -940,7 +947,7 @@ async def test_completed_interaction_recovery_rehydrates_jsonb_tuple_fields(
             event=event.model_dump(mode="json"),
             created_at=created_at,
         )
-        for index, event in enumerate((started, completed))
+        for index, event in enumerate((started, frontier, completed))
     ]
 
     class Connection:
@@ -991,6 +998,11 @@ async def test_completed_interaction_recovery_rehydrates_jsonb_tuple_fields(
     assert recovered.query == "Recover this persisted answer."
     assert recovered.document == answer.document
     assert recovered.attribution == answer.attribution
+    assert [step["event"] for step in recovered.thinking_steps] == [
+        "run_started",
+        "run_completed",
+    ]
+    assert records[1].event == frontier.model_dump(mode="json")
     assert recovered.interaction_metadata is not None
     assert recovered.interaction_metadata["artifacts"] == [
         artifact.model_dump(mode="json")

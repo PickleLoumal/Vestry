@@ -21,7 +21,6 @@ from vestry.orchestrator.tool_runtime_state import (
 )
 from vestry.runtime.json_types import thaw_json_value
 
-USE_TOOL_NAME = "use_tool"
 _DISCOVERY_GRANT_SOURCES = frozenset({"exact", "browse", "bm25"})
 
 
@@ -126,38 +125,32 @@ def _matching_discriminated_union_errors(
     ):
         return None
     branches = error.validator_value
-    enum_fields = {
+    discriminants = {
         name
         for branch in branches
         for name, schema in branch.get("properties", {}).items()
-        if isinstance(schema, Mapping) and schema.get("enum")
+        if isinstance(schema, Mapping) and ("const" in schema or "enum" in schema)
     }
-    if not enum_fields:
+    if not discriminants:
         return None
 
-    def score(branch: Mapping[str, Any]) -> tuple[int, int, int]:
+    def matches(branch: Mapping[str, Any]) -> bool:
         properties = branch.get("properties", {})
-        choices = {
-            name: properties.get(name, {}).get("enum")
-            for name in enum_fields
+        return all(
+            Draft202012Validator(properties[name]).is_valid(error.instance[name])
             if name in error.instance
-        }
-        matches = sum(
-            values is not None and error.instance[name] in values
-            for name, values in choices.items()
-        )
-        return (
-            len(choices) - matches,
-            -matches,
-            -len(properties.keys() & error.instance.keys()),
+            else name not in branch.get("required", ())
+            for name in discriminants
+            if name in properties
         )
 
-    scores = [score(branch) for branch in branches]
-    best = min(scores)
+    selected = {index for index, branch in enumerate(branches) if matches(branch)}
+    if not selected:
+        return None
     return [
         child
         for child in error.context
-        if child.relative_schema_path and scores[child.relative_schema_path[0]] == best
+        if child.relative_schema_path and child.relative_schema_path[0] in selected
     ]
 
 
@@ -184,7 +177,7 @@ def _most_actionable_schema_error(
                 # A nullable branch's type failure does not explain what is wrong
                 # with a value that matched the other branch's type.
                 candidate.validator == "type",
-                {"additionalProperties": 0, "enum": 0, "required": 1}.get(
+                {"additionalProperties": 0, "enum": 0, "const": 0, "required": 1}.get(
                     str(candidate.validator), 2
                 ),
                 -len(candidate.absolute_path),
@@ -230,11 +223,17 @@ def _schema_error_summary(
             else "a required field is missing"
         )
     elif validator == "additionalProperties":
-        reason = "contains undeclared fields"
+        owner = render_json_path(tuple(error.absolute_path))
+        fields = json.dumps(
+            list(error.schema.get("properties", {})), ensure_ascii=False
+        )
+        reason = f"field is not declared; allowed fields on {owner} are {fields}"
     elif validator == "enum":
         reason = "expected one of " + json.dumps(
             error.validator_value, ensure_ascii=False
         )
+    elif validator == "const":
+        reason = "expected " + json.dumps(error.validator_value, ensure_ascii=False)
     else:
         reason = f"violates the declared {validator!r} constraint"
     return (
@@ -378,100 +377,22 @@ def resolve_effective_tool_call(
     registry = snapshot.registry
     resolved_request = snapshot.request
     provenance: dict[str, Any] | None = None
-    if wire_tool_name == USE_TOOL_NAME:
-        tool_ref = wire_arguments.get("tool_ref")
-        arguments = _normalize_schema_encoded_structures(
-            wire_arguments.get("arguments"),
-            {"type": "object"},
+    tool_def = registry.get(wire_tool_name)
+    if tool_def is None:
+        raise ToolInvocationResolutionError(
+            "unknown_tool", f"Unknown tool {wire_tool_name!r}."
         )
-        if not isinstance(tool_ref, str) or not tool_ref.strip():
-            raise ToolInvocationResolutionError(
-                "missing_tool_ref", "use_tool requires an exact tool_ref"
-            )
-        if not isinstance(arguments, dict):
-            raise ToolInvocationResolutionError(
-                "invalid_arguments_envelope", "use_tool arguments must be a JSON object"
-            )
-        # Prefer the versioned ref from tool_search. Also accept a bare
-        # canonical/alias name for searchable capabilities so a model that
-        # rediscovers the logical name after search does not fail closed as
-        # "not in catalog" — discovery grant still keys off the versioned ref.
-        tool_def = registry.resolve_ref(tool_ref)
-        if tool_def is None:
-            candidate = registry.get(tool_ref)
-            if candidate is not None and candidate.catalog.exposure == "searchable":
-                tool_def = candidate
-        if tool_def is None:
-            direct = registry.get(tool_ref.partition("@")[0])
-            if direct is not None and direct.catalog.exposure == "direct":
-                raise ToolInvocationResolutionError(
-                    "call_directly",
-                    f"Capability {direct.name!r} is direct; call its native tool name "
-                    "with the supplied native schema. "
-                    "Do not guess versioned references.",
-                    details={"tool_ref": direct.tool_ref},
-                )
-            raise ToolInvocationResolutionError(
-                "tool_unavailable",
-                f"Capability {tool_ref!r} is not present in the current catalog.",
-                details={
-                    "tool_ref": tool_ref,
-                    "catalog_revision": registry.catalog_revision,
-                },
-            )
-        if tool_def.catalog.exposure != "searchable":
-            raise ToolInvocationResolutionError(
-                "call_directly",
-                (
-                    f"Capability {tool_def.name!r} is direct; call it by its "
-                    "native tool name."
-                ),
-                details={"tool_ref": tool_def.tool_ref},
-            )
-        grant = runtime_state.capability_grant(tool_def.tool_ref)
+    tool_ref = tool_def.tool_ref
+    arguments = wire_arguments
+    if tool_def.catalog.exposure == "searchable":
+        grant = runtime_state.capability_grant(tool_ref)
         if grant is None:
             raise ToolInvocationResolutionError(
-                "capability_not_discovered",
-                (
-                    f"Capability {tool_def.tool_ref!r} must be returned by "
-                    "tool_search before use_tool can call it."
-                ),
-                details={"tool_ref": tool_def.tool_ref},
-            )
-        if grant.schema_digest != tool_def.schema_digest:
-            raise ToolInvocationResolutionError(
-                "schema_changed",
-                (
-                    f"Capability {tool_def.tool_ref!r} has an incompatible "
-                    "schema revision; search again and reconstruct the arguments."
-                ),
-                details={
-                    "tool_ref": tool_def.tool_ref,
-                    "granted_schema_digest": grant.schema_digest,
-                    "current_schema_digest": tool_def.schema_digest,
-                    "input_schema": thaw_json_value(tool_def.input_schema),
-                    "catalog_revision": registry.catalog_revision,
-                },
+                "search_required",
+                f"Discover {tool_def.name!r} with tool_search before calling it.",
+                details={"tool_ref": tool_ref},
             )
         provenance = grant.to_dict()
-        tool_ref = tool_def.tool_ref
-    else:
-        tool_def = registry.get(wire_tool_name)
-        if tool_def is None:
-            raise ToolInvocationResolutionError(
-                "unknown_tool", f"Unknown tool {wire_tool_name!r}."
-            )
-        if tool_def.catalog.exposure == "searchable":
-            raise ToolInvocationResolutionError(
-                "search_required",
-                (
-                    f"Capability {tool_def.name!r} is searchable; discover it "
-                    "with tool_search and call it through use_tool."
-                ),
-                details={"tool_ref": tool_def.tool_ref},
-            )
-        tool_ref = tool_def.tool_ref
-        arguments = wire_arguments
 
     if tool_def.catalog.readiness != "ready":
         raise ToolInvocationResolutionError(
@@ -500,16 +421,12 @@ def resolve_effective_tool_call(
     admitted = is_tool_admitted(tool_def, resolved_request)
     if (
         not admitted
-        and wire_tool_name == USE_TOOL_NAME
         and provenance is not None
         and resolved_request.mode == "chat"
         and resolved_request.automation_id is None
     ):
-        # A versioned discovery grant is the bounded Chat escape hatch promised
-        # by tool_search/use_tool. Ignore only the explicit-name allowlist that
-        # projected the current direct schemas; every other request policy
-        # (disabled tools, native/internal exposure, provider support, and
-        # tool-owned enablement) remains in force.
+        # Discovered Chat tools share the same admission checks as direct tools;
+        # discovery expands only the initial model-facing name selection.
         admitted = is_tool_admitted(
             tool_def,
             resolved_request,
@@ -537,7 +454,6 @@ def resolve_effective_tool_call(
 
 
 __all__ = [
-    "USE_TOOL_NAME",
     "EffectiveToolCall",
     "ToolInvocationResolutionError",
     "reconcile_discovery_grants",

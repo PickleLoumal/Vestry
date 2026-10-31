@@ -170,6 +170,8 @@ def _sanitize_chat_input_items(
                 value = raw.get(key)
                 if isinstance(value, (str, int)):
                     file_item[key] = value
+            if isinstance(raw.get("table"), dict):
+                file_item["table"] = raw["table"]
             if all(
                 key in file_item
                 for key in (
@@ -764,9 +766,11 @@ class TurnContextSnapshot:
             business_date_scope(date.fromisoformat(self.business_date)),
         ):
             if include_proposal_context:
-                from vestry.agents.ledger import proposal_runtime_context
+                from vestry.application.services.ledger_commands.context import (
+                    command_request_scope,
+                )
 
-                with proposal_runtime_context(
+                with command_request_scope(
                     session_id=self.session_id or "",
                     actor=self.actor or "anonymous",
                 ):

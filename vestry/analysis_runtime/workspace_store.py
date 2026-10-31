@@ -13,7 +13,6 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
-from decimal import Decimal
 from pathlib import Path
 from typing import BinaryIO
 
@@ -31,7 +30,6 @@ from vestry.analysis_runtime.contracts import (
     AnalysisWorkspaceFile,
     AnalysisWorkspaceScope,
     analysis_data_manifest_sha256,
-    materialize_analysis_values,
     sha256_hex,
 )
 from vestry.canonical_json import canonical_json_bytes
@@ -188,21 +186,22 @@ class AnalysisWorkspaceStore:
         workspace = self._workspace_path(scope.workspace_id)
         workspace.mkdir(parents=True, exist_ok=True, mode=0o700)
         scope_path = workspace / "scope.json"
-        scope_bytes = canonical_json_bytes(scope.model_dump(mode="json"))
+        identity = scope.model_dump(mode="json")
         if scope_path.exists():
-            if scope_path.read_bytes() != scope_bytes:
+            stored = json.loads(scope_path.read_bytes())
+            if any(stored.get(key) != value for key, value in identity.items()):
                 raise AnalysisWorkspaceError("analysis workspace scope changed")
         else:
-            _atomic_write(scope_path, scope_bytes)
+            _atomic_write(scope_path, canonical_json_bytes(identity))
 
         work_dir = workspace / "work"
         data_dir = workspace / "data"
         receipts_dir = workspace / "receipts"
         execution_dir = workspace / "executions" / execution_id
         outputs_dir = execution_dir / "outputs"
-        home_dir = execution_dir / "home"
-        tmp_dir = execution_dir / "tmp"
-        for directory in (work_dir, data_dir, receipts_dir):
+        home_dir = work_dir
+        tmp_dir = workspace / "tmp"
+        for directory in (work_dir, data_dir, receipts_dir, tmp_dir):
             directory.mkdir(parents=True, exist_ok=True, mode=0o700)
 
         existing = {item.relative_path: item for item in self.data_bindings(scope)}
@@ -221,8 +220,7 @@ class AnalysisWorkspaceStore:
         )
 
         self.enforce_workspace_limit(scope.workspace_id)
-        for directory in (outputs_dir, home_dir, tmp_dir):
-            directory.mkdir(parents=True, exist_ok=False, mode=0o700)
+        outputs_dir.mkdir(parents=True, exist_ok=False, mode=0o700)
         workspace_files = self.workspace_files(work_dir)
         os.utime(workspace, None)
         return (
@@ -290,6 +288,13 @@ class AnalysisWorkspaceStore:
                     output.flush()
                     os.fsync(output.fileno())
 
+                from vestry.analysis_runtime.tabular import describe_table
+
+                table = describe_table(
+                    temporary, filename=relative_path, media_type=media_type
+                )
+                if table is not None:
+                    metadata = {**metadata, "table": table}
                 binding = AnalysisDataBinding(
                     source_id=source_id,
                     relative_path=relative_path,
@@ -959,68 +964,16 @@ class AnalysisWorkspaceStore:
             raise
 
     def read_structured_output(
-        self,
-        layout: WorkspaceLayout,
-        *,
-        data_files: tuple[AnalysisDataBinding, ...] = (),
-        input_paths: dict[str, str] | None = None,
-    ) -> tuple[AnalysisStructuredOutput, tuple[str, ...]]:
+        self, layout: WorkspaceLayout
+    ) -> AnalysisStructuredOutput:
         try:
             handle = self.open_generated_file(layout.outputs_dir, "results.json")
         except FileNotFoundError:
-            return AnalysisStructuredOutput(), ()
+            return AnalysisStructuredOutput()
         with handle:
-            # JSON numeric parameters must not pass through binary floats.
-            # Normalize only new result values; receipts keep decimal strings.
-            payload = json.loads(handle.read(), parse_float=Decimal)
-            value_errors: tuple[str, ...] = ()
-            # This former model-authored enum never validated comparability.
-            # Discard it only at program ingestion, preserving historical receipt
-            # deserialization and all remaining strict output validation.
-            if isinstance(payload, dict) and isinstance(payload.get("values"), list):
-                for value in payload["values"]:
-                    if isinstance(value, dict):
-                        # Commands and direct results use one flat recipe.
-                        # Lower it once to the receipt's source-bound derivation;
-                        # stored receipts are decoded separately and unchanged.
-                        if "derivation" in value:
-                            raise ValueError(
-                                "Put expression and inputs directly on the result value"
-                            )
-                        if "expression" in value:
-                            value["derivation"] = {
-                                key: value.pop(key)
-                                for key in (
-                                    "expression",
-                                    "inputs",
-                                    "precision",
-                                    "rounding_mode",
-                                )
-                                if key in value
-                            }
-                        value.pop("scope_relation", None)
-                        number = value.get("value")
-                        if type(number) in (int, Decimal):
-                            number = Decimal(number)
-                            if number.is_finite() and (
-                                abs(number.as_tuple().exponent)
-                                + len(number.as_tuple().digits)
-                                + 2
-                                > self.policy.max_file_bytes
-                            ):
-                                raise AnalysisWorkspaceResourceLimitError(
-                                    "numeric output exceeds the file size limit"
-                                )
-                            value["value"] = format(number, "f")
-                payload["values"], _, value_errors = materialize_analysis_values(
-                    payload["values"],
-                    data_files=data_files,
-                    input_paths=input_paths or {},
-                )
-            structured = AnalysisStructuredOutput.model_validate_json(
-                json.dumps(payload, ensure_ascii=False, allow_nan=False), strict=True
+            return AnalysisStructuredOutput.model_validate_json(
+                handle.read(), strict=True
             )
-            return structured, value_errors
 
     def materialize_artifacts(
         self,
@@ -1120,13 +1073,15 @@ class AnalysisWorkspaceStore:
         )
 
     def persist_terminal(self, result: AnalysisExecutionResult) -> None:
-        self._publish_artifacts(result)
+        payload = result.model_dump(mode="json")
+        serialized = canonical_json_bytes(payload)
+        self._publish_artifacts(payload, serialized)
         path = (
             self._workspace_path(result.workspace_id)
             / "receipts"
             / f"{result.execution_id}.json"
         )
-        _atomic_write(path, canonical_json_bytes(result.model_dump(mode="json")))
+        _atomic_write(path, serialized)
         os.utime(self._workspace_path(result.workspace_id), None)
 
     def terminal_result(
@@ -1147,13 +1102,13 @@ class AnalysisWorkspaceStore:
         root = self._workspace_path(session_scope_id)
         return self._contained(root, f"artifacts/{workspace_id}/{execution_id}")
 
-    def _publish_artifacts(self, result: AnalysisExecutionResult) -> None:
-        if not result.artifacts or result.receipt is None:
+    def _publish_artifacts(self, payload: dict, serialized: bytes) -> None:
+        if not payload.get("artifacts") or payload.get("receipt") is None:
             return
-        scope = result.workspace_scope.session_scope_id
+        scope = payload["workspace_scope"]["session_scope_id"]
         with self._locked_sessions(scope):
             destination = self._published_execution(
-                scope, result.workspace_id, result.execution_id
+                scope, payload["workspace_id"], payload["execution_id"]
             )
             if destination.exists():
                 return
@@ -1162,20 +1117,20 @@ class AnalysisWorkspaceStore:
                 tempfile.mkdtemp(prefix=".publish-", dir=destination.parent)
             )
             outputs = (
-                self._workspace_path(result.workspace_id)
+                self._workspace_path(payload["workspace_id"])
                 / "executions"
-                / result.execution_id
+                / payload["execution_id"]
                 / "outputs"
             )
             try:
-                for artifact in result.artifacts:
+                for artifact in payload["artifacts"]:
                     target = self._contained(
-                        temporary / "files", artifact.relative_path
+                        temporary / "files", artifact["relative_path"]
                     )
                     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                     with (
                         self.open_generated_file(
-                            outputs, artifact.relative_path
+                            outputs, artifact["relative_path"]
                         ) as source,
                         target.open("wb") as sink,
                     ):
@@ -1188,15 +1143,15 @@ class AnalysisWorkspaceStore:
                         sink.flush()
                         os.fsync(sink.fileno())
                     if (
-                        digest.hexdigest() != artifact.sha256
-                        or size != artifact.byte_length
+                        digest.hexdigest() != artifact["sha256"]
+                        or size != artifact["byte_length"]
                     ):
                         raise AnalysisWorkspaceError(
                             "published artifact content changed"
                         )
                 _atomic_write(
                     temporary / "_receipt.json",
-                    canonical_json_bytes(result.model_dump(mode="json")),
+                    serialized,
                 )
                 os.replace(temporary, destination)
             finally:
@@ -1209,10 +1164,8 @@ class AnalysisWorkspaceStore:
         if marker.exists():
             return
         for receipt in self.root.glob("*/receipts/*.json"):
-            result = AnalysisExecutionResult.model_validate_json(
-                receipt.read_bytes(), strict=True
-            )
-            self._publish_artifacts(result)
+            serialized = receipt.read_bytes()
+            self._publish_artifacts(json.loads(serialized), serialized)
         _atomic_write(marker, b"1\n")
 
     def published_artifacts(
@@ -1224,16 +1177,14 @@ class AnalysisWorkspaceStore:
             for path in sorted(root.glob("*/*/_receipt.json")):
                 if path.parent.name.startswith(".publish-"):
                     continue
-                result = AnalysisExecutionResult.model_validate_json(
-                    path.read_bytes(), strict=True
-                )
+                result = json.loads(path.read_bytes())
                 artifacts.extend(
                     AnalysisStoredArtifact(
-                        workspace_id=result.workspace_id,
-                        execution_id=result.execution_id,
-                        artifact=artifact,
+                        workspace_id=result["workspace_id"],
+                        execution_id=result["execution_id"],
+                        artifact=AnalysisArtifact.model_validate(artifact),
                     )
-                    for artifact in result.artifacts
+                    for artifact in result["artifacts"]
                 )
         return tuple(artifacts)
 
@@ -1248,18 +1199,21 @@ class AnalysisWorkspaceStore:
         directory = self._published_execution(
             expected_session_scope_id, workspace_id, execution_id
         )
-        result = AnalysisExecutionResult.model_validate_json(
-            (directory / "_receipt.json").read_bytes(), strict=True
-        )
-        if result.workspace_scope.session_scope_id != expected_session_scope_id:
+        result = json.loads((directory / "_receipt.json").read_bytes())
+        if result["workspace_scope"]["session_scope_id"] != expected_session_scope_id:
             raise PermissionError("analysis artifact belongs to another session")
         artifact = next(
-            (item for item in result.artifacts if item.artifact_id == artifact_id), None
+            (
+                item
+                for item in result["artifacts"]
+                if item["artifact_id"] == artifact_id
+            ),
+            None,
         )
         if artifact is None:
             raise FileNotFoundError("analysis artifact does not exist")
-        return artifact, self.open_generated_file(
-            directory / "files", artifact.relative_path
+        return AnalysisArtifact.model_validate(artifact), self.open_generated_file(
+            directory / "files", artifact["relative_path"]
         )
 
     def enforce_workspace_limit(self, workspace_id: str) -> None:
@@ -1284,14 +1238,11 @@ class AnalysisWorkspaceStore:
             if not candidate.is_dir() or not scope_path.exists():
                 continue
             try:
-                scope = AnalysisWorkspaceScope.model_validate_json(
-                    scope_path.read_bytes(),
-                    strict=True,
-                )
+                scope = json.loads(scope_path.read_bytes())
             except (OSError, ValueError):
                 continue
-            if scope.session_scope_id == session_scope_id:
-                matches.append(scope.workspace_id)
+            if scope.get("session_scope_id") == session_scope_id:
+                matches.append(scope["workspace_id"])
         if self._workspace_path(session_scope_id).exists():
             matches.append(session_scope_id)
         return tuple(sorted(matches))
