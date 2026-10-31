@@ -25,6 +25,8 @@ import { toastIcons } from '@/components/ui/toast-icons'
 import { VestrySelectionMenuShell } from '@/components/ui/vestry-selection-menu'
 import { customFetch, customFetchBlob } from '@/shared/api/fetcher'
 import { NavigationIcon } from '@/components/icons/NavigationIcon'
+import { File01Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import * as Popover from '@radix-ui/react-popover'
 import {
   type MotionValue,
@@ -95,8 +97,13 @@ export function ChatSourceAttachment({ file }: { file: ChatWorkspaceFile }) {
   const workspace = useContext(PreviewContext)
   const csv = isCsvAttachment(file)
   return (
-    <div className="flex w-full min-w-0 items-center gap-3 rounded-xl border border-border bg-background p-3">
-      <ChatAttachmentIcon file={file} />
+    <div className="flex h-[76px] w-full min-w-0 items-center gap-5 overflow-hidden rounded-xl border border-border bg-background px-5">
+      <span
+        aria-hidden="true"
+        className="cw-result-file-icon mt-6 flex h-[64px] w-[60px] shrink-0 items-start justify-center rounded-t-[10px] pt-5"
+      >
+        <HugeiconsIcon icon={File01Icon} size={16} strokeWidth={1.4} />
+      </span>
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="truncate text-sm font-medium text-strong" title={file.name}>
           {file.name}
