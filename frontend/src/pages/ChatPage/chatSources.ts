@@ -1,6 +1,7 @@
 import type { ChatMessage } from './types'
 import { readableMemory } from '@/components/memory/MemoryContent'
 import type { WikiSource } from '@/shared/api/generated/model'
+import { gmailMessages, gmailPreview, gmailPreviewFromUrl, preferGmailPreview, type GmailPreview } from '@/lib/gmailPreview'
 
 export interface ChatSourceBrowseEntry {
   url: string
@@ -9,7 +10,9 @@ export interface ChatSourceBrowseEntry {
   body?: string
   summary?: string
   sources?: WikiSource[]
-  kind?: 'memory' | 'conversation'
+  kind?: 'memory' | 'conversation' | 'gmail' | 'skill'
+  resource?: string
+  gmail?: GmailPreview
   referenceId?: string
 }
 
@@ -30,6 +33,12 @@ function sourcesForMessage(message: SourceMessage): ChatSourceBrowseEntry[] {
       if (!['https:', 'http:'].includes(url.protocol)) return
       const title = typeof rawTitle === 'string' && rawTitle.trim() ? rawTitle.trim() : null
       const previous = entries.get(url.href)
+      const linkedMail = gmailPreviewFromUrl(url.href, title)
+      const gmail = linkedMail ? preferGmailPreview(previous?.gmail, linkedMail) : previous?.gmail
+      if (gmail) {
+        entries.set(url.href, { url: url.href, domain: 'Gmail', kind: 'gmail', title: gmail.subject, gmail })
+        return
+      }
       entries.set(url.href, {
         url: url.href,
         domain: url.hostname.replace(/^www\./, ''),
@@ -50,6 +59,15 @@ function sourcesForMessage(message: SourceMessage): ChatSourceBrowseEntry[] {
     add(evidence.metadata?.url, title)
   }
   for (const item of message.runTimeline ?? []) {
+    if (item.kind === 'tool' && item.toolName.startsWith('gmail_')) {
+      for (const mail of gmailMessages(item.details?.output)) {
+        const preview = gmailPreview(mail)
+        if (!preview) continue
+        const url = preview.url ?? `gmail:${preview.id}`
+        const gmail = preferGmailPreview(entries.get(url)?.gmail, preview)
+        entries.set(url, { url, domain: 'Gmail', kind: 'gmail', title: gmail.subject, gmail })
+      }
+    }
     if (item.kind === 'work_activity' && item.activityKey === 'web_search') {
       for (const source of item.details?.sources ?? []) add(source.url, source.title)
     }
@@ -121,10 +139,13 @@ export function collectChatSources(messages: SourceMessage[]): ChatSourceBrowseE
   for (const message of messages) {
     for (const source of sourcesForMessage(message)) {
       const previous = entries.get(source.url)
+      const gmail = source.gmail
+        ? preferGmailPreview(previous?.gmail, source.gmail) : previous?.gmail
       entries.set(source.url, {
         ...source,
         title: source.title ?? previous?.title ?? null,
         ...((source.body ?? previous?.body) ? { body: source.body ?? previous?.body } : {}),
+        ...(gmail ? { kind: 'gmail', gmail, title: gmail.subject } : {}),
       })
     }
   }

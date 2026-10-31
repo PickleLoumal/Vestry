@@ -1,4 +1,5 @@
 import { gmailCitationPreview } from './gmailCitationPreview'
+import { ChatSourceLink } from '@/components/chat/ChatSourceLink'
 import { pluginForSource } from '@/lib/pluginPresentation'
 import { SourceFavicon } from './SourceFavicon'
 import { webCitationExcerpt } from './webCitationExcerpt'
@@ -1248,14 +1249,14 @@ const ExternalEvidenceDetails = ({
   const capturedAt = item.captured_at ?? source?.captured_at ?? null
   if (item.source === 'web') {
     return url && /^https?:\/\//i.test(url) ? (
-      <a
+      <ChatSourceLink
         href={url}
         target="_blank"
         rel="noopener noreferrer"
         className="block break-all text-[13px] font-normal leading-[18px] text-secondary-text hover:underline"
       >
         {url}
-      </a>
+      </ChatSourceLink>
     ) : (
       <span className="text-[13px] font-normal leading-[18px] text-secondary-text">
         Source URL unavailable
@@ -1730,7 +1731,7 @@ const SourceCitation = ({ evidence, context, sentence, edgeIds }: {
           <span>{sources.length} sources</span>
         </span>
       </div> : null}
-      {selected.url ? <a href={selected.url.href} target="_blank" rel="noreferrer" className="block p-3 outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-subtle">{card}</a> : <div className="p-3">{card}</div>}
+      {selected.url ? <ChatSourceLink href={selected.url.href} target="_blank" rel="noreferrer" className="block p-3 outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-subtle">{card}</ChatSourceLink> : <div className="p-3">{card}</div>}
     </PopoverContent>
   </Popover>
 }
@@ -2539,7 +2540,7 @@ const renderInline = (inline: InlineNode, context: RenderContext, path: string):
     }
     return (
       <Marked key={path} marks={inline.marks}>
-        <a
+        <ChatSourceLink
           href={inline.href}
           title={inline.title ?? undefined}
           target={inline.href.startsWith('http') ? '_blank' : undefined}
@@ -2547,7 +2548,7 @@ const renderInline = (inline: InlineNode, context: RenderContext, path: string):
           className={answerPresentation.link}
         >
           {inline.text}
-        </a>
+        </ChatSourceLink>
       </Marked>
     )
   }

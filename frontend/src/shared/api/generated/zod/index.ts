@@ -39900,186 +39900,325 @@ export const ListAccessRequestsAdminLandingAccessRequestsGetResponse = zod.objec
   total: zod.number(),
 })
 
-
-
 /**
  * @summary Settings
  */
 export const SettingsPluginsGmailSettingsGetHeader = zod.object({
-  "authorization": zod.union([zod.string(),zod.null()]).optional()
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-
-
-export const settingsPluginsGmailSettingsGetResponsePreferencesEnabledDefault = true;
-
-
-export const settingsPluginsGmailSettingsGetResponsePreferencesDefaultToolsApprovalModeDefault = `auto`;
-
-
-export const settingsPluginsGmailSettingsGetResponsePreferencesToolsEnabledDefault = true;
-
-
+export const settingsPluginsGmailSettingsGetResponsePreferencesEnabledDefault = true
+export const settingsPluginsGmailSettingsGetResponsePreferencesDefaultToolsApprovalModeDefault = `auto`
+export const settingsPluginsGmailSettingsGetResponsePreferencesToolsEnabledDefault = true
 
 export const SettingsPluginsGmailSettingsGetResponse = zod.object({
-  "preferences": zod.object({
-  "enabled": zod.boolean().default(settingsPluginsGmailSettingsGetResponsePreferencesEnabledDefault),
-  "default_tools_approval_mode": zod.enum(['auto', 'prompt', 'writes', 'approve']).default(settingsPluginsGmailSettingsGetResponsePreferencesDefaultToolsApprovalModeDefault),
-  "tools": zod.record(zod.string(), zod.object({
-  "enabled": zod.boolean().default(settingsPluginsGmailSettingsGetResponsePreferencesToolsEnabledDefault),
-  "approval_mode": zod.union([zod.enum(['auto', 'prompt', 'writes', 'approve']),zod.null()]).optional()
-})).optional()
-}),
-  "tools": zod.array(zod.object({
-  "name": zod.string(),
-  "description": zod.string(),
-  "read_only": zod.boolean()
-}))
+  preferences: zod.object({
+    enabled: zod
+      .boolean()
+      .default(settingsPluginsGmailSettingsGetResponsePreferencesEnabledDefault),
+    default_tools_approval_mode: zod
+      .enum(['auto', 'prompt', 'writes', 'approve'])
+      .default(settingsPluginsGmailSettingsGetResponsePreferencesDefaultToolsApprovalModeDefault),
+    tools: zod
+      .record(
+        zod.string(),
+        zod.object({
+          enabled: zod
+            .boolean()
+            .default(settingsPluginsGmailSettingsGetResponsePreferencesToolsEnabledDefault),
+          approval_mode: zod
+            .union([zod.enum(['auto', 'prompt', 'writes', 'approve']), zod.null()])
+            .optional(),
+        })
+      )
+      .optional(),
+  }),
+  tools: zod.array(
+    zod.object({
+      name: zod.string(),
+      description: zod.string(),
+      read_only: zod.boolean(),
+    })
+  ),
 })
-
-
-
 
 /**
  * @summary Update Settings
  */
 export const UpdateSettingsPluginsGmailSettingsPutHeader = zod.object({
-  "authorization": zod.union([zod.string(),zod.null()]).optional()
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-
-
-export const updateSettingsPluginsGmailSettingsPutBodyEnabledDefault = true;
-
-
-export const updateSettingsPluginsGmailSettingsPutBodyDefaultToolsApprovalModeDefault = `auto`;
-
-
-export const updateSettingsPluginsGmailSettingsPutBodyToolsEnabledDefault = true;
-
-
+export const updateSettingsPluginsGmailSettingsPutBodyEnabledDefault = true
+export const updateSettingsPluginsGmailSettingsPutBodyDefaultToolsApprovalModeDefault = `auto`
+export const updateSettingsPluginsGmailSettingsPutBodyToolsEnabledDefault = true
 
 export const UpdateSettingsPluginsGmailSettingsPutBody = zod.object({
-  "enabled": zod.boolean().default(updateSettingsPluginsGmailSettingsPutBodyEnabledDefault),
-  "default_tools_approval_mode": zod.enum(['auto', 'prompt', 'writes', 'approve']).default(updateSettingsPluginsGmailSettingsPutBodyDefaultToolsApprovalModeDefault),
-  "tools": zod.record(zod.string(), zod.object({
-  "enabled": zod.boolean().default(updateSettingsPluginsGmailSettingsPutBodyToolsEnabledDefault),
-  "approval_mode": zod.union([zod.enum(['auto', 'prompt', 'writes', 'approve']),zod.null()]).optional()
-})).optional()
+  enabled: zod.boolean().default(updateSettingsPluginsGmailSettingsPutBodyEnabledDefault),
+  default_tools_approval_mode: zod
+    .enum(['auto', 'prompt', 'writes', 'approve'])
+    .default(updateSettingsPluginsGmailSettingsPutBodyDefaultToolsApprovalModeDefault),
+  tools: zod
+    .record(
+      zod.string(),
+      zod.object({
+        enabled: zod
+          .boolean()
+          .default(updateSettingsPluginsGmailSettingsPutBodyToolsEnabledDefault),
+        approval_mode: zod
+          .union([zod.enum(['auto', 'prompt', 'writes', 'approve']), zod.null()])
+          .optional(),
+      })
+    )
+    .optional(),
 })
 
-
-
-export const updateSettingsPluginsGmailSettingsPutResponseEnabledDefault = true;
-
-
-export const updateSettingsPluginsGmailSettingsPutResponseDefaultToolsApprovalModeDefault = `auto`;
-
-
-export const updateSettingsPluginsGmailSettingsPutResponseToolsEnabledDefault = true;
-
-
+export const updateSettingsPluginsGmailSettingsPutResponseEnabledDefault = true
+export const updateSettingsPluginsGmailSettingsPutResponseDefaultToolsApprovalModeDefault = `auto`
+export const updateSettingsPluginsGmailSettingsPutResponseToolsEnabledDefault = true
 
 export const UpdateSettingsPluginsGmailSettingsPutResponse = zod.object({
-  "enabled": zod.boolean().default(updateSettingsPluginsGmailSettingsPutResponseEnabledDefault),
-  "default_tools_approval_mode": zod.enum(['auto', 'prompt', 'writes', 'approve']).default(updateSettingsPluginsGmailSettingsPutResponseDefaultToolsApprovalModeDefault),
-  "tools": zod.record(zod.string(), zod.object({
-  "enabled": zod.boolean().default(updateSettingsPluginsGmailSettingsPutResponseToolsEnabledDefault),
-  "approval_mode": zod.union([zod.enum(['auto', 'prompt', 'writes', 'approve']),zod.null()]).optional()
-})).optional()
+  enabled: zod.boolean().default(updateSettingsPluginsGmailSettingsPutResponseEnabledDefault),
+  default_tools_approval_mode: zod
+    .enum(['auto', 'prompt', 'writes', 'approve'])
+    .default(updateSettingsPluginsGmailSettingsPutResponseDefaultToolsApprovalModeDefault),
+  tools: zod
+    .record(
+      zod.string(),
+      zod.object({
+        enabled: zod
+          .boolean()
+          .default(updateSettingsPluginsGmailSettingsPutResponseToolsEnabledDefault),
+        approval_mode: zod
+          .union([zod.enum(['auto', 'prompt', 'writes', 'approve']), zod.null()])
+          .optional(),
+      })
+    )
+    .optional(),
 })
-
-
-
 
 /**
  * @summary Status
  */
 export const StatusPluginsGmailGetHeader = zod.object({
-  "authorization": zod.union([zod.string(),zod.null()]).optional()
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
-
-
 
 export const StatusPluginsGmailGetResponse = zod.object({
-  "available": zod.boolean(),
-  "status": zod.enum(['connected', 'disconnected', 'reauth_required']),
-  "email": zod.union([zod.string(),zod.null()])
+  available: zod.boolean(),
+  status: zod.enum(['connected', 'disconnected', 'reauth_required']),
+  email: zod.union([zod.string(), zod.null()]),
 })
-
-
-
 
 /**
  * @summary Disconnect
  */
 export const DisconnectPluginsGmailDeleteHeader = zod.object({
-  "authorization": zod.union([zod.string(),zod.null()]).optional()
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
-
-
 
 export const DisconnectPluginsGmailDeleteResponse = zod.object({
-  "remote_revocation_confirmed": zod.boolean()
+  remote_revocation_confirmed: zod.boolean(),
 })
-
-
-
 
 /**
  * @summary Login
  */
 export const LoginPluginsGmailLoginPostHeader = zod.object({
-  "authorization": zod.union([zod.string(),zod.null()]).optional()
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
-
-
 
 export const LoginPluginsGmailLoginPostResponse = zod.object({
-  "id": zod.string(),
-  "authorization_url": zod.string()
+  id: zod.string(),
+  authorization_url: zod.string(),
 })
-
-
-
 
 /**
  * @summary Login Status
  */
 export const LoginStatusPluginsGmailLoginAttemptIdGetParams = zod.object({
-  "attempt_id": zod.string()
+  attempt_id: zod.string(),
 })
-
-
 
 export const LoginStatusPluginsGmailLoginAttemptIdGetHeader = zod.object({
-  "authorization": zod.union([zod.string(),zod.null()]).optional()
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
-
-
 
 export const LoginStatusPluginsGmailLoginAttemptIdGetResponse = zod.object({
-  "id": zod.string(),
-  "status": zod.enum(['pending', 'completed', 'failed', 'cancelled']),
-  "error": zod.union([zod.string(),zod.null()])
+  id: zod.string(),
+  status: zod.enum(['pending', 'completed', 'failed', 'cancelled']),
+  error: zod.union([zod.string(), zod.null()]),
 })
-
-
-
 
 /**
  * @summary Cancel Login
  */
 export const CancelLoginPluginsGmailLoginAttemptIdDeleteParams = zod.object({
-  "attempt_id": zod.string()
+  attempt_id: zod.string(),
 })
-
-
 
 export const CancelLoginPluginsGmailLoginAttemptIdDeleteHeader = zod.object({
-  "authorization": zod.union([zod.string(),zod.null()]).optional()
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-
-
 export const CancelLoginPluginsGmailLoginAttemptIdDeleteResponse = zod.void()
+
+/**
+ * Read one email explicitly opened by the user, without a model turn.
+ * @summary Preview Message
+ */
+export const PreviewMessagePluginsGmailMessagesMessageIdGetParams = zod.object({
+  message_id: zod.string(),
+})
+
+export const PreviewMessagePluginsGmailMessagesMessageIdGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const previewMessagePluginsGmailMessagesMessageIdGetResponseSnippetDefault = ``
+export const previewMessagePluginsGmailMessagesMessageIdGetResponseFormatDefault = `full`
+export const previewMessagePluginsGmailMessagesMessageIdGetResponsePayloadOnePartIdDefault = ``
+export const previewMessagePluginsGmailMessagesMessageIdGetResponsePayloadOneFilenameDefault = ``
+export const previewMessagePluginsGmailMessagesMessageIdGetResponsePayloadOneBodySizeDefault = 0
+
+export const PreviewMessagePluginsGmailMessagesMessageIdGetResponse = zod
+  .object({
+    id: zod.union([zod.string(), zod.null()]).optional(),
+    thread_id: zod.union([zod.string(), zod.null()]).optional(),
+    label_ids: zod.array(zod.string()).optional(),
+    snippet: zod
+      .string()
+      .default(previewMessagePluginsGmailMessagesMessageIdGetResponseSnippetDefault),
+    internal_date: zod.union([zod.string(), zod.null()]).optional(),
+    raw: zod.union([zod.string(), zod.null()]).optional(),
+    url: zod.union([zod.string(), zod.null()]).optional(),
+    format: zod
+      .string()
+      .default(previewMessagePluginsGmailMessagesMessageIdGetResponseFormatDefault),
+    payload: zod
+      .union([
+        zod.object({
+          part_id: zod
+            .string()
+            .default(previewMessagePluginsGmailMessagesMessageIdGetResponsePayloadOnePartIdDefault),
+          mime_type: zod.string(),
+          filename: zod
+            .string()
+            .default(
+              previewMessagePluginsGmailMessagesMessageIdGetResponsePayloadOneFilenameDefault
+            ),
+          headers: zod
+            .array(
+              zod.object({
+                name: zod.string(),
+                value: zod.string(),
+              })
+            )
+            .optional(),
+          body: zod.object({
+            size: zod
+              .number()
+              .default(
+                previewMessagePluginsGmailMessagesMessageIdGetResponsePayloadOneBodySizeDefault
+              ),
+            attachment_id: zod.union([zod.string(), zod.null()]).optional(),
+            content: zod.union([zod.string(), zod.null()]).optional(),
+            base64_url_content: zod.union([zod.string(), zod.null()]).optional(),
+          }),
+          parts: zod.array(zod.unknown()).optional(),
+        }),
+        zod.null(),
+      ])
+      .optional(),
+    history_id: zod.union([zod.string(), zod.null()]).optional(),
+    size_estimate: zod.union([zod.number(), zod.null()]).optional(),
+    classification_label_values: zod
+      .union([
+        zod.array(
+          zod.object({
+            label_id: zod.string(),
+            fields: zod
+              .union([
+                zod.array(
+                  zod.object({
+                    field_id: zod.string(),
+                    selection: zod.union([zod.string(), zod.null()]).optional(),
+                  })
+                ),
+                zod.null(),
+              ])
+              .optional(),
+          })
+        ),
+        zod.null(),
+      ])
+      .optional(),
+  })
+  .describe('The same normalized message returned by the native Gmail read tool.')
+
+/**
+ * Open an attachment through the same session file owner used by Gmail tools.
+ * @summary Preview Attachment
+ */
+export const PreviewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostParams = zod.object({
+  session_id: zod.string(),
+})
+
+export const PreviewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const PreviewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostBody = zod.object({
+  message_id: zod.string(),
+  attachment_id: zod.union([zod.string(), zod.null()]).optional(),
+  filename: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostResponseIdMax = 96
+
+export const previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostResponseIdRegExp =
+  new RegExp('^[A-Za-z0-9][A-Za-z0-9._-]*$')
+export const previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostResponseNameMax = 255
+
+export const previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostResponseMediaTypeMax = 255
+
+export const previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostResponseSourceIdMax = 128
+
+export const previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostResponseSha256RegExp =
+  new RegExp('^[a-f0-9]{64}$')
+export const previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostResponseByteLengthMin = 0
+
+export const previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostResponseContentHrefMax = 1024
+
+export const PreviewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostResponse = zod
+  .object({
+    id: zod
+      .string()
+      .min(1)
+      .max(previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostResponseIdMax)
+      .regex(previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostResponseIdRegExp),
+    name: zod
+      .string()
+      .min(1)
+      .max(previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostResponseNameMax),
+    mediaType: zod
+      .string()
+      .min(1)
+      .max(previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostResponseMediaTypeMax),
+    sourceId: zod
+      .string()
+      .min(1)
+      .max(previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostResponseSourceIdMax),
+    relativePath: zod.string().min(1),
+    sha256: zod
+      .string()
+      .regex(previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostResponseSha256RegExp),
+    byteLength: zod
+      .number()
+      .min(previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostResponseByteLengthMin),
+    contentHref: zod
+      .string()
+      .min(1)
+      .max(previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostResponseContentHrefMax),
+  })
+  .describe('An immutable upload or published artifact in the authenticated Chat workspace.')

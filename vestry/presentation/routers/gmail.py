@@ -1,15 +1,20 @@
 """Authenticated native Gmail connection controls. Tokens never leave this owner."""
 
 from typing import Annotated, Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 
-from vestry.plugins.gmail.contracts import CATALOG
+from vestry.analysis_runtime import AnalysisWorkspaceService
+from vestry.plugins.gmail.contracts import CATALOG, Message, ReadAttachment
 from vestry.plugins.gmail.credentials import GmailError
 from vestry.plugins.gmail.policy import GmailPreferences
 from vestry.plugins.gmail.runtime import get_gmail_auth
+from vestry.plugins.gmail.service import GmailService
 from vestry.presentation.dependencies.auth import CurrentUser, get_current_user
+from vestry.presentation.dependencies import get_analysis_workspace_service
+from vestry.presentation.schemas.ws import ChatAttachmentReferenceModel
 
 router = APIRouter(prefix="/plugins/gmail", tags=["Gmail Connection"])
 User = Annotated[CurrentUser, Depends(get_current_user)]
@@ -45,6 +50,62 @@ class GmailToolSummary(BaseModel):
 class GmailSettingsResponse(BaseModel):
     preferences: GmailPreferences
     tools: list[GmailToolSummary]
+
+
+class GmailMessagePreview(Message):
+    """The same normalized message returned by the native Gmail read tool."""
+
+
+@router.post("/sessions/{session_id}/attachments", response_model=ChatAttachmentReferenceModel)
+async def preview_attachment(
+    session_id: str,
+    payload: ReadAttachment,
+    user: User,
+    workspace: Annotated[AnalysisWorkspaceService, Depends(get_analysis_workspace_service)],
+):
+    """Open an attachment through the same session file owner used by Gmail tools."""
+    auth = get_gmail_auth()
+    preferences = auth.preferences(user.actor)
+    preference = preferences.tools.get("read_attachment")
+    if not preferences.enabled or (preference and not preference.enabled):
+        raise HTTPException(status_code=403, detail={"code": "gmail_read_disabled"})
+    try:
+        result = await GmailService(auth, user.actor, session_id, workspace).execute(
+            "read_attachment", payload.model_dump(exclude_none=True)
+        )
+    except GmailError as exc:
+        raise error(exc) from None
+    attachment = result["attachment"]
+    source_id = attachment["source_id"]
+    return ChatAttachmentReferenceModel(
+        id=source_id,
+        name=attachment["filename"],
+        mediaType=attachment["mime_type"],
+        sourceId=source_id,
+        relativePath=attachment["path"].removeprefix("/data/"),
+        sha256=attachment["sha256"],
+        byteLength=attachment["size"],
+        contentHref=(f"/agents/sessions/{quote(session_id, safe='')}/attachments/"
+                     f"{quote(source_id, safe='')}/content"),
+    )
+
+
+@router.get("/messages/{message_id}", response_model=GmailMessagePreview)
+async def preview_message(message_id: str, user: User):
+    """Read one email explicitly opened by the user, without a model turn."""
+    auth = get_gmail_auth()
+    preferences = auth.preferences(user.actor)
+    preference = preferences.tools.get("read_email")
+    if not preferences.enabled or (preference and not preference.enabled):
+        raise HTTPException(status_code=403, detail={"code": "gmail_read_disabled"})
+    try:
+        # Reading a message needs no analysis workspace or session artifact writes.
+        result = await GmailService(auth, user.actor, "", None).execute(
+            "read_email", {"message_id": message_id, "format": "full"}
+        )
+        return result["messages"][0]
+    except GmailError as exc:
+        raise error(exc) from None
 
 
 @router.get("/settings", response_model=GmailSettingsResponse)

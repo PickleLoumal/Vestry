@@ -11,6 +11,7 @@ import { useUserAuth } from "@/contexts/UserAuthContext";
 import { useMemoryFile, useMemoryWiki } from "@/hooks/useMemoryFiles";
 import type { WikiSource } from "@/shared/api/generated/model";
 import { useState } from "react";
+import { GmailSourceDetail } from "./GmailSourceDetail";
 import type { ChatSourceBrowseEntry } from "./chatSources";
 import type { ChatWorkspaceFile } from "./chatWorkspaceFiles";
 import { useChatAttachmentImageUrl } from "./useChatAttachmentImageUrl";
@@ -155,7 +156,9 @@ export function ChatSourceDetail({
 			className={entry.kind === "memory" ? "" : "px-4 py-4"}
 			aria-label="Source details"
 		>
-			{entry.kind === "memory" ? (
+			{entry.kind === "gmail" && entry.gmail ? (
+				<GmailSourceDetail mail={entry.gmail} />
+			) : entry.kind === "memory" ? (
 				<MemorySourceDetails entry={entry} onOpenSource={onOpenSource} />
 			) : (
 				<ConversationSourceDetails entry={entry} />

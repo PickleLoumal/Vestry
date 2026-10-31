@@ -25,6 +25,12 @@ import { toastIcons } from '@/components/ui/toast-icons'
 import { VestrySelectionMenuShell } from '@/components/ui/vestry-selection-menu'
 import { customFetch, customFetchBlob } from '@/shared/api/fetcher'
 import { NavigationIcon } from '@/components/icons/NavigationIcon'
+import { PluginLogo } from '@/components/plugins/PluginLogo'
+import { GMAIL_PRESENTATION } from '@/lib/pluginPresentation'
+import { gmailPreviewFromUrl, preferGmailPreview, type GmailAttachmentPreview } from '@/lib/gmailPreview'
+import { ChatSourceLinkContext } from '@/components/chat/ChatSourceLink'
+import { previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost } from '@/shared/api/generated/endpoints/gmail-connection/gmail-connection'
+import { useQueryClient } from '@tanstack/react-query'
 import { File01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import * as Popover from '@radix-ui/react-popover'
@@ -69,10 +75,30 @@ type Uploads = {
   busy: boolean
 }
 type WorkspaceContextValue = {
+  files: ChatWorkspaceFile[]
   open: (file: ChatWorkspaceFile) => void
+  openSource: (source: ChatSourceBrowseEntry) => void
+  openGmailAttachment?: (attachment: GmailAttachmentPreview) => Promise<void>
   setUploads: (uploads: Uploads | null) => void
 }
 const PreviewContext = createContext<WorkspaceContextValue | null>(null)
+
+export function useChatWorkspaceFile(sourceId: string) {
+  return useContext(PreviewContext)?.files.find(file =>
+    file.id === sourceId || ('sourceId' in file && file.sourceId === sourceId))
+}
+
+export function useChatFilePreview() {
+  return useContext(PreviewContext)?.open
+}
+
+export function useChatSourcePreview() {
+  return useContext(PreviewContext)?.openSource
+}
+
+export function useGmailAttachmentPreview() {
+  return useContext(PreviewContext)?.openGmailAttachment
+}
 
 export function isCsvAttachment(file: Pick<ChatFileAttachment, 'name' | 'mediaType'>) {
   return /\.csv$/i.test(file.name) || file.mediaType.split(';')[0].trim() === 'text/csv'
@@ -198,6 +224,7 @@ function ChatWorkspace({
   Pick<Parameters<typeof ChatCsvPreviewProvider>[0], 'files'>
 > &
   Parameters<typeof ChatCsvPreviewProvider>[0]) {
+  const queryClient = useQueryClient()
   const [tabs, setTabs] = useState<WorkspaceTab[]>([])
   const tabScrollPosition = useRef(0)
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -219,6 +246,11 @@ function ChatWorkspace({
     [files, uploads]
   )
   const resolvedTabs = tabs.flatMap((tab) => {
+    if (tab.source?.gmail) {
+      const latest = sourceEntries?.find(source => source.url === tab.source?.url)
+      const gmail = latest?.gmail ? preferGmailPreview(tab.source.gmail, latest.gmail) : tab.source.gmail
+      return [{ ...tab, source: { ...tab.source, title: gmail.subject, gmail } }]
+    }
     if (!tab.file) return [tab]
     const file = sources.find((source) => source.id === tab.id)
     if (!file && 'proposals' in tab.file) return []
@@ -241,7 +273,6 @@ function ChatWorkspace({
     setVisible(true)
     setSummaryOpen(false)
   }, [])
-  const context = useMemo(() => ({ open, setUploads }), [open])
   const showArtifacts = () => {
     setTabs((current) =>
       current.some((tab) => tab.id === 'artifacts') ? current : [...current, { id: 'artifacts' }]
@@ -250,14 +281,56 @@ function ChatWorkspace({
     setVisible(true)
     setSummaryOpen(false)
   }
-  const openSource = (source: ChatSourceBrowseEntry) => {
+  const openSource = useCallback((source: ChatSourceBrowseEntry) => {
+    lastOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const id = `source:${source.url}`
     setTabs((current) => current.some((tab) => tab.id === id)
-      ? current : [...current, { id, source }])
+      ? current.map(tab => tab.id === id ? { ...tab, source: source.gmail && tab.source?.gmail
+        ? { ...source, gmail: preferGmailPreview(tab.source.gmail, source.gmail) } : source } : tab)
+      : [...current, { id, source }])
     setActiveId(id)
     setVisible(true)
     setSummaryOpen(false)
-  }
+  }, [])
+  const openGmailAttachment = useCallback(async (attachment: GmailAttachmentPreview) => {
+    if (!sessionId) return
+    const existing = attachment.sourceId && sources.find(file =>
+      !('proposals' in file) && file.sourceId === attachment.sourceId)
+    if (existing) {
+      open(existing)
+      return
+    }
+    // Tool results already carry the immutable file binding; do not fetch Gmail again.
+    if (attachment.sourceId && attachment.sha256 && attachment.path && attachment.size !== undefined) {
+      open({
+        id: attachment.sourceId, sourceId: attachment.sourceId,
+        name: attachment.name, mediaType: attachment.mediaType,
+        relativePath: attachment.path.replace(/^\/data\//, ''),
+        sha256: attachment.sha256, byteLength: attachment.size,
+        contentHref: `/agents/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(attachment.sourceId)}/content`,
+      })
+      return
+    }
+    const file = await previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost(sessionId, {
+      message_id: attachment.messageId,
+      attachment_id: attachment.attachmentId,
+      filename: attachment.name,
+    })
+    open(file)
+    void queryClient.invalidateQueries({ queryKey: ['chat-artifacts'] })
+  }, [sessionId, sources, open, queryClient])
+  const openSourceLink = useCallback((url: string) => {
+    const linkedMail = gmailPreviewFromUrl(url)
+    const existing = sourceEntries?.find(entry => entry.gmail &&
+      (entry.url === url || (linkedMail && entry.gmail.id === linkedMail.id)))
+    const gmail = existing?.gmail ?? linkedMail
+    if (!gmail) return false
+    openSource({ url: gmail.url ?? `gmail:${gmail.id}`, domain: 'Gmail', kind: 'gmail', title: gmail.subject, gmail })
+    return true
+  }, [sourceEntries, openSource])
+  const context = useMemo(() => ({ open, openSource, setUploads, files: sources,
+    openGmailAttachment: sessionId ? openGmailAttachment : undefined,
+  }), [open, openSource, openGmailAttachment, sessionId, sources])
   const closeTab = async (id: string) => {
     const tab = resolvedTabs.find((tab) => tab.id === id)
     if (tab?.file && 'proposals' in tab.file) {
@@ -469,6 +542,14 @@ function ChatWorkspace({
         </WorkspaceSection>
         <WorkspaceSection title="Sources" collapsible count={sourceEntries?.length ?? 0}>
           <WebSourcesList entries={sourceEntries ?? []} />
+          <WorkspaceSourceGroup label="Gmail" icon={<PluginLogo plugin={GMAIL_PRESENTATION} size="mention" decorative />}
+            count={sourceEntries?.filter(entry => entry.kind === 'gmail').length ?? 0}>
+            {sourceEntries?.filter(entry => entry.kind === 'gmail').map(entry => (
+              <WorkspaceRow key={entry.url} icon="gmail" onClick={() => openSource(entry)}>
+                <span className="min-w-0 truncate">{entry.title || 'Email'}</span>
+              </WorkspaceRow>
+            ))}
+          </WorkspaceSourceGroup>
           <WorkspaceSourceGroup label="Memory" icon={<WorkspaceIcon name="memory" />}
             count={sourceEntries?.filter(entry => entry.kind === 'memory').length ?? 0}>
             {sourceEntries?.filter(entry => entry.kind === 'memory').map(entry => (
@@ -524,7 +605,7 @@ function ChatWorkspace({
       tabs={resolvedTabs.map((tab) => ({
         id: tab.id,
         title: tab.file?.name ?? tab.source?.title ?? 'Artifacts',
-        icon: tab.file ? workspaceFileIcon(tab.file) : tab.source?.kind === 'memory' ? 'memory' : 'link',
+        icon: tab.file ? workspaceFileIcon(tab.file) : tab.source?.kind === 'gmail' ? 'gmail' : tab.source?.kind === 'memory' || tab.source?.kind === 'skill' ? 'memory' : 'link',
       }))}
       activeId={activeId}
       scrollPosition={tabScrollPosition}
@@ -569,6 +650,7 @@ function ChatWorkspace({
   )
   return (
     <PreviewContext.Provider value={context}>
+      <ChatSourceLinkContext.Provider value={openSourceLink}>
       <input
         ref={picker}
         type="file"
@@ -661,6 +743,7 @@ function ChatWorkspace({
           )}
         </div>
       </div>
+      </ChatSourceLinkContext.Provider>
     </PreviewContext.Provider>
   )
 }

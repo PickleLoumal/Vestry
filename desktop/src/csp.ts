@@ -1,13 +1,5 @@
 import type { AppConfig } from './paths'
 
-const REMOTE_ICON_IMAGE_SOURCES = [
-  'https://cdn.jsdelivr.net',
-  'https://flagcdn.com',
-  'https://www.google.com',
-  'https://*.gstatic.com',
-  'https://*.mzstatic.com',
-]
-
 const REMOTE_ICON_CONNECT_SOURCES = ['https://cdn.jsdelivr.net']
 
 interface DesktopCspOptions {
@@ -69,7 +61,9 @@ export function buildDesktopCsp(
     `worker-src ${workerSources.join(' ')}`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' data: https://fonts.gstatic.com",
-    `img-src 'self' data: blob: ${REMOTE_ICON_IMAGE_SOURCES.join(' ')}`,
+    // Email srcdoc frames inherit this policy. Their stricter image policy blocks
+    // remote requests until the user selects Load Remote Content for that email.
+    "img-src 'self' data: blob: https: http:",
     "media-src 'self' blob:",
     `connect-src ${connectSources.join(' ')}`,
     "object-src 'none'",

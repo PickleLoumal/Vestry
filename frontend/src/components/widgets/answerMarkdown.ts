@@ -6,11 +6,11 @@ import remarkParse from 'remark-parse'
 import { type Plugin, unified } from 'unified'
 
 /** The fixed answer dialect is owned here, before any display transforms run. */
-const answerDialectParser = unified()
+const baseMarkdownParser = unified()
   .use(remarkParse)
   .use(remarkGfm)
-  .use(remarkMath)
-  .use(remarkCjkFriendly)
+const markdownDialectParser = baseMarkdownParser().use(remarkCjkFriendly)
+const answerDialectParser = baseMarkdownParser().use(remarkMath).use(remarkCjkFriendly)
 const MAX_CACHED_MARKDOWN_LENGTH = 1_000_000
 let lastParsed: { markdown: string; tree: Root } | undefined
 
@@ -53,6 +53,10 @@ const remarkAnswerMarkdownParser: Plugin<[], string, Root> = function () {
 }
 
 export const answerMarkdownPlugins = [remarkAnswerMarkdownParser]
+const remarkMarkdownParser: Plugin<[], string, Root> = function () {
+  this.parser = markdown => markdownDialectParser.parse(markdown)
+}
+export const markdownPlugins = [remarkMarkdownParser]
 export const answerMarkdownParser = unified().use(remarkAnswerMarkdownParser)
 
 export const LIVE_EVIDENCE_MARKER = /\[(value|cite):([^\]\n]+)\]/gi
