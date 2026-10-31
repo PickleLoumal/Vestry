@@ -13,6 +13,10 @@ from vestry.imports.semantic_analysis import (
     select_semantic_review_rows,
 )
 
+# Fullwidth names intentionally exercise Unicode account evidence matching.
+_FULLWIDTH_WALLET = "Ｗａｌｌｅｔ"  # noqa: RUF001
+_FULLWIDTH_VISA = "Ｖｉｓａ １２３４"  # noqa: RUF001
+
 
 def _row(
     row_number: int,
@@ -149,6 +153,51 @@ async def test_layer_two_cannot_auto_resolve_an_invented_account() -> None:
     )
 
     assert result.decisions[0].requires_user_confirmation is True
+
+
+@pytest.mark.parametrize("classification", ("transfer", "credit_card_payment"))
+@pytest.mark.parametrize(
+    ("source_account", "destination_account", "requires_confirmation"),
+    (
+        ("Wallet", "Visa 1234", False),
+        (_FULLWIDTH_WALLET, "Visa 1234", False),
+        ("Wallet", _FULLWIDTH_VISA, False),
+        (_FULLWIDTH_WALLET, _FULLWIDTH_VISA, False),
+        ("Unknown account", _FULLWIDTH_VISA, True),
+        (_FULLWIDTH_WALLET, "Unknown account", True),
+    ),
+)
+async def test_layer_two_compares_account_evidence_with_consistent_normalization(
+    classification: str,
+    source_account: str,
+    destination_account: str,
+    requires_confirmation: bool,
+) -> None:
+    class _AccountLLM:
+        async def complete_json(self, **_kwargs):
+            return {
+                "decisions": [
+                    {
+                        "row_number": 3,
+                        "classification": classification,
+                        "confidence": 0.99,
+                        "reason": "Transfer between the supplied accounts.",
+                        "source_account": source_account,
+                        "destination_account": destination_account,
+                    }
+                ]
+            }
+
+    result = await analyze_csv_semantics(
+        (_row(3, description="信用卡还款"),),
+        _AccountLLM(),
+        account_names=("Wallet", _FULLWIDTH_WALLET, "Visa 1234", _FULLWIDTH_VISA),
+    )
+
+    decision = result.decisions[0]
+    assert decision.requires_user_confirmation is requires_confirmation
+    assert decision.source_account == source_account
+    assert decision.destination_account == destination_account
 
 
 @pytest.mark.parametrize(
