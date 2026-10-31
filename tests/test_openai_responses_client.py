@@ -47,6 +47,87 @@ USAGE = {
 }
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stream", [False, True])
+async def test_rate_limit_retry_has_one_owner_and_honors_server_wait(
+    stream, monkeypatch
+):
+    calls = []
+    delays = []
+
+    async def sleep(delay):
+        delays.append(delay)
+
+    def transport(request):
+        calls.append(request)
+        return httpx.Response(
+            429,
+            headers={"Retry-After": "60", "x-request-id": "quota-probe"},
+            json={"error": {"code": "slow_down", "message": "private"}},
+        )
+
+    monkeypatch.setattr(native.asyncio, "sleep", sleep)
+    adapter = client(transport)
+    try:
+        with pytest.raises(native.OpenAIResponseError) as failure:
+            result = await adapter.create(model=MODEL, input="test", stream=stream)
+            if stream:
+                _ = [event async for event in result]
+        assert failure.value.retryable is True
+        assert failure.value.request_id == "quota-probe"
+        assert failure.value.retry_after_seconds == 60
+        assert len(calls) == (1 if stream else 3)
+        assert delays == ([] if stream else [60, 60])
+    finally:
+        await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_background_rate_limit_recovers_without_duplicate_usage():
+    calls = []
+
+    def transport(request):
+        calls.append(request)
+        if len(calls) == 1:
+            return httpx.Response(
+                429,
+                headers={"Retry-After": "0"},
+                json={"error": {"code": "rate_limit_exceeded"}},
+            )
+        return httpx.Response(200, json=response())
+
+    adapter = client(transport)
+    try:
+        payload = await adapter.create(model=MODEL, input="test")
+        assert payload["status"] == "completed"
+        assert len(calls) == 2
+        assert calls[0].content == calls[1].content
+        native.record_ai_usage.assert_awaited_once()
+    finally:
+        await adapter.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", ["insufficient_quota", "billing_hard_limit_reached"])
+async def test_platform_quota_429_does_not_retry(code):
+    calls = []
+
+    def transport(request):
+        calls.append(request)
+        return httpx.Response(
+            429, headers={"Retry-After": "60"}, json={"error": {"code": code}}
+        )
+
+    adapter = client(transport)
+    try:
+        with pytest.raises(native.OpenAIResponseError) as failure:
+            await adapter.create(model=MODEL, input="test")
+        assert failure.value.retryable is False
+        assert len(calls) == 1
+    finally:
+        await adapter.close()
+
+
 def message(text="完成"):
     return {
         "type": "message",

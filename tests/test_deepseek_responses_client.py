@@ -1558,9 +1558,11 @@ async def test_missing_usage_fails_closed_without_retry(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("retry_after", [1.5, 60.0])
 async def test_http_retry_is_bounded_and_preserves_provider_error(
     provider_usage_spy: dict[str, list[dict[str, Any]]],
     monkeypatch: pytest.MonkeyPatch,
+    retry_after: float,
 ) -> None:
     request_count = 0
     sleep_delays: list[float] = []
@@ -1573,7 +1575,10 @@ async def test_http_retry_is_bounded_and_preserves_provider_error(
         request_count += 1
         return httpx.Response(
             429,
-            headers={"Retry-After": "1.5", "X-Request-ID": "req_rate_limited"},
+            headers={
+                "Retry-After": str(retry_after),
+                "X-Request-ID": "req_rate_limited",
+            },
             json={
                 "error": {
                     "code": "rate_limit_exceeded",
@@ -1588,7 +1593,7 @@ async def test_http_retry_is_bounded_and_preserves_provider_error(
         await client.create(model="deepseek-v4-flash-vision-exp", input="Hello.")
 
     assert captured.value.provider_request_id == "req_rate_limited"
-    assert captured.value.retry_after_seconds == 1.5
+    assert captured.value.retry_after_seconds == retry_after
     assert "sk-secret123456789" in str(captured.value)
     assert (
         captured.value.response_body["error"]["message"]
@@ -1596,7 +1601,7 @@ async def test_http_retry_is_bounded_and_preserves_provider_error(
     )
     assert isinstance(captured.value.__cause__, httpx.HTTPStatusError)
     assert request_count == 3
-    assert sleep_delays == [1.5, 1.5]
+    assert sleep_delays == [retry_after, retry_after]
     assert len(provider_usage_spy["uncertain"]) == 3
     await client.close()
 
@@ -1626,6 +1631,30 @@ async def test_stream_failed_terminal_records_usage_then_raises(
     assert len(provider_usage_spy["recorded"]) == 1
     assert provider_usage_spy["uncertain"] == []
     await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", ["insufficient_quota", "billing_hard_limit_reached"])
+async def test_quota_429_is_not_replayed(code, provider_usage_spy):
+    calls = []
+
+    async def handler(request):
+        calls.append(request)
+        return httpx.Response(
+            429,
+            headers={"Retry-After": "60"},
+            json={"error": {"code": code, "message": code}},
+        )
+
+    client = _client(handler)
+    try:
+        with pytest.raises(DeepSeekHTTPError) as failure:
+            await client.create(model="deepseek-flash", input="Hello.")
+        assert failure.value.retryable is False
+        assert len(calls) == 1
+        assert len(provider_usage_spy["uncertain"]) == 1
+    finally:
+        await client.close()
 
 
 @pytest.mark.parametrize("stream", [False, True])

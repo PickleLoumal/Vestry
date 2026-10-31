@@ -12,8 +12,8 @@ const OPERATIONS = new Set([
   'fetch',
 ])
 const PROVIDERS = new Set(['openai', 'deepseek', 'qwen', 'typesafe'])
-const error = (status, code) =>
-  Response.json({ error: { message: code, type: 'vestry_gateway', code } }, { status })
+const error = (status, code, headers) =>
+  Response.json({ error: { message: code, type: 'vestry_gateway', code } }, { status, headers })
 
 export function createAuthenticator(fetchJwks = fetch) {
   const jwks = new Map()
@@ -149,7 +149,8 @@ export function createGateway({
     if (!endpoint) return error(403, 'operation_not_enabled')
     if (!env.USER_RATE_LIMIT) return error(503, 'rate_limit_not_configured')
     const { success } = await env.USER_RATE_LIMIT.limit({ key: userId })
-    if (!success) return error(429, 'request_limit_reached')
+    // The binding has a 60-second window; it does not expose the reset time.
+    if (!success) return error(429, 'request_limit_reached', { 'retry-after': '60' })
     let body
     try {
       body = await c.req.json()
@@ -166,6 +167,12 @@ export function createGateway({
     if (body.previous_response_id || body.conversation || body.background === true)
       return error(400, 'local_history_required')
     if (operation === 'responses') body.store = false
+    // DeepSeek's native Responses field is `user` (Chat Completions uses
+    // `user_id`). This enables provider-side cache/scheduling isolation.
+    if (provider === 'deepseek' && operation === 'responses') {
+      body.user = userId
+      delete body.user_id
+    }
     if (!isTool && operation !== 'systemone') {
       const target = body
       const field = operation === 'responses'
@@ -252,6 +259,12 @@ export function createGateway({
     for (const name of [
       'content-type', 'retry-after', 'x-request-id', 'request-id',
       'cf-aig-log-id', 'cf-aig-request-id',
+      'x-ds-request-id',
+      'x-ratelimit-limit-requests', 'x-ratelimit-remaining-requests',
+      'x-ratelimit-reset-requests', 'x-ratelimit-limit-tokens',
+      'x-ratelimit-remaining-tokens', 'x-ratelimit-reset-tokens',
+      'x-ratelimit-limit-project-tokens', 'x-ratelimit-remaining-project-tokens',
+      'x-ratelimit-reset-project-tokens',
     ]) {
       if (upstream.headers.has(name)) responseHeaders.set(name, upstream.headers.get(name))
     }

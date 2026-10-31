@@ -74,6 +74,68 @@ Current rate limiting is a Cloudflare request-rate control, not subscription
 billing or a durable per-user spending cap. Paid memberships and authoritative
 cloud usage accounting have not been implemented.
 
+## Multi-user backpressure — 2026-10-31
+
+Deployed Worker version: `221a14e7-8012-4d46-84f1-3faad3346b58`.
+Two temporary authenticated users completed four simultaneous production SSE
+requests (Sol, Terra, Flash, Pro), each with HTTP 200, `response.completed`, and
+usage. Both users were deleted. Sanitized evidence:
+`artifacts/provider-concurrency-20261031/parallel-streams.json`. This is a smoke
+test, not a capacity stress test or proof of behavior at the provider ceiling.
+
+Actual production Responses calls with the platform key returned these headers:
+
+| Model | Requests/minute | Tokens/minute | Evidence |
+| --- | ---: | ---: | --- |
+| gpt-6.1-sol | 10,000 | 4,000,000 | HTTP 200, `x-ratelimit-limit-*` |
+| gpt-6.1-terra | 10,000 | 4,000,000 | HTTP 200, `x-ratelimit-limit-*` |
+
+These are the effective limits reported for the tested models/key, not a
+guarantee of independent additive pools, account spend limits, or future capacity.
+The sanitized receipts are in
+`artifacts/provider-concurrency-20261031/account-limits.json`.
+Both DeepSeek models also returned HTTP 200, but exposed no quota headers.
+DeepSeek publishes account concurrency defaults of Flash 2,500 / Pro 500;
+an account-specific expansion has **not** been verified. Do not label those
+defaults as a measurement of this account or discover them by stress testing.
+
+The implementation reuses the existing boundaries:
+
+- Cloudflare's `USER_RATE_LIMIT` admits approximately 60 requests per 60 seconds
+  **per authenticated user**, including all model/tool operations. A rejected
+  request never reaches the provider and returns `Retry-After: 60`. Its counters
+  are approximate and local to a Cloudflare location, not a strict global
+  semaphore or a provider-token budget. Users do not share one 60-RPM bucket.
+- DeepSeek Responses receives `user` from the verified JWT subject, overriding
+  client-supplied identifiers. This uses DeepSeek's native cache and scheduling
+  isolation. It does not allocate additional account capacity.
+- Upstream `Retry-After`, request IDs, and documented OpenAI rate-limit headers
+  survive the Worker. SDK retries remain disabled and AI Gateway uses one
+  attempt; there is no additional queue or automatic provider/model rerouting.
+- The existing `ProviderRetryPolicy` now lives in the provider-neutral client
+  module and is shared by `ModelToolLoop` and direct non-stream calls. It allows
+  three attempts total, honors a valid `Retry-After` without truncating it,
+  otherwise uses exponential backoff with equal jitter (initial ceiling 1 s,
+  maximum 30 s). Explicit quota/billing failures are not retried.
+- Streaming replay remains owned by `ModelToolLoop`, including retracting
+  provisional output and refusing ambiguous replay after tool calls. OpenAI
+  direct/background calls retry only before observing a response event; sleep
+  is cancellable. DeepSeek retains per-attempt usage accounting.
+
+This handles transient overload; it cannot promise zero upstream 429s. A strict
+global provider admission scheduler would require shared coordination matched
+to request/token/concurrent-stream quotas. The current change deliberately
+does not add that separate service or substitute per-process counters for it.
+No container, external queue, or new runtime dependency is introduced. Ledger
+and Agent remain local. Client changes still require an updated desktop runtime;
+deploying the Worker alone cannot update already-installed clients.
+
+References:
+- https://developers.openai.com/api/docs/guides/rate-limits
+- https://api-docs.deepseek.com/quick_start/rate_limit/
+- https://api-docs.deepseek.com/api/create-response/
+- https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/
+
 ## Per-user analytics — 2026-10-31
 
 Deployed and verified Worker version: `b4529eef-34fc-4e1d-8756-8465689c9ec2`.

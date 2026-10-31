@@ -27,6 +27,7 @@ from vestry.infrastructure.clients.inference_transport import (
     managed_identity,
     managed_inference,
 )
+from vestry.infrastructure.clients.provider_retry import ProviderRetryPolicy
 from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDelta,
     ResponseAssistantMessageDone,
@@ -94,7 +95,13 @@ _NONRETRYABLE = {
     "subscription_sharing_usage_limit_exceeded",
     "subscription_sharing_usage_unavailable",
 }
-_TRANSIENT = {"rate_limit_exceeded", "server_error", "server_is_overloaded"}
+_TRANSIENT = {
+    "rate_limit_exceeded",
+    "request_limit_reached",
+    "slow_down",
+    "server_error",
+    "server_is_overloaded",
+}
 
 
 def _error(
@@ -359,23 +366,56 @@ class OpenAIResponsesClient:
                 body["temperature"] = temperature
         elif isinstance(tool_choice, dict) and tool_choice.get("type") == "function":
             body["tool_choice"] = {**tool_choice, "namespace": "vestry"}
-        sink: list[dict[str, Any]] = []
-        events = self._consume(
-            body,
-            token=token,
-            identity=identity,
-            profile=profile,
-            metadata=metadata,
-            sink=sink,
-        )
         if stream:
-            return events
-        async for _event in events:
-            pass
-        payload = sink[0]
-        if payload.get("status") != "completed":
-            raise OpenAIResponseError("response_incomplete", provider=self.provider)
-        return payload
+            # Streaming retries belong to ModelToolLoop, including tool safety.
+            return self._consume(
+                body,
+                token=token,
+                identity=identity,
+                profile=profile,
+                metadata=metadata,
+                sink=[],
+            )
+        attempt = 1
+        while True:
+            sink: list[dict[str, Any]] = []
+            observed = False
+            try:
+                async with aclosing(
+                    self._consume(
+                        body,
+                        token=token,
+                        identity=identity,
+                        profile=profile,
+                        metadata=metadata,
+                        sink=sink,
+                    )
+                ) as events:
+                    async for _event in events:
+                        observed = True
+                payload = sink[0]
+                if payload.get("status") != "completed":
+                    raise OpenAIResponseError(
+                        "response_incomplete", provider=self.provider
+                    )
+                return payload
+            except OpenAIResponseError as exc:
+                delay = (
+                    None
+                    if observed
+                    else ProviderRetryPolicy().delay_seconds(attempt, exc)
+                )
+                if delay is None:
+                    raise
+                logger.warning(
+                    "openai_non_stream_retry",
+                    provider=self.provider,
+                    attempt=attempt,
+                    delay_seconds=delay,
+                    error_code=exc.code,
+                )
+                await asyncio.sleep(delay)
+                attempt += 1
 
     async def _raw_events(
         self, body: dict[str, Any], token: str, profile: tuple[str, str] | None

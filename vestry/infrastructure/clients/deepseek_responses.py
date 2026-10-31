@@ -27,6 +27,7 @@ from vestry.infrastructure.clients.inference_transport import (
     inference_http_client,
     inference_unavailable_message,
 )
+from vestry.infrastructure.clients.provider_retry import ProviderRetryPolicy
 from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDelta,
     ResponseAssistantMessageDone,
@@ -108,7 +109,15 @@ class DeepSeekHTTPError(RuntimeError):
         self.error_code = _deepseek_error_code(error_code, message)
         self.provider_request_id = provider_request_id
         self.retry_after_seconds = retry_after_seconds
-        self.retryable = status_code in _DEEPSEEK_RETRYABLE_HTTP_STATUSES
+        self.retryable = (
+            status_code in _DEEPSEEK_RETRYABLE_HTTP_STATUSES
+            and self.error_code
+            not in {
+                "insufficient_quota",
+                "billing_hard_limit_reached",
+                "context_length_exceeded",
+            }
+        )
         self.max_attempts = 3
         super().__init__(
             f"DeepSeek API error {status_code}"
@@ -1817,18 +1826,12 @@ class DeepSeekResponsesClient:
                         provider_request_id=observation.provider_request_id,
                         provider_occurred_at=observation.provider_occurred_at,
                     )
-                max_attempts = getattr(exc, "max_attempts", 1)
-                if (
-                    isinstance(max_attempts, int)
-                    and request_attempt < max_attempts
-                    and getattr(exc, "retryable", False) is True
-                ):
-                    retry_after = getattr(exc, "retry_after_seconds", None)
-                    delay = (
-                        min(float(retry_after), 4.0)
-                        if isinstance(retry_after, int | float) and retry_after >= 0
-                        else min(0.25 * (2 ** (request_attempt - 1)), 4.0)
-                    )
+                delay = (
+                    ProviderRetryPolicy().delay_seconds(request_attempt, exc)
+                    if getattr(exc, "retryable", False) is True
+                    else None
+                )
+                if delay is not None:
                     logger.warning(
                         "deepseek_non_stream_retry",
                         attempt=request_attempt,

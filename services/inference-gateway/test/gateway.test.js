@@ -150,7 +150,9 @@ test('rejects unauthorised models, remote history, oversized output and rate lim
     assert.equal((await app.fetch(request(body), environment())).status, status)
   const env = environment()
   env.USER_RATE_LIMIT.limit = async () => ({ success: false })
-  assert.equal((await app.fetch(request(), env)).status, 429)
+  const limited = await app.fetch(request(), env)
+  assert.equal(limited.status, 429)
+  assert.equal(limited.headers.get('retry-after'), '60')
   env.ALLOWED_USER_IDS = 'another-user'
   assert.equal((await app.fetch(request(), env)).status, 403)
   assert.equal(calls, 0)
@@ -188,13 +190,23 @@ test('cancellation reaches upstream and errors retain retry information without 
     authenticate: async () => user,
     upstreamFetch: async (_, init) => {
       upstreamSignal = init.signal
-      return new Response('limited', { status: 429, headers: { 'retry-after': '10' } })
+      return new Response('limited', { status: 429, headers: {
+        'retry-after': '10',
+        'x-ratelimit-limit-requests': '500',
+        'x-ratelimit-remaining-tokens': '0',
+        'x-ratelimit-reset-tokens': '30s',
+        'set-cookie': 'private',
+      } })
     },
   })
   const incoming = new Request(request(), { signal: controller.signal })
   const response = await app.fetch(incoming, environment())
   assert.equal(response.status, 429)
   assert.equal(response.headers.get('retry-after'), '10')
+  assert.equal(response.headers.get('x-ratelimit-limit-requests'), '500')
+  assert.equal(response.headers.get('x-ratelimit-remaining-tokens'), '0')
+  assert.equal(response.headers.get('x-ratelimit-reset-tokens'), '30s')
+  assert.equal(response.headers.get('set-cookie'), null)
   controller.abort()
   assert.equal(upstreamSignal.aborted, true)
   const redirect = createGateway({
@@ -310,7 +322,10 @@ test('production DeepSeek route uses the native custom provider and server-owned
     return Response.json({})
   } })
   const env = { ...environment(), ...config.vars, DEEPSEEK_API_KEY: 'deepseek-only', CF_AIG_TOKEN: 'gateway-only' }
-  const payload = { model: 'deepseek-flash', input: 'hello', stream: true }
+  const payload = {
+    model: 'deepseek-flash', input: 'hello', stream: true,
+    user: 'spoofed-user', user_id: 'spoofed-user',
+  }
   assert.equal((await app.fetch(request(payload, 'deepseek/responses', {
     'cf-aig-custom-cost': '{"per_token_in":0,"per_token_out":0}',
   }), env)).status, 200)
@@ -324,4 +339,39 @@ test('production DeepSeek route uses the native custom provider and server-owned
   assert.equal(metadata.provider, 'deepseek')
   assert.match(metadata.pricing_version, /^deepseek-v4.1-flash-/)
   assert.equal(JSON.parse(captured.body).model, payload.model)
+  assert.equal(JSON.parse(captured.body).user, user)
+  assert.equal(JSON.parse(captured.body).user_id, undefined)
+})
+
+test('parallel users have separate admission buckets and do not wait for another stream', async () => {
+  const limitedUser = '00000000-0000-0000-0000-000000000002'
+  const otherUser = '00000000-0000-0000-0000-000000000003'
+  const keys = [], upstreamCalls = [], controllers = []
+  const env = analyticsEnvironment()
+  env.USER_RATE_LIMIT.limit = async ({ key }) => {
+    keys.push(key)
+    return { success: key !== limitedUser }
+  }
+  const app = createGateway({
+    authenticate: async (req) => req.headers.get('authorization').slice(7),
+    upstreamFetch: async (_, init) => {
+      upstreamCalls.push(init)
+      return new Response(new ReadableStream({ start(c) { controllers.push(c) } }), {
+        headers: { 'content-type': 'text/event-stream' },
+      })
+    },
+  })
+  const responses = await Promise.all([user, limitedUser, otherUser].map((id) =>
+    app.fetch(request({ model: 'model-a', stream: true }, undefined, {
+      authorization: `Bearer ${id}`,
+      'cf-aig-metadata': '{"user_id":"spoofed"}',
+    }), env)
+  ))
+  assert.deepEqual(responses.map(r => r.status), [200, 429, 200])
+  assert.deepEqual(keys, [user, limitedUser, otherUser])
+  assert.equal(upstreamCalls.length, 2)
+  assert.deepEqual(upstreamCalls.map(c => JSON.parse(c.headers['cf-aig-metadata']).user_id), [user, otherUser])
+  assert.ok(upstreamCalls.every(c => c.headers['cf-aig-max-attempts'] === '1'))
+  for (const controller of controllers) controller.close()
+  await Promise.all(responses.map(r => r.text()))
 })
