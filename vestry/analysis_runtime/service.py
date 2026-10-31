@@ -837,6 +837,7 @@ class AnalysisWorkspaceService:
                 result = result.model_copy(
                     update={
                         "ledger_results": tuple(execution.ledger_bridge.results),
+                        "vql_activity": tuple(execution.ledger_bridge.activity),
                         "ledger_errors": tuple(execution.ledger_bridge.errors),
                     }
                 )
@@ -1019,6 +1020,9 @@ class AnalysisWorkspaceService:
     ) -> AnalysisExecutionResult:
         request = execution.request
         return AnalysisExecutionResult(
+            vql_activity=tuple(execution.ledger_bridge.activity)
+            if execution.ledger_bridge is not None
+            else (),
             ledger_results=tuple(execution.ledger_bridge.results)
             if execution.ledger_bridge is not None
             else (),

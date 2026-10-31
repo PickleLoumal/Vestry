@@ -1,4 +1,5 @@
 import { CommandActivitySummary } from './CommandActivitySummary'
+import { vqlActivity } from './vqlActivity'
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { CodexAnalysisShell } from '@/components/codex/CodexAnalysisShell'
 import { MoneyParts } from '@/components/common/MoneyParts'
@@ -36,6 +37,7 @@ export function AnalysisActivity({
   const recipes = rows(input.values)
   const formulaOnly = recipes.length > 0 && !text(input.cmd)
   const command = formulaOnly ? '' : text(input.cmd) || text(output.command)
+  const activity = vqlActivity(output)
   const status =
     output.status === 'running' ||
     output.status === 'succeeded' ||
@@ -97,6 +99,7 @@ export function AnalysisActivity({
           </>
         ) : (
           <CommandActivitySummary
+            activity={activity}
             command={command}
             status={status}
             expanded={expanded}

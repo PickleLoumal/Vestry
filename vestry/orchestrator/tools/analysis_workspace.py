@@ -33,6 +33,7 @@ from vestry.analysis_runtime.contracts import (
     DEFAULT_ANALYSIS_OUTPUT_TOKENS,
     DEFAULT_ANALYSIS_SHELL,
     AnalysisStructuredOutput,
+    AnalysisVqlOperation,
 )
 from vestry.attribution.contracts import (
     CanonicalLiteral,
@@ -67,8 +68,8 @@ from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.runtime.contracts import ArtifactPayload
 from vestry.vql.runtime_contract import python_api_reference
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "130"
-_ANALYSIS_CONTROL_CONTRACT_VERSION = "87"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "132"
+_ANALYSIS_CONTROL_CONTRACT_VERSION = "89"
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
 
@@ -84,6 +85,9 @@ class _AnalysisToolModel(BaseModel):
 class AnalysisToolOutput(_AnalysisToolModel):
     """Canonical result exposed to snapshots, evidence, artifacts, and the model."""
 
+    vql_activity: tuple[AnalysisVqlOperation, ...] = Field(
+        default=(), exclude_if=lambda value: not value
+    )
     ledger_results: tuple[dict[str, Any], ...] = Field(
         default=(), exclude_if=lambda value: not value
     )
@@ -306,6 +310,7 @@ def _tool_output(
         for artifact in result.artifacts
     )
     output = AnalysisToolOutput(
+        vql_activity=result.vql_activity,
         ledger_results=result.ledger_results,
         ledger_errors=result.ledger_errors,
         unlimited=result.unlimited,

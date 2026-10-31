@@ -369,7 +369,21 @@ class AnalysisExecutionReceipt(AnalysisContract):
         return self
 
 
+class AnalysisVqlOperation(AnalysisContract):
+    """Actual native operations reached by a command, independent of its code."""
+
+    operation: Literal["catalog", "query", "write"]
+    targets: tuple[str, ...] = ()
+    queries: tuple[dict[str, JsonValue], ...] = ()
+    views: tuple[dict[str, JsonValue], ...] = ()
+    joins: tuple[dict[str, JsonValue], ...] = ()
+    outputs: tuple[str, ...] = ()
+
+
 class AnalysisExecutionResult(AnalysisContract):
+    vql_activity: tuple[AnalysisVqlOperation, ...] = Field(
+        default=(), exclude_if=lambda value: not value
+    )
     # Historical execution archives retain raw authored documents. This field
     # has no live producer or answer-publication consumer.
     answer: dict[str, JsonValue] | None = Field(

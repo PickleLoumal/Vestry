@@ -9,11 +9,13 @@ from __future__ import annotations
 import asyncio
 import json
 import struct
+from collections.abc import Mapping
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from sqlalchemy.exc import DBAPIError
 
+from vestry.analysis_runtime.contracts import AnalysisVqlOperation
 from vestry.logging import get_logger
 from vestry.runtime.json_types import normalize_json_input
 
@@ -33,6 +35,7 @@ class LedgerExecutionBridge:
         self.domain_catalog = domain_catalog
         self.results = []
         self.errors = []
+        self.activity = []
         self.server = None
         self.socket_directory = None
         self.tasks = set()
@@ -55,12 +58,68 @@ class LedgerExecutionBridge:
         if self.socket_directory is not None:
             self.socket_directory.cleanup()
 
+    def _record_activity(self, request):
+        operation = {
+            "vql_catalog": "catalog",
+            "vql": "query",
+            "vql_write": "write",
+        }.get(request.get("operation"))
+        if operation is None:
+            return
+        if operation == "catalog":
+            sources = (request,)
+        else:
+            program = request.get("program")
+            if not isinstance(program, Mapping):
+                return
+            sources = (
+                program.get("queries", ())
+                if operation == "query"
+                else program.get("commands", (program,) if "domain" in program else ())
+            )
+        targets = tuple(
+            dict.fromkeys(
+                ".".join(
+                    part
+                    for part in (
+                        source.get("domain"),
+                        source.get("view") or source.get("action"),
+                    )
+                    if isinstance(part, str) and part
+                )
+                for source in sources
+                if isinstance(source, Mapping) and source.get("domain")
+            )
+        )
+        # Keep query coordinates, not Python variable names or generated prose.
+        # View predicates and join endpoints retain the actual filter/comparison
+        # relationship; result rows and executable expressions stay in their owner.
+        context = {}
+        if operation == "query":
+            context = {
+                key: tuple(
+                    {field: item[field] for field in fields if field in item}
+                    for item in program.get(key, ())
+                    if isinstance(item, Mapping)
+                )
+                for key, fields in (
+                    ("queries", ("name", "domain", "view", "parameters")),
+                    ("views", ("name", "source", "where")),
+                    ("joins", ("name", "left", "right", "how", "on")),
+                )
+            }
+            context["outputs"] = tuple(program.get("outputs") or ())
+        activity = AnalysisVqlOperation(operation=operation, targets=targets, **context)
+        if activity not in self.activity:
+            self.activity.append(activity)
+
     async def _handle(self, reader, writer):
         task = asyncio.current_task()
         self.tasks.add(task)
         try:
             length = struct.unpack("!Q", await reader.readexactly(8))[0]
             request = json.loads(await reader.readexactly(length))
+            self._record_activity(request)
             if request.get("operation") == "vql_catalog":
                 response = self.domain_catalog(
                     writable=self.domain_write is not None,
