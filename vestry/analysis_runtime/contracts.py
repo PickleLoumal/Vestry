@@ -127,7 +127,7 @@ class AnalysisDataFile(AnalysisContract):
     """One immutable host-projected data file available to every later command."""
 
     source_id: str = Field(min_length=1, max_length=128)
-    relative_path: str = Field(min_length=1, max_length=512)
+    relative_path: str = Field(min_length=1)
     media_type: str = Field(min_length=1, max_length=255)
     content_base64: str = Field(min_length=1)
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
@@ -193,7 +193,7 @@ class AnalysisDataBinding(AnalysisContract):
     """Runtime-owned immutable identity for a projected data file."""
 
     source_id: str = Field(min_length=1, max_length=128)
-    relative_path: str = Field(min_length=1, max_length=512)
+    relative_path: str = Field(min_length=1)
     media_type: str = Field(min_length=1, max_length=255)
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
     sha256: str = Field(pattern=_SHA256_PATTERN)
@@ -220,7 +220,7 @@ class AnalysisDataBinding(AnalysisContract):
 class AnalysisWorkspaceFile(AnalysisContract):
     """Content identity for one mutable workspace file at a receipt boundary."""
 
-    relative_path: str = Field(min_length=1, max_length=512)
+    relative_path: str = Field(min_length=1)
     file_type: Literal["file", "symlink"]
     sha256: str = Field(pattern=_SHA256_PATTERN)
     byte_length: int = Field(ge=0)
@@ -777,8 +777,8 @@ class AnalysisValue(AnalysisContract):
     )
     entity_id: str | None = Field(default=None, min_length=1, max_length=256)
     period_id: str | None = Field(default=None, min_length=1, max_length=256)
-    temporal_scope: str | None = Field(default=None, min_length=1, max_length=512)
-    entity_scope: str | None = Field(default=None, min_length=1, max_length=512)
+    temporal_scope: str | None = Field(default=None, min_length=1)
+    entity_scope: str | None = Field(default=None, min_length=1)
     aggregation: str | None = Field(default=None, min_length=1, max_length=128)
     scenario_id: str | None = Field(default=None, min_length=1, max_length=256)
     per_unit: str | None = Field(default=None, min_length=1, max_length=128)
@@ -836,7 +836,7 @@ class AnalysisValue(AnalysisContract):
 
 class AnalysisArtifactRegistration(AnalysisContract):
     artifact_id: str = Field(min_length=1, max_length=128)
-    relative_path: str = Field(min_length=1, max_length=512)
+    relative_path: str = Field(min_length=1)
     mime_type: str = Field(min_length=1, max_length=255)
 
     @model_validator(mode="after")
@@ -960,7 +960,7 @@ class AnalysisExecutionReceipt(AnalysisContract):
     command_sha256: str = Field(pattern=_SHA256_PATTERN)
     request_sha256: str = Field(pattern=_SHA256_PATTERN)
     shell: str = Field(min_length=1, max_length=1024)
-    workdir: str = Field(min_length=1, max_length=512)
+    workdir: str = Field(min_length=1)
     tty: bool = False
     login: bool = False
     data_files: tuple[AnalysisDataBinding, ...] = ()
@@ -1042,7 +1042,7 @@ class AnalysisExecutionResult(AnalysisContract):
     command_sha256: str = Field(pattern=_SHA256_PATTERN)
     request_sha256: str = Field(pattern=_SHA256_PATTERN)
     shell: str = Field(min_length=1, max_length=1024)
-    workdir: str = Field(min_length=1, max_length=512)
+    workdir: str = Field(min_length=1)
     tty: bool = False
     login: bool = False
     data_files: tuple[AnalysisDataBinding, ...] = ()
@@ -1159,7 +1159,7 @@ class AnalysisExecRequest(AnalysisContract):
     workspace_scope: AnalysisWorkspaceScope
     command: str = Field(min_length=1, max_length=1024 * 1024)
     shell: str = Field(default=DEFAULT_ANALYSIS_SHELL, min_length=1, max_length=1024)
-    workdir: str = Field(default=".", min_length=1, max_length=512)
+    workdir: str = Field(default=".", min_length=1)
     tty: bool = False
     login: bool = False
     data_files: tuple[AnalysisDataFile, ...] = ()

@@ -22228,8 +22228,6 @@ export const uploadChatAttachmentAgentsSessionsSessionIdAttachmentsPostResponseM
 
 export const uploadChatAttachmentAgentsSessionsSessionIdAttachmentsPostResponseSourceIdMax = 128
 
-export const uploadChatAttachmentAgentsSessionsSessionIdAttachmentsPostResponseRelativePathMax = 512
-
 export const uploadChatAttachmentAgentsSessionsSessionIdAttachmentsPostResponseSha256RegExp =
   new RegExp('^[a-f0-9]{64}$')
 export const uploadChatAttachmentAgentsSessionsSessionIdAttachmentsPostResponseByteLengthMin = 0
@@ -22255,10 +22253,7 @@ export const UploadChatAttachmentAgentsSessionsSessionIdAttachmentsPostResponse 
       .string()
       .min(1)
       .max(uploadChatAttachmentAgentsSessionsSessionIdAttachmentsPostResponseSourceIdMax),
-    relativePath: zod
-      .string()
-      .min(1)
-      .max(uploadChatAttachmentAgentsSessionsSessionIdAttachmentsPostResponseRelativePathMax),
+    relativePath: zod.string().min(1),
     sha256: zod
       .string()
       .regex(uploadChatAttachmentAgentsSessionsSessionIdAttachmentsPostResponseSha256RegExp),
@@ -22295,8 +22290,6 @@ export const listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseMediaTy
 
 export const listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseSourceIdMax = 128
 
-export const listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseRelativePathMax = 512
-
 export const listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseSha256RegExp = new RegExp(
   '^[a-f0-9]{64}$'
 )
@@ -22323,10 +22316,7 @@ export const ListChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseItem = 
       .string()
       .min(1)
       .max(listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseSourceIdMax),
-    relativePath: zod
-      .string()
-      .min(1)
-      .max(listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseRelativePathMax),
+    relativePath: zod.string().min(1),
     sha256: zod
       .string()
       .regex(listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseSha256RegExp),

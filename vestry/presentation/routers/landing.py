@@ -29,7 +29,6 @@ admin_router = APIRouter(
     dependencies=[Depends(verify_admin_principal)],
 )
 
-_MAX_USER_AGENT_LEN = 512
 _MAX_REFERRER_LEN = 1024
 
 
@@ -49,7 +48,7 @@ async def create_access_request(
 ) -> AccessRequestResponse:
     """Capture a waitlist email. Idempotent on the normalized address."""
     repo = LandingAccessRequestRepository()
-    user_agent = _truncate(request.headers.get("user-agent"), _MAX_USER_AGENT_LEN)
+    user_agent = request.headers.get("user-agent", "").strip() or None
     referrer = _truncate(request.headers.get("referer"), _MAX_REFERRER_LEN)
 
     result = await repo.create(

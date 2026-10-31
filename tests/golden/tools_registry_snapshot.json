@@ -442,7 +442,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:1b2d5a767c2647be733a20b925270f010b3b45522d1c0717740b4c909333bee9",
+        "schema_digest": "sha256:96ea2967add52ee2b2e80645e4a9b7b48b729f99a56b05a66a36a51e45004362",
         "tool_ref": "analysis_exec@70"
       },
       "display": {
@@ -497,7 +497,6 @@
                   "type": "string"
                 },
                 "relative_path": {
-                  "maxLength": 512,
                   "minLength": 1,
                   "title": "Relative Path",
                   "type": "string"
@@ -577,7 +576,6 @@
                 "entity_scope": {
                   "anyOf": [
                     {
-                      "maxLength": 512,
                       "minLength": 1,
                       "type": "string"
                     },
@@ -680,7 +678,6 @@
                 "temporal_scope": {
                   "anyOf": [
                     {
-                      "maxLength": 512,
                       "minLength": 1,
                       "type": "string"
                     },

@@ -47,7 +47,7 @@ class CsvImportSessionModel(Base):
         index=True,
     )
     status: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
-    filename: Mapped[str] = mapped_column(String(512), nullable=False)
+    filename: Mapped[str] = mapped_column(Text, nullable=False)
     content_type: Mapped[str | None] = mapped_column(String(255), nullable=True)
     file_size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
     file_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
