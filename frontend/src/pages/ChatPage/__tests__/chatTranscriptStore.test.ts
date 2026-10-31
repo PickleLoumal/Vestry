@@ -1266,10 +1266,7 @@ describe('ChatTranscriptStore canonical projection', () => {
       const tool = message?.runTimeline?.find(
         (item) => item.kind === 'tool' && item.callId === 'call-ledger-1'
       )
-      expect(tool?.step.metadata).toMatchObject({
-        evidence_frontier_version: 3,
-        evidence_proof_status: 'available',
-      })
+      expect(tool).toBeUndefined()
     })
   })
 

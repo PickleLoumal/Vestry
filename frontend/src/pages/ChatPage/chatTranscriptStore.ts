@@ -66,7 +66,7 @@ import type {
   ToolActivityDetails,
 } from './types'
 
-export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 5
+export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 6
 
 export type TranscriptHydrationSource = 'pending' | 'events'
 
@@ -2329,24 +2329,6 @@ export class ChatTranscriptStore {
             chatPageActions.upsertLiveEvidence(run.loadingMessageId, event.added)
           )
         }
-        run.timelineThrottle.add({
-          kind: 'tool',
-          callId: event.cause_call_id,
-          toolName: event.added[0]?.item.tool_name ?? 'evidence',
-          step: {
-            type: 'log',
-            agent: 'orchestrator',
-            action: `Evidence proof ${event.proof_status}`,
-            timestamp: now,
-            metadata: {
-              evidence_frontier_version: event.frontier_version,
-              evidence_frontier_size: event.frontier_size,
-              evidence_proof_status: event.proof_status,
-              evidence_proof_attempts: event.proof_attempts,
-              evidence_proof_error_type: event.proof_error_type,
-            },
-          },
-        })
         return
       }
       case 'verification': {
