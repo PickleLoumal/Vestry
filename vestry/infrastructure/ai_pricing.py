@@ -6,7 +6,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
-from vestry.infrastructure.deepseek_pricing import MODELS, resolve_tariff
+from vestry.infrastructure.deepseek_pricing import (
+    MODELS,
+    historical_tariff_join_sql,
+    resolve_tariff,
+)
 
 # Direct Search / Fetch: $0.75 per 1,000 successful non-empty requests.
 # https://api-docs.deepseek.com/guides/search/ (verified 2026-10-19)
@@ -95,7 +99,33 @@ _GROK_45 = AiPricingTier(
     long_output_per_million_usd=_usd("12.00"),
 )
 
+# Standard API token estimates, verified 2026-10-31:
+# https://developers.openai.com/api/docs/pricing
+# Reasoning is already included in output_tokens. ChatGPT subscription usage is
+# not an API bill and intentionally does not inherit these dollar estimates.
+OPENAI_PRICING_VERSION = "openai-standard-2026-10-31"
+_OPENAI_PRICING: dict[str, AiPricingTier] = {
+    model: AiPricingTier(
+        _usd(input_rate),
+        _usd(cached_rate),
+        _usd(output_rate),
+        long_context_threshold_tokens=272_000,
+        long_input_per_million_usd=_usd(input_rate) * 2,
+        long_cached_input_per_million_usd=_usd(cached_rate) * 2,
+        long_output_per_million_usd=_usd(output_rate) * _usd("1.5"),
+    )
+    for model, input_rate, cached_rate, output_rate in (
+        ("gpt-6.1-sol", "2", "0.10", "10"),
+        ("gpt-6.1-terra", "1", "0.05", "5"),
+        ("gpt-6-astra", "10", "1", "50"),
+        ("gpt-6-sol", "2", "0.20", "10"),
+        ("gpt-6-luna", "0.10", "0.01", "0.50"),
+    )
+}
+
+
 _PRICING_BY_MODEL: dict[tuple[str, str], AiPricingTier] = {
+    **{("openai", model): tier for model, tier in _OPENAI_PRICING.items()},
     # https://docs.typesafe.ai/models, verified 2026-09-20; outputs are free.
     ("typesafe", "jev-1.13.0"): AiPricingTier(_usd("0.042"), _usd("0.042"), _usd("0")),
     ("glm", "glm-5.2"): _GLM_52,
@@ -191,8 +221,74 @@ def provider_pricing_version(
     if provider_id == "deepseek":
         resolved = resolve_tariff(model_id, occurred_at or datetime.now(UTC))
         return resolved[0].version if resolved else None
+    if provider_id == "openai" and model_id in _OPENAI_PRICING:
+        return OPENAI_PRICING_VERSION
     if provider_id == "glm" and (provider_id, model_id) in _PRICING_BY_MODEL:
         return GLM_PRICING_VERSION
     if provider_id == "voyage" and model_id == "voyage-finance-2":
         return VOYAGE_PRICING_VERSION
     return None
+
+
+def historical_cost_join_sql() -> str:
+    """Use the same rate cards for request pages and every aggregate.
+
+    Provider-reported costs and existing estimates win over missing-cost
+    backfills. DeepSeek retains its dated tariff correction behavior.
+    Receipts and stored usage facts are never rewritten.
+    """
+    rows = ",\n".join(
+        f"('{model}', {tier.long_context_threshold_tokens}, "
+        f"{tier.input_per_million_usd}, {tier.cached_input_per_million_usd}, "
+        f"{tier.output_per_million_usd}, {tier.long_input_per_million_usd}, "
+        f"{tier.long_cached_input_per_million_usd}, {tier.long_output_per_million_usd})"
+        for model, tier in _OPENAI_PRICING.items()
+    )
+    openai_join = f"""
+    LEFT JOIN LATERAL (
+      SELECT CASE WHEN usage.input_tokens > card.threshold
+          THEN card.li ELSE card.i END AS input,
+        CASE WHEN usage.input_tokens > card.threshold
+          THEN card.lc ELSE card.c END AS cached,
+        CASE WHEN usage.input_tokens > card.threshold
+          THEN card.lo ELSE card.o END AS output
+      FROM (VALUES {rows}) AS card(model, threshold, i, c, o, li, lc, lo)
+      WHERE lower(trim(usage.provider)) = 'openai'
+        AND lower(trim(usage.model)) = card.model
+    ) AS openai_rate ON TRUE
+    """
+
+    def token_cost(rate: str) -> str:
+        return (
+            "ROUND(10000 * (GREATEST(usage.input_tokens - "
+            "LEAST(usage.cached_input_tokens, usage.input_tokens), 0) "
+            f"* {rate}.input + "
+            f"LEAST(usage.cached_input_tokens, usage.input_tokens) * {rate}.cached + "
+            f"usage.output_tokens * {rate}.output))::bigint"
+        )
+
+    deepseek_tokens = """lower(usage.provider) = 'deepseek'
+        AND lower(usage.model) NOT IN
+          ('deepseek-web-search', 'deepseek-web-fetch')"""
+    return (
+        historical_tariff_join_sql()
+        + openai_join
+        + f"""
+    CROSS JOIN LATERAL (
+      SELECT CASE WHEN usage.cost_source = 'actual' THEN usage.cost_usd_ticks
+        WHEN {deepseek_tokens} THEN {token_cost("rate")}
+        WHEN usage.cost_source = 'estimated' AND usage.cost_usd_ticks IS NOT NULL
+          THEN usage.cost_usd_ticks
+        ELSE {token_cost("openai_rate")} END AS ticks,
+        CASE WHEN usage.cost_source = 'actual' THEN
+          CASE WHEN usage.cost_usd_ticks IS NOT NULL THEN 'actual' END
+        WHEN {deepseek_tokens} THEN
+          CASE WHEN rate.version IS NOT NULL THEN 'estimated' END
+        WHEN usage.cost_source = 'estimated' AND usage.cost_usd_ticks IS NOT NULL
+          THEN 'estimated'
+        WHEN openai_rate.input IS NOT NULL THEN 'estimated' END AS source,
+        CASE WHEN openai_rate.input IS NOT NULL THEN '{OPENAI_PRICING_VERSION}'
+          ELSE rate.version END AS pricing_version
+    ) AS effective_cost
+    """
+    )

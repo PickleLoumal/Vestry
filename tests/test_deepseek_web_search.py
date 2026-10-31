@@ -340,8 +340,10 @@ async def test_http_failures_are_not_empty_successes(monkeypatch, status):
 
 
 def test_request_pricing_has_durable_version_and_historical_cost():
-    from vestry.infrastructure.ai_pricing import provider_pricing_version
-    from vestry.infrastructure.deepseek_pricing import historical_cost_join_sql
+    from vestry.infrastructure.ai_pricing import (
+        historical_cost_join_sql,
+        provider_pricing_version,
+    )
 
     for model in ("deepseek-web-search", "deepseek-web-fetch"):
         assert (

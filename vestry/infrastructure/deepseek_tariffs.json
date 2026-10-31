@@ -1,0 +1,187 @@
+{
+  "sources": [
+    "https://api-docs.deepseek.com/quick_start/pricing/",
+    "https://api-docs.deepseek.com/news/news260910/"
+  ],
+  "verified_at": "2026-10-31T07:36:33Z",
+  "tariffs": [
+    {
+      "start": "2026-07-25T00:00:00Z",
+      "end": "2026-08-16T16:00:00Z",
+      "models": [
+        "deepseek-v4-flash"
+      ],
+      "served_model": "v4-flash",
+      "off_peak": [
+        ".14",
+        ".0028",
+        ".28"
+      ],
+      "peak": null
+    },
+    {
+      "start": "2026-07-25T00:00:00Z",
+      "end": "2026-08-16T16:00:00Z",
+      "models": [
+        "deepseek-v4-pro"
+      ],
+      "served_model": "v4-pro",
+      "off_peak": [
+        ".435",
+        ".003625",
+        ".87"
+      ],
+      "peak": null
+    },
+    {
+      "start": "2026-08-16T16:00:00Z",
+      "end": "2026-09-10T04:00:00Z",
+      "models": [
+        "deepseek-v4-flash"
+      ],
+      "served_model": "v4-flash",
+      "off_peak": [
+        ".22",
+        ".007",
+        ".66"
+      ],
+      "peak": [
+        ".44",
+        ".014",
+        "1.32"
+      ]
+    },
+    {
+      "start": "2026-08-21T00:00:00Z",
+      "end": "2026-09-10T04:00:00Z",
+      "models": [
+        "deepseek-v4-flash-vision-exp"
+      ],
+      "served_model": "v4-flash",
+      "off_peak": [
+        ".22",
+        ".007",
+        ".66"
+      ],
+      "peak": [
+        ".44",
+        ".014",
+        "1.32"
+      ]
+    },
+    {
+      "start": "2026-08-16T16:00:00Z",
+      "end": "2026-09-14T04:00:00Z",
+      "models": [
+        "deepseek-v4-pro"
+      ],
+      "served_model": "v4-pro",
+      "off_peak": [
+        ".66",
+        ".022",
+        "1.98"
+      ],
+      "peak": [
+        "1.32",
+        ".044",
+        "3.96"
+      ]
+    },
+    {
+      "start": "2026-09-10T04:00:00Z",
+      "end": null,
+      "models": [
+        "deepseek-flash",
+        "deepseek-v4-flash",
+        "deepseek-v4-flash-vision-exp"
+      ],
+      "served_model": "v4.1-flash",
+      "off_peak": [
+        ".15",
+        ".003",
+        ".60"
+      ],
+      "peak": [
+        ".30",
+        ".006",
+        "1.20"
+      ]
+    },
+    {
+      "start": "2026-09-14T04:00:00Z",
+      "end": "2026-10-31T07:36:33Z",
+      "models": [
+        "deepseek-v4-pro"
+      ],
+      "served_model": "v4.1-flash",
+      "off_peak": [
+        ".15",
+        ".003",
+        ".60"
+      ],
+      "peak": [
+        ".30",
+        ".006",
+        "1.20"
+      ]
+    },
+    {
+      "start": "2026-10-31T07:36:33Z",
+      "end": null,
+      "models": [
+        "deepseek-v4-pro"
+      ],
+      "served_model": "v4-pro-observed",
+      "off_peak": [
+        ".66",
+        ".022",
+        "1.98"
+      ],
+      "peak": [
+        "1.32",
+        ".044",
+        "3.96"
+      ]
+    }
+  ],
+  "holidays": [
+    [
+      "2026-01-01",
+      "2026-01-03"
+    ],
+    [
+      "2026-02-15",
+      "2026-02-23"
+    ],
+    [
+      "2026-04-04",
+      "2026-04-06"
+    ],
+    [
+      "2026-05-01",
+      "2026-05-05"
+    ],
+    [
+      "2026-06-19",
+      "2026-06-21"
+    ],
+    [
+      "2026-09-25",
+      "2026-09-27"
+    ],
+    [
+      "2026-10-01",
+      "2026-10-07"
+    ]
+  ],
+  "peak_utc_windows": [
+    [
+      1,
+      4
+    ],
+    [
+      6,
+      10
+    ]
+  ]
+}
