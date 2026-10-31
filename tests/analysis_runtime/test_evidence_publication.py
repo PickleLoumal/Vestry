@@ -35,7 +35,8 @@ ref = scalar(selected, 'value')
 r = query({{'inputs': [{{'name':'amount','kind':'reference','ref':ref}}],
            'metrics':[{{'name':'twice','expression':'amount.value * 2'}}]}})
 selected = r['items']['twice']
-print(json.dumps(selected, default=str))
+cell = scalar(selected, 'value')
+print(json.dumps({{'value': str(cell.value), 'ref': cell.ref, 'text': str(cell)}}))
 """
     prepared = await _prepare_analysis_exec(
         {"cmd": "python3 -c " + shlex.quote(code), "yield_time_ms": 250}, native.context
@@ -56,8 +57,7 @@ print(json.dumps(selected, default=str))
     restored = native_runtime.store.terminal_result(
         result.workspace_id, result.execution_id
     )
-    table = json.loads(restored.stdout.text)
-    cell = table["rows"][0]["value"]
+    cell = json.loads(restored.stdout.text)
     assert Decimal(cell["value"]) == 14
     assert len(calls) == 1
     assert other.run.evidence_count == 0
@@ -68,8 +68,9 @@ print(json.dumps(selected, default=str))
     from vestry.attribution.compiler import AnswerAttributor
 
     answer = AnswerAttributor.compile(
-        raw_markdown=f"[value:{cell['ref']}]", evidence=native.run.freeze()
+        raw_markdown=cell["text"], evidence=native.run.freeze()
     )
+    assert answer.document.plain_text == "14.00 HKD"
     replay = verify_answer_snapshot(
         answer, interaction_id=native.run.run_id, source_snapshots=tuple(native.proofs)
     )

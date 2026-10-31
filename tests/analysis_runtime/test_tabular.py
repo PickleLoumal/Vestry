@@ -142,22 +142,24 @@ result = ledger_client.query({
     "views": [{"name": "last", "source": "tx",
                "where": [{"field": "amount", "op": "eq", "value": 2000}]}],
     "outputs": ["tx", "last"]})
-assert result["items"]["tx"]["row_count"] == 2000
+assert result["items"]["tx"]["row_count"].value == 2000
 reference = ledger_client.scalar(result["items"]["last"], "amount")
-assert reference.ref == result["items"]["last"]["rows"][0]["amount"]["ref"]
+assert reference is result["items"]["last"]["rows"][0]["amount"]
+assert reference.value == 2000
 print(next(iter(result["items"].values()))["row_count"])
 PY""",
                 yield_time_ms=10000,
             )
         )
         assert result.status == "succeeded", result.stderr.text
-        assert result.stdout.text.strip() == "2000"
+        count = result.ledger_results[0]["result"]["items"]["tx"]["row_count"]
+        assert result.stdout.text.strip() == count["answer_token"]
         assert len(reads) == 1
         assert (
             next(iter(result.ledger_results[0]["result"]["items"].values()))[
                 "row_count"
-            ]
-            == 2000
+            ]["value"]
+            == "2000"
         )
         assert len(runtime.proofs) == 1
         assert len(runtime.proofs[0].canonical_payload["items"]["tx"]["rows"]) == 2000
@@ -258,7 +260,7 @@ except Exception as exc:
 print("query-complete", flush=True)
 input()
 cell = next(iter(saved["items"].values()))["rows"][0]["amount"]
-print("field-ref", cell["ref"], flush=True)
+print("field-ref", cell.ref, flush=True)
 input()
 ' """,
                 tty=True,

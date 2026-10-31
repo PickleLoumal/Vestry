@@ -7,7 +7,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from tests.support.vql_publication import returned_item
 from tests.test_tools_registry_golden import _build_registry
 from tests.vql.test_domain_protocol import materialize
 from vestry.application.services.vql_commands import build_command_executor
@@ -339,20 +338,27 @@ def test_native_command_catalog_covers_history_without_proposal_preparation():
 
 
 @pytest.mark.asyncio
-async def test_proposal_and_direct_write_resolve_the_same_native_operands():
+async def test_proposal_and_direct_write_resolve_the_same_native_operands(monkeypatch):
+    import asyncio
     from copy import deepcopy
 
     from tests.support.vql_publication import NativeRuntime
     from tests.vql.test_domain_protocol import engine
+    from vestry.analysis_runtime.ledger_bridge import LedgerExecutionBridge
     from vestry.orchestrator.tools.vql import make_vql_proposal_tool
     from vestry.orchestrator.vql_runtime import write_reference_value
-    from vestry.vql.sdk.ledger_client import scalar
+    from vestry.vql.sdk.ledger_client import query, scalar
 
     runtime = NativeRuntime(engine(n=1)[0])
-    result = await runtime.query(
-        {"queries": [{"name": "row", "domain": "transaction"}]}
-    )
-    table = returned_item(result, "row")
+    bridge = LedgerExecutionBridge(domain_query=runtime.query)
+    try:
+        monkeypatch.setenv("VESTRY_LEDGER_SOCKET", await bridge.start())
+        result = await asyncio.to_thread(
+            query, {"queries": [{"name": "row", "domain": "transaction"}]}
+        )
+    finally:
+        await bridge.close()
+    table = result["items"]["row"]
     arguments = {
         "domain": "transaction",
         "action": "insert",

@@ -2,6 +2,7 @@
 
 import asyncio
 from dataclasses import replace
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -37,7 +38,14 @@ async def test_native_trace_captures_swallowed_errors_reuse_and_failed_sql(tmp_p
         bridge = LedgerExecutionBridge(domain_query=runtime.query)
         for _ in range(2):
             result = await exchange(bridge, {"operation": "vql", "program": program})
-            assert result["items"]["tx"]["row_count"] == 4
+            count = result["items"]["tx"]["row_count"]
+            assert Decimal(count["value"]) == 4
+            assert (
+                runtime.run.reference_index()
+                .evidence_for_reference(count["ref"])
+                .quantity.decimal_value
+                == 4
+            )
         bad = await exchange(
             bridge,
             {

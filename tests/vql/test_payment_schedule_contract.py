@@ -109,24 +109,22 @@ async def test_payment_schedule_preserves_all_fields_dates_and_sources(
     finally:
         await bridge.close()
     table = result["items"]["payments"]
-    assert table["row_count"] == 2
+    assert table["row_count"].value == 2
     references = native.run.reference_index()
     for row in table["rows"]:
         assert "detail_snapshot.schedule" not in row
-        assert row["amount"]["value"] == amount
+        assert row["amount"].value == amount
         assert (
-            references.evidence_for_reference(
-                row["amount"]["ref"]
-            ).quantity.decimal_value
+            references.evidence_for_reference(row["amount"].ref).quantity.decimal_value
             == amount
         )
         for name, expected in schedule.items():
             cell = row[prefix + name]
             if name in {"subscription_date", "effective_from"}:
-                assert cell["value"] == date.fromisoformat(expected)
+                assert cell.value == date.fromisoformat(expected)
             else:
-                assert cell["value"] == expected
-            assert references.evidence_for_reference(cell["ref"]) is not None
+                assert cell.value == expected
+            assert references.evidence_for_reference(cell.ref) is not None
     assert (
         native.proofs[0].canonical_payload["sources"][0]["data"]["obligations"][0][
             "detail_snapshot"
