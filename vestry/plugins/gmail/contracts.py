@@ -55,12 +55,6 @@ class ReadAttachment(Input):
     attachment_id: str | None = None
     filename: str | None = None
 
-    @model_validator(mode="after")
-    def identifier(self):
-        if not (self.attachment_id or self.filename):
-            raise ValueError("attachment_id or filename is required")
-        return self
-
 
 class ListLabels(Input):
     label_names: list[str] | None = None
@@ -365,7 +359,9 @@ CATALOG = (
         "read_attachment",
         ReadAttachment,
         "Download a verified Gmail attachment into this chat's analysis "
-        "workspace. Supply its ID or an unambiguous exact filename. Returns "
+        "workspace. Supply its attachment_id or an exact filename from the "
+        "message MIME parts. If neither is supplied, read the sole attachment; "
+        "if selection is needed, return the available attachment identifiers. Returns "
         "source_id for pdf_read and path for analysis_exec; does not "
         "execute attachment content.",
     ),

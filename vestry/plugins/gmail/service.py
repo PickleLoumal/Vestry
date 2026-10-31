@@ -24,6 +24,26 @@ TEXT_LIMIT = 100_000
 SUMMARY_HEADERS = ("Subject", "From", "To", "Cc", "Date", "Reply-To")
 
 
+class AttachmentSelectionError(GmailError):
+    """A mailbox lookup completed, but no single attachment was selected."""
+
+    def __init__(self, code: str, message_id: str, available: list[dict]):
+        super().__init__(code)
+        self.details = {"message_id": message_id, "available_attachments": available}
+        if not available:
+            self.summary = "This email has no MIME attachments to read."
+        elif code == "attachment_not_found":
+            self.summary = (
+                "The requested attachment is not in this email. "
+                "Select an attachment_id or exact filename from available_attachments."
+            )
+        else:
+            self.summary = (
+                "This email has multiple matching attachments. "
+                "Select an attachment_id from available_attachments."
+            )
+
+
 def decode(value: str) -> bytes:
     try:
         return base64.b64decode(
@@ -298,20 +318,34 @@ class GmailService:
 
     async def attachment(self, request: c.ReadAttachment) -> c.Attachment:
         message = await self.message(request.message_id)
+        attachments = [
+            part for part in parts(message.get("payload", {}))
+            if part.get("filename") or part.get("body", {}).get("attachmentId")
+        ]
         matches = [
             part
-            for part in parts(message.get("payload", {}))
+            for part in attachments
             if (
                 part.get("body", {}).get("attachmentId") == request.attachment_id
                 if request.attachment_id
-                else part.get("filename") == request.filename
+                else not request.filename or part.get("filename") == request.filename
             )
         ]
         if len(matches) != 1:
-            raise GmailError(
+            raise AttachmentSelectionError(
                 "attachment_not_found"
                 if not matches
-                else "attachment_filename_ambiguous"
+                else "attachment_filename_ambiguous",
+                request.message_id,
+                [
+                    {
+                        "attachment_id": part.get("body", {}).get("attachmentId"),
+                        "filename": part.get("filename", ""),
+                        "mime_type": part.get("mimeType", "application/octet-stream"),
+                        "size": part.get("body", {}).get("size", 0),
+                    }
+                    for part in attachments
+                ],
             )
         part = matches[0]
         attachment_id = part.get("body", {}).get("attachmentId")

@@ -17,13 +17,13 @@ from vestry.orchestrator.tool_contract import (
     ToolSemanticsSpec,
 )
 from vestry.orchestrator.tool_policy import PermissionDecision
+from vestry.orchestrator.tool_outcome import ToolOutcome
 from vestry.orchestrator.tool_runtime_context import get_active_tool_invocation_context
 from vestry.plugins.gmail.contracts import CATALOG, Result
 from vestry.plugins.gmail.credentials import GmailError
-from vestry.plugins.gmail.mcp import call
 from vestry.plugins.gmail.policy import requires_approval
 from vestry.plugins.gmail.runtime import get_gmail_auth
-from vestry.plugins.gmail.service import SUMMARY_HEADERS, GmailService
+from vestry.plugins.gmail.service import SUMMARY_HEADERS, AttachmentSelectionError, GmailService
 from vestry.runtime.contracts import ExecutionMode
 
 
@@ -148,11 +148,26 @@ def make_gmail_tools(workspace) -> tuple[ToolDef, ...]:
             actor = (context.actor_id or context.user_id) if context else None
             if not actor or not context.session_id:
                 raise GmailError("authenticated_chat_required")
-            return await call(
-                GmailService(get_gmail_auth(), actor, context.session_id, workspace),
-                _name,
-                arguments,
-            )
+            service = GmailService(get_gmail_auth(), actor, context.session_id, workspace)
+            try:
+                # Native tools already own dispatch and result validation. MCP
+                # remains an external adapter, not an internal transport hop.
+                return await service.execute(_name, arguments)
+            except AttachmentSelectionError as exc:
+                if exc.details["available_attachments"]:
+                    return ToolOutcome.repairable_handler_failure(
+                        tool_name=f"gmail_{_name}",
+                        error_type=type(exc).__name__,
+                        error_code=exc.code,
+                        summary=exc.summary,
+                        details=exc.details,
+                    )
+                return ToolOutcome.handler_failed(
+                    tool_name=f"gmail_{_name}",
+                    error_type=type(exc).__name__,
+                    error_code=exc.code,
+                    summary=exc.summary,
+                )
 
         definitions.append(
             ToolDef(
@@ -196,7 +211,7 @@ def make_gmail_tools(workspace) -> tuple[ToolDef, ...]:
                     default_summary="Gmail source",
                 ),
                 display=ToolDisplaySpec(
-                    user_facing_name="Gmail · " + capability.name.replace("_", " "),
+                    user_facing_name=capability.name.replace("_", " ").capitalize(),
                     group="gmail",
                     search_hint="Gmail email mailbox 邮件 邮箱",
                     capability_kind="action" if capability.write else "read",
