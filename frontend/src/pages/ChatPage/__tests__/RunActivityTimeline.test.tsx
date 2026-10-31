@@ -681,7 +681,7 @@ it('shows the Gmail activity label before display metadata arrives', () => {
   render(<ToolActivityRow isActive step={{ type: 'log', agent: 'orchestrator',
     action: 'Running gmail_search_emails', metadata: { tool: 'gmail_search_emails',
       call_id: 'early-gmail', arguments: { query: 'in:inbox' } } }} />)
-  expect(screen.getAllByText('Searching emails')).toHaveLength(1)
+  expect(screen.getByRole('button', {name: 'Searching emails "in:inbox"'})).toBeInTheDocument()
   expect(screen.queryByText('Running gmail_search_emails')).not.toBeInTheDocument()
 })
 
@@ -726,7 +726,7 @@ it('summarizes actual actions without exposing scheduler counts', async () => {
     tool({callId:'read',label:null,collapseKind:'read',capabilityKind:'read'}),
     tool({callId:'cmd',label:null,collapseKind:'default',capabilityKind:'command'}),
   ]}/>)
-  const toggle = screen.getByRole('button',{name:'Loaded a tool, read data, ran a command'})
+  const toggle = screen.getByRole('button',{name:'Called a tool, read Tool read, ran a command'})
   expect(toggle).toHaveAttribute('aria-expanded','false')
   expect(screen.queryByText(/tasks completed/)).not.toBeInTheDocument()
   await user.click(toggle)

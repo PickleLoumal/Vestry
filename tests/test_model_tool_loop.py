@@ -165,9 +165,8 @@ async def test_accepted_steer_forces_same_turn_provider_follow_up() -> None:
         "role": "system",
         "content": (
             "The user explicitly mentioned these Vestry plugins:\n"
-            "- Budget: `budget-reallocation`\n"
-            "Load each named runtime skill with the Skill tool and use it for "
-            "this follow-up."
+            "- Budget: load runtime skill `budget-reallocation` with Skill.\n"
+            "Use the referenced capabilities for this follow-up."
         ),
     }
     assert client.create_calls[1]["input"][-1] == {

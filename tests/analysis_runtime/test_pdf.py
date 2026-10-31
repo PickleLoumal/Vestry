@@ -188,7 +188,7 @@ def test_scanned_table_ocr_preserves_numbers_and_boxes(document):
         word["text"] == "18.50" and word["bbox"][0] > 200 for word in page["words"]
     )
     assert page["tables"] and page["tables"][0]["method"] == "ocr_text"
-    assert result["warnings"]
+    assert result["warnings"] == []
     found = read_pdf(
         scanned.getvalue(),
         "scan.pdf",
