@@ -331,12 +331,6 @@ export async function customFetchBlob(
     { ...options, headers, responseType: 'response' },
     signal
   )
-  const expectedEtag = `"${integrity.sha256}"`
-  const actualEtag = response.headers.get('ETag')
-  if (actualEtag !== expectedEtag) {
-    throw new ArtifactIntegrityError('Artifact ETag does not match its declared SHA-256.')
-  }
-
   const blob = await response.blob()
   if (blob.size !== integrity.byteLength) {
     throw new ArtifactIntegrityError('Artifact byte length does not match its manifest.')

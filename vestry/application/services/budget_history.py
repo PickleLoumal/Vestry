@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 from datetime import date
-from typing import Any, Literal, Protocol
+from typing import Any, Protocol
 
 from pydantic import Field, model_validator
 
@@ -41,12 +41,6 @@ class BudgetCategoryHistoryResult(FinancialToolResultEnvelope):
         if self.budget_history.currency != self.reporting_currency:
             raise ValueError("budget history currency mismatch")
         return self
-
-
-class BudgetCategoryHistoryMaterializedResult(BudgetCategoryHistoryResult):
-    evidence: list[dict[str, Any]]
-    summary: str = Field(min_length=1)
-    tool_name: Literal["budget_history_read"]
 
 
 class BudgetCategoryHistoryRepository(Protocol):
@@ -95,10 +89,6 @@ def budget_history_output_schema() -> dict[str, Any]:
     return BudgetCategoryHistoryResult.model_json_schema()
 
 
-def budget_history_materialized_output_schema() -> dict[str, Any]:
-    return BudgetCategoryHistoryMaterializedResult.model_json_schema()
-
-
 def validate_budget_history_result(payload: Any) -> dict[str, Any]:
     assert_finite_numbers(payload, path="result")
     validated = BudgetCategoryHistoryResult.model_validate(payload)
@@ -107,23 +97,9 @@ def validate_budget_history_result(payload: Any) -> dict[str, Any]:
     return validated.model_dump(mode="json", exclude_unset=True)
 
 
-def validate_budget_history_materialized_result(payload: Any) -> dict[str, Any]:
-    assert_finite_numbers(payload, path="result")
-    validated = BudgetCategoryHistoryMaterializedResult.model_validate(payload)
-    if (
-        validated.query_scope.tool_name != "budget_history_read"
-        or validated.tool_name != "budget_history_read"
-    ):
-        raise ValueError("budget history materialized result tool identity mismatch")
-    return validated.model_dump(mode="json", exclude_unset=True)
-
-
 __all__ = [
-    "BudgetCategoryHistoryMaterializedResult",
     "BudgetCategoryHistoryResult",
     "BudgetCategoryHistoryService",
-    "budget_history_materialized_output_schema",
     "budget_history_output_schema",
-    "validate_budget_history_materialized_result",
     "validate_budget_history_result",
 ]

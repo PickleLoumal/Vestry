@@ -11,14 +11,11 @@ import pytest
 
 def _materialize(tool_name: str, payload: dict) -> dict:
     from vestry.application.services.quant_tool_contract import (
-        validate_quant_materialized_tool_result,
+        validate_quant_tool_result,
     )
     from vestry.orchestrator.tools.evidence import _attach_evidence
 
-    return validate_quant_materialized_tool_result(
-        tool_name,
-        _attach_evidence(tool_name, payload),
-    )
+    return _attach_evidence(tool_name, validate_quant_tool_result(tool_name, payload))
 
 
 def test_quant_balance_contract_rejects_arbitrary_nested_payload() -> None:
@@ -28,7 +25,6 @@ def test_quant_balance_contract_rejects_arbitrary_nested_payload() -> None:
         make_financial_query_scope,
     )
     from vestry.application.services.quant_tool_contract import (
-        quant_tool_materialized_output_schema,
         quant_tool_output_schema,
         validate_quant_tool_result,
     )
@@ -81,11 +77,6 @@ def test_quant_balance_contract_rejects_arbitrary_nested_payload() -> None:
             not {"evidence", "summary", "tool_name"}
             & producer_schema["properties"].keys()
         )
-        materialized_schema = quant_tool_materialized_output_schema(tool_name)
-        assert {"evidence", "summary", "tool_name"} <= set(
-            materialized_schema["required"]
-        )
-        assert materialized_schema["properties"]["tool_name"]["const"] == tool_name
 
     deep_scan_schema = quant_tool_output_schema("quant_deep_scan")
     assert "metric_summary" in deep_scan_schema["required"]
@@ -99,7 +90,6 @@ def test_quant_balance_contract_accepts_installment_commitments() -> None:
         make_financial_query_scope,
     )
     from vestry.application.services.quant_tool_contract import (
-        validate_quant_materialized_tool_result,
         validate_quant_tool_result,
     )
     from vestry.orchestrator.tools.evidence import _attach_evidence
@@ -144,10 +134,7 @@ def test_quant_balance_contract_accepts_installment_commitments() -> None:
         result["balance"]["financial_structure"]["installment_commitments"] == 8_000.0
     )
     attached = _attach_evidence("quant_get_balance", result)
-    materialized = validate_quant_materialized_tool_result(
-        "quant_get_balance",
-        attached,
-    )
+    materialized = attached
     assert materialized["tool_name"] == "quant_get_balance"
     assert materialized["summary"] == "Checking balance"
     evidence = materialized["evidence"]
@@ -163,17 +150,6 @@ def test_quant_balance_contract_accepts_installment_commitments() -> None:
     with pytest.raises(ValidationError):
         validate_quant_tool_result("quant_get_balance", attached)
 
-    with pytest.raises(ValidationError):
-        validate_quant_materialized_tool_result(
-            "quant_get_balance",
-            {**attached, "summary": ""},
-        )
-
-    with pytest.raises(ValidationError):
-        validate_quant_materialized_tool_result(
-            "quant_get_balance",
-            {**attached, "tool_name": "quant_get_income"},
-        )
 
 
 def test_quant_balance_contract_rejects_negative_installment_commitments() -> None:

@@ -928,7 +928,7 @@ async def test_runtime_tool_rejects_output_that_breaks_owning_contract() -> None
 
 
 @pytest.mark.asyncio
-async def test_runtime_validates_producer_and_materialized_result_phases() -> None:
+async def test_runtime_validates_producer_once_before_attaching_evidence() -> None:
     from decimal import Decimal
 
     from vestry.attribution.run import AttributionRun
@@ -939,14 +939,11 @@ async def test_runtime_validates_producer_and_materialized_result_phases() -> No
     async def producer(_arguments):
         return {"value": "42"}
 
+    validations = []
+
     def validate_producer(output):
         assert "evidence" not in output
-        return output
-
-    def validate_materialized(output):
-        assert output["tool_name"] == "two_phase_result"
-        assert output["summary"] == "Two-phase result"
-        assert len(output["evidence"]) == 1
+        validations.append(output)
         return output
 
     tool_def = ToolDef(
@@ -972,8 +969,6 @@ async def test_runtime_validates_producer_and_materialized_result_phases() -> No
         results=ToolResultSpec(
             output_schema={"type": "object"},
             validate_output=validate_producer,
-            materialized_output_schema={"type": "object"},
-            validate_materialized_output=validate_materialized,
         ),
     )
     handler = build_runtime_tool_handlers(
@@ -988,6 +983,9 @@ async def test_runtime_validates_producer_and_materialized_result_phases() -> No
     outcome = await handler({}, call_id="call-two-phase-result")
 
     assert outcome.kind is ToolOutcomeKind.SUCCEEDED
+    assert len(validations) == 1
+    assert _public(outcome)["tool_name"] == "two_phase_result"
+    assert _public(outcome)["summary"] == "Two-phase result"
     assert len(_public(outcome)["evidence"]) == 1
 
 

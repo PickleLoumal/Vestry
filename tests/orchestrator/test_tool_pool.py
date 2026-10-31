@@ -111,7 +111,7 @@ def test_schema_reuse_preserves_request_selection_and_contract_identity(
         compile_tool_execution_snapshot(ToolRegistry((invalid_permission,)))
 
 
-@pytest.mark.parametrize("slot", ["input", "output", "materialized"])
+@pytest.mark.parametrize("slot", ["input", "output"])
 def test_schema_reuse_revalidates_changed_content_and_never_caches_failure(
     slot, schema_check_spy,
 ) -> None:
@@ -120,11 +120,6 @@ def test_schema_reuse_revalidates_changed_content_and_never_caches_failure(
         if slot == "output":
             results = ToolResultSpec(
                 output_schema=schema, validate_output=_validated_result
-            )
-        elif slot == "materialized":
-            results = ToolResultSpec(
-                materialized_output_schema=schema,
-                validate_materialized_output=_validated_result,
             )
         return ToolDef(
             name="schema_probe",

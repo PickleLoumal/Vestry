@@ -665,8 +665,6 @@ def test_quant_tools_opt_into_evidence_only() -> None:
         assert tool_def.results.model_view == "evidence_only", name
         assert tool_def.results.output_schema is not None, name
         assert tool_def.results.validate_output is not None, name
-        assert tool_def.results.materialized_output_schema is not None, name
-        assert tool_def.results.validate_materialized_output is not None, name
 
 
 def test_custom_model_projector_preserves_typed_tool_failure_envelope() -> None:
@@ -876,8 +874,6 @@ async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
         validated,
         tool_def.evidence,
     )
-    assert tool_def.results.validate_materialized_output is not None
-    attached = tool_def.results.validate_materialized_output(attached)
     materialized = _materialize_model_evidence(
         tool_name="budget_get_plan",
         output=attached,
@@ -936,10 +932,6 @@ async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
         "budget_analyze_execution",
         execution_validated,
         execution_def.evidence,
-    )
-    assert execution_def.results.validate_materialized_output is not None
-    execution_attached = execution_def.results.validate_materialized_output(
-        execution_attached
     )
     execution_materialized = _materialize_model_evidence(
         tool_name="budget_analyze_execution",

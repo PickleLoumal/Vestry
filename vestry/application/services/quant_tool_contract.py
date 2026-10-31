@@ -292,42 +292,6 @@ class QuantAccountSnapshotResult(FinancialToolResultEnvelope):
     account: QuantAccountSnapshot | None = None
 
 
-class QuantDeepScanMaterializedToolResult(QuantDeepScanResult):
-    evidence: list[dict[str, Any]]
-    summary: str = Field(min_length=1)
-    tool_name: Literal["quant_deep_scan"]
-
-
-class QuantBalanceMaterializedToolResult(QuantBalanceResult):
-    evidence: list[dict[str, Any]]
-    summary: str = Field(min_length=1)
-    tool_name: Literal["quant_get_balance"]
-
-
-class QuantExpenseMaterializedToolResult(QuantExpenseResult):
-    evidence: list[dict[str, Any]]
-    summary: str = Field(min_length=1)
-    tool_name: Literal["quant_get_expenses"]
-
-
-class QuantIncomeMaterializedToolResult(QuantIncomeResult):
-    evidence: list[dict[str, Any]]
-    summary: str = Field(min_length=1)
-    tool_name: Literal["quant_get_income"]
-
-
-class QuantCashFlowMaterializedToolResult(QuantCashFlowResult):
-    evidence: list[dict[str, Any]]
-    summary: str = Field(min_length=1)
-    tool_name: Literal["quant_get_cashflow"]
-
-
-class QuantAccountSnapshotMaterializedToolResult(QuantAccountSnapshotResult):
-    evidence: list[dict[str, Any]]
-    summary: str = Field(min_length=1)
-    tool_name: Literal["quant_account_snapshot"]
-
-
 _RESULT_MODELS: dict[str, type[FinancialToolResultEnvelope]] = {
     "quant_deep_scan": QuantDeepScanResult,
     "quant_get_balance": QuantBalanceResult,
@@ -337,14 +301,6 @@ _RESULT_MODELS: dict[str, type[FinancialToolResultEnvelope]] = {
     "quant_account_snapshot": QuantAccountSnapshotResult,
 }
 
-_MATERIALIZED_RESULT_MODELS: dict[str, type[FinancialToolResultEnvelope]] = {
-    "quant_deep_scan": QuantDeepScanMaterializedToolResult,
-    "quant_get_balance": QuantBalanceMaterializedToolResult,
-    "quant_get_expenses": QuantExpenseMaterializedToolResult,
-    "quant_get_income": QuantIncomeMaterializedToolResult,
-    "quant_get_cashflow": QuantCashFlowMaterializedToolResult,
-    "quant_account_snapshot": QuantAccountSnapshotMaterializedToolResult,
-}
 
 NORMALIZED_QUANT_TOOL_NAMES = frozenset(_RESULT_MODELS)
 
@@ -370,38 +326,9 @@ def quant_tool_output_schema(tool_name: str) -> dict[str, Any]:
     return result_model.model_json_schema()
 
 
-def quant_tool_materialized_output_schema(tool_name: str) -> dict[str, Any]:
-    result_model = _MATERIALIZED_RESULT_MODELS.get(tool_name)
-    if result_model is None:
-        raise ValueError(f"unknown normalized Quant tool: {tool_name}")
-    return result_model.model_json_schema()
-
-
-def validate_quant_materialized_tool_result(
-    tool_name: str,
-    payload: dict[str, Any],
-) -> dict[str, Any]:
-    assert_finite_numbers(payload, path="result")
-    result_model = _MATERIALIZED_RESULT_MODELS.get(tool_name)
-    if result_model is None:
-        raise ValueError(f"unknown normalized Quant tool: {tool_name}")
-    validated = result_model.model_validate(payload)
-    if validated.query_scope.tool_name != tool_name or validated.tool_name != tool_name:
-        raise ValueError("quant materialized result tool identity mismatch")
-    return validated.model_dump(mode="json", exclude_unset=True)
-
-
 __all__ = [
     "NORMALIZED_QUANT_TOOL_NAMES",
-    "QuantAccountSnapshotMaterializedToolResult",
-    "QuantBalanceMaterializedToolResult",
-    "QuantCashFlowMaterializedToolResult",
-    "QuantDeepScanMaterializedToolResult",
     "QuantDeepScanMetricSummary",
-    "QuantExpenseMaterializedToolResult",
-    "QuantIncomeMaterializedToolResult",
-    "quant_tool_materialized_output_schema",
     "quant_tool_output_schema",
-    "validate_quant_materialized_tool_result",
     "validate_quant_tool_result",
 ]

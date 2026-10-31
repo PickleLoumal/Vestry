@@ -584,32 +584,6 @@ def _validate_execution_contract(tool_def: ToolDef) -> None:
                 tool_def,
                 f"output_schema is not valid JSON Schema: {exc.message}",
             ) from exc
-    has_materialized_schema = tool_def.results.materialized_output_schema is not None
-    has_materialized_validator = (
-        tool_def.results.validate_materialized_output is not None
-    )
-    if has_materialized_schema != has_materialized_validator:
-        raise _contract_error(
-            tool_def,
-            "materialized_output_schema and validate_materialized_output "
-            "must be declared together",
-        )
-    if tool_def.results.materialized_output_schema is not None:
-        materialized_schema = thaw_json_value(
-            tool_def.results.materialized_output_schema
-        )
-        if not isinstance(materialized_schema, dict):
-            raise _contract_error(
-                tool_def,
-                "materialized_output_schema must be a JSON object",
-            )
-        try:
-            _validate_json_schema(materialized_schema)
-        except SchemaError as exc:
-            raise _contract_error(
-                tool_def,
-                f"materialized_output_schema is not valid JSON Schema: {exc.message}",
-            ) from exc
     if tool_def.results.model_projector is not None and not has_output_validator:
         raise _contract_error(
             tool_def,

@@ -874,10 +874,7 @@ def build_runtime_tool_handlers(
 
             output = outcome.canonical_payload()
 
-            if outcome.succeeded and (
-                tool_def.evidence.extractors
-                or tool_def.results.validate_materialized_output is not None
-            ):
+            if outcome.succeeded and tool_def.evidence.extractors:
                 assert isinstance(output, dict)
                 try:
                     output = attach_tool_evidence(
@@ -892,38 +889,6 @@ def build_runtime_tool_handlers(
                         ToolOutputContractError(
                             _name,
                             stage="evidence_attachment",
-                            cause=exc,
-                        ),
-                        execution_mode=execution_mode,
-                    )
-                    output = None
-
-            if (
-                outcome.succeeded
-                and tool_def.results.validate_materialized_output is not None
-            ):
-                assert isinstance(output, dict)
-                try:
-                    materialized_output = tool_def.results.validate_materialized_output(
-                        output
-                    )
-                    if materialized_output is not None:
-                        if hasattr(materialized_output, "model_dump"):
-                            materialized_output = materialized_output.model_dump(
-                                mode="json"
-                            )
-                        if not isinstance(materialized_output, dict):
-                            raise TypeError(
-                                "materialized output validator must return an object"
-                            )
-                        output = materialized_output
-                        outcome = outcome.with_canonical_output(output)
-                except Exception as exc:
-                    outcome = _tool_failure_outcome(
-                        _name,
-                        ToolOutputContractError(
-                            _name,
-                            stage="materialized_output_validation",
                             cause=exc,
                         ),
                         execution_mode=execution_mode,

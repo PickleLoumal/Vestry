@@ -415,16 +415,10 @@ class ToolPermissionSpec:
 
 @dataclass(frozen=True, slots=True)
 class ToolResultSpec:
-    """Typed producer and evidence-materialized result contracts.
-
-    ``validate_output`` owns the handler's domain result. The optional
-    materialized contract owns the result after ToolDef evidence attachment.
-    """
+    """One typed producer contract; the runtime owns attached evidence drafts."""
 
     output_schema: Mapping[str, Any] | None = None
     validate_output: ToolResultValidator | None = None
-    materialized_output_schema: Mapping[str, Any] | None = None
-    validate_materialized_output: ToolResultValidator | None = None
     persist_above_chars: int | None = None
     never_persist: bool = False
     fetch_tool_name: str | None = "tool_result_fetch"
@@ -649,12 +643,6 @@ class ToolDef:
                 "output_validator": callable_contract_digest(
                     self.results.validate_output
                 ),
-                "materialized_output_schema": thaw_json_value(
-                    self.results.materialized_output_schema
-                ),
-                "materialized_output_validator": callable_contract_digest(
-                    self.results.validate_materialized_output
-                ),
                 "persist_above_chars": self.results.persist_above_chars,
                 "never_persist": self.results.never_persist,
                 "fetch_tool_name": self.results.fetch_tool_name,
@@ -840,16 +828,6 @@ class ToolDef:
         if output_schema is not None and not isinstance(output_schema, Mapping):
             raise TypeError("tool output schema must be a JSON object")
 
-        materialized_output_schema = (
-            freeze_json_value(self.results.materialized_output_schema)
-            if self.results.materialized_output_schema is not None
-            else None
-        )
-        if materialized_output_schema is not None and not isinstance(
-            materialized_output_schema, Mapping
-        ):
-            raise TypeError("tool materialized output schema must be a JSON object")
-
         handler = self.handler
         if isinstance(handler, NativeToolAdapter) and handler.payload is not None:
             payload = freeze_json_value(handler.payload)
@@ -864,6 +842,5 @@ class ToolDef:
             results=replace(
                 self.results,
                 output_schema=output_schema,
-                materialized_output_schema=materialized_output_schema,
             ),
         )

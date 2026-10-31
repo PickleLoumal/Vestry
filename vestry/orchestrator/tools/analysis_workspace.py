@@ -148,26 +148,6 @@ class AnalysisToolOutput(_AnalysisToolModel):
     summary: str = Field(min_length=1)
 
 
-class _AnalysisExecMaterializedToolOutput(AnalysisToolOutput):
-    evidence: list[dict[str, Any]]
-    tool_name: Literal["analysis_exec"]
-
-
-class _AnalysisWriteMaterializedToolOutput(AnalysisToolOutput):
-    evidence: list[dict[str, Any]]
-    tool_name: Literal["analysis_write"]
-
-
-type AnalysisMaterializedToolOutput = (
-    _AnalysisExecMaterializedToolOutput | _AnalysisWriteMaterializedToolOutput
-)
-
-_MATERIALIZED_OUTPUT_MODELS: dict[str, type[AnalysisToolOutput]] = {
-    "analysis_exec": _AnalysisExecMaterializedToolOutput,
-    "analysis_write": _AnalysisWriteMaterializedToolOutput,
-}
-
-
 def _analysis_scope_id(label: str, *parts: str) -> str:
     digest = hashlib.sha256(
         canonical_json_bytes([f"analysis-{label}-v1", *parts])
@@ -910,14 +890,6 @@ def _validate_tool_output(value: Any) -> dict[str, Any]:
     )
 
 
-def _validate_materialized_output(value: Any, *, tool_name: str) -> dict[str, Any]:
-    return (
-        _MATERIALIZED_OUTPUT_MODELS[tool_name]
-        .model_validate(value, strict=False)
-        .model_dump(mode="json", by_alias=True)
-    )
-
-
 def _evidence_by_locator(output: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     found: dict[str, Mapping[str, Any]] = {}
     if isinstance(raw_evidence := output.get("evidence"), list):
@@ -1067,16 +1039,10 @@ def _analysis_result_is_empty(value: Any) -> bool:
     )
 
 
-def _result_spec(tool_name: str) -> ToolResultSpec:
-    materialized_model = _MATERIALIZED_OUTPUT_MODELS[tool_name]
+def _result_spec() -> ToolResultSpec:
     return ToolResultSpec(
         output_schema=AnalysisToolOutput.model_json_schema(by_alias=True),
         validate_output=_validate_tool_output,
-        materialized_output_schema=materialized_model.model_json_schema(by_alias=True),
-        validate_materialized_output=lambda value: _validate_materialized_output(
-            value,
-            tool_name=tool_name,
-        ),
         never_persist=True,
         model_view="analysis",
         model_projector=_model_projection,
@@ -1463,7 +1429,7 @@ def make_analysis_tool_defs(
             prepare_arguments=_prepare_analysis_exec,
         ),
         permissions=permission_spec,
-        results=_result_spec("analysis_exec"),
+        results=_result_spec(),
         display=ToolDisplaySpec(
             user_facing_name="Analysis command",
             group="analysis",
@@ -1493,7 +1459,7 @@ def make_analysis_tool_defs(
             prepare_arguments=_prepare_analysis_write,
         ),
         permissions=permission_spec,
-        results=_result_spec("analysis_write"),
+        results=_result_spec(),
         display=ToolDisplaySpec(
             user_facing_name="Analysis command",
             group="analysis",
@@ -1513,7 +1479,6 @@ def make_analysis_tool_defs(
 
 
 __all__ = [
-    "AnalysisMaterializedToolOutput",
     "AnalysisToolOutput",
     "analysis_workspace_scope",
     "make_analysis_tool_defs",

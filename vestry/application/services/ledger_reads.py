@@ -29,7 +29,6 @@ from vestry.application.services.ledger_transaction_query_contract import (
     decode_ledger_transaction_cursor,
     encode_ledger_transaction_cursor,
     make_ledger_transaction_query_scope,
-    validate_ledger_transaction_query_result,
 )
 from vestry.application.services.merchant_spending_query_contract import (
     decode_merchant_spending_cursor,
@@ -764,15 +763,13 @@ class LedgerReadService:
                     field: period,
                     "currency": currency,
                     "amount": format(amount, "f"),
-                    **(
+                    "reporting_amount": (
                         {
-                            "reporting_amount": {
-                                "amount": format(reporting, "f"),
-                                "currency": page.reporting_currency,
-                            }
+                            "amount": format(reporting, "f"),
+                            "currency": page.reporting_currency,
                         }
                         if include_reporting_amount
-                        else {}
+                        else None
                     ),
                     "count": count,
                 }
@@ -810,8 +807,9 @@ class LedgerReadService:
             "returned_count": len(page.rows),
             "next_cursor": next_cursor,
             "has_more": next_cursor is not None,
+            "query_adjustments": [],
         }
-        return validate_ledger_transaction_query_result(payload)
+        return payload
 
     @staticmethod
     def _parse_transaction_query_cursor(
@@ -918,6 +916,7 @@ class LedgerReadService:
             "transaction_type": tx.transaction_type.value,
             "amount": format(tx.amount, "f"),
             "currency": tx.currency.upper(),
+            "reporting_amount": None,
             "transaction_date": tx.date.isoformat(),
             "description": tx.description,
             "source_account_id": tx.source_account_id,
