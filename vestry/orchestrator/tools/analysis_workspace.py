@@ -67,7 +67,7 @@ from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.runtime.contracts import ArtifactPayload
 from vestry.vql.runtime_contract import python_api_reference
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "129"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "130"
 _ANALYSIS_CONTROL_CONTRACT_VERSION = "87"
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
@@ -413,12 +413,18 @@ def _model_projection(value: Any) -> Any:
     )
     return {
         "status": value.get("status"),
+        "workdir": value.get("workdir"),
         **(
             {"session_id": value.get("session_id")}
             if value.get("status") == "running"
             else {}
         ),
         **({"committed": True} if committed else {}),
+        **(
+            {"results": [receipt["result"] for receipt in value["ledger_results"]]}
+            if value.get("ledger_results")
+            else {}
+        ),
         "artifacts": projected_artifacts,
         "exit_code": value.get("exit_code"),
         "error_code": value.get("error_code"),
@@ -649,7 +655,11 @@ def make_analysis_tool_defs(
             "register artifacts in $VESTRY_RESULTS_PATH. "
             "Command diagnostics "
             "return the program's stdout and stderr. VQL returns native results "
-            "to the program; their complete data and evidence stay in the runtime. "
+            "to the program. Completed results also return their exact field names, "
+            "result_id and answer_token, even if later Python code fails. "
+            "Use answer_token to insert a native table; use Program.reuse with "
+            "result_id to continue filtering or calculating without repeating the query. "
+            "Their complete data and evidence stay in the runtime. "
             "Attachments are listed in $VESTRY_DATA_DIR/_manifest.json. "
             "The current directory is $VESTRY_WORKSPACE_DIR; generated artifacts "
             "belong in $VESTRY_OUTPUTS_DIR.\n"

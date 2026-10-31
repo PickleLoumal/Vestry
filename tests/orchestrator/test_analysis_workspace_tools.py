@@ -371,6 +371,10 @@ async def test_failed_code_retains_completed_vql_result_references(count):
     assert "items" not in projected
     receipt = published.receipt["result"]["items"]["tx"]
     assert receipt["ref"] == table["ref"]
+    assert projected["results"] == [published.receipt["result"]]
+    assert receipt["fields"] == list(table["columns"])
+    assert receipt["answer_token"] == table["answer_token"]
+    assert "rows" not in receipt
     assert projected["diagnostics"]["stdout"] == payload["stdout"]
     assert "vql_results" not in projected
     assert "ledger_results" not in projected

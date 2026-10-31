@@ -113,7 +113,11 @@ def bind_expression(expression: str, *, source: str | None = None) -> MetricExpr
             identifiers={alias: name for name, alias in encoded.items()},
         )
     except (tokenize.TokenError, SyntaxError) as exc:
-        raise ValueError("VQL requires a valid arithmetic expression") from exc
+        raise ValueError(
+            "VQL requires a valid arithmetic expression. Filter rows with "
+            "View.where, then reduce the filtered relation, for example "
+            "sum(filtered.amount); SQL WHERE clauses are not arithmetic."
+        ) from exc
 
 
 def _bind_expression(expression, *, source, identifiers) -> MetricExpression:
