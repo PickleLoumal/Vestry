@@ -3,8 +3,14 @@
 from __future__ import annotations
 
 import json
+import shlex
 from dataclasses import replace
 
+import pytest
+
+from tests.analysis_runtime.test_command_authoring import _run_prepared
+from tests.analysis_runtime.test_command_authoring import runtime as _native_runtime
+from tests.support.vql_publication import NativeRuntime
 from tests.test_evidence_projection_contract import _result
 from vestry.attribution.anchors import value_anchor
 from vestry.attribution.references import (
@@ -12,6 +18,10 @@ from vestry.attribution.references import (
     model_references_in,
 )
 from vestry.attribution.run import AttributionRun
+from vestry.orchestrator.tools.analysis_workspace import (
+    _model_projection,
+    make_analysis_tool_defs,
+)
 from vestry.runtime.chat_run_events import ChatRunEventRecord
 from vestry.runtime.loop.compaction import build_compacted_history
 from vestry.runtime.loop.context_assembly import (
@@ -32,6 +42,8 @@ from vestry.runtime.transcript_items import (
     response_item_from_function_call_output,
     response_item_from_message,
 )
+
+native_runtime = _native_runtime
 
 
 def _record(kind, event, index=0):
@@ -277,23 +289,48 @@ def test_followup_rebuilds_canonical_numeric_display_before_deduplication():
     assert target.evidence[-1].quantity == origin.evidence[0].quantity
 
 
-def test_followup_rebinds_failed_recipe_without_turning_unknown_ref_into_a_source():
+@pytest.mark.asyncio
+async def test_followup_preserves_failed_native_call_without_inventing_a_source(
+    native_runtime,
+):
     store, origin = _store()
-    arguments = {
-        "values": [{"key": "amount", "derivation": {"expression": "v1 + v999"}}],
-        "inputs": ["v1", "v999"],
+    run = AttributionRun.open(run_id=origin.run_id, session_id="session")
+    run.import_snapshot(
+        origin, evidence_ids=tuple(item.evidence_id for item in origin.evidence)
+    )
+    native = NativeRuntime(run=run)
+    native_runtime._domain_query = native.query
+    execute, _ = make_analysis_tool_defs(native_runtime)
+    plan = {
+        "inputs": [
+            {"name": "known", "kind": "reference", "ref": "v1"},
+            {"name": "missing", "kind": "reference", "ref": "v999"},
+        ],
+        "metrics": [{"name": "amount", "expression": "known.value + missing.value"}],
     }
+    code = f"from ledger_client import query; query({plan!r})"
+    arguments = {"cmd": "python3 -c " + shlex.quote(code)}
+    before = run.freeze()
+    prepared = await execute.runtime.prepare_arguments(arguments, native.context)
+    result = await _run_prepared(native_runtime, prepared)
+    assert result.status == "failed"
+    assert "Unknown source field 'v999'" in result.stderr.text
+    assert run.freeze() == before
+    assert native.publications == []
+    assert result.ledger_results == ()
+    assert result.artifacts == ()
+
     call = response_item_from_function_call(
         call_id="calculation",
-        wire_tool_name="analysis_exec",
-        effective_tool_name="analysis_exec",
-        tool_ref="analysis_exec@43",
+        wire_tool_name=execute.name,
+        effective_tool_name=execute.name,
+        tool_ref=execute.tool_ref,
         arguments=json.dumps(arguments),
         run_id=origin.run_id,
     )
     output = response_item_from_function_call_output(
         call_id="calculation",
-        output='{"error":true,"status":"failed"}',
+        output=json.dumps(_model_projection(result.model_dump(mode="json"))),
         run_id=origin.run_id,
     )
     records = [
@@ -316,12 +353,39 @@ def test_followup_rebinds_failed_recipe_without_turning_unknown_ref_into_a_sourc
             if item.get("type") == "function_call" and item["call_id"] == "calculation"
         )
     )
-    assert projected["values"][0]["derivation"]["expression"] == (
-        "v2 + unresolved_v999"
-    )
-    assert projected["inputs"] == ["v2", "unresolved_v999"]
-    assert model_references_in(projected) == {"v2"}
+    # Commands are historical code, not formula recipes to rewrite or re-execute.
+    assert projected == arguments
     assert json.loads(call.arguments) == arguments
+    failed_output = json.loads(
+        next(
+            item["output"]
+            for item in history
+            if item.get("type") == "function_call_output"
+            and item["call_id"] == "calculation"
+        )
+    )
+    assert failed_output["status"] == "failed"
+    assert (
+        "Unknown source field 'v999'" in failed_output["diagnostics"]["stderr"]["text"]
+    )
+    assert model_references_in(failed_output, field="tool_output") == set()
+    source_output = json.loads(
+        next(
+            item["output"]
+            for item in history
+            if item.get("type") == "function_call_output"
+            and item["call_id"] == "result"
+        )
+    )
+    assert source_output["evidence"][0]["ref"] == "v2"
+    index = ModelEvidenceReferenceIndex.from_snapshot(target)
+    assert (
+        index.evidence_for_reference("v2").evidence_id == origin.evidence[0].evidence_id
+    )
+    assert index.evidence_for_reference("v999") is None
+    assert {item.evidence_id for item in target.evidence} == {
+        item.evidence_id for item in origin.evidence
+    }
 
 
 def test_uncited_prior_answer_does_not_erase_tool_evidence_from_followup():
