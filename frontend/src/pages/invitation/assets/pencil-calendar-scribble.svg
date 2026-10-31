@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
+  <defs>
+    <filter id="graphite" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="2.2" numOctaves="3" seed="8" result="grain"/>
+      <feDisplacementMap in="SourceGraphic" in2="grain" scale=".65" xChannelSelector="R" yChannelSelector="G" result="rough-strokes"/>
+      <feColorMatrix in="grain" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1 0 0 0 0"/>
+      <feComponentTransfer>
+        <feFuncA type="table" tableValues="0 .15 .8 1 1"/>
+      </feComponentTransfer>
+      <feComposite in="rough-strokes" operator="in"/>
+    </filter>
+  </defs>
+  <g filter="url(#graphite)" stroke="#30475b" stroke-linecap="round">
+    <path d="M10 9Q17 6.8 24 5" stroke-width="2.1"/>
+    <path d="M6 14Q17 10.2 30 7.5" stroke-width="2.5"/>
+    <path d="M4 19Q18 14.8 33 11" stroke-width="2.35"/>
+    <path d="M3.5 23.5Q20 18.5 35 15" stroke-width="2.65"/>
+    <path d="M5 27.5Q19 23.5 35.5 19.4" stroke-width="2.4"/>
+    <path d="M7.5 31.4Q21 27.3 34 23.8" stroke-width="2.55"/>
+    <path d="M12 34.4Q22 31.4 31.5 28" stroke-width="2.25"/>
+    <path d="M18 36.2L27.5 32.9" stroke-width="1.8"/>
+  </g>
+</svg>
