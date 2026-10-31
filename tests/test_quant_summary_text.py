@@ -30,7 +30,7 @@ def _load_helper():
     full module pulls in heavy/DB-bound dependencies.
     """
     try:
-        from vestry.agents.quant.tools import _qualitative_summary_text
+        from vestry.application.services.financial_analysis import _qualitative_summary_text
 
         return _qualitative_summary_text
     except Exception:

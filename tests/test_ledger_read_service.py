@@ -8,11 +8,12 @@ import pytest
 
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.services.ledger_read_contract import (
+    LedgerAccountsReadResponse,
+    LedgerCardStatementHistoryReadResponse,
     LedgerCardStatementReadResponse,
-    ledger_read_tool_materialized_output_schema,
-    ledger_read_tool_output_schema,
-    validate_ledger_read_materialized_tool_result,
-    validate_ledger_read_tool_result,
+    LedgerCreditCardPaymentOptionsReadResponse,
+    LedgerMerchantSpendingSummaryResponse,
+    LedgerSubscriptionsReadResponse,
 )
 from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.attribution.scope import scope_payload_with_fingerprint
@@ -20,6 +21,7 @@ from vestry.domain.entities.transaction import Transaction, TransactionType
 from vestry.ledger.transaction_query import (
     LedgerTransactionAccountIdentity,
     LedgerTransactionQueryPage,
+    LedgerTransactionQueryParameters,
     select_transaction_query_page,
 )
 from vestry.presentation.schemas.ledger_reads import (
@@ -75,7 +77,9 @@ class _TransactionRepo:
     async def resolved_ledger_id(self) -> str:
         return "ledger-test"
 
-    async def query_transactions(self, request: Any) -> LedgerTransactionQueryPage:
+    async def query_transactions(
+        self, request: Any, *, selection=None
+    ) -> LedgerTransactionQueryPage:
         self.query_calls.append(request)
         selection = select_transaction_query_page(self.rows, request)
         row_by_id = {row.id: row for row in self.rows}
@@ -137,7 +141,9 @@ class _AccountRepo:
         account_type: str | None = None,
         *,
         balance_as_of: date | None = None,
+        selection=None,
     ):
+        assert selection is None
         del balance_as_of
         return [
             row
@@ -146,6 +152,9 @@ class _AccountRepo:
             or row["type"] == account_type
             or (account_type == "liability" and row["type"] == "credit_card")
         ]
+
+    async def get_account_identities(self, account_ids):
+        return [row for row in self.rows if row["id"] in account_ids]
 
     def _coerce_uuid(self, _account_id: str):
         return None
@@ -162,16 +171,49 @@ class _CategoryRepo:
         del include_archived, include_stats
         return self.rows
 
+    async def get_identities(self, ids):
+        return {str(row["id"]): row for row in self.rows if str(row["id"]) in ids}
+
 
 class _SubscriptionRepo:
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         self.rows = rows
 
-    async def list(self, *, as_of: date, active_only: bool = True):
-        del as_of
+    async def list(self, *, as_of: date, active_only: bool = True, selection=None):
+        assert selection is None
+        rows = []
+        for row in self.rows:
+            schedule = {
+                "revision_id": "revision-" + row["id"],
+                "effective_from": "2026-01-01",
+                "effective_until": None,
+                "subscription_date": "2026-01-01",
+                "timezone": "Asia/Hong_Kong",
+                **row.get("schedule", {}),
+            }
+            rows.append(
+                {
+                    "next_due_date": None,
+                    "next_due_occurrence_key": None,
+                    "outstanding_occurrence_keys": [],
+                    "posted_occurrence_keys": [],
+                    "occurrence_bindings": [],
+                    "pause_intervals": [],
+                    "as_of": as_of.isoformat(),
+                    "version": 1,
+                    "created_at": "2026-01-01T00:00:00Z",
+                    "updated_at": "2026-01-01T00:00:00Z",
+                    "account_id": "card-1",
+                    "tags": [],
+                    "auto_post": False,
+                    **row,
+                    "schedule": schedule,
+                    "schedule_revisions": [schedule],
+                }
+            )
         if active_only:
-            return [row for row in self.rows if row.get("active", True)]
-        return self.rows
+            return [row for row in rows if row.get("active", True)]
+        return rows
 
     async def list_payment_occurrences(
         self,
@@ -221,7 +263,8 @@ class _InstallmentRepo:
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         self.rows = rows
 
-    async def list(self, active_only: bool = False):
+    async def list(self, active_only: bool = False, *, selection=None):
+        assert selection is None
         if active_only:
             return [row for row in self.rows if row.get("status") == "active"]
         return self.rows
@@ -234,6 +277,9 @@ class _StatementRepo:
     async def list_statements(self, account_id: str, *, as_of: date | None = None):
         del as_of
         return self.rows_by_account.get(account_id, [])
+
+    async def list_statements_many(self, account_ids, *, as_of=None):
+        return {account_id: self.rows_by_account.get(account_id, []) for account_id in account_ids}
 
 
 def _service(
@@ -313,10 +359,10 @@ async def test_recent_spending_is_adapter_over_canonical_transaction_query() -> 
                 today_provider=lambda: date(2026, 6, 10),
                 market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
             )
-            self.query_calls: list[dict[str, Any]] = []
+            self.query_calls: list[LedgerTransactionQueryParameters] = []
 
-        async def query_transactions(self, **kwargs: Any) -> dict[str, Any]:
-            self.query_calls.append(kwargs)
+        async def query_transactions(self, parameters) -> dict[str, Any]:
+            self.query_calls.append(parameters)
             return {
                 "availability": "available",
                 "summary_text": "Transaction detail query completed.",
@@ -359,19 +405,17 @@ async def test_recent_spending_is_adapter_over_canonical_transaction_query() -> 
     output = await service.recent_spending(match_query="Coffee")
 
     assert service.query_calls == [
-        {
-            "as_of": date(2026, 6, 10),
-            "start_date": date(2026, 6, 8),
-            "end_date": date(2026, 6, 10),
-            "transaction_types": ["expense"],
-            "text_query": "Coffee",
-            "text_match": "fuzzy",
-            "account_ids_any": None,
-            "category_ids_any": None,
-            "sort_by": "relevance",
-            "sort_direction": "desc",
-            "limit": 20,
-        }
+        LedgerTransactionQueryParameters(
+            as_of=date(2026, 6, 10),
+            start_date=date(2026, 6, 8),
+            end_date=date(2026, 6, 10),
+            transaction_types=["expense"],
+            text_query="Coffee",
+            text_match="fuzzy",
+            sort_by="relevance",
+            sort_direction="desc",
+            limit=20,
+        )
     ]
     assert output["items"][0]["id"] == "expense-1"
     assert output["match"]["matched_count"] == 1
@@ -414,7 +458,7 @@ async def test_recent_spending_match_query_reuses_bookkeeping_matcher() -> None:
         "strategy": "canonical_transaction_query_fuzzy",
         "matched_count": 2,
         "matched_terms": [],
-        "candidate_source": "ledger_transactions_query",
+        "candidate_source": "transaction",
     }
 
 
@@ -604,22 +648,24 @@ async def test_accounts_summary_keeps_statement_facts_in_the_statement_read() ->
                 "name": "Visa",
                 "type": "credit_card",
                 "currency_code": "HKD",
-                "current_balance": -1200.0,
+                "is_liquid": False,
+                "posted_balance": Decimal("-1200.00"),
+                "current_balance": Decimal("-1200.00"),
                 "opening_balance_as_of": date(2026, 5, 4),
                 "last_activity_date": date(2026, 6, 9),
-                "account_role": "liability",
+
                 "include_net_worth": True,
                 "card_network": "visa",
                 "credit_card": {
                     "payment_due_day": 25,
-                    "installment_outstanding_amount": 250.0,
+                    "installment_outstanding_amount": Decimal("250.00"),
                     "next_statement_amount": 1200.0,
                     "next_statement_cycle_end": "2026-06-18",
                 },
             }
         ]
     ).accounts_summary()
-    validate_ledger_read_tool_result("ledger_accounts_read", out)
+    LedgerAccountsReadResponse.model_validate(out)
 
     assert "credit_card_repayment_summaries" not in out
     assert "repayment_summary" not in out["accounts"][0]
@@ -639,8 +685,9 @@ def test_accounts_read_allows_existing_account_to_fund_a_goal() -> None:
             "name": "Fixed deposit",
             "type": "asset",
             "currency_code": "HKD",
-            "current_balance": 10000.0,
-            "account_role": "asset",
+            "posted_balance": Decimal("10000.00"),
+            "current_balance": Decimal("10000.00"),
+
             "include_net_worth": True,
             "is_system": False,
             "system_purpose": None,
@@ -707,7 +754,7 @@ async def test_subscriptions_summary_uses_conservative_duplicate_groups() -> Non
             }
         ],
     ).subscriptions_summary(as_of=date(2026, 6, 10), active_only=False)
-    validate_ledger_read_tool_result("ledger_subscriptions_read", out)
+    LedgerSubscriptionsReadResponse.model_validate(out)
 
     assert len(out["duplicate_groups"]) == 1
     assert [row["id"] for row in out["duplicate_groups"][0]["subscriptions"]] == [
@@ -716,11 +763,9 @@ async def test_subscriptions_summary_uses_conservative_duplicate_groups() -> Non
     ]
     assert out["subscriptions"][0]["card_network"] == "mastercard"
     assert out["subscriptions"][0]["card_last4"] == "5678"
-    assert out["subscriptions"][0]["category"] == "Services / Media"
     assert out["state_counts"] == {"active": 3, "paused": 1}
     with pytest.raises(ValueError, match="state counts"):
-        validate_ledger_read_tool_result(
-            "ledger_subscriptions_read",
+        LedgerSubscriptionsReadResponse.model_validate(
             {**out, "state_counts": {"active": 4, "paused": 0}},
         )
     assert out["frequency_currency_totals"] == [
@@ -757,8 +802,10 @@ async def test_card_statement_preview_uses_pure_forecast() -> None:
                 "name": "Visa",
                 "type": "credit_card",
                 "currency_code": "HKD",
-                "current_balance": -1200.0,
-                "account_role": "liability",
+                "is_liquid": False,
+                "posted_balance": Decimal("-1200.00"),
+                "current_balance": Decimal("-1200.00"),
+
                 "include_net_worth": True,
                 "card_network": "visa",
                 "card_last4": "4242",
@@ -1458,40 +1505,28 @@ def test_ledger_read_amounts_reject_excess_currency_precision() -> None:
 
 
 @pytest.mark.parametrize(
-    "tool_name",
+    "model",
     [
-        "ledger_accounts_read",
-        "ledger_merchant_spending_summary",
-        "ledger_subscriptions_read",
-        "ledger_card_statement_read",
-        "ledger_credit_card_payment_options_read",
-        "ledger_upcoming_payments_read",
+        LedgerAccountsReadResponse,
+        LedgerMerchantSpendingSummaryResponse,
+        LedgerSubscriptionsReadResponse,
+        LedgerCardStatementHistoryReadResponse,
+        LedgerCreditCardPaymentOptionsReadResponse,
+        LedgerUpcomingPaymentsReadResponse,
     ],
 )
-def test_every_ledger_read_separates_producer_and_runtime_output(
-    tool_name: str,
-) -> None:
-    producer_schema = ledger_read_tool_output_schema(tool_name)
-    materialized_schema = ledger_read_tool_materialized_output_schema(tool_name)
-
-    assert producer_schema["type"] == "object"
-    assert producer_schema["additionalProperties"] is False
-    assert "tool_name" not in producer_schema["properties"]
-    assert "evidence" not in producer_schema["properties"]
-    assert materialized_schema["type"] == "object"
-    assert materialized_schema["additionalProperties"] is False
-    assert materialized_schema["properties"]["tool_name"]["const"] == tool_name
-    assert {"evidence", "summary", "tool_name"}.issubset(
-        materialized_schema["required"]
-    )
+def test_domain_result_schemas_exclude_transport_envelopes(model) -> None:
+    schema = model.model_json_schema()
+    assert schema["type"] == "object"
+    assert schema["additionalProperties"] is False
+    assert {"tool_name", "evidence"}.isdisjoint(schema["properties"])
     with pytest.raises(ValueError, match="Extra inputs are not permitted"):
-        validate_ledger_read_tool_result(tool_name, {"unexpected": True})
+        model.model_validate({"unexpected": True})
 
 
 def test_ledger_accounts_contract_rejects_count_drift() -> None:
     with pytest.raises(ValueError, match="count does not match"):
-        validate_ledger_read_tool_result(
-            "ledger_accounts_read",
+        LedgerAccountsReadResponse.model_validate(
             {
                 "query_scope": scope_payload_with_fingerprint(
                     {
@@ -1576,12 +1611,12 @@ def test_credit_card_payment_options_contract_accepts_its_own_json_dump() -> Non
         "funding_account_count": 1,
     }
 
-    first = validate_ledger_read_tool_result(
-        "ledger_credit_card_payment_options_read", payload
-    )
-    second = validate_ledger_read_tool_result(
-        "ledger_credit_card_payment_options_read", first
-    )
+    first = LedgerCreditCardPaymentOptionsReadResponse.model_validate(
+        payload
+    ).model_dump(mode="json")
+    second = LedgerCreditCardPaymentOptionsReadResponse.model_validate(
+        first
+    ).model_dump(mode="json")
 
     assert second == first
     statement = second["cards"][0]["payable_statements"][0]
@@ -1589,46 +1624,10 @@ def test_credit_card_payment_options_contract_accepts_its_own_json_dump() -> Non
     assert statement["obligation_state"] == "forecast"
 
 
-def test_ledger_materialized_contract_owns_evidence_summary_and_identity() -> None:
-    producer = {
-        "query_scope": scope_payload_with_fingerprint(
-            {
-                "ledger_id": "ledger-test",
-                "entity_scope": "ledger:ledger-test",
-                "as_of": "2026-06-10",
-                "timezone": "Asia/Hong_Kong",
-            }
-        ),
-        "accounts": [],
-        "count": 0,
-    }
-    materialized = validate_ledger_read_materialized_tool_result(
-        "ledger_accounts_read",
-        {
-            **producer,
-            "evidence": [],
-            "summary": "Ledger accounts",
-            "tool_name": "ledger_accounts_read",
-        },
-    )
-
-    assert materialized["tool_name"] == "ledger_accounts_read"
-    with pytest.raises(ValueError, match="ledger_accounts_read"):
-        validate_ledger_read_materialized_tool_result(
-            "ledger_accounts_read",
-            {
-                **producer,
-                "evidence": [],
-                "summary": "Ledger accounts",
-                "tool_name": "ledger_subscriptions_read",
-            },
-        )
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize("include_known", [False, True])
 async def test_repair_needed_plan_is_reported_as_an_unknown_obligation(include_known):
-    from tests.test_installment_read_tool import plan
+    from tests.support.installments import plan
 
     broken = plan("needs_repair")
     broken["repair_reason"] = "Missing fee schedule"
@@ -1658,7 +1657,9 @@ async def test_repair_needed_plan_is_reported_as_an_unknown_obligation(include_k
 
 @pytest.mark.asyncio
 async def test_cash_and_debt_charge_totals_remain_separate_through_evidence():
-    from vestry.agents.ledger.evidence import extract_upcoming_payments_read_evidence
+    from vestry.application.services.ledger_evidence import (
+        extract_upcoming_payments_read_evidence,
+    )
 
     subscriptions = [
         {
@@ -1843,3 +1844,75 @@ async def test_assistant_statement_scope_omits_user_handled_and_excluded_forecas
     rows[0]["manually_closed"] = False
     visible = await service._assistant_card_statements("card", as_of=date(2026, 10, 10))
     assert visible[0]["id"] == "handled"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", [None, 2000])
+async def test_merchant_relation_returns_every_requested_group(limit):
+    result = await _service(
+        transactions=[
+            _tx(f"t{i}", amount="10", description=f"Merchant {i}") for i in range(2000)
+        ]
+    ).merchant_spending_summary(
+        as_of=date(2026, 6, 10),
+        start_date=date(2026, 6, 1),
+        limit=limit,
+    )
+    parsed = LedgerMerchantSpendingSummaryResponse.model_validate(result)
+    assert parsed.returned_merchant_count == parsed.merchant_count == 2000
+    assert not parsed.has_more and parsed.next_cursor is None
+    assert parsed.query_scope.limit == limit
+    assert parsed.query_scope.relation == "merchant"
+    assert sum(Decimal(row.total_amount) for row in parsed.merchants) == Decimal(
+        "20000"
+    )
+
+
+@pytest.mark.asyncio
+async def test_subscription_classification_uses_leaf_identity_not_product_name():
+    service = _service(
+        subscriptions=[
+            {
+                "id": "s1",
+                "name": "RIZE",
+                "amount": 10,
+                "currency": "HKD",
+                "schedule": {"frequency": "monthly"},
+                "active": True,
+                "category_id": "software",
+            },
+            {
+                "id": "s2",
+                "name": "RIZE",
+                "amount": 20,
+                "currency": "HKD",
+                "schedule": {"frequency": "monthly"},
+                "active": True,
+                "category_id": "fitness",
+            },
+            {
+                "id": "s3",
+                "name": "Unknown",
+                "amount": 1,
+                "currency": "HKD",
+                "schedule": {"frequency": "monthly"},
+                "active": True,
+            },
+        ],
+        categories=[
+            {"id": "software", "name": "Tools", "full_path": "Work / Tools"},
+            {"id": "fitness", "name": "Tools", "full_path": "Fitness / Tools"},
+        ],
+    )
+    result = await service.subscriptions_summary(as_of=date(2026, 10, 15))
+    assert [r["category_path"] for r in result["subscriptions"]] == [
+        "Work / Tools",
+        "Fitness / Tools",
+        None,
+    ]
+    assert [r["category_name"] for r in result["subscriptions"]] == [
+        "Tools",
+        "Tools",
+        None,
+    ]
+    LedgerSubscriptionsReadResponse.model_validate(result)

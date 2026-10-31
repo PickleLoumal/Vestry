@@ -14,7 +14,7 @@ from vestry.agents.quant.overview_period import (
     OverviewPositionPoint,
 )
 from vestry.domain.financial_metrics import MetricAvailability
-from vestry.ledger.repositories.fx import MissingFxRatesError
+from vestry.domain.fx import MissingFxRatesError
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.dependencies.providers import get_quant_agent
 from vestry.presentation.routers import quant

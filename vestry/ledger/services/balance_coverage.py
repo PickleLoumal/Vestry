@@ -6,26 +6,27 @@ from sqlalchemy import func, select
 
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.models import JournalEntryModel, PostingModel
+from vestry.query_session import read_source
 
 
 async def account_history_starts(session, ledger_id):
-    return dict(
-        (
-            await session.execute(
-                select(PostingModel.account_id, func.min(JournalEntryModel.occurred_at))
-                .join(
-                    JournalEntryModel,
-                    PostingModel.journal_entry_id == JournalEntryModel.id,
-                )
-                .where(
-                    PostingModel.ledger_id == ledger_id,
-                    JournalEntryModel.ledger_id == ledger_id,
-                    JournalEntryModel.status == "posted",
-                )
-                .group_by(PostingModel.account_id)
+    async def load():
+        result = await session.execute(
+            select(PostingModel.account_id, func.min(JournalEntryModel.occurred_at))
+            .join(
+                JournalEntryModel, PostingModel.journal_entry_id == JournalEntryModel.id
             )
-        ).all()
-    )
+            .where(
+                PostingModel.ledger_id == ledger_id,
+                JournalEntryModel.ledger_id == ledger_id,
+                JournalEntryModel.status == "posted",
+            )
+            .group_by(PostingModel.account_id)
+        )
+        return tuple(result.all())
+
+    rows, _ = await read_source(("account_history_starts", ledger_id), load)
+    return dict(rows)
 
 
 def position_coverage(accounts, balances, first_activity, as_of: date, exposures=()):

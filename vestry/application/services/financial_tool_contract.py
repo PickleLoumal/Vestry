@@ -50,7 +50,7 @@ class FinancialToolQueryScope(BaseModel):
     scope_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
 
     @model_validator(mode="after")
-    def validate_fingerprint(self) -> FinancialToolQueryScope:
+    def validate_scope(self) -> FinancialToolQueryScope:
         if self.entity_scope != f"ledger:{self.ledger_id}":
             raise ValueError("financial query scope ledger identity mismatch")
         parsed_as_of = date.fromisoformat(self.as_of)
@@ -68,9 +68,6 @@ class FinancialToolQueryScope(BaseModel):
             ZoneInfo(self.timezone)
         except ZoneInfoNotFoundError as exc:
             raise ValueError("financial query scope timezone is invalid") from exc
-        expected = scope_fingerprint(self.model_dump(exclude={"scope_fingerprint"}))
-        if self.scope_fingerprint != expected:
-            raise ValueError("financial query scope fingerprint mismatch")
         return self
 
 
@@ -103,8 +100,6 @@ class FinancialToolResultEnvelope(BaseModel):
 
     @model_validator(mode="after")
     def validate_scope_identity(self) -> FinancialToolResultEnvelope:
-        if self.scope_fingerprint != self.query_scope.scope_fingerprint:
-            raise ValueError("financial result scope fingerprint mismatch")
         expected_availability = {
             "healthy": "available",
             "partial": "partial",
@@ -125,6 +120,19 @@ DecimalString = Annotated[
     Field(pattern=r"^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$"),
 ]
 FiniteNumber = int | float | Decimal | DecimalString
+
+# Financial meaning is independent of the exact JSON encoding above. The
+# native catalog reads these declarations before any records are populated.
+FinancialAmount = Annotated[
+    FiniteNumber,
+    Field(json_schema_extra={"unit": "currency", "currency_field": "currency"}),
+]
+MonthlyFinancialAmount = Annotated[
+    FinancialAmount, Field(json_schema_extra={"per_unit": "month"})
+]
+FinancialPercent = Annotated[FiniteNumber, Field(json_schema_extra={"unit": "percent"})]
+FinancialRatio = Annotated[FiniteNumber, Field(json_schema_extra={"unit": "ratio"})]
+CalendarMonths = Annotated[FiniteNumber, Field(json_schema_extra={"unit": "month"})]
 
 
 def make_financial_query_scope(

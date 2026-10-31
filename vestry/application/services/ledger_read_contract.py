@@ -1,52 +1,100 @@
-"""Typed result contracts for read-only Ledger assistant tools and REST adapters."""
+"""Typed financial read contracts shared by domain services and REST adapters."""
 
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation
-from functools import cache
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
-    BeforeValidator,
     ConfigDict,
     Field,
-    create_model,
     field_validator,
     model_validator,
 )
 
-from vestry.application.services.category_tools import CategoryTreeResponse
 from vestry.attribution.scope import scope_fingerprint as compute_scope_fingerprint
-from vestry.domain.financial_metrics import assert_finite_numbers
-from vestry.ledger.account_classification import DebtClass, LiquidityClass
-from vestry.presentation.schemas.accounts import CardNetwork, normalize_card_last4
+from vestry.financial_types import ExactDecimal
+from vestry.ledger.account_classification import AccountType, DebtClass
+from vestry.presentation.schemas.accounts import (
+    CardNetwork,
+    normalize_card_last4,
+)
 from vestry.presentation.schemas.installments import (
     InstallmentListResponse,
+    InstallmentMoney,
+    InstallmentPaymentRate,
     InstallmentResponse,
 )
-from vestry.presentation.schemas.subscriptions import SubscriptionResponse
+from vestry.presentation.schemas.subscriptions import (
+    SubscriptionResponse,
+    SubscriptionScheduleRevisionResponse,
+)
+from vestry.temporal_types import BusinessDate
 
-
-def _exact_decimal_from_json(value: Any) -> Any:
-    """Accept the JSON string form a mode="json" dump produces for Decimal.
-
-    Tool handlers validate their result once and then dump it to JSON before
-    the runtime re-validates the same payload against this contract. A strict
-    Decimal field would reject its own serialized form, so the contract itself
-    must recognize the exact string round-trip. Floats stay rejected: they are
-    never an exact financial quantity.
-    """
-
-    if isinstance(value, str):
-        try:
-            return Decimal(value)
-        except InvalidOperation as exc:
-            raise ValueError("value is not an exact decimal string") from exc
-    return value
-
-
-ExactDecimal = Annotated[Decimal, BeforeValidator(_exact_decimal_from_json)]
+STATEMENT_COMPONENT_DEFINITIONS = {
+    "previous_balance": (
+        "Opening carried balance after the effective carry policy; it need not "
+        "equal the previous row's closing balance when carry is excluded"
+    ),
+    "new_charges": "Gross new charges in this cycle, before payments and corrections",
+    "payments_credits": (
+        "In-cycle cash payments plus non-cash statement credits; excludes balance "
+        "corrections and post-closing settlement"
+    ),
+    "cycle_cash_payments": (
+        "Cash payment activity dated within this cycle; a component of "
+        "payments_credits, not additional settlement"
+    ),
+    "statement_credit_amount": (
+        "Non-cash credits dated within this cycle; a component of payments_credits, "
+        "not a second payment"
+    ),
+    "balance_correction_amount": (
+        "Signed in-cycle balance corrections; positive values reduce debt. "
+        "Separate from payments_credits and cash payments"
+    ),
+    "balance_basis_adjustment": (
+        "Component subtotal minus the canonical ledger-based closing basis, "
+        "before a new issuer confirmation; not a payment or new charge"
+    ),
+    "ledger_difference": (
+        "Issuer-confirmation anchor offset from ledger debt, carried through "
+        "later cycles; null when ledger coverage is unavailable, not a cash flow"
+    ),
+    "statement_balance": (
+        "Cycle closing balance, projected while open; positive is debt and "
+        "negative is credit. With is_confirmed=false, computed from ledger "
+        "opening balances, journal activity, corrections and carried confirmation "
+        "offsets. With is_confirmed=true, uses this cycle's recorded issuer "
+        "closing-balance confirmation. Payments after closing settle the balance "
+        "without changing that closing amount"
+    ),
+    "remaining_due": (
+        "Unsettled portion of the statement balance after payments, credits "
+        "and corrections allocated to that bill; excluded old debt is not paid twice"
+    ),
+    "paid_amount": (
+        "Settlement against this statement, including payments, credits and "
+        "corrections; capped at its balance, not the sum of dated cycle payments"
+    ),
+    "cash_paid_amount": (
+        "Cash payments after closing, in card currency; "
+        "used to satisfy the minimum payment"
+    ),
+    "minimum_payment_due": "Minimum payment requirement for this statement",
+    "planned_payment_amount": "Current planned settlement of this statement",
+    "excluded_carry_settlement_amount": (
+        "In-cycle settlement applied to excluded old carry, added back when "
+        "reconciling "
+        "this bill from previous_balance plus charges minus raw payments and credits"
+    ),
+    "excluded_carry_amount": (
+        "Signed older balance excluded at this derived snapshot date, already "
+        "removed from statement_balance; never subtract it again from remaining_due. "
+        "Zero does not identify the per-statement carry-forward switch state"
+    ),
+}
 
 
 class LedgerAccountIdentitySnapshot(BaseModel):
@@ -69,7 +117,7 @@ class LedgerCurrencyTotal(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
     currency: str
-    amount: float
+    amount: ExactDecimal
     count: int
 
 
@@ -77,8 +125,8 @@ class LedgerReadPeriod(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
     mode: str
-    start_date: str | None = None
-    end_date: str | None = None
+    start_date: BusinessDate | None = None
+    end_date: BusinessDate | None = None
     timezone: str
 
 
@@ -96,10 +144,11 @@ class LedgerRecentSpendingItem(LedgerAccountIdentitySnapshot):
     model_config = ConfigDict(strict=True, extra="forbid")
 
     id: str
-    amount: float
+    amount: ExactDecimal
     currency: str
-    transaction_date: str
+    transaction_date: BusinessDate
     description: str
+    notes: str | None = None
     source_account_id: str | None = None
     source_account: str | None = None
     destination_account_id: str | None = None
@@ -125,11 +174,11 @@ class LedgerMerchantSpendingQueryScope(BaseModel):
 
     ledger_id: str
     entity_scope: str
-    tool_name: Literal["ledger_merchant_spending_summary"]
-    as_of: str
+    relation: Literal["merchant"]
+    as_of: BusinessDate
     timezone: str
-    start_date: str
-    end_date: str
+    start_date: BusinessDate
+    end_date: BusinessDate
     transaction_types: list[Literal["expense"]]
     account_ids: list[str]
     category_ids: list[str]
@@ -137,7 +186,7 @@ class LedgerMerchantSpendingQueryScope(BaseModel):
     cursor_after_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     cursor_after_rank: int | None = Field(default=None, ge=1)
     cursor_after_merchant_key: str | None = None
-    limit: int = Field(ge=1, le=50)
+    limit: int | None = Field(default=None, ge=1)
     query_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
     scope_fingerprint: str
 
@@ -186,8 +235,8 @@ class LedgerMerchantSpendingItem(BaseModel):
     average_amount: str
     minimum_amount: str
     maximum_amount: str
-    first_transaction_date: str
-    last_transaction_date: str
+    first_transaction_date: BusinessDate
+    last_transaction_date: BusinessDate
     is_repeated: bool
 
 
@@ -214,7 +263,7 @@ class LedgerMerchantSpendingSummaryResponse(BaseModel):
     has_more: bool
     excluded_unidentified_count: int = Field(ge=0)
     currency_totals: list[LedgerMerchantCurrencyTotal]
-    merchants: list[LedgerMerchantSpendingItem] = Field(max_length=50)
+    merchants: list[LedgerMerchantSpendingItem]
 
     @model_validator(mode="after")
     def validate_counts(self) -> LedgerMerchantSpendingSummaryResponse:
@@ -224,7 +273,10 @@ class LedgerMerchantSpendingSummaryResponse(BaseModel):
             raise ValueError("merchant spending returned count mismatch")
         if self.returned_merchant_count > self.merchant_count:
             raise ValueError("merchant spending returned count exceeds total")
-        if self.returned_merchant_count > self.query_scope.limit:
+        if (
+            self.query_scope.limit is not None
+            and self.returned_merchant_count > self.query_scope.limit
+        ):
             raise ValueError("merchant spending page exceeds its declared limit")
         if self.has_more != (self.next_cursor is not None):
             raise ValueError("merchant spending continuation metadata is inconsistent")
@@ -241,11 +293,27 @@ class LedgerAccountReadItem(BaseModel):
 
     id: str
     name: str
-    type: str
+    type: AccountType
     currency_code: str
-    current_balance: float
+    posted_balance: ExactDecimal = Field(
+        description=(
+            "Posted journal balance in currency_code, including the opening "
+            "balance as of the observation date. This is the account position "
+            "used for net worth. Positive credit-card balances are accounting "
+            "credits; negative balances are liabilities. Unposted installment "
+            "commitments and statement settlement amounts are separate measures."
+        )
+    )
+    current_balance: ExactDecimal = Field(
+        description=(
+            "Current balance in currency_code. For credit cards this is posted "
+            "ledger balance minus unposted installment commitments: positive means "
+            "overpayment, negative means accounting liability. It is not the "
+            "statement amount due or the posted balance used by net-worth positions."
+        )
+    )
     statement_payment_status: StatementPaymentStatus | None = None
-    installment_outstanding_amount: float | None = Field(
+    installment_outstanding_amount: ExactDecimal | None = Field(
         default=None,
         description=(
             "Unposted installment commitments in the account currency. For credit "
@@ -255,8 +323,15 @@ class LedgerAccountReadItem(BaseModel):
         ),
     )
     opening_balance_as_of: str | None = None
-    account_role: str | None = None
-    liquidity_class: LiquidityClass | None = None
+
+    is_liquid: bool = Field(
+        default=False,
+        description=(
+            "Whether the account is designated as liquid. Only positive balances "
+            "of included asset accounts contribute to liquid assets. This flag "
+            "does not establish a specific withdrawal date or investment risk."
+        ),
+    )
     debt_class: DebtClass | None = None
     include_net_worth: bool
     is_system: bool = False
@@ -264,7 +339,7 @@ class LedgerAccountReadItem(BaseModel):
     managed_by_goal_id: str | None = None
     card_network: CardNetwork = "generic"
     card_last4: str | None = None
-    last_activity_date: str | None = None
+    last_activity_date: BusinessDate | None = None
 
     @field_validator("card_last4")
     @classmethod
@@ -300,22 +375,24 @@ class LedgerAccountsReadResponse(BaseModel):
         return self
 
 
-class LedgerSubscriptionReadItem(LedgerAccountIdentitySnapshot):
+class LedgerSubscriptionReadItem(SubscriptionResponse, LedgerAccountIdentitySnapshot):
     model_config = ConfigDict(strict=True, extra="forbid")
 
-    id: str
-    name: str
-    source_url: str | None = None
-    amount: float
-    currency: str
+    amount: ExactDecimal = Field(
+        description="Contract charge for one recurrence, in the contract currency.",
+        json_schema_extra={"label": "Contract charge per occurrence"},
+    )
     frequency: str
-    next_due_date: str | None = None
-    category_id: str | None = None
-    category: str | None = None
-    account_id: str
-    tags: list[str]
-    auto_post: bool
-    active: bool
+    category_name: str | None = Field(
+        default=None, description="Stored leaf category name."
+    )
+    category_path: str | None = Field(
+        default=None,
+        description=(
+            "Stored category hierarchy; null means unclassified, "
+            "not a model-inferred category."
+        ),
+    )
 
 
 class LedgerSubscriptionDuplicateGroup(BaseModel):
@@ -332,16 +409,18 @@ class LedgerSubscriptionFrequencyTotal(BaseModel):
     active: bool
     frequency: str
     currency: str
-    amount: float
+    amount: ExactDecimal
     count: int
 
 
 class LedgerSubscriptionQueryScope(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
+    relational_predicates: list[dict[str, Any]] = Field(default_factory=list)
+
     ledger_id: str = Field(min_length=1)
     entity_scope: str
-    as_of: str
+    as_of: BusinessDate
     timezone: str
     active_only: bool
     scope_fingerprint: str
@@ -364,7 +443,7 @@ class LedgerSubscriptionsReadResponse(BaseModel):
     count: int
     state_counts: dict[Literal["active", "paused"], int] = Field(default_factory=dict)
     active_only: bool
-    as_of: str
+    as_of: BusinessDate
     query_scope: LedgerSubscriptionQueryScope
     scope_fingerprint: str
     duplicate_groups: list[LedgerSubscriptionDuplicateGroup]
@@ -390,26 +469,40 @@ class LedgerSubscriptionsReadResponse(BaseModel):
         return self
 
 
-class SubscriptionSearchScope(LedgerSubscriptionQueryScope):
-    query: str
-
-
-class SubscriptionSearchResponse(LedgerSubscriptionsReadResponse):
-    # Search retains the versioned schedule needed by the existing edit flow.
-    # Summary and search share count, scope and evidence semantics.
-    subscriptions: list[SubscriptionResponse]
-    query_scope: SubscriptionSearchScope
-    duplicate_groups: list[LedgerSubscriptionDuplicateGroup] = Field(
-        default_factory=list
-    )
-
-
 class LedgerInstallmentReadItem(InstallmentResponse):
     category: str | None = None
+    category_name: str | None = None
+    category_path: str | None = None
+    installments_paid: int = Field(
+        description=(
+            "Periods covered by recorded schedule progress, "
+            "including historical reports."
+        ),
+        json_schema_extra={"label": "Recorded completed periods"},
+    )
+    paid_amount: InstallmentMoney = Field(
+        description=(
+            "Scheduled amount covered by recorded progress; "
+            "not a sum of cash repayments."
+        ),
+        json_schema_extra={"label": "Recorded schedule progress amount"},
+    )
+    remaining_amount: InstallmentMoney = Field(
+        description=(
+            "Remaining scheduled principal and fees at the current recorded progress."
+        ),
+        json_schema_extra={"label": "Remaining scheduled total"},
+    )
+    regular_payment_amount: InstallmentPaymentRate = Field(
+        description=(
+            "Contract amount for a regular period, before any exceptional final period."
+        ),
+        json_schema_extra={"label": "Scheduled amount per period"},
+    )
     account_name: str = ""
     card_network: str = "generic"
     card_last4: str | None = None
-    last_scheduled_date: str | None = None
+    last_scheduled_date: BusinessDate | None = None
 
     @model_validator(mode="after")
     def validate_last_scheduled_date(self) -> LedgerInstallmentReadItem:
@@ -441,17 +534,17 @@ class LedgerInstallmentsReadResponse(InstallmentListResponse):
 class LedgerCardStatementForecast(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
-    statement_amount: float | None = None
-    new_charges: float | None = None
-    previous_balance: float | None = None
-    payments_credits: float | None = None
-    statement_balance: float | None = None
-    paid_amount: float | None = None
-    excluded_carry_amount: float | None = None
-    balance_correction_amount: float | None = None
-    cycle_start: str | None = None
-    cycle_end: str | None = None
-    due_date: str | None = None
+    statement_amount: ExactDecimal | None = None
+    new_charges: ExactDecimal | None = None
+    previous_balance: ExactDecimal | None = None
+    payments_credits: ExactDecimal | None = None
+    statement_balance: ExactDecimal | None = None
+    paid_amount: ExactDecimal | None = None
+    excluded_carry_amount: ExactDecimal | None = None
+    balance_correction_amount: ExactDecimal | None = None
+    cycle_start: BusinessDate | None = None
+    cycle_end: BusinessDate | None = None
+    due_date: BusinessDate | None = None
     source: str
 
 
@@ -460,12 +553,12 @@ class LedgerPendingCardStatement(BaseModel):
 
     id: str
     account_id: str
-    due_date: str
-    closing_date: str
-    statement_balance: float
-    remaining_due: float
-    minimum_payment_due: float
-    paid_amount: float
+    due_date: BusinessDate
+    closing_date: BusinessDate
+    statement_balance: ExactDecimal
+    remaining_due: ExactDecimal
+    minimum_payment_due: ExactDecimal
+    paid_amount: ExactDecimal
     status: str
     source: str
     is_confirmed: bool
@@ -499,9 +592,11 @@ class LedgerCardCycleSpendingProgress(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
     as_of_date: str
-    period_day_count: int
-    observed_day_count: int
-    closing_day: int
+    period_day_count: int = Field(json_schema_extra={"unit": "day"})
+    observed_day_count: int = Field(json_schema_extra={"unit": "day"})
+    closing_day: int = Field(
+        json_schema_extra={"unit": "count", "measure": "calendar_day"}
+    )
     credit_limit: ExactDecimal | None
     daily_spend: list[ExactDecimal] | None
     cumulative_spend: list[ExactDecimal] | None
@@ -511,7 +606,7 @@ class LedgerCardCycleSpendingProgress(BaseModel):
     projected_cumulative_spend: list[ExactDecimal]
     projected_due_date_amount: ExactDecimal | None
     daily_average_amount: ExactDecimal | None
-    exhaustion_day: float | None
+    exhaustion_day: float | None = Field(json_schema_extra={"unit": "day"})
     exhaustion_date: str | None
 
 
@@ -519,27 +614,71 @@ class LedgerStatementHistoryItem(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
     id: str
-    cycle_start_date: str
-    closing_date: str
-    due_date: str
-    previous_balance: ExactDecimal
-    new_charges: ExactDecimal
-    payments_credits: ExactDecimal
-    statement_balance: ExactDecimal
-    paid_amount: ExactDecimal
-    cash_paid_amount: ExactDecimal
-    remaining_due: ExactDecimal
-    minimum_payment_due: ExactDecimal
-    excluded_carry_amount: ExactDecimal
-    excluded_carry_settlement_amount: ExactDecimal = Decimal(0)
-    planned_payment_amount: ExactDecimal
-    balance_correction_amount: ExactDecimal
+    cycle_start_date: BusinessDate
+    closing_date: BusinessDate
+    due_date: BusinessDate
+    previous_balance: ExactDecimal = Field(
+        description=STATEMENT_COMPONENT_DEFINITIONS["previous_balance"]
+    )
+    new_charges: ExactDecimal = Field(
+        description=STATEMENT_COMPONENT_DEFINITIONS["new_charges"]
+    )
+    payments_credits: ExactDecimal = Field(
+        description=STATEMENT_COMPONENT_DEFINITIONS["payments_credits"]
+    )
+    cycle_cash_payments: ExactDecimal = Field(
+        description=STATEMENT_COMPONENT_DEFINITIONS["cycle_cash_payments"]
+    )
+    statement_credit_amount: ExactDecimal = Field(
+        description=STATEMENT_COMPONENT_DEFINITIONS["statement_credit_amount"]
+    )
+    balance_basis_adjustment: ExactDecimal = Field(
+        description=STATEMENT_COMPONENT_DEFINITIONS["balance_basis_adjustment"]
+    )
+    ledger_difference: ExactDecimal | None = Field(
+        description=STATEMENT_COMPONENT_DEFINITIONS["ledger_difference"]
+    )
+    statement_balance: ExactDecimal = Field(
+        description=STATEMENT_COMPONENT_DEFINITIONS["statement_balance"]
+    )
+    paid_amount: ExactDecimal = Field(
+        description=STATEMENT_COMPONENT_DEFINITIONS["paid_amount"]
+    )
+    cash_paid_amount: ExactDecimal = Field(
+        description=STATEMENT_COMPONENT_DEFINITIONS["cash_paid_amount"]
+    )
+    remaining_due: ExactDecimal = Field(
+        description=STATEMENT_COMPONENT_DEFINITIONS["remaining_due"]
+    )
+    minimum_payment_due: ExactDecimal = Field(
+        description=STATEMENT_COMPONENT_DEFINITIONS["minimum_payment_due"]
+    )
+    excluded_carry_amount: ExactDecimal = Field(
+        description=STATEMENT_COMPONENT_DEFINITIONS["excluded_carry_amount"]
+    )
+    excluded_carry_settlement_amount: ExactDecimal = Field(
+        default=Decimal(0),
+        description=STATEMENT_COMPONENT_DEFINITIONS["excluded_carry_settlement_amount"],
+    )
+    planned_payment_amount: ExactDecimal = Field(
+        description=STATEMENT_COMPONENT_DEFINITIONS["planned_payment_amount"]
+    )
+    balance_correction_amount: ExactDecimal = Field(
+        description=STATEMENT_COMPONENT_DEFINITIONS["balance_correction_amount"]
+    )
     cycle_state: str
     obligation_state: str
     reminder_state: str
     manually_closed: Literal[False]
     carry_forward_disabled: bool
-    is_confirmed: bool
+    is_confirmed: bool = Field(
+        description=(
+            "Whether this cycle has a recorded issuer closing-balance confirmation. "
+            "False identifies a closing balance computed from ledger records. "
+            "Payments and remaining_due are computed from ledger activity "
+            "in both cases."
+        )
+    )
     payment_attribution_basis: str
     is_current: bool = False
     payment_eligible: bool = False
@@ -572,8 +711,8 @@ class LedgerCreditCardPaymentStatement(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
     statement_id: str
-    closing_date: str
-    due_date: str
+    closing_date: BusinessDate
+    due_date: BusinessDate
     statement_balance: ExactDecimal
     remaining_due: ExactDecimal
     minimum_payment_due: ExactDecimal
@@ -605,7 +744,7 @@ class LedgerCreditCardFundingAccount(BaseModel):
     account_name: str
     currency: str
     current_balance: ExactDecimal
-    liquidity_class: LiquidityClass | None = None
+    is_liquid: bool = False
     managed_by_goal_id: str | None = None
 
 
@@ -615,7 +754,7 @@ class LedgerCreditCardPaymentQueryScope(BaseModel):
     ledger_id: str
     entity_scope: str
     account_id: str | None
-    as_of: str
+    as_of: BusinessDate
     timezone: str
     source_types: list[Literal["credit_card_statement", "asset_account"]]
     scope_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
@@ -644,7 +783,7 @@ class LedgerCreditCardPaymentOptionsReadResponse(BaseModel):
     availability: LedgerCreditCardPaymentAvailability
     query_scope: LedgerCreditCardPaymentQueryScope
     scope_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
-    as_of: str
+    as_of: BusinessDate
     timezone: str
     cards: list[LedgerCreditCardPaymentCard]
     card_count: int
@@ -676,7 +815,7 @@ class LedgerSubscriptionObligationDetail(BaseModel):
     category_path: str | None = None
     tags: list[str] = Field(default_factory=list)
     auto_post: bool
-    schedule: dict[str, object]
+    schedule: SubscriptionScheduleRevisionResponse
     source_url: str | None = None
     active: bool
 
@@ -697,9 +836,9 @@ class LedgerInstallmentObligationDetail(BaseModel):
     installments_total: int
     installments_paid: int
     remaining_payments: int
-    total_amount: float | None = None
-    original_amount: float | None = None
-    fee_per_period: float | None = None
+    total_amount: ExactDecimal | None = None
+    original_amount: ExactDecimal | None = None
+    fee_per_period: ExactDecimal | None = None
     source_transaction_id: str | None = None
 
 
@@ -708,12 +847,12 @@ class LedgerCardStatementObligationDetail(BaseModel):
 
     statement_id: str
     source_status: str
-    settlement_remaining_due: float
-    remaining_due: float
-    statement_balance: float | None = None
-    minimum_payment_due: float | None = None
-    paid_amount: float | None = None
-    closing_date: str | None = None
+    settlement_remaining_due: ExactDecimal
+    remaining_due: ExactDecimal
+    statement_balance: ExactDecimal | None = None
+    minimum_payment_due: ExactDecimal | None = None
+    paid_amount: ExactDecimal | None = None
+    closing_date: BusinessDate | None = None
     is_confirmed: bool
     cycle_state: str | None = None
     obligation_state: str | None = None
@@ -726,16 +865,16 @@ class LedgerCardStatementObligationDetail(BaseModel):
 class _LedgerUpcomingPaymentBase(LedgerAccountIdentitySnapshot):
     model_config = ConfigDict(strict=True, extra="forbid")
 
-    account_type: str | None = None
+    account_type: AccountType | None = None
     payment_effect: Literal["cash_payment", "debt_charge", "unknown"]
-    projected_statement_date: str | None = None
-    projected_payment_due_date: str | None = None
+    projected_statement_date: BusinessDate | None = None
+    projected_payment_due_date: BusinessDate | None = None
     source_id: str
     occurrence_key: str
     name: str
-    amount: float
+    amount: ExactDecimal
     currency: str
-    due_date: str
+    due_date: BusinessDate
     status: Literal["upcoming", "due", "overdue"]
     scope_fingerprint: str
 
@@ -768,9 +907,9 @@ class LedgerObligationQueryScope(BaseModel):
 
     ledger_id: str
     entity_scope: str
-    as_of: str
-    horizon_start: str
-    horizon_date: str
+    as_of: BusinessDate
+    horizon_start: BusinessDate
+    horizon_date: BusinessDate
     timezone: str
     include_overdue: bool
     source_types: list[Literal["installment", "subscription", "card_statement"]]
@@ -783,7 +922,7 @@ class LedgerUpcomingPaymentSummary(BaseModel):
     source_type: str
     currency: str
     payment_effect: Literal["cash_payment", "debt_charge", "unknown"]
-    amount: float
+    amount: ExactDecimal
     count: int
 
 
@@ -812,8 +951,8 @@ class LedgerUpcomingPaymentsReadResponse(BaseModel):
     count: int
     horizon_days: int
     include_overdue: bool
-    as_of: str
-    horizon_date: str
+    as_of: BusinessDate
+    horizon_date: BusinessDate
     timezone: str
     source_types: list[Literal["installment", "subscription", "card_statement"]]
     scope_fingerprint: str
@@ -843,10 +982,10 @@ class LedgerPaymentOccurrenceItem(BaseModel):
 
     source_type: Literal["installment", "subscription"]
     source_id: str
-    occurrence_date: str
+    occurrence_date: BusinessDate
     status: Literal["due", "posted", "overdue"]
     name: str
-    amount: float
+    amount: ExactDecimal
     currency: str
     account_id: str
     category_id: str | None = None
@@ -861,140 +1000,6 @@ class LedgerPaymentOccurrencesReadResponse(BaseModel):
 
     items: list[LedgerPaymentOccurrenceItem]
     count: int
-    start_date: str
-    end_date: str
-    as_of: str
-
-
-_LEDGER_READ_TOOL_MODELS: dict[str, type[BaseModel]] = {
-    "ledger_categories_read": CategoryTreeResponse,
-    "ledger_accounts_read": LedgerAccountsReadResponse,
-    "ledger_merchant_spending_summary": LedgerMerchantSpendingSummaryResponse,
-    "ledger_subscriptions_read": LedgerSubscriptionsReadResponse,
-    "ledger_installments_read": LedgerInstallmentsReadResponse,
-    "subscription_search": SubscriptionSearchResponse,
-    "ledger_card_statement_read": LedgerCardStatementHistoryReadResponse,
-    "ledger_credit_card_payment_options_read": (
-        LedgerCreditCardPaymentOptionsReadResponse
-    ),
-    "ledger_upcoming_payments_read": LedgerUpcomingPaymentsReadResponse,
-}
-
-
-def validate_ledger_tool_producer_result(
-    *,
-    model: type[BaseModel],
-    payload: Any,
-) -> dict[str, Any]:
-    """Validate the factual result returned directly by a Ledger producer."""
-
-    if not isinstance(payload, dict):
-        raise TypeError("Ledger read tool output must be an object")
-    assert_finite_numbers(payload, path="result")
-    return model.model_validate(payload).model_dump(mode="json")
-
-
-def ledger_tool_producer_output_schema(
-    *,
-    model: type[BaseModel],
-) -> dict[str, Any]:
-    """Return the closed schema owned by a Ledger producer."""
-
-    return model.model_json_schema()
-
-
-@cache
-def _ledger_materialized_result_model(
-    model: type[BaseModel],
-    tool_name: str,
-) -> type[BaseModel]:
-    """Build the exact runtime-owned envelope for one Ledger producer model."""
-
-    fields: dict[str, Any] = {
-        "evidence": (list[dict[str, Any]], ...),
-        "tool_name": (Literal[tool_name], ...),
-    }
-    if "summary" not in model.model_fields:
-        fields["summary"] = (str, Field(min_length=1))
-    return create_model(
-        f"{model.__name__}Materialized",
-        __base__=model,
-        **fields,
-    )
-
-
-def ledger_tool_materialized_output_schema(
-    *,
-    model: type[BaseModel],
-    tool_name: str,
-) -> dict[str, Any]:
-    """Return the closed post-evidence contract for one Ledger tool."""
-
-    return _ledger_materialized_result_model(model, tool_name).model_json_schema()
-
-
-def validate_ledger_tool_materialized_result(
-    *,
-    model: type[BaseModel],
-    tool_name: str,
-    payload: Any,
-) -> dict[str, Any]:
-    """Validate the runtime-owned evidence envelope for one Ledger result."""
-
-    if not isinstance(payload, dict):
-        raise TypeError("Materialized Ledger read tool output must be an object")
-    assert_finite_numbers(payload, path="result")
-    return (
-        _ledger_materialized_result_model(model, tool_name)
-        .model_validate(payload)
-        .model_dump(mode="json")
-    )
-
-
-def validate_ledger_read_tool_result(
-    tool_name: str,
-    payload: Any,
-) -> dict[str, Any]:
-    """Validate one factual Ledger read through its sole typed result contract."""
-
-    model = _LEDGER_READ_TOOL_MODELS.get(tool_name)
-    if model is None:
-        raise ValueError(f"unsupported Ledger read tool contract: {tool_name}")
-    return validate_ledger_tool_producer_result(
-        model=model,
-        payload=payload,
-    )
-
-
-def ledger_read_tool_output_schema(tool_name: str) -> dict[str, Any]:
-    """Return the strict JSON Schema advertised by a Ledger read ToolDef."""
-
-    model = _LEDGER_READ_TOOL_MODELS.get(tool_name)
-    if model is None:
-        raise ValueError(f"unsupported Ledger read tool contract: {tool_name}")
-    return ledger_tool_producer_output_schema(model=model)
-
-
-def validate_ledger_read_materialized_tool_result(
-    tool_name: str,
-    payload: Any,
-) -> dict[str, Any]:
-    """Validate a factual Ledger read after runtime evidence materialization."""
-
-    model = _LEDGER_READ_TOOL_MODELS.get(tool_name)
-    if model is None:
-        raise ValueError(f"unsupported Ledger read tool contract: {tool_name}")
-    return validate_ledger_tool_materialized_result(
-        model=model,
-        tool_name=tool_name,
-        payload=payload,
-    )
-
-
-def ledger_read_tool_materialized_output_schema(tool_name: str) -> dict[str, Any]:
-    """Return the exact post-evidence schema for a Ledger read ToolDef."""
-
-    model = _LEDGER_READ_TOOL_MODELS.get(tool_name)
-    if model is None:
-        raise ValueError(f"unsupported Ledger read tool contract: {tool_name}")
-    return ledger_tool_materialized_output_schema(model=model, tool_name=tool_name)
+    start_date: BusinessDate
+    end_date: BusinessDate
+    as_of: BusinessDate

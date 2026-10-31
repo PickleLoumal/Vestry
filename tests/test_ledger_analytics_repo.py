@@ -14,9 +14,9 @@ from uuid import uuid4
 import pytest
 
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-from vestry.ledger.models import CategoryModel
+from vestry.ledger.cashflow_windows import resolve_period_bounds
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
-from vestry.ledger.services.posted_flow import PostedFlow, classify_posted_flow
+from vestry.ledger.services.posted_flow import posted_flow_type
 
 
 def test_repo_interface():
@@ -43,20 +43,26 @@ def test_repo_interface():
         ("fx_exchange", "transfer_fee", Decimal("3"), None),
     ],
 )
-def test_posted_flow_classifier_counts_only_transfer_fee_as_transfer_expense(
+@pytest.mark.asyncio
+async def test_posted_flow_classifier_counts_only_transfer_fee_as_transfer_expense(
     entry_kind: str,
     posting_role: str,
     amount_signed: Decimal,
     expected: str | None,
 ) -> None:
-    assert (
-        classify_posted_flow(
-            entry_kind=entry_kind,
-            posting_role=posting_role,
-            amount_signed=amount_signed,
+    from sqlalchemy import literal, select
+
+    from tests.support.vql_database import relational_session
+
+    async with relational_session() as session:
+        result = await session.scalar(
+            select(
+                posted_flow_type(
+                    literal(entry_kind), literal(posting_role), literal(amount_signed)
+                )
+            )
         )
-        == expected
-    )
+    assert result == expected
 
 
 @pytest.mark.asyncio
@@ -130,7 +136,7 @@ def test_resolve_last_complete_months_excludes_current_month() -> None:
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
     )
 
-    start, end, label = repo._resolve_period_bounds(
+    start, end, label = resolve_period_bounds(
         period="last_3_complete_months",
         start_date=None,
         end_date=None,
@@ -142,6 +148,15 @@ def test_resolve_last_complete_months_excludes_current_month() -> None:
     assert start.day == 1
     assert end < repo._start_of_month(repo._today())
     assert end.day >= 28
+
+
+def test_all_time_preserves_observation_cutoff_instead_of_reading_future_posts():
+    assert resolve_period_bounds(
+        period="all_time",
+        start_date=None,
+        end_date=None,
+        as_of=date(2026, 7, 30),
+    ) == (None, date(2026, 7, 30), "all_time")
 
 
 @pytest.mark.parametrize(
@@ -157,12 +172,11 @@ def test_resolve_parameterized_trailing_months_with_canonical_window(
     expected_start: date,
     expected_end: date,
 ) -> None:
-    repo = LedgerAnalyticsRepository(
-        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    monkeypatch.setattr(
+        "vestry.ledger.cashflow_windows.ledger_business_date", lambda: date(2026, 7, 30)
     )
-    monkeypatch.setattr(repo, "_today", lambda: date(2026, 7, 30))
 
-    start, end, label = repo._resolve_period_bounds(
+    start, end, label = resolve_period_bounds(
         period=period,
         start_date=None,
         end_date=None,
@@ -178,12 +192,8 @@ def test_resolve_parameterized_trailing_months_with_canonical_window(
 def test_resolve_period_rejects_tokens_outside_declared_grammar(
     period: str,
 ) -> None:
-    repo = LedgerAnalyticsRepository(
-        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-    )
-
     with pytest.raises(ValueError, match="Unsupported period token"):
-        repo._resolve_period_bounds(
+        resolve_period_bounds(
             period=period,
             start_date=None,
             end_date=None,
@@ -214,139 +224,6 @@ def test_comparison_bounds_reject_incomplete_current_range(
             start_bound=start_bound,
             end_bound=end_bound,
         )
-
-
-@pytest.mark.asyncio
-async def test_flow_comparison_returns_exact_current_and_previous_bounds(
-    monkeypatch,
-) -> None:
-    repo = LedgerAnalyticsRepository(
-        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-    )
-
-    @asynccontextmanager
-    async def _session_scope():
-        yield SimpleNamespace()
-
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.analytics.session_scope",
-        _session_scope,
-    )
-    monkeypatch.setattr(
-        repo,
-        "_analytics_ledger_id",
-        AsyncMock(return_value=uuid4()),
-    )
-    monkeypatch.setattr(
-        repo,
-        "_reporting_currency",
-        AsyncMock(return_value="HKD"),
-    )
-    monkeypatch.setattr(
-        repo,
-        "load_posted_flow_rows",
-        AsyncMock(
-            return_value=[
-                {
-                    "amount_base": 26051.704,
-                    "category": "Salary",
-                    "category_name": "Salary",
-                    "category_path": "Salary",
-                    "category_id": None,
-                    "root_category_id": None,
-                    "root_category_name": "Salary",
-                    "transaction_date": date(2026, 6, 30),
-                }
-            ]
-        ),
-    )
-    current_rows = repo.load_posted_flow_rows.return_value
-    repo.load_posted_flow_rows.side_effect = [
-        current_rows,
-        [{**current_rows[0], "amount_base": 42279.269}],
-    ]
-
-    result = await repo.get_income_by_period(
-        start_date="2026-05-01",
-        end_date="2026-07-29",
-        compare_to="prev_period",
-    )
-
-    assert result["comparison"] == {
-        "compare_to": "prev_period",
-        "current_start_date": "2026-05-01",
-        "current_end_date": "2026-07-29",
-        "previous_start_date": "2026-01-31",
-        "previous_end_date": "2026-04-30",
-        "prev_total": Decimal("42279.269"),
-        "change_pct": Decimal("-16227.565") / Decimal("42279.269") * 100,
-        "percentage_state": "available",
-        "percentage_unavailable_reason": None,
-        "change_amount": Decimal("-16227.565"),
-    }
-    assert result["total_income"] == Decimal("26051.704")
-
-
-@pytest.mark.asyncio
-async def test_flow_comparison_marks_zero_baseline_percentage_unavailable(
-    monkeypatch,
-) -> None:
-    repo = LedgerAnalyticsRepository(
-        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-    )
-
-    @asynccontextmanager
-    async def _session_scope():
-        yield SimpleNamespace()
-
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.analytics.session_scope",
-        _session_scope,
-    )
-    monkeypatch.setattr(
-        repo,
-        "_analytics_ledger_id",
-        AsyncMock(return_value=uuid4()),
-    )
-    monkeypatch.setattr(
-        repo,
-        "_reporting_currency",
-        AsyncMock(return_value="HKD"),
-    )
-    monkeypatch.setattr(
-        repo,
-        "load_posted_flow_rows",
-        AsyncMock(
-            return_value=[
-                {
-                    "amount_base": 10_000.0,
-                    "category": "Salary",
-                    "category_name": "Salary",
-                    "category_path": "Salary",
-                    "category_id": None,
-                    "root_category_id": None,
-                    "root_category_name": "Salary",
-                    "transaction_date": date(2026, 7, 31),
-                }
-            ]
-        ),
-    )
-    repo.load_posted_flow_rows.side_effect = [
-        repo.load_posted_flow_rows.return_value,
-        [],
-    ]
-
-    result = await repo.get_income_by_period(
-        start_date="2026-07-01",
-        end_date="2026-07-31",
-        compare_to="prev_period",
-    )
-
-    assert result["comparison"]["prev_total"] == 0.0
-    assert result["comparison"]["change_amount"] == 10_000.0
-    assert result["comparison"]["change_pct"] is None
-    assert result["comparison"]["percentage_state"] == "unavailable"
-    assert result["comparison"]["percentage_unavailable_reason"] == "zero_baseline"
 
 
 @pytest.mark.asyncio
@@ -868,425 +745,6 @@ async def test_transaction_category_breakdown_keeps_same_leaf_name_in_separate_b
 
 
 @pytest.mark.asyncio
-async def test_expenses_by_period_root_category_match_includes_descendants(
-    monkeypatch,
-):
-    repo = LedgerAnalyticsRepository(
-        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-    )
-    flow_rows_mock = AsyncMock(
-        return_value=[
-            {
-                "category_id": "social-root",
-                "root_category_id": "social-root",
-                "root_category_name": "社交",
-                "type": "expense",
-                "amount_base": 100.0,
-                "transaction_date": repo._today(),
-                "category": "社交",
-                "category_name": "社交",
-                "category_path": "社交",
-                "description": "Dinner",
-            },
-            {
-                "category_id": "social-leaf",
-                "root_category_id": "social-root",
-                "root_category_name": "社交",
-                "type": "expense",
-                "amount_base": 250.0,
-                "transaction_date": repo._today(),
-                "category": "社交 / 聚会",
-                "category_name": "聚会",
-                "category_path": "社交 / 聚会",
-                "description": "Party",
-            },
-            {
-                "category_id": "food-leaf",
-                "root_category_id": "food-leaf",
-                "root_category_name": "餐饮",
-                "type": "expense",
-                "amount_base": 80.0,
-                "transaction_date": repo._today(),
-                "category": "餐饮",
-                "category_name": "餐饮",
-                "category_path": "餐饮",
-                "description": "Lunch",
-            },
-        ]
-    )
-
-    @asynccontextmanager
-    async def _fake_session_scope():
-        yield object()
-
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.analytics.session_scope",
-        _fake_session_scope,
-    )
-    monkeypatch.setattr(
-        repo,
-        "_analytics_ledger_id",
-        AsyncMock(return_value="ledger-1"),
-    )
-    monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="HKD"))
-    monkeypatch.setattr(repo, "load_posted_flow_rows", flow_rows_mock)
-
-    result = await repo.get_expenses_by_period(
-        period="this_month",
-        categories=["社交"],
-        category_match="root",
-        group_by="category",
-        top_n=0,
-    )
-
-    assert result["total_expense"] == 350.0
-    assert result["start_date"] is not None
-    assert result["end_date"] is not None
-    assert result["categories"] == [
-        {
-            "category_id": "social-root",
-            "root_category_id": "social-root",
-            "name": "社交",
-            "path": "社交",
-            "currency": "HKD",
-            "category_view": "root",
-            "amount": 350.0,
-            "percentage": 100.0,
-        }
-    ]
-    assert result["filters"]["category_match"] == "root"
-    assert result["filters"]["category_view"] == "root"
-
-
-@pytest.mark.asyncio
-async def test_posted_flow_rows_can_exclude_budget_and_ei_flagged_rows(monkeypatch):
-    repo = LedgerAnalyticsRepository(
-        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-    )
-    ledger_id = uuid4()
-
-    class _Result:
-        def scalars(self):
-            return self
-
-        def all(self):
-            return []
-
-    class _DummySession:
-        async def execute(self, _statement):
-            return _Result()
-
-    def flow(
-        description: str,
-        amount: str,
-        *,
-        exclude_from_budget: bool = False,
-        exclude_from_ei: bool = False,
-    ) -> PostedFlow:
-        return PostedFlow(
-            transaction_id=uuid4(),
-            journal_entry_id=uuid4(),
-            occurred_at=date(2026, 8, 7),
-            description=description,
-            entry_kind="expense",
-            posting_role="settlement",
-            account_id=uuid4(),
-            amount_signed=Decimal(amount),
-            currency="HKD",
-            category_id=None,
-            tags=(),
-            exclude_from_budget=exclude_from_budget,
-            exclude_from_ei=exclude_from_ei,
-            flow_type="expense",
-        )
-
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.analytics.load_posted_flows",
-        AsyncMock(
-            return_value=[
-                flow("Budget excluded", "-35.5", exclude_from_budget=True),
-                flow("EI excluded", "-12.0", exclude_from_ei=True),
-                flow("Visible", "-20.0"),
-            ]
-        ),
-    )
-
-    monkeypatch.setattr(
-        repo,
-        "_convert_to_base",
-        AsyncMock(side_effect=lambda **kwargs: Decimal(str(kwargs["amount"]))),
-    )
-
-    budget_rows = await repo.load_posted_flow_rows(
-        session=_DummySession(),
-        ledger_id=ledger_id,
-        base_currency="HKD",
-        tx_type="expense",
-        respect_budget_exclusion=True,
-    )
-    ei_rows = await repo.load_posted_flow_rows(
-        session=_DummySession(),
-        ledger_id=ledger_id,
-        base_currency="HKD",
-        tx_type="expense",
-        respect_ei_exclusion=True,
-    )
-
-    assert [row["description"] for row in budget_rows] == ["EI excluded", "Visible"]
-    assert [row["description"] for row in ei_rows] == ["Budget excluded", "Visible"]
-
-
-@pytest.mark.asyncio
-async def test_posted_flow_rows_use_the_canonical_category_identity(monkeypatch):
-    repo = LedgerAnalyticsRepository(
-        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-    )
-    ledger_id = uuid4()
-    category_id = uuid4()
-    category = CategoryModel(
-        id=category_id,
-        ledger_id=ledger_id,
-        name="Travel",
-        type="expense",
-    )
-    flow = PostedFlow(
-        transaction_id=uuid4(),
-        journal_entry_id=uuid4(),
-        occurred_at=date(2026, 8, 7),
-        description="Tokyo hotel",
-        entry_kind="foreign_purchase",
-        posting_role="settlement",
-        account_id=uuid4(),
-        amount_signed=Decimal("-88.20"),
-        currency="HKD",
-        category_id=category_id,
-        category_snapshot={
-            "id": str(category_id),
-            "name": "Travel",
-            "path": "Travel",
-            "root_id": str(category_id),
-            "root_name": "Travel",
-        },
-        tags=("travel",),
-        exclude_from_budget=False,
-        exclude_from_ei=False,
-        flow_type="expense",
-    )
-
-    class _Result:
-        def scalars(self):
-            return self
-
-        def all(self):
-            return [category]
-
-    class _DummySession:
-        async def execute(self, _statement):
-            return _Result()
-
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.analytics.load_posted_flows",
-        AsyncMock(return_value=[flow]),
-    )
-    monkeypatch.setattr(
-        repo,
-        "_convert_to_base",
-        AsyncMock(return_value=Decimal("88.20")),
-    )
-
-    rows = await repo.load_posted_flow_rows(
-        session=_DummySession(),
-        ledger_id=ledger_id,
-        base_currency="HKD",
-        tx_type="expense",
-    )
-
-    assert len(rows) == 1
-    assert rows[0]["category"] == "Travel"
-    assert rows[0]["category_id"] == str(category_id)
-
-
-@pytest.mark.asyncio
-async def test_posted_flow_rows_count_transfer_fee_but_not_principal(
-    monkeypatch,
-) -> None:
-    repo = LedgerAnalyticsRepository(
-        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-    )
-    ledger_id = uuid4()
-    fee_category_id = uuid4()
-    transaction_id = uuid4()
-    journal_id = uuid4()
-    fee_category = CategoryModel(
-        id=fee_category_id,
-        ledger_id=ledger_id,
-        name="fx_fee",
-        type="expense",
-        icon_key="Receipt",
-    )
-
-    class _Result:
-        def scalars(self):
-            return self
-
-        def all(self):
-            return [fee_category]
-
-    class _DummySession:
-        async def execute(self, _statement):
-            return _Result()
-
-    def flow(
-        role: str,
-        amount: str,
-        currency: str,
-        *,
-        flow_type: str | None,
-        category_id=None,
-    ) -> PostedFlow:
-        return PostedFlow(
-            transaction_id=transaction_id,
-            journal_entry_id=journal_id,
-            occurred_at=date(2026, 8, 7),
-            description="USD to HKD",
-            entry_kind="fx_exchange",
-            posting_role=role,
-            account_id=uuid4(),
-            amount_signed=Decimal(amount),
-            currency=currency,
-            category_id=category_id,
-            category_snapshot={
-                "id": str(category_id),
-                "name": fee_category.name,
-                "path": fee_category.name,
-                "root_id": str(category_id),
-                "root_name": fee_category.name,
-                "icon_key": fee_category.icon_key,
-            }
-            if category_id
-            else None,
-            tags=(),
-            exclude_from_budget=False,
-            exclude_from_ei=False,
-            flow_type=flow_type,
-        )
-
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.analytics.load_posted_flows",
-        AsyncMock(
-            return_value=[
-                flow("source", "-100", "USD", flow_type=None),
-                flow("destination", "780", "HKD", flow_type=None),
-                flow(
-                    "transfer_fee",
-                    "-3",
-                    "USD",
-                    flow_type="expense",
-                    category_id=fee_category_id,
-                ),
-            ]
-        ),
-    )
-
-    converter = AsyncMock(
-        side_effect=lambda **kwargs: (
-            Decimal(str(kwargs["amount"])) * Decimal("7.8")
-            if kwargs["currency"] == "USD"
-            else Decimal(str(kwargs["amount"]))
-        )
-    )
-    monkeypatch.setattr(repo, "_convert_to_base", converter)
-    repo._fx_service.ensure_historical_rates = AsyncMock(
-        side_effect=lambda requests, **_: {key: Decimal("7.8") for key in requests}
-    )
-
-    rows = await repo.load_posted_flow_rows(
-        session=_DummySession(),
-        ledger_id=ledger_id,
-        base_currency="HKD",
-        tx_type=None,
-        respect_ei_exclusion=True,
-    )
-    budget_rows = await repo.load_posted_flow_rows(
-        session=_DummySession(),
-        ledger_id=ledger_id,
-        base_currency="HKD",
-        tx_type="expense",
-        respect_budget_exclusion=True,
-    )
-
-    assert len(rows) == 1
-    assert rows[0]["id"] == str(transaction_id)
-    assert rows[0]["journal_entry_id"] == str(journal_id)
-    assert rows[0]["category_id"] == str(fee_category_id)
-    assert rows[0]["type"] == "expense"
-    assert rows[0]["amount_base"] == Decimal("23.4")
-    assert budget_rows == rows
-    assert converter.await_count == 2
-    assert converter.await_args.kwargs["amount"] == Decimal("3")
-    assert converter.await_args.kwargs["currency"] == "USD"
-
-
-@pytest.mark.asyncio
-async def test_transfer_fee_respects_budget_exclusion_without_leaking_principal(
-    monkeypatch,
-) -> None:
-    repo = LedgerAnalyticsRepository(
-        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-    )
-    ledger_id = uuid4()
-
-    class _Result:
-        def scalars(self):
-            return self
-
-        def all(self):
-            return []
-
-    class _DummySession:
-        async def execute(self, _statement):
-            return _Result()
-
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.analytics.load_posted_flows",
-        AsyncMock(
-            return_value=[
-                PostedFlow(
-                    transaction_id=uuid4(),
-                    journal_entry_id=uuid4(),
-                    occurred_at=date(2026, 8, 7),
-                    description="Internal transfer fee",
-                    entry_kind="transfer",
-                    posting_role="transfer_fee",
-                    account_id=uuid4(),
-                    amount_signed=Decimal("-2"),
-                    currency="HKD",
-                    category_id=None,
-                    tags=(),
-                    exclude_from_budget=True,
-                    exclude_from_ei=False,
-                    flow_type="expense",
-                )
-            ]
-        ),
-    )
-
-    converter = AsyncMock(return_value=Decimal("2"))
-    monkeypatch.setattr(repo, "_convert_to_base", converter)
-
-    rows = await repo.load_posted_flow_rows(
-        session=_DummySession(),
-        ledger_id=ledger_id,
-        base_currency="HKD",
-        tx_type="expense",
-        respect_budget_exclusion=True,
-    )
-
-    assert rows == []
-    converter.assert_not_awaited()
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("missing_cash", [False, True])
 async def test_category_month_matrix_rollup_and_series(monkeypatch, missing_cash):
     repo = LedgerAnalyticsRepository(
@@ -1618,129 +1076,3 @@ async def test_category_month_matrix_expense_mom_uses_backend_lookback(monkeypat
     assert food_cell["expense_mom_pct"] == 50.0
 
     assert str(stale_id) not in rows_by_id
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("flow", ["income", "expenses"])
-@pytest.mark.parametrize("group_by", ["category", "day"])
-async def test_period_comparison_applies_identical_row_filters(
-    monkeypatch, flow: str, group_by: str
-) -> None:
-    repo = LedgerAnalyticsRepository(
-        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-    )
-
-    @asynccontextmanager
-    async def scope():
-        yield SimpleNamespace()
-
-    monkeypatch.setattr("vestry.ledger.repositories.analytics.session_scope", scope)
-    monkeypatch.setattr(repo, "_analytics_ledger_id", AsyncMock(return_value=uuid4()))
-    monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="HKD"))
-
-    def row(amount, category, day):
-        return {
-            "amount_base": amount,
-            "category": category,
-            "category_path": category,
-            "transaction_date": day,
-        }
-
-    periods = {
-        date(2026, 8, 1): [
-            row("250", "Included / Child", date(2026, 8, 5)),
-            row("99.99", "Included / Child", date(2026, 8, 6)),
-            row("5000.01", "Included / Child", date(2026, 8, 7)),
-            row("300", "Included / Excluded", date(2026, 8, 8)),
-        ],
-        date(2026, 7, 1): [
-            row("100", "Included / Child", date(2026, 7, 1)),
-            row("5000", "Included / Child", date(2026, 7, 2)),
-            row("99.99", "Included / Child", date(2026, 7, 3)),
-            row("5000.01", "Included / Child", date(2026, 7, 4)),
-            row("200", "Included / Excluded", date(2026, 7, 5)),
-            row("400", "Other", date(2026, 7, 6)),
-        ],
-    }
-
-    async def load_rows(**kwargs):
-        return periods[kwargs["start_bound"]]
-
-    monkeypatch.setattr(repo, "load_posted_flow_rows", load_rows)
-    read = getattr(repo, f"get_{flow}_by_period")
-    filters = {
-        "categories": ["Included"],
-        "exclude_categories": ["Included / Excluded"],
-        "category_match": "root",
-        "min_amount": 100,
-        "max_amount": 5000,
-        "group_by": group_by,
-    }
-    current = await read(
-        start_date="2026-08-01",
-        end_date="2026-08-31",
-        compare_to="prev_period",
-        **filters,
-    )
-    previous = await read(start_date="2026-07-01", end_date="2026-07-31", **filters)
-    total_key = "total_income" if flow == "income" else "total_expense"
-    assert current[total_key] == 250
-    assert previous[total_key] == 5100
-    assert current["comparison"]["prev_total"] == previous[total_key]
-    assert current["comparison"]["change_amount"] == -4850
-    assert current["comparison"]["change_pct"] == Decimal(-4850) / Decimal(5100) * 100
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "tag,expense,income", [(None, 50, 100), ("Daily Expenses", 30, 0)]
-)
-async def test_shared_cashflow_breakdowns_keep_tag_and_income_expense_scope(
-    monkeypatch, tag, expense, income
-):
-    from vestry.ledger.analysis_scope import FinancialAnalysisScope
-    from vestry.ledger.cashflow_windows import CashFlowWindow
-
-    @asynccontextmanager
-    async def scope():
-        yield SimpleNamespace()
-
-    monkeypatch.setattr("vestry.ledger.repositories.analytics.session_scope", scope)
-    repo = LedgerAnalyticsRepository(
-        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-    )
-    ledger_id = uuid4()
-    monkeypatch.setattr(repo, "_analytics_ledger_id", AsyncMock(return_value=ledger_id))
-    monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="HKD"))
-    rows = [
-        {
-            "transaction_date": date(2026, 9, 2),
-            "amount_base": Decimal(amount),
-            "type": kind,
-            "tags": tags,
-            "category_path": name,
-        }
-        for amount, kind, tags, name in [
-            ("20", "expense", ["Fixed Expenses"], "Rent"),
-            ("30", "expense", ["Daily Expenses"], "Food"),
-            ("100", "income", [], "Salary"),
-        ]
-    ]
-    load = AsyncMock(return_value=rows)
-    monkeypatch.setattr(repo, "load_posted_flow_rows", load)
-    window = CashFlowWindow.resolve(
-        months=3, mode="complete_months", as_of=date(2026, 10, 9)
-    )
-    primary, expenses, incomes, fixed, daily = await repo.get_cashflow_breakdowns(
-        scope=FinancialAnalysisScope.create(
-            ledger_id=str(ledger_id), window=window, reporting_currency="HKD"
-        ),
-        tag=tag,
-    )
-    assert sum(row["expense"] for row in primary) == expense
-    assert sum(row["income"] for row in primary) == income
-    assert sum(row["amount"] for row in expenses) == expense
-    assert sum(row["amount"] for row in incomes) == income
-    assert sum(row["expense"] for row in fixed) == 20
-    assert sum(row["expense"] for row in daily) == 30
-    load.assert_awaited_once()

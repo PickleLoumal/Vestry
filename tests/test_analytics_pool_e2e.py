@@ -301,8 +301,9 @@ async def test_failed_fx_returns_no_amount_and_leaves_pool_available(
 
     from sqlalchemy import func, select
 
+    from vestry.domain.fx import MissingFxRatesError
     from vestry.ledger.models import FxRateModel
-    from vestry.ledger.repositories.fx import LedgerFxService, MissingFxRatesError
+    from vestry.ledger.repositories.fx import LedgerFxService
 
     class UnavailableFx:
         async def get_historical_fx_pair_rates(self, *_args, **_kwargs):

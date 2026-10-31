@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from vestry.ledger.repositories.fx import MissingFxRatesError
+from vestry.domain.fx import MissingFxRatesError
 from vestry.presentation.routers import ai_usage as api
 
 

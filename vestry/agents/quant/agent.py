@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import time
 from datetime import date
 from decimal import Decimal
@@ -98,10 +97,12 @@ class QuantAgent:
         overview_anchor_date: str | None = None,
         overview_range_start: str | None = None,
         as_of: str | date | None = None,
+        window: CashFlowWindow | None = None,
     ) -> QuantReport:
         """Read one canonical snapshot and calculate stable dashboard metrics."""
 
-        cash_flow_months = validate_deep_scan_window(cash_flow_months)
+        if window is None:
+            cash_flow_months = validate_deep_scan_window(cash_flow_months)
         if (
             type(account_activity_days) is not int
             or not 7 <= account_activity_days <= 365
@@ -111,8 +112,11 @@ class QuantAgent:
             )
 
         analysis_date = (
-            date.fromisoformat(as_of) if isinstance(as_of, str) else as_of
-        ) or ledger_business_date()
+            window.as_of
+            if window is not None
+            else (date.fromisoformat(as_of) if isinstance(as_of, str) else as_of)
+            or ledger_business_date()
+        )
         started_at = time.time()
         repo = self.sql_repo
         await repo.connect()
@@ -125,14 +129,63 @@ class QuantAgent:
         overview_start = (
             date.fromisoformat(overview_range_start) if overview_range_start else None
         )
-        cash_flow_window = CashFlowWindow.resolve(
+        cash_flow_window = window or CashFlowWindow.resolve(
             mode=CashFlowWindowMode.COMPLETE_MONTHS,
             months=cash_flow_months,
             as_of=analysis_date,
         )
+        inputs = await self._health_report_inputs(
+            repo=repo, window=cash_flow_window, tag=tag_filter
+        )
+        expense_1m = await repo.get_expense_daily_windows_1m(
+            tag_filter, anchor_date=overview_anchor, range_start=overview_start
+        )
+        expense_mtd = await repo.get_expense_mtd_vs_prior_mtd(
+            tag_filter, as_of=analysis_date
+        )
+        income_1m = await repo.get_income_daily_windows_1m(
+            tag_filter, anchor_date=overview_anchor, range_start=overview_start
+        )
+        income_mtd = await repo.get_income_mtd_vs_prior_mtd(
+            tag_filter, as_of=analysis_date
+        )
+        account_activity = await self._account_activity(
+            repo=repo,
+            account_id=account_id,
+            account_activity_days=account_activity_days,
+        )
+
+        logger.info(
+            "quant_deep_scan_complete",
+            duration_ms=int((time.time() - started_at) * 1000),
+            cash_flow_months=len(inputs["cash_flow"]),
+            expense_categories=len(inputs["expenses"]),
+            income_sources=len(inputs["incomes"]),
+        )
+        return build_report(
+            **inputs,
+            account_activity=account_activity,
+            expense_overview_1m=expense_1m,
+            expense_mtd_month=expense_mtd,
+            income_overview_1m=income_1m,
+            income_mtd_month=income_mtd,
+        )
+
+    async def perform_health(self, *, window: CashFlowWindow) -> QuantReport:
+        """Calculate the requested financial window without dashboard reads."""
+        repo = self.sql_repo
+        await repo.connect()
+        inputs = await self._health_report_inputs(repo=repo, window=window)
+        return build_report(**inputs)
+
+    async def _health_report_inputs(
+        self, *, repo, window: CashFlowWindow, tag: str | None = None
+    ) -> dict[str, Any]:
+        """The shared window calculation used by VQL and the Quant dashboard."""
+        analysis_date = window.as_of
         analysis_scope = FinancialAnalysisScope.create(
             ledger_id=await repo.resolved_ledger_id(),
-            window=cash_flow_window,
+            window=window,
             reporting_currency=await repo.get_reporting_currency(),
             category_view=CategoryView.ROOT,
         )
@@ -153,54 +206,14 @@ class QuantAgent:
                 )
                 return default, source
 
-        reads = [
-            asyncio.create_task(read)
-            for read in (
-                repo.get_cashflow_breakdowns(scope=analysis_scope, tag=tag_filter),
-                repo.get_expense_daily_windows_1m(
-                    tag_filter,
-                    anchor_date=overview_anchor,
-                    range_start=overview_start,
-                ),
-                repo.get_expense_mtd_vs_prior_mtd(
-                    tag_filter,
-                    as_of=analysis_date,
-                ),
-                repo.get_income_daily_windows_1m(
-                    tag_filter,
-                    anchor_date=overview_anchor,
-                    range_start=overview_start,
-                ),
-                repo.get_income_mtd_vs_prior_mtd(
-                    tag_filter,
-                    as_of=analysis_date,
-                ),
-                optional(
-                    repo.get_resilience_floor_inputs(
-                        as_of=analysis_date,
-                        horizon_days=30,
-                    ),
-                    {},
-                    source="resilience_floor_inputs",
-                ),
-            )
-        ]
-        try:
-            (
-                cashflow_breakdowns,
-                expense_1m,
-                expense_mtd,
-                income_1m,
-                income_mtd,
-                resilience_floor_read,
-            ) = await asyncio.gather(*reads)
-        except BaseException:
-            # Failed/cancelled reports must not leave sibling reads using the pool.
-            for read in reads:
-                if not read.done():
-                    read.cancel()
-            await asyncio.gather(*reads, return_exceptions=True)
-            raise
+        cashflow_breakdowns = await repo.get_cashflow_breakdowns(
+            scope=analysis_scope, tag=tag
+        )
+        resilience_floor_read = await optional(
+            repo.get_resilience_floor_inputs(as_of=analysis_date, horizon_days=30),
+            {},
+            source="resilience_floor_inputs",
+        )
         cash_flow, expenses, incomes, fixed_cash_flow, daily_cash_flow = (
             cashflow_breakdowns
         )
@@ -258,41 +271,25 @@ class QuantAgent:
             average_income=average_income,
             average_expense=average_expense,
         )
-        account_activity = await self._account_activity(
-            repo=repo,
-            account_id=account_id,
-            account_activity_days=account_activity_days,
-        )
-
-        logger.info(
-            "quant_deep_scan_complete",
-            duration_ms=int((time.time() - started_at) * 1000),
-            cash_flow_months=len(cash_flow),
-            expense_categories=len(expenses),
-            income_sources=len(incomes),
-        )
-        report = build_report(
-            expenses=expenses[:10],
-            incomes=incomes[:10],
-            cash_flow=cash_flow,
-            burn_stats=calculate_burn_statistics(
+        return {
+            "expenses": expenses[:10],
+            "incomes": incomes[:10],
+            "cash_flow": cash_flow,
+            "burn_stats": calculate_burn_statistics(
                 [max(-float(row["net"]), 0.0) for row in cash_flow]
             ),
-            runway=runway,
-            tx_count=sum(int(row["transaction_count"]) for row in cash_flow),
-            reporting_currency=reporting_currency,
-            net_worth=net_worth,
-            account_activity=account_activity,
-            expense_overview_1m=expense_1m,
-            expense_mtd_month=expense_mtd,
-            income_overview_1m=income_1m,
-            income_mtd_month=income_mtd,
-            resilience_floor=resilience_floor,
-            analysis_scope=analysis_scope.metadata(),
-        )
-        if resilience_floor_failed_source is not None:
-            report.meta["source_issues"] = [resilience_floor_failed_source]
-        return report
+            "runway": runway,
+            "tx_count": sum(int(row["transaction_count"]) for row in cash_flow),
+            "reporting_currency": reporting_currency,
+            "net_worth": net_worth,
+            "resilience_floor": resilience_floor,
+            "analysis_scope": analysis_scope.metadata(),
+            "source_issues": (
+                [resilience_floor_failed_source]
+                if resilience_floor_failed_source
+                else []
+            ),
+        }
 
     @staticmethod
     def _resilience_floor(
