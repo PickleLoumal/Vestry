@@ -31,6 +31,23 @@ _CANCELLED: ContextVar[threading.Event | None] = ContextVar(
 )
 
 
+def _pdf_text(text: str) -> str:
+    """Represent unmapped NUL glyphs before text becomes searchable evidence.
+
+    Keep one character per glyph so search offsets stay stable. U+FFFD also
+    feeds the existing incomplete-text/OCR detection; dropping the glyph could
+    silently join adjacent numbers. Original PDF bytes remain untouched.
+    """
+    return text.replace("\x00", "\ufffd")
+
+
+def _table_rows(table) -> list[list[str | None]]:
+    return [
+        [_pdf_text(cell) if cell is not None else None for cell in row]
+        for row in table.extract()
+    ]
+
+
 async def run_pdf_work(function):
     """Cancel OCR/render subprocesses when their owning tool/provider stops."""
     cancelled = threading.Event()
@@ -293,7 +310,7 @@ def _ocr(path: Path, page: int, dpi: int, crop, languages: str) -> dict[str, Any
                 tables.append(
                     {
                         "bbox": [box[0] + x, box[1] + y, box[2] + x, box[3] + y],
-                        "rows": table.extract(),
+                        "rows": _table_rows(table),
                         "method": "ocr_text",
                     }
                 )
@@ -301,7 +318,7 @@ def _ocr(path: Path, page: int, dpi: int, crop, languages: str) -> dict[str, Any
     words = []
     offset_x, offset_y = crop[:2] if crop else (0, 0)
     for row in csv.DictReader(io.StringIO(tsv), delimiter="\t", quoting=csv.QUOTE_NONE):
-        text = (row.get("text") or "").strip()
+        text = _pdf_text(row.get("text") or "").strip()
         if not text:
             continue
         left, top, width, height = (
@@ -336,7 +353,7 @@ def _outline(reader, entries, depth=0):
             page = reader.get_destination_page_number(entry)
             result.append(
                 {
-                    "title": entry.title,
+                    "title": _pdf_text(entry.title),
                     "page": page + 1 if page is not None else None,
                     "depth": depth,
                 }
@@ -383,7 +400,7 @@ def read_pdf(content: bytes, name: str, request: PdfRequest) -> dict[str, Any]:
                 _check_cancelled()
                 full_page = pdf.pages[number - 1]
                 page = full_page.crop(request.crop) if request.crop else full_page
-                native_text = page.extract_text(layout=False) or ""
+                native_text = _pdf_text(page.extract_text(layout=False) or "")
                 image_area = sum(
                     float(image["width"]) * float(image["height"])
                     for image in page.images
@@ -396,7 +413,7 @@ def read_pdf(content: bytes, name: str, request: PdfRequest) -> dict[str, Any]:
                 )
                 entry: dict[str, Any] = {
                     "page": number,
-                    "label": page_labels[number - 1],
+                    "label": _pdf_text(page_labels[number - 1]),
                     "width": float(full_page.width),
                     "height": float(full_page.height),
                     "rotation": full_page.rotation,
@@ -461,7 +478,7 @@ def read_pdf(content: bytes, name: str, request: PdfRequest) -> dict[str, Any]:
                     ) as exc:
                         entry["ocr_status"] = "unavailable"
                         result.warnings.append(
-                            f"Page {number}: OCR failed: {exc}; "
+                            f"Page {number}: OCR failed: {_pdf_text(str(exc))}; "
                             "view the page before concluding it is empty."
                         )
                 elif needs_ocr:
@@ -471,13 +488,13 @@ def read_pdf(content: bytes, name: str, request: PdfRequest) -> dict[str, Any]:
                         "OCR was disabled."
                     )
                 if request.action == "read":
-                    entry["layout_text"] = (page.extract_text(layout=True) or "").strip(
-                        "\n"
-                    )
+                    entry["layout_text"] = _pdf_text(
+                        page.extract_text(layout=True) or ""
+                    ).strip("\n")
                     if not entry["words"]:
                         entry["words"] = [
                             {
-                                "text": word["text"],
+                                "text": _pdf_text(word["text"]),
                                 "bbox": [
                                     word[k] for k in ("x0", "top", "x1", "bottom")
                                 ],
@@ -493,15 +510,9 @@ def read_pdf(content: bytes, name: str, request: PdfRequest) -> dict[str, Any]:
                         entry["tables"].append(
                             {
                                 "bbox": list(table.bbox),
-                                "rows": table.extract(),
+                                "rows": _table_rows(table),
                                 "method": request.table_strategy,
                             }
-                        )
-                    if entry["extraction"] != "native":
-                        result.warnings.append(
-                            f"Page {number}: OCR and inferred table structure "
-                            "are unverified. Inspect columns, signs, units, "
-                            "merged headers and totals against the page image."
                         )
                     result.pages.append(PdfPage.model_validate(entry))
                 else:

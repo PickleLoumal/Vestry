@@ -112,9 +112,7 @@ def make_pdf_tool(service) -> ToolDef:
             model_projector=pdf_model_view,
             snapshot_policy=ToolResultSnapshotPolicy.REQUIRED,
         ),
-        evidence=ToolEvidenceSpec(
-            extractors=(pdf_evidence,), default_summary="Uploaded PDF source"
-        ),
+        evidence=ToolEvidenceSpec(extractors=(pdf_evidence,)),
         display=ToolDisplaySpec(
             user_facing_name="Read PDF",
             group="documents",

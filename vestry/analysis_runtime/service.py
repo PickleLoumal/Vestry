@@ -608,7 +608,8 @@ class AnalysisWorkspaceService:
                 raise AnalysisWorkspaceError("PDF source identity changed")
             return read_pdf(
                 content,
-                str(binding.metadata.get("name", binding.relative_path)),
+                str(binding.metadata.get("name") or binding.metadata.get("filename")
+                    or Path(binding.relative_path).name),
                 selection,
             )
 
