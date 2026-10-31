@@ -791,7 +791,6 @@ async def test_payment_baseline_unions_date_owned_and_explicit_transactions() ->
                         statement_id=statement.id,
                         transaction_id=uuid.UUID(explicit["transaction"]["id"]),
                         amount=Decimal("500.00"),
-                        request_fingerprint="a" * 64,
                         request_payload={"contract_version": "test-fixture"},
                     )
                 )

@@ -63,8 +63,8 @@ class InstallmentCommand:
         installments_total = validate_installment_tenor(
             int(payload["installments_total"])
         )
-        amount_basis = InstallmentAmountBasis(str(payload["amount_basis"]))
-        fee_basis = InstallmentFeeBasis(str(payload.get("fee_basis") or "none"))
+        amount_basis = InstallmentAmountBasis(payload["amount_basis"])
+        fee_basis = InstallmentFeeBasis(payload.get("fee_basis") or "none")
         amount = quantize_currency_amount(Decimal(str(payload["amount"])), currency)
         fee_amount = (
             quantize_currency_amount(
@@ -177,17 +177,17 @@ def build_installment_preview(command: InstallmentCommand) -> dict[str, Any]:
             "name": command.name,
             "currency": command.currency,
             "amount_basis": command.amount_basis.value,
-            "amount": float(command.amount),
+            "amount": command.amount,
             "fee_basis": command.fee_basis.value,
             "fee_amount": (
-                float(command.fee_amount) if command.fee_amount is not None else None
+                command.fee_amount if command.fee_amount is not None else None
             ),
-            "repayment_total": float(command.contract.total_amount),
-            "principal_total": float(command.contract.original_amount),
-            "fee_total": float(command.contract.fee_total),
-            "fee_per_period": float(command.contract.fee_per_period),
-            "regular_payment_amount": float(command.contract.installment_amount),
-            "final_payment_amount": float(schedule[-1].total),
+            "repayment_total": command.contract.total_amount,
+            "principal_total": command.contract.original_amount,
+            "fee_total": command.contract.fee_total,
+            "fee_per_period": command.contract.fee_per_period,
+            "regular_payment_amount": command.contract.installment_amount,
+            "final_payment_amount": schedule[-1].total,
             "installments_total": command.installments_total,
             "installments_paid": command.installments_paid,
             "frequency": command.frequency,
@@ -212,9 +212,9 @@ def build_installment_preview(command: InstallmentCommand) -> dict[str, Any]:
             {
                 "sequence": entry.sequence,
                 "due_date": entry.due_date.isoformat(),
-                "total": float(entry.total),
-                "principal": float(entry.principal),
-                "fee": float(entry.fee),
+                "total": entry.total,
+                "principal": entry.principal,
+                "fee": entry.fee,
                 "currency": command.currency,
                 "progress": (
                     "historical_reported"

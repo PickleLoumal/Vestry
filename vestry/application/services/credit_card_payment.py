@@ -48,7 +48,7 @@ class CreditCardPaymentActionCommand(BaseModel):
 
     model_config = ConfigDict(strict=True, extra="forbid")
 
-    action_contract_ref: Literal["propose_credit_card_payment@6"]
+    action_contract_ref: Literal["payment.pay_statement@1"]
     account_id: str
     statement_id: str
     mode: PaymentMode
@@ -112,24 +112,29 @@ async def read_credit_card_assistant_state(
     rows = [row for row in all_rows if is_credit_card_statement_assistant_visible(row)]
     # Read visibility and obligation status are not payment-entry eligibility.
     # Retain historical debt and forecast information for analysis/reminders.
+    return {
+        "statements": rows,
+        "statement_payment_status": statement_payment_status(rows),
+        "current_statement_id": current_id,
+    }
+
+
+def statement_payment_status(rows):
+    """One policy for statement lists and account overview projections."""
     obligations = [
         row
         for row in rows
-        if Decimal(str(row.get("remaining_due") or 0)) > 0
+        if is_credit_card_statement_assistant_visible(row)
+        and Decimal(str(row.get("remaining_due") or 0)) > 0
         and row.get("reminder_state") != "suppressed"
     ]
-    status = (
+    return (
         "payment_required"
         if any(row["cycle_state"] != "open" for row in obligations)
         else "forecast_only"
         if obligations
         else "no_payment_required"
     )
-    return {
-        "statements": rows,
-        "statement_payment_status": status,
-        "current_statement_id": current_id,
-    }
 
 
 def credit_card_payment_snapshot_fingerprint(
@@ -185,7 +190,7 @@ def credit_card_payment_snapshot_fingerprint(
 
 def validate_credit_card_payment_approval_snapshot(
     *,
-    current_snapshot_fingerprint: str,
+    current_snapshot_fingerprint: str | None,
     expected_snapshot_fingerprint: str | None,
     current_payment_amount: Decimal,
     approved_payment_amount: Decimal | None,
@@ -352,7 +357,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
             if funding_id is None:
                 raise ValueError("funding_account_id is required")
             funding_uuid = self._coerce_uuid(funding_id)
-            request_payload, request_fingerprint = self._payment_request_identity(
+            request_payload = self._payment_request_payload(
                 account_id=account.id,
                 statement_id=statement.id,
                 mode=mode,
@@ -461,7 +466,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                 )
                 if existing_payment is not None:
                     existing_transaction, existing_payment_row = existing_payment
-                    if existing_payment_row.request_fingerprint != request_fingerprint:
+                    if existing_payment_row.request_payload != request_payload:
                         raise ValueError(
                             "idempotency_key was already used with a different payload"
                         )
@@ -525,21 +530,23 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                     raise ValueError("Minimum payment is already satisfied")
                 raise ValueError("Payment amount must be greater than zero")
 
-            current_snapshot_fingerprint = credit_card_payment_snapshot_fingerprint(
-                account_id=str(account.id),
-                statement_id=str(statement.id),
-                closing_date=date.fromisoformat(row["closing_date"]),
-                due_date=date.fromisoformat(row["due_date"]),
-                currency=account.currency,
-                statement_balance=original_statement_balance,
-                minimum_payment_due=self._money(
-                    row["minimum_payment_due"],
+            current_snapshot_fingerprint = None
+            if expected_snapshot_fingerprint is not None:
+                current_snapshot_fingerprint = credit_card_payment_snapshot_fingerprint(
+                    account_id=str(account.id),
+                    statement_id=str(statement.id),
+                    closing_date=date.fromisoformat(row["closing_date"]),
+                    due_date=date.fromisoformat(row["due_date"]),
                     currency=account.currency,
-                ),
-                paid_amount=existing_paid_amount,
-                remaining_due=remaining_due,
-                cash_paid_amount=row["cash_paid_amount"],
-            )
+                    statement_balance=original_statement_balance,
+                    minimum_payment_due=self._money(
+                        row["minimum_payment_due"],
+                        currency=account.currency,
+                    ),
+                    paid_amount=existing_paid_amount,
+                    remaining_due=remaining_due,
+                    cash_paid_amount=row["cash_paid_amount"],
+                )
             validate_credit_card_payment_approval_snapshot(
                 current_snapshot_fingerprint=current_snapshot_fingerprint,
                 expected_snapshot_fingerprint=expected_snapshot_fingerprint,
@@ -581,7 +588,6 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                 "tags": [],
                 "source_type": "credit_card_payment",
                 "source_id": str(statement.id),
-                "payment_action_fingerprint": request_fingerprint,
                 "payment_mode": mode,
             }
             if funding.currency.upper() != account.currency.upper():
@@ -596,10 +602,6 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                 )
             if normalized_idempotency_key is not None:
                 payment_payload["idempotency_key"] = normalized_idempotency_key
-                payment_payload["external_ref"] = self._payment_external_ref(
-                    statement_id=statement.id,
-                    idempotency_key=normalized_idempotency_key,
-                )
             result = await transactions.create(
                 payment_payload,
                 session=session,
@@ -615,7 +617,6 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                     statement_id=statement.id,
                     transaction_id=tx_id,
                     amount=amount,
-                    request_fingerprint=request_fingerprint,
                     request_payload=request_payload,
                 )
             )
@@ -693,7 +694,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
         return row[0], row[1]
 
     @staticmethod
-    def _payment_request_identity(
+    def _payment_request_payload(
         *,
         account_id,
         statement_id,
@@ -708,7 +709,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
         expected_funding_currency: str | None,
         expected_funding_balance: Decimal | None,
         expected_options_scope: dict[str, object] | None,
-    ) -> tuple[dict[str, object], str]:
+    ) -> dict[str, object]:
         def money(value: Decimal | None) -> str | None:
             return None if value is None else format(Decimal(value), "f")
 
@@ -728,18 +729,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
             "expected_funding_balance": money(expected_funding_balance),
             "expected_options_scope": expected_options_scope,
         }
-        encoded = json.dumps(
-            payload,
-            allow_nan=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode()
-        return payload, hashlib.sha256(encoded).hexdigest()
-
-    @staticmethod
-    def _payment_external_ref(*, statement_id, idempotency_key: str) -> str:
-        digest = hashlib.sha256(idempotency_key.encode("utf-8")).hexdigest()
-        return f"credit-card-payment:{statement_id}:{digest}"
+        return payload
 
     @staticmethod
     def _existing_transaction_payload(

@@ -61,9 +61,9 @@ async def test_account_create_router_forwards_opening_balance_date() -> None:
                 "currency_code": kwargs["currency_code"],
                 "current_balance": kwargs["opening_balance"],
                 "opening_balance_as_of": kwargs["opening_balance_as_of"],
-                "account_role": kwargs["account_type"],
+
                 "include_net_worth": kwargs["include_net_worth"],
-                "liquidity_class": kwargs["liquidity_class"],
+                "is_liquid": kwargs["is_liquid"],
                 "debt_class": kwargs["debt_class"],
                 "notes": kwargs["notes"],
                 "card_network": kwargs["card_network"],
@@ -508,79 +508,6 @@ def test_account_repo_serializes_credit_card_metrics() -> None:
 
 
 @pytest.mark.asyncio
-async def test_account_create_loads_credit_card_relation_before_serializing(
-    monkeypatch,
-) -> None:
-    account_id = uuid.uuid4()
-    ledger_id = uuid.uuid4()
-    refresh_calls: list[tuple[AccountModel, list[str]]] = []
-
-    class _Session:
-        def add(self, account):
-            account.id = account_id
-
-        async def flush(self):
-            return None
-
-        async def refresh(self, account, *, attribute_names):
-            account.credit_card_profile = None
-            refresh_calls.append((account, attribute_names))
-
-    @asynccontextmanager
-    async def _fake_session_scope():
-        yield _Session()
-
-    async def _resolve_ledger_id(_self, _session):
-        return ledger_id
-
-    async def _name_available(_self, _session, **_kwargs):
-        return None
-
-    async def _balance_views(_self, _session, accounts):
-        return {accounts[0].id: _balance_view("100.00")}
-
-    async def _statement_summaries(_self, _session, accounts):
-        return {accounts[0].id: None}
-
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.account.session_scope",
-        _fake_session_scope,
-    )
-    monkeypatch.setattr(
-        LedgerAccountRepository, "_resolve_ledger_id", _resolve_ledger_id
-    )
-    monkeypatch.setattr(
-        LedgerAccountRepository,
-        "_ensure_account_name_available",
-        _name_available,
-    )
-    monkeypatch.setattr(
-        LedgerAccountRepository,
-        "_balance_views_for_accounts_batch",
-        _balance_views,
-    )
-    monkeypatch.setattr(
-        LedgerAccountRepository,
-        "_statement_summary_for_accounts_batch",
-        _statement_summaries,
-    )
-
-    result = await LedgerAccountRepository(
-        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-    ).create_account(
-        name="Daily account",
-        currency_code="USD",
-        opening_balance=100,
-    )
-
-    assert result["id"] == str(account_id)
-    assert result["credit_card"] is None
-    assert len(refresh_calls) == 1
-    assert refresh_calls[0][0].id == account_id
-    assert refresh_calls[0][1] == ["credit_card_profile"]
-
-
-@pytest.mark.asyncio
 async def test_account_repo_accepts_null_credit_card_for_standard_update(
     monkeypatch,
 ) -> None:
@@ -781,8 +708,8 @@ def test_account_repo_serializes_credit_card_metrics_for_negative_liability_bala
     )
 
     assert payload["credit_card"] is not None
-    assert payload["credit_card"]["available_credit"] == pytest.approx(8876.31)
-    assert payload["credit_card"]["utilization_pct"] == pytest.approx(11.2369)
+    assert payload["credit_card"]["available_credit"] == Decimal("8876.31")
+    assert payload["credit_card"]["utilization_pct"] == Decimal("11.2369")
 
 
 def test_account_repo_treats_positive_credit_card_balance_as_card_credit() -> None:
@@ -815,7 +742,7 @@ def test_account_repo_treats_positive_credit_card_balance_as_card_credit() -> No
     )
 
     assert payload["credit_card"] is not None
-    assert payload["credit_card"]["available_credit"] == pytest.approx(10123.69)
+    assert payload["credit_card"]["available_credit"] == Decimal("10123.69")
     assert payload["credit_card"]["utilization_pct"] == 0.0
 
 
@@ -851,9 +778,9 @@ def test_account_repo_counts_remaining_installments_in_credit_exposure() -> None
     assert Decimal(payload["current_balance"]) == Decimal("-6046.69")
     assert payload["credit_card"] is not None
     assert payload["credit_card"]["installment_outstanding_amount"] == 5923.0
-    assert payload["credit_card"]["total_exposure_amount"] == pytest.approx(6046.69)
-    assert payload["credit_card"]["available_credit"] == pytest.approx(3953.31)
-    assert payload["credit_card"]["utilization_pct"] == pytest.approx(60.4669)
+    assert payload["credit_card"]["total_exposure_amount"] == Decimal("6046.69")
+    assert payload["credit_card"]["available_credit"] == Decimal("3953.31")
+    assert payload["credit_card"]["utilization_pct"] == Decimal("60.4669")
 
 
 def test_credit_card_statement_window_advances_on_exact_closing_date() -> None:

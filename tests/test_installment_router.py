@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
 from pydantic import ValidationError
 
@@ -50,9 +52,9 @@ def test_installment_create_schema_accepts_the_user_repayment_total_contract() -
     request = InstallmentCreateRequest.model_validate(_canonical_request())
 
     assert request.amount_basis.value == "repayment_total"
-    assert request.amount == 2963.8
+    assert request.amount == Decimal("2963.8")
     assert request.fee_basis.value == "per_period"
-    assert request.fee_amount == 8.3
+    assert request.fee_amount == Decimal("8.3")
 
 
 @pytest.mark.asyncio

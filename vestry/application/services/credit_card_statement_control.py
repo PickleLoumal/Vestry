@@ -33,7 +33,7 @@ class StatementControlCommand(BaseModel):
     control: Literal["reminders", "carry_forward"]
     enabled: bool
     note: str | None = None
-    action_contract_ref: Literal["propose_credit_card_statement_control@1"]
+    action_contract_ref: Literal["payment.statement_control@1"]
     expected_snapshot: dict[str, Any]
 
 
@@ -67,7 +67,7 @@ async def prepare_statement_control(
         note=request.note,
         control=control,
         enabled=enabled,
-        action_contract_ref="propose_credit_card_statement_control@1",
+        action_contract_ref="payment.statement_control@1",
         expected_snapshot=snapshot,
     )
     action = (
@@ -76,10 +76,6 @@ async def prepare_statement_control(
         else ("Restore carry forward" if enabled else "Disable carry forward")
     )
     return {
-        "tool_summary": (
-            f"Prepared {action} for statement {request.statement_id}, "
-            f"closing {row['closing_date']}; awaiting approval."
-        ),
         "payload": command.model_dump(mode="json"),
         "summary": action,
         "details": {
