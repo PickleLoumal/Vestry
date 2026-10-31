@@ -8,11 +8,12 @@ from decimal import Decimal
 from typing import Any
 
 from pydantic_core import to_jsonable_python
-from sqlalchemy import func, inspect, select
+from sqlalchemy import String, cast, func, inspect, select
 from sqlalchemy.dialects.postgresql import insert
 
 from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.attribution.scope import scope_fingerprint
+from vestry.domain.fx import MissingFxRatesError
 from vestry.domain.goals import (
     GoalCommandStateConflictError,
     GoalIdempotencyConflictError,
@@ -48,7 +49,7 @@ from vestry.ledger.models import (
     TransactionSourceIdentityModel,
 )
 from vestry.ledger.repositories.base import LedgerRepositoryBase
-from vestry.ledger.repositories.fx import LedgerFxService, MissingFxRatesError
+from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.ledger.services.account_balance import compute_account_balances
 from vestry.market.tools import MarketDataProvider
 
@@ -544,10 +545,99 @@ class LedgerGoalRepository(LedgerRepositoryBase):
         response["idempotent_replay"] = True
         return response
 
+    @staticmethod
+    def definition_ids(
+        ledger_id, *, as_of, known_at=None, goal_ids=None, lifecycle_states=None
+    ):
+        """Applicable immutable definitions over independent valid/recorded times.
+
+        Revisions are ordered by their domain revision number, including
+        multiple corrections with the same effective date or DB timestamp.
+        """
+        revision = GoalDefinitionRevisionModel
+        statement = select(revision.id).where(
+            revision.ledger_id == ledger_id, revision.effective_from <= as_of
+        )
+        if known_at is not None:
+            statement = statement.where(revision.recorded_at <= known_at)
+        if goal_ids is not None:
+            statement = statement.where(
+                revision.goal_id.in_(uuid.UUID(str(i)) for i in goal_ids)
+            )
+        if lifecycle_states is not None:
+            statement = statement.join(
+                GoalModel,
+                (GoalModel.id == revision.goal_id)
+                & (GoalModel.ledger_id == revision.ledger_id),
+            ).where(GoalModel.lifecycle_state.in_(lifecycle_states))
+        return statement.distinct(revision.goal_id).order_by(
+            revision.goal_id,
+            revision.effective_from.desc(),
+            revision.revision_number.desc(),
+        )
+
+    def rule_relation(
+        self, ledger_id, *, as_of, known_at=None, goal_ids=None, lifecycle_states=None
+    ):
+        """Applicable immutable rules, without funding or financial assessment reads."""
+        goal, revision, rule = (
+            GoalModel,
+            GoalDefinitionRevisionModel,
+            GoalFactorRuleModel,
+        )
+        statement = (
+            select(
+                cast(goal.id, String).label("goal_id"),
+                goal.lifecycle_state,
+                revision.title.label("goal_title"),
+                cast(revision.id, String).label("definition_revision_id"),
+                revision.effective_from,
+                cast(rule.id, String).label("id"),
+                rule.identity_key,
+                rule.metric_key,
+                rule.enabled,
+                rule.label,
+                rule.unit,
+                rule.scope_json["type"].as_string().label("scope_type"),
+                rule.window_json["kind"].as_string().label("window_kind"),
+                rule.window_json["months"].as_integer().label("window_months"),
+                rule.presentation_role,
+                rule.health_effect,
+                rule.direction,
+                rule.healthy_boundary,
+                rule.critical_boundary,
+                rule.position,
+            )
+            .select_from(goal)
+            .join(
+                revision,
+                revision.id.in_(
+                    self.definition_ids(
+                        ledger_id,
+                        as_of=as_of,
+                        known_at=known_at,
+                        goal_ids=goal_ids,
+                        lifecycle_states=lifecycle_states,
+                    )
+                )
+                & (revision.goal_id == goal.id)
+                & (revision.ledger_id == goal.ledger_id),
+            )
+            .join(
+                rule,
+                (rule.definition_revision_id == revision.id)
+                & (rule.ledger_id == revision.ledger_id),
+            )
+            .where(goal.ledger_id == ledger_id)
+        )
+        return statement
+
     async def list(
         self,
         *,
+        goal_ids: tuple[str, ...] | None = None,
         lifecycle_states: tuple[str, ...] | None = None,
+        selection=None,
     ) -> list[dict[str, Any]]:
         if lifecycle_states is not None:
             unknown = sorted(
@@ -558,8 +648,14 @@ class LedgerGoalRepository(LedgerRepositoryBase):
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
             stmt = select(GoalModel).where(GoalModel.ledger_id == ledger_id)
+            if goal_ids is not None:
+                stmt = stmt.where(
+                    GoalModel.id.in_(self._coerce_uuid(value) for value in goal_ids)
+                )
             if lifecycle_states is not None:
                 stmt = stmt.where(GoalModel.lifecycle_state.in_(lifecycle_states))
+            if selection is not None:
+                stmt = selection.apply(stmt, GoalModel)
             rows = (await session.execute(stmt)).scalars().all()
             projected = await self._project_goals_batch(
                 session,
@@ -1186,7 +1282,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
         definition: dict[str, Any],
         *,
         idempotency_key: str,
-        expected_state: dict[str, Any],
+        expected_state: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
@@ -1290,7 +1386,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
         to_state: str,
         reason: str | None = None,
         idempotency_key: str,
-        expected_state: dict[str, Any],
+        expected_state: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
@@ -1498,15 +1594,6 @@ class LedgerGoalRepository(LedgerRepositoryBase):
         return (await self._project_goals_batch(session, ledger_id, [goal]))[0]
 
     @staticmethod
-    def _expected_funding_state(payload: dict[str, Any]) -> dict[str, Any]:
-        expected = payload.get("_expected_goal_funding")
-        if not isinstance(expected, dict):
-            raise ValueError(
-                "Goal funding command requires a frozen actionability payload"
-            )
-        return expected
-
-    @staticmethod
     async def _goal_funding_amounts(
         *,
         session,
@@ -1542,7 +1629,9 @@ class LedgerGoalRepository(LedgerRepositoryBase):
         direction: str,
         payload: dict[str, Any],
     ) -> None:
-        expected = self._expected_funding_state(payload)
+        expected = payload.get("_expected_goal_funding")
+        if expected is None:
+            return
         checks = (
             (
                 str(goal.current_definition_revision_id),
@@ -1663,7 +1752,9 @@ class LedgerGoalRepository(LedgerRepositoryBase):
         source_rows: list[GoalFundingSourceModel],
         payload: dict[str, Any],
     ) -> None:
-        expected = self._expected_funding_state(payload)
+        expected = payload.get("_expected_goal_funding")
+        if expected is None:
+            return
         checks = (
             (
                 str(goal.current_definition_revision_id),
@@ -2294,8 +2385,10 @@ class LedgerGoalRepository(LedgerRepositoryBase):
         *,
         goal: GoalModel,
         binding: GoalFundingBindingModel | None,
-        expected_state: dict[str, Any],
+        expected_state: dict[str, Any] | None = None,
     ) -> None:
+        if expected_state is None:
+            return
         current = {
             "definition_revision_id": str(goal.current_definition_revision_id),
             "lifecycle_state": goal.lifecycle_state,
@@ -2388,7 +2481,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                 ledger_id=ledger_id,
                 name=f"{title} Goal ({str(goal.id)[:6]})",
                 type="asset",
-                liquidity_class="restricted",
+                is_liquid=False,
                 currency=currency,
                 opening_balance=Decimal("0"),
                 include_in_net_worth=True,
@@ -2461,7 +2554,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
             self._assert_expected_operational_state(
                 goal=goal,
                 binding=active_binding,
-                expected_state=dict(payload.get("expected_state") or {}),
+                expected_state=payload.get("expected_state"),
             )
             if goal.lifecycle_state == "archived":
                 raise ValueError("Archived Goals cannot receive a funding binding")
@@ -2569,20 +2662,21 @@ class LedgerGoalRepository(LedgerRepositoryBase):
             self._assert_expected_operational_state(
                 goal=goal,
                 binding=binding,
-                expected_state=dict(payload.get("expected_state") or {}),
+                expected_state=payload.get("expected_state"),
             )
-            current_funding = (
-                await self._funding_by_goal_id(session, ledger_id, [goal])
-            ).get(str(goal.id))
-            if current_funding is None:
-                raise ValueError("Goal funding projection is unavailable")
-            if str(payload.get("expected_funding_source_revision") or "") != str(
-                current_funding.get("source_revision") or ""
-            ):
-                raise GoalCommandStateConflictError(
-                    "Goal funding changed after this rebind was prepared; "
-                    "refresh and try again"
-                )
+            if "expected_funding_source_revision" in payload:
+                current_funding = (
+                    await self._funding_by_goal_id(session, ledger_id, [goal])
+                ).get(str(goal.id))
+                if current_funding is None:
+                    raise ValueError("Goal funding projection is unavailable")
+                if str(payload.get("expected_funding_source_revision") or "") != str(
+                    current_funding.get("source_revision") or ""
+                ):
+                    raise GoalCommandStateConflictError(
+                        "Goal funding changed after this rebind was prepared; "
+                        "refresh and try again"
+                    )
             old_account = await self._assert_binding_can_close(
                 session=session,
                 ledger_id=ledger_id,
@@ -2845,7 +2939,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
             self._assert_expected_operational_state(
                 goal=goal,
                 binding=binding,
-                expected_state=dict(payload.get("expected_state") or {}),
+                expected_state=payload.get("expected_state"),
             )
             if binding.funding_mode != "existing":
                 raise ValueError(
@@ -2883,7 +2977,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
         *,
         reason: str | None = None,
         idempotency_key: str,
-        expected_state: dict[str, Any],
+        expected_state: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
@@ -3136,6 +3230,46 @@ class LedgerGoalRepository(LedgerRepositoryBase):
             raise RuntimeError("Goal current definition is unavailable")
         return str(title)
 
+    @staticmethod
+    def funding_source_relation(ledger_id, *, goal_ids=None, lifecycle_states=None):
+        """Outstanding contributions at their stored Goal/source-account grain."""
+        source, binding, goal, definition = (
+            GoalFundingSourceModel,
+            GoalFundingBindingModel,
+            GoalModel,
+            GoalDefinitionRevisionModel,
+        )
+        statement = (
+            select(
+                cast(source.id, String).label("source_id"),
+                cast(source.goal_id, String).label("goal_id"),
+                definition.title.label("goal_title"),
+                goal.lifecycle_state,
+                cast(source.source_account_id, String).label("account_id"),
+                source.source_account_name.label("account_name"),
+                cast(binding.funding_account_id, String).label("funding_account_id"),
+                binding.currency,
+                source.contributed_amount,
+                source.outstanding_amount,
+            )
+            .select_from(source)
+            .join(goal, goal.id == source.goal_id)
+            .join(definition, definition.id == goal.current_definition_revision_id)
+            .join(
+                binding,
+                (binding.goal_id == source.goal_id) & binding.active_binding.is_(True),
+            )
+            .where(source.ledger_id == ledger_id, source.outstanding_amount > 0)
+            .order_by(func.lower(source.source_account_name), source.id)
+        )
+        if goal_ids is not None:
+            statement = statement.where(
+                source.goal_id.in_(uuid.UUID(str(i)) for i in goal_ids)
+            )
+        if lifecycle_states is not None:
+            statement = statement.where(goal.lifecycle_state.in_(lifecycle_states))
+        return statement
+
     async def _funding_by_goal_id(
         self,
         session,
@@ -3176,18 +3310,15 @@ class LedgerGoalRepository(LedgerRepositoryBase):
         sources = (
             (
                 await session.execute(
-                    select(GoalFundingSourceModel).where(
-                        GoalFundingSourceModel.goal_id.in_(goal_ids),
-                        GoalFundingSourceModel.outstanding_amount > 0,
-                    )
+                    self.funding_source_relation(ledger_id, goal_ids=goal_ids)
                 )
             )
-            .scalars()
+            .mappings()
             .all()
         )
-        sources_by_goal: dict[Any, list[GoalFundingSourceModel]] = {}
+        sources_by_goal: dict[str, list[Any]] = {}
         for source in sources:
-            sources_by_goal.setdefault(source.goal_id, []).append(source)
+            sources_by_goal.setdefault(source["goal_id"], []).append(source)
 
         result: dict[str, dict[str, Any]] = {}
         current_revision_by_goal = {
@@ -3219,9 +3350,9 @@ class LedgerGoalRepository(LedgerRepositoryBase):
             if account is None:
                 continue
             account_balance = balances.get(account.id, Decimal("0"))
-            goal_sources = sources_by_goal.get(binding.goal_id, [])
+            goal_sources = sources_by_goal.get(str(binding.goal_id), [])
             attributed_amount = sum(
-                (Decimal(source.outstanding_amount) for source in goal_sources),
+                (Decimal(source["outstanding_amount"]) for source in goal_sources),
                 start=Decimal("0"),
             )
             include_account_balance = bool(binding.include_account_balance) and (
@@ -3240,20 +3371,16 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                 funding_status = "below_target"
             source_breakdown = [
                 {
-                    "source_id": str(source.id),
-                    "account_id": (
-                        str(source.source_account_id)
-                        if source.source_account_id is not None
-                        else None
-                    ),
-                    "account_name": source.source_account_name,
-                    "contributed_amount": Decimal(source.contributed_amount),
-                    "outstanding_amount": Decimal(source.outstanding_amount),
+                    name: source[name]
+                    for name in (
+                        "source_id",
+                        "account_id",
+                        "account_name",
+                        "contributed_amount",
+                        "outstanding_amount",
+                    )
                 }
-                for source in sorted(
-                    goal_sources,
-                    key=lambda item: (item.source_account_name.lower(), str(item.id)),
-                )
+                for source in goal_sources
             ]
             definition_revision_id = current_revision_by_goal.get(binding.goal_id)
             if definition_revision_id is None:
