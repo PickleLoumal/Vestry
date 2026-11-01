@@ -70,7 +70,7 @@ export function parseProposalGroupPayload(value: unknown): ProposalGroupPayload 
 }
 
 /**
- * Extract `proposal_group` from a propose_* tool output dict and validate.
+ * Extract and validate the typed proposal result, independently of its tool name.
  */
 export function parseProposalGroupFromToolOutput(output: unknown): ProposalGroupPayload | null {
   if (!output || typeof output !== 'object' || Array.isArray(output)) {

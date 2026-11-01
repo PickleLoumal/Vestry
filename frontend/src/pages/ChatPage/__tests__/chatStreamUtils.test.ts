@@ -635,8 +635,8 @@ describe('tool permission contracts', () => {
 })
 
 describe('proposal groups', () => {
-  it('accepts typed proposal output only from propose tools', () => {
-    const group = proposalGroupFromToolOutput('propose_transaction', {
+  it('accepts typed proposal output independently of tool naming', () => {
+    const group = proposalGroupFromToolOutput({
       proposal_group: proposalPayload(),
     })
 
@@ -645,19 +645,14 @@ describe('proposal groups', () => {
       version: 1,
       items: [{ item_id: 'item-1' }],
     })
-    expect(
-      proposalGroupFromToolOutput('ledger_read', {
-        proposal_group: proposalPayload(),
-      })
-    ).toBeNull()
-    expect(proposalGroupFromToolOutput('propose_transaction', { malformed: true })).toBeNull()
+    expect(proposalGroupFromToolOutput({ malformed: true })).toBeNull()
   })
 
   it('upserts groups by stable group id', () => {
-    const first = proposalGroupFromToolOutput('propose_transaction', {
+    const first = proposalGroupFromToolOutput({
       proposal_group: proposalPayload(),
     }) as ProposalGroupView
-    const updated = proposalGroupFromToolOutput('propose_transaction', {
+    const updated = proposalGroupFromToolOutput({
       proposal_group: proposalPayload({ version: 2, status: 'approved' }),
     }) as ProposalGroupView
 

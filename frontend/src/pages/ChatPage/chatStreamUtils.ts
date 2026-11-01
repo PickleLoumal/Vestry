@@ -391,12 +391,8 @@ function proposalGroupPayloadToView(g: ProposalGroupPayload): ProposalGroupView 
 }
 
 export function proposalGroupFromToolOutput(
-  toolName: string,
   output: unknown
 ): ProposalGroupView | null {
-  if (!toolName.startsWith('propose_')) {
-    return null
-  }
   const parsed = parseProposalGroupFromToolOutput(output)
   if (!parsed) {
     return null
@@ -426,7 +422,7 @@ export function normalizeStoredProposalGroups(value: unknown): ProposalGroupView
     if (parsed) {
       return [proposalGroupPayloadToView(parsed)]
     }
-    const g = proposalGroupFromToolOutput('propose_transaction', {
+    const g = proposalGroupFromToolOutput({
       proposal_group: entry,
       summary: '',
     })
