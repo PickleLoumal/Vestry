@@ -3,7 +3,6 @@ import { PluginLogo } from '@/components/plugins/PluginLogo'
 import { GmailPluginActions } from './GmailPluginActions'
 import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
 import { VestrySearchInput } from '@/components/ui/VestrySearchInput'
-import { Switch } from '@/components/ui/switch'
 import {
   BubbleChatIcon,
   Knowledge02Icon,
@@ -420,7 +419,6 @@ export function PluginDetailPage() {
   const { pluginId } = useParams<{ pluginId: string }>()
   const navigate = useNavigate()
   const plugin = getVestryPlugin(pluginId)
-  const [skillEnabled, setSkillEnabled] = useState<Record<string, boolean>>({})
 
   if (!plugin) {
     return (
@@ -534,14 +532,7 @@ export function PluginDetailPage() {
                   {plugin.skills.map((skill) => (
                     <ResourceRow
                       actions={
-                        <Switch
-                          checked={skillEnabled[skill.name] ?? true}
-                          aria-label={`${skillEnabled[skill.name] === false ? 'Enable' : 'Disable'} ${skill.name}`}
-                          className="data-[state=checked]:bg-[#5856d6] data-[state=unchecked]:bg-surface-pressed"
-                          onCheckedChange={(checked) =>
-                            setSkillEnabled((current) => ({ ...current, [skill.name]: checked }))
-                          }
-                        />
+                        <span className="text-sm text-token-text-secondary">Built in</span>
                       }
                       description={skill.description}
                       key={skill.name}

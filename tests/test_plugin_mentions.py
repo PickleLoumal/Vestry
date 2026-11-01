@@ -1,3 +1,5 @@
+import pytest
+
 from vestry.orchestrator.prompts.fragments.base import SystemPromptInputs
 from vestry.orchestrator.prompts.fragments.environment import (
     render_session_environment_fragment,
@@ -17,11 +19,24 @@ def test_every_mentionable_plugin_maps_to_installed_capabilities() -> None:
             assert registry.get(definition.skill_name) is not None
         else:
             from vestry.orchestrator.tools.gmail import make_gmail_tools
+
             assert definition.plugin_namespace == "gmail"
-            assert all(tool.catalog.namespace == "gmail" for tool in make_gmail_tools(None))
+            assert all(
+                tool.catalog.namespace == "gmail" for tool in make_gmail_tools(None)
+            )
 
 
-def test_plugin_mention_survives_turn_context_round_trip_and_activates_skill() -> None:
+@pytest.mark.parametrize(
+    ("plugin_id", "label", "skill"),
+    [
+        ("budget", "Budget", "budget-reallocation"),
+        ("pdf", "PDF", "pdf"),
+        ("spreadsheets", "Spreadsheets", "spreadsheets"),
+    ],
+)
+def test_plugin_mention_survives_turn_context_round_trip_and_activates_skill(
+    plugin_id, label, skill
+) -> None:
     context = TurnContextSnapshot.from_chat_stream(
         run_id="run-1",
         query="Help me plan this month with @Budget",
@@ -33,9 +48,9 @@ def test_plugin_mention_survives_turn_context_round_trip_and_activates_skill() -
         mentions=[
             {
                 "type": "plugin",
-                "id": "budget",
-                "label_snapshot": "Budget",
-                "skill_name": "budget-reallocation",
+                "id": plugin_id,
+                "label_snapshot": label,
+                "skill_name": skill,
             }
         ],
     )
@@ -48,8 +63,8 @@ def test_plugin_mention_survives_turn_context_round_trip_and_activates_skill() -
         SystemPromptInputs(environment=_derive_session_environment(restored))
     )
     assert fragment is not None
-    assert "Referenced plugin: Budget" in fragment
-    assert "runtime skill: budget-reallocation" in fragment
+    assert f"Referenced plugin: {label}" in fragment
+    assert f"runtime skill: {skill}" in fragment
     assert "load and use that skill" in fragment
 
 

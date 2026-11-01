@@ -22,7 +22,15 @@ class PluginMentionDefinition:
 
 PLUGIN_MENTION_DEFINITIONS: Final = MappingProxyType(
     {
-        "gmail": PluginMentionDefinition(plugin_id="gmail", label="Gmail", plugin_namespace="gmail"),
+        "spreadsheets": PluginMentionDefinition(
+            plugin_id="spreadsheets",
+            label="Spreadsheets",
+            skill_name="spreadsheets",
+        ),
+        "pdf": PluginMentionDefinition(plugin_id="pdf", label="PDF", skill_name="pdf"),
+        "gmail": PluginMentionDefinition(
+            plugin_id="gmail", label="Gmail", plugin_namespace="gmail"
+        ),
         "goal": PluginMentionDefinition(
             plugin_id="goal",
             label="Goal",

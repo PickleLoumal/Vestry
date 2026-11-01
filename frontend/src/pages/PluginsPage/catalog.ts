@@ -3,6 +3,8 @@ import goalPreviewBackground from '@/assets/plugin-backgrounds/goal-preview.png'
 import budgetPluginIcon from '@/assets/plugin-icons/budget-tool-mist-sage-fullbleed.png'
 import goalPluginIcon from '@/assets/plugin-icons/goal-tool-ocean-blue-fullbleed.png'
 import gmailPluginIcon from '@/assets/plugin-icons/gmail.png'
+import spreadsheetPluginIcon from '@/assets/plugin-icons/spreadsheets-tool.png'
+import pdfPluginIcon from '@/assets/plugin-icons/pdf-tool.png'
 
 export type VestryPluginSkill = {
   name: string
@@ -10,11 +12,11 @@ export type VestryPluginSkill = {
 }
 
 export type VestryPlugin = {
-  id: 'goal' | 'budget' | 'gmail'
+  id: 'goal' | 'budget' | 'gmail' | 'spreadsheets' | 'pdf'
   name: string
   description: string
   longDescription: string
-  category: 'Financial Planning' | 'Communication'
+  category: 'Financial Planning' | 'Communication' | 'Documents & Data'
   developer: 'Vestry'
   capabilities: readonly string[]
   prompts: readonly string[]
@@ -27,6 +29,56 @@ export type VestryPlugin = {
 }
 
 export const VESTRY_PLUGINS: readonly VestryPlugin[] = [
+  {
+    id: 'spreadsheets',
+    name: 'Spreadsheets',
+    description: 'Create, edit, and analyze spreadsheets',
+    longDescription:
+      'Read workbooks, build editable models and charts, recalculate formulas, and review the finished pages.',
+    category: 'Documents & Data',
+    developer: 'Vestry',
+    capabilities: ['Read', 'Create', 'Edit', 'Export'],
+    prompts: [
+      'Create an editable monthly budget with formulas and a chart',
+      'Review this workbook and explain its assumptions',
+      'Update my spreadsheet and check the calculated results',
+    ],
+    overview:
+      'Work with spreadsheet files directly in chat. Read sheets and cells, build editable formulas and charts, and check recalculated results and page previews before downloading your workbook. Original uploads stay unchanged. Advanced Excel features may need separate review; live Excel and Google Sheets connections are not included.',
+    appHref: '/chat',
+    logo: spreadsheetPluginIcon,
+    promptAccent: '#617a68',
+    previewBackground: budgetPreviewBackground,
+    skills: [{
+      name: 'Spreadsheets',
+      description: 'Read, create, edit, recalculate, and visually check workbooks',
+    }],
+  },
+  {
+    id: 'pdf',
+    name: 'PDF',
+    description: 'Read, create, and edit PDF documents',
+    longDescription:
+      'Read text, tables, and scanned pages, create documents, fill forms, and check the finished PDF.',
+    category: 'Documents & Data',
+    developer: 'Vestry',
+    capabilities: ['Read', 'Create', 'Edit', 'Export'],
+    prompts: [
+      'Read this PDF and summarize the important details',
+      'Extract the tables from this scanned statement',
+      'Create a PDF report and check every page',
+    ],
+    overview:
+      'Bring PDF documents into chat to read text and tables, search pages, and inspect scans with OCR and page images. Create reports, combine documents, or fill supported forms, then review the resulting pages before downloading. Answers can refer back to the document pages they use.',
+    appHref: '/chat',
+    logo: pdfPluginIcon,
+    promptAccent: '#a56b60',
+    previewBackground: goalPreviewBackground,
+    skills: [{
+      name: 'PDF',
+      description: 'Read documents, inspect scans, create PDFs, and fill forms',
+    }],
+  },
   {
     id: 'gmail',
     name: 'Gmail',
