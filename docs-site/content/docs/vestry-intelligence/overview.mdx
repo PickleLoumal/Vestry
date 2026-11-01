@@ -1,290 +1,82 @@
 ---
 title: Vestry Intelligence
-description: Work with your financial context through conversation, tools, skills, Memory, Evidence, and automations.
-lastUpdated: 2026-10-17
+description: Ask questions, work with sources, inspect activity and Evidence, and control financial changes.
+lastUpdated: 2026-11-01
 ---
 
-Vestry Intelligence turns your financial workspace into analysis and action. It works inside Vestry, understands the records and context available to you, and can use conversation to investigate a question, explain a change, compare scenarios, or prepare structured financial work.
+Vestry Intelligence connects conversation with your financial records, documents, Memory, and available tools. Ask it to investigate a difference, compare scenarios, prepare a report, or make a clearly scoped change.
 
-It is not a separate source of financial truth. Your ledger remains the structured record of accounts, transactions, budgets, goals, subscriptions, and installments. Vestry Intelligence reads that record through tools, combines it with the context you provide, and keeps its factual claims connected to inspectable Evidence.
+## Start a conversation
 
-## What you can ask
+Select **New chat** in the sidebar. State the question, period, relevant accounts, and action boundary. Select a model and supported reasoning effort in the composer; [AI settings](/docs/models-and-usage/ai-settings) controls the defaults for new chats.
 
-Vestry Intelligence is useful when the work requires more than opening one record. You can ask it to:
+> Compare my last two complete months of spending. Explain the largest category changes, separate transfers and card repayments from expenses, and identify missing history. Do not change my ledger.
 
-- summarize your current financial position and explain the largest changes;
-- analyze income, spending, cash flow, net worth, or budget performance;
-- compare accounts, periods, categories, or financial scenarios;
-- trace an unexpected balance back to transactions, payments, and adjustments;
-- find missing, duplicated, unusual, or inconsistently categorized activity;
-- model a savings goal, recovery plan, purchase, or travel budget;
-- inspect subscriptions, installment obligations, and recurring patterns;
-- prepare transactions, transfers, budgets, goals, subscriptions, or installments;
-- research a current external question using web sources;
-- turn a repeatable request into an automation configuration.
+Higher reasoning effort can take longer and use more tokens. It does not grant additional permissions or establish that the answer is correct. Use the models and effort levels available in the picker, and check [online AI access](/docs/models-and-usage/ai-access) if a request cannot start.
 
-The most useful requests name the job, scope, period, constraints, and action boundary. For example: “Compare June spending with May, separate subscriptions from discretionary expenses, explain the largest changes, and do not change my ledger.”
+## Bring the right context
 
-## Your financial context
+| Source | What it contributes | What to check |
+| --- | --- | --- |
+| Ledger | Current records and financial calculations | Accounts, period, currency, coverage, and exclusions |
+| Conversation | Your instructions, earlier results, and follow-up context | Whether earlier assumptions still apply |
+| [Memory](/docs/vestry-intelligence/memory) | Durable preferences and useful personal context | The topic and its source; read current amounts from the ledger |
+| Files | Statements, receipts, workbooks, and text | The exact file, relevant pages or cells, and unreadable content |
+| [Gmail](/docs/vestry-intelligence/gmail) | Connected messages and attachments | Mailbox, sender, date, and attachment coverage |
+| [Web research](/docs/vestry-intelligence/web-research) | External information | Publisher, publication date, retrieved text, and assumptions |
 
-Vestry Intelligence can work with several kinds of context, but it keeps their authority distinct.
+Type **@** to select an account or [plugin](/docs/vestry-intelligence/plugins). An account mention identifies a record; a plugin mention focuses the task. Name the intended record when several Goals, budgets, or files could match.
 
-### Ledger records
+Use **+ → Files and folders** to attach sources. [Statement review](/docs/vestry-intelligence/statement-review) explains how to compare a file with existing records. [PDF](/docs/vestry-intelligence/pdf) and [Spreadsheets](/docs/vestry-intelligence/spreadsheets) cover document reading and creation.
 
-The ledger is the source of record for financial state. Depending on the request and available tools, Vestry can read:
+## Suggested questions
 
-- accounts, balances, account types, and currencies;
-- transactions, transfers, categories, and business tags;
-- budget periods and allocations;
-- goals and their funding state;
-- subscriptions and recurring schedules;
-- installment plans, repayments, and remaining obligations.
+[Suggested prompts](/docs/vestry-intelligence/suggested-prompts) below a new-chat composer place a question in the input for you to edit and send. Their background preparation has its own settings.
 
-When a current balance or total matters, Vestry should read it from the relevant ledger tool instead of relying on an older sentence in chat or Memory.
+A completed answer can also offer follow-up questions. Selecting one sends another request in the same conversation. Write your own message if you want to change its wording or scope first.
 
-### Conversation context
+## Follow the work
 
-The current session contains your instructions, follow-up answers, tool activity, sources, proposals, and final answers. Continue the same session while refining one analysis or decision.
+**Working** shows activity such as reading records, searching mail, inspecting PDF pages, loading a skill, or running an analysis. Open relevant sources and files from their activity entries. A completed tool step means that step returned; the overall task can still be running or waiting for a decision.
 
-Start a new session when you move to a different financial question, want a clean audit trail, or no longer want earlier assumptions to influence the work.
+During a turn, Vestry can ask a clarifying question or request permission for a capability. Review the exact question or action. Preparing the response and checking its Evidence happen before final publication; neither is a separate financial approval.
 
-### Memory
-
-[Memory](/docs/vestry-intelligence/memory) stores curated context such as stable preferences, feedback, constraints, and reusable playbooks. Review and edit published topics through Memory.
-
-Memory can make an answer more relevant, but it does not replace current ledger data. A remembered balance is context about an earlier statement; a current tool result is evidence of the financial state used in the answer.
-
-### Files and web information
-
-PDF statements, CSV exports, images, and text files can provide source material in Chat. Ask for a read-only comparison before authorizing any correction. See [Review statements and reconcile records](/docs/vestry-intelligence/statement-review) for a complete attachment-to-ledger workflow.
-
-Web search adds current external information when the capability is available and the task requires it. Web facts remain separate from ledger facts so you can inspect the publisher, date, market, currency, and assumptions behind the comparison.
-
-## Vestry Intelligence chat
-
-The dedicated chat is the main place to work with Vestry Intelligence.
-
-Select **New** in the sidebar to start a conversation. Write the request in the composer, mention a specific account when identity matters, attach images, PDF statements, CSV exports, or text files when the task needs source material, and select the model and reasoning effort appropriate for the job.
-
-[Suggested prompts](/docs/vestry-intelligence/suggested-prompts) below the composer can help you choose a starting point. Select one to review and edit its question before sending. Personalized suggestions are prepared in the background and have their own controls under **Settings → Suggested prompts**.
-
-### Choose a model and reasoning effort
-
-Set the new-chat default model and reasoning effort in [AI settings](/docs/models-and-usage/ai-settings). The model and effort picker in the composer applies to the next Chat turn. It does not change the supporting AI features configured in Settings or the model saved with an Automation.
-
-Use:
-
-- **Off** or **Low**, when supported, for direct retrieval, categorization, and short explanations;
-- **High** for comparisons, planning, and most multi-step financial analysis;
-- **Max** for difficult work that must reconcile ambiguity, several sources, or a long chain of dependent reasoning.
-
-Higher effort can take longer and create more token activity. It does not grant additional ledger access, bypass tool permissions, or make unsupported facts reliable. Not every model provides every effort level; use the choices shown in the composer.
-
-The visible picker is the current model catalog. Vestry can update that catalog over time, so this guide does not maintain a separate list of model versions.
-
-During a run, Vestry can:
-
-- show progress as it plans, retrieves context, and uses tools;
-- request permission before a controlled capability runs;
-- ask a follow-up question when a required fact is missing;
-- queue a new message for the next turn or steer it into the active turn;
-- return structured results, tables, sources, and Evidence;
-- prepare proposal groups for supported financial changes;
-- stop without publishing a final answer if the run is cancelled.
-
-The final answer replaces the live preview only after Vestry has compiled and validated its claim and Evidence structure.
+Live answer text is a preview. The saved final answer becomes available after the publication checks complete. Use [Evidence](/docs/vestry-intelligence/evidence) to inspect the supporting values, sources, and verification results.
 
 ### Queue or steer a follow-up
 
-When Vestry is already working, choose how a new message should be delivered:
+**Queue** waits for the current turn to finish. **Steer** submits a message into the active work. Use **Stop** to cancel execution; switching sessions alone does not stop it. Stopping pauses the waiting queue until **Resume**.
 
-- **Queue** waits for the current turn to finish, then starts the message as the next turn;
-- **Steer** submits the message into the active turn without stopping it first.
-
-Queued rows can be reordered, edited, deleted, steered, retried after failure, or opened in a separate side chat. Stopping the active turn pauses the queue until you select **Resume**.
-
-The waiting queue is local to the signed-in browser or desktop profile and can synchronize between its open windows. A message becomes durable server-side session history only after its canonical user item is committed. See [Chat history and sessions](/docs/vestry-intelligence/chat-history-and-sessions#send-a-follow-up-while-vestry-is-working) for the complete boundary.
-
-## Chat history
-
-Vestry keeps completed sessions so you can return to an earlier analysis instead of reconstructing it from memory.
-
-Open chat history to:
-
-- reopen a financial decision with its existing messages;
-- restore the canonical status of a completed, interrupted, failed, or still-running turn;
-- inspect earlier tool activity, sources, and answers;
-- return to proposal history associated with that conversation;
-- rename a session so its topic and period are recognizable;
-- archive work that no longer belongs in active history.
-
-Use one session for one coherent decision. A June spending review and a mortgage affordability analysis should normally be separate conversations even if they use some of the same accounts. A reconnect restores live and historical presentation from the same canonical turn/item records rather than merging a second legacy transcript source.
-
-Archived conversations can be restored from **Archived chats**. Deleting a conversation removes the conversational record according to the confirmation shown; it does not reverse ledger records that were already applied.
+Read [Chat history and sessions](/docs/vestry-intelligence/chat-history-and-sessions) for queue editing, branches, reconnects, and saved progress.
 
 ## Controlled actions
 
-Vestry Intelligence uses tools to read structured data, calculate results, search available sources, and prepare supported actions.
+Choose the financial execution mode beside the composer's **+** control:
 
-Read-only analysis normally continues without an approval step. When a capability would directly change product state—such as updating Memory or an automation—the conversation can show a permission card before the tool runs. Review the exact change and allow only the capability you intended to use.
-
-By default, supported financial changes use manual approval:
-
-- Vestry prepares an editable proposal and leaves the ledger unchanged;
-- the proposal card is the confirmation for that financial action;
-- approve one item when only part of a group is correct;
-- use **Approve all** only after reviewing every item in a small, coherent group;
-- reject the proposal when the change should not be applied.
-
-Choose **Ask for approval**, **Approve for me**, or **Unlimited · BETA** using the approval-mode control beside **+** at the bottom of the chat input. **Approve for me** automatically approves and executes new proposals across your chats, using the same validations as manual approval. Each completed card retains its execution result and automatic approval record. Manual review is the default, and the saved choice persists across restarts. Automatic approval does not apply to older pending proposals. Select Ask for approval to review future proposals yourself; operations already executing finish before the setting change completes.
-
-Missing required information, conflicting data, or mutually exclusive budget options still need resolution. If automatic execution cannot complete, the proposal stays available for review and retry with an error message.
-
-If a tool-permission card appears before a proposal, it authorizes that tool invocation only; it does not approve the financial change. Typing “yes,” “approve,” or “go ahead” in chat also does not apply it. Use the explicit proposal action so Vestry can record the exact version and items you accepted.
-
-After approval, confirm the result on the owning product page. If a proposal reports a conflict or is no longer actionable, review the latest state before trying again. See [Troubleshooting](/docs/reference/troubleshooting#a-proposal-will-not-approve) for recovery steps.
-
-### Read proposal state
-
-A proposal group contains one or more items. Each item represents one financial change, and editing an item replaces its earlier revision instead of silently changing the version you already reviewed.
-
-| Group state | Meaning |
+| Mode | Financial action behavior |
 | --- | --- |
-| Pending | At least one item still requires a decision |
-| Partially approved | At least one item was approved and at least one other item was rejected |
-| Approved | Every applicable item completed the approval path |
-| Rejected | The group was declined without applying its pending changes |
-| Expired | The review window ended before a valid decision completed |
-| Failed | Vestry could not complete the proposed operation |
+| Ask for approval | Supported changes become editable proposals for your review |
+| Approve for me | New valid proposals can be approved and executed automatically |
+| Unlimited · BETA | Interactive analysis can write directly without ordinary proposal cards |
 
-An individual item can also be pending, approved, rejected, failed, or superseded. **Superseded** means a newer edited revision replaced the earlier one; approve the current revision rather than relying on an older view.
+Use [Approval modes](/docs/vestry-intelligence/approval-modes) for the full scope and recovery behavior. A tool-permission decision and a financial proposal approval are distinct. Typing “approve” in Chat does not replace a pending proposal's explicit approval action. Gmail uses its own [mailbox permissions](/docs/vestry-intelligence/gmail#choose-permissions).
 
-Proposal state and session state are separate. A Chat session can be read while one of its proposals still needs approval, and a proposal can become non-actionable after the surrounding answer has already been read.
+After an action, inspect its result in the owning workspace. A failure or Stop does not undo already committed changes. Check the saved state before repeating a write.
 
-If Vestry reports a version conflict, the proposal changed after the version on screen was loaded. Refresh the group and review the current items before deciding again. Do not repeatedly submit an approval against the stale version.
+## Save useful outputs
 
-## Evidence
+Ask for the output format, source period, currencies, assumptions, and missing inputs. Files become reusable when they are published under [Artifacts](/docs/vestry-intelligence/analysis-files). Opening a saved report does not refresh it against today's ledger.
 
-Vestry Intelligence keeps sources connected to the exact claims and values that use them.
+For example:
 
-Evidence-backed numbers can be selected in the answer to inspect their source, unit, scope, confidence, and relevant record properties. Sentence-level citations show the Evidence supporting a broader conclusion or comparison.
+> Save this comparison as an editable workbook and a PDF summary. Separate actual records from assumptions, check the formulas and rendered pages, and include unresolved differences.
 
-Before publishing, Guardian deterministically checks the answer document and its attribution graph. It validates claim relationships, source identities, visible quantities, units, scopes, and formula dependencies. Localized problems remain visible as claim-level flags. Attribution compilation and structural integrity errors can prevent final publication. A non-blank draft alone does not guarantee a canonical answer. Claim-local authoring issues can remain visible as verification flags when the document passes structural validation.
+## Continue or start fresh
 
-For supported cited numbers, the answer toolbar also provides post-hoc verification. This checks the saved answer against the immutable tool-result snapshots captured during generation. It does not reread today's ledger and pretend it was the source used by an older answer.
+Continue the same session while refining one decision. Start a new session when the subject or assumptions change substantially. Reopening restores saved work; deleting the session does not reverse ledger changes, but it can remove session-owned files. Download important outputs first.
 
-See [Evidence](/docs/vestry-intelligence/evidence) for the complete generation-time and post-hoc verification workflow.
-
-## Skills
-
-Skills are domain protocols that tell Vestry how to approach a specialized class of work. A skill can define triggers, workflow constraints, required context, and associated tools. Tool availability still comes from the current execution configuration.
-
-Use a skill when the task benefits from a stable professional workflow, such as investment analysis, personal finance, travel planning, or structured reasoning.
-
-Skills do not grant blanket access. Vestry still applies tool permissions, evidence requirements, and proposal controls independently. Open **Settings → Skills** to search the available catalog and inspect a protocol before using it.
-
-See [Skills](/docs/vestry-intelligence/skills) for catalog filters, previews, invocation, and automation use.
-
-## Automations
-
-When a request is stable and repeatable, move it from an ad hoc conversation into an automation.
-
-Automations can run on a schedule, respond to a supported ledger transaction event, or start on demand with:
-
-- explicit instructions and output expectations;
-- a recurring, one-time, event, or combined trigger;
-- optional web-search access;
-- enabled capabilities and skills;
-- server-derived access scope;
-- Automation memory and run history.
-
-Good candidates include a weekly financial review, recurring risk watch, subscription review, or scheduled research task. Develop the request in chat first so you know which period, sources, calculations, and output are actually useful. Then carry the proven structure into the automation and test it with **Run now**.
-
-Triggered execution does not bypass proposal approval for controlled financial changes. See [Automations](/docs/automations) for configuration and run behavior.
-
-## Analysis versus changes
-
-Reading and explaining data is different from changing it. A request such as “How much did I spend?” is read-oriented. A request such as “Add this expense” prepares a mutation.
-
-Use explicit language:
-
-- **Read only:** “Analyze this and do not change my ledger.”
-- **Prepare for review:** “Draft the changes and show every item for approval.”
-- **Apply after review:** approve the proposal card in the conversation.
-
-## Best practices
-
-### Start with one concrete problem
-
-Begin with a real decision rather than a broad request to “analyze everything.” A bounded question makes it easier to select the correct records, period, tools, and Evidence.
-
-### State the source boundary
-
-Say whether Vestry should use the ledger only, include an attached file, or research current web information. Keep external assumptions separate from your personal financial records.
-
-### Name the action boundary
-
-Specify whether the task is read-only, may prepare proposals, or should remain a scenario. This prevents an analytical request from expanding into unnecessary mutation work.
-
-### Continue or restart deliberately
-
-Continue an existing session for follow-up analysis on the same decision. Start a new session when the subject, time period, financial objective, or assumptions materially change.
-
-### Stabilize repeated work
-
-Use a relevant skill when an available protocol matches the job. Move a request into an automation only after its inputs, permissions, timing, and desired output are predictable.
-
-### Verify the final state
-
-Use the chat to understand and coordinate the work. Use the dedicated ledger page to confirm the current structured record after an approved change.
-
-## Chat and dedicated pages
-
-Chat is convenient, but dedicated screens remain the clearest place to inspect structured state:
-
-| Job | Best surface |
-| --- | --- |
-| Find or edit one transaction | Transactions |
-| Verify an account balance | Account details |
-| Review a proposal prepared by Vestry | The originating chat |
-| Inspect all subscription schedules | Subscriptions |
-| Compare budget allocations | Budgeting |
-| Review recurring run history | Automation detail |
-| Diagnose AI cost or token use | Settings → Analytics |
-
-Your ledger is the source of record. A conversational answer can summarize or propose. Posted ledger records, account balances, and accepted proposal results determine the financial state Vestry uses later.
-
-## Explore Vestry Intelligence
-
-- [Understand Evidence and verification](/docs/vestry-intelligence/evidence)
-- [Understand chat history and sessions](/docs/vestry-intelligence/chat-history-and-sessions)
-- [Manage skills](/docs/vestry-intelligence/skills)
-- [Manage memory](/docs/vestry-intelligence/memory)
-
-## Images and capability mentions
-
-Use [images](/docs/vestry-intelligence/images) for receipts and screenshots and [Goal and Budget mentions](/docs/vestry-intelligence/plugins) for focused planning. Ordinary Chat can handle multi-step objectives.
-
-## Refer to records and export proposals
-
-Type **@** in the composer and choose the intended account or supported record from the picker. A selected mention identifies a record; plain text with a similar name does not establish the same identity. Review the selected context before sending.
-
-A transaction proposal can provide a CSV preview, copy, and export. Export first saves pending proposal edits and reads the current proposal version. Exporting creates a file; it does not approve proposals or import that file into the ledger. Review and approve financial changes through their normal controls.
-
-Ordinary document attachments supply Chat context and can provide a preview or download. Attaching a file does not itself create ledger records.
+Use [Skills](/docs/vestry-intelligence/skills) when a specialized method helps the task. Once an instruction works reliably, configure an [Automation](/docs/automations) with its own model, capabilities, skills, and schedule, then test **Run now**.
 
 ## Read a public webpage
 
-Give Chat a public HTTP or HTTPS URL and ask Vestry to read the page before answering. Public-page reading extracts available text and records its source URL and retrieval context; search snippets and a fetched page are different evidence.
-
-This is an anonymous read. It does not use your signed-in browser session, bypass paywalls, open private network services, or guarantee access to content that needs JavaScript or authentication. Large pages can be truncated. When reading fails or returns only partial text, provide the relevant excerpt or another accessible source rather than treating it as a complete read.
-
-Inspect the linked source, effective date, and [Evidence](/docs/vestry-intelligence/evidence) before relying on external facts. A webpage can provide information; it does not authorize financial changes.
-
-## Direct execution and saved outputs
-
-**Unlimited · BETA** allows analysis to change the database directly, without ordinary preview cards. It is broader than **Approve for me**, which retains proposals and their automatic approval records. Read [Approval modes](/docs/vestry-intelligence/approval-modes) before choosing the mode, and inspect actual saved records after a write or partial failure. Stop does not roll back committed operations.
-
-Analysis can also publish reusable [files and charts](/docs/vestry-intelligence/analysis-files) under **Artifacts**. Reopen the same session to retrieve published outputs, or download the original for independent storage. Artifacts and cited Sources are separate views.
-
-Use [Web research and public links](/docs/vestry-intelligence/web-research) for supported page retrieval, date and excerpt interpretation, blocked destinations, and incomplete sources.
+Provide a public HTTP or HTTPS URL and ask Vestry to read it. The read uses the available public text, not your signed-in browser session. Login-only, script-dependent, blocked, or oversized pages can be unavailable or incomplete. Inspect the source and date before relying on its claims. See [Web research](/docs/vestry-intelligence/web-research).

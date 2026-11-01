@@ -1,7 +1,7 @@
 ---
 title: Accounts
 description: Understand account identity, balance meaning, opening snapshots, currencies, and the settings that shape Vestry's financial views.
-lastUpdated: 2026-10-17
+lastUpdated: 2026-11-01
 ---
 
 An account represents one persistent place where value is held or owed. It is more than a label: its type, native currency, opening snapshot, and activity determine how Vestry reads balances and includes them in financial views.
@@ -105,6 +105,10 @@ Enter the known source balance. This form uses today's profile-local date. Check
 New accounts are included by default. After creation, open **Edit account** to change **Include in net worth**. Excluding an account changes derived views without deleting its history.
 
 Assets have a **Liquidity** classification and liabilities a **Debt type**. These refine the account type; an unclassified value means the subtype has not been specified, not that the balance is zero.
+
+### Set liquidity
+
+For an asset account, set **Liquidity** to **Yes** or **No** according to whether those funds should count as liquid resources. This is separate from **Include in net worth**: an asset can contribute to wealth while remaining unavailable for near-term spending. Review both settings when cash and net-worth totals differ.
 
 ### Save and verify
 
