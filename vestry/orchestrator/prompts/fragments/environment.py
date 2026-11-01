@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from vestry.orchestrator.prompts.fragments.base import SystemPromptInputs
-from vestry.runtime.plugin_mentions import render_plugin_mention_context
 
 
 def render_session_environment_fragment(inputs: SystemPromptInputs) -> str | None:
@@ -45,13 +44,6 @@ def render_session_environment_fragment(inputs: SystemPromptInputs) -> str | Non
                 else ""
             )
         )
-    plugin_context = render_plugin_mention_context(
-        m["id"]
-        for m in env.mentions
-        if m.get("mention_type") == "plugin" and m.get("id")
-    )
-    if plugin_context:
-        lines.append(plugin_context)
     if not lines:
         return None
     return "## Session Environment\n" + "\n".join(lines)

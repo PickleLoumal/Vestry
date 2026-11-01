@@ -164,16 +164,15 @@ async def test_accepted_steer_forces_same_turn_provider_follow_up(plugin_id) -> 
     ]
 
     assert len(client.create_calls) == 2
-    assert client.create_calls[1]["input"][-2] == {
-        "type": "message",
-        "role": "system",
-        "content": render_plugin_mention_context([plugin_id]),
-    }
     assert client.create_calls[1]["input"][-1] == {
         "type": "message",
         "role": "user",
-        "content": "补充条件",
+        "content": "补充条件\n\n" + render_plugin_mention_context([plugin_id]),
     }
+    assert not any(
+        item.get("role") == "system"
+        for item in client.create_calls[1]["input"]
+    )
     assert drain_count == 2
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
         "结合补充后的回答"
@@ -191,7 +190,9 @@ async def test_accepted_steer_forces_same_turn_provider_follow_up(plugin_id) -> 
         if getattr(item, "client_user_message_id", None) == "message-2"
     ]
     assert len(steered) == 1
-    assert steered[0].content == "补充条件"
+    assert steered[0].content == (
+        "补充条件\n\n" + render_plugin_mention_context([plugin_id])
+    )
 
 
 @pytest.mark.asyncio

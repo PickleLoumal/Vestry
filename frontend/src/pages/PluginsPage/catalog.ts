@@ -5,7 +5,19 @@ import gmailPluginIcon from '@/assets/plugin-icons/gmail.png'
 import goalPluginIcon from '@/assets/plugin-icons/goal-tool-ocean-blue-fullbleed.png'
 import pdfPluginIcon from '@/assets/plugin-icons/pdf-tool.png'
 import spreadsheetPluginIcon from '@/assets/plugin-icons/spreadsheets-tool.png'
-import pluginCatalog from '../../../../vestry/runtime/plugin_catalog.json'
+import budgetMetadata from '../../../../vestry/runtime/plugins/budget/plugin.json'
+import gmailMetadata from '../../../../vestry/runtime/plugins/gmail/plugin.json'
+import goalMetadata from '../../../../vestry/runtime/plugins/goal/plugin.json'
+import pdfMetadata from '../../../../vestry/runtime/plugins/pdf/plugin.json'
+import spreadsheetsMetadata from '../../../../vestry/runtime/plugins/spreadsheets/plugin.json'
+
+const pluginCatalog = {
+  spreadsheets: spreadsheetsMetadata,
+  pdf: pdfMetadata,
+  gmail: gmailMetadata,
+  goal: goalMetadata,
+  budget: budgetMetadata,
+}
 
 export type VestryPluginSkill = {
   name: string
@@ -16,7 +28,6 @@ export type VestryPlugin = {
   id: keyof typeof pluginCatalog
   name: string
   description: string
-  longDescription: string
   category: 'Financial Planning' | 'Communication' | 'Documents & Data'
   developer: 'Vestry'
   capabilities: readonly string[]
@@ -33,8 +44,6 @@ export const VESTRY_PLUGINS: readonly VestryPlugin[] = [
   {
     ...pluginCatalog.spreadsheets,
     id: 'spreadsheets',
-    longDescription:
-      'Read workbooks, build editable models and charts, recalculate formulas, and review the finished pages.',
     category: 'Documents & Data',
     developer: 'Vestry',
     capabilities: ['Read', 'Create', 'Edit', 'Export'],
@@ -57,8 +66,6 @@ export const VESTRY_PLUGINS: readonly VestryPlugin[] = [
   {
     ...pluginCatalog.pdf,
     id: 'pdf',
-    longDescription:
-      'Read text, tables, and scanned pages, create documents, fill forms, and check the finished PDF.',
     category: 'Documents & Data',
     developer: 'Vestry',
     capabilities: ['Read', 'Create', 'Edit', 'Export'],
@@ -81,8 +88,6 @@ export const VESTRY_PLUGINS: readonly VestryPlugin[] = [
   {
     ...pluginCatalog.gmail,
     id: 'gmail',
-    longDescription:
-      'Search your inbox, read conversations and attachments, draft and send replies, and organize email.',
     category: 'Communication',
     developer: 'Vestry',
     capabilities: ['Interactive', 'Read', 'Write'],
@@ -100,8 +105,6 @@ export const VESTRY_PLUGINS: readonly VestryPlugin[] = [
   {
     ...pluginCatalog.goal,
     id: 'goal',
-    longDescription:
-      'Create and manage financial goals, model funding progress, and keep each plan aligned with your financial position.',
     category: 'Financial Planning',
     developer: 'Vestry',
     capabilities: ['Interactive', 'Write'],
@@ -128,8 +131,6 @@ export const VESTRY_PLUGINS: readonly VestryPlugin[] = [
   {
     ...pluginCatalog.budget,
     id: 'budget',
-    longDescription:
-      'Create a practical budget, understand trade-offs, and adjust category targets as your priorities or cash flow change.',
     category: 'Financial Planning',
     developer: 'Vestry',
     capabilities: ['Interactive', 'Write'],

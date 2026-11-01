@@ -120,7 +120,7 @@ vestry = [
     "infrastructure/deepseek_tariffs.json",
     "prompts/*.yaml",
     "prompts/**/*.md",
-    "runtime/plugin_catalog.json",
+    "runtime/plugins/*/plugin.json",
     "runtime/skills/library/**/*.md",
     "runtime/skills/library/**/LICENSE",
     "memories/UPSTREAM.json",

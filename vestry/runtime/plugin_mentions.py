@@ -1,7 +1,7 @@
 """Canonical product-plugin identities accepted by Chat mentions.
 
-Plugin pages and model context share plugin_catalog.json. This module resolves
-server-owned identities and renders the same capability context for start/steer.
+Each plugin owns its plugin.json metadata. Plugin pages and Chat input projection
+read those manifests; only explicitly referenced plugins enter model input.
 """
 
 from __future__ import annotations
@@ -26,17 +26,18 @@ class PluginMentionDefinition:
 
 PLUGIN_MENTION_DEFINITIONS: Final = MappingProxyType(
     {
-        plugin_id: PluginMentionDefinition(
-            plugin_id=plugin_id,
+        manifest.parent.name: PluginMentionDefinition(
+            plugin_id=manifest.parent.name,
             label=entry["name"],
             description=entry["description"],
             overview=entry["overview"],
             skill_name=entry["skillName"],
             plugin_namespace=entry["pluginNamespace"],
         )
-        for plugin_id, entry in json.loads(
-            Path(__file__).with_name("plugin_catalog.json").read_text(encoding="utf-8")
-        ).items()
+        for manifest in sorted(
+            Path(__file__).with_name("plugins").glob("*/plugin.json")
+        )
+        for entry in [json.loads(manifest.read_text(encoding="utf-8"))]
     }
 )
 
@@ -54,19 +55,12 @@ def render_plugin_mention_context(plugin_ids: Iterable[str]) -> str | None:
     ]
     if not definitions:
         return None
-    lines = [
-        "## Referenced plugins",
-        "A plugin mention selects relevant capabilities for the user's request. "
-        "For an introduction or capability question, answer from the descriptions "
-        "below. "
-        "For a task requiring the plugin's workflow, load its runtime skill or "
-        "discover "
-        "its tools, then use only what the requested outcome needs.",
-    ]
+    lines = ["Referenced plugins:"]
     for definition in definitions:
         lines.extend(
             [
-                f"- {definition.label}: {definition.description}. "
+                f"- [{definition.label}](plugin://{definition.plugin_id}): "
+                f"{definition.description}. "
                 f"{definition.overview}",
                 (
                     f"  Runtime skill: `{definition.skill_name}` (load with Skill)."

@@ -117,7 +117,6 @@ from vestry.runtime.loop_state import (
     ResponsesLoopState,
 )
 from vestry.runtime.ordered_rollout import OrderedRollout
-from vestry.runtime.plugin_mentions import render_plugin_mention_context
 from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
 from vestry.runtime.run_usage import run_usage_registry
 from vestry.runtime.transcript_items import (
@@ -143,24 +142,6 @@ FrontierCompactor = Callable[
     [IntentFrontierState], Awaitable[IntentFrontierCompaction | None]
 ]
 logger = get_logger(__name__)
-
-
-def _pending_plugin_context(
-    input_items: Sequence[Mapping[str, Any]],
-) -> str | None:
-    """Project validated plugin URIs into the active provider frontier.
-
-    turn/steer arrives after the turn's immutable system prompt was assembled,
-    so its plugin mentions need a frontier-local instruction. The server catalog
-    remains authoritative; client labels and unknown paths are never trusted.
-    """
-    return render_plugin_mention_context(
-        path.removeprefix("plugin://").strip()
-        for item in input_items
-        if item.get("type") == "mention"
-        and isinstance(path := item.get("path"), str)
-        and path.startswith("plugin://")
-    )
 
 
 def _provider_input_items(value: Any) -> list[dict[str, Any]]:
@@ -1411,7 +1392,6 @@ class ModelToolLoop:
             accepted = await pending_input_source()
             accepted_items: list[ModelResponseItem] = []
             for pending in accepted:
-                plugin_instruction = _pending_plugin_context(pending.input)
                 text_parts = [
                     str(item.get("text", ""))
                     for item in pending.input
@@ -1432,15 +1412,6 @@ class ModelToolLoop:
                 if not content:
                     raise ValueError(
                         "accepted steer input has no provider-visible content"
-                    )
-                if plugin_instruction is not None:
-                    accepted_items.append(
-                        response_item_from_message(
-                            role="system",
-                            content=plugin_instruction,
-                            run_id=rollout_scope,
-                            provider_turn=provider_turn,
-                        )
                     )
                 accepted_items.append(
                     response_item_from_message(

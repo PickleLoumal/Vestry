@@ -585,7 +585,6 @@ def _derive_session_environment(
         if not label:
             continue
         if m.get("type") == "plugin":
-            mentions.append({"mention_type": "plugin", "id": str(m["id"])})
             continue
         mention: dict[str, str] = {"label": label}
         if m.get("id"):
