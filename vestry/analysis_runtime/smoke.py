@@ -74,6 +74,7 @@ from sklearn.linear_model import LinearRegression
 
 data_dir = Path(os.environ["VESTRY_DATA_DIR"])
 frame = pd.read_csv(data_dir / "balances.csv")
+assert Decimal(str(frame["balance"].iloc[-1])) == Decimal("1425")
 values = frame["balance"].to_numpy(dtype=float)
 assert np.isclose(stats.zscore(values).mean(), 0.0)
 design = sm.add_constant(np.arange(len(values), dtype=float))
@@ -95,13 +96,6 @@ figure.savefig(outputs / "balance.png", format="png")
 plt.close(figure)
 
 result = {
-    "values": [{
-        "key": "ending_balance",
-        "value": str(Decimal(str(frame["balance"].iloc[-1]))),
-        "currency": "HKD",
-        "measure": "ending_balance",
-        "calculation_method": "last_observation",
-    }],
     "artifacts": [{
         "artifact_id": "balance-chart",
         "relative_path": "balance.png",
@@ -135,7 +129,7 @@ PY"""
                 )
             ),
         )
-        if chart.status != "succeeded" or chart.values[0].value != "1425":
+        if chart.status != "succeeded":
             raise RuntimeError(
                 f"scientific command failed: {chart.error_code} "
                 f"{chart.error_message or chart.stderr.text[-500:]}"
