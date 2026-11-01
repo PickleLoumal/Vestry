@@ -202,17 +202,35 @@ async def test_complete_metadata_survives_default_code_output(tmp_path):
                 ),
                 command="""python - <<'PYTHON'
 import json, ledger_client
-print(json.dumps(ledger_client.describe(domain="transaction", view="default")))
+catalog = ledger_client.describe(domain="transaction", view="default")
+for name, operation in catalog["relations"].items():
+    print(json.dumps({
+        "name": name,
+        "meaning": operation["meaning"],
+        "params": list(operation["parameters"]["properties"]),
+        "cols": list(operation["columns"]),
+    }))
+print(json.dumps(catalog))
 PYTHON""",
                 yield_time_ms=10000,
             )
         )
         assert result.status == "succeeded", result.stderr.text
         assert result.stdout.omitted_bytes == 0
-        contracts = json.loads(result.stdout.text)
+        *operations, raw_catalog = result.stdout.text.splitlines()
+        contracts = json.loads(raw_catalog)
         assert contracts == describe_catalog(
             query_engine.catalog, (), domain="transaction", view="default"
         )
+        assert [json.loads(line) for line in operations] == [
+            {
+                "name": name,
+                "meaning": operation["meaning"],
+                "params": list(operation["parameters"]["properties"]),
+                "cols": list(operation["columns"]),
+            }
+            for name, operation in contracts["relations"].items()
+        ]
         assert not reads
         assert not result.ledger_results
     finally:

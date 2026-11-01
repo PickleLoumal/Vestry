@@ -68,7 +68,7 @@ from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.runtime.contracts import ArtifactPayload
 from vestry.vql.runtime_contract import python_api_reference
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "133"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "134"
 _ANALYSIS_CONTROL_CONTRACT_VERSION = "90"
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 

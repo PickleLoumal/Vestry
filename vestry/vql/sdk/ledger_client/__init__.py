@@ -104,10 +104,11 @@ def describe(
     *,
     action: str | None = None,
 ) -> RuntimeCatalog:
-    """Return metadata without executing a query.
+    """Return metadata as plain nested dictionaries without executing a query.
 
-    The catalog uses qualified keys: relations['financial.health'] and
-    commands['account.insert'], including when selectors filter the catalog.
+    Use describe('transaction')['relations']['transaction.default'] for a read,
+    or describe('account', action='insert')['commands']['account.insert'].
+    TypedDict results use dictionary keys; catalog['relations'], not catalog.relations.
     Every operation contains its executable parameters, columns and meaning.
     Selectors filter this mapping; they do not change an operation's shape.
     Discover names first; inspect only the selected operations' parameters and
