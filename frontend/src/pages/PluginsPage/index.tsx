@@ -379,11 +379,10 @@ function DetailSection({
 }
 
 function ResourceRow({
-  actions,
   description,
   logo,
   name,
-}: { actions: ReactNode; description?: string; logo?: string; name: string }) {
+}: { description?: string; logo?: string; name: string }) {
   return (
     <div className="group flex min-w-0 items-center gap-2.5 rounded-xl px-[var(--detail-page-inline-inset)] py-2">
       {logo ? (
@@ -401,7 +400,6 @@ function ResourceRow({
           <div className="line-clamp-1 text-sm text-token-text-secondary">{description}</div>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center gap-2">{actions}</div>
     </div>
   )
 }
@@ -531,9 +529,6 @@ export function PluginDetailPage() {
                 <DetailSection count={plugin.skills.length} title="Skills">
                   {plugin.skills.map((skill) => (
                     <ResourceRow
-                      actions={
-                        <span className="text-sm text-token-text-secondary">Built in</span>
-                      }
                       description={skill.description}
                       key={skill.name}
                       name={skill.name}

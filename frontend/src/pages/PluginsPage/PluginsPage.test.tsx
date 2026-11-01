@@ -31,7 +31,6 @@ describe('document plugins', () => {
     fireEvent.click(card)
     expect(screen.getByRole('heading', { name })).toBeInTheDocument()
     expect(screen.queryByRole('switch')).not.toBeInTheDocument()
-    expect(screen.getByText('Built in')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Try now' }))
     const query = new URLSearchParams(screen.getByTestId('destination').textContent ?? '')
     expect(query.get('plugin')).toBe(id)
