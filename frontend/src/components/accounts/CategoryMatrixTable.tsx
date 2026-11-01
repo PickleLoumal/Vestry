@@ -75,8 +75,8 @@ function AccountingAmount({
 }) {
   const amount = formatCompactNumber(value, currency, signed)
   return (
-    <span className="flex w-full items-baseline justify-end gap-1">
-      <span className={cn('min-w-0 text-right', amount ? amountClassName : 'text-disabled')}>
+    <span className="flex w-full min-w-max items-baseline justify-end gap-1">
+      <span className={cn('shrink-0 text-right', amount ? amountClassName : 'text-disabled')}>
         {amount || <AccountValueDash />}
       </span>
       {showSymbol && (
@@ -335,7 +335,11 @@ export function CategoryMatrixTable({
               ) : null}
             </output>
           ) : (
-            <HoldingsTable label="Cash flow by category" stickyHeaders className="shrink-0">
+            <HoldingsTable
+              label="Cash flow by category"
+              stickyHeaders
+              className="vestry-category-matrix shrink-0"
+            >
               <thead>
                 <tr>
                   <th scope="col" data-align="left" className="w-[34%]">
@@ -667,8 +671,8 @@ function SummaryComputedRow({
           className="text-right tabular-nums"
         >
           {c.symbol ? (
-            <span className="flex w-full items-baseline justify-end gap-1">
-              <span className="min-w-0 text-right">{c.text}</span>
+            <span className="flex w-full min-w-max items-baseline justify-end gap-1">
+              <span className="shrink-0 text-right">{c.text}</span>
               <span className="shrink-0 text-subtle">{c.symbol}</span>
             </span>
           ) : c.text === '—' ? (
