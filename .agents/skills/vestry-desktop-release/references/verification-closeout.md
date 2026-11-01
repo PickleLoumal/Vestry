@@ -40,9 +40,11 @@ Vestry-X.Y.Z-arm64.dmg
 Vestry-X.Y.Z-arm64.zip
 Vestry-X.Y.Z-arm64.zip.blockmap
 beta-mac.yml or latest-mac.yml
+appcast.xml
 ```
 
-Legacy releases whose tagged workflow publishes three assets keep their original contract.
+The tagged source workflow determines the asset contract. Releases before
+Sparkle omit `appcast.xml`; older releases may also omit the ZIP blockmap.
 
 Confirm:
 
@@ -55,6 +57,8 @@ Confirm:
 - beta `stagingPercentage` equals the requested rollout;
 - beta is a prerelease; stable is a normal/latest release;
 - direct asset URLs resolve publicly without repository credentials.
+- Sparkle appcast version, archive URL/length and rollout match the release;
+  its Ed25519 signature verifies against the public key embedded in the app.
 
 Confirm the private source tag `vX.Y.Z` resolves to the reviewed source SHA.
 Never move the tag to a workflow-only follow-up commit.

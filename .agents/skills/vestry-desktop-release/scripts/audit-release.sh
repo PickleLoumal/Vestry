@@ -392,12 +392,18 @@ asset_count="$(
   gh release view "$tag" --repo "$release_repo" --json assets --jq '.assets | length'
 )"
 source_workflow="$(git show "${source_sha}:.github/workflows/desktop-beta.yml")"
-expected_asset_count=3
-requires_blockmap=false
+required_assets=(
+  "Vestry-${version}-arm64.dmg"
+  "Vestry-${version}-arm64.zip"
+  "$manifest"
+)
 if grep -Fq 'zip.blockmap' <<<"$source_workflow"; then
-  expected_asset_count=4
-  requires_blockmap=true
+  required_assets+=("Vestry-${version}-arm64.zip.blockmap")
 fi
+if grep -Fq 'prepare-sparkle-appcast.mjs' <<<"$source_workflow"; then
+  required_assets+=("appcast.xml")
+fi
+expected_asset_count="${#required_assets[@]}"
 [[ "$asset_count" == "$expected_asset_count" ]] || {
   echo "Expected $expected_asset_count release assets, found $asset_count" >&2
   exit 1
@@ -431,14 +437,6 @@ fi
 assets="$(
   gh release view "$tag" --repo "$release_repo" --json assets --jq '.assets[].name'
 )"
-required_assets=(
-  "Vestry-${version}-arm64.dmg"
-  "Vestry-${version}-arm64.zip"
-  "$manifest"
-)
-if [[ "$requires_blockmap" == true ]]; then
-  required_assets+=("Vestry-${version}-arm64.zip.blockmap")
-fi
 for asset_name in "${required_assets[@]}"; do
   grep -Fx "$asset_name" <<<"$assets" >/dev/null || {
     echo "Missing release asset: $asset_name" >&2
