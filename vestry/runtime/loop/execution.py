@@ -4209,11 +4209,12 @@ def _verify_compiled_answer(
     answer: AttributedAnswer,
     authoring_issues: tuple[AttributionIssue, ...],
     run_id: str,
+    on_progress: Callable[[int, int], None] | None = None,
 ) -> VerificationOutcome:
     """Apply the one Guardian/fail-soft contract to any answer surface."""
 
     try:
-        report = guardian_agent.validate(answer)
+        report = guardian_agent.validate(answer, on_progress=on_progress)
     except Exception as exc:
         logger.warning(
             "answer_verification_unavailable",
@@ -4330,18 +4331,54 @@ class AnswerVerifier:
         context: TurnExecutionContext,
         agent: AgentOutcome,
     ) -> VerificationOutcome:
-        prepared = await asyncio.to_thread(
-            AnswerAttributor.prepare,
-            raw_markdown=agent.draft_markdown,
-            evidence=agent.attribution_snapshot,
-        )
-        return await asyncio.to_thread(
-            self._verify,
-            agent,
-            prepared=prepared,
-            run_id=context.request.run_id,
-            automation_id=context.request.metadata.get("automation_id"),
-        )
+        loop = asyncio.get_running_loop()
+        active = True
+        last_progress_at = 0.0
+        item_id = TurnContextSnapshot.from_turn_request(
+            context.request
+        ).work_activity_item_id("checking_evidence")
+
+        def publish_progress(checked: int, total: int) -> None:
+            nonlocal last_progress_at
+            if not active or context.emitter.closed or total == 0:
+                return
+            now = time.perf_counter()
+            if checked not in (0, total) and now - last_progress_at < 0.05:
+                return
+            last_progress_at = now
+            context.emitter.emit(
+                WorkActivityEvent,
+                node="verification",
+                item_id=item_id,
+                activity_key="checking_evidence",
+                status="started",
+                metadata={
+                    "checked_mention_count": checked,
+                    "total_mention_count": total,
+                },
+            )
+
+        def on_progress(checked: int, total: int) -> None:
+            loop.call_soon_threadsafe(publish_progress, checked, total)
+
+        try:
+            prepared = await asyncio.to_thread(
+                AnswerAttributor.prepare,
+                raw_markdown=agent.draft_markdown,
+                evidence=agent.attribution_snapshot,
+            )
+            return await asyncio.to_thread(
+                self._verify,
+                agent,
+                prepared=prepared,
+                run_id=context.request.run_id,
+                automation_id=context.request.metadata.get("automation_id"),
+                on_progress=on_progress,
+            )
+        finally:
+            # Cancelling to_thread does not stop its worker. Late progress cannot
+            # reopen the row after the engine has settled the turn.
+            active = False
 
     def _verify(
         self,
@@ -4350,6 +4387,7 @@ class AnswerVerifier:
         run_id: str,
         automation_id: Any,
         prepared,
+        on_progress: Callable[[int, int], None] | None = None,
     ) -> VerificationOutcome:
         draft = agent.draft_markdown.strip()
         snapshot = agent.attribution_snapshot
@@ -4393,6 +4431,7 @@ class AnswerVerifier:
             answer=answer,
             authoring_issues=authoring_issues,
             run_id=run_id,
+            on_progress=on_progress,
         )
         logger.info(
             "answer_verification_completed",

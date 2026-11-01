@@ -16,6 +16,7 @@ not define a second presentation streaming protocol.
 from __future__ import annotations
 
 from abc import abstractmethod
+from collections.abc import Callable
 from datetime import date
 from typing import TYPE_CHECKING, Protocol
 
@@ -72,6 +73,11 @@ class IGuardianAgent(Protocol):
         ...
 
     @abstractmethod
-    def validate(self, answer: AttributedAnswer) -> AttributionValidationReport:
+    def validate(
+        self,
+        answer: AttributedAnswer,
+        *,
+        on_progress: Callable[[int, int], None] | None = None,
+    ) -> AttributionValidationReport:
         """Validate an already explicit attributed answer without guessing links."""
         ...

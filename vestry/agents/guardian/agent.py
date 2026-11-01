@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from vestry.agents.guardian.rules import verify_expense_summary
 from vestry.attribution.contracts import AttributedAnswer
 from vestry.attribution.validation import (
@@ -24,10 +26,16 @@ class GuardianAgent:
         issues = verify_expense_summary(summary_rows)
         return [issue.message for issue in issues]
 
-    def validate(self, answer: AttributedAnswer) -> AttributionValidationReport:
+    def validate(
+        self,
+        answer: AttributedAnswer,
+        *,
+        on_progress: Callable[[int, int], None] | None = None,
+    ) -> AttributionValidationReport:
         report = validate_attribution(
             document=answer.document,
             attribution=answer.attribution,
+            on_progress=on_progress,
         )
         logger.info(
             "guardian_attribution_validation_complete",

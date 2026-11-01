@@ -723,7 +723,7 @@ async def test_answer_verifier_returns_outcome_without_emitting_events() -> None
         attribution_snapshot=snapshot,
     )
     guardian = SimpleNamespace(
-        validate=lambda _answer: SimpleNamespace(
+        validate=lambda _answer, **_kwargs: SimpleNamespace(
             is_valid=True,
             issues=(),
             checked_claim_count=0,
@@ -1004,3 +1004,51 @@ async def test_followup_receives_current_approval_summary():
         "after account setup, ask continue/later"
         in admitted.developer_context[-1]["content"]
     )
+
+
+@pytest.mark.asyncio
+async def test_answer_verifier_publishes_worker_progress_on_run_emitter() -> None:
+    import asyncio
+    import threading
+
+    from vestry.runtime.loop.execution import AnswerVerifier
+
+    context = _execution_context()
+    snapshot = AttributionRun.open(
+        run_id=context.request.run_id, session_id=context.request.session_id
+    ).freeze()
+    agent = AgentOutcome(
+        draft_markdown="Hello",
+        draft_visibility="user",
+        final_response_identity=_final_identity(),
+        attribution_snapshot=snapshot,
+    )
+    event_loop_thread = threading.get_ident()
+    worker_threads = []
+
+    def validate(_answer, *, on_progress):
+        worker_threads.append(threading.get_ident())
+        on_progress(0, 2)
+        on_progress(1, 2)
+        on_progress(2, 2)
+        return SimpleNamespace(
+            is_valid=True,
+            issues=(),
+            checked_claim_count=1,
+            checked_mention_count=2,
+            checked_formula_count=0,
+            checked_citation_group_count=0,
+        )
+
+    result = await AnswerVerifier(guardian_agent=SimpleNamespace(validate=validate))(
+        context, agent
+    )
+    await asyncio.sleep(0)
+    events = context.emitter.events
+    assert worker_threads[0] != event_loop_thread
+    assert result.record.checked_mention_count == 2
+    assert events[0].metadata["checked_mention_count"] == 0
+    assert events[-1].metadata["checked_mention_count"] == 2
+    assert all(event.metadata["total_mention_count"] == 2 for event in events)
+    assert len({event.item_id for event in events}) == 1
+    assert all(event.activity_key == "checking_evidence" for event in events)

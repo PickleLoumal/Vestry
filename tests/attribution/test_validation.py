@@ -782,3 +782,13 @@ def test_exact_ratio_display_does_not_bypass_quantity_identity_validation():
         assert {issue.code for issue in report.issues} == {
             "FORMULA_QUANTITY_IDENTITY_MISMATCH"
         }
+
+
+def test_guardian_reports_actual_mention_check_progress() -> None:
+    answer, _ = _compile(_draft("One"), _draft("Two", value="20.00"))
+    progress = []
+    report = GuardianAgent().validate(
+        answer, on_progress=lambda checked, total: progress.append((checked, total))
+    )
+    assert report.checked_mention_count == 2
+    assert progress == [(0, 2), (1, 2), (2, 2)]

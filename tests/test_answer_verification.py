@@ -782,7 +782,7 @@ async def test_answer_verifier_delivers_integrity_errors_as_low_confidence_flags
     None
 ):
     class _IntegrityIssueGuardian:
-        def validate(self, answer):
+        def validate(self, answer, **_kwargs):
             claim_id = answer.attribution.claims[0].claim_id
             return AttributionValidationReport(
                 is_valid=False,

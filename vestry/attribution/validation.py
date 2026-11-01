@@ -10,7 +10,7 @@ from __future__ import annotations
 import decimal
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal, DecimalException
 from itertools import pairwise
@@ -147,6 +147,7 @@ def validate_attribution(
     *,
     document: AnswerDocument,
     attribution: AttributionGraphSnapshot,
+    on_progress: Callable[[int, int], None] | None = None,
 ) -> AttributionValidationReport:
     """Validate answer semantics after its owning contracts decode or seal it."""
 
@@ -225,6 +226,7 @@ def validate_attribution(
     )
     _validate_mention_edge_closure(
         mentions=mentions,
+        on_progress=on_progress,
         evidence=evidence,
         evidence_spans=evidence_spans,
         claims=claims,
@@ -671,7 +673,7 @@ def _validate_non_overlapping_spans(spans, leaves, issues) -> None:
 
 
 def _validate_mention_edge_closure(
-    *, mentions, evidence, evidence_spans, claims, edges, issues
+    *, mentions, evidence, evidence_spans, claims, edges, issues, on_progress=None
 ):
     bound_occurrences: defaultdict[str, list[tuple[str, str, str]]] = defaultdict(list)
     for edge in edges.values():
@@ -744,7 +746,10 @@ def _validate_mention_edge_closure(
                     (edge.edge_id, edge.claim_id, binding.evidence_id)
                 )
 
-    for mention in mentions.values():
+    total = len(mentions)
+    if on_progress is not None:
+        on_progress(0, total)
+    for checked, mention in enumerate(mentions.values(), 1):
         missing = any(
             evidence_id not in evidence for evidence_id in mention.evidence_ids
         )
@@ -778,6 +783,8 @@ def _validate_mention_edge_closure(
                 claim_id=mention.claim_id,
                 mention_id=mention.mention_id,
             )
+        if on_progress is not None:
+            on_progress(checked, total)
     for mention_id, occurrences in bound_occurrences.items():
         if mention_id not in mentions:
             issues.add(
