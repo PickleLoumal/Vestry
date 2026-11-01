@@ -136,6 +136,17 @@ PYTHONPATH="$RESOURCES/backend" \
 VESTRY_PDF_RUNTIME="$RESOURCES/pdf" \
 "$PYTHON" -m vestry.analysis_runtime.pdf_smoke
 
+test -f "$RESOURCES/spreadsheets/manifest.json" || {
+  echo "Spreadsheet native runtime manifest is missing" >&2
+  exit 1
+}
+for notice in LICENSE NOTICE; do
+  test -s "$RESOURCES/spreadsheets/LibreOffice.app/Contents/Resources/$notice"
+done
+PYTHONPATH="$RESOURCES/backend" \
+VESTRY_SPREADSHEET_RUNTIME="$RESOURCES/spreadsheets/LibreOffice.app" \
+"$PYTHON" -m vestry.analysis_runtime.spreadsheets_smoke
+
 if find "$PYTHON_SITE_PACKAGES" -type d \
   \( -name tests -o -name test \) -print -quit | grep -q .; then
   echo "third-party test tree remains in desktop runtime" >&2
