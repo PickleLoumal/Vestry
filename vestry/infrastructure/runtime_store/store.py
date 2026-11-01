@@ -470,8 +470,6 @@ class RuntimeStore:
             )
         """)
         await conn.execute(_tool_result_storage_migration_sql())
-
-        await conn.execute(_tool_result_storage_migration_sql())
         from vestry.vql.source_storage import SOURCE_STORAGE_SCHEMA
 
         await conn.execute(SOURCE_STORAGE_SCHEMA)
