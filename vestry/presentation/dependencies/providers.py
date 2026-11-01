@@ -85,10 +85,12 @@ def get_typesafe_client() -> TypeSafeClient:
     """Reuse connections for typing suggestions; credentials resolve per call."""
     import httpx
 
+    from vestry.infrastructure.clients.inference_transport import inference_http_client
     from vestry.infrastructure.clients.typesafe import TypeSafeClient
 
     return TypeSafeClient(
-        http=httpx.AsyncClient(
+        http=inference_http_client(
+            "typesafe",
             timeout=httpx.Timeout(8.0, connect=5.0),
             follow_redirects=False,
             limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),

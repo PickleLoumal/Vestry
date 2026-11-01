@@ -18,6 +18,7 @@ from vestry.runtime.online_session import (
     bind_online_session,
     clear_online_session,
     online_token,
+    online_username,
 )
 from vestry.runtime.provider_credentials import (
     provider_credentials_scope,
@@ -100,6 +101,166 @@ async def test_all_protocols_only_reach_cloud_with_fresh_user_token(
                 assert "x-api-key" not in wire.headers and "cookie" not in wire.headers
                 assert json.loads(wire.content) == {"state": "unaltered"}
                 assert int(wire.headers["content-length"]) == len(wire.content)
+
+
+@pytest.mark.asyncio
+async def test_managed_session_follows_chat_context_across_turns_tools_and_retries():
+    from vestry.infrastructure.ai_usage import ai_usage_scope
+
+    requests = []
+
+    def handle(request):
+        requests.append(request)
+        return httpx.Response(200, json={"ok": True})
+
+    async with inference_http_client(
+        "deepseek", transport=httpx.MockTransport(handle)
+    ) as client:
+        with ledger_owner_scope(OWNER):
+            bind_online_session(OWNER, token(), username="用户甲")
+            for run_id in ("turn-1", "turn-2"):
+                with ai_usage_scope(session_id="chat-1", run_id=run_id):
+                    for path in ("/responses", "/responses", "/v1/tools/search"):
+                        await client.post(
+                            "https://upstream.example" + path,
+                            json={"model": "deepseek-flash"},
+                            headers={
+                                "x-vestry-session-id": "stale-client-header",
+                                "x-vestry-username": "spoofed-name",
+                            },
+                        )
+            with ai_usage_scope(session_id="chat-2", run_id="turn-3"):
+                await client.post("https://upstream.example/responses", json={})
+            with ai_usage_scope(run_id="background-run"):
+                await client.post("https://upstream.example/responses", json={})
+            await client.post("https://upstream.example/responses", json={})
+
+    assert [r.headers.get("x-vestry-session-id") for r in requests] == [
+        *(["chat-1"] * 6),
+        "chat-2",
+        "background-run",
+        None,
+    ]
+    assert all("session_id" not in json.loads(r.content) for r in requests)
+    assert all(
+        r.headers["x-vestry-username"] == "%E7%94%A8%E6%88%B7%E7%94%B2"
+        for r in requests
+    )
+
+
+def test_online_username_follows_the_verified_profile_and_account_lifecycle():
+    other = "00000000-0000-0000-0000-000000000002"
+    with ledger_owner_scope(OWNER):
+        bind_online_session(OWNER, token(), username="alice")
+        assert online_username() == "alice"
+        bind_online_session(OWNER, token(generation=2), username="renamed-alice")
+        assert online_username() == "renamed-alice"
+        with ledger_owner_scope(other):
+            assert online_username() is None
+        bind_online_session(other, token(other), username="bob")
+        assert online_username() is None
+        with ledger_owner_scope(other):
+            assert online_username() == "bob"
+        bind_online_session(OWNER, token(expires=time.time() - 1), username="expired")
+        assert online_username() is None
+        clear_online_session()
+        assert online_username() is None
+
+
+@pytest.mark.asyncio
+async def test_login_and_profile_rename_update_the_usage_display_label(monkeypatch):
+    from uuid import UUID
+
+    from starlette.requests import Request
+    from starlette.responses import Response
+
+    from vestry.application.services.product_auth import ProductAuthUser
+    from vestry.presentation.dependencies.auth import CurrentUser
+    from vestry.presentation.routers import auth
+    from vestry.presentation.schemas.auth import UserProfileUpdateRequest
+
+    monkeypatch.setenv("VESTRY_SESSION_SECRET", "test-session-secret")
+    owner = UUID(OWNER)
+    user = CurrentUser(
+        id=owner,
+        username="alice",
+        display_name=None,
+        avatar_url=None,
+        is_admin=False,
+        via="supabase",
+    )
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/auth/session",
+            "scheme": "http",
+            "server": ("localhost", 8000),
+            "headers": [(b"authorization", f"Bearer {token()}".encode())],
+        }
+    )
+    with ledger_owner_scope(OWNER):
+        await auth.sync_user_session(request=request, response=Response(), user=user)
+        assert online_username() == "alice"
+        updated = ProductAuthUser(
+            id=owner,
+            username="renamed-alice",
+            display_name=None,
+            avatar_url=None,
+            is_admin=False,
+        )
+        facade = AsyncMock()
+        facade.update_profile.return_value = updated
+        monkeypatch.setattr(auth, "_product_auth_facade", lambda _: facade)
+        await auth.update_user_me(
+            body=UserProfileUpdateRequest(username="renamed-alice"),
+            user_write_header="1",
+            user=user,
+            memory=None,
+            automation_service=None,
+        )
+        assert online_username() == "renamed-alice"
+
+
+@pytest.mark.asyncio
+async def test_shared_typesafe_dependency_routes_each_actor_through_gateway(
+    monkeypatch,
+):
+    from tests.test_typesafe_client import RESPONSE, call
+    from vestry.infrastructure.clients import typesafe
+    from vestry.presentation.dependencies.providers import get_typesafe_client
+
+    monkeypatch.setattr(typesafe, "record_ai_usage", AsyncMock())
+    requests = []
+
+    def handle(request):
+        requests.append(request)
+        return httpx.Response(200, json=RESPONSE)
+
+    original_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kwargs: original_client(
+            **kwargs, transport=httpx.MockTransport(handle)
+        ),
+    )
+    get_typesafe_client.cache_clear()
+    client = get_typesafe_client()
+    try:
+        for owner in (OWNER, "00000000-0000-0000-0000-000000000002"):
+            fresh = token(owner)
+            bind_online_session(owner, fresh)
+            with ledger_owner_scope(owner):
+                assert (await call(client)).answers["category"].choice == "coffee"
+            assert str(requests[-1].url) == (
+                "https://inference.example/v1/inference/typesafe/systemone"
+            )
+            assert requests[-1].headers["authorization"] == f"Bearer {fresh}"
+            assert get_typesafe_client() is client
+    finally:
+        await client.aclose()
+        get_typesafe_client.cache_clear()
 
 
 @pytest.mark.asyncio
