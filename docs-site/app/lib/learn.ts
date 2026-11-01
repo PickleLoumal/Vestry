@@ -797,6 +797,80 @@ export const learnChapters: LearnChapter[] = [
           },
         ],
       },
+      {
+        number: "19",
+        title: "Review a receipt from your mailbox",
+        description:
+          "Follow a message and attachment into a read-only comparison with the ledger.",
+        slug: "review-a-gmail-receipt",
+        docsHref: "/docs/vestry-intelligence/gmail",
+        docsTitle: "Gmail",
+        introduction: [
+          "A receipt can tell you what a merchant charged. Your ledger tells you what you have already recorded. Start by bringing those two sources into the same review.",
+        ],
+        sections: [
+          {
+            title: "Connect and define the search",
+            paragraphs: [
+              "Open Plugins → Gmail, complete Google sign-in, and confirm the connected email address. Review the plugin’s enabled tools and approval preferences.",
+              "Ask for a specific sender, period, or subject. State that the job is read-only when you only want a comparison. Search snippets help locate messages; ask Vestry to read the relevant messages and continue through additional result pages when needed.",
+            ],
+          },
+          {
+            title: "Read the attachment as its own source",
+            paragraphs: [
+              "Open the message in the sidebar and retrieve the relevant attachment. Check the merchant, date, account currency, and whether the file describes a purchase, refund, or card repayment.",
+              "A scanned PDF needs page and table checks. A workbook needs its sheet, cells, and saved formulas examined. A filename alone does not establish the amount or the period.",
+            ],
+          },
+          {
+            title: "Compare before creating anything",
+            paragraphs: [
+              "Ask Vestry to find existing ledger matches and separate confirmed matches, possible duplicates, and missing records. Preserve unresolved differences.",
+              "If you authorize a correction, inspect the saved transaction afterward. Email permissions and financial approvals are separate; reading a receipt does not authorize sending mail or posting an expense.",
+            ],
+            takeaway:
+              "Keep the message, attachment, and saved transaction distinct so one purchase is recorded once.",
+          },
+        ],
+      },
+      {
+        number: "20",
+        title: "Build a workbook you can inspect",
+        description:
+          "Separate inputs, formulas, recalculation, and the published file.",
+        slug: "build-an-editable-workbook",
+        docsHref: "/docs/vestry-intelligence/spreadsheets",
+        docsTitle: "Spreadsheets",
+        introduction: [
+          "An editable workbook is useful when you want to explore assumptions after the conversation ends. Specify both what it should calculate and how its results should be checked.",
+        ],
+        sections: [
+          {
+            title: "Define the model before the formatting",
+            paragraphs: [
+              "Name the source period, accounts, currency, decision, and required sheets. Ask for actual ledger values, assumptions, and calculated outputs to remain distinguishable.",
+              "For a monthly budget, place adjustable income and spending assumptions in input cells and link totals and charts to them. Creating this file does not change the saved Vestry budget.",
+            ],
+          },
+          {
+            title: "Check formulas and fresh results",
+            paragraphs: [
+              "Ask for recalculation after edits and a check of important totals, error cells, and changed assumptions. A formula and its saved cached value are different evidence.",
+              "Vestry uses LibreOffice for supported recalculation and print previews. Complex Excel features can differ or fail to survive editing. Keep the original and require an explicit account of unsupported features.",
+            ],
+          },
+          {
+            title: "Inspect and keep the deliverable",
+            paragraphs: [
+              "Open the published PDF preview to review page breaks, charts, clipping, and labels. Download the XLSX to inspect and edit it in a compatible spreadsheet app.",
+              "A published artifact is a snapshot of its original inputs. Ask for a fresh dated update when the ledger changes, and download important files before deleting the conversation.",
+            ],
+            takeaway:
+              "A useful workbook makes its inputs editable, its calculations checkable, and its source date clear.",
+          },
+        ],
+      },
     ],
   },
 ];
