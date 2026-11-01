@@ -271,7 +271,7 @@ async def _memory_file_source(
 
 
 @router.get("/files", response_model=ListOutput)
-def list_memory_files(
+async def list_memory_files(
     current_user: CurrentUser = Depends(get_current_user),
     path: str | None = None,
     cursor: str | None = None,
@@ -280,10 +280,9 @@ def list_memory_files(
     from vestry.presentation.dependencies.providers import get_memories
 
     try:
-        return (
-            get_memories()
-            .files(str(current_user.id))
-            .list(ListArguments(path=path, cursor=cursor, max_results=max_results))
+        return await get_memories().query(
+            str(current_user.id),
+            ListArguments(path=path, cursor=cursor, max_results=max_results),
         )
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

@@ -235,6 +235,7 @@ def test_native_read_preserves_crlf_and_search_range(tmp_path):
         "start_line_number": 2,
         "content": "e2e first\r\n",
         "truncated": False,
+        "title": None,
     }
     assert files.search(
         SearchArguments(
@@ -295,10 +296,12 @@ def test_native_output_schema_is_declarative_without_second_validator(tmp_path):
     )
     definitions = memory_tools(service)
     compiled = compile_tool_execution_snapshot(ToolRegistry(tool_defs=definitions))
-    assert len(compiled.provider_tools()) == 5
+    assert len(compiled.provider_tools()) == 6
     note = next(tool for tool in definitions if tool.name == "memories_delete_page")
     assert note.results.validate_output is None
-    Draft202012Validator(dict(note.results.output_schema)).validate({})
+    Draft202012Validator(dict(note.results.output_schema)).validate(
+        {"id": "preferences/writing", "title": "Writing", "changes": []}
+    )
     # Codex keeps output_schema internal; it is not sent as a function field.
     assert "output_schema" not in note.render_tool()
 
@@ -321,24 +324,17 @@ def test_model_only_configuration_keeps_the_host_memory_tools_available(tmp_path
         "memories_search",
         "memories_save_page",
         "memories_delete_page",
+        "memories_organize",
     }
 
 
 @pytest.mark.asyncio
 async def test_native_handlers_accept_executor_call_identity(tmp_path):
-    from vestry.memories import wiki
-    from vestry.memories.workspace import ensure_layout
+    from vestry.memories.service import Memories
     from vestry.orchestrator.runtime_context import set_runtime_identity
 
-    ensure_layout(tmp_path)
-
-    async def edit_page(_user_id, request, *, page_id=None):
-        return wiki.save_page(tmp_path, request, page_id)
-
-    service = SimpleNamespace(
-        config=MemoryConfig(),
-        files=lambda _: LocalMemories(tmp_path),
-        edit_page=edit_page,
+    service = Memories(
+        root=tmp_path, runtime=None, control=None, providers=None, config=MemoryConfig()
     )
     definitions = {tool.name: tool for tool in memory_tools(service)}
     with set_runtime_identity(user_id="owner", session_id="thread"):

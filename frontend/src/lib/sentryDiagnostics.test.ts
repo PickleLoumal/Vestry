@@ -102,7 +102,7 @@ describe('real Sentry envelopes', () => {
     scope.captureException(new AggregateError([child], 'Suggestion task failed'), {
       captureContext: {
         contexts: {
-          operation: { request_id: 'request-large', a: { b: { c: { input: 'DEEP_CANARY' } } } },
+          operation: { request_headers: { Authorization: 'Bearer SESSION_CANARY' }, request_id: 'request-large', a: { b: { c: { input: 'DEEP_CANARY' } } } },
         },
       },
     })
@@ -112,6 +112,9 @@ describe('real Sentry envelopes', () => {
     const attachment = items.find(([header]) => header.type === 'attachment')?.[1] as Uint8Array
     const diagnostic = JSON.parse(new TextDecoder().decode(attachment))
     expect(diagnostic.operation.a.b.c.input).toBe('DEEP_CANARY')
+    expect(diagnostic.operation.request_headers.Authorization).toBe('[Filtered]')
+    expect(JSON.stringify(event)).not.toContain('SESSION_CANARY')
+    expect(new TextDecoder().decode(attachment)).not.toContain('SESSION_CANARY')
     expect(diagnostic.exception_details.exceptions[0].api_error.details).toContain('原始证据')
     expect(diagnostic.exception_details.exceptions[0].api_error.details).toContain('[Diagnostic truncated]')
     expect(attachment.byteLength).toBeLessThanOrEqual(DIAGNOSTIC_MAX_BYTES)

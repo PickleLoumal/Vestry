@@ -5,12 +5,14 @@ from __future__ import annotations
 import hashlib
 import re
 from functools import partial
+from urllib.parse import quote
 
 import httpx
 
 from vestry.config import settings
+from vestry.infrastructure.ai_usage import current_ai_usage_context
 from vestry.ledger.tenancy import get_ledger_owner_user_id
-from vestry.runtime.online_session import online_token
+from vestry.runtime.online_session import online_token, online_username
 
 
 def managed_inference() -> bool:
@@ -85,6 +87,14 @@ async def route_request(provider: str, request: httpx.Request) -> None:
     # Never forward local provider keys, OAuth, cookies, gateway-control headers
     # or arbitrary base URLs. The cloud owns upstream routing and credentials.
     headers = {"authorization": f"Bearer {token}", "content-type": "application/json"}
+    usage_context = current_ai_usage_context()
+    # Chat calls share their durable thread ID, including nested tools and retries.
+    # Background workflows without a chat thread share their existing run ID.
+    session_id = usage_context.session_id or usage_context.run_id
+    if session_id:
+        headers["x-vestry-session-id"] = session_id
+    if username := online_username():
+        headers["x-vestry-username"] = quote(username, safe="")
     for name in ("content-length", "transfer-encoding"):
         if name in request.headers:
             headers[name] = request.headers[name]

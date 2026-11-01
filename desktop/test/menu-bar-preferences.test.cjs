@@ -33,12 +33,7 @@ test('menu bar uses Electron native Tray/Menu behind the trusted preload bridge'
   assert.match(main, /label: 'Transactions'/)
   // Update menu actions are exercised through the actual menu callback in
   // updater-startup.test.cjs, including recovery after initialization failure.
-  assert.match(updater, /checkForUpdates: \(\) => check\(true\)/)
-  assert.match(updater, /You’re using the latest version of Vestry/)
-  assert.ok(
-    updater.indexOf('autoUpdater.channel = policy.feedChannel') <
-      updater.indexOf('autoUpdater.allowDowngrade = policy.allowDowngrade')
-  )
+  assert.match(updater, /native\.checkForUpdates\(\)/)
   assert.match(main, /sublabel: transaction\.accountName/)
   assert.match(main, /label: 'Quit Vestry',\s+accelerator: 'CommandOrControl\+Q'/)
   assert.match(preload, /ipcRenderer\.invoke\('menu-bar:preferences:set'/)

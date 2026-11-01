@@ -161,6 +161,11 @@ const DIAGNOSTIC_MAX_CHARS = 64 * 1024
 const DIAGNOSTIC_MAX_STRING = 16 * 1024
 const DIAGNOSTIC_MAX_ENTRIES = 128
 const TRUNCATED = '[Diagnostic truncated]'
+const CREDENTIAL_FIELDS = new Set([
+  'authorization', 'proxyauthorization', 'cookie', 'setcookie',
+  'apikey', 'accesstoken', 'refreshtoken', 'password', 'clientsecret',
+])
+const isCredentialField = (key: string) => CREDENTIAL_FIELDS.has(key.toLowerCase().replace(/[-_]/g, ''))
 
 export function diagnosticValue(value: unknown, seen = new WeakSet<object>()): unknown {
   let nodes = DIAGNOSTIC_MAX_NODES
@@ -180,6 +185,10 @@ export function diagnosticValue(value: unknown, seen = new WeakSet<object>()): u
     seen.add(value)
     try {
       if (value instanceof Date) return Number.isNaN(value.getTime()) ? '[Invalid Date]' : value.toISOString()
+      // Headers and form fields can also arrive as [name, value] entries.
+      if (Array.isArray(value) && value.length === 2 && typeof value[0] === 'string' && isCredentialField(value[0])) {
+        return [value[0], '[Filtered]']
+      }
       if (Array.isArray(value) || value instanceof Map || value instanceof Set) {
         const result: unknown[] = []
         const values = value instanceof Map ? value.entries() : value.values()
@@ -199,7 +208,7 @@ export function diagnosticValue(value: unknown, seen = new WeakSet<object>()): u
         if (!descriptor) return
         const name = text(key)
         Object.defineProperty(result, name, { enumerable: true, configurable: true, writable: true,
-          value: 'value' in descriptor ? visit(descriptor.value, depth + 1) : '[Accessor]' })
+          value: isCredentialField(key) ? '[Filtered]' : 'value' in descriptor ? visit(descriptor.value, depth + 1) : '[Accessor]' })
         count += 1
       }
       // Error identity/cause survives even if its payload consumes the budget.
@@ -236,6 +245,9 @@ export function enrichSentryEvent(event: RecordValue, hint: SentryHint = {}): Re
 }
 
 function enrichBoundedSentryEvent(event: RecordValue, hint: SentryHint = {}): RecordValue {
+  for (const key of ['request', 'extra', 'breadcrumbs']) {
+    if (event[key] !== undefined) event[key] = diagnosticValue(event[key])
+  }
   // Restore per-capture data before SDK depth/breadth normalization loses it.
   event.contexts = {
     ...record(diagnosticValue(event.contexts)),

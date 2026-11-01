@@ -1,75 +1,79 @@
 # Desktop updates
 
 One signed application version owns Electron, frontend, Python and dependency
-versions. electron-updater 6.8.9 supplies download/hash/signature validation and
-Squirrel.Mac supplies native installation. Do not replace this with another runtime
-code loader or an application-owned installer.
+versions. On macOS, Sparkle 2.10.1 owns checks, downloads, Ed25519 verification,
+installation and the standard update UI. There is no application-owned installer
+or custom update window.
 
-## State ownership
+## Native macOS presentation and ownership
 
-`updater.ts`: idle → checking → downloading → staging → ready → draining →
-handing-off. The wrapper's update-downloaded only identifies the cached archive;
-macOS native update-downloaded establishes readiness. Events for another candidate
-are ignored. One check/download promise and one install promise prevent concurrent
-operations. An asynchronous failure releases installation state and restores the
-runtime. Security/permission errors suspend background retries; transient failures
-back off. Manual retry is available. Sleep resume and periodic checks share the
-same owner. The default release-check interval is one hour.
+`native/sparkle/updater.mm` is a Node-API module loaded in Electron's main
+process. It creates `SPUStandardUpdaterController` with Sparkle's standard user
+driver and no user-driver delegate. Sparkle owns all layout, typography, buttons,
+release-note rendering, progress, cancellation, skipping and reminders.
+`src/updater.ts` projects native delegate events to Settings and diagnostic logs;
+it does not download or install updates. Download byte progress is displayed by
+Sparkle; the Settings projection only records the download phase.
 
-Main-process bootstrap defers updater initialization and shares its promise with
-the settings IPC read. Settings therefore wait for initialization instead of
-storing a transient unsupported snapshot. The native dynamic import of
-`electron-updater` must read `default.autoUpdater`: its CommonJS getter is not a
-named ESM export. Initialization failures are reported separately from development
-builds and installations that explicitly disable updates.
+Both the application menu and Settings call the same native controller. Manual
+checks reopen Sparkle's active window. Sparkle's scheduler owns automatic checks
+and downloads. There is no second Electron/Squirrel updater in the running app.
+`electron-updater` remains a development dependency solely to test the feed that
+already-released legacy clients consume.
 
-Only an in-flight initialization is cached. Failure releases it and schedules
-the same initializer after 30 seconds, with exponential backoff capped at five
-minutes. A manual check cancels that delay and joins any active initialization;
-there is still only one updater controller. Failure publishes a retryable status,
-the native menu remains actionable, and Settings exposes Retry update check.
-Successful recovery unlocks an already-mounted settings page. Shutdown prevents
-initialization retries from creating a controller and clears pending retry timers.
+Sparkle persists automatic-check/download preferences in native user defaults.
+The old JSON preferences are imported once; later launches read Sparkle's values.
+Native checkbox changes update the existing Settings IPC mirror. The existing
+JSON file continues to persist the selected beta/stable channel. Channel changes
+are rejected while an update session is active. Previous custom-window skipped
+versions are not imported; Sparkle owns new skip/reminder decisions.
 
-Background download and native preparation follow the automatic-download preference.
-On macOS, manual checks open the AppKit update window and present the version and
-release notes before downloading. The same window shows download bytes/progress,
-native preparation, and Install and Relaunch. Ordinary quit still installs a
-prepared update without relaunching. Clicking install performs no network lookup
-for a newer candidate. A small journal records prepared
-versions; only a matching bundle whose backend reaches readiness confirms success.
-The journal is diagnostic, never authority to bypass native readiness on relaunch.
+The standard installer asks NSApplication to quit. Electron's existing
+`bindQuitLifecycle` drains the runtime and can veto termination during data
+operations. The Sparkle controller stays alive through application exit so
+install-on-quit continues to work. A prepared-version journal remains diagnostic;
+only a matching new bundle whose backend reaches readiness confirms success.
 
-## Native macOS presentation
+Startup is deferred until the renderer bootstrap. Settings reads await that
+same initialization. Failed initialization is reported distinctly from a
+non-packaged development build and retried with the existing bounded backoff.
+Development runs intentionally do not load the native updater or replace the
+source/development Electron installation.
 
-`native/update-ui/main.swift` uses AppKit controls in a small accessory application.
-`native-update-ui.ts` exchanges JSON lines over its private stdin/stdout pipes.
-The helper owns presentation only; `updater.ts` remains the single owner of
-checking, downloads, cancellation, native readiness and installation. There is no
-Sparkle feed or second installer. The helper starts only when a window is needed,
-uses the host app's icon, follows the system appearance, and exits when the parent
-pipe closes. A helper failure does not reset a download or installation.
+## Packaging and publication
 
-Both the application menu and Settings can reopen the active native window.
-macOS suppresses the renderer update Toast. The native automatic-download checkbox
-writes the existing preferences file and notifies an open Settings page.
-Skip This Version persists independently per channel in `skipped-updates.json`;
-manual checks can still show that version. Remind Me Later suppresses prompts for
-that candidate for the current app session. Cancel while checking dismisses that
-check's result and prevents it from starting a download; Cancel while downloading
-uses electron-updater's CancellationToken and returns to an undownloaded candidate.
-Native staging cannot be cancelled and offers Close instead.
+`native/sparkle/release.json` pins the official distribution and SHA-256.
+`fetch-sparkle.sh` verifies the archive. `prepare-sparkle.sh` builds the ABI-stable
+Node-API module, copies Sparkle with its symlinks, and includes its license.
+`configure-sparkle.cjs` runs after packaging and before signing; it embeds the
+production `SUPublicEDKey`, feed URL and initial defaults. The signing scan covers
+Sparkle's nested XPC bundles as well as its framework and native executables.
 
-`prepare-resources.sh` compiles the helper for the build architecture with macOS 12
-as its deployment target. electron-builder includes the helper app under
-`Resources/native`; the existing recursive Mach-O/bundle signing pass signs it
-before the enclosing application. `prepare-update-manifest.mjs` embeds the complete
-version's canonical changelog in `releaseNotes`, without build provenance text.
-Older manifests without notes show an explicit unavailable message.
+The release workflow requires `SPARKLE_PUBLIC_KEY` and `SPARKLE_PRIVATE_KEY`.
+The private key is passed to Sparkle's official `sign_update` tool over stdin.
+`prepare-sparkle-appcast.mjs` independently verifies the resulting archive
+signature against the key embedded in the candidate app before writing
+`appcast.xml`. The appcast uses immutable versioned ZIP URLs and native Markdown
+release notes. It is uploaded to both the version release and `channel-beta` or
+`channel-stable`, with read-back verification.
 
-Source tests and Swift type checking do not establish rendered layout, signing,
-or installed-upgrade acceptance. Validate all native phases in a built app, then
-run the existing signed upgrade drill before release.
+The existing percentage rollout remains a percentage: the appcast carries
+`vestry:rolloutPercentage`, and a persistent native random bucket gates the item
+through Sparkle's `shouldProceedWithUpdate` delegate. It is not translated to
+Sparkle's different, time-based phased-rollout setting. A migration gets a new
+Sparkle cohort bucket.
+
+Keep publishing `beta-mac.yml`/`latest-mac.yml` and ZIP blockmaps for released
+Squirrel clients. This is the named compatibility consumer; remove those assets
+and the legacy feed tests only when support for all pre-Sparkle versions ends.
+The published-baseline drill detects the baseline engine: legacy clients must
+still demonstrate their differential download; Sparkle clients must install the
+signed ZIP. Both paths verify installed version, Apple signature, ledger/upload
+retention and healthy-boot receipt. Sparkle delta generation is not enabled.
+
+Native syntax checks and adapter tests do not establish Electron native-module
+loading, rendered windows, signing/notarization or installed upgrades. A signed
+packaged run must validate those boundaries before release.
 
 ## Runtime lifecycle
 
@@ -115,26 +119,25 @@ requires reopening rather than starting code from an uncertain installation.
 ## Validation
 
 Tests load TypeScript in memory without creating a product build. Coverage includes
-native-vs-wrapper readiness, repeated events, install single flight, no restart
-network requests, asynchronous native failure recovery, busy exit cancellation,
-retaining the current backend PID, orderly launcher/child shutdown, real Uvicorn
-SIGTERM return, channel feed resolution and old-patch inclusion.
+native event projection, Settings preferences, startup retries, update receipt
+recording, busy exit cancellation, orderly runtime shutdown, appcast XML and
+Ed25519 verification, signing discovery and legacy feed resolution.
 
-The startup regression harness executes the production initializer and settings
-IPC callback with the real `electron-updater` dependency and native dynamic
-imports. Only Electron's host services are mocked, so CommonJS interoperability
-and settings reads during initialization are covered before release.
+The startup regression harness executes the production initializer, menu and
+settings IPC callback with a native binding fixture. Native compilation and
+packaged acceptance are separate checks.
 
 `e2e-full-update.mjs <isolated-app> <artifacts> <home> <probe> <old-version>
 <new-version> <quit|install>` drives an explicitly isolated signed-package drill.
 Use a `com.vestry.upgradeprobe.*` bundle identifier and a signed test-only entry
 that restores the isolated home after native relaunch. Configure an explicit
 fixture API credential; the product does not enable development bearer fallback.
-The E2E public updater config also isolates downloads: electron-updater does not
-derive its cache from Electron userData. Reserve space on both the bundle volume
-and the system volume used by Squirrel staging and rollback.
+The drill uses an isolated data home and a loopback appcast with the unchanged
+signed candidate archive. Legacy baselines also isolate their electron-updater
+cache. Reserve space on both the bundle volume and system temporary volume.
 It verifies automatic readiness, both exit modes, preserved ledger/upload data,
-checksums, application signature integrity and differential transfer. Python session
+checksums and application signature integrity. Legacy baselines additionally
+verify differential transfer. Python session
 probes use both `-I` and `-B`: isolated mode ignores cache environment variables,
 so bytecode must be disabled explicitly to keep the signed bundle immutable. It requires prepared signed packages; running
 unit tests does not establish installed upgrade success. Published migration and
@@ -157,5 +160,6 @@ explicit Restart to Update remains a separate isolated-signing drill. Neither
 fixture evidence nor clean-install success proves an unmodified public upgrade.
 
 Research: [Linear](https://linear.app/docs/get-the-app),
-[Electron autoUpdater](https://www.electronjs.org/docs/latest/api/auto-updater).
+[Sparkle programmatic setup](https://sparkle-project.org/documentation/programmatic-setup/),
+[Sparkle publishing](https://sparkle-project.org/documentation/publishing/).
 REA observations and limitations are retained in the 20261019 audit artifact.

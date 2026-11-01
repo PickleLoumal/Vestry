@@ -216,3 +216,61 @@ References:
 - https://developers.cloudflare.com/ai-gateway/configuration/custom-providers/
 - https://developers.cloudflare.com/ai-gateway/configuration/custom-costs/
 - https://api-docs.deepseek.com/quick_start/pricing/
+
+## Named user usage and sessions — 2026-11-01
+
+Worker version `1c0522a3-30aa-4a90-9a87-d281e40b7799` accepts
+`x-vestry-session-id` and percent-encoded `x-vestry-username` from the managed
+Python transport. The transport reads the existing chat usage context and the
+signed-in product profile. Chat turns, nested tools and retries share the
+durable chat ID; a background workflow without a chat uses its existing run ID.
+Changing the product username updates the online display label immediately.
+
+The Worker always derives `user_id` from its verified JWT. `username` is only a
+display label, never an authorization field. Metadata now contains `user_id`,
+`username`, `session_id`, `operation`, and (for DeepSeek) `pricing_version`.
+`provider` is already a native Gateway dimension and no longer consumes a
+custom metadata entry. The maximum is still five. Payload logging remains off.
+
+**Dashboard identity selection matters:** in User Insights, change the identity
+selector from **Auto — Cloudflare user ID** to the custom metadata key
+`user_id` (stable identity) or `username` (readable label). Without Cloudflare
+Access the automatic identity dimensions are empty; adding custom metadata
+does not change that selector. Selecting `username` was visually confirmed by
+the user's screenshot showing the two named test users and their exact totals.
+Use `user_id` for stable historical/account aggregation; usernames can change
+and are not an authorization key.
+
+The real two-account check used five native DeepSeek Responses calls, including
+SSE. Cloudflare's server-side aggregates matched the provider responses:
+
+| Disposable test user | Requests | Input tokens | Output tokens | Estimated USD cost |
+| --- | ---: | ---: | ---: | ---: |
+| 用量验收甲 | 2 | 75 | 2 | 0.00001245 |
+| 用量验收乙 | 3 | 112 | 3 | 0.00001860 |
+
+Each user's names, request count, token counts, cost and custom session-ID set
+were checked independently. The grouped totals matched an independent
+gateway-total query, with `sampleInterval = 1`. Auth sessions were revoked,
+both test users were deleted and their absence read back; temporary credentials
+were removed. Evidence: `artifacts/inference-user-sessions-20261101/`.
+
+`scripts/cloudflare_ai_usage.py` provides the same read-only report using
+`CLOUDFLARE_API_TOKEN` and explicit custom metadata dimensions. It groups by UUID
+and lists observed usernames, so a rename does not silently create a new user.
+Use timezone-aware minute-aligned start/end bounds: the request dataset records
+minute buckets. It reconciles all per-user totals against the gateway total.
+
+Limits:
+
+- Older requests retain their original `user_id`; those can still be mapped to
+  users, but they do not acquire a historical `username` or `session_id`.
+- Existing installed clients need the updated Python transport to send the new
+  labels. Deploying the Worker alone cannot update their local code. No desktop
+  package was built or released in this change.
+- The dashboard's native **Sessions** column still showed zero in the user's
+  screenshot. Custom session IDs and their one-/two-session grouping were
+  verified through the API; the native session-analysis column was not accepted
+  as working. No Access login or prompt classification was enabled.
+- Previous deployment probes remain in historical analytics even after their
+  temporary auth accounts are deleted. Those histories were not deleted.

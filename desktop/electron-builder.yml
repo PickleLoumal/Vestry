@@ -20,9 +20,17 @@ files:
   - "!**/*.map"
   - package.json
 
+afterPack: ./scripts/configure-sparkle.cjs
+
+extraFiles:
+  - from: resources/frameworks/Sparkle.framework
+    to: Frameworks/Sparkle.framework
+
 extraResources:
-  - from: resources/native
-    to: native
+  - from: resources/native/vestry-sparkle.node
+    to: native/vestry-sparkle.node
+  - from: resources/native/Sparkle-LICENSE
+    to: native/Sparkle-LICENSE
   - from: assets
     to: menubar
   - from: resources/backend

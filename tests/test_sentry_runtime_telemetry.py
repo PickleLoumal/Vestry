@@ -132,8 +132,8 @@ async def test_runtime_tool_issues_logs_and_spans_keep_concurrent_identity(
         return
     serialized = json.dumps(items, default=str)
     assert SECRET in serialized
-    # Tool payloads stay in canonical result stores; diagnostic logs retain keys.
-    assert PAYLOAD not in serialized
+    # Failed invocations retain inputs; successful bodies stay in proof stores.
+    assert PAYLOAD in serialized
     assert 'argument_keys' in serialized
     assert 'result_keys' in serialized
     events = [payload for kind, payload in items if kind == "event"]
@@ -161,6 +161,7 @@ async def test_runtime_tool_issues_logs_and_spans_keep_concurrent_identity(
             "username": f"beta-{number}",
             "name": f"User {number}",
         }
+        assert event["contexts"]["log"]["arguments"] == {"prompt": PAYLOAD}
         assert event["tags"]["session_id"] == f"session-{number}"
         assert event["release"] == "vestry@test"
         assert event["contexts"]["log"]["code.function.name"].endswith("handler")

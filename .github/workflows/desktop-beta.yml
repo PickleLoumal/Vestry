@@ -307,6 +307,8 @@ jobs:
           SUPABASE_PUBLISHABLE_KEY_VALUE: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
           RENDERER_DSN: ${{ secrets.VITE_SENTRY_DSN }}
           RELEASES_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
+          SPARKLE_PUBLIC_KEY: ${{ secrets.SPARKLE_PUBLIC_KEY }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
           set -euo pipefail
           test "$(uname -m)" = "arm64" || {
@@ -319,7 +321,7 @@ jobs:
             "$SENTRY_DESKTOP_DSN_VALUE" "$SENTRY_SIDECAR_DSN_VALUE" \
             "$CERTIFICATE_PASSWORD" "$APPLE_KEY" "$APPLE_KEY_ID" "$APPLE_ISSUER" \
             "$SUPABASE_URL_VALUE" "$SUPABASE_PUBLISHABLE_KEY_VALUE" \
-            "$RENDERER_DSN" "$RELEASES_TOKEN"; do
+            "$RENDERER_DSN" "$RELEASES_TOKEN" "$SPARKLE_PUBLIC_KEY" "$SPARKLE_PRIVATE_KEY"; do
             test -n "$value" || { echo "A required desktop release secret is missing" >&2; exit 1; }
           done
 
@@ -493,6 +495,7 @@ jobs:
       - name: Build and sign macOS application
         if: steps.notarization-resume.outputs.restored != 'true'
         env:
+          SPARKLE_PUBLIC_KEY: ${{ secrets.SPARKLE_PUBLIC_KEY }}
           VESTRY_CODESIGN_CONCURRENCY: "4"
           VESTRY_TIMESTAMP_NETWORK_INTERFACE: ${{ inputs.timestamp_network_interface || '' }}
           CSC_KEYCHAIN: ${{ steps.signing-keychain.outputs.path }}
@@ -536,6 +539,8 @@ jobs:
             --publish never
 
       - name: Validate update metadata and staged rollout
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
           set -euo pipefail
           manifest="desktop/release/$([[ "$RELEASE_CHANNEL" == "stable" ]] && echo latest || echo beta)-mac.yml"
@@ -545,6 +550,9 @@ jobs:
             "$manifest" \
             "$RELEASE_VERSION" \
             "$UPDATE_ROLLOUT_PERCENTAGE"
+          sparkle="$(bash desktop/scripts/fetch-sparkle.sh)"
+          node desktop/scripts/prepare-sparkle-appcast.mjs "$manifest" \
+            desktop/release/mac-arm64/Vestry.app "$sparkle/bin/sign_update" "$RELEASE_REPOSITORY"
 
       - name: Verify release artifacts
         run: |
@@ -572,6 +580,9 @@ jobs:
           test -f "desktop/release/Vestry-${RELEASE_VERSION}-arm64.dmg"
           test -f "desktop/release/Vestry-${RELEASE_VERSION}-arm64.zip"
           update_config="$app_resources/app-update.yml"
+          test -f "$app_resources/native/vestry-sparkle.node"
+          test -f "$app_resources/../Frameworks/Sparkle.framework/Sparkle"
+          plutil -extract SUPublicEDKey raw -o /dev/null "$app_resources/../Info.plist"
           test -f "$update_config"
           grep -Fx "provider: github" "$update_config"
           grep -Fx "owner: PickleLoumal" "$update_config"
@@ -738,6 +749,7 @@ jobs:
             "desktop/release/Vestry-${RELEASE_VERSION}-arm64.zip"
             "desktop/release/Vestry-${RELEASE_VERSION}-arm64.zip.blockmap"
             "desktop/release/${manifest}"
+            "desktop/release/appcast.xml"
           )
           if gh release view "$tag" --repo "$RELEASE_REPOSITORY" >/dev/null 2>&1; then
             # Existing versioned binaries are immutable; retries may only fill
@@ -747,7 +759,7 @@ jobs:
             trap 'rm -rf "$verify"' EXIT
             for asset in "${assets[@]}"; do
               name="$(basename "$asset")"
-              if [[ "$name" == "$manifest" ]]; then continue; fi
+              if [[ "$name" == "$manifest" || "$name" == "appcast.xml" ]]; then continue; fi
               if echo "$existing" | grep -Fxq "$name"; then
                 gh release download "$tag" --repo "$RELEASE_REPOSITORY" --pattern "$name" --dir "$verify"
                 cmp "$asset" "$verify/$name"
@@ -755,7 +767,7 @@ jobs:
                 gh release upload "$tag" "$asset" --repo "$RELEASE_REPOSITORY"
               fi
             done
-            gh release upload "$tag" "desktop/release/${manifest}" --clobber --repo "$RELEASE_REPOSITORY"
+            gh release upload "$tag" "desktop/release/${manifest}" "desktop/release/appcast.xml" --clobber --repo "$RELEASE_REPOSITORY"
             if [[ "$RELEASE_CHANNEL" == "stable" ]]; then
               gh release edit "$tag" --repo "$RELEASE_REPOSITORY" \
                 --draft=false --prerelease=false --latest --title "Vestry ${tag}" \
@@ -791,11 +803,13 @@ jobs:
           if ! gh release view "$channel_tag" --repo "$RELEASE_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$channel_tag" --repo "$RELEASE_REPOSITORY" --prerelease --latest=false --title "${RELEASE_CHANNEL} updater feed" --notes "Channel metadata; application artifacts live in immutable version releases."
           fi
-          gh release upload "$channel_tag" "$output" --clobber --repo "$RELEASE_REPOSITORY"
+          gh release upload "$channel_tag" "$output" "desktop/release/appcast.xml" --clobber --repo "$RELEASE_REPOSITORY"
           verify="${RUNNER_TEMP}/vestry-channel-readback"
           mkdir -p "$verify"
           gh release download "$channel_tag" --repo "$RELEASE_REPOSITORY" --pattern "$manifest" --dir "$verify" --clobber
           cmp "$output" "$verify/$manifest"
+          gh release download "$channel_tag" --repo "$RELEASE_REPOSITORY" --pattern appcast.xml --dir "$verify" --clobber
+          cmp desktop/release/appcast.xml "$verify/appcast.xml"
 
       - name: Finalize immutable source tag
         run: |

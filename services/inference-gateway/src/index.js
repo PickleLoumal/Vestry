@@ -205,7 +205,21 @@ export function createGateway({
       // Identity comes only from the verified Supabase JWT. Never forward
       // client gateway headers: they could change attribution or log payloads.
       headers['cf-aig-authorization'] = `Bearer ${env.CF_AIG_TOKEN}`
-      headers['cf-aig-metadata'] = JSON.stringify({ user_id: userId, provider, operation })
+      // Provider is already a native Gateway dimension; leave a metadata slot
+      // for the product username so DeepSeek still fits the five-entry limit.
+      const metadata = { user_id: userId, operation }
+      // This labels a conversation; it never supplies the authenticated identity.
+      // Older installed clients without the header can still make requests.
+      const sessionId = request.headers.get('x-vestry-session-id')?.trim()
+      if (sessionId) metadata.session_id = sessionId
+      const encodedUsername = request.headers.get('x-vestry-username')
+      if (encodedUsername) {
+        try {
+          metadata.username = decodeURIComponent(encodedUsername)
+        } catch {
+          return error(400, 'invalid_username_encoding')
+        }
+      }
       headers['cf-aig-collect-log'] = 'true'
       headers['cf-aig-collect-log-payload'] = 'false'
       headers['cf-aig-skip-cache'] = 'true'
@@ -216,10 +230,9 @@ export function createGateway({
         const pricing = deepSeekGatewayCost(model)
         if (!pricing) return error(503, 'model_pricing_unavailable')
         headers['cf-aig-custom-cost'] = JSON.stringify(pricing.rates)
-        headers['cf-aig-metadata'] = JSON.stringify({
-          user_id: userId, provider, operation, pricing_version: pricing.version,
-        })
+        metadata.pricing_version = pricing.version
       }
+      headers['cf-aig-metadata'] = JSON.stringify(metadata)
       if (operation === 'chat-completions' && body.stream === true) {
         body.stream_options = { ...body.stream_options, include_usage: true }
       }

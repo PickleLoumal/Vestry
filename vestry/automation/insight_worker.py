@@ -17,8 +17,9 @@ from vestry.automation.service import AutomationService
 from vestry.domain.financial_metrics import SavingsRate
 from vestry.infrastructure.ai_usage import ai_usage_scope
 from vestry.infrastructure.clients.llm import AsyncLLMClient
+from vestry.ledger.analysis_scope import FinancialAnalysisScope
 from vestry.ledger.business_date import actor_timezone_scope, ledger_business_date
-from vestry.ledger.cashflow_windows import CashFlowWindowMode
+from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
 from vestry.ledger.currencies import quantize_currency_amount
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
@@ -37,10 +38,15 @@ logger = get_logger(__name__)
 async def read_financial_context(
     repo: LedgerAnalyticsRepository, day: date
 ) -> dict[str, Any]:
-    flows, payments = await asyncio.gather(
-        repo.get_monthly_cashflow(
-            months=3, window_mode=CashFlowWindowMode.COMPLETE_MONTHS, as_of=day
+    scope = FinancialAnalysisScope.create(
+        ledger_id=await repo.resolved_ledger_id(),
+        reporting_currency=await repo.get_reporting_currency(),
+        window=CashFlowWindow.resolve(
+            months=3, mode=CashFlowWindowMode.COMPLETE_MONTHS, as_of=day
         ),
+    )
+    flows, payments = await asyncio.gather(
+        repo.get_monthly_cashflow(scope=scope),
         repo.get_resilience_floor_inputs(as_of=day),
     )
     currency = payments["currency"]

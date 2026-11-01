@@ -61,6 +61,56 @@ def service(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_edit_tools_keep_their_published_diff_out_of_model_context(service):
+    from vestry.memories.tools import memory_tools
+    from vestry.orchestrator.runtime_context import set_runtime_identity
+
+    tools = {tool.name: tool for tool in memory_tools(service)}
+    save = tools["memories_save_page"]
+    delete = tools["memories_delete_page"]
+    with set_runtime_identity(user_id="actor", session_id="thread"):
+        created = await save.custom_handler(
+            request(body="Original preference.").model_dump()
+        )
+        assert created["changes"][0]["kind"] == "added"
+        edited = await save.custom_handler(
+            {
+                **request(body="Corrected preference.").model_dump(),
+                "page_id": created["id"],
+            }
+        )
+        change = edited["changes"][0]
+        assert change["id"] == created["id"]
+        assert change["kind"] == "updated"
+        assert "-Original preference." in change["diff"]
+        assert "+Corrected preference." in change["diff"]
+        assert "Original preference." in change["body_before"]
+        assert "Corrected preference." in change["body_after"]
+        assert "changes" not in save.results.model_projector(edited)
+        citation = edited["citation"]
+        raw = service.files("actor").read(ReadArguments(path=citation["path"]))[
+            "content"
+        ]
+        assert (
+            "\n".join(
+                raw.splitlines()[citation["line_start"] - 1 : citation["line_end"]]
+            ).strip()
+            == edited["body"]
+        )
+        assert save.results.model_projector(edited)["body"].startswith(
+            f"L{citation['line_start']}: Corrected preference."
+        )
+        removed = await delete.custom_handler({"page_id": created["id"]})
+        assert removed["title"] == created["title"]
+        assert removed["changes"][0]["kind"] == "deleted"
+        assert "-Corrected preference." in removed["changes"][0]["diff"]
+        assert "changes" not in delete.results.model_projector(removed)
+        # Replay uses the captured revision even after the page is deleted.
+        assert edited["changes"] == [change]
+        assert change["kind"] == "updated"
+
+
+@pytest.mark.asyncio
 async def test_read_pins_revision_and_untouched_blobs_are_reused(service):
     page = await service.edit_page("actor", request())
     untouched = await service.edit_page(
@@ -385,12 +435,23 @@ async def test_extraction_failure_cannot_report_completed(service, monkeypatch, 
     if manual:
         status = wiki.WikiOrganization(id="manual")
         assert await service.organize("actor", status) == "partial"
+        assert status.stage == "failed"
+        assert status.detail == (
+            "Processed available conversations; 1 conversation pending"
+        )
     else:
         service._online_user_ids = lambda: ("actor",)
         await service.run_startup("actor", "current")
-        status = service.organization("actor")
-    assert status.stage == "failed"
-    assert status.detail == "Processed available conversations; 1 conversation pending"
+        # No successful extraction means consolidation never starts. Its status
+        # must not be fabricated; the extraction job owns the durable failure.
+        assert service.organization("actor") is None
+    job = next(
+        row for row in service.store("actor").status()["jobs"]
+        if row["job_key"] == "source"
+    )
+    assert job["last_error"] == "Provider rejected"
+    assert job["last_success_watermark"] is None
+    assert job["status"] != "done"
     assert not wiki.pages(service.files("actor").root)
 
 

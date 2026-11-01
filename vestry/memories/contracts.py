@@ -43,14 +43,30 @@ class LineWindowMatch(MemoryArguments):
 
 
 class SearchArguments(MemoryArguments):
-    queries: list[str] = Field(min_length=1)
+    queries: list[str] = Field(
+        default_factory=list,
+        description=("Text to find. May be empty when selecting messages by role."),
+    )
     match_mode: (
         Annotated[
             AnyMatch | SameLineMatch | LineWindowMatch, Field(discriminator="type")
         ]
         | None
     ) = None
-    path: str | None = None
+    path: str | list[str] | None = Field(
+        default=None,
+        description=(
+            "One directory/file, or exact paths selected from memories_list. "
+            "Search selected conversations together in one call."
+        ),
+    )
+    role: Literal["user", "assistant"] | None = Field(
+        default=None,
+        description=(
+            "Select conversation messages without searching JSON syntax. "
+            "Only valid for sessions/ sources."
+        ),
+    )
     cursor: str | None = None
     context_lines: int | None = Field(default=None, ge=0)
     case_sensitive: bool | None = None
@@ -82,6 +98,13 @@ EXTRACTION_OUTPUT_SCHEMA = {
 class MemoryEntry(MemoryArguments):
     path: str
     entry_type: Literal["file", "directory"]
+    title: str | None = None
+    updated_at: str | None = Field(
+        default=None,
+        description=(
+            "Last conversation update included in this source snapshot, in UTC."
+        ),
+    )
 
 
 class ListOutput(MemoryArguments):
@@ -101,6 +124,7 @@ class ReadOutput(MemoryArguments):
 
 class SearchMatch(MemoryArguments):
     path: str
+    title: str | None = None
     match_line_number: int
     content_start_line_number: int
     content: str
@@ -110,7 +134,9 @@ class SearchMatch(MemoryArguments):
 class SearchOutput(MemoryArguments):
     queries: list[str]
     match_mode: AnyMatch | SameLineMatch | LineWindowMatch
-    path: str | None
+    path: str | list[str] | None
+    title: str | None = None
+    role: Literal["user", "assistant"] | None = None
     matches: list[SearchMatch]
     next_cursor: str | None
     truncated: bool

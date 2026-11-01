@@ -51,7 +51,13 @@ from .config import (
     ROLLOUT_SUMMARY_MAX_BYTES,
     MemoryConfig,
 )
-from .contracts import EXTRACTION_OUTPUT_SCHEMA, ExtractionOutput
+from .contracts import (
+    EXTRACTION_OUTPUT_SCHEMA,
+    ExtractionOutput,
+    ListArguments,
+    ReadArguments,
+    SearchArguments,
+)
 from .history import MemoryHistory
 from .local import LocalMemories
 from .prompts import consolidation_prompt, extraction_input, read_context, render
@@ -62,6 +68,7 @@ from .publication import (
     materialize,
     progress,
     publish,
+    published_revision_changes,
     snapshot,
     tree,
 )
@@ -164,6 +171,39 @@ class Memories:
 
     def files(self, user_id: str) -> LocalMemories:
         return LocalMemories(snapshot(self.home(user_id) / "memories"))
+
+    async def query(
+        self, user_id: str, arguments: ListArguments | ReadArguments | SearchArguments
+    ) -> dict:
+        operation = (
+            "list"
+            if isinstance(arguments, ListArguments)
+            else "read"
+            if isinstance(arguments, ReadArguments)
+            else "search"
+        )
+        files = await _workspace_io(self.files, user_id)
+        result = await _workspace_io(getattr(files, operation), arguments)
+        rows = result.get("entries", result.get("matches", []))
+        sources = rows if operation == "list" else [result, *rows]
+        ids = {
+            path.removeprefix("sessions/").removesuffix(".jsonl")
+            for row in sources
+            if isinstance(path := row.get("path"), str)
+            and path.startswith("sessions/")
+            and path.endswith(".jsonl")
+        }
+        if ids and self.runtime is not None:
+            titles = await self.runtime.get_session_titles_for_ids(
+                sorted(ids), user_id=user_id
+            )
+            for row in sources:
+                path = row.get("path")
+                if isinstance(path, str) and path.startswith("sessions/"):
+                    row["title"] = titles.get(
+                        path.removeprefix("sessions/").removesuffix(".jsonl")
+                    )
+        return result
 
     def store(self, user_id: str) -> MemoryStore:
         return MemoryStore(self.home(user_id) / "memories.sqlite")
@@ -1347,7 +1387,21 @@ class Memories:
             else:
                 result = await _workspace_io(wiki.save_page, root, request, page_id)
             try:
-                await _workspace_io(publish, published, root, base)
+                commit = await _workspace_io(publish, published, root, base)
+                if preferences is None and restore is None:
+                    # Saves append original evidence and deletes change the control
+                    # record: both publish a revision. Pin that revision now so a
+                    # later edit cannot replace this activity's before/after pair.
+                    changes = await _workspace_io(
+                        published_revision_changes, published, commit
+                    )
+                    if request is not None:
+                        return wiki.WikiPageEdit(
+                            **result.model_dump(),
+                            changes=changes,
+                            citation=wiki.page_source(root, result.id),
+                        )
+                    return wiki.WikiDeletedEdit(**result.model_dump(), changes=changes)
                 return result
             except PublicationConflict as exc:
                 raise wiki.WikiConflict(str(exc)) from exc

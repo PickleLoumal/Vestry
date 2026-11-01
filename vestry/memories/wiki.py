@@ -102,6 +102,19 @@ class WikiTopicChange(BaseModel):
     sources_after: list[WikiSource] = Field(default_factory=list)
 
 
+class WikiPageEdit(WikiPage):
+    """Published edit evidence retained with the tool result, not model context."""
+
+    changes: list[WikiTopicChange] = Field(default_factory=list)
+    citation: WikiSource
+
+
+class WikiDeleteOutput(BaseModel):
+    id: str
+    title: str
+    changes: list[WikiTopicChange] = Field(default_factory=list)
+
+
 class WikiOrganizationHistory(WikiOrganization):
     origin: Literal["organization", "published_revision"] = "organization"
     started_at: float
@@ -180,6 +193,22 @@ def decode_page(text: str) -> tuple[WikiMetadata, str]:
     if not body.strip():
         raise ValueError("knowledge page cannot be empty")
     return meta, body.strip()
+
+
+def page_source(root: Path, page_id: str) -> WikiSource:
+    """Citation coordinates from the exact saved document, not a later lookup."""
+    content = page_path(root, page_id).read_text()
+    metadata, _ = decode_page(content)
+    lines = content.splitlines()
+    first = lines.index("---", 1) + 1
+    while first < len(lines) and not lines[first].strip():
+        first += 1
+    return WikiSource(
+        path=f"knowledge/{page_id}.md",
+        line_start=first + 1,
+        line_end=len(lines),
+        label=metadata.title,
+    )
 
 
 def pages(root: Path, *, errors: dict[str, str] | None = None) -> list[WikiPage]:
@@ -380,6 +409,10 @@ def save_page(root: Path, request: WikiWrite, page_id: str | None = None) -> Wik
 class WikiRestore(BaseModel):
     page: WikiPage
     references: dict[str, tuple[str, str]] = Field(default_factory=dict)
+
+
+class WikiDeletedEdit(WikiRestore):
+    changes: list[WikiTopicChange] = Field(default_factory=list)
 
 
 class WikiDeletion(BaseModel):

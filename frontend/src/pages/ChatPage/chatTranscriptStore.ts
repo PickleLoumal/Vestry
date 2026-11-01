@@ -2247,7 +2247,7 @@ export class ChatTranscriptStore {
       )
     }
     if (success) {
-      const proposalGroup = proposalGroupFromToolOutput(toolName, output)
+      const proposalGroup = proposalGroupFromToolOutput(output)
       if (proposalGroup) {
         if (proposalGroup.status === 'approved') this.onDataChanged?.()
         this.dispatch(

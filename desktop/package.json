@@ -1,6 +1,6 @@
 {
   "name": "@vestry/desktop",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "description": "Vestry — macOS desktop app (Electron shell + local Python sidecar)",
   "author": "Vestry",
@@ -23,7 +23,6 @@
   "dependencies": {
     "@sentry/electron": "7.15.0",
     "cookie": "1.0.2",
-    "electron-updater": "6.8.9",
     "http-proxy-3": "2.0.1",
     "semver": "7.8.5",
     "serve-static": "2.2.1"
@@ -35,6 +34,8 @@
     "@types/serve-static": "2.2.0",
     "electron": "43.2.0",
     "electron-builder": "26.15.3",
+    "electron-updater": "6.8.9",
+    "node-api-headers": "1.9.0",
     "tsup": "^8.4.0",
     "typescript": "^5.9.3"
   }

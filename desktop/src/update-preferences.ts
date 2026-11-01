@@ -30,20 +30,6 @@ export function writeUpdatePreferences(file: string, preferences: DesktopUpdateP
   writeUpdateJson(file, preferences)
 }
 
-export type SkippedUpdateVersions = Partial<Record<DesktopUpdateChannel, string>>
-
-export function readSkippedUpdateVersions(file: string): SkippedUpdateVersions {
-  try {
-    const value = JSON.parse(fs.readFileSync(file, 'utf8'))
-    return Object.fromEntries(['stable', 'beta'].filter(channel => typeof value?.[channel] === 'string')
-      .map(channel => [channel, value[channel]]))
-  } catch { return {} }
-}
-
-export function writeSkippedUpdateVersions(file: string, versions: SkippedUpdateVersions): void {
-  writeUpdateJson(file, versions)
-}
-
 function writeUpdateJson(file: string, value: unknown): void {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const temporary = `${file}.tmp`

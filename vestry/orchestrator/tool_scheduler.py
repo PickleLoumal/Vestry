@@ -647,6 +647,16 @@ class ToolSchedulerV2:
                     "execution_id",
                     "stderr",
                     "message",
+                    "command",
+                    "shell",
+                    "workdir",
+                    "stdout",
+                    "ledger_errors",
+                    "workspace_id",
+                    "session_id",
+                    "started_at",
+                    "finished_at",
+                    "duration_ms",
                 )
                 if key in canonical_output
             }
@@ -675,7 +685,10 @@ class ToolSchedulerV2:
                 result_keys=sorted(canonical_output)
                 if isinstance(canonical_output, Mapping)
                 else [],
-                detail_keys=sorted({**failure_details, **outcome.details}),
+                failure_details={**failure_details, **outcome.details},
+                arguments=raw_result.call.arguments
+                if outcome.kind not in _NON_ERROR_OUTCOMES
+                else None,
                 **_tool_code_location(raw_result.call.handler),
                 exc_info=(type(exc), exc, exc.__traceback__) if exc else None,
             )

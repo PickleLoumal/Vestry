@@ -1,6 +1,8 @@
 """Port of codex-rs/ext/memories/src/local and its filesystem contracts."""
 
+import json
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +37,7 @@ class LocalMemories:
                     f"path '{relative}' traverses a non-directory component"
                 )
         from .publication import materialize
+
         materialize(self.root, relative)
         return current
 
@@ -78,6 +81,25 @@ class LocalMemories:
             and not path.is_symlink()
             and (path.is_dir() or path.is_file())
         ]
+        if relative.rstrip("/") == "sessions":
+            from .publication import progress
+
+            # Use the update included in the published snapshot, not file mtime
+            # or the conversation's creation date.
+            updated = progress(self.root)["sources"]
+            for entry in entries:
+                stamp = updated.get(Path(entry["path"]).stem)
+                entry["updated_at"] = (
+                    datetime.fromtimestamp(stamp, UTC).isoformat()
+                    if stamp is not None
+                    else None
+                )
+            entries.sort(
+                key=lambda entry: (
+                    -updated.get(Path(entry["path"]).stem, 0),
+                    entry["path"],
+                )
+            )
         limit = (
             2000 if args.max_results is None else max(1, min(args.max_results, 2000))
         )
@@ -129,8 +151,11 @@ class LocalMemories:
 
     def search(self, args: SearchArguments) -> dict[str, Any]:
         queries = [query.strip() for query in args.queries]
-        if not queries or any(not query for query in queries):
-            raise ValueError("queries must not be empty or contain empty strings")
+        if (not queries and args.role is None) or any(not query for query in queries):
+            raise ValueError(
+                "provide queries or a conversation role; "
+                "queries cannot contain empty strings"
+            )
         case_sensitive = True if args.case_sensitive is None else args.case_sensitive
 
         def prepare(text: str) -> str:
@@ -144,11 +169,23 @@ class LocalMemories:
         prepared = [prepare(query) for query in queries]
         if any(not query for query in prepared):
             raise ValueError("queries must not be empty or contain empty strings")
-        start = self.scoped_path(args.path if args.path is not None else "knowledge")
-        if args.path is not None and not start.exists():
-            raise FileNotFoundError(f"path '{args.path or ''}' was not found")
+        paths = args.path if isinstance(args.path, list) else [args.path or "knowledge"]
+        if not paths:
+            raise ValueError("path must include at least one source")
+        if args.role is not None and any(
+            path.rstrip("/") != "sessions" and not path.startswith("sessions/")
+            for path in paths
+        ):
+            raise ValueError("role is only supported for sessions/ sources")
+        starts = [self.scoped_path(path) for path in dict.fromkeys(paths)]
+        for start in starts:
+            if args.path is not None and not start.exists():
+                raise FileNotFoundError(
+                    f"path '{start.relative_to(self.root)}' was not found"
+                )
         mode = args.match_mode.model_dump() if args.match_mode else {"type": "any"}
-        pending, files = ([], [start]) if start.is_file() else ([start], [])
+        pending = [start for start in starts if start.is_dir()]
+        files = [start for start in starts if start.is_file()]
         while pending:
             for path in self._entries(pending.pop()):
                 if path.name.startswith(".") or path.is_symlink():
@@ -158,7 +195,7 @@ class LocalMemories:
                 elif path.is_file():
                     files.append(path)
         matches = []
-        for path in files:
+        for path in dict.fromkeys(files):
             try:
                 with path.open(encoding="utf-8", newline="") as stream:
                     text = stream.read()
@@ -184,8 +221,28 @@ class LocalMemories:
                 # Preserve source line numbers while excluding provenance metadata.
                 lines[: header_end + 1] = [""] * (header_end + 1)
             flags = [[query in prepare(line) for query in prepared] for line in lines]
+            selected = {}
+            if args.role is not None:
+                from vestry.runtime.transcript_items import model_message_text
+
+                for index, line in enumerate(lines):
+                    try:
+                        payload = json.loads(line).get("payload", {})
+                    except (ValueError, AttributeError):
+                        continue
+                    if isinstance(payload, dict) and payload.get("role") == args.role:
+                        selected[index] = model_message_text(payload.get("content", []))
+                flags = [
+                    [query in prepare(selected.get(index, "")) for query in prepared]
+                    for index in range(len(lines))
+                ]
             windows = []
             for first, row in enumerate(flags):
+                if args.role is not None and first not in selected:
+                    continue
+                if not queries:
+                    windows.append((first, first, []))
+                    continue
                 if (mode["type"] == "any" and any(row)) or (
                     mode["type"] == "all_on_same_line" and all(row)
                 ):
@@ -232,6 +289,7 @@ class LocalMemories:
             "queries": queries,
             "match_mode": mode,
             "path": args.path,
+            "role": args.role,
             "matches": matches,
             "next_cursor": cursor,
             "truncated": cursor is not None,

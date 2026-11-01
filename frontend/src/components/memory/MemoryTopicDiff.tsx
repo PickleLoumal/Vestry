@@ -89,8 +89,8 @@ export function MemoryTopicDiff({
               {change.title}
             </Link>
           )}
-          <span className="shrink-0 tabular-nums text-emerald-ink">+{counts.additions}</span>
-          <span className="shrink-0 tabular-nums text-red-ink">−{counts.deletions}</span>
+          <span className="shrink-0 tabular-nums text-muted-foreground">+{counts.additions}</span>
+          <span className="shrink-0 tabular-nums text-muted-foreground">−{counts.deletions}</span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <Tooltip>

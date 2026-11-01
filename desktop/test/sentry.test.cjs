@@ -9,11 +9,12 @@ new Function('module', 'exports', transformSync(source, { loader: 'ts', format: 
 const { enrichSentryEvent } = compiled.exports
 const fixture = require('../../benchmarks/sentry_diagnostics/detail_fixture.json')
 
-test('detailed diagnostic fields survive; all original content survives', () => {
+test('detailed diagnostics survive while structured credentials are filtered', () => {
   const result = enrichSentryEvent(structuredClone(fixture.event))
   const serialized = JSON.stringify(result)
   for (const value of Object.values(fixture.diagnostics)) assert.ok(serialized.includes(value), value)
-  for (const value of fixture.credentials) assert.ok(serialized.includes(value), value)
+  for (const value of ['COOKIE_CREDENTIAL', 'PASSWORD_CREDENTIAL', 'NESTED_CREDENTIAL']) assert.ok(!serialized.includes(value), value)
+  assert.equal(result.request.headers.Cookie, '[Filtered]')
   assert.ok(serialized.includes('BULK_CONTENT_CANARY'))
 })
 
@@ -25,7 +26,8 @@ test('cause chains retain original descriptions and API error details', () => {
   assert.equal(result.tags.http_status, 429)
   assert.deepEqual(result.exception.values.map(e => e.value), ['Model quota exhausted', 'Proposal failed'])
   assert.equal(result.contexts.exception_details.exceptions[0].api_error.error.code, 'quota_exceeded')
-  assert.ok(JSON.stringify(result).includes('SECRET'))
+  assert.equal(result.contexts.exception_details.exceptions[0].api_error.error.api_key, '[Filtered]')
+  assert.ok(!JSON.stringify(result).includes('SECRET'))
   assert.deepEqual(hint.attachments, [{ filename: 'private.csv' }])
 })
 
@@ -40,7 +42,9 @@ test('nested original text and circular error chains remain diagnosable', () => 
   const error = Object.assign(new Error('Authorization: Bearer TOKEN_SECRET; api_key="KEY WITH SPACES"; https://alice:DB_SECRET@example.com/db'), { status: 503 })
   error.cause = error
   const result = enrichSentryEvent({ exception: { values: [{ type: 'Error', value: error.message }] }, extra: { settings: { access_token: 'ACCESS_SECRET' } } }, { originalException: error })
-  for (const secret of ['TOKEN_SECRET', 'KEY WITH SPACES', 'DB_SECRET', 'ACCESS_SECRET']) assert.ok(JSON.stringify(result).includes(secret), secret)
+  for (const text of ['TOKEN_SECRET', 'KEY WITH SPACES', 'DB_SECRET']) assert.ok(JSON.stringify(result).includes(text), text)
+  assert.equal(result.extra.settings.access_token, '[Filtered]')
+  assert.ok(!JSON.stringify(result).includes('ACCESS_SECRET'))
 })
 
 test('serialized structured log messages retain original content', () => {

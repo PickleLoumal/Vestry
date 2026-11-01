@@ -7,9 +7,8 @@ const { EventEmitter } = require('node:events')
 const ts = require('typescript')
 const { buildSync } = require('esbuild')
 
-// Execute the actual main-process startup and IPC callback, preserving native
-// dynamic import of the real CommonJS electron-updater package. Mocking its
-// exports (as controller tests do) hides the interop failure in installed apps.
+// Execute the actual main-process startup, menu and IPC callbacks with a native
+// Sparkle binding fixture. The production controller itself is not mocked.
 function fixture(t, { packaged = true, enabled = true, failConfiguration = false, failures = failConfiguration ? 1 : 0 } = {}) {
   const root = path.resolve(__dirname, '..')
   const directory = fs.mkdtempSync(path.join(root, '.updater-startup-'))
@@ -40,7 +39,7 @@ function fixture(t, { packaged = true, enabled = true, failConfiguration = false
     stdin: { contents: `
       import * as path from 'node:path'
       const app = { name: 'Vestry', isPackaged: ${packaged}, getVersion: () => '0.4.0', getPath: () => ${JSON.stringify(directory)} }
-      const process = { platform: ${JSON.stringify(process.platform)}, resourcesPath: ${JSON.stringify(directory)}, execPath: '/Applications/Vestry.app/Contents/MacOS/Vestry' }
+      const process = { platform: ${JSON.stringify('darwin')}, resourcesPath: ${JSON.stringify(directory)}, execPath: '/Applications/Vestry.app/Contents/MacOS/Vestry' }
       const appConfig = { updates: { enabled: ${enabled}, channel: 'beta' } }
       let updaterController = null
       const errors = [], states = []
@@ -50,11 +49,21 @@ function fixture(t, { packaged = true, enabled = true, failConfiguration = false
       const setMenuBarEnabled = () => {}, openFeedback = () => {}
       const dialog = { showMessageBox: async () => {} }
       const Sentry = { captureException: error => errors.push(String(error)) }
-      const win = { isDestroyed: () => false }
+      const win = { isDestroyed: () => false, webContents: { send() {} } }
       const getLiveMainWindow = () => win
       let stopping = false
       const runtimeIsStopping = () => stopping
-      const probeUpdateConfig = null, updateE2E = null
+      const updateE2E = null
+      const writeUpdatePreferences = () => {}, updatePreferencesFile = () => ''
+      let checks = 0, eventCallback
+      const nativePreferences = { autoCheck: false, autoDownload: false, channel: 'beta' }
+      const nativeBinding = {
+        start: (options, callback) => { eventCallback = callback; return JSON.stringify(nativePreferences) },
+        getPreferences: () => JSON.stringify(nativePreferences),
+        setPreferences: () => {},
+        checkForUpdates: () => { checks++; eventCallback(JSON.stringify({ event: 'state', state: { phase: 'checking' } })) },
+        install: () => {}, dispose: () => {},
+      }
       const runtimeLifecycle = { shutdown: async () => {}, recover: async () => {} }
       const publishDesktopUpdateStatus = state => { states.push(state); desktopUpdateStatus = state }
       ${menuBuilder.getText(source)}
@@ -69,8 +78,7 @@ function fixture(t, { packaged = true, enabled = true, failConfiguration = false
         return { autoCheck: false, autoDownload: false, channel: 'beta' }
       }
       ${startupState.map(node => node.getText(source)).join('\n')}
-      ${startup.getText(source).replace("import('./native-update-ui')",
-        'Promise.resolve({ createNativeUpdateUI: () => ({ render() {}, hide() {}, dispose() {} }) })')}
+      ${startup.getText(source).replace("require(path.join(process.resourcesPath, 'native', 'vestry-sparkle.node'))", 'nativeBinding')}
       ${check.getText(source)}
       export const start = startUpdaterAfterBootstrap
       export const check = checkForApplicationUpdates
@@ -78,7 +86,7 @@ function fixture(t, { packaged = true, enabled = true, failConfiguration = false
       export const stop = () => { stopping = true }
       export const retry = async () => { const next = retries.entries().next().value; if (next) { retries.delete(next[0]); next[1].callback(); await updaterStartup } }
       export const getPreferences = ${preferencesHandler.getText(source)}
-      export const snapshot = () => ({ controller: updaterController, errors, states, menus, preferenceReads, delays: [...retries.values()].map(item => item.delay) })
+      export const snapshot = () => ({ controller: updaterController, errors, states, menus, preferenceReads, checks, delays: [...retries.values()].map(item => item.delay) })
     `, resolveDir: path.join(root, 'src'), loader: 'ts' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node20',
     external: ['electron', 'electron-updater', 'semver'], outfile: output, logLevel: 'silent',
@@ -92,7 +100,7 @@ function fixture(t, { packaged = true, enabled = true, failConfiguration = false
   return probe
 }
 
-test('installed app configures the real updater through the production deferred loader', async t => {
+test('installed app configures Sparkle through the production deferred loader', async t => {
   const probe = fixture(t)
   await probe.start()
   const { controller, errors, menus } = probe.snapshot()
@@ -138,18 +146,13 @@ test('initialization failure is reported as a service failure in an installed ap
 test('update menu retry and concurrent settings reads recover through one controller', async t => {
   const probe = fixture(t, { failConfiguration: true })
   await probe.start()
-  const updater = require('electron-updater').autoUpdater
-  const previousCheck = updater.checkForUpdates
-  let checks = 0
-  updater.checkForUpdates = async () => { checks++; return null }
-  t.after(() => { updater.checkForUpdates = previousCheck })
   const menu = probe.updateMenu()
   assert.equal(menu.label, 'Check for Updates…')
   assert.equal(menu.enabled, true)
   menu.click()
   const preferences = await probe.getPreferences()
   assert.equal(preferences.supported, true)
-  assert.equal(checks, 1)
+  assert.equal(probe.snapshot().checks, 1)
   assert.equal(probe.snapshot().errors.length, 1)
   assert.deepEqual(probe.snapshot().delays, [])
   const controller = probe.snapshot().controller

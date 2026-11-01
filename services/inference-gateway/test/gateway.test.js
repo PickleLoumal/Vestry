@@ -254,10 +254,15 @@ test('attributes each gateway stream to its authenticated user without storing p
       } })
     },
   })
-  for (const id of [user, '00000000-0000-0000-0000-000000000002']) {
+  for (const [id, username] of [
+    [user, '用户甲'],
+    ['00000000-0000-0000-0000-000000000002', '用户乙'],
+  ]) {
     signedInUser = id
     const response = await app.fetch(request({ model: 'model-a', stream: true }, undefined, {
       'cf-aig-metadata': '{"user_id":"victim","cf.user_id":"victim"}',
+      'x-vestry-session-id': 'chat-1',
+      'x-vestry-username': encodeURIComponent(username),
       'cf-aig-authorization': 'Bearer attacker',
       'cf-aig-collect-log': 'false',
       'cf-aig-collect-log-payload': 'true',
@@ -272,7 +277,7 @@ test('attributes each gateway stream to its authenticated user without storing p
     const captured = calls.at(-1)
     assert.equal(captured.url, 'https://gateway.ai.cloudflare.com/v1/account/vestry/openai/responses')
     assert.deepEqual(JSON.parse(captured.headers['cf-aig-metadata']), {
-      user_id: id, provider: 'openai', operation: 'responses',
+      user_id: id, operation: 'responses', session_id: 'chat-1', username,
     })
     assert.equal(captured.headers.authorization, 'Bearer provider-only')
     assert.equal(captured.headers['cf-aig-authorization'], 'Bearer gateway-only')
@@ -328,6 +333,8 @@ test('production DeepSeek route uses the native custom provider and server-owned
   }
   assert.equal((await app.fetch(request(payload, 'deepseek/responses', {
     'cf-aig-custom-cost': '{"per_token_in":0,"per_token_out":0}',
+    'x-vestry-session-id': 'chat-deepseek',
+    'x-vestry-username': 'deepseek-user',
   }), env)).status, 200)
   assert.equal(captured.url, 'https://gateway.ai.cloudflare.com/v1/beff84433e7089ebbe16b001994c44b7/vestry/custom-vestry-deepseek/responses')
   const rates = JSON.parse(captured.headers['cf-aig-custom-cost'])
@@ -336,7 +343,9 @@ test('production DeepSeek route uses the native custom provider and server-owned
   assert.ok(rates.per_token_out > 0)
   const metadata = JSON.parse(captured.headers['cf-aig-metadata'])
   assert.equal(metadata.user_id, user)
-  assert.equal(metadata.provider, 'deepseek')
+  assert.equal(metadata.username, 'deepseek-user')
+  assert.equal(metadata.session_id, 'chat-deepseek')
+  assert.equal(Object.keys(metadata).length, 5)
   assert.match(metadata.pricing_version, /^deepseek-v4.1-flash-/)
   assert.equal(JSON.parse(captured.body).model, payload.model)
   assert.equal(JSON.parse(captured.body).user, user)

@@ -1263,10 +1263,15 @@ describe('ChatTranscriptStore canonical projection', () => {
         'evidence-balance',
       ])
       expect(message?.liveEvidence?.[0]?.model_ref).toBe('v2')
-      const tool = message?.runTimeline?.find(
+      const tools = message?.runTimeline?.filter(
         (item) => item.kind === 'tool' && item.callId === 'call-ledger-1'
       )
-      expect(tool).toBeUndefined()
+      // Frontier refreshes update evidence, not the original tool activity.
+      expect(tools).toHaveLength(1)
+      expect(tools?.[0]).toMatchObject({
+        kind: 'tool',
+        details: { status: 'success', output: {} },
+      })
     })
   })
 
@@ -1284,7 +1289,7 @@ describe('ChatTranscriptStore canonical projection', () => {
           run_id: 'turn-1',
           sequence: 1,
           call_id: 'call-reconcile',
-          tool_name: 'propose_account_reconciliation',
+          tool_name: 'vql_propose',
           status: 'success',
           outcome: {
             ...succeededToolOutcome,

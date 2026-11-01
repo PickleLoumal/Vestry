@@ -54,8 +54,25 @@ _HTTP_CODES = {
 }
 
 
+_CREDENTIAL_FIELDS = {
+    "authorization",
+    "proxyauthorization",
+    "cookie",
+    "setcookie",
+    "apikey",
+    "accesstoken",
+    "refreshtoken",
+    "password",
+    "clientsecret",
+}
+
+
+def _credential_field(key: object) -> bool:
+    return str(key).lower().replace("-", "").replace("_", "") in _CREDENTIAL_FIELDS
+
+
 def diagnostic_value(value: Any, seen: set[int] | None = None) -> Any:
-    """JSON conversion handles objects and cycles, never field or text filtering."""
+    """Preserve diagnostic content while excluding structured credentials."""
     if value is None or isinstance(value, (str, int, bool)):
         return value
     if isinstance(value, float):
@@ -67,12 +84,24 @@ def diagnostic_value(value: Any, seen: set[int] | None = None) -> Any:
             "traceback": "".join(traceback.format_exception(value)),
         }
     if isinstance(value, (Mapping, list, tuple, set, frozenset)):
+        if (
+            isinstance(value, (list, tuple))
+            and len(value) == 2
+            and isinstance(value[0], str)
+            and _credential_field(value[0])
+        ):
+            return [value[0], "[Filtered]"]
         seen = seen if seen is not None else set()
         if id(value) in seen:
             return "[Circular]"
         seen.add(id(value))
         result = (
-            {str(key): diagnostic_value(item, seen) for key, item in value.items()}
+            {
+                str(key): "[Filtered]"
+                if _credential_field(key)
+                else diagnostic_value(item, seen)
+                for key, item in value.items()
+            }
             if isinstance(value, Mapping)
             else [diagnostic_value(item, seen) for item in value]
         )
@@ -176,13 +205,13 @@ def diagnostic_message(event: Mapping[str, Any]) -> str:
     ]
     reason = event.get("error_message") or event.get("error") or event.get("summary")
     exc_info = event.get("exc_info")
-    if (
-        isinstance(exc_info, tuple)
-        and isinstance(exc_info[1], BaseException)
-    ):
+    if isinstance(exc_info, tuple) and isinstance(exc_info[1], BaseException):
         reason = exception_summary(exc_info[1])
     if name == "tool_invocation_completed" and event.get("kind") not in {
-        "succeeded", "blocked", "deferred", "cancelled"
+        "succeeded",
+        "blocked",
+        "deferred",
+        "cancelled",
     }:
         name = f"{event.get('tool_name', 'Tool')} failed"
     return " | ".join([name, *([str(reason)] if reason else []), *identity])
@@ -333,14 +362,19 @@ def enrich_sentry_event(
         identity = diagnostic_user(actor)
         if identity is None or (event.get("user") or {}).get("id") != identity["id"]:
             event["user"] = identity or {}
-    # SDK/Sentry context limits are a transport concern, never a content filter.
+    contexts = diagnostic_value(contexts)
+    event["contexts"] = contexts
+    for key in ("request", "extra", "breadcrumbs"):
+        if key in event:
+            event[key] = diagnostic_value(event[key])
+    # Attach the same context with structured credentials removed.
     # Keep the complete diagnostic document as a native attachment when large.
     if event.get("type") != "transaction" and (
         details or isinstance(log_message, dict)
     ):
         from sentry_sdk.attachments import Attachment
 
-        raw = json.dumps(diagnostic_value(contexts), ensure_ascii=False).encode()
+        raw = json.dumps(contexts, ensure_ascii=False).encode()
         if len(raw) > 16384:
             reference = {
                 "filename": "vestry-diagnostics.json",

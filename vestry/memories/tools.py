@@ -1,6 +1,5 @@
 """Knowledge and source tools on Vestry's existing invocation path."""
 
-import asyncio
 import json
 
 from vestry.attribution.contracts import CanonicalLiteral, LiteralSemanticKey
@@ -34,7 +33,9 @@ from .contracts import (
 from .wiki import (
     CITE,
     WikiDeleteArguments,
-    WikiPage,
+    WikiDeleteOutput,
+    WikiOrganization,
+    WikiPageEdit,
     WikiSaveArguments,
     WikiWrite,
     preferences,
@@ -104,6 +105,42 @@ def _read_for_model(output):
     return result
 
 
+def _edit_for_model(output):
+    # The transcript owns the published diff. Do not duplicate before/after
+    # bodies and patches in the model's context on every memory edit.
+    result = {key: value for key, value in output.items() if key != "changes"}
+    if "citation" in result:
+        first = result["citation"]["line_start"]
+        result["body"] = "\n".join(
+            f"L{number}: {CITE.sub('', line)}"
+            for number, line in enumerate(result["body"].splitlines(), first)
+        )
+    return result
+
+
+def _search_for_model(output):
+    if output.get("role") is None:
+        return output
+    from vestry.runtime.transcript_items import model_message_text
+
+    matches = []
+    for match in output["matches"]:
+        lines = []
+        for number, line in enumerate(
+            match["content"].splitlines(), match["content_start_line_number"]
+        ):
+            try:
+                payload = json.loads(line).get("payload", {})
+            except (ValueError, AttributeError):
+                continue
+            if isinstance(payload, dict) and payload.get("role") == output["role"]:
+                lines.append(
+                    f"L{number}: {model_message_text(payload.get('content', []))}"
+                )
+        matches.append({**match, "content": "\n".join(lines)})
+    return {**output, "matches": matches}
+
+
 def memory_tools(service) -> tuple[ToolDef, ...]:
     if not service.config.use_memories:
         return ()
@@ -112,15 +149,19 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
         "list": ListOutput,
         "read": ReadOutput,
         "search": SearchOutput,
-        "save_page": WikiPage,
-        "delete_page": MemoryArguments,
+        "save_page": WikiPageEdit,
+        "delete_page": WikiDeleteOutput,
+        "organize": WikiOrganization,
     }
     for name, model, description in (
         (
             "list",
             ListArguments,
             "Explore the current actor's knowledge wiki and source directories. "
-            "Start with knowledge/.",
+            "Start with knowledge/. sessions/ returns conversation titles and "
+            "published "
+            "source update times, newest first; use this for recent conversations, "
+            "not date-string searches in JSONL.",
         ),
         (
             "read",
@@ -133,7 +174,21 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
             "search",
             SearchArguments,
             "Search effective knowledge by default. Specify a sessions/ path only "
-            "to inspect historical source evidence.",
+            "to inspect historical source evidence. Pass selected session paths "
+            "together "
+            "and role=user to read user messages in one call; queries may be omitted. "
+            "Do not search JSON role/session_meta syntax or repeat searches per file.",
+        ),
+        (
+            "organize",
+            MemoryArguments,
+            "Organize memory from new or recent conversations after an explicit "
+            "user request. Uses the same background organization job as Memory "
+            "settings: extracts unprocessed conversations, consolidates topics, "
+            "then publishes. Returns its current job status; queued or preparing "
+            "does not mean completed. Call once; do not poll or manually scan old "
+            "session snapshots and save pages in parallel. For one specific "
+            "correction use save_page instead.",
         ),
         (
             "save_page",
@@ -141,7 +196,10 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
             "Remember or correct knowledge after an explicit user request. "
             "Create a topic without page_id; edit an existing topic by page_id. "
             "Use stable [[group/slug|title]] links. Sources on existing pages are "
-            "preserved. No revision or checksum is required.",
+            "preserved. Returns saved body with citation-ready line labels and "
+            "citation "
+            "coordinates. No reread/search to locate the saved text is needed. "
+            "No revision or checksum is required.",
         ),
         (
             "delete_page",
@@ -170,7 +228,12 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
                 if operation in {"list", "search"} and parsed.path is None:
                     parsed = parsed.model_copy(update={"path": "knowledge/"})
                 path = getattr(parsed, "path", None)
-                if path and path.startswith(("sessions/", "notes/sessions/")):
+                paths = path if isinstance(path, list) else [path] if path else []
+                if any(
+                    p.rstrip("/") in {"sessions", "notes/sessions"}
+                    or p.startswith(("sessions/", "notes/sessions/"))
+                    for p in paths
+                ):
                     raise ToolInputRepairError(
                         "Conversation sources are excluded from suggested prompts"
                     )
@@ -179,6 +242,8 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
                 and not preferences(service.files(user_id).root).use_in_answers
             ):
                 raise RuntimeError("Memory use is disabled in your settings")
+            if operation == "organize":
+                return service.schedule_consolidation(user_id).model_dump()
             if operation == "save_page":
                 request = WikiWrite.model_validate(
                     parsed.model_dump(exclude={"page_id"})
@@ -195,17 +260,19 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
                 return result.model_dump()
             if operation == "delete_page":
                 try:
-                    await service.edit_page(user_id, None, page_id=parsed.page_id)
+                    result = await service.edit_page(
+                        user_id, None, page_id=parsed.page_id
+                    )
                 except (FileNotFoundError, ValueError) as exc:
                     raise ToolInputRepairError(
                         str(exc),
                         details={"page_id": parsed.page_id, "published": False},
                     ) from exc
-                return {}
+                return WikiDeleteOutput(
+                    id=result.page.id, title=result.page.title, changes=result.changes
+                ).model_dump()
             try:
-                return await asyncio.to_thread(
-                    getattr(service.files(user_id), operation), parsed
-                )
+                return await service.query(user_id, parsed)
             except FileNotFoundError as exc:
                 raise ToolInputRepairError(
                     str(exc) + " List knowledge/ to find existing paths.",
@@ -216,7 +283,7 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
                     str(exc), details={"path": parsed.path}
                 ) from exc
 
-        write = name in {"save_page", "delete_page"}
+        write = name in {"save_page", "delete_page", "organize"}
         definitions.append(
             ToolDef(
                 name=f"memories_{name}",
@@ -230,6 +297,7 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
                         "search": "Memory",
                         "save_page": "Memory topic",
                         "delete_page": "Memory topic",
+                        "organize": "Organize memories",
                     }[name],
                     capability_kind="action" if write else "read",
                 ),
@@ -248,7 +316,15 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
                     )
                     if name == "read"
                     else None,
-                    model_projector=_read_for_model if name == "read" else None,
+                    model_projector=(
+                        _read_for_model
+                        if name == "read"
+                        else _search_for_model
+                        if name == "search"
+                        else _edit_for_model
+                        if write
+                        else None
+                    ),
                     snapshot_policy=ToolResultSnapshotPolicy.REQUIRED
                     if name == "read"
                     else ToolResultSnapshotPolicy.WHEN_EVIDENCE,
@@ -256,7 +332,11 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
                 catalog=ToolCatalogSpec(
                     namespace="memories",
                     permission_class="read",
-                    contract_version="3" if name == "read" else "1",
+                    contract_version="3"
+                    if name in {"read", "save_page"}
+                    else "1"
+                    if name == "organize"
+                    else "2",
                     resource_claims=(
                         lambda _: (
                             ResourceClaim(

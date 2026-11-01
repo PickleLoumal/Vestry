@@ -52,7 +52,7 @@ done
 
 mkdir -p "$RESOURCES"
 
-bash "$SCRIPT_DIR/prepare-native-update-ui.sh"
+bash "$SCRIPT_DIR/prepare-sparkle.sh"
 
 # ---------------------------------------------------------------------------
 # 1. Backend source tree (vestry/, alembic/, migrations, metadata)

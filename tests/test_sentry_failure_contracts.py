@@ -88,6 +88,68 @@ def test_embedded_psql_failure_retains_full_statement_stdout_and_stderr(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("tool_name", ["analysis_exec", "analysis_write"])
+async def test_failed_command_keeps_execution_evidence_in_one_sdk_diagnostic(
+    monkeypatch, tool_name
+):
+    from tests.orchestrator.test_tool_scheduler import _buffered_call
+    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+    from vestry.orchestrator.tool_scheduler import ToolSchedulerV2
+
+    command = "python -c 'raise ValueError(\"invalid input\")'"
+    stderr = {
+        "text": "Traceback\n" + "error detail\n" * 2000 + "FINAL_STDERR",
+        "omitted_bytes": 0,
+    }
+
+    async def handler(_arguments, *, call_id):
+        assert call_id == "call-failed"
+        return {
+            "error": True,
+            "error_code": "command_execution_failed",
+            "summary": "Command failed; inspect its output and revise the command.",
+            "command": command,
+            "exit_code": 1,
+            "execution_id": "execution-failed",
+            "workdir": "/analysis/workspace",
+            "shell": "/bin/zsh",
+            "stderr": stderr,
+            "stdout": {"text": "Before failure", "omitted_bytes": 0},
+            "ledger_results": [{"description": "RESULT_ONLY_CANARY"}],
+        }
+
+    with envelopes(monkeypatch, "vestry.orchestrator.tool_scheduler") as sent:
+        await ToolSchedulerV2(tool_runtime_state=ToolRuntimeState()).execute_turn(
+            (
+                _buffered_call(
+                    index=0,
+                    call_id="call-failed",
+                    tool_name=tool_name,
+                    handler=handler,
+                    arguments={"session_id": 42},
+                ),
+            ),
+            session_id="chat-failed",
+        )
+    captured = events(sent)
+    assert len(captured) == 1
+    attachments = [
+        item
+        for envelope in sent
+        for item in envelope.items
+        if item.headers["type"] == "attachment"
+    ]
+    assert len(attachments) == 1
+    diagnostic = json.loads(attachments[0].payload.get_bytes())["log"]
+    assert diagnostic["failure_details"]["command"] == command
+    assert diagnostic["failure_details"]["stderr"] == stderr
+    assert diagnostic["failure_details"]["exit_code"] == 1
+    assert diagnostic["failure_details"]["execution_id"] == "execution-failed"
+    assert diagnostic["arguments"] == {"session_id": 42}
+    assert "RESULT_ONLY_CANARY" not in json.dumps(diagnostic)
+
+
+@pytest.mark.asyncio
 async def test_snapshot_timeout_keeps_the_actual_storage_stage_deadline_and_input(
     monkeypatch,
 ):
@@ -126,7 +188,8 @@ async def test_snapshot_timeout_keeps_the_actual_storage_stage_deadline_and_inpu
         diagnostic["snapshot"]["canonical_arguments"]["category_id"]
         == "category-canary"
     )
-    assert "FULL_ROW_CANARY" in json.dumps(diagnostic["snapshot"])
+    assert diagnostic["snapshot"]["payload_hash"] == snapshot.payload_hash
+    assert "canonical_payload" not in diagnostic["snapshot"]
     assert event["tags"]["stage"] == "snapshot_persistence"
     assert "TimeoutError" in event["logentry"]["formatted"]
 
@@ -259,7 +322,10 @@ async def test_other_provider_stream_failures_keep_the_full_body_after_stream_cl
 def test_exception_group_and_large_body_are_preserved_in_sdk_attachment(monkeypatch):
     child = ValueError("invalid JSON at byte 28")
     child.add_note("run_id=child-run path=life stage=authoring_validation")
-    child.diagnostics = {"body": "evidence-" * 100000 + "FINAL_CANARY"}
+    child.diagnostics = {
+        "body": "evidence-" * 100000 + "FINAL_CANARY",
+        "request_headers": {"Authorization": "Bearer " + "SESSION_" + "CANARY"},
+    }
     with envelopes(monkeypatch) as sent:
         try:
             raise ExceptionGroup(
@@ -279,6 +345,11 @@ def test_exception_group_and_large_body_are_preserved_in_sdk_attachment(monkeypa
     details = raw["exception_details"]["exceptions"]
     assert details[0]["path"] == "exception.exceptions.0"
     assert details[0]["notes"] == child.__notes__
+    assert "SESSION_CANARY" not in json.dumps(raw)
+    assert "SESSION_CANARY" not in json.dumps(event)
+    assert details[0]["attributes"]["diagnostics"]["request_headers"] == {
+        "Authorization": "[Filtered]"
+    }
     assert details[0]["attributes"]["diagnostics"]["body"].endswith("FINAL_CANARY")
     assert details[1]["message"] == "JEV timed out"
     assert (
@@ -435,8 +506,8 @@ async def test_suggestion_failed_research_preserves_run_error_and_child_identity
     )
     monkeypatch.setattr(
         providers,
-        "get_vestry_loop",
-        lambda: SimpleNamespace(invoke=AsyncMock(return_value=result)),
+        "prepare_execution_runtime",
+        AsyncMock(return_value=SimpleNamespace(invoke=AsyncMock(return_value=result))),
     )
     service = ChatSuggestionService(None, SimpleNamespace())
     with (
@@ -445,7 +516,11 @@ async def test_suggestion_failed_research_preserves_run_error_and_child_identity
     ):
         await service._research_path(
             "actor",
-            {"date": "2026-10-03", "ledger_id": None},
+            {
+                "date": "2026-10-03",
+                "ledger_id": None,
+                "preferences": {"prompt": "Find useful next actions", "sources": []},
+            },
             None,
             "Asia/Hong_Kong",
             {},

@@ -50,7 +50,11 @@ from vestry.presentation.schemas.auth import (
     UserProfileUpdateRequest,
     UserRuntimeCapabilities,
 )
-from vestry.runtime.online_session import bind_online_session, clear_online_session
+from vestry.runtime.online_session import (
+    bind_online_session,
+    clear_online_session,
+    online_token,
+)
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
@@ -180,7 +184,7 @@ async def sync_user_session(
 
     authorization = request.headers.get("authorization", "")
     if authorization.startswith("Bearer "):
-        bind_online_session(user.actor, authorization[7:])
+        bind_online_session(user.actor, authorization[7:], username=user.username)
         bind_reporting_session(user.actor, authorization[7:])
     return _auth_user_response(user)
 
@@ -199,7 +203,7 @@ async def sync_prompt_reporting_session(
         )
     authorization = request.headers.get("authorization", "")
     if authorization.startswith("Bearer "):
-        bind_online_session(user.actor, authorization[7:])
+        bind_online_session(user.actor, authorization[7:], username=user.username)
         bind_reporting_session(user.actor, authorization[7:])
     return Response(status_code=204)
 
@@ -267,6 +271,8 @@ async def update_user_me(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if token := online_token(str(updated.id)):
+        bind_online_session(str(updated.id), token, username=updated.username)
     return _auth_user_response(updated)
 
 

@@ -90,20 +90,11 @@ const updateE2E = updateE2EFile && process.env.VESTRY_DESKTOP_UPDATE_E2E === '1'
   ? JSON.parse(fs.readFileSync(updateE2EFile, 'utf8')) as {
     caFile: string; appRepositoryUrl?: string; visible?: boolean; action?: 'quit' | 'install'
   } : null
-let probeUpdateConfig: string | null = null
 if (updateE2E) {
   if (path.dirname(path.resolve(updateE2E.caFile)) !== path.resolve(headlessCiDataHome!)) throw new Error('E2E CA must be inside its isolated home')
   tls.setDefaultCACertificates([...tls.getCACertificates('default'), fs.readFileSync(updateE2E.caFile, 'utf8')])
   if (updateE2E.appRepositoryUrl) {
     if (!isLoopbackHttpUrl(updateE2E.appRepositoryUrl)) throw new Error('Full-update E2E feed must be on loopback')
-    // electron-updater does not derive its cache from Electron userData.
-    // Give isolated probes their own public update config and cache as well.
-    probeUpdateConfig = path.join(path.resolve(headlessCiDataHome!), 'update-feed.json')
-    fs.writeFileSync(probeUpdateConfig, JSON.stringify({
-      provider: 'generic', url: updateE2E.appRepositoryUrl,
-      updaterCacheDirName: path.relative(path.join(os.homedir(), 'Library', 'Caches'),
-        path.join(path.resolve(headlessCiDataHome!), 'cache', 'updater')),
-    }), { mode: 0o600 })
   }
 }
 let desktopStartupToken = ''
@@ -327,55 +318,22 @@ async function startUpdaterAfterBootstrap(): Promise<void> {
   updaterStartupRetry = undefined
   updaterStartup = (async () => {
     try {
-      const [{ default: updaterModule }, { setupAutoUpdater }, { createNativeUpdateUI },
-        { readSkippedUpdateVersions, writeSkippedUpdateVersions }] = await Promise.all([
-        import('electron-updater'), import('./updater'), import('./native-update-ui'), import('./update-preferences'),
-      ])
-      // electron-updater exposes autoUpdater via a CommonJS getter. Native
-      // import() only guarantees that getter on the default export.
-      const { autoUpdater } = updaterModule
+      const { setupAutoUpdater } = await import('./updater')
       if (runtimeIsStopping() || win.isDestroyed()) return
-      if (probeUpdateConfig && updateE2E?.appRepositoryUrl) {
-        autoUpdater.updateConfigPath = probeUpdateConfig
-        autoUpdater.setFeedURL({ provider: 'generic', url: updateE2E.appRepositoryUrl })
-      }
-      const controller = await setupAutoUpdater(
-        updateConfig,
-        win,
-        path.join(app.getPath('logs'), 'vestry-updates.log'),
-        (error) => Sentry?.captureException(error, { tags: { stage: 'desktop_update' } }),
-        publishDesktopUpdateStatus,
-        () => runtimeLifecycle!.shutdown('update'),
-        () => runtimeLifecycle!.recover(),
-        {
-          preferences: currentUpdatePreferences(),
-          ...(process.platform === 'darwin' ? {
-            nativeUI: {
-              currentVersion: app.getVersion(),
-              create: (onAction: (action: import('./native-update-ui').UpdateUIAction) => void,
-                onError: (error: unknown) => void) => createNativeUpdateUI(
-                path.join(process.resourcesPath, 'native', 'Vestry Update.app', 'Contents', 'MacOS', 'Vestry Update'),
-                path.resolve(path.dirname(process.execPath), '../..'), onAction, onError,
-              ),
-              skippedVersions: readSkippedUpdateVersions(path.join(app.getPath('userData'), 'skipped-updates.json')),
-              saveSkippedVersions: (versions: import('./update-preferences').SkippedUpdateVersions) =>
-                writeSkippedUpdateVersions(path.join(app.getPath('userData'), 'skipped-updates.json'), versions),
-              savePreferences: (preferences: import('../../packages/runtime-contracts/src/desktop-updates').DesktopUpdatePreferences) => {
-                writeUpdatePreferences(updatePreferencesFile(), preferences)
-                getLiveMainWindow()?.webContents.send('update:preferences', { ...preferences, supported: true })
-              },
-            },
-          } : {}),
-          configureChannel: (channel) => {
-            if (updateE2E?.appRepositoryUrl) return
-            autoUpdater.setFeedURL({
-              provider: 'generic',
-              url: `https://github.com/PickleLoumal/Vestry-Releases/releases/download/channel-${channel}/`,
-              channel: channel === 'stable' ? 'latest' : 'beta',
-            })
-          },
+      if (process.platform !== 'darwin') throw new Error('This installation does not support Sparkle updates.')
+      const native = require(path.join(process.resourcesPath, 'native', 'vestry-sparkle.node'))
+      const controller = setupAutoUpdater({
+        native,
+        preferences: currentUpdatePreferences(),
+        logFile: path.join(app.getPath('logs'), 'vestry-updates.log'),
+        onFailure: error => Sentry?.captureException(error, { tags: { stage: 'desktop_update' } }),
+        onStatusChange: publishDesktopUpdateStatus,
+        onPreferencesChange: preferences => {
+          writeUpdatePreferences(updatePreferencesFile(), preferences)
+          getLiveMainWindow()?.webContents.send('update:preferences', { ...preferences, supported: true })
         },
-      )
+        ...(updateE2E?.appRepositoryUrl ? { probeFeed: new URL('appcast.xml', updateE2E.appRepositoryUrl).href } : {}),
+      })
       if (runtimeIsStopping() || win.isDestroyed()) { controller.dispose(); return }
       updaterController = controller
       updaterStartupFailures = 0
@@ -411,7 +369,7 @@ function updatePreferencesFile(): string {
 }
 
 function currentUpdatePreferences() {
-  return readUpdatePreferences(updatePreferencesFile(), appConfig.updates?.channel === 'stable' ? 'stable' : 'beta')
+  return updaterController?.getPreferences() ?? readUpdatePreferences(updatePreferencesFile(), appConfig.updates?.channel === 'stable' ? 'stable' : 'beta')
 }
 
 function createWindow(): BrowserWindow {
@@ -968,14 +926,8 @@ function registerIpc(): void {
   registerTrustedIpcHandler('update:preferences:set', (_event, value: unknown) => {
     const next = parseUpdatePreferences(value)
     if (!updaterController) throw new Error('Updates are not available in this installation.')
-    const previous = currentUpdatePreferences()
-    writeUpdatePreferences(updatePreferencesFile(), next)
-    try { updaterController.setPreferences(next) }
-    catch (error) {
-      writeUpdatePreferences(updatePreferencesFile(), previous)
-      throw error
-    }
-    return { ...next, supported: true }
+    updaterController.setPreferences(next)
+    return { ...currentUpdatePreferences(), supported: true }
   })
   registerTrustedIpcHandler('update:check', checkForApplicationUpdates)
   registerTrustedIpcHandler('update:install', () => updaterController?.install())

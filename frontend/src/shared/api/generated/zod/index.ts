@@ -2576,6 +2576,11 @@ export const ListMemoryFilesMemoryFilesGetResponse = zod.object({
     zod.object({
       path: zod.string(),
       entry_type: zod.enum(['file', 'directory']),
+      title: zod.union([zod.string(), zod.null()]).optional(),
+      updated_at: zod
+        .union([zod.string(), zod.null()])
+        .optional()
+        .describe('Last conversation update included in this source snapshot, in UTC.'),
     })
   ),
   next_cursor: zod.union([zod.string(), zod.null()]),

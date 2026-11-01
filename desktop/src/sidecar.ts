@@ -215,16 +215,16 @@ export class SidecarManager {
   }
 
   /** Resolves when the API is ready (or rejects on fatal startup error). */
-  waitUntilReady(timeoutMs = 120_000): Promise<SidecarStatus> {
+  waitUntilReady(timeoutMs?: number): Promise<SidecarStatus> {
     if (this.status.state === 'ready') return Promise.resolve(this.getStatus())
     if (this.status.state === 'failed') return Promise.reject(new Error(this.status.lastError ?? 'Backend failed to start'))
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const timer = timeoutMs === undefined ? undefined : setTimeout(() => {
         this.readyResolvers = this.readyResolvers.filter((resolver) => resolver !== finish)
         reject(new Error(`Backend did not become ready within ${timeoutMs / 1000}s`))
       }, timeoutMs)
       const finish = (status: SidecarStatus) => {
-        clearTimeout(timer)
+        if (timer !== undefined) clearTimeout(timer)
         if (status.state === 'ready') resolve(status)
         else reject(new Error(status.lastError ?? 'Backend failed to start'))
       }
