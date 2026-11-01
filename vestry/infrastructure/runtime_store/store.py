@@ -68,56 +68,6 @@ def _tool_result_storage_migration_sql() -> str:
     )[0]
 
 
-# The protocol record is the answer owner; conversation fields remain the
-# fallback for historical rows that predate canonical protocol publication.
-_PUBLISHED_ANSWER_JOIN = """
-    LEFT JOIN LATERAL (
-      SELECT answer.payload->'params' AS body
-      FROM chat_protocol_records AS answer
-      WHERE answer.user_id=c.user_id AND answer.thread_id=c.session_id
-        AND answer.turn_id=c.id AND answer.record_kind='sidecar'
-        AND answer.payload->>'method'='vestry/answer/document'
-        AND EXISTS (
-          SELECT 1 FROM chat_protocol_records AS terminal
-          WHERE terminal.user_id=answer.user_id AND terminal.thread_id=answer.thread_id
-            AND terminal.turn_id=answer.turn_id AND terminal.sequence>answer.sequence
-            AND terminal.record_kind='turn_completed'
-            AND terminal.payload #>> '{turn,status}'='completed'
-        )
-      ORDER BY answer.sequence DESC LIMIT 1
-    ) AS published ON true
-"""
-_PERMISSION_HISTORY_JOIN = """
-    LEFT JOIN LATERAL (
-      SELECT jsonb_agg(resolved.body ORDER BY resolved.sequence) AS items
-      FROM (
-        SELECT DISTINCT ON (record.payload #>> '{params,call_id}')
-          record.payload->'params' AS body, record.sequence
-        FROM chat_protocol_records AS record
-        WHERE record.user_id=c.user_id AND record.thread_id=c.session_id
-          AND record.turn_id=c.id AND record.record_kind='sidecar'
-          AND record.payload->>'method'='vestry/toolPermission/resolved'
-        ORDER BY record.payload #>> '{params,call_id}', record.sequence DESC
-      ) AS resolved
-    ) AS permission_resolutions ON true
-"""
-_HISTORY_COLUMNS = """
-    c.id, c.session_id, c.user_id, c.query, c.tools_used, c.thinking_steps,
-    c.thinking_start_ms, c.reasoning_text, c.interaction_kind, c.interaction_metadata,
-    c.tool_permissions, c.created_at, f.vote AS feedback_vote,
-    permission_resolutions.items AS permission_resolutions,
-    CASE WHEN published.body IS NULL THEN c.output_schema
-         ELSE 'attributed_answer_v3' END AS output_schema,
-    CASE WHEN published.body IS NULL THEN c.response_summary
-         ELSE published.body #>> '{document,plain_text}' END AS response_summary,
-    CASE WHEN published.body IS NULL THEN c.document
-         ELSE published.body->'document' END AS document,
-    CASE WHEN published.body IS NULL THEN c.attribution
-         ELSE published.body->'attribution' END AS attribution,
-    CASE WHEN published.body IS NULL THEN c.success ELSE true END AS success
-"""
-
-
 class ToolContinuationResolutionConflict(RuntimeError):
     """A pending continuation already has a different immutable decision."""
 
@@ -248,11 +198,11 @@ class RuntimeStore:
                     archived_row_count=phase_report.archived_row_count,
                     prior_destructive_cutover=(phase_report.prior_destructive_cutover),
                 )
-            from vestry.infrastructure.runtime_store import (
-                assistant_stream_phase_migration as stream_phase_migration,
+            from vestry.infrastructure.runtime_store.assistant_stream_phase_migration import (
+                migrate_assistant_stream_phase,
             )
 
-            if await stream_phase_migration.migrate_assistant_stream_phase(self):
+            if await migrate_assistant_stream_phase(self):
                 logger.info("assistant_stream_phase_migration_completed")
             migrated = await migrate_legacy_chat_hardcut(self)
             if migrated:
@@ -284,6 +234,8 @@ class RuntimeStore:
                 migrate_responses_loop_state_v12,
                 migrate_responses_loop_state_v13,
                 migrate_responses_loop_state_v14,
+                migrate_responses_loop_state_v15,
+                migrate_responses_loop_state_v16,
             )
 
             if await migrate_responses_loop_state_v10(self):
@@ -296,6 +248,10 @@ class RuntimeStore:
                 logger.info("responses_loop_state_v13_migration_completed")
             if await migrate_responses_loop_state_v14(self):
                 logger.info("responses_loop_state_v14_migration_completed")
+            if await migrate_responses_loop_state_v15(self):
+                logger.info("responses_loop_state_v15_migration_completed")
+            if await migrate_responses_loop_state_v16(self):
+                logger.info("responses_loop_state_v16_migration_completed")
             from vestry.infrastructure.runtime_store.goal_automation_capability_migration import (
                 migrate_goal_automation_capabilities,
             )
@@ -404,7 +360,7 @@ class RuntimeStore:
                         document IS NULL
                         OR (
                             document @> '{"schema_version": 2}'::jsonb
-                            AND attribution @> '{"schema_version": 3}'::jsonb
+                            AND attribution->>'schema_version' IN ('3', '4')
                             AND document->>'document_id' = attribution->>'document_id'
                             AND document->>'revision' = attribution->>'revision'
                         )
@@ -514,6 +470,11 @@ class RuntimeStore:
             )
         """)
         await conn.execute(_tool_result_storage_migration_sql())
+
+        await conn.execute(_tool_result_storage_migration_sql())
+        from vestry.vql.source_storage import SOURCE_STORAGE_SCHEMA
+
+        await conn.execute(SOURCE_STORAGE_SCHEMA)
 
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS rag_posthoc_verifications (
@@ -684,7 +645,7 @@ class RuntimeStore:
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 PRIMARY KEY (user_id, session_id, call_id),
-                CONSTRAINT rag_tool_continuations_loop_state_v14_live
+                CONSTRAINT rag_tool_continuations_loop_state_v16_live
                 {responses_loop_state_live_check(column="snapshot")}
             )
         """)
@@ -725,7 +686,7 @@ class RuntimeStore:
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 PRIMARY KEY (user_id, session_id, run_id),
-                CONSTRAINT rag_intent_checkpoints_loop_state_v14_live
+                CONSTRAINT rag_intent_checkpoints_loop_state_v16_live
                 {responses_loop_state_live_check(column="checkpoint")}
             )
         """)
@@ -767,6 +728,13 @@ class RuntimeStore:
             ON rag_intent_checkpoints (user_id, session_id)
             WHERE status IN ('active', 'claimed')
         """)
+
+        from vestry.infrastructure.runtime_store.attribution_records import (
+            create_attribution_records,
+            migrate_attribution_frontiers,
+        )
+
+        await create_attribution_records(conn)
 
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS rag_intent_tool_executions (
@@ -1533,6 +1501,8 @@ class RuntimeStore:
             CREATE INDEX IF NOT EXISTS idx_chat_run_events_run
             ON chat_run_events (run_id, seq)
         """)
+        async with conn.transaction():
+            await migrate_attribution_frontiers(conn)
 
         # Post-terminal job accounting is a separate runtime contract, but its
         # terminal foreign key depends on the event log created immediately
@@ -1857,11 +1827,12 @@ class RuntimeStore:
             raise ValueError(
                 "Persisted document and attribution must be present together"
             )
+        document = AnswerDocument.model_validate_json(
+            json.dumps(raw_document, ensure_ascii=False)
+        )
         return AttributedAnswer(
-            document=AnswerDocument.model_validate_json(
-                json.dumps(raw_document, ensure_ascii=False)
-            ),
-            attribution=read_persisted_attribution(raw_attribution),
+            document=document,
+            attribution=read_persisted_attribution(raw_attribution, document=document),
         )
 
     def _interaction_from_rag_conversation_row(
@@ -1893,9 +1864,10 @@ class RuntimeStore:
                         "answers": resolution["answers"],
                     }
         interaction_metadata = self._parse_jsonb(row.get("interaction_metadata"))
+        raw_attribution = self._parse_jsonb(row.get("attribution"))
         answer = self._attributed_answer_from_jsonb(
             document_value=row.get("document"),
-            attribution_value=row.get("attribution"),
+            attribution_value=raw_attribution,
         )
         return Interaction(
             interaction_id=row["id"],
@@ -1912,6 +1884,9 @@ class RuntimeStore:
             tool_permissions=tool_permissions,
             document=answer.document if answer is not None else None,
             attribution=answer.attribution if answer is not None else None,
+            stored_attribution_hash=(
+                raw_attribution["graph_hash"] if answer is not None else None
+            ),
             success=row["success"],
             feedback_vote=row.get("feedback_vote"),
             created_at=row["created_at"],
@@ -1923,12 +1898,17 @@ class RuntimeStore:
     ) -> ToolResultSnapshot:
         from vestry.attribution.source_snapshot import ToolResultSnapshot
 
-        payload = RuntimeStore._parse_jsonb(row["payload"])
-        if not isinstance(payload, dict):
-            raise ValueError("Persisted tool result snapshot payload is invalid")
-        payload = dict(payload)
+        payload = row["payload"]
+        payload = json.loads(payload) if isinstance(payload, str) else dict(payload)
+        source_references = payload.pop("source_references", [])
         for field in ("canonical_arguments", "canonical_payload"):
             payload[field] = json.loads(payload[field])
+        if source_references:
+            from vestry.vql.source_storage import restore_sources
+
+            restore_sources(
+                payload["canonical_payload"], source_references, row["source_nodes"]
+            )
         payload["captured_at"] = datetime.fromisoformat(payload["captured_at"])
         return ToolResultSnapshot.model_validate(payload)
 
@@ -1938,8 +1918,45 @@ class RuntimeStore:
     ) -> ToolResultSnapshot:
         """Persist one immutable provider-call proof with retry idempotency."""
 
-        payload = snapshot.storage_payload()
+        from vestry.vql.source_storage import split_sources
+
+        body, sources, references = split_sources(snapshot.canonical_payload)
+        payload = snapshot.storage_payload(canonical_payload=body)
+        if references:
+            payload["source_references"] = references
         async with self._transaction_connection() as conn:
+            if sources:
+                existing = set(
+                    await conn.fetchval(
+                        """SELECT array_agg(capture_id) FROM rag_tool_result_sources
+                       WHERE user_id = $1 AND session_id = $2
+                         AND capture_id = ANY($3::text[])""",
+                        snapshot.user_id,
+                        snapshot.session_id,
+                        list(sources),
+                    )
+                    or ()
+                )
+                await conn.executemany(
+                    """
+                    INSERT INTO rag_tool_result_sources
+                        (user_id, session_id, capture_id, payload)
+                    VALUES ($1, $2, $3, $4)
+                    ON CONFLICT (user_id, session_id, capture_id) DO NOTHING
+                    """,
+                    [
+                        (
+                            snapshot.user_id,
+                            snapshot.session_id,
+                            identity,
+                            json.dumps(
+                                source, ensure_ascii=False, separators=(",", ":")
+                            ),
+                        )
+                        for identity, source in sources.items()
+                        if identity not in existing
+                    ],
+                )
             inserted = await conn.fetchval(
                 """
                 INSERT INTO rag_tool_result_snapshots (
@@ -1982,16 +1999,16 @@ class RuntimeStore:
                 snapshot.run_id,
                 snapshot.call_id,
             )
-        if row is None:
-            raise RuntimeError("Tool result snapshot was not persisted")
-        if any(
-            row[field] != getattr(snapshot, field)
-            for field in ("snapshot_id", "session_id", "tool_name", "ledger_id")
-        ):
-            raise ValueError(
-                "Tool call identity was reused with a different result snapshot"
-            )
-        return snapshot.model_copy(update={"captured_at": row["captured_at"]})
+            if row is None:
+                raise RuntimeError("Tool result snapshot was not persisted")
+            if any(
+                row[field] != getattr(snapshot, field)
+                for field in ("snapshot_id", "session_id", "tool_name", "ledger_id")
+            ):
+                raise ValueError(
+                    "Tool call identity was reused with a different result snapshot"
+                )
+            return snapshot.model_copy(update={"captured_at": row["captured_at"]})
 
     async def get_tool_result_snapshots_for_proofs(
         self,
@@ -2034,7 +2051,36 @@ class RuntimeStore:
                 session_id,
                 owner,
             )
-        return tuple(self._tool_result_snapshot_from_row(row) for row in rows)
+            return await self._hydrate_tool_result_rows(conn, rows, owner, session_id)
+
+    @staticmethod
+    async def _hydrate_tool_result_rows(conn, rows, owner, session_id):
+        """Read the requested proof closure's distinct captures in one query."""
+        rows = [{**row, "payload": json.loads(row["payload"])} for row in rows]
+        identities = {
+            ref["id"]
+            for row in rows
+            for ref in row["payload"].get("source_references", [])
+        }
+        sources = {}
+        if identities:
+            captures = await conn.fetch(
+                """SELECT capture_id, payload FROM rag_tool_result_sources
+                   WHERE user_id = $1 AND session_id = $2
+                     AND capture_id = ANY($3::text[])""",
+                owner,
+                session_id,
+                list(identities),
+            )
+            sources = {
+                row["capture_id"]: json.loads(row["payload"]) for row in captures
+            }
+        return tuple(
+            RuntimeStore._tool_result_snapshot_from_row(
+                {**row, "source_nodes": sources}
+            )
+            for row in rows
+        )
 
     @staticmethod
     def _posthoc_verification_record_from_row(
@@ -2824,11 +2870,9 @@ class RuntimeStore:
                 )
 
             row = await conn.fetchrow(
-                f"""
-                    SELECT {_HISTORY_COLUMNS}
+                """
+                    SELECT c.*, f.vote AS feedback_vote
                     FROM rag_conversations AS c
-                    {_PUBLISHED_ANSWER_JOIN}
-                    {_PERMISSION_HISTORY_JOIN}
                     LEFT JOIN rag_interaction_feedback AS f
                         ON f.interaction_id = c.id
                     WHERE c.id = $1 AND c.session_id = $2
@@ -2966,15 +3010,12 @@ class RuntimeStore:
         """
         async with self._connection() as conn:
             row = await conn.fetchrow(
-                f"""
-                SELECT c.id, left(CASE WHEN published.body IS NOT NULL
-                    THEN published.body #>> '{{document,plain_text}}'
-                    WHEN c.document IS NOT NULL THEN c.answer_plain_text
-                    ELSE NULL END, 600) AS preview_text
-                FROM rag_conversations AS c
-                {_PUBLISHED_ANSWER_JOIN}
-                WHERE c.session_id = $1 AND c.user_id = $2
-                ORDER BY c.created_at DESC, c.id DESC LIMIT 1
+                """
+                SELECT id, CASE WHEN document IS NULL THEN NULL
+                    ELSE left(answer_plain_text, 600) END AS preview_text
+                FROM rag_conversations
+                WHERE session_id = $1 AND user_id = $2
+                ORDER BY created_at DESC, id DESC LIMIT 1
                 """,
                 session_id,
                 user_id or self._default_user_id,
@@ -3002,17 +3043,13 @@ class RuntimeStore:
         async with self._connection() as conn:
             owner = user_id or self._default_user_id
             rows = await conn.fetch(
-                f"""
-                SELECT {_HISTORY_COLUMNS}
+                """
+                SELECT c.*, f.vote AS feedback_vote
                 FROM rag_conversations AS c
-                {_PUBLISHED_ANSWER_JOIN}
-                {_PERMISSION_HISTORY_JOIN}
                 LEFT JOIN rag_interaction_feedback AS f
                     ON f.interaction_id = c.id
                 WHERE c.session_id = $1 AND c.user_id = $3
-                  AND ($4::text IS NULL OR
-                    (CASE WHEN published.body IS NULL THEN c.document
-                     ELSE published.body->'document' END)->>'document_id' = $4)
+                  AND ($4::text IS NULL OR c.document->>'document_id' = $4)
                 ORDER BY c.created_at DESC
                 LIMIT $2
                 """,
@@ -3083,11 +3120,9 @@ class RuntimeStore:
         async with self._connection() as conn:
             owner = user_id or self._default_user_id
             row = await conn.fetchrow(
-                f"""
-                SELECT {_HISTORY_COLUMNS}
+                """
+                SELECT c.*, f.vote AS feedback_vote
                 FROM rag_conversations AS c
-                {_PUBLISHED_ANSWER_JOIN}
-                {_PERMISSION_HISTORY_JOIN}
                 LEFT JOIN rag_interaction_feedback AS f
                     ON f.interaction_id = c.id
                 WHERE c.session_id = $1
@@ -3206,7 +3241,11 @@ class RuntimeStore:
             response_summary=terminal.output.document.plain_text,
             tools_used=tools_used,
             output_schema="attributed_answer_v3",
-            thinking_steps=[record.event for record in records],
+            thinking_steps=[
+                record.event
+                for record in records
+                if record.event["event"] != "evidence_frontier_updated"
+            ],
             reasoning_text=reasoning_text or None,
             document=terminal.output.document,
             attribution=terminal.output.attribution,
@@ -3392,6 +3431,12 @@ class RuntimeStore:
             # state. Delete the immutable physical-attempt audit first, then
             # the checkpoint root (which cascades its execution journal).
             await conn.execute(
+                "DELETE FROM rag_attribution_records "
+                "WHERE session_id=$1 AND user_id=$2",
+                session_id,
+                owner,
+            )
+            await conn.execute(
                 """
                 DELETE FROM rag_intent_tool_execution_attempts
                 WHERE session_id = $1 AND user_id = $2
@@ -3420,6 +3465,12 @@ class RuntimeStore:
                 DELETE FROM rag_tool_result_snapshots
                 WHERE session_id = $1 AND user_id = $2
                 """,
+                session_id,
+                owner,
+            )
+            await conn.execute(
+                "DELETE FROM rag_tool_result_sources "
+                "WHERE session_id = $1 AND user_id = $2",
                 session_id,
                 owner,
             )

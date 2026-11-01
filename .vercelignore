@@ -8,6 +8,10 @@
 !packages/telemetry/sentry.ts
 !vestry
 !vestry/desktop
+!vestry/runtime
+!vestry/runtime/plugins
+!vestry/runtime/plugins/*
+!vestry/runtime/plugins/*/plugin.json
 frontend/.env
 frontend/.env.*
 frontend/.vercel

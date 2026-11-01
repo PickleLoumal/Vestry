@@ -280,6 +280,11 @@ const WORK_ACTIVITY_COPY: Record<
     completed: 'Prepared source verification',
     failed: 'Could not prepare source verification',
   },
+  composing_answer: {
+    started: 'Preparing answer',
+    completed: 'Prepared answer',
+    failed: 'Could not prepare answer',
+  },
   checking_evidence: {
     started: 'Evidence checking',
     completed: 'Evidence checked',
@@ -294,6 +299,14 @@ const WORK_ACTIVITY_COPY: Record<
 
 const workActivityAction = (item: WorkActivityItem): string => {
   if (item.activityKey === 'web_search') return 'Searching the web'
+  if (item.activityKey === 'checking_evidence') {
+    const checked = workActivityCount(item.metadata.checked_mention_count)
+    const total = workActivityCount(item.metadata.total_mention_count)
+    const progress = checked !== null && total !== null && total > 0 ? ` ${checked}/${total}` : ''
+    if (item.status === 'started') return `Evidence checking${progress}`
+    if (item.status === 'failed') return 'Evidence checks failed'
+    return `Evidence checked${progress}${item.metadata.verification_status === 'flagged' ? ' · Issues flagged' : ''}`
+  }
   if (item.status !== 'completed') return WORK_ACTIVITY_COPY[item.activityKey][item.status]
 
   if (item.activityKey === 'reviewing_context') {
@@ -328,14 +341,29 @@ const ThinkingSection = memo(function ThinkingSection({
   messageScopeId?: string
 }) {
   const allRunTimeline = runTimelineOverride ?? msg.runTimeline ?? NO_RUN_TIMELINE
-  const runTimeline = useMemo(
-    () =>
-      allRunTimeline.filter(
-        (item): item is Exclude<RunTimelineItem, { kind: 'work_update' } | { kind: 'error' }> =>
-          item.kind !== 'work_update' && item.kind !== 'error'
-      ),
-    [allRunTimeline]
+  const preparingAnswer = Boolean(
+    msg.answerItemId && !msg.content && !msg.document && !isTurnComplete(msg)
   )
+  const runTimeline = useMemo(() => {
+    const items = allRunTimeline.filter(
+      (item): item is Exclude<RunTimelineItem, { kind: 'work_update' } | { kind: 'error' }> =>
+        item.kind !== 'work_update' && item.kind !== 'error'
+    )
+    // The canonical answer start arrives while its body is still private.
+    // Reuse the checking row's identity so that real verification replaces it.
+    if (preparingAnswer && !items.some(
+      (item) => item.kind === 'work_activity' && item.activityKey === 'checking_evidence'
+    )) {
+      items.push({
+        kind: 'work_activity',
+        itemId: `${msg.interactionId}:checking-evidence`,
+        activityKey: 'composing_answer',
+        status: 'started',
+        metadata: {},
+      })
+    }
+    return items
+  }, [allRunTimeline, preparingAnswer, msg.interactionId])
   // A row with no recorded start keeps its first-render clock rather than
   // minting a new `startTime` — and defeating ThinkingBlock's memo — each pass.
   const startTime = useMemo(() => msg.thinkingStartTime ?? Date.now(), [msg.thinkingStartTime])

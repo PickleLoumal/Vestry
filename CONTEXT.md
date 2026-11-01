@@ -92,19 +92,12 @@ playground are adapters over the same run semantics.
 
 ## Analysis command
 
-Analysis commands select immutable evidence with `{name, selection, evidence_ref}`.
-The host exposes a per-command `VESTRY_INPUTS_JSON` map from each name to its
-projected file path; the file's `data` owns the selected scalar, row, or full
-result. These files contain producer primitives and records, not the model's
-display/evidence cells. Names never select data by display-label matching. Files persist across
-commands; the name map is rebuilt from each invocation's inputs and participates
-in the request hash. The default working directory is already the writable
-workspace; scratch files use the private `TMPDIR`. Published artifacts are copied
-atomically into the owner/session's durable artifact directory before completion
-is returned. Their receipt and download identity survive execution-workspace TTL
-cleanup and are removed with the session. The session artifact catalog owns the
-UI file list (committed uploads and published outputs); proposal spreadsheets
-remain projections of canonical proposal groups.
+Analysis commands execute code in an owned workspace. The `analysis_exec` tool
+declaration owns the model-facing filesystem and process instructions. Files
+persist across calls; shell working-directory changes do not. The default
+working directory is the writable workspace, and `TMPDIR` is private scratch.
+Native `ledger_client` queries own typed facts and calculations; `Program.reuse`
+continues from immutable result IDs without repeating source reads.
 
 Execution semantics follow pinned Codex source, audited in
 `artifacts/analysis-command-ablation-20260928/REPORT.md`. Non-interactive commands
@@ -113,24 +106,20 @@ PTY. Public process handles are independent of OS PIDs. Polls drain pending
 output under one shared stream budget; completion retains a separate bounded
 transcript. Cancellation wins until the single completion commit, including
 during output validation. Persisted completion is not rewritten by late stops.
-The model sees a process handle only while running. Input files contain selected
-data and semantic anchors, not duplicate full evidence/receipts. Full provenance
-stays in host snapshots and bindings; the model can discover other persisted
-files through the workspace manifest rather than receiving it after every call.
+The model sees a process handle only while running. Successful VQL operations
+publish their result IDs, field names and answer tokens independently of later
+Python failures. Failure does not roll back committed writes or workspace files.
+Polls return newly available results and diagnostics once; terminal archives
+retain the complete execution. Full provenance stays in host snapshots and
+bindings rather than being repeated in the model view.
 
-Program outputs declare numeric values with dimensions and calculation methods.
-The declarative recipe selects source values by expression; the host computes
-the value and derived identity. A literal expression supplies a simulation
-parameter. It does not require a second authored value or derived-kind field.
-The host binds their input manifests and execution receipts. A model-authored
-scope-relation enum does not establish comparability and is ignored at output
-ingestion. Its historical serialized field remains solely for receipt hash
-compatibility until old receipts are migrated. Command exit status and result
-validation are distinct: an exit code of zero does not publish invalid results.
-Each rejected value and its dependents are omitted; independent valid values
-retain their receipts and evidence. `value_errors` reports the original causes
-without repeating them for every dependent. A batch with no usable outputs
-still fails. Command/process failures never publish results.
+File artifacts are registered through `VESTRY_RESULTS_PATH` or the tool's
+`artifacts` parameter. A zero command exit status does not bypass artifact
+validation. Published files are copied atomically into the owner/session's
+durable artifact directory; their receipt and download identity survive
+execution-workspace TTL cleanup and are removed with the session. The session
+artifact catalog owns the UI file list; proposal spreadsheets remain projections
+of canonical proposal groups.
 If process monitoring fails and cleanup also raises, the monitor still commits
 one failed result before signaling completion, retaining both diagnostic causes.
 

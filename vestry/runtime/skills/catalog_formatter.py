@@ -6,13 +6,12 @@ from collections.abc import Collection
 
 from vestry.logging import get_logger
 from vestry.runtime.skills.constants import (
-    ALWAYS_LOADED_SKILL_IDS,
     DEFAULT_SKILL_LISTING_CHAR_BUDGET,
     MAX_LISTING_ENTRY_CHARS,
     MIN_LISTING_DESC_CHARS,
 )
 from vestry.runtime.skills.models import SkillManifest
-from vestry.runtime.skills.registry import SkillRegistry, get_skill_registry
+from vestry.runtime.skills.registry import SkillRegistry
 from vestry.runtime.skills.visibility import visible_skill_manifests
 
 logger = get_logger(__name__)
@@ -37,14 +36,10 @@ def format_skill_catalog_markdown(
     else:
         budget = DEFAULT_SKILL_LISTING_CHAR_BUDGET
 
-    visible = [
-        manifest
-        for manifest in visible_skill_manifests(
-            registry,
-            allowed_skill_ids=allowed_skill_ids,
-        )
-        if manifest.id not in ALWAYS_LOADED_SKILL_IDS
-    ]
+    visible = visible_skill_manifests(
+        registry,
+        allowed_skill_ids=allowed_skill_ids,
+    )
     if not visible:
         return "(No skills are available in this context.)"
 
@@ -99,7 +94,7 @@ def _recommended_block(recommended_ids: list[str] | tuple[str, ...] | None) -> s
     seen: list[str] = []
     for sid in recommended_ids:
         sid = str(sid).strip()
-        if sid and sid not in ALWAYS_LOADED_SKILL_IDS and sid not in seen:
+        if sid and sid not in seen:
             seen.append(sid)
     if not seen:
         return ""
@@ -108,44 +103,8 @@ def _recommended_block(recommended_ids: list[str] | tuple[str, ...] | None) -> s
         "\n### Recommended for this turn\n"
         "A fast pre-classifier matched these skills to the current request: "
         f"{ids_csv}.\n"
-        "Choose the most specific applicable method; these are candidates, "
-        "not a checklist of protocols to load.\n"
-    )
-
-
-def _always_loaded_protocol_block() -> str:
-    """Render server-owned protocols whose absence would break output safety."""
-
-    registry = get_skill_registry()
-    rendered: list[str] = []
-    for skill_id in ALWAYS_LOADED_SKILL_IDS:
-        manifest = registry.get(skill_id)
-        body = registry.load_body(skill_id)
-        if manifest is None or body is None or not body.strip():
-            raise RuntimeError(
-                f"Required runtime skill protocol {skill_id!r} is unavailable"
-            )
-        skill_dir = registry.skill_dir(skill_id)
-        base_directory = (
-            f"Base directory for this skill: {skill_dir}\n\n"
-            if skill_dir is not None
-            else ""
-        )
-        rendered.append(
-            f"#### `{manifest.id}` (already loaded)\n\n"
-            f'<required-skill-protocol id="{manifest.id}" '
-            f'version="{manifest.version}">\n'
-            f"{base_directory}{body.strip()}\n"
-            "</required-skill-protocol>"
-        )
-    if not rendered:
-        return ""
-    return (
-        "### Always-loaded internal protocols\n\n"
-        "The server has already loaded the complete protocol(s) below. Their "
-        "requirements are a **BLOCKING REQUIREMENT** whenever their stated "
-        "scope applies. Do not call `Skill` again for an always-loaded protocol; "
-        "follow it directly.\n\n" + "\n\n".join(rendered) + "\n"
+        "Use these candidates as starting points for selecting the method "
+        "that best serves the requested outcome.\n"
     )
 
 
@@ -155,48 +114,32 @@ def skill_runtime_section(
     recommended_ids: list[str] | tuple[str, ...] | None = None,
     skill_tool_available: bool = True,
 ) -> str:
-    """Blocking protocol + catalog (always injected when skills exist).
+    """Skill usage protocol and discovery catalog.
 
     ``recommended_ids`` (optional) carries the output of the Layer 3 background
     skill-discovery classifier. When present, a "Recommended for this turn"
-    hint block is appended after the blocking rules.
+    hint block is appended after the usage protocol.
     """
-    always_loaded_block = _always_loaded_protocol_block()
     if not skill_tool_available:
-        return f"""## Runtime skills (Claude Code protocol)
-
-{always_loaded_block}
-"""
+        return ""
     recommended_block = _recommended_block(recommended_ids)
     return f"""## Runtime skills (Claude Code protocol)
 
-Some internal protocols are loaded in full by the server below. Other
-specialized **Skill** protocols are discoverable through the catalog and must
-be loaded with the **`Skill`** tool before you apply them to user-visible conclusions.
-
-{always_loaded_block}
+Load a user-requested skill with **`Skill`**. Otherwise select the method whose
+scope helps the requested outcome. Read its protocol before applying it to
+user-visible conclusions, then use its applicable method in service of the
+user's objective.
 
 ### Available skills (discovery only)
 
 {catalog_markdown}
 
-### Blocking rules
-
-1. Load a skill explicitly requested by the user. Otherwise choose a skill
-when its specific method helps the requested outcome; shared keywords and
-classifier suggestions do not require loading a protocol. Before applying a
-chosen skill's method, load it with **`Skill`** and follow its applicable scope.
-Never claim a method or framework without having loaded its protocol this turn.
-2. **Never** claim you applied a skill protocol if you did not successfully call
-`Skill` for that id in this turn.
-3. After each `Skill` returns, follow the loaded protocol.
-4. Match skills by the requested outcome, not merely a shared keyword. Apply
-each protocol within its stated scope; its method does not replace the user's
-objective. Catalog order is for discovery, not a ranking of the user's priorities.
 {recommended_block}
 ### Skill tool parameters
 
-- `skill` (string, required): skill id from the list above.
+- `skill` (string, required): copy the exact skill id from the list above;
+  do not reconstruct it from the display name. If Skill reports an unknown id,
+  check its suggested IDs against the intended method and retry with the exact id.
 - `args` (string, optional): free-form args for future use; pass empty if unknown.
 - `resource` (string, optional): relative companion Markdown path advertised by
   the initial Skill result. Load the Skill entrypoint first, then request only

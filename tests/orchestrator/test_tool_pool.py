@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -48,39 +47,6 @@ def schema_check_spy(monkeypatch):
     tool_pool._check_json_schema.cache_clear()
 
 
-def test_static_contracts_are_validated_once_at_the_immutable_registry(monkeypatch):
-    from vestry.orchestrator import tool_pool
-
-    validate = Mock(wraps=tool_pool._validate_execution_contract)
-    monkeypatch.setattr(tool_pool, "_validate_execution_contract", validate)
-    first = ToolDef(
-        name="first",
-        input_schema=_closed_input_schema(),
-        handler=_balance_handler,
-        display=_display(),
-    )
-    registry = ToolRegistry((first, replace(first, name="second")))
-    assert validate.call_count == 2
-    for selected in ["first", "second", "first"]:
-        snapshot = compile_tool_execution_snapshot(
-            registry, ToolPoolRequest(enabled_tool_names=frozenset({selected}))
-        )
-        assert [tool.name for tool in snapshot.exposed_tool_defs] == [selected]
-    assert validate.call_count == 2
-
-
-def test_registry_rejects_an_invalid_declaration_before_any_request():
-    definition = ToolDef(
-        name="invalid",
-        input_schema=_closed_input_schema(),
-        handler=_balance_handler,
-        display=_display(),
-        runtime=_external_runtime(),
-    )
-    with pytest.raises(ToolContractCompilationError):
-        ToolRegistry((definition,))
-
-
 def test_schema_reuse_preserves_request_selection_and_contract_identity(
     schema_check_spy,
 ) -> None:
@@ -113,7 +79,8 @@ def test_schema_reuse_preserves_request_selection_and_contract_identity(
 
 @pytest.mark.parametrize("slot", ["input", "output"])
 def test_schema_reuse_revalidates_changed_content_and_never_caches_failure(
-    slot, schema_check_spy,
+    slot,
+    schema_check_spy,
 ) -> None:
     def definition(schema):
         results = ToolResultSpec()
@@ -341,17 +308,9 @@ def test_automation_searchable_tool_stays_hidden_behind_search_protocol() -> Non
         description_builder="Search available capabilities.",
         display=_display("search"),
     )
-    use_tool = ToolDef(
-        name="use_tool",
-        input_schema=_closed_input_schema(),
-        handler=None,
-        description_builder="Invoke a searched capability.",
-        catalog=ToolCatalogSpec(permission_class="dynamic"),
-        display=_display("command", transparent_wrapper=True),
-    )
 
     pool = compile_tool_execution_snapshot(
-        ToolRegistry(tool_defs=(deferred_tool, tool_search, use_tool)),
+        ToolRegistry(tool_defs=(deferred_tool, tool_search)),
         ToolPoolRequest(
             mode="automation",
             enabled_tool_names=frozenset({"advanced_analysis"}),
@@ -360,14 +319,13 @@ def test_automation_searchable_tool_stays_hidden_behind_search_protocol() -> Non
 
     assert [tool["name"] for tool in pool.rendered_tools] == [
         "tool_search",
-        "use_tool",
     ]
     assert dict(pool.handlers) == {
         "advanced_analysis": _expenses_handler,
         "tool_search": _expenses_handler,
     }
     assert pool.request.enabled_tool_names == frozenset(
-        {"advanced_analysis", "tool_search", "use_tool"}
+        {"advanced_analysis", "tool_search"}
     )
 
 
@@ -457,9 +415,8 @@ def test_deepseek_snapshot_uses_only_wire_supported_request_tools() -> None:
             "strict": False,
         }
     ]
-    assert [thaw_json_value(tool) for tool in mixed.wire_tools] == (
-        mixed.provider_tools()
-    )
+    wire = [thaw_json_value(tool) for tool in mixed.wire_tools]
+    assert wire == mixed.provider_tools()
 
 
 def test_tool_registry_get_resolves_aliases() -> None:
@@ -891,7 +848,6 @@ def test_canonical_tool_registry_exposes_core_and_defers_searchable_capabilities
 
     registry = compile_tool_execution_snapshot(
         create_tool_registry(
-            quant_agent=SimpleNamespace(),
             proposal_service=construction_only_proposal_service(),
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
             web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
@@ -907,28 +863,21 @@ def test_canonical_tool_registry_exposes_core_and_defers_searchable_capabilities
     assert "web_search" in function_names
     assert "analysis_exec" in function_names
     assert "analysis_write" in function_names
-    assert "quant_get_balance" in function_names
-    assert "propose_transaction" in function_names
+    assert {"vql", "vql_write"}.isdisjoint(function_names)
+    assert "vql_propose" not in function_names
 
-    balance_tool = next(
-        tool for tool in function_tools if tool["name"] == "quant_get_balance"
-    )
-    assert balance_tool["strict"] is False
-    assert balance_tool["parameters"]["type"] == "object"
-    assert isinstance(balance_tool["description"], str)
     web_search_tool = next(
         tool for tool in function_tools if tool["name"] == "web_search"
     )
     assert web_search_tool["parameters"]["required"] == ["query"]
     # Searchable proposal capabilities are intentionally absent from the
     # provider's initial schema payload. The model resolves them through
-    # tool_search/use_tool only when needed.
-    assert "propose_installment" not in function_names
-    installment_def = registry.get_tool_def("propose_installment")
-    assert installment_def is not None
-    assert installment_def.catalog.exposure == "searchable"
-    assert "propose_installment" in registry.handlers
-    assert "quant_get_balance" in registry.handlers
+    # tool_search only when needed.
+    proposal_def = registry.get_tool_def("vql_propose")
+    assert proposal_def is not None
+    assert proposal_def.catalog.exposure == "searchable"
+    assert "vql_propose" in registry.handlers
+    assert {"vql", "vql_write"}.isdisjoint(registry.handlers)
 
 
 @pytest.mark.parametrize("provider", ["deepseek", "glm", "qwen"])
@@ -939,7 +888,6 @@ def test_normal_agent_tool_surface_keeps_specialized_flows_searchable(
     from vestry.orchestrator.tools.registry import create_tool_registry
 
     registry = create_tool_registry(
-        quant_agent=SimpleNamespace(),
         proposal_service=construction_only_proposal_service(),
         analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
         web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
@@ -951,23 +899,23 @@ def test_normal_agent_tool_surface_keeps_specialized_flows_searchable(
     )
     tools = snapshot.provider_tools()
     direct_names = {tool["name"] for tool in tools if tool.get("type") == "function"}
-    specialized_names = {
+    retired_reads = {
         "bookkeeping_suggest_defaults",
         "ledger_card_statement_read",
         "ledger_credit_card_payment_options_read",
         "ledger_merchant_spending_summary",
         "ledger_subscriptions_read",
         "ledger_upcoming_payments_read",
-        "propose_account_reconciliation",
-        "propose_credit_card_payment",
         "subscription_search",
     }
+    assert all(registry.get(name) is None for name in retired_reads)
+    assert {"vql", "vql_write"}.isdisjoint(direct_names)
+    specialized_names = {"vql_propose"}
 
     assert {
         "analysis_exec",
         "analysis_write",
         "tool_search",
-        "use_tool",
     } <= direct_names
     assert len(direct_names) < len(snapshot.handlers)
     assert not direct_names & specialized_names
@@ -1140,7 +1088,6 @@ def test_canonical_tool_registry_uses_stable_search_and_dispatch_protocol() -> N
 
     registry = compile_tool_execution_snapshot(
         create_tool_registry(
-            quant_agent=SimpleNamespace(),
             proposal_service=construction_only_proposal_service(),
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
             web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
@@ -1154,16 +1101,13 @@ def test_canonical_tool_registry_uses_stable_search_and_dispatch_protocol() -> N
     function_names = {tool["name"] for tool in function_tools}
 
     assert "tool_search" in function_names
-    assert "use_tool" in function_names
+    assert "use_tool" not in function_names
     assert "ask_user_question" in function_names
     ask_tool = registry.get_tool_def("ask_user_question")
     assert ask_tool is not None
     assert ask_tool.catalog.exposure == "direct"
     assert ask_tool.display.result_kind == "table"
-    assert (
-        "shared finite-choice clarification gate"
-        in (_ASK_USER_QUESTION_TOOL["description"])
-    )
+    assert ask_tool.render_tool() == _ASK_USER_QUESTION_TOOL
 
 
 def test_ask_user_question_error_display_uses_short_summary() -> None:
@@ -1172,7 +1116,6 @@ def test_ask_user_question_error_display_uses_short_summary() -> None:
 
     registry = compile_tool_execution_snapshot(
         create_tool_registry(
-            quant_agent=SimpleNamespace(),
             proposal_service=construction_only_proposal_service(),
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
             web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
@@ -1212,27 +1155,4 @@ def test_default_vestry_loop_tool_pool_request_encodes_route_and_mode() -> None:
         model="gemini-test",
         route="vestry_loop",
         mode="chat",
-    )
-
-
-def test_catalog_and_discovery_share_one_frozen_contract_fingerprint(monkeypatch):
-    from vestry.orchestrator import tool_pool
-
-    digest = ToolDef.contract_digest.fget
-    captured = []
-
-    def counted(tool):
-        captured.append(tool.name)
-        return digest(tool)
-
-    monkeypatch.setattr(ToolDef, 'contract_digest', property(counted))
-    definition = ToolDef(
-        name='first', input_schema=_closed_input_schema(),
-        handler=_balance_handler, display=_display(),
-    )
-    registry = ToolRegistry((definition, replace(definition, name='tool_search')))
-    assert sorted(captured) == ['first', 'tool_search']
-    assert registry.catalog_revision == tool_pool._catalog_revision(registry.tool_defs)
-    assert registry.discovery_catalog_revision == tool_pool._catalog_revision(
-        tuple(tool for tool in registry.tool_defs if tool.name != 'tool_search')
     )

@@ -5,14 +5,15 @@ from decimal import Decimal
 
 import pytest
 
-from vestry.agents.ledger.evidence import extract_budget_history_evidence
+from tests.support.vql_database import relational_session
 from vestry.agents.quant.balance_evidence import extract_balance_evidence
 from vestry.agents.quant.evidence import extract_quant_evidence
 from vestry.agents.quant.models import BurnRate, QuantMetrics, QuantReport
-from vestry.agents.quant.tools import quant_deep_scan_impl
-from vestry.application.services.budget_history import BudgetCategoryHistoryService
+from vestry.application.services.financial_analysis import health
+from vestry.application.services.ledger_evidence import extract_budget_history_evidence
 from vestry.attribution.source_locator import resolve_source_locator_context
 from vestry.domain.financial_metrics import RunwayMetric, RunwayState
+from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
 from vestry.runtime.contracts import ToolResultEvent
 
 
@@ -41,31 +42,43 @@ def test_requested_daily_series_keeps_every_returned_period(kind):
         assert item.temporal_scope == f"2026-07-{index + 1:02}"
 
 
-def test_requested_cashflow_window_keeps_its_oldest_month():
+@pytest.mark.parametrize("view", ["cashflow", "deep_scan"])
+def test_requested_cashflow_window_keeps_its_oldest_month(view):
+    series = [
+        {
+            "period": f"{2026 - index // 12}-{12 - index % 12:02}",
+            "income": "2",
+            "expense": "1",
+            "net": "1",
+            "transaction_count": 3,
+        }
+        for index in range(36)
+    ]
     payload = {
         "reporting_currency": "HKD",
-        "cash_flow": [
-            {
-                "period": f"{2026 - index // 12}-{12 - index % 12:02}",
-                "income": "2",
-                "expense": "1",
-                "net": "1",
-            }
-            for index in range(36)
-        ],
+        **(
+            {"report": {"metrics": {"cash_flow": series}, "meta": {"query_type": view}}}
+            if view == "deep_scan"
+            else {"cash_flow": series}
+        ),
     }
+    path = "report.metrics.cash_flow" if view == "deep_scan" else "cash_flow"
     by_locator = {item.locator: item for item in extract_quant_evidence(payload)}
     for index in range(36):
-        assert by_locator[f"cash_flow.{index}.income"].numeric_value == Decimal("2")
-        assert by_locator[f"cash_flow.{index}.expense"].numeric_value == Decimal("1")
-        assert by_locator[f"cash_flow.{index}.net"].numeric_value == Decimal("1")
+        assert by_locator[f"{path}.{index}.income"].numeric_value == Decimal("2")
+        assert by_locator[f"{path}.{index}.expense"].numeric_value == Decimal("1")
+        assert by_locator[f"{path}.{index}.net"].numeric_value == Decimal("1")
+        assert by_locator[f"{path}.{index}.transaction_count"].numeric_value == 3
+        assert {
+            i.locator for i in by_locator[f"{path}.{index}.net"].derivation.inputs
+        } == {f"{path}.{index}.income", f"{path}.{index}.expense"}
 
 
 class _StubAgent:
     def __init__(self) -> None:
         self.arguments: dict | None = None
 
-    async def perform_deep_scan(self, **arguments):
+    async def perform_health(self, **arguments):
         self.arguments = arguments
         return QuantReport(
             metrics=QuantMetrics(
@@ -109,37 +122,33 @@ class _StubAgent:
 
 
 @pytest.mark.asyncio
-async def test_quant_deep_scan_impl_emits_canonical_metric_summary_and_scope() -> None:
+async def test_health_emits_one_canonical_report_and_scope() -> None:
     agent = _StubAgent()
-
-    result = await quant_deep_scan_impl(
-        agent=agent,
-        cash_flow_months=6,
-        as_of="2026-07-31",
+    window = CashFlowWindow.resolve(
+        mode=CashFlowWindowMode.COMPLETE_MONTHS,
+        months=6,
+        as_of=date(2026, 7, 31),
     )
-
-    assert agent.arguments == {
-        "cash_flow_months": 6,
-        "as_of": "2026-07-31",
-    }
+    result = await health(agent=agent, window=window)
+    assert agent.arguments == {"window": window}
     assert result["report"]["meta"]["query_type"] == "deep_scan"
     assert result["report"]["meta"]["cash_flow_months"] == 6
-    assert result["metric_summary"]["net_burn_runway_months"] == 6.7
-    assert result["metric_summary"]["net_burn_runway_state"] == "finite"
-    assert result["metric_summary"]["monthly_net_burn"] == "3000.0"
+    runway = result["report"]["metrics"]["survival_runway"]
+    assert runway["months"] == 6.7
+    assert runway["state"] == "finite"
+    assert runway["monthly_net_burn"] == "3000.0"
+    assert "metric_summary" not in result
 
 
 @pytest.mark.asyncio
-async def test_quant_deep_scan_rejects_unsupported_cash_flow_window() -> None:
-    with pytest.raises(ValueError, match="cash_flow_months must be one of 3, 6, 12"):
-        await quant_deep_scan_impl(agent=_StubAgent(), cash_flow_months=5)
-
-
-@pytest.mark.asyncio
-async def test_quant_deep_scan_impl_returns_json_safe_tool_event_payload() -> None:
-    result = await quant_deep_scan_impl(
+async def test_health_returns_json_safe_tool_event_payload() -> None:
+    result = await health(
         agent=_StubAgent(),
-        cash_flow_months=3,
+        window=CashFlowWindow.resolve(
+            mode=CashFlowWindowMode.COMPLETE_MONTHS,
+            months=3,
+            as_of=date(2026, 7, 31),
+        ),
     )
 
     event = ToolResultEvent(
@@ -163,15 +172,18 @@ async def test_quant_deep_scan_impl_returns_json_safe_tool_event_payload() -> No
 @pytest.mark.asyncio
 async def test_quant_deep_scan_marks_missing_floor_inputs_partial() -> None:
     class _PartialAgent(_StubAgent):
-        async def perform_deep_scan(self, **arguments):
-            report = await super().perform_deep_scan(**arguments)
+        async def perform_health(self, **arguments):
+            report = await super().perform_health(**arguments)
             report.meta["source_issues"] = ["resilience_floor_inputs"]
             return report
 
-    result = await quant_deep_scan_impl(
+    result = await health(
         agent=_PartialAgent(),
-        cash_flow_months=3,
-        as_of="2026-07-31",
+        window=CashFlowWindow.resolve(
+            mode=CashFlowWindowMode.COMPLETE_MONTHS,
+            months=3,
+            as_of=date(2026, 7, 31),
+        ),
     )
 
     assert result["health"]["status"] == "partial"
@@ -179,48 +191,44 @@ async def test_quant_deep_scan_marks_missing_floor_inputs_partial() -> None:
     assert result["health"]["missing_data_types"] == ["resilience_floor"]
 
 
-@pytest.mark.asyncio
-async def test_budget_history_read_preserves_raw_complete_month_snapshot() -> None:
-    history = {
-        "as_of": "2026-08-20",
-        "start_date": "2026-05-01",
-        "end_date": "2026-07-31",
-        "months": ["2026-05", "2026-06", "2026-07"],
-        "currency": "HKD",
-        "categories": [
+def test_budget_history_preserves_each_native_month_amount_and_posting_count():
+    result = {
+        "query_scope": {
+            "ledger_id": "ledger",
+            "start_date": "2026-05-01",
+            "end_date": "2026-07-31",
+            "reporting_currency": "HKD",
+        },
+        "items": [
             {
+                "category_key": "expense-food",
                 "category_id": "expense-food",
                 "category": "餐饮",
-                "monthly_amounts": {
-                    "2026-05": 100.0,
-                    "2026-06": 150.0,
-                    "2026-07": 125.0,
-                },
+                "month": month,
+                "amount": Decimal(amount),
+                "currency": "HKD",
+                "source_posting_count": count,
             }
+            for month, amount, count in (
+                ("2026-05", "100.01", 2),
+                ("2026-06", "0.00", 0),
+                ("2026-07", "125.75", 1),
+            )
         ],
-        "source_transaction_count": 3,
     }
-
-    class _BudgetRepo:
-        async def get_budget_category_history(self, *, months, as_of):
-            assert months == 3
-            assert as_of.isoformat() == "2026-08-20"
-            return history
-
-    result = await BudgetCategoryHistoryService(_BudgetRepo()).read(
-        months=3,
-        as_of=date(2026, 8, 20),
-    )
-
-    assert result["budget_history"] == history
-    category = result["budget_history"]["categories"][0]
-    assert set(category) == {"category_id", "category", "monthly_amounts"}
-
     observations = extract_budget_history_evidence(result)
     assert [item.locator for item in observations] == [
-        "budget_history.categories.0.monthly_amounts.2026-05",
-        "budget_history.categories.0.monthly_amounts.2026-06",
-        "budget_history.categories.0.monthly_amounts.2026-07",
+        f"items.{i}.{field}"
+        for i in range(3)
+        for field in ("amount", "source_posting_count")
+    ]
+    assert [item.numeric_value for item in observations] == [
+        Decimal("100.01"),
+        2,
+        0,
+        0,
+        Decimal("125.75"),
+        1,
     ]
 
 
@@ -232,7 +240,6 @@ def test_deep_scan_preserves_balance_fields_at_their_actual_snapshot_locators():
         "reporting_currency": "HKD",
         "financial_structure": {
             "liquid_assets": "115.10",
-            "cash_assets": "0",
             "installment_commitments": "21.00",
         },
     }
@@ -261,7 +268,7 @@ def test_deep_scan_preserves_balance_fields_at_their_actual_snapshot_locators():
             "Net Worth",
             "Total Assets",
             "Total Liabilities",
-            "Liquid Assets (Ledger Classification)",
+            "Liquid Assets",
             "Classified Cash Assets",
             "Outstanding installments (all due dates)",
         }
@@ -314,18 +321,16 @@ def test_card_overpayment_remains_in_balance_and_deep_scan_evidence():
     assert balance == original
 
 
+@pytest.mark.asyncio
 @pytest.mark.parametrize("account_type", ["asset", "liability", "credit_card"])
-def test_account_and_quant_share_the_same_evidence_and_model_amount_scope(account_type):
+async def test_account_inventory_preserves_typed_balance_evidence(account_type):
     from copy import deepcopy
+    from dataclasses import replace
 
-    from vestry.agents.ledger.evidence import (
-        extract_account_snapshot_evidence,
-        extract_accounts_read_evidence,
-    )
-    from vestry.orchestrator.tools.model_projection import (
-        project_account_snapshot_for_model,
-        project_accounts_read_for_model,
-    )
+    from tests.vql.test_domain_protocol import materialize
+    from vestry.application.services.vql import build_catalog
+    from vestry.vql.catalog import Catalog
+    from vestry.vql.engine import DomainQueryEngine
 
     account = {
         "id": "account-1",
@@ -336,36 +341,40 @@ def test_account_and_quant_share_the_same_evidence_and_model_amount_scope(accoun
         "installment_outstanding_amount": 300,
     }
     original = deepcopy(account)
-    inventory = extract_accounts_read_evidence({"accounts": [account]})
-    snapshot = extract_account_snapshot_evidence({"account": account})
-    assert [(item.label, item.numeric_value) for item in inventory] == [
-        (item.label, item.numeric_value) for item in snapshot
-    ]
-    views = (
-        project_accounts_read_for_model({"accounts": [account]})["accounts"][0],
-        project_account_snapshot_for_model({"account": account})["account"],
-    )
-    if account_type == "credit_card":
-        for view in views:
-            assert "current_balance" in view
-            assert "unposted_installment_commitments" in view
-            assert view["statement_lookup"] == {
-                "tool": "ledger_card_statement_read",
-                "arguments": {"account_id": "account-1"},
-            }
-    assert inventory[0].numeric_value == Decimal("-1981.30")
-    if account_type == "credit_card":
-        from vestry.attribution.references import model_evidence_cell
-        from vestry.orchestrator.tools.evidence import _attach_evidence
+    scope = {"ledger_id": "ledger-1", "as_of": "2026-10-14"}
 
-        materialized = _attach_evidence("quant_account_snapshot", {"account": account})
-        balance_fact = next(
-            e
-            for e in materialized["evidence"]
-            if e["locator"] == "account.current_balance"
-        )
-        cell = model_evidence_cell("v1", balance_fact)
-        assert "positive is overpayment" in cell["definition"]
-        assert "negative is accounting liability" in cell["definition"]
-    assert all("current_balance" in view for view in views)
+    async def inventory(_):
+        return {"accounts": [account], "query_scope": scope}
+
+    native = build_catalog(None)
+    engine = DomainQueryEngine(
+        Catalog(
+            [
+                replace(native.resolve("account"), execute=inventory),
+            ]
+        ),
+        session_scope=relational_session,
+    )
+    payload = await engine.execute(
+        {
+            "queries": [
+                {"name": "inventory", "domain": "account"},
+            ]
+        }
+    )
+    frozen, model = materialize(payload)
+    balances = [e for e in frozen.evidence if e.locator.endswith("current_balance")]
+    assert len(balances) == 1
+    assert all(e.quantity.decimal_value == Decimal("-1981.30") for e in balances)
+    for item in model["items"].values():
+        assert Decimal(item["rows"][0]["current_balance"]) == Decimal("-1981.30")
+        if account_type == "credit_card":
+            assert (
+                "positive is overpayment"
+                in item["cell_evidence"][0]["current_balance"]["definition"]
+            )
+            assert (
+                "negative is accounting liability"
+                in item["cell_evidence"][0]["current_balance"]["definition"]
+            )
     assert account == original

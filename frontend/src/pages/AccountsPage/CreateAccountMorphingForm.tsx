@@ -1,3 +1,4 @@
+import { AccountLiquidityField } from '@/components/accounts/AccountLiquidityField'
 import { VestryDatePicker } from '@/components/ui/VestryDatePicker'
 import {
   AccountCardArtPicker,
@@ -11,9 +12,7 @@ import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestr
 import {
   ACCOUNT_DEBT_CLASS_OPTIONS,
   ACCOUNT_KIND_OPTIONS,
-  ACCOUNT_LIQUIDITY_CLASS_OPTIONS,
   type AccountDebtClass,
-  type AccountLiquidityClass,
   CARD_NETWORK_OPTIONS,
 } from '@/components/accounts/accountClassification'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
@@ -90,7 +89,7 @@ export interface CreateAccountMorphingSubmitData {
   openingBalance?: number
   openingBalanceAsOf?: string
   includeNetWorth?: boolean
-  liquidityClass?: AccountLiquidityClass | null
+  isLiquid?: boolean
   debtClass?: AccountDebtClass | null
   notes?: string
   cardNetwork: CreateAccountCardNetwork
@@ -106,7 +105,7 @@ export interface CreateAccountMorphingDraft {
   accountType: CreateAccountKind
   currencyCode: string
   openingBalance: string
-  liquidityClass: AccountLiquidityClass
+  isLiquid: boolean
   debtClass: AccountDebtClass
   notes: string
   cardNetwork: CreateAccountCardNetwork
@@ -235,7 +234,7 @@ export function createAccountFromDraft(
     ),
     openingBalanceAsOf: initialData?.openingBalanceAsOf ?? getLocalDateKey(new Date(), timezone),
     includeNetWorth: initialData?.includeNetWorth ?? true,
-    liquidityClass: draft.accountType === 'asset' ? draft.liquidityClass : null,
+    isLiquid: draft.accountType === 'asset' && draft.isLiquid,
     debtClass: draft.accountType === 'liability' ? draft.debtClass : null,
     notes: draft.notes.trim() || undefined,
     cardNetwork: draft.cardNetwork,
@@ -365,8 +364,8 @@ export function CreateAccountMorphingFormSurface({
   const [currencyCode, setCurrencyCode] = useState(
     initialDraft?.currencyCode ?? initialData?.currencyCode ?? reportingCurrency ?? ''
   )
-  const [liquidityClass, setLiquidityClass] = useState<AccountLiquidityClass>(
-    initialDraft?.liquidityClass ?? initialData?.liquidityClass ?? 'unclassified'
+  const [isLiquid, setIsLiquid] = useState<boolean>(
+    initialDraft?.isLiquid ?? initialData?.isLiquid ?? true
   )
   const [debtClass, setDebtClass] = useState<AccountDebtClass>(
     initialDraft?.debtClass ?? initialData?.debtClass ?? 'unclassified'
@@ -428,7 +427,7 @@ export function CreateAccountMorphingFormSurface({
       accountType: accountKind,
       currencyCode,
       openingBalance,
-      liquidityClass,
+      isLiquid,
       debtClass,
       notes,
       cardNetwork,
@@ -447,7 +446,7 @@ export function CreateAccountMorphingFormSurface({
       accountKind,
       currencyCode,
       openingBalance,
-      liquidityClass,
+      isLiquid,
       debtClass,
       notes,
       cardNetwork,
@@ -780,17 +779,7 @@ export function CreateAccountMorphingFormSurface({
             </StepField>
             {accountKind === 'asset' ? (
               <StepField label="Liquidity" className="col-span-2">
-                <VestrySearchableSelection
-                  id={id('liquidity-class-select')}
-                  ariaLabel="Liquidity classification"
-                  value={liquidityClass}
-                  onValueChange={(value) => setLiquidityClass(value as AccountLiquidityClass)}
-                  options={[...ACCOUNT_LIQUIDITY_CLASS_OPTIONS]}
-                  placeholder="Classify liquidity"
-                  searchPlaceholder="Search liquidity class"
-                  emptyText="No liquidity class found"
-                  triggerClassName={MORPH_SELECT_TRIGGER}
-                />
+                <AccountLiquidityField value={isLiquid} onChange={setIsLiquid} />
               </StepField>
             ) : null}
             {accountKind === 'liability' ? (
@@ -1000,7 +989,7 @@ export function CreateAccountMorphingFormSurface({
             account={{
               name: name.trim(),
               account_type: accountKind,
-              liquidity_class: liquidityClass,
+              is_liquid: isLiquid,
               debt_class: debtClass,
               card_network: cardNetwork,
               card_last4: cardLast4,
@@ -1050,6 +1039,7 @@ export function CreateAccountMorphingFormSurface({
                     accountKind,
                     parseMoney(openingBalance, currencyCode || 'XXX') ?? 0
                   ),
+                  is_liquid: accountKind === 'asset' && isLiquid,
                   include_net_worth: initialData?.includeNetWorth ?? true,
                   card_network: cardNetwork,
                   card_last4: cardLast4.padEnd(4, '•'),

@@ -6,22 +6,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatModelEffortPicker } from './ChatModelEffortPicker'
 import { CHAT_MODEL_PROVIDERS } from './chatModelSelection'
 
-const credentialStatus = vi.hoisted(() => ({
-  data: {
-    mode: 'direct' as 'direct' | 'managed',
-    available: {} as Record<string, boolean>,
-    models: {} as Record<string, string[]>,
-    configured: {
-      glm: true,
-      deepseek: false,
-      qwen: false,
-      openai: true,
-      chatgpt: true,
-    },
-  },
-  isStale: false,
-  refetch: vi.fn(),
-}))
+const credentialQuery = vi.hoisted(() => vi.fn())
+const catalogQuery = vi.hoisted(() => vi.fn())
 const chatGPTModels = vi.hoisted(() => ({
   data: {
     models: [{ id: 'gpt-6.1-sol' }] as Array<{
@@ -33,23 +19,26 @@ const chatGPTModels = vi.hoisted(() => ({
     }>,
   },
   isStale: false,
+  isError: false,
+  refetch: vi.fn(),
 }))
 
 beforeEach(() => {
-  credentialStatus.data.mode = 'direct'
-  credentialStatus.data.models = {}
-  credentialStatus.data.configured.openai = true
-  credentialStatus.data.configured.chatgpt = true
+  catalogQuery.mockReset().mockImplementation(() => chatGPTModels)
+  credentialQuery.mockReset().mockReturnValue({ data: undefined, isStale: true, refetch: vi.fn() })
+  chatGPTModels.isStale = false
+  chatGPTModels.isError = false
+  chatGPTModels.refetch.mockClear()
   chatGPTModels.data.models = [{ id: 'gpt-6.1-sol' }]
 })
 
 vi.mock('@/shared/api/generated/endpoints/provider-credentials/provider-credentials', () => ({
-  useGetProviderCredentialStatusProviderCredentialsGet: () => credentialStatus,
+  useGetProviderCredentialStatusProviderCredentialsGet: credentialQuery,
 }))
 
 vi.mock('@/components/settings/useChatGPTConnection', () => ({
   CHATGPT_USAGE_URL: 'https://chatgpt.com/settings/usage',
-  useChatGPTModels: () => chatGPTModels,
+  useChatGPTModels: catalogQuery,
   chatGPTErrorMessage: () => 'Connection unavailable',
 }))
 
@@ -115,12 +104,11 @@ describe('ChatModelEffortPicker', () => {
     expect(screen.getByText('Using ChatGPT plan')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Select model' }))
     await user.click(screen.getByRole('button', { name: 'ModelGPT-6.1 Sol' }))
-    expect(screen.getByRole('button', { name: 'GPT-6.1 Sol', exact: true })).toBeDisabled()
-    expect(onModelChange).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'GPT-6.1 Sol', exact: true }))
+    expect(onModelChange).toHaveBeenLastCalledWith('chatgpt:gpt-6.1-sol:effort:medium')
   })
 
-  it('enables only account-discovered models when no API key is configured', async () => {
-    credentialStatus.data.configured.openai = false
+  it('keeps API model choices selectable while subscription discovery supplies preferred routing', async () => {
     const user = userEvent.setup()
     const onModelChange = vi.fn()
     render(
@@ -129,7 +117,7 @@ describe('ChatModelEffortPicker', () => {
     await user.click(screen.getByRole('button', { name: 'Select model' }))
     await user.click(screen.getByRole('button', { name: 'ModelDeepSeek V4.1 Flash' }))
     expect(screen.getByRole('button', { name: 'GPT-6.1 Sol', exact: true })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'GPT-6.1 Terra', exact: true })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'GPT-6.1 Terra', exact: true })).toBeEnabled()
     await user.click(screen.getByRole('button', { name: 'GPT-6.1 Sol', exact: true }))
     expect(onModelChange).toHaveBeenLastCalledWith('chatgpt:gpt-6.1-sol:effort:high')
   })
@@ -212,7 +200,7 @@ describe('ChatModelEffortPicker', () => {
     expect(screen.queryByRole('button', { name: 'DeepSeek V4 Pro' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'DeepSeek V4.1 Flash' })).toBeInTheDocument()
   })
-  it('disables models without provider credentials without rendering status text', async () => {
+  it('selects models immediately without a credential preflight', async () => {
     const onModelChange = vi.fn()
     const user = userEvent.setup()
 
@@ -225,16 +213,17 @@ describe('ChatModelEffortPicker', () => {
     await user.click(screen.getByRole('button', { name: 'Select model' }))
     await user.click(screen.getByRole('button', { name: 'ModelDeepSeek V4.1 Flash' }))
 
-    const unavailableModel = screen.getByRole('button', {
+    const modelOption = screen.getByRole('button', {
       name: 'DeepSeek V4.1 Flash',
     })
-    expect(unavailableModel).toBeDisabled()
+    expect(modelOption).toBeEnabled()
     expect(screen.queryByRole('button', { name: 'GLM 5.2' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Qwen 3.6 27B' })).not.toBeInTheDocument()
     expect(screen.queryByText('No API key')).not.toBeInTheDocument()
 
-    await user.click(unavailableModel)
-    expect(onModelChange).not.toHaveBeenCalled()
+    await user.click(modelOption)
+    expect(onModelChange).toHaveBeenCalledWith('deepseek-flash-effort-high')
+    expect(credentialQuery).not.toHaveBeenCalled()
   })
 })
 
@@ -273,19 +262,24 @@ it('selects a subscription model outside the API list using account effort level
   expect(onModelChange).toHaveBeenCalledWith('chatgpt:account-model:effort:low')
 })
 
-it('enables cloud models without local keys and ignores personal subscription models', async () => {
-  credentialStatus.data.mode = 'managed'
-  credentialStatus.data.configured.openai = false
-  credentialStatus.data.configured.chatgpt = false
-  credentialStatus.data.models = { openai: ['gpt-6.1-sol'], deepseek: ['deepseek-flash'] }
-  const user = userEvent.setup()
-  const onModelChange = vi.fn()
-  render(<ChatModelEffortPicker model="deepseek-flash-effort-high" onModelChange={onModelChange} />)
-  await user.click(screen.getByRole('button', { name: 'Select model' }))
-  await user.click(screen.getByRole('button', { name: 'ModelDeepSeek V4.1 Flash' }))
-  expect(screen.getByRole('button', { name: 'GPT-6.1 Sol', exact: true })).toBeEnabled()
-  expect(screen.getByRole('button', { name: 'GPT-6.1 Terra', exact: true })).toBeDisabled()
-  await user.click(screen.getByRole('button', { name: 'GPT-6.1 Sol', exact: true }))
-  expect(onModelChange).toHaveBeenLastCalledWith('openai:gpt-6.1-sol:effort:high')
-  expect(screen.queryByText('Using ChatGPT plan')).not.toBeInTheDocument()
-})
+it.each(['pending', 'error', 'empty'] as const)(
+  'keeps the full API catalog selectable when subscription discovery is %s',
+  async (state) => {
+    if (state === 'empty') chatGPTModels.data.models = []
+    else catalogQuery.mockImplementation(() => ({ ...chatGPTModels, data: undefined }))
+    chatGPTModels.isError = state === 'error'
+    chatGPTModels.isStale = true
+    const user = userEvent.setup()
+    const onModelChange = vi.fn()
+    render(<ChatModelEffortPicker model="deepseek-flash-effort-high" onModelChange={onModelChange} />)
+    await user.click(screen.getByRole('button', { name: 'Select model' }))
+    await user.click(screen.getByRole('button', { name: 'ModelDeepSeek V4.1 Flash' }))
+    for (const label of ['DeepSeek V4.1 Flash', 'DeepSeek V4 Pro', 'GPT-6.1 Sol', 'GPT-6.1 Terra']) {
+      expect(screen.getByRole('button', { name: label, exact: true })).toBeEnabled()
+    }
+    await user.click(screen.getByRole('button', { name: 'GPT-6.1 Terra', exact: true }))
+    expect(onModelChange).toHaveBeenLastCalledWith('openai:gpt-6.1-terra:effort:high')
+    expect(credentialQuery).not.toHaveBeenCalled()
+    expect(chatGPTModels.refetch).not.toHaveBeenCalled()
+  }
+)

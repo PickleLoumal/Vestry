@@ -3,7 +3,6 @@ import { PluginLogo } from '@/components/plugins/PluginLogo'
 import { GmailPluginActions } from './GmailPluginActions'
 import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
 import { VestrySearchInput } from '@/components/ui/VestrySearchInput'
-import { Switch } from '@/components/ui/switch'
 import {
   BubbleChatIcon,
   Knowledge02Icon,
@@ -380,11 +379,10 @@ function DetailSection({
 }
 
 function ResourceRow({
-  actions,
   description,
   logo,
   name,
-}: { actions: ReactNode; description?: string; logo?: string; name: string }) {
+}: { description?: string; logo?: string; name: string }) {
   return (
     <div className="group flex min-w-0 items-center gap-2.5 rounded-xl px-[var(--detail-page-inline-inset)] py-2">
       {logo ? (
@@ -402,7 +400,6 @@ function ResourceRow({
           <div className="line-clamp-1 text-sm text-token-text-secondary">{description}</div>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center gap-2">{actions}</div>
     </div>
   )
 }
@@ -420,7 +417,6 @@ export function PluginDetailPage() {
   const { pluginId } = useParams<{ pluginId: string }>()
   const navigate = useNavigate()
   const plugin = getVestryPlugin(pluginId)
-  const [skillEnabled, setSkillEnabled] = useState<Record<string, boolean>>({})
 
   if (!plugin) {
     return (
@@ -533,16 +529,6 @@ export function PluginDetailPage() {
                 <DetailSection count={plugin.skills.length} title="Skills">
                   {plugin.skills.map((skill) => (
                     <ResourceRow
-                      actions={
-                        <Switch
-                          checked={skillEnabled[skill.name] ?? true}
-                          aria-label={`${skillEnabled[skill.name] === false ? 'Enable' : 'Disable'} ${skill.name}`}
-                          className="data-[state=checked]:bg-[#5856d6] data-[state=unchecked]:bg-surface-pressed"
-                          onCheckedChange={(checked) =>
-                            setSkillEnabled((current) => ({ ...current, [skill.name]: checked }))
-                          }
-                        />
-                      }
                       description={skill.description}
                       key={skill.name}
                       name={skill.name}

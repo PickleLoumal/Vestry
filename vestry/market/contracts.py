@@ -1,4 +1,4 @@
-"""Typed producer and materialized contracts for canonical market tools."""
+"""Typed producer contracts for canonical market tools."""
 
 from __future__ import annotations
 

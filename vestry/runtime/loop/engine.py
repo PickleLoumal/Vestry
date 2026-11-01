@@ -323,10 +323,12 @@ class VestryLoop:
                 activity_key="matching_capabilities",
                 status="started",
             )
+            tool_pool_request = await self._services.tool_pool(request, provider)
             prefetch = TurnPrefetch.start(
                 request=request,
                 provider_registry=self._provider_registry,
                 allowed_skill_ids=turn_snapshot.allowed_skill_ids_for_turn(),
+                unlimited=tool_pool_request.unlimited,
             )
             with sentry_sdk.start_span(op="runtime.admission", name="admission"):
                 plan = await prefetch.collect()
@@ -358,6 +360,7 @@ class VestryLoop:
                 request=request,
                 provider=provider,
                 emitter=emitter,
+                tool_pool_request=tool_pool_request,
                 route=plan.route,
                 execution_kind=plan.execution_kind,
                 recommended_skill_ids=plan.recommended_skill_ids,

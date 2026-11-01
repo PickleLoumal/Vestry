@@ -19,6 +19,7 @@ import type { ReactNode } from 'react'
 import { StreamingAgentMessage } from './StreamingAgentMessage'
 import { isRenderableRunTimelineItem, toolActivityStatus } from './chatStreamUtils'
 import type { RunTimelineItem } from './types'
+import { vqlActivity, vqlGroupTarget, type VqlActivity } from './vqlActivity'
 
 type ToolItem = Extract<RunTimelineItem, { kind: 'tool' }>
 type NonCommentaryItem = Exclude<RunTimelineItem, { kind: 'commentary' }>
@@ -197,6 +198,7 @@ function completedActions(items: ToolItem[]) {
   const actions = new Map<string, number>()
   const pdfFiles = new Map<string, Set<string>>()
   const plugins = new Map<string, NonNullable<ReturnType<typeof pluginForTool>>>()
+  const vqlGroups = new Map<string, VqlActivity[]>()
   for (const item of items) {
     const toolName = item.toolName.split('.').pop() ?? item.toolName
     if (Object.hasOwn(TOOL_ACTIONS, toolName)) {
@@ -224,8 +226,16 @@ function completedActions(items: ToolItem[]) {
     }
     const display = item.display ?? normalizeToolDisplay(item.step.metadata?.display)
     const kind = display?.capability_kind
+    const vql = toolName.startsWith('analysis_') ? vqlActivity(item.details?.output) : null
+    if (vql) {
+      const key = `vql:${vql.operation}`
+      const group = vqlGroups.get(key) ?? []
+      group.push(vql)
+      vqlGroups.set(key, group)
+    }
     const action =
-      kind === 'command' || item.toolName.startsWith('analysis_')
+      vql ? `vql:${vql.operation}`
+      : kind === 'command' || item.toolName.startsWith('analysis_')
         ? 'command'
         : kind === 'read'
           ? `read:${display?.user_facing_name || toolName.replaceAll('_', ' ')}`
@@ -244,6 +254,8 @@ function completedActions(items: ToolItem[]) {
     if (action.startsWith('pdf:'))
       return `${PDF_ACTIONS[action.slice(4) as keyof typeof PDF_ACTIONS].completed} ${count} ${count === 1 ? 'PDF' : 'PDFs'}`
     if (action.startsWith('plugin:')) return `used ${action.slice('plugin:'.length)}`
+    const vqlGroup = vqlGroups.get(action)
+    if (vqlGroup) return `${vqlGroup[0].completed.toLowerCase()} ${vqlGroupTarget(vqlGroup)}`
     switch (action) {
       case 'command':
         return count === 1 ? 'ran a command' : 'ran commands'

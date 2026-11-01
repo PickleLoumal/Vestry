@@ -1,12 +1,12 @@
 ---
 title: Transactions with Vestry Intelligence
 description: Analyze recent spending and prepare reviewable transaction proposals without bypassing ledger controls.
-lastUpdated: 2026-10-17
+lastUpdated: 2026-11-01
 ---
 
-The proposal procedures on this page describe **Ask for approval** and **Approve for me**. **Unlimited · BETA** permits direct analysis/database changes without ordinary preview cards. Choose the intended [approval mode](/docs/vestry-intelligence/approval-modes) before starting and confirm applied changes on the owning product page.
+For execution permissions and review controls, see [Approval modes](/docs/vestry-intelligence/approval-modes).
 
-Vestry Intelligence can analyze supported transaction evidence and prepare one or more transactions for review. Proposal-based work retains its permission, approval, and ledger-validation steps. Unlimited has the distinct direct-execution boundary described above.
+Vestry Intelligence can analyze supported transaction evidence and prepare one or more transactions for review. Financial changes follow the selected execution mode and applicable ledger validation.
 
 ## Query transactions by scope
 
@@ -22,15 +22,15 @@ A returned page is only part of the matching list when pagination remains. Ask f
 
 For merchant-level analysis, Vestry normalizes merchant identity on the server and aggregates the complete eligible expense frontier before ranking it. Results remain separated by currency unless an explicit reporting conversion applies.
 
-This supports questions about top merchants, repeated small charges, and recurring merchant series without asking the browser or model to group an arbitrary visible page of transactions. The result includes a typed query scope, stable pagination, canonical Evidence, and separate ranking signals for total spend and repeated-small-charge reduction opportunities.
+Ask for a ranking by total spending or a review of repeated charges. The merchant summary can include total spend, count, average, smallest and largest charge, and first and last transaction dates. State the dates, accounts, categories, and currencies to include.
 
-Bound the read by date, account, category, and currency when those distinctions matter. Each merchant result can retain total spend, transaction count, average, minimum and maximum amount, first and last date, and the ranked underlying transaction records. Small-charge analysis uses a threshold for each currency rather than comparing unrelated nominal amounts.
+Each currency has its own ranking. Transactions with an unidentified or generic merchant can contribute to the overall currency total without appearing as a named merchant, so named-merchant totals need not equal all spending. Ask for the excluded-record count when reconciling the two.
 
-Pagination remains attached to the exact query and ranking snapshot. If the underlying merchant frontier changed, restart the scoped read instead of applying an old cursor to a new ranking.
+A limited result can have more merchants to retrieve. If the source changed since the previous page, restart the query. To inspect the individual purchases behind a merchant, ask for a separate scoped transaction read.
 
-Merchant normalization improves grouping; it is not permission to merge or rewrite transactions. Inspect the underlying records when similarly named businesses may represent different counterparties.
+For repeated small charges, specify what counts as small in each currency and ask Vestry to calculate that comparison explicitly. The merchant summary itself does not return a separate savings-opportunity score.
 
-Meaningful merchant numbers remain part of identity, while long processor or reference numbers can be removed when they would split one recurring series. This helps repeated charges stay together without collapsing distinct numbered merchants by default.
+Merchant normalization groups similar descriptions for analysis; it does not merge or rewrite transactions. Inspect source records when similarly named businesses could represent different counterparties.
 
 ## Prepare a transaction
 

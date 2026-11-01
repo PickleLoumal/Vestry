@@ -13,7 +13,6 @@ import { registerDiagCommands } from "./commands/diag";
 import { registerImportCommands } from "./commands/import";
 import { registerInstallmentCommands } from "./commands/installment";
 import { registerLedgerCommands } from "./commands/ledger";
-import { registerResetCommands } from "./commands/reset";
 import { registerSubscriptionCommands } from "./commands/subscription";
 import { registerTransactionCommands } from "./commands/tx";
 import { createApiFromArgv, handleError } from "./commands/runtime";
@@ -74,7 +73,6 @@ async function main(): Promise<void> {
   registerSubscriptionCommands(cli);
   registerInstallmentCommands(cli);
   registerImportCommands(cli);
-  registerResetCommands(cli);
   registerDiagCommands(cli);
 
   await cli.parseAsync();

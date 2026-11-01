@@ -51,6 +51,265 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result
 }
 
+export const getPreviewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostUrl = (
+  sessionId: string
+) => {
+  return `/plugins/gmail/sessions/${sessionId}/attachments`
+}
+
+/**
+ * Open an attachment through the same session file owner used by Gmail tools.
+ * @summary Preview Attachment
+ */
+export const previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost = async (
+  sessionId: string,
+  readAttachment: ReadAttachment,
+  options?: RequestInit
+): Promise<ChatAttachmentReferenceModel> => {
+  return customFetch<ChatAttachmentReferenceModel>(
+    getPreviewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostUrl(sessionId),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(readAttachment),
+    }
+  )
+}
+
+export const getPreviewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost>>,
+    TError,
+    { sessionId: string; data: ReadAttachment },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost>>,
+  TError,
+  { sessionId: string; data: ReadAttachment },
+  TContext
+> => {
+  const mutationKey = ['previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost>>,
+    { sessionId: string; data: ReadAttachment }
+  > = (props) => {
+    const { sessionId, data } = props ?? {}
+
+    return previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost(sessionId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type PreviewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostMutationResult =
+  NonNullable<
+    Awaited<ReturnType<typeof previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost>>
+  >
+export type PreviewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostMutationBody =
+  ReadAttachment
+export type PreviewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Preview Attachment
+ */
+export const usePreviewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost>>,
+      TError,
+      { sessionId: string; data: ReadAttachment },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost>>,
+  TError,
+  { sessionId: string; data: ReadAttachment },
+  TContext
+> => {
+  return useMutation(
+    getPreviewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostMutationOptions(options),
+    queryClient
+  )
+}
+export const getPreviewMessagePluginsGmailMessagesMessageIdGetUrl = (messageId: string) => {
+  return `/plugins/gmail/messages/${messageId}`
+}
+
+/**
+ * Read one email explicitly opened by the user, without a model turn.
+ * @summary Preview Message
+ */
+export const previewMessagePluginsGmailMessagesMessageIdGet = async (
+  messageId: string,
+  options?: RequestInit
+): Promise<GmailMessagePreview> => {
+  return customFetch<GmailMessagePreview>(
+    getPreviewMessagePluginsGmailMessagesMessageIdGetUrl(messageId),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getPreviewMessagePluginsGmailMessagesMessageIdGetQueryKey = (messageId: string) => {
+  return [`/plugins/gmail/messages/${messageId}`] as const
+}
+
+export const getPreviewMessagePluginsGmailMessagesMessageIdGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
+  TError = HTTPValidationError,
+>(
+  messageId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getPreviewMessagePluginsGmailMessagesMessageIdGetQueryKey(messageId)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>
+  > = () => previewMessagePluginsGmailMessagesMessageIdGet(messageId)
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: messageId !== null && messageId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PreviewMessagePluginsGmailMessagesMessageIdGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>
+>
+export type PreviewMessagePluginsGmailMessagesMessageIdGetQueryError = HTTPValidationError
+
+export function usePreviewMessagePluginsGmailMessagesMessageIdGet<
+  TData = Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
+  TError = HTTPValidationError,
+>(
+  messageId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
+          TError,
+          Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePreviewMessagePluginsGmailMessagesMessageIdGet<
+  TData = Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
+  TError = HTTPValidationError,
+>(
+  messageId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
+          TError,
+          Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePreviewMessagePluginsGmailMessagesMessageIdGet<
+  TData = Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
+  TError = HTTPValidationError,
+>(
+  messageId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Preview Message
+ */
+
+export function usePreviewMessagePluginsGmailMessagesMessageIdGet<
+  TData = Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
+  TError = HTTPValidationError,
+>(
+  messageId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getPreviewMessagePluginsGmailMessagesMessageIdGetQueryOptions(
+    messageId,
+    options
+  )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
+
+  return withQueryKey(query, queryOptions.queryKey)
+}
+
 export const getSettingsPluginsGmailSettingsGetUrl = () => {
   return `/plugins/gmail/settings`
 }
@@ -762,265 +1021,6 @@ export const useCancelLoginPluginsGmailLoginAttemptIdDelete = <
 > => {
   return useMutation(
     getCancelLoginPluginsGmailLoginAttemptIdDeleteMutationOptions(options),
-    queryClient
-  )
-}
-export const getPreviewMessagePluginsGmailMessagesMessageIdGetUrl = (messageId: string) => {
-  return `/plugins/gmail/messages/${messageId}`
-}
-
-/**
- * Read one email explicitly opened by the user, without a model turn.
- * @summary Preview Message
- */
-export const previewMessagePluginsGmailMessagesMessageIdGet = async (
-  messageId: string,
-  options?: RequestInit
-): Promise<GmailMessagePreview> => {
-  return customFetch<GmailMessagePreview>(
-    getPreviewMessagePluginsGmailMessagesMessageIdGetUrl(messageId),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
-}
-
-export const getPreviewMessagePluginsGmailMessagesMessageIdGetQueryKey = (messageId: string) => {
-  return [`/plugins/gmail/messages/${messageId}`] as const
-}
-
-export const getPreviewMessagePluginsGmailMessagesMessageIdGetQueryOptions = <
-  TData = Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
-  TError = HTTPValidationError,
->(
-  messageId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
-        TError,
-        TData
-      >
-    >
-  }
-) => {
-  const { query: queryOptions } = options ?? {}
-
-  const queryKey =
-    queryOptions?.queryKey ?? getPreviewMessagePluginsGmailMessagesMessageIdGetQueryKey(messageId)
-
-  const queryFn: QueryFunction<
-    Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>
-  > = () => previewMessagePluginsGmailMessagesMessageIdGet(messageId)
-
-  return {
-    queryKey,
-    queryFn,
-    enabled: messageId !== null && messageId !== undefined,
-    ...queryOptions,
-  } as UseQueryOptions<
-    Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
-    TError,
-    TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type PreviewMessagePluginsGmailMessagesMessageIdGetQueryResult = NonNullable<
-  Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>
->
-export type PreviewMessagePluginsGmailMessagesMessageIdGetQueryError = HTTPValidationError
-
-export function usePreviewMessagePluginsGmailMessagesMessageIdGet<
-  TData = Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
-  TError = HTTPValidationError,
->(
-  messageId: string,
-  options: {
-    query: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
-        TError,
-        TData
-      >
-    > &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
-          TError,
-          Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>
-        >,
-        'initialData'
-      >
-  },
-  queryClient?: QueryClient
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function usePreviewMessagePluginsGmailMessagesMessageIdGet<
-  TData = Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
-  TError = HTTPValidationError,
->(
-  messageId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
-        TError,
-        TData
-      >
-    > &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
-          TError,
-          Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>
-        >,
-        'initialData'
-      >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function usePreviewMessagePluginsGmailMessagesMessageIdGet<
-  TData = Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
-  TError = HTTPValidationError,
->(
-  messageId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
-        TError,
-        TData
-      >
-    >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Preview Message
- */
-
-export function usePreviewMessagePluginsGmailMessagesMessageIdGet<
-  TData = Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
-  TError = HTTPValidationError,
->(
-  messageId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof previewMessagePluginsGmailMessagesMessageIdGet>>,
-        TError,
-        TData
-      >
-    >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getPreviewMessagePluginsGmailMessagesMessageIdGetQueryOptions(
-    messageId,
-    options
-  )
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>
-  }
-
-  return withQueryKey(query, queryOptions.queryKey)
-}
-
-export const getPreviewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostUrl = (
-  sessionId: string
-) => {
-  return `/plugins/gmail/sessions/${sessionId}/attachments`
-}
-
-/**
- * Open an attachment through the same session file owner used by Gmail tools.
- * @summary Preview Attachment
- */
-export const previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost = async (
-  sessionId: string,
-  readAttachment: ReadAttachment,
-  options?: RequestInit
-): Promise<ChatAttachmentReferenceModel> => {
-  return customFetch<ChatAttachmentReferenceModel>(
-    getPreviewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostUrl(sessionId),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(readAttachment),
-    }
-  )
-}
-
-export const getPreviewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost>>,
-    TError,
-    { sessionId: string; data: ReadAttachment },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost>>,
-  TError,
-  { sessionId: string; data: ReadAttachment },
-  TContext
-> => {
-  const mutationKey = ['previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost>>,
-    { sessionId: string; data: ReadAttachment }
-  > = (props) => {
-    const { sessionId, data } = props ?? {}
-
-    return previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost(sessionId, data)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type PreviewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostMutationResult =
-  NonNullable<
-    Awaited<ReturnType<typeof previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost>>
-  >
-export type PreviewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostMutationBody =
-  ReadAttachment
-export type PreviewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostMutationError =
-  HTTPValidationError
-
-/**
- * @summary Preview Attachment
- */
-export const usePreviewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost>>,
-      TError,
-      { sessionId: string; data: ReadAttachment },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost>>,
-  TError,
-  { sessionId: string; data: ReadAttachment },
-  TContext
-> => {
-  return useMutation(
-    getPreviewAttachmentPluginsGmailSessionsSessionIdAttachmentsPostMutationOptions(options),
     queryClient
   )
 }

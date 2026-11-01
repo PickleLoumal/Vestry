@@ -12,27 +12,26 @@ from sqlalchemy import func, select
 
 from vestry.ledger.models import (
     AccountBalanceObservationModel,
-    AccountModel,
     JournalEntryModel,
     PostingModel,
 )
 from vestry.ledger.services.account_balance import compute_account_balance_series
 
 
-async def capture_backfill_basis(session, ledger_id, normalized):
-    ids = [p.account_id for p in normalized["journal_spec"].postings]
-    # Account locks are already held by the canonical writer's normalization.
-    accounts = list(
-        (
-            await session.scalars(
-                select(AccountModel).where(
-                    AccountModel.ledger_id == ledger_id,
-                    AccountModel.id.in_(ids),
-                    AccountModel.is_system.is_(False),
-                )
+async def capture_backfill_basis(session, ledger_id, normalized, *, accounts):
+    latest = {}
+    for item in normalized:
+        spec = item["journal_spec"]
+        for posting in spec.postings:
+            latest[posting.account_id] = max(
+                latest.get(posting.account_id, spec.occurred_at), spec.occurred_at
             )
-        ).all()
-    )
+    # The writer owns the locked account set for this transaction.
+    accounts = [
+        account
+        for key, account in accounts.items()
+        if str(key) in latest and not account.is_system
+    ]
     observations = list(
         (
             await session.scalars(
@@ -85,10 +84,7 @@ async def capture_backfill_basis(session, ledger_id, normalized):
     basis = []
     for account in accounts:
         observation = by_account.get(account.id)
-        if (
-            observation is None
-            or normalized["journal_spec"].occurred_at > observation.as_of
-        ):
+        if observation is None or latest[str(account.id)] > observation.as_of:
             raise ValueError(
                 "Backfill requires a balance observation after the movement "
                 "for every account"
@@ -101,7 +97,7 @@ async def capture_backfill_basis(session, ledger_id, normalized):
     return basis
 
 
-async def apply_backfill_basis(session, ledger_id, basis, transaction_id):
+async def apply_backfill_basis(session, ledger_id, basis, transaction_ids):
     if not basis:
         return
     rows = (
@@ -149,8 +145,12 @@ async def apply_backfill_basis(session, ledger_id, basis, transaction_id):
                 balance=observation.balance,
                 currency=account.currency,
                 source="historical_import",
-                source_ref=str(transaction_id),
-                details={"prior_opening": prior, "observation_id": str(observation.id)},
+                source_ref=str(transaction_ids[0]),
+                details={
+                    "prior_opening": prior,
+                    "observation_id": str(observation.id),
+                    "transaction_ids": [str(identity) for identity in transaction_ids],
+                },
             )
         )
     await session.flush()

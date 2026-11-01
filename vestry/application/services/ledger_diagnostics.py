@@ -17,6 +17,7 @@ from sqlalchemy import text
 
 from vestry.ledger.db import ledger_read_snapshot_scope
 from vestry.ledger.repositories.base import LedgerRepositoryBase
+from vestry.ledger.transaction_sources import is_external_source
 
 
 def canonical_hash(value: Any) -> str:
@@ -77,7 +78,7 @@ SELECT jsonb_build_object(
 class LedgerDiagnosticsService(LedgerRepositoryBase):
     async def snapshot(self, *, as_of: date, session=None) -> dict[str, Any]:
         if session is None:
-            async with ledger_read_snapshot_scope() as owned:
+            async with ledger_read_snapshot_scope(reuse_existing=True) as owned:
                 return await self.snapshot(as_of=as_of, session=owned)
         if not self._owner_user_id:
             raise ValueError("An authenticated ledger owner is required")
@@ -124,9 +125,7 @@ def diagnose(records: dict, *, as_of: date) -> dict:
         period = j["occurred_at"][:7]
         monthly[period]["transaction_count"] += 1
         source = sources.get(j["transaction_id"], {})
-        monthly[period]["import_count"] += str(source.get("provider", "")).startswith(
-            "csv:"
-        )
+        monthly[period]["import_count"] += is_external_source(source.get("provider"))
     for p in records["postings"]:
         if p["journal_entry_id"] in journals and p["account_id"] in accounts:
             per_account[p["account_id"]].append(
@@ -144,9 +143,7 @@ def diagnose(records: dict, *, as_of: date) -> dict:
             for j, amount in per_account[aid]
             if j["occurred_at"] <= boundary
             and datetime.fromisoformat(j["created_at"]) > recorded
-            and str(
-                sources.get(j["transaction_id"], {}).get("provider", "")
-            ).startswith("csv:")
+            and is_external_source(sources.get(j["transaction_id"], {}).get("provider"))
         ]
         if items:
             late[aid] = items

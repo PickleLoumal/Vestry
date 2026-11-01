@@ -9,6 +9,9 @@ from decimal import Decimal
 from vestry.ledger.services.credit_card_statements import (
     build_statement_drafts as build,
 )
+from vestry.ledger.services.credit_card_statements import (
+    statement_cycles,
+)
 
 
 def build_statement_drafts(**kwargs):
@@ -28,4 +31,11 @@ def build_statement_drafts(**kwargs):
             balances[day] = balance
             day += timedelta(days=1)
         kwargs["ledger_balances_by_date"] = balances
-    return build(**kwargs)
+    cycles = statement_cycles(
+        statement_day=kwargs.pop("statement_day"),
+        payment_due_day=kwargs.pop("payment_due_day"),
+        first_cycle_start=kwargs.pop("first_cycle_start"),
+        as_of=kwargs["as_of"],
+        preserved_cycles=kwargs.pop("preserved_cycles", None),
+    )
+    return build(cycles=cycles, **kwargs)

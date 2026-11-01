@@ -218,7 +218,7 @@ async def test_search_page_keeps_all_results_without_transport_headers_or_compac
     tmp_path,
 ):
     from tests.test_tool_result_projection import _materialize_model_evidence
-    from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
+    from vestry.orchestrator.tool_evidence_runtime import materialize_tool_evidence
     from vestry.orchestrator.tool_result_store import project_tool_model_output
     from vestry.runtime.loop.compaction import ContextCompactor, policy_from_model_info
     from vestry.runtime.providers.model_info import resolve_provider_model_info
@@ -281,7 +281,7 @@ async def test_search_page_keeps_all_results_without_transport_headers_or_compac
     definition = next(
         tool for tool in make_gmail_tools(None) if tool.name == "gmail_search_emails"
     )
-    attached = attach_tool_evidence(definition.name, output, definition.evidence)
+    attached = materialize_tool_evidence(definition.name, output, definition.evidence).payload
     materialized = _materialize_model_evidence(
         tool_name=definition.name, output=attached
     )
@@ -334,7 +334,7 @@ async def test_search_page_keeps_all_results_without_transport_headers_or_compac
 async def test_empty_email_headers_survive_mcp_and_evidence_attachment(
     tmp_path, name, arguments
 ):
-    from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
+    from vestry.orchestrator.tool_evidence_runtime import materialize_tool_evidence
 
     def google(request):
         raw = email_raw()
@@ -355,7 +355,7 @@ async def test_empty_email_headers_survive_mcp_and_evidence_attachment(
     definition = next(
         tool for tool in make_gmail_tools(None) if tool.name == f"gmail_{name}"
     )
-    attached = attach_tool_evidence(definition.name, output, definition.evidence)
+    attached = materialize_tool_evidence(definition.name, output, definition.evidence).payload
     messages = attached["messages"] or attached["threads"][0]["messages"]
     assert messages[0]["payload"]["headers"][0]["value"] == ""
     assert attached["evidence"]

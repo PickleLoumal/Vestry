@@ -8,12 +8,9 @@ from uuid import uuid4
 
 import pytest
 
+from vestry.domain.fx import MissingFxRatesError, resolve_rate_from_snapshot
 from vestry.ledger.models import FxRateModel
-from vestry.ledger.repositories.fx import (
-    LedgerFxService,
-    MissingFxRatesError,
-    resolve_rate_from_snapshot,
-)
+from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.market import engine as market_data_module
 from vestry.market.models import FxRateSnapshot
 
@@ -146,6 +143,12 @@ async def test_get_rate_fetches_and_persists_missing_provider_rate(monkeypatch) 
     persisted: list[FxRateModel] = []
 
     class _Session:
+        info = {}
+
+        def add_all(self, rows):
+            for row in rows:
+                self.add(row)
+
         async def scalar(self, _stmt):
             return "HKD"
 
@@ -186,6 +189,12 @@ async def test_historical_rate_miss_never_uses_or_persists_a_live_quote(
     monkeypatch,
 ) -> None:
     class _Session:
+        info = {}
+
+        def add_all(self, rows):
+            for row in rows:
+                self.add(row)
+
         async def scalar(self, _stmt):
             return "HKD"
 
@@ -234,6 +243,12 @@ async def test_historical_rate_fetch_persists_a_dated_close(monkeypatch) -> None
     ledger_id = uuid4()
 
     class _Session:
+        info = {}
+
+        def add_all(self, rows):
+            for row in rows:
+                self.add(row)
+
         async def scalar(self, _stmt):
             return "HKD"
 
@@ -284,6 +299,12 @@ async def test_get_rate_raises_structured_missing_fx_when_provider_has_no_rate(
     monkeypatch,
 ) -> None:
     class _Session:
+        info = {}
+
+        def add_all(self, rows):
+            for row in rows:
+                self.add(row)
+
         async def scalar(self, _stmt):
             return "HKD"
 
@@ -304,43 +325,3 @@ async def test_get_rate_raises_structured_missing_fx_when_provider_has_no_rate(
         )
 
     assert exc.value.missing_fx_rates == [{"from": "THB", "to": "HKD"}]
-
-
-@pytest.mark.asyncio
-async def test_dated_snapshots_batch_keeps_cutoff_and_seven_day_policy():
-    from types import SimpleNamespace
-
-    rows = [
-        SimpleNamespace(
-            base_currency="USD",
-            quote_currency="HKD",
-            as_of=datetime(2026, 9, 10, tzinfo=UTC),
-            rate=Decimal("8.1"),
-        ),
-        SimpleNamespace(
-            base_currency="USD",
-            quote_currency="HKD",
-            as_of=datetime(2026, 9, 2, tzinfo=UTC),
-            rate=Decimal("7.8"),
-        ),
-    ]
-    session = SimpleNamespace(
-        execute=AsyncMock(
-            return_value=SimpleNamespace(
-                scalars=lambda: SimpleNamespace(all=lambda: rows)
-            )
-        )
-    )
-    service = LedgerFxService(market_data_provider=AsyncMock())
-    snapshots = await service._load_dated_snapshots(
-        session,
-        uuid4(),
-        {date(2026, 9, 1), date(2026, 9, 2), date(2026, 9, 9), date(2026, 9, 10)},
-    )
-    assert snapshots[date(2026, 9, 1)] == {}  # no future rate
-    assert snapshots[date(2026, 9, 2)][("USD", "HKD")] == Decimal("7.8")
-    assert (
-        snapshots[date(2026, 9, 9)] == {}
-    )  # midnight close is older than seven days at EOD
-    assert snapshots[date(2026, 9, 10)][("USD", "HKD")] == Decimal("8.1")
-    session.execute.assert_awaited_once()

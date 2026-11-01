@@ -8,17 +8,17 @@ from types import SimpleNamespace
 import pytest
 
 from vestry.application.services.posthoc_verification import PostHocVerificationService
+from vestry.application.services.vql import build_catalog
 from vestry.attribution.anchors import value_anchor
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import (
     AttributionRunSnapshot,
     CanonicalQuantity,
-    EvidenceDerivationDraft,
+    DecimalExpressionDerivationDraft,
     EvidenceDerivationInput,
     EvidenceDraft,
     EvidenceHandle,
 )
-from vestry.attribution.identity import evidence_content_fingerprint
 from vestry.attribution.posthoc_verification import (
     required_tool_result_proof_refs,
     verify_answer_snapshot,
@@ -36,24 +36,18 @@ from vestry.attribution.source_locator import (
 from vestry.attribution.source_snapshot import ToolResultProofRef, ToolResultSnapshot
 from vestry.attribution.tool_evidence import tool_result_payload_hash
 from vestry.infrastructure.runtime_store.store import RuntimeStore
-from vestry.orchestrator.tools.evidence import _attach_evidence
+from vestry.orchestrator.tool_contract import ToolEvidenceSpec
+from vestry.orchestrator.tool_evidence_runtime import materialize_tool_evidence
 
 
-def _quant_runtime_tool_defs(
-    handlers: dict[str, object],
-    *names: str,
-):
-    from vestry.orchestrator.tools.spec import _QUANT_TOOLS, _custom_tool_def
-
-    schemas = {str(tool["name"]): tool for tool in _QUANT_TOOLS}
-    return tuple(
-        _custom_tool_def(
-            schemas[name],
-            handler=handlers[name],  # type: ignore[arg-type]
-            group="quant",
-        )
-        for name in names
-    )
+def _attach_domain_evidence(domain, payload, view="default"):
+    return materialize_tool_evidence(
+        "vql",
+        payload,
+        ToolEvidenceSpec(
+            extractors=build_catalog(None).resolve(domain, view).extractors
+        ),
+    ).payload
 
 
 def test_source_record_identifier_prefers_exact_payment_occurrence() -> None:
@@ -389,7 +383,7 @@ def test_empty_goal_portfolio_has_recomputable_generation_time_proof() -> None:
         "goals": [],
         "total": 0,
     }
-    attached = _attach_evidence("goal_portfolio_read", payload)
+    attached = _attach_domain_evidence("goal", payload, "default")
     draft = EvidenceDraft.model_validate_json(json.dumps(attached["evidence"][0]))
     run = AttributionRun.open(
         run_id="run-empty-goals",
@@ -397,7 +391,7 @@ def test_empty_goal_portfolio_has_recomputable_generation_time_proof() -> None:
     )
     handle = run.ingest_tool_result(
         call_id="call-empty-goals",
-        tool_name="goal_portfolio_read",
+        tool_name="vql",
         drafts=(draft,),
     )[0]
     annotation = value_anchor(handle.alias, handle.display_value)
@@ -411,7 +405,7 @@ def test_empty_goal_portfolio_has_recomputable_generation_time_proof() -> None:
         session_id="session-empty-goals",
         run_id="run-empty-goals",
         call_id="call-empty-goals",
-        tool_name="goal_portfolio_read",
+        tool_name="vql",
         arguments={"lifecycle_states": ["active", "paused"]},
         payload=attached,
         ledger_id="ledger-goals",
@@ -461,12 +455,12 @@ def test_filtered_count_uses_record_ids_and_the_same_source_population(
             }
         ),
     }
-    attached = _attach_evidence("goal_portfolio_read", payload)
+    attached = _attach_domain_evidence("goal", payload, "default")
     draft = next(item for item in attached["evidence"] if item["locator"] == field)
     run = AttributionRun.open(run_id="run-count", session_id="session-count")
     handle = run.ingest_tool_result(
         call_id="call-count",
-        tool_name="goal_portfolio_read",
+        tool_name="vql",
         drafts=(EvidenceDraft.model_validate_json(json.dumps(draft)),),
     )[0]
     answer = AnswerAttributor.compile(
@@ -481,7 +475,7 @@ def test_filtered_count_uses_record_ids_and_the_same_source_population(
         session_id="session-count",
         run_id="run-count",
         call_id="call-count",
-        tool_name="goal_portfolio_read",
+        tool_name="vql",
         arguments={},
         payload=attached,
         ledger_id="ledger-count",
@@ -610,10 +604,11 @@ def _run_snapshot_from_answer(answer) -> AttributionRunSnapshot:
         evidence_spans=graph.evidence_spans,
         handles=tuple(
             EvidenceHandle.create(
+                ordinal=ordinal,
                 evidence_id=item.evidence_id,
                 display_value=item.display_value,
             )
-            for item in graph.evidence
+            for ordinal, item in enumerate(graph.evidence, 1)
         ),
         formulas=graph.formulas,
     )
@@ -681,6 +676,46 @@ def test_persisted_posthoc_json_restores_immutable_collections() -> None:
     assert isinstance(record.result.evidence, tuple)
 
 
+@pytest.mark.parametrize(
+    "bounds,record_date,code",
+    [
+        (
+            {"period_start_date": None, "period_end_date": "2026-04-30"},
+            "2020-01-01",
+            "PERIOD_RANGE_VALID",
+        ),
+        (
+            {"period_start_date": None, "period_end_date": "2026-04-30"},
+            "2026-05-01",
+            "SOURCE_RECORD_OUTSIDE_PERIOD",
+        ),
+        (
+            {"period_start_date": "2026-04-01", "period_end_date": None},
+            "2026-03-31",
+            "SOURCE_RECORD_OUTSIDE_PERIOD",
+        ),
+        (
+            {"period_start_date": None, "period_end_date": None},
+            "2020-01-01",
+            "PERIOD_RANGE_VALID",
+        ),
+        ({"period_end_date": "2026-04-30"}, "2026-04-01", "PERIOD_RANGE_INCOMPLETE"),
+        (
+            {"period_start_date": "", "period_end_date": "2026-04-30"},
+            "2026-04-01",
+            "PERIOD_RANGE_INVALID",
+        ),
+    ],
+)
+def test_period_replay_distinguishes_unbounded_from_missing(bounds, record_date, code):
+    from vestry.attribution.posthoc_verification import _period_check
+
+    answer, _ = _answer()
+    target = answer.attribution.evidence[0].model_copy(update={"metadata": bounds})
+    check = _period_check(target, source_record={"transaction_date": record_date})
+    assert check.code == code
+
+
 def test_posthoc_snapshot_fails_invalid_period_without_mutating_confidence() -> None:
     answer, snapshot = _answer()
     target = answer.attribution.evidence[0]
@@ -692,9 +727,6 @@ def test_posthoc_snapshot_fails_invalid_period_without_mutating_confidence() -> 
                 "period_end_date": "2026-04-01",
             }
         }
-    )
-    invalid = invalid.model_copy(
-        update={"fingerprint": evidence_content_fingerprint(invalid)}
     )
     graph_values = {
         field: getattr(answer.attribution, field)
@@ -760,6 +792,7 @@ async def test_posthoc_resolves_generation_proof_for_cross_turn_evidence() -> No
             return SimpleNamespace(
                 document=current_answer.document,
                 attribution=current_answer.attribution,
+                stored_attribution_hash=None,
             )
 
         async def recover_completed_interaction_from_events(self, **_kwargs):
@@ -898,11 +931,11 @@ def test_posthoc_verifies_producer_formula_from_its_input_proofs() -> None:
                     canonical_unit="HKD",
                     currency="HKD",
                 ),
-                derivation=EvidenceDerivationDraft(
+                derivation=DecimalExpressionDerivationDraft(
                     expression="x0 - x1",
                     inputs=(
-                        EvidenceDerivationInput(alias=gross.alias),
-                        EvidenceDerivationInput(alias=travel.alias),
+                        EvidenceDerivationInput(evidence_id=gross.evidence_id),
+                        EvidenceDerivationInput(evidence_id=travel.evidence_id),
                     ),
                 ),
             )
@@ -1023,12 +1056,12 @@ def test_posthoc_binds_upcoming_amount_to_exact_payment_occurrence() -> None:
         "summary": [],
         "query_scope": {**scope_payload, "scope_fingerprint": fingerprint},
     }
-    attached = _attach_evidence("ledger_upcoming_payments_read", payload)
+    attached = _attach_domain_evidence("payment", payload, "default")
     draft = EvidenceDraft.model_validate_json(json.dumps(attached["evidence"][0]))
     run = AttributionRun.open(run_id="run-upcoming", session_id="session-upcoming")
     handle = run.ingest_tool_result(
         call_id="call-upcoming",
-        tool_name="ledger_upcoming_payments_read",
+        tool_name="vql",
         drafts=(draft,),
     )[0]
     annotation_9 = value_anchor(handle.alias, handle.display_value)
@@ -1042,7 +1075,7 @@ def test_posthoc_binds_upcoming_amount_to_exact_payment_occurrence() -> None:
         session_id="session-upcoming",
         run_id="run-upcoming",
         call_id="call-upcoming",
-        tool_name="ledger_upcoming_payments_read",
+        tool_name="vql",
         arguments={"horizon_days": 30},
         payload=payload,
         ledger_id="ledger-test",
@@ -1058,9 +1091,7 @@ def test_posthoc_binds_upcoming_amount_to_exact_payment_occurrence() -> None:
     assert "SOURCE_RECORD_KEY_BOUND" in {
         check.code for check in result.evidence[0].checks
     }
-    assert "SOURCE_PAYLOAD_HASH_BOUND" in {
-        check.code for check in result.evidence[0].checks
-    }
+    assert not any("HASH" in check.code for check in result.evidence[0].checks)
     assert "RAW_FIELDS_RECOMPUTED" in {
         check.code for check in result.evidence[0].checks
     }
@@ -1106,13 +1137,13 @@ def test_posthoc_verifies_unavailable_budget_and_generic_query_scope() -> None:
         "source_type": "empty",
         "effective_month": None,
     }
-    attached = _attach_evidence("budget_get_plan", payload)
+    attached = _attach_domain_evidence("budget", payload, "definition")
     assert len(attached["evidence"]) == 1
     draft = EvidenceDraft.model_validate_json(json.dumps(attached["evidence"][0]))
     run = AttributionRun.open(run_id="run-budget", session_id="session-budget")
     handle = run.ingest_tool_result(
         call_id="call-budget",
-        tool_name="budget_get_plan",
+        tool_name="vql",
         drafts=(draft,),
     )[0]
     annotation_10 = value_anchor(handle.alias, handle.display_value)
@@ -1126,7 +1157,7 @@ def test_posthoc_verifies_unavailable_budget_and_generic_query_scope() -> None:
         session_id="session-budget",
         run_id="run-budget",
         call_id="call-budget",
-        tool_name="budget_get_plan",
+        tool_name="vql",
         arguments={"month": "2026-07", "as_of": "2026-07-22"},
         payload=payload,
         ledger_id="ledger-budget-test",
@@ -1189,7 +1220,7 @@ def test_posthoc_replays_budget_execution_scope_formula() -> None:
         ],
         "tags": [],
     }
-    attached = _attach_evidence("budget_analyze_execution", payload)
+    attached = _attach_domain_evidence("budget", payload, "default")
     drafts = tuple(
         EvidenceDraft.model_validate_json(json.dumps(item))
         for item in attached["evidence"]
@@ -1197,7 +1228,7 @@ def test_posthoc_replays_budget_execution_scope_formula() -> None:
     run = AttributionRun.open(run_id="run-execution", session_id="session-budget")
     handles = run.ingest_tool_result(
         call_id="call-execution",
-        tool_name="budget_analyze_execution",
+        tool_name="vql",
         drafts=drafts,
     )
     snapshot = run.freeze()
@@ -1220,7 +1251,7 @@ def test_posthoc_replays_budget_execution_scope_formula() -> None:
         session_id="session-budget",
         run_id="run-execution",
         call_id="call-execution",
-        tool_name="budget_analyze_execution",
+        tool_name="vql",
         arguments={"month": "2026-07", "as_of": "2026-07-22"},
         payload=payload,
         ledger_id="ledger-budget-test",
@@ -1253,7 +1284,7 @@ def test_posthoc_replays_income_share_from_stored_decimal_formula() -> None:
             ],
         }
     }
-    attached = _attach_evidence("quant_deep_scan", payload)
+    attached = _attach_domain_evidence("financial", payload, "health")
     run = AttributionRun.open(run_id="run-share", session_id="session-share")
     drafts = [
         EvidenceDraft.model_validate_json(json.dumps(item))
@@ -1261,7 +1292,7 @@ def test_posthoc_replays_income_share_from_stored_decimal_formula() -> None:
     ]
     handles = run.ingest_tool_result(
         call_id="call-share",
-        tool_name="quant_deep_scan",
+        tool_name="vql",
         drafts=drafts,
     )
     share_handle = next(
@@ -1280,7 +1311,7 @@ def test_posthoc_replays_income_share_from_stored_decimal_formula() -> None:
         session_id="session-share",
         run_id="run-share",
         call_id="call-share",
-        tool_name="quant_deep_scan",
+        tool_name="vql",
         arguments={},
         payload=payload,
     )
@@ -1306,11 +1337,24 @@ async def test_posthoc_replays_quant_expense_category_with_canonical_range(
 
     from types import SimpleNamespace
 
-    from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
+    from vestry.application.services.vql_financial import financial_relations
+    from vestry.data_contract import columns_for_model
+    from vestry.vql.parameters import Expenses
 
     category_id = "11111111-1111-1111-1111-111111111111"
     raw_result = {
-        "report": {"meta": {"query_type": "expense_breakdown"}},
+        "report": {
+            "meta": {
+                "query_type": "expense_breakdown",
+                "analysis_scope": {
+                    "ledger_id": "ledger-quant-range",
+                    "reporting_currency": "HKD",
+                    "as_of": "2026-07-22",
+                    "timezone": "Asia/Hong_Kong",
+                    "respect_ei_exclusion": True,
+                },
+            }
+        },
         "health": {"status": "healthy"},
         "expense_breakdown": {
             "period": "2026-07-01 to 2026-07-22",
@@ -1333,6 +1377,7 @@ async def test_posthoc_replays_quant_expense_category_with_canonical_range(
                 }
             ],
             "filters": {
+                "transaction_type": "expense",
                 "categories": ["Shopping"],
                 "exclude_categories": None,
                 "min_amount": None,
@@ -1359,7 +1404,7 @@ async def test_posthoc_replays_quant_expense_category_with_canonical_range(
             return "HKD"
 
     monkeypatch.setattr(
-        "vestry.agents.quant.tools.quant_get_expenses_impl",
+        "vestry.application.services.financial_analysis.expenses",
         fake_expenses_impl,
     )
     arguments = {
@@ -1369,18 +1414,23 @@ async def test_posthoc_replays_quant_expense_category_with_canonical_range(
         "category_view": "root",
         "top_n": 0,
     }
-    payload = await build_quant_handlers(SimpleNamespace(sql_repo=Repo()))[
-        "quant_get_expenses"
-    ](dict(arguments))
-    payload = _attach_evidence("quant_get_expenses", payload)
+    monkeypatch.setattr(
+        "vestry.application.services.vql_financial.QuantAgent",
+        lambda **_: SimpleNamespace(sql_repo=Repo()),
+    )
+    relation = next(
+        r
+        for r in financial_relations(None, columns_for_model)
+        if r.domain == "financial" and r.view == "expenses"
+    )
+    arguments["as_of"] = "2026-07-22"
+    payload = await relation.execute(Expenses.model_validate(arguments))
+    payload = _attach_domain_evidence("financial", payload, "expenses")
 
     query_scope = payload["query_scope"]
-    assert query_scope["category_range"] == {
-        "include": ["Shopping"],
-        "exclude": [],
-        "match": "root",
-        "view": "root",
-    }
+    assert query_scope["parameters"]["categories"] == ["Shopping"]
+    assert query_scope["parameters"]["category_match"] == "root"
+    assert query_scope["parameters"]["category_view"] == "root"
     assert query_scope["respect_ei_exclusion"] is True
     assert "exclude_from_ei" not in query_scope
 
@@ -1405,7 +1455,7 @@ async def test_posthoc_replays_quant_expense_category_with_canonical_range(
     )
     handle = run.ingest_tool_result(
         call_id="call-quant-range",
-        tool_name="quant_get_expenses",
+        tool_name="vql",
         drafts=(category_draft,),
     )[0]
     annotation_13 = value_anchor(handle.alias, handle.display_value)
@@ -1419,7 +1469,7 @@ async def test_posthoc_replays_quant_expense_category_with_canonical_range(
         session_id="session-quant-range",
         run_id="run-quant-range",
         call_id="call-quant-range",
-        tool_name="quant_get_expenses",
+        tool_name="vql",
         arguments=arguments,
         payload=payload,
         ledger_id="ledger-quant-range",

@@ -235,6 +235,7 @@ bash "$SCRIPT_DIR/prune-runtime-bytecode.sh" "$RESOURCES/python"
 if [ "$SKIP_PYTHON" = false ]; then
   rm -rf "$RESOURCES/pdf"
   "$RESOURCES/python/bin/python3" "$SCRIPT_DIR/prepare-pdf-runtime.py" "$RESOURCES/pdf"
+  "$RESOURCES/python/bin/python3" "$SCRIPT_DIR/prepare-spreadsheet-runtime.py" "$RESOURCES/spreadsheets"
 fi
 
 # ---------------------------------------------------------------------------

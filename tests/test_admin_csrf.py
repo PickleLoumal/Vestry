@@ -35,7 +35,7 @@ def _app() -> FastAPI:
 def test_write_without_csrf_header_is_403_even_with_bearer() -> None:
     client = TestClient(_app())
     response = client.post(
-        "/admin/import/cookie",
+        "/admin/reset/run",
         headers={"Authorization": "Bearer test-admin-token"},
     )
     assert response.status_code == 403
@@ -47,7 +47,7 @@ def test_write_without_csrf_header_is_403_even_with_cookie() -> None:
     client = TestClient(_app())
 
     response = client.post(
-        "/admin/import/cookie",
+        "/admin/reset/run",
         cookies={SESSION_COOKIE_NAME: cookie},
     )
 

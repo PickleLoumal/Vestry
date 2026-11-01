@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import json
 from collections.abc import Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID, uuid4
 
-from vestry.attribution.contracts import AttributionRunSnapshot
+from vestry.attribution.history import read_persisted_run_snapshot
 from vestry.logging import get_logger
 from vestry.orchestrator.tool_policy import (
     InMemoryToolPermissionStore,
@@ -140,16 +139,8 @@ class PermissionSession:
     @staticmethod
     def serialize_pending(pending: PendingToolPermission) -> dict[str, Any]:
         if pending.attribution_snapshot is None:
-            raise ValueError(
-                "Pending tool permission requires an attribution snapshot"
-            )
-        attribution_snapshot = AttributionRunSnapshot.model_validate_json(
-            json.dumps(
-                pending.attribution_snapshot,
-                ensure_ascii=False,
-                separators=(",", ":"),
-            )
-        )
+            raise ValueError("Pending tool permission requires an attribution snapshot")
+        attribution_snapshot = read_persisted_run_snapshot(pending.attribution_snapshot)
         payload = {
             "session_id": pending.session_id,
             "actor": pending.actor,
@@ -179,11 +170,7 @@ class PermissionSession:
                     "effective_tool_name": call.effective_tool_name,
                     "tool_ref": call.tool_ref,
                     "arguments": thaw_json_object(call.arguments),
-                    **(
-                        {"item_id": call.item_id}
-                        if call.item_id is not None
-                        else {}
-                    ),
+                    **({"item_id": call.item_id} if call.item_id is not None else {}),
                     **(
                         {"output_index": call.output_index}
                         if call.output_index is not None
@@ -215,9 +202,7 @@ class PermissionSession:
         if pending.run_id is not None:
             payload["run_id"] = pending.run_id
         if pending.runtime_metadata:
-            payload["runtime_metadata"] = thaw_json_object(
-                pending.runtime_metadata
-            )
+            payload["runtime_metadata"] = thaw_json_object(pending.runtime_metadata)
         payload["loop_state"] = pending.loop_state.to_payload()
         return payload
 
@@ -280,12 +265,8 @@ class PermissionSession:
         ):
             return None
         try:
-            canonical_attribution_snapshot = AttributionRunSnapshot.model_validate_json(
-                json.dumps(
-                    attribution_snapshot,
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                )
+            canonical_attribution_snapshot = read_persisted_run_snapshot(
+                attribution_snapshot
             ).model_dump(mode="json")
         except ValueError:
             return None
@@ -322,8 +303,7 @@ class PermissionSession:
                     arguments=thaw_json_object(item.get("arguments", {})),
                     item_id=(
                         item.get("item_id")
-                        if isinstance(item.get("item_id"), str)
-                        and item.get("item_id")
+                        if isinstance(item.get("item_id"), str) and item.get("item_id")
                         else None
                     ),
                     output_index=(
@@ -359,9 +339,7 @@ class PermissionSession:
                 and item.get("tool_ref")
                 and isinstance(item.get("arguments", {}), Mapping)
             ),
-            attribution_snapshot=(
-                canonical_attribution_snapshot
-            ),
+            attribution_snapshot=(canonical_attribution_snapshot),
             original_query=original_query,
             run_id=run_id if isinstance(run_id, str) else None,
             runtime_metadata=(
@@ -525,9 +503,7 @@ class PermissionSession:
             getattr(self._memory_service, "claim_tool_continuation", None)
         )
         key = self._key(session_id=session_id, call_id=call_id, actor=actor)
-        if existing is not None and (
-            not has_durable_claim or key in self._claims
-        ):
+        if existing is not None and (not has_durable_claim or key in self._claims):
             return existing
 
         restored_pending = await self.restore_pending(

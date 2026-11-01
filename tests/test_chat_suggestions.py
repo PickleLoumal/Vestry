@@ -133,7 +133,6 @@ async def test_background_can_load_real_skill_and_read_dream_without_enabling_wr
     from vestry.runtime.model_routing import UserModelPreferences
 
     registry = create_tool_registry(
-        quant_agent=SimpleNamespace(),
         proposal_service=construction_only_proposal_service(),
         dream_consolidation_service=SimpleNamespace(),
         analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
@@ -169,9 +168,7 @@ async def test_background_can_load_real_skill_and_read_dream_without_enabling_wr
             assert "pf-savings-goals" in state.active_skills
             for name in (
                 "dream_profile_commit",
-                "propose_transaction",
-                "propose_budget_plan",
-                "propose_goal_definition_change",
+                "vql_propose",
                 "ask_user_question",
             ):
                 assert not is_tool_admitted(tools[name], request)
@@ -1225,7 +1222,6 @@ async def test_source_selection_is_enforced_on_actual_discovered_tool_catalog():
     from vestry.runtime.loop.execution import compile_tool_snapshot_for_turn
 
     registry = create_tool_registry(
-        quant_agent=SimpleNamespace(),
         proposal_service=construction_only_proposal_service(),
         dream_consolidation_service=SimpleNamespace(),
         analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
@@ -1241,13 +1237,7 @@ async def test_source_selection_is_enforced_on_actual_discovered_tool_catalog():
         request_ctx=ToolPoolRequest(mode="chat_suggestions"),
     )
     tools = {tool.name: tool for tool in registry.tool_defs}
-    for name in [
-        "ledger_transactions_query",
-        "ledger_accounts_read",
-        "quant_get_balance",
-        "budget_get_plan",
-        "goal_portfolio_read",
-    ]:
+    for name in ["vql_propose"]:
         assert not is_tool_admitted(
             tools[name], snapshot.request, ignore_enabled_name_allowlist=True
         )
@@ -1490,3 +1480,16 @@ async def test_old_long_requests_are_retired_once_and_queued(prompt_db):
         assert not await store.invalidate_legacy_items("alice", now=NOW)
         await store.observe("alice", "new", enabled=True, now=NOW)
         assert await store.claim("alice", now=NOW)
+
+
+@pytest.mark.asyncio
+async def test_excluded_ledger_source_cannot_enter_native_vql(monkeypatch):
+    from vestry.orchestrator.runtime_context import set_runtime_identity
+    from vestry.presentation.dependencies import providers
+    from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+
+    monkeypatch.setattr(providers, "get_market_data_engine", lambda: CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER)
+    workspace = providers.get_analysis_workspace_service.__wrapped__()
+    with set_runtime_identity(user_id="alice", session_id="suggestions", suggestion_sources=frozenset({"conversations"})):
+        with pytest.raises(PermissionError, match="Ledger is not selected"):
+            await workspace._domain_query({"query": {}})

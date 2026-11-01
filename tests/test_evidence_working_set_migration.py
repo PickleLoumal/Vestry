@@ -9,12 +9,16 @@ import asyncpg
 import pytest
 
 from vestry.infrastructure.runtime_store.responses_loop_state_migration import (
+    _upgrade_answer_state,
     _upgrade_evidence_working_set,
     _upgrade_progress_history,
+    _upgrade_progress_state,
     _upgrade_proposal_completion,
     migrate_responses_loop_state_v12,
     migrate_responses_loop_state_v13,
     migrate_responses_loop_state_v14,
+    migrate_responses_loop_state_v15,
+    migrate_responses_loop_state_v16,
     responses_loop_state_live_check,
 )
 from vestry.runtime.durable_intent import stable_payload_sha256
@@ -30,7 +34,8 @@ def _legacy():
         executed_tool_call_count=1,
     ).to_payload()
     state["schema_version"] = 11
-    state.pop("seen_frontier_fingerprints")
+    state.pop("empty_response_count")
+    state["repeated_frontier_count"] = 0
     state["last_frontier_fingerprint"] = "known-business-frontier"
     state["proposal_text_only_closeout"] = True
     state["force_final_synthesis"] = True
@@ -50,11 +55,13 @@ def test_upgrade_preserves_tool_execution_and_merges_visible_evidence():
     upgraded = _upgrade_evidence_working_set(original)
     assert upgraded["loop_state"]["schema_version"] == 12
     upgraded = _upgrade_proposal_completion(upgraded)
-    upgraded = _upgrade_progress_history(upgraded)
+    upgraded = _upgrade_progress_state(
+        _upgrade_answer_state(_upgrade_progress_history(upgraded))
+    )
     state = ResponsesLoopState.model_validate(upgraded["loop_state"])
     assert state.visible_evidence_ids == ("fact-a", "fact-b")
     assert state.executed_tool_call_count == 1
-    assert state.seen_frontier_fingerprints == ("known-business-frontier",)
+    assert state.empty_response_count == 0
     assert "force_final_synthesis" not in upgraded["loop_state"]
     assert state.response_items[0]["call_id"] == "write-once"
     assert upgraded["next_input"] == original["next_input"]
@@ -127,6 +134,8 @@ async def test_transactional_migration_preserves_active_checkpoint_and_permissio
     assert await migrate_responses_loop_state_v12(memory)
     assert await migrate_responses_loop_state_v13(memory)
     assert await migrate_responses_loop_state_v14(memory)
+    assert await migrate_responses_loop_state_v15(memory)
+    assert await migrate_responses_loop_state_v16(memory)
     row = await conn.fetchrow("SELECT * FROM rag_intent_checkpoints")
     payload = json.loads(row["checkpoint"])
     assert row["checkpoint_hash"] == stable_payload_sha256(payload)
@@ -144,11 +153,12 @@ async def test_transactional_migration_preserves_active_checkpoint_and_permissio
         continuation["decision_id"] == "decision"
         and continuation["lease_id"] == "lease"
     )
-    assert json.loads(continuation["snapshot"])["loop_state"]["schema_version"] == 14
+    assert json.loads(continuation["snapshot"])["loop_state"]["schema_version"] == 16
     assert "proposal_text_only_closeout" not in payload["loop_state"]
     assert await migrate_responses_loop_state_v13(memory) is False
     assert await migrate_responses_loop_state_v12(memory) is False
     assert await migrate_responses_loop_state_v14(memory) is False
+    assert await migrate_responses_loop_state_v15(memory) is False
     with pytest.raises(asyncpg.CheckViolationError):
         await conn.execute(
             "UPDATE rag_tool_continuations SET snapshot=$1::jsonb",
@@ -192,7 +202,11 @@ def test_proposal_completion_upgrade_removes_only_retired_latches(legacy_closeou
     expected["schema_version"] = 13
     assert upgraded == {**original, "loop_state": expected}
     assert json.dumps(original, sort_keys=True) == before
-    ResponsesLoopState.model_validate(_upgrade_progress_history(upgraded)["loop_state"])
+    ResponsesLoopState.model_validate(
+        _upgrade_progress_state(
+            _upgrade_answer_state(_upgrade_progress_history(upgraded))
+        )["loop_state"]
+    )
     with pytest.raises(ValueError):
         ResponsesLoopState.model_validate(original["loop_state"])
 
@@ -398,11 +412,13 @@ async def test_progress_history_migration_preserves_history_and_rolls_back_corru
         )
         == historical
     )
+    await migrate_responses_loop_state_v15(memory)
+    await migrate_responses_loop_state_v16(memory)
     live = await conn.fetchrow("SELECT * FROM rag_intent_checkpoints WHERE run_id='r'")
     state = ResponsesLoopState.model_validate(
         json.loads(live["checkpoint"])["loop_state"]
     )
-    assert state.seen_frontier_fingerprints == ("known-business-frontier",)
+    assert state.empty_response_count == 0
     assert (
         live["version"] == original["version"]
         and live["lease_id"] == original["lease_id"]
@@ -415,6 +431,8 @@ async def test_fresh_and_upgraded_constraints_preserve_recovery_boundary(databas
     await migrate_responses_loop_state_v12(memory)
     await migrate_responses_loop_state_v13(memory)
     await migrate_responses_loop_state_v14(memory)
+    await migrate_responses_loop_state_v15(memory)
+    await migrate_responses_loop_state_v16(memory)
     current = {"loop_state": ResponsesLoopState.create().to_payload()}
     invalid_states = [
         {},
@@ -430,6 +448,7 @@ async def test_fresh_and_upgraded_constraints_preserve_recovery_boundary(databas
                 "catalog_delivered_risk_evidence_ids",
                 "emitted_source_urls",
                 "onboarding_text_only_closeout",
+                "answer_draft",
             )
         ],
     ]
@@ -470,3 +489,35 @@ async def test_fresh_and_upgraded_constraints_preserve_recovery_boundary(databas
                         "VALUES ('claimed',0,$1::jsonb)",
                         json.dumps(admitted),
                     )
+
+
+@pytest.mark.parametrize("retained", [False, True])
+def test_answer_state_migration_retains_draft_once_in_normal_history(retained):
+    from vestry.runtime.transcript_items import response_item_from_message
+
+    draft = response_item_from_message(
+        role="assistant",
+        content="A retained answer.",
+        run_id="r",
+        response_id="provider-r",
+        item_id="answer-1",
+        phase="final_answer",
+        output_index=0,
+        provider_turn=1,
+    ).model_dump(mode="json", exclude_none=True)
+    state = ResponsesLoopState.create().to_payload()
+    state.pop("empty_response_count")
+    state.update(
+        schema_version=14,
+        answer_draft=draft,
+        seen_frontier_fingerprints=[],
+        repeated_frontier_count=0,
+    )
+    if retained:
+        state["response_items"] = [draft]
+    before = json.dumps(state, sort_keys=True)
+    migrated = _upgrade_answer_state({"loop_state": state})["loop_state"]
+    assert "answer_draft" not in migrated
+    assert migrated["schema_version"] == 15
+    assert migrated["response_items"] == [draft]
+    assert json.dumps(state, sort_keys=True) == before

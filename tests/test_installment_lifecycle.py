@@ -67,11 +67,11 @@ async def test_lifecycle_preserves_user_principal_total_through_preview_and_crea
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     ).create(command)
 
-    assert preview["summary"]["repayment_total"] == 3013.6
-    assert preview["summary"]["principal_total"] == 2963.8
-    assert preview["summary"]["fee_total"] == 49.8
-    assert preview["summary"]["regular_payment_amount"] == 502.27
-    assert preview["summary"]["final_payment_amount"] == 502.25
+    assert preview["summary"]["repayment_total"] == Decimal("3013.6")
+    assert preview["summary"]["principal_total"] == Decimal("2963.8")
+    assert preview["summary"]["fee_total"] == Decimal("49.8")
+    assert preview["summary"]["regular_payment_amount"] == Decimal("502.27")
+    assert preview["summary"]["final_payment_amount"] == Decimal("502.25")
     assert sum(Decimal(str(row["total"])) for row in preview["schedule"]) == Decimal(
         "3013.60"
     )
@@ -89,7 +89,7 @@ def test_existing_bill_uses_accounting_flags_without_source_metadata() -> None:
         _user_contract_payload(exclude_from_budget=True, exclude_from_ei=True)
     )
     preview = build_installment_preview(command)
-    assert preview["summary"]["principal_total"] == 2963.8
+    assert preview["summary"]["principal_total"] == Decimal("2963.8")
     assert preview["summary"]["exclude_from_budget"] is True
     assert preview["summary"]["exclude_from_ei"] is True
     assert "conversion_context" not in preview["summary"]

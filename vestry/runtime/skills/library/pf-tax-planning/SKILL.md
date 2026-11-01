@@ -7,11 +7,6 @@ priority: 72
 description: "Build a jurisdiction-specific tax planning model from current official rules and explicit income, expense, entity, and timing evidence."
 when_to_use: "Use for estimated taxes, withholding or reserves, deductions, retirement contributions, entity-election illustrations, year-end timing, or tax payment planning."
 allowed_tools:
-  - quant_get_balance
-  - quant_get_cashflow
-  - quant_get_income
-  - quant_get_expenses
-  - ledger_transactions_query
   - market_quote_history
   - market_fx_rates
   - web_search
@@ -55,8 +50,7 @@ clearance. A requested schedule, CSV, or spreadsheet is a sourced artifact.
 
 ## Analysis contract
 
-Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
-contract for inputs, results, and citations. Analysis does not authorize ledger
+Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
 changes, private-storage access, package installation, or calls to external
 providers from analysis code. Missing observations remain unavailable; keep
 assumptions explicit rather than substituting them for source facts.

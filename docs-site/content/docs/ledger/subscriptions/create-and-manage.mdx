@@ -1,7 +1,7 @@
 ---
 title: Create and manage subscriptions
 description: Record a recurring service, maintain its billing definition, and preserve its transaction history.
-lastUpdated: 2026-10-17
+lastUpdated: 2026-11-01
 ---
 
 Select **New subscription** from the Subscriptions page.
@@ -92,7 +92,7 @@ An effective-dated schedule change closes the earlier revision for future projec
 
 When Vestry Intelligence prepares a subscription change, the permission card distinguishes metadata from cadence changes and shows the typed schedule and canonical next due date. The later proposal carries the source version and business date you reviewed. Approval rechecks that version; it does not silently overwrite a newer edit.
 
-Previously imported subscriptions retain their saved schedule and occurrence identity. Review the current subscription record and linked charges before changing its schedule or adding a replacement; retiring an import interface does not erase posted history.
+Review the saved subscription schedule and linked charges before changing its cadence or creating a replacement. Existing charge bindings help prevent the same occurrence from being recorded twice.
 
 The Python and Node command-line clients use this contract as well. They can create typed schedule rules, change future schedules, edit metadata, and pause or resume with explicit dates and version checks. A CLI write that carries an older version is rejected under the same concurrency rule as the app and a Chat proposal.
 

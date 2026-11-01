@@ -46,6 +46,11 @@ _unit_of_work_session: ContextVar[AsyncSession | None] = ContextVar(
 )
 
 
+def current_ledger_unit_of_work() -> AsyncSession | None:
+    """The coordinating owner's transaction, without opening another scope."""
+    return _unit_of_work_session.get()
+
+
 @contextmanager
 def ledger_database_role_scope(role: LedgerDatabaseRole) -> Iterator[None]:
     """Constrain a session to a dedicated non-BYPASSRLS database role."""
@@ -198,16 +203,21 @@ async def _apply_session_context(session: AsyncSession) -> None:
 
 
 @asynccontextmanager
-async def session_scope() -> AsyncGenerator[AsyncSession, None]:
+async def session_scope(
+    *, independent: bool = False
+) -> AsyncGenerator[AsyncSession, None]:
     """
     Provide an async session with automatic transaction handling.
 
     When a coordinating service has installed a Ledger unit of work, yield its
     session without taking transaction ownership. The outer coordinator alone
     commits or rolls back.
+
+    An independent transaction owns external cache persistence even while a
+    caller holds a read snapshot. It never commits the caller's session.
     """
     unit_of_work_session = _unit_of_work_session.get()
-    if unit_of_work_session is not None:
+    if unit_of_work_session is not None and not independent:
         yield unit_of_work_session
         return
 
@@ -242,7 +252,7 @@ async def independent_session_scope(
 
 @asynccontextmanager
 async def ledger_read_snapshot_scope(
-    *, reuse_existing: bool = False
+    *, reuse_existing: bool = False, readonly: bool = True
 ) -> AsyncGenerator[AsyncSession, None]:
     """Own a read snapshot, or explicitly participate in a caller's unit of work.
 
@@ -260,12 +270,15 @@ async def ledger_read_snapshot_scope(
             await session.connection(
                 execution_options={
                     "isolation_level": "REPEATABLE READ",
-                    "postgresql_readonly": True,
+                    "postgresql_readonly": readonly,
                 }
             )
+            session.info["ledger_read_snapshot"] = True
             await _apply_session_context(session)
             with ledger_unit_of_work_scope(session):
                 yield session
+            if not readonly:
+                await session.commit()
         finally:
             await session.rollback()
 

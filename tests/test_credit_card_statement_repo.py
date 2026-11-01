@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -57,18 +57,15 @@ def _timeline_draft(
 
 
 @pytest.mark.parametrize("confirmed", [False, True])
-async def test_identity_write_never_saves_projected_money(confirmed):
+def test_identity_write_never_saves_projected_money(confirmed):
     row = _record()
     row.confirmed_balance = Decimal(1500) if confirmed else None
     row.confirmed_previous_balance = Decimal(900) if confirmed else None
     row.updated_at = datetime(2026, 5, 1)
     before = dict(row.__dict__)
-    result = MagicMock()
-    result.scalars.return_value.first.return_value = row
-    session = SimpleNamespace(execute=AsyncMock(return_value=result))
     draft = _draft(row, paid_amount=Decimal(1200), statement_balance=Decimal(3000))
-    actual = await CreditCardStatementRepository()._ensure_statement_record(
-        session, SimpleNamespace(id=row.account_id), draft
+    actual = CreditCardStatementRepository()._statement_record(
+        row, SimpleNamespace(id=row.account_id), draft
     )
     assert actual is row
     assert row.__dict__ == before
@@ -81,16 +78,10 @@ async def test_identity_write_never_saves_projected_money(confirmed):
     assert payload["previous_balance"] == (900 if confirmed else 1000)
 
 
-async def test_new_statement_record_contains_identity_not_a_money_cache():
-    result = MagicMock()
-    result.scalars.return_value.first.return_value = None
-    session = SimpleNamespace(execute=AsyncMock(return_value=result), add=MagicMock())
+def test_new_statement_record_contains_identity_not_a_money_cache():
     account = SimpleNamespace(id=uuid.uuid4(), ledger_id=uuid.uuid4())
     draft = _draft(_record())
-    row = await CreditCardStatementRepository()._ensure_statement_record(
-        session, account, draft
-    )
-    session.add.assert_called_once_with(row)
+    row = CreditCardStatementRepository()._statement_record(None, account, draft)
     assert row.account_id == account.id
     assert row.closing_date == draft.cycle.closing_date
     assert not hasattr(row, "statement_balance")
@@ -210,7 +201,9 @@ def _patch_statement_update_session(monkeypatch, row, repo, draft) -> None:
     monkeypatch.setattr(
         repo,
         "project_statements",
-        AsyncMock(return_value=[replace(draft, statement_id=str(row.id))]),
+        AsyncMock(
+            return_value={row.account_id: [replace(draft, statement_id=str(row.id))]}
+        ),
     )
     monkeypatch.setattr(repo, "_list_in_session", list_in_session)
     monkeypatch.setattr(statement_repository_module, "session_scope", Scope)
@@ -222,6 +215,7 @@ async def test_statement_flows_use_card_posting_amount_and_currency() -> None:
         def all(self):
             return [
                 SimpleNamespace(
+                    account_id=account.id,
                     transaction_id="test-transaction",
                     record_kind=None,
                     settlement_closing_date=None,
@@ -239,14 +233,14 @@ async def test_statement_flows_use_card_posting_amount_and_currency() -> None:
             return Result()
 
     account = SimpleNamespace(id=uuid.uuid4(), ledger_id=uuid.uuid4(), currency="HKD")
-    flows = await CreditCardStatementRepository()._flows_for_account(
+    flows = await CreditCardStatementRepository()._flows_for_accounts(
         Session(),
-        account=account,
+        accounts=[account],
         start_date=date(2026, 4, 1),
         end_date=date(2026, 4, 30),
     )
 
-    assert flows == [
+    assert flows[account.id] == [
         {
             "transaction_id": "test-transaction",
             "record_kind": None,
@@ -257,6 +251,8 @@ async def test_statement_flows_use_card_posting_amount_and_currency() -> None:
             "card_currency": "HKD",
             "entry_kind": "transfer",
             "source_type": "installment",
+            "record_kind": None,
+            "settlement_closing_date": None,
         }
     ]
 

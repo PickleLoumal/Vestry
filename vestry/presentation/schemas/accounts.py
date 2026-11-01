@@ -20,7 +20,7 @@ from pydantic import (
     model_validator,
 )
 
-from vestry.ledger.account_classification import DebtClass, LiquidityClass
+from vestry.ledger.account_classification import DebtClass
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import (
     normalize_currency_code,
@@ -184,7 +184,7 @@ class CreditCardProfileResponse(CreditCardProfileInput):
 
 
 class CreditCardSeedStatementInput(BaseModel):
-    model_config = ConfigDict(strict=False)
+    model_config = ConfigDict(strict=False, extra="forbid")
 
     statement_balance: Decimal = Field(..., allow_inf_nan=False, strict=False)
     closing_date: date
@@ -373,7 +373,7 @@ class CreditCardStatementPaymentResponse(BaseModel):
 class AccountUpdateRequest(BaseModel):
     """Request schema for updating an account."""
 
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict(strict=True, extra="forbid")
 
     name: str | None = Field(None, description="New account name")
     currency_code: str | None = Field(
@@ -383,7 +383,7 @@ class AccountUpdateRequest(BaseModel):
         None,
         description="Primary account type (asset, liability, or credit_card)",
     )
-    liquidity_class: LiquidityClass | None = None
+    is_liquid: bool = True
     debt_class: DebtClass | None = None
     opening_balance: Decimal | None = Field(
         default=None,
@@ -442,11 +442,11 @@ class AccountUpdateRequest(BaseModel):
 class AccountCreateRequest(BaseModel):
     """Request schema for creating an account."""
 
-    model_config = ConfigDict(strict=False)
+    model_config = ConfigDict(strict=False, extra="forbid")
 
     name: str = Field(..., min_length=1, max_length=255)
     account_type: AccountType = Field(default="asset", description="Account type")
-    liquidity_class: LiquidityClass | None = None
+    is_liquid: bool = True
     debt_class: DebtClass | None = None
     currency_code: str = Field(..., min_length=3, max_length=3)
     opening_balance: Decimal = Field(
@@ -471,8 +471,8 @@ class AccountCreateRequest(BaseModel):
     credit_card: CreditCardProfileInput | None = Field(
         default=None,
         description=(
-            "Required for credit_card accounts; provide closing_date "
-            "and due_date as concrete dates."
+            "Optional credit card metadata; when a billing calendar is known, "
+            "provide closing_date and due_date together."
         ),
     )
     seed_statement: CreditCardSeedStatementInput | None = Field(
@@ -494,9 +494,11 @@ class AccountCreateRequest(BaseModel):
     def validate_credit_card_payload(self) -> AccountCreateRequest:
         from vestry.ledger.account_classification import account_classifications
 
-        account_classifications(
+        self.is_liquid, _ = account_classifications(
             self.account_type,
-            liquidity_class=self.liquidity_class,
+            is_liquid=(
+                self.is_liquid if "is_liquid" in self.model_fields_set else None
+            ),
             debt_class=self.debt_class,
         )
         validate_currency_amount_precision(
@@ -529,16 +531,6 @@ class AccountCreateRequest(BaseModel):
             self.credit_card is not None or self.seed_statement is not None
         ) and self.account_type != "credit_card":
             raise ValueError("credit_card metadata requires account_type='credit_card'")
-        if self.account_type == "credit_card" and not (
-            self.credit_card is not None and self.credit_card.closing_date is not None
-        ):
-            missing = [
-                {"type": "missing", "loc": ("credit_card", field), "input": None}
-                for field in ("closing_date", "due_date")
-                if self.credit_card is None or getattr(self.credit_card, field) is None
-            ]
-            if missing:
-                raise ValidationError.from_exception_data(type(self).__name__, missing)
         return self
 
 
@@ -567,7 +559,7 @@ class AccountResponse(BaseModel):
     type: str = Field(
         ..., description="Primary account type (asset, liability, or credit_card)"
     )
-    liquidity_class: LiquidityClass | None = None
+    is_liquid: bool
     debt_class: DebtClass | None = None
     currency_code: str = Field(..., description="Currency code")
     current_balance: float = Field(
@@ -592,7 +584,7 @@ class AccountResponse(BaseModel):
         None,
         description="When this account was archived; null for active accounts.",
     )
-    account_role: str | None = Field(None, description="Account role")
+
     include_net_worth: bool = Field(..., description="Include in net worth")
     is_system: bool = Field(
         default=False,

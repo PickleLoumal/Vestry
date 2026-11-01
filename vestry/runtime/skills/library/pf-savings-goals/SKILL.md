@@ -7,12 +7,6 @@ priority: 80
 description: "Plan and stress-test evidence-backed savings goals, contribution paths, timelines, and trade-offs for the user's personal ledger."
 when_to_use: "Savings-rate targets and goal funding."
 allowed_tools:
-  - quant_get_balance
-  - quant_get_cashflow
-  - quant_get_income
-  - quant_get_expenses
-  - goal_portfolio_read
-  - ledger_accounts_read
   - market_fx_rates
   - analysis_exec
   - analysis_write

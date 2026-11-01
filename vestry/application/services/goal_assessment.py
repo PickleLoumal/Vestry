@@ -16,6 +16,7 @@ from vestry.domain.financial_metrics import (
     SavingsRate,
     calculate_survival_runway,
 )
+from vestry.domain.fx import MissingFxRatesError
 from vestry.domain.goals import (
     GOAL_ASSESSMENT_EVALUATOR_VERSION,
     GOAL_FACTOR_CATALOG,
@@ -29,7 +30,6 @@ from vestry.domain.goals import (
 from vestry.ledger.business_date import ledger_business_date, resolve_ledger_timezone
 from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
-from vestry.ledger.repositories.fx import MissingFxRatesError
 from vestry.ledger.repositories.goal import LedgerGoalRepository
 from vestry.market.tools import MarketDataProvider
 
@@ -167,12 +167,16 @@ class GoalAssessmentService:
     async def portfolio(
         self,
         *,
+        goal_ids: tuple[str, ...] | None = None,
         lifecycle_states: tuple[str, ...] = ("active", "paused"),
+        selection=None,
     ) -> dict[str, Any]:
         self._reset_read_context()
         as_of = ledger_business_date()
         captured_at = datetime.now(UTC)
-        goals = await self._goals.list(lifecycle_states=lifecycle_states)
+        goals = await self._goals.list(
+            goal_ids=goal_ids, lifecycle_states=lifecycle_states, selection=selection
+        )
         assessed = [
             await self._with_assessment(
                 goal,

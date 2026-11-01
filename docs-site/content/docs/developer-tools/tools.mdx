@@ -1,33 +1,41 @@
 ---
-title: Tools and execution contracts
-description: Understand how Vestry executes tools and where to inspect their user-facing results.
-lastUpdated: 2026-10-17
+title: Tools and execution
+description: Understand tool activity, saved results, and the boundaries between execution, evidence, and publication.
+lastUpdated: 2026-11-01
 ---
 
-The current app redirects `/settings/tools` to **Settings → Skills**. A standalone Tool Playground is not exposed by the current route tree. Older instructions to open argument forms or select **Run** there no longer describe the app.
+Use **Working** in Chat to inspect tool activity, [Evidence](/docs/vestry-intelligence/evidence) for supported claims, and [Artifacts](/docs/vestry-intelligence/analysis-files) for published files. **Settings → Skills** shows the methods Vestry can apply to that work.
 
-## Inspect product work
+## Read the outcome at the right level
 
-Use **Working** in Chat to inspect tool activity and its result state. Use [Evidence](/docs/vestry-intelligence/evidence) to inspect the supporting records and calculations in the answer. Use [Skills](/docs/vestry-intelligence/skills) to read the methods available to the runtime.
+| Outcome | What it establishes |
+| --- | --- |
+| Tool returned successfully | That invocation produced a result |
+| Financial action committed | The owning ledger record changed |
+| File published | A session-owned artifact is available |
+| Evidence checked | The applicable source and attribution checks completed |
+| Final answer published | The completed response satisfied its publication contract |
 
-For proposal-based financial changes, inspect the card and then the owning ledger page after approval. In Unlimited, inspect the direct execution result and saved ledger state. A successful tool invocation alone does not establish that the entire task completed.
+These outcomes can occur separately. A later execution or publication failure does not roll back earlier changes. Confirm the saved record before retrying an action.
 
-## Understand the contract
+## Financial queries and calculations
 
-Tools execute against a resolved run configuration and validate their structured results. Complete source snapshots can be retained even when the model receives a smaller projection of the result. Private model aliases are not user-facing source identifiers.
+Vestry's analysis tools use its native ledger query system to retrieve records, aggregate values, and calculate derived results. The run retains result identities and source dependencies so later calculations can reuse a captured result without silently changing its period or source.
 
-A domain rejection, unavailable capability, or malformed result should produce an explicit failure state. Valid sibling evidence can remain usable, but the failed result must not be presented as successful work. Structural final-answer integrity errors can prevent publication; see [verification before publication](/docs/vestry-intelligence/evidence#verification-before-publication).
+A successful query with no matching activity can report a measured zero for its stated scope. Missing accounts, unavailable sources, or failed reads remain unavailable. A zero result does not prove that every real-world transaction was recorded.
 
-## Developer reference
+## Documents and analysis workspaces
 
-For repository-level contract inspection, start with `vestry/orchestrator/tools/registry.py`, the owning tool declaration and handler, and its typed result contract. Compare those with the product route and runtime actually in use before relying on an older debugging surface.
+Analysis can read attached sources, run calculations, and publish files. PDF tools retain page context; spreadsheet reads retain sheet and cell context. A successful file write does not certify source accuracy, formula recalculation, or visual review.
 
-Report the affected Chat or Automation, the displayed error, and the operation that failed. Keep provider credentials out of reports and prompts.
+Financial writes follow the selected [approval mode](/docs/vestry-intelligence/approval-modes). Unlimited allows broader interactive database and network execution; an Automation retains its own admitted capabilities.
 
-## Analysis execution and outputs
+## Verification and recovery
 
-The general analysis runtime owns code execution, calculations, and published session files. In ordinary approval modes, financial mutations follow their supported proposal contracts. Unlimited makes database and network access available to analysis and omits the ordinary financial proposal tools from that run's admitted pool. There is no separate Tool Playground switch that grants this authority.
+Results and final answers undergo their applicable validation. Valid results from an earlier step can remain available when a later step fails. [Verification before publication](/docs/vestry-intelligence/evidence#verification-before-publication) checks attribution integrity; it does not certify every interpretation or external source.
 
-An invocation can fail after its handler has started or after a side effect committed. Read execution and publication outcomes separately; a result-validation error is not evidence of rollback. Confirm the saved ledger state before replaying a write. See [Approval modes](/docs/vestry-intelligence/approval-modes) and [Analysis files](/docs/vestry-intelligence/analysis-files) for the user workflow.
+When reporting a failure, include the feature, operation, displayed error, and whether a result already exists. Keep credentials and unnecessary personal information out of the report.
 
-Legacy dedicated bulk-import and admin-reset commands are retired. Use account-scoped Data controls reset or the authorized general analysis/ledger path appropriate to the job. The former Settings CSV review workspace is also retired; source files can be reviewed in [Chat](/docs/vestry-intelligence/statement-review). A retained component, endpoint or historical release note is not a current user interface.
+## Repository reference
+
+For implementation work, begin with `vestry/orchestrator/tools/registry.py` and the owning tool's declaration and handler. `vestry/analysis_runtime/` owns execution workspaces and document operations; `vestry/vql/` owns native ledger queries. Read the actual interface and relevant tests before depending on a tool contract.

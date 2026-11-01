@@ -12,6 +12,7 @@ from vestry.application.services.subscription_schedule_contract import (
 )
 from vestry.ledger.currencies import normalize_currency_code
 from vestry.ledger.subscription_recurrence import ScheduleFrequency
+from vestry.temporal_types import BusinessDate, Timestamp
 
 
 class SubscriptionScheduleRevisionResponse(BaseModel):
@@ -19,10 +20,10 @@ class SubscriptionScheduleRevisionResponse(BaseModel):
 
     revision_id: str
     frequency: ScheduleFrequency
-    effective_from: str
-    effective_until: str | None
+    effective_from: BusinessDate
+    effective_until: BusinessDate | None
     timezone: str
-    subscription_date: str
+    subscription_date: BusinessDate
 
 
 class SubscriptionMetadataPatch(BaseModel):
@@ -141,8 +142,8 @@ class SubscriptionOccurrenceBindingResponse(BaseModel):
 class SubscriptionPauseIntervalResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    paused_from: str
-    resumed_on: str | None
+    paused_from: BusinessDate
+    resumed_on: BusinessDate | None
 
 
 class SubscriptionResponse(BaseModel):
@@ -158,16 +159,16 @@ class SubscriptionResponse(BaseModel):
     currency: str
     schedule: SubscriptionScheduleRevisionResponse
     schedule_revisions: list[SubscriptionScheduleRevisionResponse]
-    next_due_date: str | None
+    next_due_date: BusinessDate | None
     next_due_occurrence_key: str | None
     outstanding_occurrence_keys: list[str]
     posted_occurrence_keys: list[str]
     occurrence_bindings: list[SubscriptionOccurrenceBindingResponse]
     pause_intervals: list[SubscriptionPauseIntervalResponse]
-    as_of: str
+    as_of: BusinessDate
     version: int
-    created_at: str
-    updated_at: str
+    created_at: Timestamp
+    updated_at: Timestamp
     category_id: str | None = None
     account_id: str
     tags: list[str]
@@ -180,7 +181,7 @@ class SubscriptionListResponse(BaseModel):
 
     items: list[SubscriptionResponse]
     total: int
-    as_of: str
+    as_of: BusinessDate
 
 
 class SubscriptionOccurrenceResponse(BaseModel):
@@ -190,7 +191,7 @@ class SubscriptionOccurrenceResponse(BaseModel):
     subscription_name: str
     occurrence_key: str
     schedule_revision_id: str
-    due_date: str
+    due_date: BusinessDate
     amount: float
     currency: str
     account_id: str
@@ -202,9 +203,9 @@ class SubscriptionOccurrenceListResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
     items: list[SubscriptionOccurrenceResponse]
-    start_date: str
-    end_date: str
-    as_of: str
+    start_date: BusinessDate
+    end_date: BusinessDate
+    as_of: BusinessDate
 
 
 class SubscriptionAppStoreLookupResponse(BaseModel):

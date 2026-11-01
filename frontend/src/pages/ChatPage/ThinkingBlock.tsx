@@ -83,7 +83,6 @@ type LedgerAccountDisplayRow = {
   id: string
   name: string
   type: string | null
-  role: string | null
   balance: number | string | null
   currency: string | null
   lastActivityDate: string | null
@@ -699,7 +698,6 @@ const ledgerAccountRowsFromMetadata = (
         id: toStringValue(account.id) ?? `account-${index}`,
         name,
         type: toStringValue(account.type),
-        role: toStringValue(account.account_role),
         balance:
           typeof account.current_balance === 'number' || typeof account.current_balance === 'string'
             ? account.current_balance
@@ -714,17 +712,15 @@ const ledgerAccountRowsFromMetadata = (
 const renderLedgerAccountsTable = (rows: LedgerAccountDisplayRow[]): ReactNode => (
   <VestryDataTable aria-label="Ledger accounts" className="min-w-[640px]">
     <colgroup>
-      <col className="w-[30%]" />
-      <col className="w-[18%]" />
-      <col className="w-[18%]" />
-      <col className="w-[18%]" />
-      <col className="w-[16%]" />
+      <col className="w-[40%]" />
+      <col className="w-[20%]" />
+      <col className="w-[20%]" />
+      <col className="w-[20%]" />
     </colgroup>
     <thead>
       <tr>
         <th scope="col">Account</th>
         <th scope="col">Type</th>
-        <th scope="col">Role</th>
         <th scope="col">Last activity</th>
         <th scope="col" className="text-right">
           Balance
@@ -736,7 +732,6 @@ const renderLedgerAccountsTable = (rows: LedgerAccountDisplayRow[]): ReactNode =
         <tr key={row.id}>
           <th scope="row">{row.name}</th>
           <td className="text-muted-foreground">{formatResultState(row.type)}</td>
-          <td className="text-muted-foreground">{formatResultState(row.role)}</td>
           <td className="whitespace-nowrap text-subtle">{row.lastActivityDate ?? '—'}</td>
           <td className="whitespace-nowrap text-right tabular-nums">
             {renderExpenseAmount(row.balance, row.currency)}

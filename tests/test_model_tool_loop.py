@@ -6,12 +6,12 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import replace
 from functools import wraps
 from pathlib import Path
-from types import SimpleNamespace
 
 import httpx
 import pytest
 
 from tests.support.responses import assistant_message_events
+from tests.support.vql_publication import returned_item
 from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDelta,
     ResponseAssistantMessageDone,
@@ -106,7 +106,10 @@ async def test_structured_answer_request_preserves_markdown_and_follow_ups(
 
 
 @pytest.mark.asyncio
-async def test_accepted_steer_forces_same_turn_provider_follow_up() -> None:
+@pytest.mark.parametrize(
+    "plugin_id", ["budget", "pdf", "spreadsheets", "gmail", "goal"]
+)
+async def test_accepted_steer_forces_same_turn_provider_follow_up(plugin_id) -> None:
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         RuntimeAssistantMessage,
@@ -114,6 +117,7 @@ async def test_accepted_steer_forces_same_turn_provider_follow_up() -> None:
         RuntimeTextDelta,
     )
     from vestry.runtime.loop.models import PendingTurnInput
+    from vestry.runtime.plugin_mentions import render_plugin_mention_context
 
     client = _FakeResponsesClient(
         streams=[
@@ -135,7 +139,7 @@ async def test_accepted_steer_forces_same_turn_provider_follow_up() -> None:
                 {
                     "type": "mention",
                     "name": "untrusted-client-label",
-                    "path": "plugin://budget",
+                    "path": f"plugin://{plugin_id}",
                 },
             ),
         )
@@ -160,20 +164,15 @@ async def test_accepted_steer_forces_same_turn_provider_follow_up() -> None:
     ]
 
     assert len(client.create_calls) == 2
-    assert client.create_calls[1]["input"][-2] == {
-        "type": "message",
-        "role": "system",
-        "content": (
-            "The user explicitly mentioned these Vestry plugins:\n"
-            "- Budget: load runtime skill `budget-reallocation` with Skill.\n"
-            "Use the referenced capabilities for this follow-up."
-        ),
-    }
     assert client.create_calls[1]["input"][-1] == {
         "type": "message",
         "role": "user",
-        "content": "补充条件",
+        "content": "补充条件\n\n" + render_plugin_mention_context([plugin_id]),
     }
+    assert not any(
+        item.get("role") == "system"
+        for item in client.create_calls[1]["input"]
+    )
     assert drain_count == 2
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
         "结合补充后的回答"
@@ -191,7 +190,9 @@ async def test_accepted_steer_forces_same_turn_provider_follow_up() -> None:
         if getattr(item, "client_user_message_id", None) == "message-2"
     ]
     assert len(steered) == 1
-    assert steered[0].content == "补充条件"
+    assert steered[0].content == (
+        "补充条件\n\n" + render_plugin_mention_context([plugin_id])
+    )
 
 
 @pytest.mark.asyncio
@@ -1884,7 +1885,7 @@ async def test_empty_response_recovery_resumes_with_tools_available() -> None:
 
     assert len(checkpoints) == 1
     checkpoint = checkpoints[0]
-    assert checkpoint.loop_state.repeated_frontier_count == 1
+    assert checkpoint.loop_state.empty_response_count == 1
     assert "force_final_synthesis" not in checkpoint.loop_state.to_payload()
 
     resumed_client = _FakeResponsesClient(
@@ -2779,7 +2780,7 @@ async def test_missing_answer_recovery_is_bounded_when_provider_stays_empty() ->
             event
             async for event in ModelToolLoop(
                 client=client,
-                progress_policy=LoopProgressPolicy(max_repeated_frontiers=2),
+                progress_policy=LoopProgressPolicy(max_empty_responses=2),
             ).run(
                 model="test-model",
                 input=[{"role": "user", "content": "Compare the periods."}],
@@ -3137,7 +3138,7 @@ async def test_terminal_dsml_control_artifact_is_bounded_and_never_executes(
     ):
         async for event in ModelToolLoop(
             client=client,
-            progress_policy=LoopProgressPolicy(max_repeated_frontiers=2),
+            progress_policy=LoopProgressPolicy(max_empty_responses=2),
             tool_registry=_tool_snapshot({"quant_eval_formula": _formula}),
         ).run(
             model="test-model",
@@ -6252,7 +6253,9 @@ async def test_model_tool_loop_handles_tool_result_fetch_calls(
 
 
 @pytest.mark.asyncio
-async def test_tool_result_fetch_rejects_evidence_ref_with_cursor_guidance() -> None:
+async def test_tool_result_fetch_rejects_evidence_ref_with_native_result_guidance() -> (
+    None
+):
     from vestry.runtime.loop.model_loop import ModelToolLoop
 
     output = await ModelToolLoop(
@@ -6263,57 +6266,8 @@ async def test_tool_result_fetch_rejects_evidence_ref_with_cursor_guidance() -> 
     )
 
     assert output["error_code"] == "evidence_ref_is_not_tool_result_reference"
-    assert "ledger_transactions_query" in output["summary"]
-    assert "pagination.next_cursor" in output["summary"]
-
-
-def test_tool_frontier_fingerprint_ignores_volatile_call_ids() -> None:
-    from vestry.runtime.loop.model_loop import _tool_frontier_fingerprint
-
-    calls_a = [
-        SimpleNamespace(
-            call_id="call-first",
-            effective_tool_name="tool_search",
-            arguments={"exact": "market_fx_rates"},
-        )
-    ]
-    calls_b = [
-        SimpleNamespace(
-            call_id="call-second",
-            effective_tool_name="tool_search",
-            arguments={"exact": "market_fx_rates"},
-        )
-    ]
-    outputs_a = [
-        {
-            "type": "function_call_output",
-            "call_id": "call-first",
-            "output": '{"tool_ref":"market_fx_rates@1"}',
-        }
-    ]
-    outputs_b = [
-        {
-            "type": "function_call_output",
-            "call_id": "call-second",
-            "output": '{"tool_ref":"market_fx_rates@1"}',
-        }
-    ]
-
-    assert _tool_frontier_fingerprint(calls_a, outputs_a) == (
-        _tool_frontier_fingerprint(calls_b, outputs_b)
-    )
-    assert _tool_frontier_fingerprint(calls_a, outputs_a) != (
-        _tool_frontier_fingerprint(
-            calls_b,
-            [{**outputs_b[0], "output": '{"tool_ref":"different@1"}'}],
-        )
-    )
-    assert _tool_frontier_fingerprint(calls_a, outputs_a) != (
-        _tool_frontier_fingerprint(
-            calls_b,
-            [{**outputs_b[0], "id": "semantic-result-id"}],
-        )
-    )
+    assert "VQL result references" in output["summary"]
+    assert "scoped query" in output["summary"]
 
 
 @pytest.mark.asyncio
@@ -6759,3 +6713,145 @@ async def test_commentary_resolution_preserves_withheld_literal_suffix() -> None
         for event in events
         if isinstance(event, RuntimeAssistantMessage) and event.item_id == "pending"
     ] == [("Literal <", "commentary")]
+
+
+@pytest.mark.asyncio
+async def test_continuation_wire_preserves_handles_without_exporting_rows():
+    from tests.support.vql_publication import NativeRuntime
+    from tests.vql.test_domain_protocol import engine
+
+    runtime = NativeRuntime(engine(n=1)[0])
+    result = await runtime.query(
+        {"queries": [{"name": "records", "domain": "transaction"}]}
+    )
+
+    def payload(message):
+        return json.loads(message["output"])
+
+    from vestry.infrastructure.clients.deepseek_responses import _continuation_state
+    from vestry.runtime.loop.model_loop import ModelToolLoop
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseToolCall(call_id="first", tool_name="read", arguments="{}"),
+                ResponseCompleted(response_id="r1", usage={}),
+            ],
+            [
+                ResponseToolCall(call_id="second", tool_name="read", arguments="{}"),
+                ResponseCompleted(response_id="r2", usage={}),
+            ],
+            [
+                *assistant_message_events("Complete."),
+                ResponseCompleted(response_id="r3", usage={}),
+            ],
+        ]
+    )
+
+    @_runtime_tool_handler
+    async def read(_arguments):
+        return result.receipt["result"]
+
+    async for _ in ModelToolLoop(
+        client=client, tool_registry=_tool_snapshot({"read": read})
+    ).run(
+        model="deepseek-flash",
+        input=[{"role": "user", "content": "Analyze"}],
+        metadata={"provider": "deepseek", "run_id": "context-dictionary"},
+        reasoning={"effort": "high"},
+    ):
+        pass
+    first = client.create_calls[1]["input"]
+    second = client.create_calls[2]["input"]
+    assert "rows" not in next(iter(payload(first[0])["items"].values()))
+    assert "rows" not in next(iter(payload(second[0])["items"].values()))
+    # Exercise the actual continuation assembler, not just the projection helper.
+    from vestry.infrastructure.clients.deepseek_responses import DeepSeekResponsesClient
+
+    transport = DeepSeekResponsesClient(api_key="test")
+    state = _continuation_state(
+        request_input=first, response_output=[], instructions=None
+    )
+    wire, _ = transport._turn_input(
+        input_payload=second,
+        previous_response_id="r2",
+        continuation_state=state,
+        instructions=None,
+    )
+    assert all("rows" not in next(iter(payload(m)["items"].values())) for m in wire)
+    assert {next(iter(payload(m)["items"].values()))["result_id"] for m in wire} == {
+        returned_item(result, "records")["result_id"]
+    }
+    assert all(call["reasoning"] == {"effort": "high"} for call in client.create_calls)
+
+
+@pytest.mark.asyncio
+async def test_native_tables_cross_repeated_frontiers_without_rewriting_evidence():
+    from copy import deepcopy
+
+    from tests.support.vql_publication import NativeRuntime
+    from tests.vql.test_domain_protocol import engine
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeCompleted
+
+    runtime = NativeRuntime(engine(n=4)[0])
+    result = await runtime.query(
+        {
+            "queries": [{"name": "tx", "domain": "transaction"}],
+            "outputs": ["tx"],
+        }
+    )
+    snapshot, output = runtime.run.freeze(), result.receipt["result"]
+    before = deepcopy(output)
+    calls = []
+
+    @_runtime_tool_handler
+    async def read(_arguments):
+        calls.append(True)
+        return output
+
+    client = _FakeResponsesClient(
+        streams=[
+            *[
+                [
+                    ResponseToolCall(
+                        call_id=f"read-{i}", tool_name="read", arguments="{}"
+                    ),
+                    ResponseCompleted(response_id=f"r-{i}", usage={}),
+                ]
+                for i in range(4)
+            ],
+            [
+                *assistant_message_events("Complete."),
+                ResponseCompleted(response_id="final", usage={}),
+            ],
+        ]
+    )
+    events = [
+        event
+        async for event in ModelToolLoop(
+            client=client,
+            tool_registry=_tool_snapshot({"read": read}),
+            attribution_snapshot_provider=lambda: snapshot,
+        ).run(
+            model="test",
+            input=[{"role": "user", "content": "Read"}],
+            metadata={"run_id": "native-results"},
+        )
+    ]
+    assert len(calls) == 4
+    assert any(isinstance(event, RuntimeCompleted) for event in events)
+    assert output == before
+    root = runtime.run.reference_index().evidence_for_reference(
+        next(iter(output["items"].values()))["ref"]
+    )
+    assert (
+        root.metadata["vql_result"]["presentation_id"]
+        == next(iter(output["items"].values()))["result_id"]
+    )
+    wire = [
+        message
+        for call in client.create_calls
+        for message in call["input"]
+        if message.get("type") == "function_call_output"
+    ]
+    assert all("evidence:" not in message["output"] for message in wire)

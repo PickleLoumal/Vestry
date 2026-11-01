@@ -9,10 +9,9 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from vestry.analysis_runtime.contracts import analysis_session_scope_id
+from vestry.application.services.ledger_commands.models import PreparedCommand
 from vestry.application.services.ledger_diagnostics import json_records
 from vestry.application.services.ledger_history_repair import LedgerHistoryRepairService
-from vestry.application.services.proposal_models import grouped_tool_result
 from vestry.orchestrator.tool_result_store import FileToolResultStore
 
 
@@ -37,7 +36,7 @@ class LedgerHistoryReadRequest(BaseModel):
         return self
 
 
-class LedgerHistoryProposalRequest(BaseModel):
+class LedgerHistoryPreviewReference(BaseModel):
     model_config = ConfigDict(extra="forbid")
     preview_ref: str = Field(pattern=r"^tr_[a-z0-9]+$")
 
@@ -83,9 +82,9 @@ async def read_ledger_history(
         store = store or FileToolResultStore()
         stored = await asyncio.to_thread(
             store.persist,
-            session_id=analysis_session_scope_id(owner_id=owner, session_id=session_id),
+            session_id=session_id,
             call_id=str(uuid4()),
-            tool_name="ledger_diagnostics_read",
+            tool_name="ledger.history",
             output={"owner": owner, "preview": preview},
             summary="Verified history repair preview",
             reference_kind="json_ref",
@@ -97,39 +96,45 @@ async def read_ledger_history(
     ).model_dump(mode="json")
 
 
-async def propose_ledger_history(
-    request: LedgerHistoryProposalRequest,
+async def load_ledger_history_preview(
+    request: LedgerHistoryPreviewReference,
     *,
     owner: str,
     session_id: str,
-    proposal_service,
     store=None,
 ) -> dict:
     store = store or FileToolResultStore()
     stored = await asyncio.to_thread(
         store.fetch,
-        session_id=analysis_session_scope_id(owner_id=owner, session_id=session_id),
+        session_id=session_id,
         reference_id=request.preview_ref,
         view="full",
     )
     value = stored.get("value") or {}
-    if (
-        value.get("owner") != owner
-        or stored.get("tool_name") != "ledger_diagnostics_read"
-    ):
+    if value.get("owner") != owner or stored.get("tool_name") != "ledger.history":
         raise ValueError("History preview does not belong to this owner and session")
     preview = value["preview"]
     if not preview["verification"].get("rollback_verified"):
         raise ValueError("History preview was not successfully rehearsed")
+    return preview
+
+
+async def prepare_ledger_history(
+    request: LedgerHistoryPreviewReference, *, owner: str, session_id: str, store=None
+) -> PreparedCommand:
+    preview = await load_ledger_history_preview(
+        request, owner=owner, session_id=session_id, store=store
+    )
     # The full immutable before/after plan lives in the existing proposal
     # revision; the execution receipt commits in the same approval transaction.
-    document = await proposal_service.create_single_item_group(
-        session_id=session_id,
-        actor=owner,
+    return PreparedCommand.single(
         action_type="repair_ledger_history",
         kind="ledger_history_repair",
-        title="修复历史余额",
-        summary="确认当前余额和所选期间流水完整，审核补偿清单后重建历史；今天各账户原币余额保持不变。",  # noqa: RUF001
+        title="Repair historical balances",
+        summary=(
+            "Reconstruct the reviewed history while preserving "
+            "current native account balances."
+        ),
         payload=preview["plan"],
         details={
             "assumptions": preview["assumptions"],
@@ -141,8 +146,4 @@ async def propose_ledger_history(
             "monthly_before": preview["monthly_before"],
             "monthly_after": preview["monthly_after"],
         },
-    )
-    return grouped_tool_result(
-        document=document,
-        summary="历史余额修复已准备，等待审批。",  # noqa: RUF001
     )

@@ -6,11 +6,16 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { CanonicalLiteral } from './canonicalLiteral'
+import type { DateBucketDerivationDraft } from './dateBucketDerivationDraft'
+import type { DomainFunctionDerivationDraft } from './domainFunctionDerivationDraft'
 import type { EvidenceObservationKind } from './evidenceObservationKind'
 import type { EvidenceObservationMetadata } from './evidenceObservationMetadata'
 import type { EvidenceObservationSemanticRole } from './evidenceObservationSemanticRole'
 import type { EvidenceObservationSource } from './evidenceObservationSource'
 import type { EvidenceObservationSourceAuthority } from './evidenceObservationSourceAuthority'
+import type { EvidenceObservationStructured } from './evidenceObservationStructured'
+import type { LiteralExtremumDerivationDraft } from './literalExtremumDerivationDraft'
+import type { PeriodEquivalentDerivationDraft } from './periodEquivalentDerivationDraft'
 import type { UnresolvedDerivationObservation } from './unresolvedDerivationObservation'
 import type { VerifiableDerivationObservation } from './verifiableDerivationObservation'
 
@@ -23,12 +28,12 @@ export interface EvidenceObservation {
   kind: EvidenceObservationKind
   /** @minLength 1 */
   label: string
-  /** @minLength 1 */
   display_value: string
   /** @minLength 1 */
   locator: string
   numeric_value?: string | null
   literal?: CanonicalLiteral | null
+  structured?: EvidenceObservationStructured
   unit?: string | null
   currency?: string | null
   scope?: string | null
@@ -53,6 +58,12 @@ export interface EvidenceObservation {
   source_authority?: EvidenceObservationSourceAuthority
   semantic_role?: EvidenceObservationSemanticRole
   allowed_display_quantums?: string[]
-  derivation?: VerifiableDerivationObservation | null
+  derivation?:
+    | VerifiableDerivationObservation
+    | DateBucketDerivationDraft
+    | PeriodEquivalentDerivationDraft
+    | LiteralExtremumDerivationDraft
+    | DomainFunctionDerivationDraft
+    | null
   unresolved_derivation?: UnresolvedDerivationObservation | null
 }

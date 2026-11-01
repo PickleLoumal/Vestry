@@ -1,44 +1,37 @@
 ---
-title: Goal and Budget in Chat
-description: Use Goal and Budget mentions to focus a conversation, then review records in their dedicated workspaces.
-lastUpdated: 2026-10-17
+title: Plugins and mentions
+description: Choose focused tools for financial planning, Gmail, PDF documents, and spreadsheets.
+lastUpdated: 2026-11-01
 ---
 
-Open **New chat** from the sidebar. Type **@** in the composer and choose **Goal** or **Budget** to add a capability mention, then describe what you want to accomplish.
+Open **Plugins** in the sidebar to browse available capabilities. Select a plugin to read its description and example prompts, then start a task. You can also type **@** in Chat and select a plugin mention.
 
-| Mention | Use it to | Dedicated workspace |
+| Plugin | Use it for | Guide |
 | --- | --- | --- |
-| Goal | Plan an objective, define measurable conditions, and discuss funding or progress | [Goals](/docs/ledger/goals) |
-| Budget | Build a monthly plan, review spending against it, and adjust category targets | [Budgeting](/docs/ledger/budgeting) |
+| Goal | Plan an objective, review measurable conditions, and discuss funding | [Goals in Chat](/docs/ledger/goals/vestry-intelligence) |
+| Budget | Build a monthly plan and review or adjust allocations | [Budgeting in Chat](/docs/ledger/budgeting/vestry-intelligence) |
+| Gmail | Find messages, read attachments, draft replies, and organize mail | [Gmail](/docs/vestry-intelligence/gmail) |
+| PDF | Read documents and scans, extract tables, create reports, and fill forms | [PDF documents](/docs/vestry-intelligence/pdf) |
+| Spreadsheets | Inspect workbooks, build editable models, and recalculate outputs | [Spreadsheets](/docs/vestry-intelligence/spreadsheets) |
 
-Include the period, constraints, and desired outcome before sending. Inspect the resulting analysis or proposal, then open the dedicated workspace to check any applied change. A mention supplies context; it does not approve ledger changes.
+## Give the plugin a concrete job
 
-## Where to start
+Include the intended source, period, constraints, and outcome. A plugin mention focuses the request; it does not identify a particular Goal, account, file, or mailbox message. Name or attach those inputs when needed.
 
-There is no separate Plugins catalog in the current navigation. Older `/plugins` and plugin-detail links redirect to Chat. Use the Chat mention menu or open **Goals** or **Budgeting** directly.
+> @Budget Compare this month's saved plan with posted expenses. Separate category and tag views, and prepare a next-month option. Do not apply changes yet.
 
-These built-in capabilities do not connect a bank or third-party service. Add records through supported ledger forms or provide PDF/CSV statements in [Chat](/docs/vestry-intelligence/statement-review) for analysis and authorized bookkeeping.
+> @Goal Review my emergency-fund Goal. Explain its current funding and any unavailable inputs without changing its definition or moving money.
 
-## Skills and Automations
+Gmail requires its own connection and permissions. PDF and Spreadsheets work with files available to the conversation. Goal and Budget use your Vestry records.
 
-[Skills](/docs/vestry-intelligence/skills) provide methods the runtime can load when needed. Review them in **Settings → Skills**. A Goal or Budget mention does not prove that a skill was loaded or that its work completed; inspect the run and its result.
+## Review actions and results
 
-[Automations](/docs/automations) save instructions, access, and triggers for repeated work. Use their controls to configure recurring execution.
+Check the selected [approval mode](/docs/vestry-intelligence/approval-modes) before financial work. A mention does not approve a ledger change. Gmail has separate [tool permissions](/docs/vestry-intelligence/gmail#choose-permissions) for mailbox actions.
 
-## Give the mention a concrete job
+After a financial change, inspect the saved record in Goals, Budgeting, Accounts, or Transactions. After document work, inspect the published file under [Artifacts](/docs/vestry-intelligence/analysis-files). After email work, inspect the affected draft or message. A completed explanation is not proof that an action was applied.
 
-A **Goal** mention focuses the request on objectives, measurable factor rules, and funding. State whether you want to inspect an existing Goal, draft a new definition, or move attributed funding. These are different operations.
+## Skills and repeated work
 
-> @Goal Review the saved Goal and its Required factors. Explain which current inputs are unavailable and separate health from funding progress. Do not change the definition or move money.
+[Skills](/docs/vestry-intelligence/skills) provide specialized methods for these tasks. Inspect their protocols in **Settings → Skills**. A plugin mention does not establish that a skill loaded or completed; read the activity and result.
 
-A **Budget** mention focuses the request on the applicable monthly plan and spending context. State the month, reporting currency, intended total, allocation scope, and whether an eventual change should affect only that month or continue forward.
-
-> @Budget Compare the current month's saved plan with posted expenses. Identify category and tag views separately, then prepare a next-month option for review. Do not apply it yet.
-
-Check the selected [approval mode](/docs/vestry-intelligence/approval-modes) and inspect the resulting action. A capability mention does not select a Goal ID, resolve an ambiguous record, or change that mode. Name the intended record when several Goals or budgets could match.
-
-## Verify the result in the owning workspace
-
-For Goals, inspect the definition, enabled factors, funding account, and any actual transfer. Changing a target or health threshold does not move funds. For Budgeting, inspect the saved effective plan and the month to which it applies; preparing a scenario does not save it.
-
-Use [Goals with Vestry Intelligence](/docs/ledger/goals/vestry-intelligence) and [Budgeting with Vestry Intelligence](/docs/ledger/budgeting/vestry-intelligence) for the detailed input and approval sequence. After an error, compare the saved record with the intended change before asking Chat to repeat it.
+Use [Automations](/docs/automations) for a repeatable instruction with its own capabilities, skills, and schedule. Test the job with **Run now** before relying on recurring execution.

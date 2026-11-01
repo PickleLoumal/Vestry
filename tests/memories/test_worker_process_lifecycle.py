@@ -71,8 +71,13 @@ async def test_managed_workdir_uses_memory_root_and_sandbox_home(
     monkeypatch.chdir(backend)
     commands = ConsolidationCommands(root, parent_policy="managed")
     expected = (
-        home / "nested" if workdir == "~/nested" else home if workdir == "~"
-        else root / "knowledge" if workdir == "knowledge" else root
+        home / "nested"
+        if workdir == "~/nested"
+        else home
+        if workdir == "~"
+        else root / "knowledge"
+        if workdir == "knowledge"
+        else root
     )
     try:
         result = await commands.exec(
@@ -121,7 +126,7 @@ async def test_model_activity_is_visible_before_consolidation_finishes(
         side_effect_state=ToolSideEffectState.POSSIBLE,
         response_action=ToolResponseAction.CONTINUE,
         summary="Command returned",
-        canonical_output={"exit_code": 1},
+        _output_json='{"exit_code":1}',
     )
 
     class Loop:

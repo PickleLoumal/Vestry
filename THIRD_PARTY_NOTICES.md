@@ -27,12 +27,15 @@ project accordingly.
 | Electron | MIT | Desktop shell |
 | Chromium (via Electron) | BSD-style | Renderer |
 | Node.js (via Electron) | MIT | Main process runtime |
+| LibreOffice | MPL-2.0 and bundled third-party licenses | Local spreadsheet recalculation and PDF preview; upstream LICENSE/NOTICE remain in `spreadsheets/LibreOffice.app/Contents/Resources`. Matching version/source route is recorded in `spreadsheets/manifest.json`; sources: https://download.documentfoundation.org/libreoffice/src/ |
 
 ## Notable permissive dependencies
 
 | Package | License |
 |---------|---------|
 | CleverCSV | MIT |
+| OpenPyXL | MIT |
+| XlsxWriter | BSD-2-Clause |
 | FastAPI, uvicorn, pydantic | MIT |
 | SQLAlchemy, asyncpg, alembic | MIT / PostgreSQL-style |
 | Riskfolio-Lib | BSD-3-Clause |

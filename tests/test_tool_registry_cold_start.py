@@ -15,7 +15,9 @@ def test_tool_definition_registry_initializes_explicit_runtime_owners() -> None:
         )
 
         registry = get_tool_definition_registry()
-        assert registry.get("quant_deep_scan") is not None
+        assert registry.get("analysis_exec") is not None
+        assert registry.get("vql_propose") is not None
+        assert registry.get("quant_deep_scan") is None
         assert "vestry.agents.quant.agent" in sys.modules
         assert "vestry.market.engine" in sys.modules
         assert "openbb" not in sys.modules

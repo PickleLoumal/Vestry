@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -56,7 +54,9 @@ async def test_posting_a_charge_invalidates_the_pending_proposal_snapshot() -> N
         create=AsyncMock(return_value={"transaction": {"id": str(uuid4())}})
     )
     session = SimpleNamespace(add=Mock(), flush=AsyncMock())
-    result = await LedgerSubscriptionRepository(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER)._post_occurrence(
+    result = await LedgerSubscriptionRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )._post_occurrence(
         session=session,
         ledger_id=uuid4(),
         row=row,
@@ -79,6 +79,12 @@ class _Rows:
     def __init__(self, rows: list[object]) -> None:
         self._rows = rows
 
+    def mappings(self):
+        return self
+
+    def __iter__(self):
+        return iter(self._rows)
+
     def scalars(self) -> _Rows:
         return self
 
@@ -90,8 +96,12 @@ class _AutoPostSession:
     def __init__(self, rows: list[object]) -> None:
         self._rows = rows
 
-    async def execute(self, _statement: object) -> _Rows:
-        return _Rows(self._rows)
+    async def execute(self, statement: object) -> _Rows:
+        return _Rows(
+            self._rows
+            if statement.column_descriptions[0]["entity"] is SubscriptionModel
+            else []
+        )
 
     async def get(self, _model: object, _key: object) -> None:
         return None

@@ -5,7 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { DerivationInputObservation } from './derivationInputObservation'
+import type { EvidenceDerivationInput } from './evidenceDerivationInput'
 
 /**
  * Machine-readable derivation emitted only when every input is localizable.
@@ -19,8 +19,7 @@ export interface VerifiableDerivationObservation {
   /** @minLength 1 */
   expression: string
   evaluator_version?: 'decimal-expression-v1'
-  /** @minItems 1 */
-  inputs: DerivationInputObservation[]
+  inputs: EvidenceDerivationInput[]
   /** @minimum 1 */
   precision?: number
   /** @minLength 1 */

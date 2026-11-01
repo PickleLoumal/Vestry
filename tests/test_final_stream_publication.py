@@ -146,11 +146,11 @@ async def test_verification_leaves_actor_responsive_and_cancellation_does_not_pu
     loop = asyncio.get_running_loop()
 
     class PausedGuardian(GuardianAgent):
-        def validate(self, answer):
+        def validate(self, answer, *, on_progress=None):
             loop.call_soon_threadsafe(entered.set)
             try:
                 assert release.wait(5), "actor could not process verification start"
-                return super().validate(answer)
+                return super().validate(answer, on_progress=on_progress)
             finally:
                 finished.set()
 

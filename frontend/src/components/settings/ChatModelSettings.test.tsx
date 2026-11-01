@@ -55,10 +55,11 @@ it('saves default model and supported effort', () => {
 
 })
 
-it('preserves API-key availability gates for the default model', () => {
+it('saves the default model without an API-key availability preflight', () => {
   credentials.data.configured.deepseek = false
   mount()
   fireEvent.click(screen.getByRole('button', { name: 'Default model' }))
   fireEvent.click(screen.getByRole('button', { name: 'ModelDeepSeek V4.1 Flash' }))
-  expect(screen.getByRole('button', { name: 'DeepSeek V4 Pro' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: 'DeepSeek V4 Pro' }))
+  expect(saved().defaultModeId).toBe('deepseek-v4-pro-effort-high')
 })

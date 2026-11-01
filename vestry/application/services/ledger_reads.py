@@ -17,6 +17,7 @@ from vestry.application.services.credit_card_payment import (
     credit_card_payment_snapshot_fingerprint,
     is_credit_card_statement_payment_eligible,
     read_credit_card_assistant_state,
+    statement_payment_status,
 )
 from vestry.application.services.installment_policy import (
     persisted_installment_schedule,
@@ -25,7 +26,7 @@ from vestry.application.services.installment_policy import (
 )
 from vestry.application.services.ledger_read_contract import LedgerStatementHistoryItem
 from vestry.application.services.ledger_transaction_query_contract import (
-    LedgerTransactionQueryArgumentError,
+    LedgerTransactionsQueryResponse,
     decode_ledger_transaction_cursor,
     encode_ledger_transaction_cursor,
     make_ledger_transaction_query_scope,
@@ -35,7 +36,7 @@ from vestry.application.services.merchant_spending_query_contract import (
     encode_merchant_spending_cursor,
 )
 from vestry.attribution.scope import scope_payload_with_fingerprint
-from vestry.domain.entities.transaction import Transaction, TransactionType
+from vestry.domain.entities.transaction import Transaction
 from vestry.ledger.business_date import (
     DEFAULT_LEDGER_TIMEZONE,
     get_actor_timezone,
@@ -78,11 +79,12 @@ from vestry.ledger.services.credit_card_statements import (
 )
 from vestry.ledger.tag_query import (
     normalize_tags_for_api,
-    normalize_transaction_tags_for_write,
 )
 from vestry.ledger.transaction_query import (
     TRANSACTION_FRONTIER_ALGORITHM,
+    LedgerTransactionQueryParameters,
     LedgerTransactionQueryRequest,
+    normalized_query_values,
 )
 from vestry.market.tools import MarketDataProvider
 
@@ -190,22 +192,25 @@ class LedgerReadService:
         )
         normalized_match_query = str(match_query or "").strip() or None
         query_result = await self.query_transactions(
-            as_of=today,
-            start_date=effective_start,
-            end_date=effective_end or today,
-            transaction_types=["expense"],
-            text_query=normalized_match_query,
-            text_match="fuzzy" if normalized_match_query else "contains",
-            account_ids_any=[account_id] if account_id else None,
-            category_ids_any=category_ids,
-            sort_by="relevance" if normalized_match_query else "transaction_date",
-            sort_direction="desc",
-            limit=safe_limit,
+            LedgerTransactionQueryParameters(
+                as_of=today,
+                start_date=effective_start,
+                end_date=effective_end or today,
+                transaction_types=["expense"],
+                text_query=normalized_match_query,
+                text_match="fuzzy" if normalized_match_query else "contains",
+                account_ids_any=[account_id] if account_id else [],
+                category_ids_any=category_ids or [],
+                sort_by="relevance" if normalized_match_query else "transaction_date",
+                sort_direction="desc",
+                limit=safe_limit,
+            )
         )
+
         spending = [
             {
                 "id": item["transaction_id"],
-                "amount": float(Decimal(str(item["amount"]))),
+                "amount": Decimal(str(item["amount"])),
                 **{
                     key: item.get(key)
                     for key in (
@@ -244,7 +249,7 @@ class LedgerReadService:
                 "strategy": "canonical_transaction_query_fuzzy",
                 "matched_count": int(query_result.get("matched_count") or 0),
                 "matched_terms": [],
-                "candidate_source": "ledger_transactions_query",
+                "candidate_source": "transaction",
             }
             if normalized_match_query
             else None
@@ -257,7 +262,7 @@ class LedgerReadService:
             "currency_totals": [
                 {
                     "currency": currency,
-                    "amount": float(amount),
+                    "amount": amount,
                     "count": counts[currency],
                 }
                 for currency, amount in sorted(totals.items())
@@ -317,19 +322,21 @@ class LedgerReadService:
         category_ids: list[str] | None = None,
         currencies: list[str] | None = None,
         cursor: str | None = None,
-        limit: int = 20,
+        limit: int | None = None,
     ) -> dict[str, Any]:
         """Aggregate the complete expense frontier by canonical merchant."""
 
+        if limit is not None and limit < 1:
+            raise ValueError("merchant limit must be positive when supplied")
         effective_end = end_date or as_of
         if start_date > effective_end:
             raise ValueError("merchant summary date window is inverted")
         if effective_end > as_of:
             raise ValueError("merchant summary end_date exceeds as_of")
-        normalized_accounts = tuple(self._normalized_values(account_ids))
-        normalized_categories = tuple(self._normalized_values(category_ids))
+        normalized_accounts = tuple(normalized_query_values(account_ids))
+        normalized_categories = tuple(normalized_query_values(category_ids))
         normalized_currencies = tuple(
-            value.upper() for value in self._normalized_values(currencies)
+            value.upper() for value in normalized_query_values(currencies)
         )
         if any(
             len(currency) != 3 or not currency.isascii() or not currency.isalpha()
@@ -432,7 +439,7 @@ class LedgerReadService:
         query_identity = {
             "ledger_id": ledger_id,
             "entity_scope": f"ledger:{ledger_id}",
-            "tool_name": "ledger_merchant_spending_summary",
+            "relation": "merchant",
             "as_of": as_of.isoformat(),
             "timezone": get_actor_timezone() or DEFAULT_LEDGER_TIMEZONE,
             "start_date": start_date.isoformat(),
@@ -482,18 +489,19 @@ class LedgerReadService:
                     "merchant ranking changed; restart from the first page"
                 )
 
-        safe_limit = max(1, min(int(limit), 50))
         query_scope = scope_payload_with_fingerprint(
             {
                 **query_identity,
                 "cursor_after_currency": cursor_after_currency,
                 "cursor_after_rank": cursor_after_rank,
                 "cursor_after_merchant_key": cursor_after_merchant_key,
-                "limit": safe_limit,
+                "limit": limit,
                 "query_fingerprint": query_fingerprint,
             }
         )
-        merchants = ranked_merchants[start_index : start_index + safe_limit]
+        merchants = ranked_merchants[
+            start_index : None if limit is None else start_index + limit
+        ]
         has_more = start_index + len(merchants) < len(ranked_merchants)
         next_cursor = None
         if has_more and merchants:
@@ -530,135 +538,24 @@ class LedgerReadService:
 
     async def query_transactions(
         self,
+        query: LedgerTransactionQueryParameters,
         *,
-        as_of: date,
-        start_date: date | None = None,
-        end_date: date | None = None,
-        transaction_types: list[str] | None = None,
-        text_query: str | None = None,
-        text_match: Literal["exact", "contains", "fuzzy"] = "contains",
-        account_ids_any: list[str] | None = None,
-        category_ids_any: list[str] | None = None,
-        tags_any: list[str] | None = None,
-        currencies_any: list[str] | None = None,
-        currencies_exclude: list[str] | None = None,
-        amount_min: Decimal | None = None,
-        amount_max: Decimal | None = None,
-        sort_by: Literal[
-            "transaction_date", "amount", "description", "relevance"
-        ] = "transaction_date",
-        sort_direction: Literal["asc", "desc"] = "desc",
-        cursor: str | None = None,
-        limit: int | None = None,
-        exclude_from_ei: bool | None = None,
-        exclude_from_budget: bool | None = None,
-        include_reporting_amount: bool = False,
         include_items: bool = True,
+        selection=None,
     ) -> dict[str, Any]:
-        """Execute the sole Chat-facing transaction detail query contract."""
-
-        effective_end = end_date or as_of
-        if effective_end > as_of:
-            raise ValueError("end_date must not be after as_of")
-        if start_date is not None and start_date > effective_end:
-            raise ValueError("end_date must be on or after start_date")
-        if any(
-            not amount.is_finite()
-            for amount in (amount_min, amount_max)
-            if amount is not None
-        ):
-            raise ValueError("amount filters must be finite")
-        if (
-            amount_min is not None
-            and amount_max is not None
-            and amount_min > amount_max
-        ):
-            raise ValueError("amount_max must be on or after amount_min")
-        if text_match not in {"exact", "contains", "fuzzy"}:
-            raise ValueError("unsupported text_match")
-        if sort_by not in {
-            "transaction_date",
-            "amount",
-            "description",
-            "relevance",
-        }:
-            raise ValueError("unsupported sort_by")
-        if sort_direction not in {"asc", "desc"}:
-            raise ValueError("unsupported sort_direction")
-
-        safe_limit = None if limit is None else max(1, int(limit))
+        """Execute the source-owned, already prepared transaction query."""
         (
             cursor_after_transaction_id,
             cursor_query_fingerprint,
             cursor_source_revision,
-        ) = self._parse_transaction_query_cursor(cursor)
-        normalized_types = self._normalized_transaction_types(transaction_types)
-        normalized_accounts = self._normalized_values(account_ids_any)
-        normalized_categories = self._normalized_values(category_ids_any)
-        normalized_tags = self._normalized_transaction_tags(tags_any)
-        normalized_currencies = [
-            value.upper() for value in self._normalized_values(currencies_any)
-        ]
-        excluded_currencies = [
-            value.upper() for value in self._normalized_values(currencies_exclude)
-        ]
-        for name, values in (
-            ("currencies_any", normalized_currencies),
-            ("currencies_exclude", excluded_currencies),
-        ):
-            if any(
-                len(currency) != 3 or not currency.isascii() or not currency.isalpha()
-                for currency in values
-            ):
-                raise ValueError(f"{name} must contain three-letter ISO codes")
-        if (
-            amount_min is not None or amount_max is not None or sort_by == "amount"
-        ) and len(normalized_currencies) != 1:
-            raise LedgerTransactionQueryArgumentError(
-                "amount filtering or sorting requires exactly one currency",
-                code="single_currency_required_for_amount_semantics",
-                field="currencies_any",
-                correction={
-                    "cross_currency_query": {
-                        "sort_by": "transaction_date",
-                        "omit": ["amount_min", "amount_max"],
-                    },
-                    "single_currency_query": {
-                        "currencies_any": ["<ISO-4217 currency code>"],
-                    },
-                },
-            )
-        normalized_text_query = str(text_query or "").strip() or None
-        if sort_by == "relevance" and (
-            normalized_text_query is None or text_match != "fuzzy"
-        ):
-            raise ValueError(
-                "sort_by='relevance' requires text_match='fuzzy' and text_query"
-            )
+        ) = self._parse_transaction_query_cursor(query.cursor)
         timezone = get_actor_timezone() or DEFAULT_LEDGER_TIMEZONE
         ledger_id = await self._transaction_repo.resolved_ledger_id()
         query_identity_scope = make_ledger_transaction_query_scope(
+            query,
             ledger_id=ledger_id,
-            as_of=as_of,
             timezone=timezone,
-            start_date=start_date,
-            end_date=effective_end,
-            transaction_types=normalized_types,
-            text_query=normalized_text_query,
-            text_match=text_match,
-            account_ids_any=normalized_accounts,
-            category_ids_any=normalized_categories,
-            tags_any=normalized_tags,
-            currencies_any=normalized_currencies,
-            currencies_exclude=excluded_currencies,
-            amount_min=amount_min,
-            amount_max=amount_max,
-            sort_by=sort_by,
-            sort_direction=sort_direction,
-            cursor_offset=0,
-            limit=safe_limit,
-            exclude_from_ei=exclude_from_ei,
-            exclude_from_budget=exclude_from_budget,
+            relational_predicates=selection.scope() if selection else [],
         )
         if (
             cursor_query_fingerprint is not None
@@ -668,27 +565,29 @@ class LedgerReadService:
 
         page = await self._transaction_repo.query_transactions(
             LedgerTransactionQueryRequest(
-                start_date=start_date,
-                end_date=effective_end,
-                transaction_types=tuple(normalized_types),
-                text_query=normalized_text_query,
-                text_match=text_match,
-                account_ids_any=tuple(normalized_accounts),
-                category_ids_any=tuple(normalized_categories),
-                tags_any=tuple(normalized_tags),
-                currencies_any=tuple(normalized_currencies),
-                currencies_exclude=tuple(excluded_currencies),
-                amount_min=amount_min,
-                amount_max=amount_max,
-                sort_by=sort_by,
-                sort_direction=sort_direction,
+                start_date=query.start_date,
+                end_date=query.end_date,
+                transaction_types=tuple(query.transaction_types),
+                entry_kinds_any=tuple(query.entry_kinds_any),
+                text_query=query.text_query,
+                text_match=query.text_match,
+                account_ids_any=tuple(query.account_ids_any),
+                category_ids_any=tuple(query.category_ids_any),
+                tags_any=tuple(query.tags_any),
+                currencies_any=tuple(query.currencies_any),
+                currencies_exclude=tuple(query.currencies_exclude),
+                amount_min=query.amount_min,
+                amount_max=query.amount_max,
+                sort_by=query.sort_by,
+                sort_direction=query.sort_direction,
                 after_transaction_id=cursor_after_transaction_id,
                 expected_source_revision=cursor_source_revision,
-                limit=safe_limit,
-                exclude_from_ei=exclude_from_ei,
-                exclude_from_budget=exclude_from_budget,
-                include_reporting_amount=include_reporting_amount,
-            )
+                limit=query.limit,
+                exclude_from_ei=query.exclude_from_ei,
+                exclude_from_budget=query.exclude_from_budget,
+                include_reporting_amount=query.include_reporting_amount,
+            ),
+            selection=selection,
         )
         if page.ledger_id != ledger_id:
             raise ValueError("transaction query producer changed ledger identity")
@@ -701,28 +600,12 @@ class LedgerReadService:
             }
             for account in page.account_identities
         }
-        query_scope = make_ledger_transaction_query_scope(
-            ledger_id=ledger_id,
-            as_of=as_of,
-            timezone=timezone,
-            start_date=start_date,
-            end_date=effective_end,
-            transaction_types=normalized_types,
-            text_query=normalized_text_query,
-            text_match=text_match,
-            account_ids_any=normalized_accounts,
-            category_ids_any=normalized_categories,
-            tags_any=normalized_tags,
-            currencies_any=normalized_currencies,
-            currencies_exclude=excluded_currencies,
-            amount_min=amount_min,
-            amount_max=amount_max,
-            sort_by=sort_by,
-            sort_direction=sort_direction,
-            cursor_offset=page.start_index,
-            limit=safe_limit,
-            exclude_from_ei=exclude_from_ei,
-            exclude_from_budget=exclude_from_budget,
+        query_scope = (
+            scope_payload_with_fingerprint(
+                {**query_identity_scope, "cursor_offset": page.start_index}
+            )
+            if page.start_index
+            else query_identity_scope
         )
         next_cursor = (
             encode_ledger_transaction_cursor(
@@ -737,7 +620,7 @@ class LedgerReadService:
             self._transaction_query_payload(tx, account_by_id=accounts)
             for tx in page.rows
         ]
-        if include_reporting_amount:
+        if query.include_reporting_amount:
             for item, reporting_amount in zip(
                 items, page.reporting_amounts, strict=True
             ):
@@ -754,7 +637,7 @@ class LedgerReadService:
                 totals[key] = (
                     amount + Decimal(item["amount"]),
                     reporting + Decimal(item["reporting_amount"]["amount"])
-                    if include_reporting_amount
+                    if query.include_reporting_amount
                     else reporting,
                     count + 1,
                 )
@@ -763,13 +646,15 @@ class LedgerReadService:
                     field: period,
                     "currency": currency,
                     "amount": format(amount, "f"),
-                    "reporting_amount": (
+                    **(
                         {
-                            "amount": format(reporting, "f"),
-                            "currency": page.reporting_currency,
+                            "reporting_amount": {
+                                "amount": format(reporting, "f"),
+                                "currency": page.reporting_currency,
+                            }
                         }
-                        if include_reporting_amount
-                        else None
+                        if query.include_reporting_amount
+                        else {}
                     ),
                     "count": count,
                 }
@@ -807,9 +692,10 @@ class LedgerReadService:
             "returned_count": len(page.rows),
             "next_cursor": next_cursor,
             "has_more": next_cursor is not None,
-            "query_adjustments": [],
         }
-        return payload
+        return LedgerTransactionsQueryResponse.model_validate(payload).model_dump(
+            mode="json"
+        )
 
     @staticmethod
     def _parse_transaction_query_cursor(
@@ -822,43 +708,6 @@ class LedgerReadService:
             decoded.after_transaction_id,
             decoded.query_fingerprint,
             decoded.source_revision,
-        )
-
-    @staticmethod
-    def _normalized_values(
-        values: list[str] | None,
-    ) -> list[str]:
-        normalized: list[str] = []
-        seen: set[str] = set()
-        for raw in values or []:
-            value = str(raw or "").strip()
-            if not value:
-                continue
-            key = value.casefold()
-            if key in seen:
-                continue
-            seen.add(key)
-            normalized.append(value)
-        return normalized
-
-    @staticmethod
-    def _normalized_transaction_types(values: list[str] | None) -> list[str]:
-        allowed = {item.value for item in TransactionType}
-        normalized = LedgerReadService._normalized_values(values)
-        if not normalized:
-            return sorted(allowed)
-        invalid = sorted(set(normalized) - allowed)
-        if invalid:
-            raise ValueError("unsupported transaction_types: " + ", ".join(invalid))
-        return sorted(normalized)
-
-    @staticmethod
-    def _normalized_transaction_tags(values: list[str] | None) -> list[str]:
-        return sorted(
-            normalize_transaction_tags_for_write(
-                LedgerReadService._normalized_values(values)
-            ),
-            key=str.casefold,
         )
 
     @classmethod
@@ -874,10 +723,11 @@ class LedgerReadService:
         account_name = str(tx.source_account or tx.destination_account or "").strip()
         return {
             "id": tx.id,
-            "amount": float(tx.amount),
+            "amount": tx.amount,
             "currency": tx.currency,
             "transaction_date": tx.date.isoformat(),
             "description": tx.description,
+            "notes": tx.notes,
             "source_account_id": tx.source_account_id,
             "source_account": tx.source_account,
             "destination_account_id": tx.destination_account_id,
@@ -916,9 +766,9 @@ class LedgerReadService:
             "transaction_type": tx.transaction_type.value,
             "amount": format(tx.amount, "f"),
             "currency": tx.currency.upper(),
-            "reporting_amount": None,
             "transaction_date": tx.date.isoformat(),
             "description": tx.description,
+            "notes": tx.notes,
             "source_account_id": tx.source_account_id,
             "source_account": tx.source_account,
             "destination_account_id": tx.destination_account_id,
@@ -938,16 +788,24 @@ class LedgerReadService:
             "exclude_from_budget": tx.exclude_from_budget,
         }
 
-    async def accounts_summary(self) -> dict[str, Any]:
+    async def accounts_summary(
+        self, *, as_of: date | None = None, selection=None
+    ) -> dict[str, Any]:
+        effective_date = as_of or self._today()
         ledger_id = await self._account_repo.resolved_ledger_id()
-        accounts = await self._all_accounts()
+        accounts = await self._account_repo.list_accounts(
+            balance_as_of=effective_date, selection=selection
+        )
         items = [self._json_safe_account(account) for account in accounts]
+        statements = await self._statement_repo.list_statements_many(
+            [str(item["id"]) for item in items if item["type"] == "credit_card"],
+            as_of=effective_date,
+        )
         for item in items:
             if item["type"] == "credit_card":
-                state = await read_credit_card_assistant_state(
-                    self._statement_repo, str(item["id"]), as_of=self._today()
+                item["statement_payment_status"] = statement_payment_status(
+                    statements[str(item["id"])]
                 )
-                item["statement_payment_status"] = state["statement_payment_status"]
         return {
             "accounts": items,
             "count": len(items),
@@ -955,23 +813,27 @@ class LedgerReadService:
                 {
                     "ledger_id": ledger_id,
                     "entity_scope": f"ledger:{ledger_id}",
-                    "as_of": self._today().isoformat(),
+                    "as_of": effective_date.isoformat(),
                     "timezone": get_actor_timezone() or DEFAULT_LEDGER_TIMEZONE,
+                    "relational_predicates": selection.scope() if selection else [],
                 }
             ),
         }
 
     async def installments_summary(
-        self, *, active_only: bool = False
+        self, *, active_only: bool = False, selection=None
     ) -> dict[str, Any]:
-        rows = await self._installment_repo.list(active_only=active_only)
+        rows = await self._installment_repo.list(
+            active_only=active_only, selection=selection
+        )
         ledger_id = await self._installment_repo.resolved_ledger_id()
-        category_paths = {
-            str(category["id"]): category["full_path"]
-            for category in await self._category_repo.list_categories(
-                include_archived=True, include_stats=False
+        categories = await self._category_repo.get_identities(
+            list(
+                dict.fromkeys(
+                    str(row["category_id"]) for row in rows if row.get("category_id")
+                )
             )
-        }
+        )
         accounts = {
             str(account["id"]): account
             for account in await self._account_repo.get_account_identities(
@@ -981,7 +843,12 @@ class LedgerReadService:
         rows = [
             {
                 **row,
-                "category": category_paths.get(str(row.get("category_id") or "")),
+                "category_name": categories.get(str(row.get("category_id")), {}).get(
+                    "name"
+                ),
+                "category_path": categories.get(str(row.get("category_id")), {}).get(
+                    "full_path"
+                ),
                 **self._account_identity(
                     accounts.get(str(row["account_id"])),
                     account_id=str(row["account_id"]),
@@ -1007,6 +874,7 @@ class LedgerReadService:
                     "as_of": self._today().isoformat(),
                     "timezone": get_actor_timezone() or DEFAULT_LEDGER_TIMEZONE,
                     "active_only": active_only,
+                    "relational_predicates": selection.scope() if selection else [],
                 }
             ),
         }
@@ -1016,6 +884,7 @@ class LedgerReadService:
         *,
         active_only: bool = True,
         as_of: date,
+        selection=None,
     ) -> dict[str, Any]:
         ledger_id = await self._account_repo.resolved_ledger_id()
         query_scope = scope_payload_with_fingerprint(
@@ -1025,29 +894,36 @@ class LedgerReadService:
                 "as_of": as_of.isoformat(),
                 "timezone": get_actor_timezone() or DEFAULT_LEDGER_TIMEZONE,
                 "active_only": active_only,
+                "relational_predicates": selection.scope() if selection else [],
             }
         )
         rows = await self._subscription_repo.list(
             as_of=as_of,
             active_only=active_only,
+            selection=selection,
         )
-        if active_only:
-            rows = [row for row in rows if row.get("active", True) is not False]
-        category_paths = {
-            str(category["id"]): category["full_path"]
-            for category in await self._category_repo.list_categories(
-                include_archived=True, include_stats=False
+        category_by_id = await self._category_repo.get_identities(
+            list(
+                dict.fromkeys(
+                    str(row["category_id"]) for row in rows if row.get("category_id")
+                )
             )
-        }
+        )
         account_by_id = {
             str(account.get("id") or ""): account
-            for account in await self._all_accounts()
+            for account in await self._account_repo.get_account_identities(
+                list(
+                    dict.fromkeys(
+                        str(row["account_id"]) for row in rows if row.get("account_id")
+                    )
+                )
+            )
         }
         rows = [
             self._subscription_read_payload(
                 row,
                 account=account_by_id.get(str(row.get("account_id") or "")),
-                category=category_paths.get(str(row.get("category_id") or "")),
+                category=category_by_id.get(str(row.get("category_id") or "")),
             )
             for row in rows
         ]
@@ -1097,7 +973,7 @@ class LedgerReadService:
                 "active": active,
                 "frequency": frequency,
                 "currency": currency,
-                "amount": float(amount),
+                "amount": amount,
                 "count": counts[(active, frequency, currency)],
             }
             for (active, frequency, currency), amount in sorted(totals.items())
@@ -1118,9 +994,11 @@ class LedgerReadService:
         )
         return state["statements"]
 
-    async def card_statements(self, *, account_id: str | None = None) -> dict[str, Any]:
+    async def card_statements(
+        self, *, account_id: str | None = None, as_of: date | None = None
+    ) -> dict[str, Any]:
         """Read assistant-visible cycles; account-page audit history stays separate."""
-        as_of = self._today()
+        as_of = as_of or self._today()
         ledger_id = await self._account_repo.resolved_ledger_id()
         cards = []
         for account in await self._all_accounts(as_of=as_of):
@@ -1300,7 +1178,7 @@ class LedgerReadService:
                     account.get("currency_code"), source="funding account"
                 ),
                 "current_balance": account.get("current_balance"),
-                "liquidity_class": account.get("liquidity_class"),
+                "is_liquid": account.get("is_liquid"),
                 "managed_by_goal_id": account.get("managed_by_goal_id"),
             }
             for account in all_accounts
@@ -1781,10 +1659,12 @@ class LedgerReadService:
             "name": str(account.get("name") or ""),
             "type": str(account.get("type") or ""),
             "currency_code": str(account.get("currency_code") or "").upper(),
-            "current_balance": float(account.get("current_balance") or 0),
+            "posted_balance": account["posted_balance"],
+            "current_balance": account["current_balance"],
+            "statement_payment_status": None,
+            "installment_outstanding_amount": None,
             "opening_balance_as_of": account.get("opening_balance_as_of"),
-            "account_role": account.get("account_role"),
-            "liquidity_class": account.get("liquidity_class"),
+            "is_liquid": account.get("is_liquid"),
             "debt_class": account.get("debt_class"),
             "include_net_worth": bool(account.get("include_net_worth", True)),
             "is_system": bool(account.get("is_system", False)),
@@ -1810,29 +1690,18 @@ class LedgerReadService:
         row: Mapping[str, Any],
         *,
         account: Mapping[str, Any] | None,
-        category: str | None = None,
+        category: Mapping[str, Any] | None,
     ) -> dict[str, Any]:
         currency = self._required_currency(row.get("currency"), source="subscription")
         schedule = row.get("schedule")
         schedule = schedule if isinstance(schedule, Mapping) else {}
         return {
-            "id": str(row.get("id") or ""),
-            "name": str(row.get("name") or ""),
-            "source_url": str(row.get("source_url") or "").strip() or None,
+            **row,
             "amount": self._normalize_amount(row.get("amount"), currency),
             "currency": currency,
             "frequency": str(schedule.get("frequency") or "").strip().lower(),
-            "next_due_date": (
-                str(row.get("next_due_date")) if row.get("next_due_date") else None
-            ),
-            "category_id": (
-                str(row.get("category_id")) if row.get("category_id") else None
-            ),
-            "category": category,
-            "account_id": str(row.get("account_id") or ""),
-            "tags": normalize_tags_for_api(row.get("tags")),
-            "auto_post": bool(row.get("auto_post", False)),
-            "active": bool(row.get("active", True)),
+            "category_name": category.get("name") if category else None,
+            "category_path": category.get("full_path") if category else None,
             **self._account_identity(
                 account,
                 account_id=str(row.get("account_id") or ""),
@@ -2296,14 +2165,14 @@ class LedgerReadService:
         counts: dict[tuple[str, str, str], int] = defaultdict(int)
         for item in obligations:
             key = (item["source_type"], item["currency"], item["payment_effect"])
-            totals[key] += Decimal(str(item["amount"]))
+            totals[key] += item["amount"]
             counts[key] += 1
         return [
             {
                 "source_type": source_type,
                 "currency": currency,
                 "payment_effect": payment_effect,
-                "amount": float(amount),
+                "amount": amount,
                 "count": counts[(source_type, currency, payment_effect)],
             }
             for (source_type, currency, payment_effect), amount in sorted(

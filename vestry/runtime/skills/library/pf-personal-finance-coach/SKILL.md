@@ -7,14 +7,6 @@ priority: 80
 description: "Translate verified household finances and explicit goals into evidence-backed planning options."
 when_to_use: "Household planning choices and financial behavior."
 allowed_tools:
-  - quant_get_balance
-  - quant_get_cashflow
-  - quant_get_income
-  - quant_get_expenses
-  - ledger_transactions_query
-  - ledger_card_statement_read
-  - ledger_upcoming_payments_read
-  - goal_portfolio_read
   - web_search
   - analysis_exec
   - analysis_write
@@ -40,7 +32,6 @@ or mutate data without the appropriate user-requested proposal tool.
 
 ## Execution boundary
 
-Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
-contract for inputs, results, and citations. Analysis does not authorize ledger
+Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
 changes, private-storage access, package installation, or calls to external
 providers from analysis code.

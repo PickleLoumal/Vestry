@@ -10,14 +10,14 @@
  * Pre-computed mean expense for each overview chart tab.
  */
 export interface ExpenseChartAverages {
-  /** Mean of the 30 daily expense points (1M tab) */
-  one_month_daily?: number
-  /** Mean monthly expense over the last 3 cash-flow months */
-  three_month?: number
-  /** Mean monthly expense over the last 6 cash-flow months */
-  six_month?: number
-  /** Mean monthly expense over the last 12 cash-flow months */
-  one_year?: number
-  /** Mean monthly expense across all months in the cash-flow series */
-  all_months?: number
+  /** Mean of the current daily expense series; null without a series */
+  one_month_daily?: number | null
+  /** Mean monthly expense over the last 3 cash-flow months; null when fewer than 3 months are available */
+  three_month?: number | null
+  /** Mean monthly expense over the last 6 cash-flow months; null when fewer than 6 months are available */
+  six_month?: number | null
+  /** Mean monthly expense over the last 12 cash-flow months; null when fewer than 12 months are available */
+  one_year?: number | null
+  /** Mean monthly expense across all months in the cash-flow series; null when the series is empty */
+  all_months?: number | null
 }

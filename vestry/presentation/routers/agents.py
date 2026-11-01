@@ -208,7 +208,6 @@ from vestry.runtime.model_routing import (
     save_user_model_preferences,
 )
 from vestry.runtime.skills.registry import get_skill_registry
-from vestry.runtime.skills.visibility import user_visible_skill_manifests
 
 logger = get_logger(__name__)
 router = APIRouter()
@@ -1064,6 +1063,11 @@ async def _canonical_chat_input_items(
                 "mediaType": binding.media_type,
                 "sha256": binding.sha256,
                 "byteLength": binding.byte_length,
+                **(
+                    {"table": binding.metadata["table"]}
+                    if "table" in binding.metadata
+                    else {}
+                ),
                 "contentHref": _chat_attachment_content_href(
                     session_id,
                     attachment_id,
@@ -1507,6 +1511,7 @@ async def upload_chat_attachment(
         relativePath=binding.relative_path,
         sha256=binding.sha256,
         byteLength=binding.byte_length,
+        table=binding.metadata.get("table"),
         contentHref=_chat_attachment_content_href(session_id, attachment_id),
     )
 
@@ -2597,7 +2602,7 @@ async def get_skills_catalog(
     _ = current_user
     registry = get_skill_registry()
     items: list[SkillCatalogItem] = []
-    for manifest in user_visible_skill_manifests(registry):
+    for manifest in registry.manifests_in_listing_order():
         items.append(
             SkillCatalogItem(
                 id=manifest.id,

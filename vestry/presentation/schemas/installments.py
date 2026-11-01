@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Literal
+from decimal import Decimal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -12,11 +13,27 @@ from vestry.application.services.installment_policy import (
     InstallmentFeeBasis,
     validate_installment_tenor,
 )
+from vestry.financial_types import ExactDecimal
 from vestry.ledger.currencies import normalize_currency_code
+from vestry.temporal_types import BusinessDate
 
 InstallmentStatus = Literal["active", "completed", "cancelled", "needs_repair"]
 InstallmentFrequency = Literal["weekly", "monthly", "yearly"]
 InstallmentProgressBasis = Literal["posted_transactions", "historical_reported"]
+
+InstallmentMoney = Annotated[
+    ExactDecimal,
+    Field(json_schema_extra={"unit": "currency", "currency_field": "currency"}),
+]
+InstallmentPaymentRate = Annotated[
+    InstallmentMoney,
+    Field(
+        json_schema_extra={
+            "per_unit_field": "frequency",
+            "per_unit_values": {"weekly": "week", "monthly": "month", "yearly": "year"},
+        }
+    ),
+]
 
 
 class InstallmentDeleteTransaction(BaseModel):
@@ -54,10 +71,10 @@ class InstallmentTermsRequest(BaseModel):
 
     name: str = Field(min_length=1, max_length=255)
     amount_basis: InstallmentAmountBasis
-    amount: float = Field(gt=0)
+    amount: Decimal = Field(gt=0)
     fee_basis: InstallmentFeeBasis = InstallmentFeeBasis.NONE
-    fee_amount: float | None = Field(default=None, ge=0)
-    regular_payment_amount: float | None = Field(
+    fee_amount: Decimal | None = Field(default=None, ge=0)
+    regular_payment_amount: Decimal | None = Field(
         default=None,
         gt=0,
         description="Optional assertion, never an independent accounting input",
@@ -149,10 +166,10 @@ class InstallmentScheduleItem(BaseModel):
     model_config = ConfigDict(strict=True)
 
     sequence: int
-    due_date: str
-    total: float
-    principal: float
-    fee: float
+    due_date: BusinessDate
+    total: InstallmentMoney
+    principal: InstallmentMoney
+    fee: InstallmentMoney
     currency: str
     progress: Literal["scheduled", "record_on_create", "historical_reported"]
 
@@ -163,26 +180,26 @@ class InstallmentResponse(BaseModel):
     id: str
     name: str
     amount_basis: str
-    amount: float
+    amount: InstallmentMoney
     fee_basis: str
-    fee_amount: float | None = None
+    fee_amount: InstallmentMoney | None = None
     currency: str
     frequency: InstallmentFrequency
     installments_total: int
     installments_paid: int
-    repayment_total: float
-    principal_total: float | None
-    fee_total: float
-    fee_per_period: float
-    regular_payment_amount: float
-    final_payment_amount: float | None
-    paid_amount: float
-    remaining_amount: float
+    repayment_total: InstallmentMoney
+    principal_total: InstallmentMoney | None
+    fee_total: InstallmentMoney
+    fee_per_period: InstallmentMoney
+    regular_payment_amount: InstallmentPaymentRate
+    final_payment_amount: InstallmentMoney | None
+    paid_amount: InstallmentMoney
+    remaining_amount: InstallmentMoney
     installments_remaining: int | None = None
-    remaining_principal: float | None = None
-    remaining_fee: float | None = None
-    start_date: str
-    next_due_date: str | None = None
+    remaining_principal: InstallmentMoney | None = None
+    remaining_fee: InstallmentMoney | None = None
+    start_date: BusinessDate
+    next_due_date: BusinessDate | None = None
     account_id: str
     category_id: str | None = None
     tags: list[str] = Field(default_factory=list)
@@ -200,8 +217,8 @@ class InstallmentResponse(BaseModel):
     adjustment_transaction_id: str | None = None
     first_payment_transaction_id: str | None = None
     transaction_id: str | None = None
-    payment_date: str | None = None
-    payment_amount: float | None = None
+    payment_date: BusinessDate | None = None
+    payment_amount: InstallmentMoney | None = None
 
 
 class InstallmentPreviewSummary(BaseModel):
@@ -210,21 +227,21 @@ class InstallmentPreviewSummary(BaseModel):
     name: str
     currency: str
     amount_basis: str
-    amount: float
+    amount: ExactDecimal
     fee_basis: str
-    fee_amount: float | None = None
-    repayment_total: float
-    principal_total: float
-    fee_total: float
-    fee_per_period: float
-    regular_payment_amount: float
-    final_payment_amount: float
+    fee_amount: ExactDecimal | None = None
+    repayment_total: ExactDecimal
+    principal_total: ExactDecimal
+    fee_total: ExactDecimal
+    fee_per_period: ExactDecimal
+    regular_payment_amount: ExactDecimal
+    final_payment_amount: ExactDecimal
     installments_total: int
     installments_paid: int
     frequency: InstallmentFrequency
-    start_date: str
-    next_due_date: str | None = None
-    first_payment_date: str | None = None
+    start_date: BusinessDate
+    next_due_date: BusinessDate | None = None
+    first_payment_date: BusinessDate | None = None
     account_id: str
     category_id: str | None = None
     source_transaction_id: str | None = None

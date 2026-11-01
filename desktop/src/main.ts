@@ -650,6 +650,11 @@ function waitForBackendAdmission(): Promise<SidecarStatus> {
     if (process.env.VESTRY_STARTUP_TRACE === '1') console.info('VESTRY_STARTUP_TRACE ' + JSON.stringify({ phase: 'backend_ready', main_ms: performance.now() - launchStartedAt }))
     await waitForHealth(`http://127.0.0.1:${status.apiPort}/ready`)
     return status
+  }).catch(error => {
+    // A renderer reload must be able to observe a backend that finished its
+    // migration after the previous readiness attempt timed out.
+    backendAdmission = undefined
+    throw error
   })
 }
 

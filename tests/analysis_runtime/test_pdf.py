@@ -365,7 +365,7 @@ async def test_pdf_evidence_survives_the_real_tool_wrapper(document):
     assert outcome.succeeded, outcome.public_payload()
     payload = outcome.public_payload()
     projected = pdf_model_view(payload)
-    assert projected["pages"][0]["text"]["citation_marker"].startswith("[cite:v")
+    assert projected["pages"][0]["text"]["ref"].startswith("v")
     assert "Footnote" in projected["pages"][0]["text"]["value"]
     assert len(captured) == 1
     assert (

@@ -83,7 +83,9 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             owner_user_id=self._owner_user_id,
         )
 
-    async def list(self, active_only: bool = False) -> list[dict[str, Any]]:
+    async def list(
+        self, active_only: bool = False, *, selection=None
+    ) -> list[dict[str, Any]]:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
             stmt = select(InstallmentModel).where(
@@ -91,15 +93,10 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             )
             if active_only:
                 stmt = stmt.where(InstallmentModel.status == "active")
-            rows = (
-                (
-                    await session.execute(
-                        stmt.order_by(InstallmentModel.next_due_date.asc().nulls_last())
-                    )
-                )
-                .scalars()
-                .all()
-            )
+            stmt = stmt.order_by(InstallmentModel.next_due_date.asc().nulls_last())
+            if selection is not None:
+                stmt = selection.apply(stmt, InstallmentModel)
+            rows = (await session.execute(stmt)).scalars().all()
             return [self._to_dict(row) for row in rows]
 
     async def get_by_id(self, installment_id: str) -> dict[str, Any] | None:
@@ -451,7 +448,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             if first_payment_transaction_id is not None:
                 payload["transaction_id"] = first_payment_transaction_id
                 payload["payment_date"] = first_payment_date.isoformat()
-                payload["payment_amount"] = float(first_payment_amount)
+                payload["payment_amount"] = first_payment_amount
             return payload
 
     async def update(
@@ -652,7 +649,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                     existing_request.transaction_id
                 )
                 payload["payment_date"] = existing_request.payment_date.isoformat()
-                payload["payment_amount"] = float(allocation.total)
+                payload["payment_amount"] = allocation.total
                 payload["idempotent_replay"] = True
                 return payload
             locked_rows = (
@@ -729,7 +726,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             payload = self._to_dict(row)
             payload["transaction_id"] = result["transaction"]["id"]
             payload["payment_date"] = posted_on.isoformat()
-            payload["payment_amount"] = float(allocation.total)
+            payload["payment_amount"] = allocation.total
             payload["idempotent_replay"] = False
             return payload
 
@@ -848,7 +845,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                                     "installment_id": self._uuid_str(row.id),
                                     "transaction_id": result["transaction"]["id"],
                                     "name": row.name,
-                                    "amount": float(allocation.total),
+                                    "amount": allocation.total,
                                     "currency": row.currency,
                                     "payment_number": next_payment_number,
                                     "posted_date": posted_on.isoformat(),
@@ -1104,31 +1101,31 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
         return {
             "id": self._uuid_str(row.id),
             "name": row.name,
-            "total_amount": float(row.total_amount),
-            "original_amount": float(row.original_amount)
+            "total_amount": row.total_amount,
+            "original_amount": row.original_amount
             if row.original_amount is not None
             else None,
             "currency": row.currency,
             "frequency": row.frequency,
             "installments_total": row.installments_total,
             "installments_paid": row.installments_paid,
-            "installment_amount": float(row.installment_amount),
-            "fee_total": float(row.fee_total) if row.fee_total else 0.0,
-            "fee_per_period": float(row.fee_per_period) if row.fee_per_period else 0.0,
+            "installment_amount": row.installment_amount,
+            "fee_total": row.fee_total if row.fee_total else Decimal(0),
+            "fee_per_period": row.fee_per_period if row.fee_per_period else Decimal(0),
             "amount_basis": row.amount_basis,
-            "amount": float(row.input_amount),
-            "input_amount": float(row.input_amount),
+            "amount": row.input_amount,
+            "input_amount": row.input_amount,
             "fee_basis": row.fee_basis,
-            "fee_amount": float(row.fee_amount) if row.fee_amount is not None else None,
+            "fee_amount": row.fee_amount if row.fee_amount is not None else None,
             "contract_version": row.contract_version,
             "edit_revision": getattr(row, "edit_revision", 0) or 0,
             "schedule_snapshot": getattr(row, "schedule_snapshot", None),
             "schedule": [
                 {
                     **entry,
-                    "total": float(entry["total"]),
-                    "principal": float(entry["principal"]),
-                    "fee": float(entry["fee"]),
+                    "total": entry["total"],
+                    "principal": entry["principal"],
+                    "fee": entry["fee"],
                     "progress": "historical_reported"
                     if entry["sequence"] <= row.installments_paid
                     else "scheduled",
@@ -1143,35 +1140,29 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 if row.installments_paid > 0
                 else "posted_transactions",
             ),
-            "repayment_total": float(row.total_amount),
-            "principal_total": float(row.original_amount)
+            "repayment_total": row.total_amount,
+            "principal_total": row.original_amount
             if row.original_amount is not None
             else None,
-            "regular_payment_amount": float(row.installment_amount),
+            "regular_payment_amount": row.installment_amount,
             "final_payment_amount": (
-                float(final_payment_amount)
-                if final_payment_amount is not None
-                else None
+                final_payment_amount if final_payment_amount is not None else None
             ),
-            "paid_amount": float(paid_amount),
-            "remaining_amount": float(remaining_amount),
+            "paid_amount": paid_amount,
+            "remaining_amount": remaining_amount,
             "installments_remaining": len(remaining_schedule) if schedule else None,
             "remaining_principal": (
-                float(
-                    sum(
-                        (Decimal(entry["principal"]) for entry in remaining_schedule),
-                        Decimal(0),
-                    )
+                sum(
+                    (Decimal(entry["principal"]) for entry in remaining_schedule),
+                    Decimal(0),
                 )
                 if schedule
                 else None
             ),
             "remaining_fee": (
-                float(
-                    sum(
-                        (Decimal(entry["fee"]) for entry in remaining_schedule),
-                        Decimal(0),
-                    )
+                sum(
+                    (Decimal(entry["fee"]) for entry in remaining_schedule),
+                    Decimal(0),
                 )
                 if schedule
                 else None

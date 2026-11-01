@@ -88,7 +88,7 @@ const formattedAnswer = (): AttributedAnswer => ({
     digest: HASH,
   },
   attribution: {
-    schema_version: 3,
+    schema_version: 4,
     graph_id: 'formatted-graph',
     run_id: RUN_ID,
     session_id: SESSION_ID,
@@ -124,7 +124,6 @@ const formattedAnswer = (): AttributedAnswer => ({
         confidence: 1,
         source_authority: 'current_run_live',
         presentations: [],
-        fingerprint: HASH,
         source_span_ids: ['formatted-evidence-span'],
         metadata: {},
       },
@@ -137,7 +136,6 @@ const formattedAnswer = (): AttributedAnswer => ({
         source_revision: 'ledger:1',
         locator: 'accounts.cash',
         record_key: 'cash',
-        value_hash: HASH,
       },
     ],
     claims: [

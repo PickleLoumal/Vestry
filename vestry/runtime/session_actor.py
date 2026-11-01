@@ -1335,7 +1335,9 @@ class SessionActor:
                 lease_id=intent_lease_id,
             )
         try:
-            from vestry.agents.ledger import proposal_runtime_context
+            from vestry.application.services.ledger_commands.context import (
+                command_request_scope,
+            )
 
             runtime_metadata = op.runtime_metadata or {}
             if (
@@ -1347,7 +1349,7 @@ class SessionActor:
             business_date = str(runtime_metadata["business_date"])
             with (
                 actor_timezone_scope(actor_tz),
-                proposal_runtime_context(
+                command_request_scope(
                     session_id=self.session_id,
                     actor=op.actor,
                 ),
@@ -2178,7 +2180,9 @@ class SessionActor:
         stream: AsyncGenerator[RuntimeStreamEvent, None] | None = None
         terminal_intent_action: Literal["complete", "release", "abandon"] | None = None
         next_permission_pending = False
-        from vestry.agents.ledger import proposal_runtime_context
+        from vestry.application.services.ledger_commands.context import (
+            command_request_scope,
+        )
         from vestry.application.services.profiles import ProfileService
 
         owner_id = op.user_id or self.owner_user_id
@@ -2292,7 +2296,7 @@ class SessionActor:
             with (
                 ledger_owner_scope(owner_id),
                 actor_timezone_scope(actor_tz),
-                proposal_runtime_context(
+                command_request_scope(
                     session_id=self.session_id,
                     actor=op.actor,
                 ),
@@ -2659,7 +2663,8 @@ class SessionActor:
                 # Complete async cleanup before the synchronous fan-out. A
                 # cancellation here leaves the whole batch available for retry.
                 interrupted = tuple(
-                    record.run_id for record, canonical_records in projected
+                    record.run_id
+                    for record, canonical_records in projected
                     if record.event.get("event") == "run_interrupted"
                     and any(
                         item.sequence > self._last_seq for item in canonical_records
@@ -2668,7 +2673,8 @@ class SessionActor:
                 await self._repair_interrupted_tool_permissions(interrupted)
                 for record, canonical_records in projected:
                     fresh = [
-                        item for item in canonical_records
+                        item
+                        for item in canonical_records
                         if item.sequence > self._last_seq
                     ]
                     if not fresh:
@@ -2703,7 +2709,8 @@ class SessionActor:
                     observed.append(record)
                 processed = {record.global_seq for record in records}
                 self._pending_delivery = [
-                    record for record in self._pending_delivery
+                    record
+                    for record in self._pending_delivery
                     if record.global_seq not in processed
                 ]
         except BaseException:

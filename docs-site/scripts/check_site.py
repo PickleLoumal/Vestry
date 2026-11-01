@@ -146,6 +146,10 @@ def http_check(docs, base, compare):
     context = ssl.create_default_context()
     # Respect an explicitly configured system CA bundle without disabling TLS checks.
     queries = {
+        "AI access and sign-in": "/docs/models-and-usage/ai-access",
+        "Gmail": "/docs/vestry-intelligence/gmail",
+        "PDF documents": "/docs/vestry-intelligence/pdf",
+        "Spreadsheets": "/docs/vestry-intelligence/spreadsheets",
         "Approval modes": "/docs/vestry-intelligence/approval-modes",
         "Analysis files": "/docs/vestry-intelligence/analysis-files",
         "Notifications": "/docs/account-and-app/notifications",
@@ -193,7 +197,7 @@ def http_check(docs, base, compare):
         try:
             request = Request(
                 base.rstrip("/") + path,
-                headers={"User-Agent": "Vestry-Docs-Validation/0.3.2"},
+                headers={"User-Agent": "Vestry-Docs-Validation"},
             )
             with urlopen(request, timeout=45, context=context) as response:
                 body = response.read()

@@ -16,11 +16,12 @@ from vestry.attribution.contracts import (
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.validation import AttributionValidationReport
 from vestry.automation.publication import AutomationFinalizationDraft
+from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.execution import (
     AnswerVerifier,
-    _answer_authoring_feedback,
     _answer_with_validation_issues,
+    _compile_answer_for_delivery,
 )
 from vestry.runtime.loop.models import (
     AgentOutcome,
@@ -40,7 +41,14 @@ class _Client:
     enabled = True
 
     async def create(self, **_kwargs: object) -> object:
-        return {}
+        return {
+            "output": [
+                {
+                    "type": "message",
+                    "content": [{"type": "output_text", "text": '{"selections": []}'}],
+                }
+            ]
+        }
 
     async def close(self) -> None:
         return None
@@ -49,9 +57,7 @@ class _Client:
         return None
 
 
-def test_authoring_feedback_identifies_failed_source_without_hiding_other_defects():
-    import json
-
+def test_deterministic_compilation_reports_defects_without_a_model_repair():
     run = AttributionRun.open(run_id="feedback-source", session_id="feedback-session")
     handle = run.ingest_tool_result(
         call_id="source",
@@ -74,30 +80,15 @@ def test_authoring_feedback_identifies_failed_source_without_hiding_other_defect
         ],
     )[0]
     draft = f"Cash is [50,000 month](value:{handle.alias}) and rent is 12000 HKD."
-    feedback = _answer_authoring_feedback(draft, snapshot_provider=run.freeze)
-    assert feedback
-    defects = json.loads(feedback.split("\n", 1)[1])
-    source = next(d for d in defects if d["code"] == "VALUE_LABEL_MISMATCH")[
-        "selected_source"
-    ]
-    assert source["label"] == "Current cash"
-    assert source["ref"] == "v1"
-    assert source["unit"] == "HKD"
-    assert any(
-        d["code"] == "BARE_QUANTITY" and "12000" in d["message"] for d in defects
+    answer = _compile_answer_for_delivery(
+        draft=draft, snapshot=run.freeze(), visibility="user"
     )
-
-
-def test_authoring_feedback_keeps_nonblank_answer_when_snapshot_unavailable():
-    def unavailable():
-        raise RuntimeError("snapshot unavailable")
-
-    assert (
-        _answer_authoring_feedback(
-            "A complete existing answer.", snapshot_provider=unavailable
-        )
-        is None
-    )
+    report = GuardianAgent().validate(answer)
+    codes = {issue.code for issue in (*answer.attribution.issues, *report.issues)}
+    assert {"VALUE_LABEL_MISMATCH", "BARE_QUANTITY"} <= codes
+    source = run.freeze().evidence[0]
+    assert source.label == "Current cash"
+    assert source.quantity.canonical_unit == "HKD"
 
 
 class _RecordingClient(_Client):
@@ -135,6 +126,9 @@ def _context(
         metadata={"automation_id": automation_id} if automation_id else {},
     )
     return TurnExecutionContext(
+        tool_pool_request=TurnContextSnapshot.from_turn_request(
+            request
+        ).tool_pool_request(),
         request=request,
         provider=ResolvedProvider(
             name=ProviderName.XAI,
@@ -346,7 +340,7 @@ async def test_answer_verifier_propagates_compiler_runtime_exception(
         raise RuntimeError("compiler unavailable")
 
     monkeypatch.setattr(
-        "vestry.runtime.loop.execution._compile_answer_for_delivery",
+        "vestry.attribution.compiler.AnswerAttributor.prepare",
         _raise_compile_error,
     )
 
@@ -403,9 +397,7 @@ async def test_answer_verifier_resolves_short_model_value_references() -> None:
 
 
 @pytest.mark.asyncio
-async def test_answer_verifier_removes_internal_formula_metadata_from_user_text() -> (
-    None
-):
+async def test_answer_verifier_preserves_prose_and_formula_evidence() -> None:
     context = _context("run-internal-formula-metadata")
     run = AttributionRun.open(
         run_id=context.request.run_id,
@@ -497,18 +489,11 @@ async def test_answer_verifier_removes_internal_formula_metadata_from_user_text(
     assert result.record.status == "passed"
     assert result.answer.document.plain_text == (
         "其中健身房月费与 App 订阅等固定月初扣款合计 HKD 152.64"
-        "（其中健身房月费 HKD 100.00），"  # noqa: RUF001
-        "叠加机场交通。"
-    )
-    assert all(
-        token not in result.answer.document.plain_text
-        for token in ("quant_get_cashflow", "v1", "v2", "v3")
+        "（其中健身房月费 HKD 100.00，通过 quant_get_cashflow "  # noqa: RUF001
+        "叠加 v1+v2+v3），叠加机场交通。"  # noqa: RUF001
     )
     assert result.answer.attribution.formulas
-    assert {issue.code for issue in result.answer.attribution.issues} == {
-        "INTERNAL_EVIDENCE_REFERENCE_REMOVED",
-        "INTERNAL_TOOL_NAME_REMOVED",
-    }
+    assert not result.answer.attribution.issues
 
     reference_result = await AnswerVerifier(guardian_agent=GuardianAgent())(
         context,
@@ -520,16 +505,15 @@ async def test_answer_verifier_removes_internal_formula_metadata_from_user_text(
         ),
     )
     assert reference_result.answer.document.plain_text == (
-        "The inputs support the conclusion."
+        "The inputs v1+v2 support the conclusion."
     )
     assert reference_result.record.status == "passed"
-    assert reference_result.record.checked_citation_group_count == 1
-    assert len(reference_result.answer.attribution.edges) == 1
-    assert len(reference_result.answer.attribution.edges[0].bindings) == 2
+    assert reference_result.record.checked_citation_group_count == 0
+    assert not reference_result.answer.attribution.edges
 
 
 @pytest.mark.asyncio
-async def test_answer_verifier_removes_failed_tool_name_without_evidence() -> None:
+async def test_answer_verifier_does_not_rewrite_tool_names_in_prose() -> None:
     context = _context("run-failed-tool-name")
     snapshot = AttributionRun.open(
         run_id=context.request.run_id,
@@ -553,10 +537,11 @@ async def test_answer_verifier_removes_failed_tool_name_without_evidence() -> No
     result = await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
 
     assert result.record.status == "passed"
-    assert result.answer.document.plain_text == "The result remains available."
-    assert {issue.code for issue in result.answer.attribution.issues} == {
-        "INTERNAL_TOOL_NAME_REMOVED"
-    }
+    assert (
+        result.answer.document.plain_text
+        == "The result remains available (computed by quant_get_cashflow)."
+    )
+    assert not result.answer.attribution.issues
 
 
 @pytest.mark.asyncio
@@ -747,7 +732,7 @@ async def test_answer_verifier_binds_every_transaction_amount_by_short_reference
 
 
 @pytest.mark.asyncio
-async def test_answer_verifier_unwraps_evidence_table_from_code_fence() -> None:
+async def test_answer_verifier_keeps_code_fences_literal() -> None:
     context = _context("run-fenced-evidence-table")
     run = AttributionRun.open(
         run_id=context.request.run_id,
@@ -785,18 +770,11 @@ async def test_answer_verifier_unwraps_evidence_table_from_code_fence() -> None:
 
     result = await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
 
-    table = result.answer.document.blocks[0]
-    assert table.type == "table"
-    assert result.record.status == "passed"
-    assert result.record.checked_mention_count == 1
-    assert any(
-        inline.type == "evidence_value" and inline.evidence_id == handle.evidence_id
-        for row in table.rows
-        for cell in row
-        for inline in cell.inlines
-    )
-    assert "```" not in result.answer.document.plain_text
-    assert not result.answer.attribution.issues
+    block = result.answer.document.blocks[0]
+    assert block.type == "code_block"
+    assert "[HKD 28,479.19](value:v1)" in block.value
+    assert result.record.checked_mention_count == 0
+    assert handle.evidence_id in {item.evidence_id for item in run.freeze().evidence}
 
 
 @pytest.mark.asyncio
@@ -804,15 +782,15 @@ async def test_answer_verifier_delivers_integrity_errors_as_low_confidence_flags
     None
 ):
     class _IntegrityIssueGuardian:
-        def validate(self, answer):
+        def validate(self, answer, **_kwargs):
             claim_id = answer.attribution.claims[0].claim_id
             return AttributionValidationReport(
                 is_valid=False,
                 issues=(
                     AttributionIssue(
-                        code="SOURCE_VALUE_HASH_MISMATCH",
+                        code="SOURCE_LOCATOR_MISMATCH",
                         severity="error",
-                        message="Canonical source value changed.",
+                        message="Evidence locator differs from its source span.",
                         claim_id=claim_id,
                     ),
                 ),
@@ -843,7 +821,7 @@ async def test_answer_verifier_delivers_integrity_errors_as_low_confidence_flags
     assert result.answer.document.plain_text == agent.draft_markdown
     assert result.answer.attribution.assessments[0].status == "unverifiable"
     assert result.answer.attribution.assessments[0].confidence == 0
-    assert "SOURCE_VALUE_HASH_MISMATCH" in {
+    assert "SOURCE_LOCATOR_MISMATCH" in {
         issue.code for issue in result.answer.attribution.issues
     }
 

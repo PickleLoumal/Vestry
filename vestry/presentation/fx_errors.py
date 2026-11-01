@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import HTTPException, status
 
-from vestry.ledger.repositories.fx import MissingFxRatesError
+from vestry.domain.fx import MissingFxRatesError
 
 
 def missing_fx_http_exception(exc: MissingFxRatesError) -> HTTPException:

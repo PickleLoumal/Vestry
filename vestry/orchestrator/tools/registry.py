@@ -11,7 +11,6 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from vestry.agents.ledger.tools import create_ledger_proposal_tools
 from vestry.application.services.proposals import ProposalService
 from vestry.orchestrator.ask_user_question import (
     ASK_USER_QUESTION_TOOL_NAME,
@@ -22,40 +21,26 @@ from vestry.orchestrator.tool_contract import (
 )
 from vestry.orchestrator.tool_pool import (
     ToolRegistry,
+    compile_tool_execution_snapshot,
 )
 from vestry.orchestrator.tool_search import (
     CapabilitySearchHandler,
     apply_catalog_exposure_policy,
 )
 from vestry.orchestrator.tools.handlers import (
-    build_budget_handlers,
-    build_goal_handlers,
-    build_ledger_read_handlers,
     build_market_handlers,
-    build_quant_handlers,
     build_skill_handler,
 )
 from vestry.orchestrator.tools.spec import (
     _ASK_USER_QUESTION_TOOL,
-    _BUDGET_TOOLS,
-    _GOAL_TOOLS,
-    _LEDGER_READ_TOOLS,
     _MARKET_TOOLS,
-    _PROPOSAL_LOOKUP_CAPABILITIES,
-    _QUANT_TOOLS,
     _SKILL_TOOL,
     _ask_user_question_tool_def,
-    _bookkeeping_suggest_tool_def,
     _custom_tool_def,
-    _ledger_read_tool_def,
-    _proposal_lookup_tool_def,
-    _proposal_tool_def,
     _tool_result_fetch_def,
     _tool_result_fetch_unavailable,
     _tool_search_def,
-    _use_tool_def,
 )
-from vestry.orchestrator.tools.transaction_batch import make_transaction_batch_tool
 from vestry.orchestrator.tools_automation import make_automation_tool_defs
 from vestry.orchestrator.tools_dream_profile import make_dream_profile_tool_defs
 from vestry.orchestrator.tools_mission import make_financial_mission_tool_defs
@@ -66,7 +51,6 @@ from vestry.orchestrator.tools_web import (
 from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 
 if TYPE_CHECKING:
-    from vestry.agents.quant import QuantAgent
     from vestry.analysis_runtime import AnalysisWorkspaceExecutor
     from vestry.application.services.dream_consolidation import (
         DreamConsolidationService,
@@ -83,7 +67,6 @@ ToolHandler = Callable[..., Awaitable[dict[str, Any]]]
 
 
 def create_tool_registry(
-    quant_agent: QuantAgent,
     proposal_service: ProposalService,
     *,
     memory_tools=None,
@@ -96,32 +79,15 @@ def create_tool_registry(
 ) -> ToolRegistry:
     # -- Assemble registry ----------------------------------------------------
 
-    proposal_tools, proposal_handlers = create_ledger_proposal_tools(
-        proposal_service,
-        market_data_provider=market_data_provider,
-        analysis_workspace_service=analysis_workspace_service,
-    )
-
     custom_tool_handlers: dict[str, ToolHandler] = {
         "tool_result_fetch": _tool_result_fetch_unavailable,
-        **build_budget_handlers(market_data_provider),
-        **build_quant_handlers(quant_agent),
-        **build_goal_handlers(market_data_provider),
         **build_market_handlers(market_data_provider),
-        **build_ledger_read_handlers(market_data_provider),
         ASK_USER_QUESTION_TOOL_NAME: ask_user_question_handler,
-        **proposal_handlers,
     }
 
-    custom_tool_groups = (
-        ("budget", _BUDGET_TOOLS),
-        ("quant", _QUANT_TOOLS),
-        ("goals", _GOAL_TOOLS),
-        ("market", _MARKET_TOOLS),
-    )
+    custom_tool_groups = (("market", _MARKET_TOOLS),)
 
     tool_defs: list[ToolDef] = [
-        make_transaction_batch_tool(analysis_workspace_service, market_data_provider),
         make_web_search_tool_def(web_search_client),
         make_web_fetch_tool_def(),
         _tool_result_fetch_def(),
@@ -129,17 +95,20 @@ def create_tool_registry(
     from vestry.orchestrator.tools.analysis_workspace import make_analysis_tool_defs
 
     tool_defs.extend(make_analysis_tool_defs(analysis_workspace_service))
+    from vestry.orchestrator.tools.gmail import make_gmail_tools
     from vestry.orchestrator.tools.pdf import make_pdf_tool
+    from vestry.orchestrator.tools.spreadsheets import make_spreadsheet_tool
 
     tool_defs.append(make_pdf_tool(analysis_workspace_service))
-    from vestry.orchestrator.tools.gmail import make_gmail_tools
-
+    tool_defs.append(make_spreadsheet_tool(analysis_workspace_service))
     tool_defs.extend(make_gmail_tools(analysis_workspace_service))
-    from vestry.orchestrator.tools.ledger_diagnostics import (
-        make_ledger_diagnostics_tool,
-    )
+    from vestry.orchestrator.tools.vql import make_vql_proposal_tool
 
-    tool_defs.append(make_ledger_diagnostics_tool(market_data_provider))
+    tool_defs.append(
+        make_vql_proposal_tool(
+            market_data_provider, proposal_service, analysis_workspace_service
+        )
+    )
     skill_tool = build_skill_handler()
     custom_tool_handlers[SKILL_TOOL_NAME] = skill_tool
     _skill_tool_base = _custom_tool_def(
@@ -168,40 +137,6 @@ def create_tool_registry(
                     group=group,
                 )
             )
-
-    for tool_schema in proposal_tools:
-        name = str(tool_schema["name"])
-        if name == "bookkeeping_suggest_defaults":
-            tool_defs.append(
-                _bookkeeping_suggest_tool_def(
-                    tool_schema,
-                    handler=proposal_handlers[name],
-                )
-            )
-        elif name in _PROPOSAL_LOOKUP_CAPABILITIES:
-            tool_defs.append(
-                _proposal_lookup_tool_def(
-                    tool_schema,
-                    handler=proposal_handlers[name],
-                    capability_kind=_PROPOSAL_LOOKUP_CAPABILITIES[name],
-                )
-            )
-        else:
-            tool_defs.append(
-                _proposal_tool_def(
-                    tool_schema,
-                    handler=proposal_handlers[name],
-                )
-            )
-
-    for tool_schema in _LEDGER_READ_TOOLS:
-        name = str(tool_schema["name"])
-        tool_defs.append(
-            _ledger_read_tool_def(
-                tool_schema,
-                handler=custom_tool_handlers[name],
-            )
-        )
 
     tool_defs.append(
         _ask_user_question_tool_def(
@@ -239,10 +174,10 @@ def create_tool_registry(
     finalized_tool_defs = (
         *tool_defs,
         _tool_search_def(handler=tool_search_handler),
-        _use_tool_def(),
     )
     registry = ToolRegistry(tool_defs=finalized_tool_defs)
     tool_search_handler.bind_registry(registry)
-    # Registry construction validates all immutable declarations. Each actual
-    # request still compiles its own selection, rendering and wire projection.
+    # Production construction compiles once with the default request so an
+    # incoherent ToolDef fails before any provider request can be emitted.
+    compile_tool_execution_snapshot(registry)
     return registry

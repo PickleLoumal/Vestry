@@ -25,6 +25,7 @@ export interface PostHocVerificationResult {
    * @maxLength 64
    */
   graph_hash: string
+  projection_graph_hash?: string | null
   /** @minLength 1 */
   run_id: string
   /** @minLength 1 */

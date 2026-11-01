@@ -6,7 +6,9 @@ import hashlib
 import json
 from decimal import Decimal
 
-from vestry.application.services.transaction_import_source import normalize_import_item
+from vestry.application.services.transaction_provenance import (
+    normalize_transaction_provenance,
+)
 from vestry.ledger.tag_query import (
     CANONICAL_LEDGER_TAGS,
     normalize_transaction_tags_for_write,
@@ -83,9 +85,9 @@ def read_transaction_items(workspace, ref, scope):
         **ref, expected_session_scope_id=scope
     )
     with handle:
-        content = handle.read(25 * 1024 * 1024 + 1)
-    if artifact.mime_type != "application/json" or len(content) > 25 * 1024 * 1024:
-        raise ValueError("Transaction artifact must be application/json up to 25 MiB")
+        content = handle.read()
+    if artifact.mime_type != "application/json":
+        raise ValueError("Transaction artifact must be application/json")
     if (
         len(content) != artifact.byte_length
         or hashlib.sha256(content).hexdigest() != artifact.sha256
@@ -95,12 +97,12 @@ def read_transaction_items(workspace, ref, scope):
     if not isinstance(document, dict) or set(document) != {"items"}:
         raise ValueError("Transaction artifact must contain only an items array")
     items = document["items"]
-    if not isinstance(items, list) or not items or len(items) > 10000:
-        raise ValueError("Transaction artifact requires 1-10000 items")
+    if not isinstance(items, list) or not items:
+        raise ValueError("Transaction artifact requires a non-empty items array")
     normalized = []
     for index, item in enumerate(items, 1):
         try:
-            normalized.append(normalize_import_item(item))
+            normalized.append(normalize_transaction_provenance(item))
         except ValueError as exc:
             raise ValueError(f"Row {index}: {exc}") from exc
     return normalized

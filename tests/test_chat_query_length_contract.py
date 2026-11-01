@@ -277,7 +277,17 @@ async def test_turn_start_accepts_durable_automation_attempt_session_id() -> Non
 
 
 @pytest.mark.asyncio
-async def test_turn_start_resolves_plugin_mention_to_runtime_skill() -> None:
+@pytest.mark.parametrize(
+    ("plugin_id", "label", "skill"),
+    [
+        ("budget", "Budget", "budget-reallocation"),
+        ("pdf", "PDF", "pdf"),
+        ("spreadsheets", "Spreadsheets", "spreadsheets"),
+    ],
+)
+async def test_turn_start_resolves_plugin_mention_to_runtime_skill(
+    plugin_id, label, skill
+) -> None:
     request = TurnStartRequestModel.model_validate(
         {
             "id": "plugin-mention",
@@ -288,7 +298,7 @@ async def test_turn_start_resolves_plugin_mention_to_runtime_skill() -> None:
                     {
                         "type": "mention",
                         "name": "stale-client-label",
-                        "path": "plugin://budget",
+                        "path": f"plugin://{plugin_id}",
                     }
                 ],
             },
@@ -319,22 +329,31 @@ async def test_turn_start_resolves_plugin_mention_to_runtime_skill() -> None:
         thread_id=THREAD_ID,
     )
 
-    assert actor_handle.submitted_op.query == "@Budget"
+    assert actor_handle.submitted_op.query == f"@{label}"
     assert actor_handle.submitted_op.mentions == (
         {
             "type": "plugin",
-            "id": "budget",
-            "label_snapshot": "Budget",
-            "skill_name": "budget-reallocation",
+            "id": plugin_id,
+            "label_snapshot": label,
+            "skill_name": skill,
+            "plugin_namespace": None,
         },
     )
     assert actor_handle.submitted_op.input_items == (
-        {"type": "mention", "name": "Budget", "path": "plugin://budget"},
+        {"type": "mention", "name": label, "path": f"plugin://{plugin_id}"},
     )
 
 
 @pytest.mark.asyncio
-async def test_turn_steer_persists_canonical_plugin_identity() -> None:
+@pytest.mark.parametrize(
+    ("plugin_id", "label"),
+    [
+        ("goal", "Goal"),
+        ("pdf", "PDF"),
+        ("spreadsheets", "Spreadsheets"),
+    ],
+)
+async def test_turn_steer_persists_canonical_plugin_identity(plugin_id, label) -> None:
     request = TurnSteerRequestModel.model_validate(
         {
             "id": "plugin-steer",
@@ -347,7 +366,7 @@ async def test_turn_steer_persists_canonical_plugin_identity() -> None:
                     {
                         "type": "mention",
                         "name": "stale-client-label",
-                        "path": "plugin://goal",
+                        "path": f"plugin://{plugin_id}",
                     },
                 ],
             },
@@ -380,7 +399,7 @@ async def test_turn_steer_persists_canonical_plugin_identity() -> None:
 
     assert actor_handle.submitted_op.input_items == (
         {"type": "text", "text": "Use this", "textElements": []},
-        {"type": "mention", "name": "Goal", "path": "plugin://goal"},
+        {"type": "mention", "name": label, "path": f"plugin://{plugin_id}"},
     )
 
 

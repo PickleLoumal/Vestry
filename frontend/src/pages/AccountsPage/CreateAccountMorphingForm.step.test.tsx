@@ -74,8 +74,8 @@ describe('CreateAccountMorphingForm step advance', () => {
     )
   })
   it.each([
-    ['Cash and deposits', 'cash'],
-    ['Restricted funds', 'restricted'],
+    ['Yes', true],
+    ['No', false],
   ] as const)(
     'persists the explicit liquidity choice %s while renaming',
     async (label, expected) => {
@@ -89,7 +89,7 @@ describe('CreateAccountMorphingForm step advance', () => {
             currencyCode: 'HKD',
             openingBalance: 100,
             cardLast4: '1234',
-            liquidityClass: 'restricted',
+            isLiquid: false,
           }}
           onSubmit={onSubmit}
         />
@@ -99,8 +99,9 @@ describe('CreateAccountMorphingForm step advance', () => {
         'data-card-art',
         'vestry:cotton'
       )
-      await userEvent.click(screen.getByRole('combobox', { name: 'Liquidity classification' }))
-      await userEvent.click(screen.getByRole('button', { name: label, exact: false }))
+      const liquidity = screen.getByRole('switch', { name: 'Liquidity' })
+      if (expected) await userEvent.click(liquidity)
+      expect(liquidity).toHaveAttribute('aria-checked', String(expected))
       expect(screen.getByText(label)).toBeVisible()
       await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
       expect(screen.queryByRole('switch', { name: 'Liquidity' })).not.toBeInTheDocument()
@@ -111,7 +112,7 @@ describe('CreateAccountMorphingForm step advance', () => {
       expect(onSubmit).toHaveBeenCalledWith(
         expect.objectContaining({
           name: 'Unlocked time deposit',
-          liquidityClass: expected,
+          isLiquid: expected,
           cardArtId: 'vestry:cotton',
         })
       )
@@ -186,4 +187,32 @@ describe('CreateAccountMorphingForm step advance', () => {
     expect(screen.queryByLabelText('Autopay')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Minimum payment rule')).not.toBeInTheDocument()
   })
+})
+
+it('saves a binary liquidity change from the existing-account editor', async () => {
+  const onSubmit = vi.fn()
+  render(
+    <AccountForm
+      account={{
+        id: 'asset-1',
+        name: 'Savings',
+        type: 'asset',
+        currency_code: 'HKD',
+        current_balance: 100,
+        is_liquid: true,
+        include_net_worth: true,
+        card_network: 'generic',
+        card_last4: '1234',
+      }}
+      accounts={[]}
+      onSubmit={onSubmit}
+      onCancel={vi.fn()}
+    />
+  )
+  const liquidity = screen.getByRole('switch', { name: 'Liquidity' })
+  expect(liquidity).toHaveAttribute('aria-checked', 'true')
+  await userEvent.click(liquidity)
+  await userEvent.click(screen.getByRole('button', { name: /Save account/i }))
+  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ isLiquid: false }))
+  expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('liquidityClass')
 })

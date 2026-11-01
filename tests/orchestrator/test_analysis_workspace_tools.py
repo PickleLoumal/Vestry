@@ -6,28 +6,19 @@ from decimal import Decimal
 import pytest
 
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR
+from tests.support.vql_projection import inspect_publication
 from vestry.analysis_runtime import (
     AnalysisDataBinding,
     AnalysisDataFile,
-    AnalysisExecRequest,
-    AnalysisExecutionReceipt,
     AnalysisExecutionResult,
-    AnalysisStructuredOutput,
-    AnalysisValue,
     AnalysisWorkspaceScope,
     analysis_data_manifest_sha256,
-    analysis_published_output_sha256,
-    analysis_request_hash,
-    analysis_runtime_fingerprint,
-    analysis_workspace_manifest_sha256,
 )
-from vestry.analysis_runtime.contracts import sha256_hex
 from vestry.orchestrator.tool_outcome import (
     ToolOutcomeKind,
     ToolSideEffectState,
 )
 from vestry.orchestrator.tools.analysis_workspace import (
-    _analysis_evidence,
     _tool_output,
     make_analysis_tool_defs,
 )
@@ -38,7 +29,7 @@ def _failed_result(
     *,
     error_message: str | None = None,
 ) -> AnalysisExecutionResult:
-    scope = AnalysisWorkspaceScope.create(
+    scope = AnalysisWorkspaceScope(
         workspace_id="workspace-failure",
         session_scope_id="session-failure",
         ledger_scope_id="ledger-failure",
@@ -52,7 +43,6 @@ def _failed_result(
         execution_id="execution-failure",
         status="failed",
         command=command,
-        command_sha256=sha256_hex(command.encode()),
         request_sha256="0" * 64,
         shell="/bin/sh",
         workdir=".",
@@ -82,41 +72,30 @@ def test_analysis_tools_expose_codex_unified_exec_protocol() -> None:
     validator.validate({"cmd": "pwd"})
     validator.validate(
         {
-            "inputs": ["v1"],
-            "values": [
-                {"key": "double", "expression": "v1 * 2"},
-            ],
-        }
-    )
-    validator.validate(
-        {
-            "values": [
+            "artifacts": [
                 {
-                    "key": "income",
-                    "expression": "0",
-                    "kind": "simulation",
-                    "unit": "HKD",
+                    "artifact_id": "plot",
+                    "relative_path": "plot.svg",
+                    "mime_type": "image/svg+xml",
                 }
             ]
         }
     )
-    # The recipe authors an expression; the executor owns its numeric result.
-    assert list(validator.iter_errors({"values": [{"key": "income", "value": "v35"}]}))
-    removed = {"value", "currency", "per_unit", "precision", "rounding_mode"}
-    assert not removed.intersection(exec_schema["$defs"]["AnalysisValue"]["properties"])
+    assert "values" not in exec_schema["properties"]
+    assert "AnalysisValue" not in exec_schema["$defs"]
     assert list(validator.iter_errors({}))
     assert list(validator.iter_errors({"cmd": {"values": []}}))
     assert {
         "cmd",
-        "shell",
         "workdir",
         "tty",
         "login",
-        "inputs",
         "yield_time_ms",
         "max_output_tokens",
     } <= set(exec_schema["properties"])
+    assert "inputs" not in exec_schema["properties"]
     assert "cell_id" not in exec_schema["properties"]
+    assert "shell" not in exec_schema["properties"]
 
     write_schema = by_name["analysis_write"].input_schema
     assert write_schema["type"] == "object"
@@ -155,44 +134,6 @@ def test_analysis_model_projection_marks_incremental_output_as_diagnostic() -> N
     assert projector({"status": "running", "session_id": 123})["session_id"] == 123
 
 
-def test_failed_command_retains_committed_database_facts():
-    from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
-    from vestry.orchestrator.tool_outcome import ToolOutcome
-
-    execute, _ = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
-    result = _failed_result("command_execution_failed").model_copy(
-        update={
-            "ledger_results": (
-                {
-                    "source_revision": "committed",
-                    "row_count": 1,
-                    "include_rows": True,
-                    "rows": [
-                        {
-                            "id": "record-1",
-                            "amount": "12.00",
-                            "currency": "HKD",
-                            "name": "Recorded",
-                        }
-                    ],
-                },
-            )
-        }
-    )
-    payload = _tool_output(result, chat_session_id="chat", max_output_tokens=2000)
-    # The process failed; the host's committed source result is still usable.
-    assert payload["status"] == "failed" and payload["exit_code"] == 1
-    assert ToolOutcome.from_handler_output(
-        tool_name="analysis_exec", output=payload
-    ).succeeded
-    attached = attach_tool_evidence("analysis_exec", payload, execute.evidence)
-    assert {item["locator"] for item in attached["evidence"]} >= {
-        "ledger_results.0.rows.0.amount",
-        "ledger_results.0.rows.0.name",
-    }
-    assert not execute.evidence.is_empty_result(payload)
-
-
 def test_analysis_model_projection_exposes_structured_output_validation_error() -> None:
     execute, _ = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
     projector = execute.results.model_projector
@@ -200,19 +141,17 @@ def test_analysis_model_projection_exposes_structured_output_validation_error() 
     output = _tool_output(
         _failed_result(
             "analysis_result_invalid",
-            error_message="values.0.precision: value has 3 fractional digits",
+            error_message="artifacts.0.relative_path: missing path",
         ),
         chat_session_id="chat",
-        max_output_tokens=2000,
     )
 
     projected = projector(output)
 
     assert projected["error_code"] == "analysis_result_invalid"
-    assert output["error_message"] not in projected["summary"]
-    assert projected["error_message"] == (
-        "values.0.precision: value has 3 fractional digits"
-    )
+    assert output["error_message"] not in output["summary"]
+    assert "summary" not in projected
+    assert projected["error_message"] == ("artifacts.0.relative_path: missing path")
 
 
 def test_analysis_model_does_not_repeat_workspace_manifest() -> None:
@@ -232,179 +171,6 @@ def test_analysis_model_does_not_repeat_workspace_manifest() -> None:
         "internal-evidence-id"
     ]
     assert output["data_files"][0]["sha256"] == binding["sha256"]
-
-
-@pytest.mark.parametrize(
-    ("value_overrides", "expected_display"),
-    [
-        ({}, "8.5 months"),
-        ({"value": "2.500232588907850160498536871", "precision": None}, "2.5 months"),
-        ({"value": "0.0000123456789", "unit": "scalar", "precision": None}, "0.000012"),
-        ({"value": "9.6245", "unit": "ratio", "precision": None}, "9.62"),
-        (
-            {"value": "9007199254740993.129", "unit": "scalar", "precision": None},
-            "9,007,199,254,740,993.13",
-        ),
-        (
-            {
-                "value": "-33.85046549247180461759482362",
-                "unit": "percent",
-                "precision": None,
-            },
-            "-33.85%",
-        ),
-        (
-            {
-                "value": "117605.72",
-                "currency": "HKD",
-                "unit": None,
-                "measure": "amount",
-                "precision": 2,
-            },
-            "117,605.72 HKD",
-        ),
-        (
-            {
-                "value": "31701.46",
-                "currency": "HKD",
-                "unit": None,
-                "measure": "amount",
-                "per_unit": "month",
-                "precision": 2,
-            },
-            "31,701.46 HKD/month",
-        ),
-        (
-            {
-                "value": "9007199254740993.12",
-                "currency": "HKD",
-                "unit": None,
-                "measure": "amount",
-                "precision": 2,
-            },
-            "9,007,199,254,740,993.12 HKD",
-        ),
-        (
-            {
-                "value": "1234.567",
-                "currency": "KWD",
-                "unit": None,
-                "measure": "amount",
-                "precision": 3,
-            },
-            "1,234.567 KWD",
-        ),
-    ],
-)
-def test_runtime_receipt_owns_evidence_for_financial_value(
-    value_overrides, expected_display
-) -> None:
-    scope = AnalysisWorkspaceScope.create(
-        workspace_id="workspace-evidence",
-        session_scope_id="session-evidence",
-        ledger_scope_id="ledger-evidence",
-    )
-    data_file = AnalysisDataFile.from_json(
-        source_id="source-cashflow",
-        relative_path="source-cashflow.json",
-        data={"monthly_cashflow": "2500"},
-        metadata={"evidence_ids": ["ev-cashflow"]},
-    )
-    request = AnalysisExecRequest(
-        workspace_scope=scope,
-        command="python scenario.py",
-        data_files=(data_file,),
-    )
-    binding = AnalysisDataBinding.from_data_file(data_file)
-    value = AnalysisValue(
-        key="stress_runway",
-        label="Stress runway",
-        value="8.5",
-        unit="months",
-        kind="simulation",
-        measure="runway",
-        calculation_method="monthly-cashflow-stress-v1",
-        temporal_scope="as_of:2026-09-01",
-        entity_scope="ledger:ledger-evidence",
-        aggregation="scenario",
-        scenario_id="income-down-20",
-        precision=1,
-        rounding="ROUND_HALF_EVEN",
-        scope_relation="comparison",
-    )
-    value = AnalysisValue.model_validate({**value.model_dump(), **value_overrides})
-    structured = AnalysisStructuredOutput(values=(value,))
-    started = datetime.now(UTC)
-    receipt = AnalysisExecutionReceipt.create(
-        execution_id="execution-evidence",
-        workspace_scope=scope,
-        command=request.command,
-        command_sha256=sha256_hex(request.command.encode()),
-        request_sha256=analysis_request_hash(request),
-        shell="/bin/sh",
-        workdir=".",
-        tty=False,
-        login=False,
-        data_files=(binding,),
-        data_manifest_sha256=analysis_data_manifest_sha256((binding,)),
-        workspace_input_manifest_sha256=analysis_workspace_manifest_sha256(()),
-        workspace_output_manifest_sha256=analysis_workspace_manifest_sha256(()),
-        published_output_sha256=analysis_published_output_sha256(
-            values=structured.values,
-            artifacts=(),
-        ),
-        runner_version="analysis-unified-exec-v1",
-        runtime_fingerprint=analysis_runtime_fingerprint(
-            shell="/bin/sh",
-            runner_version="analysis-unified-exec-v1",
-        ),
-        sandbox_policy_sha256="1" * 64,
-        dependency_fingerprint="2" * 64,
-        started_at=started,
-        finished_at=started,
-        duration_ms=0,
-        exit_code=0,
-    )
-    result = AnalysisExecutionResult(
-        workspace_id=scope.workspace_id,
-        workspace_scope=scope,
-        session_id=123,
-        execution_id=receipt.execution_id,
-        status="succeeded",
-        command=request.command,
-        command_sha256=receipt.command_sha256,
-        request_sha256=receipt.request_sha256,
-        shell=receipt.shell,
-        workdir=receipt.workdir,
-        data_files=(binding,),
-        data_manifest_sha256=receipt.data_manifest_sha256,
-        values=(value,),
-        receipt=receipt,
-        started_at=started,
-        finished_at=started,
-        duration_ms=0,
-        exit_code=0,
-    )
-
-    observations = _analysis_evidence(
-        _tool_output(result, chat_session_id="chat", max_output_tokens=2000)
-    )
-
-    assert len(observations) == 1
-    observation = observations[0]
-    assert observation.display_value == expected_display
-    assert observation.numeric_value == Decimal(value.value)
-    assert observation.kind == "simulation"
-    assert observation.confidence is None
-    assert observation.derivation is None
-    assert observation.source_revision == f"sha256:{receipt.receipt_sha256}"
-    assert observation.scenario_id == "income-down-20"
-    assert observation.temporal_scope == "as_of:2026-09-01"
-    assert observation.metadata is not None
-    assert observation.metadata["analysis_value_kind"] == "simulation"
-    assert observation.metadata["execution_receipt"]["data_files"] == [
-        binding.model_dump(mode="json")
-    ]
 
 
 @pytest.mark.asyncio
@@ -472,7 +238,7 @@ async def test_registered_command_failure_keeps_diagnostics_and_allows_repair(tm
         )
         assert repaired.succeeded, repaired.public_payload()
         assert repaired.public_payload()["stdout"]["text"] == "partial\n"
-        assert len(snapshots) == 1
+        assert len(snapshots) == 2
         assert proof_tasks["repaired-command"].done()
         assert proof_tasks["repaired-command"].result().status == "available"
 
@@ -558,54 +324,123 @@ async def test_registered_command_failure_keeps_diagnostics_and_allows_repair(tm
         await service.aclose()
 
 
-def test_analysis_uses_the_main_visible_value_authoring_contract():
-    from vestry.orchestrator.tool_result_store import project_tool_model_output
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count", [1, 2])
+async def test_failed_code_retains_completed_vql_result_references(count):
+    from dataclasses import replace
 
-    execute, _ = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
-    projected = project_tool_model_output(
-        {
-            "values": [
-                {
-                    "key": "total",
-                    "value": "42",
-                    "label": "Total",
-                    "unit": "scalar",
-                    "kind": "derived",
-                    "scenario_id": "stale-recipe-scope",
-                }
-            ],
-            "evidence": [
-                {
-                    "model_ref": "v1",
-                    "item": {
-                        "locator": "values.0.value",
-                        "display_value": "HKD 42.00",
-                        "quantity": {
-                            "decimal_value": "42",
-                            "dimension": "currency",
-                            "canonical_unit": "HKD",
-                            "per_unit": "month",
-                            "temporal_scope": "2026-09",
-                        },
-                        "metadata": {"analysis_value_kind": "simulation"},
-                    },
-                }
-            ],
-        },
-        execute,
+    from tests.support.vql_publication import NativeRuntime
+    from tests.vql.test_domain_protocol import engine
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+
+    service, _ = engine(n=count)
+    runtime = NativeRuntime(service, run_id="partial-run", session_id="partial-session")
+    published = await runtime.query(
+        {"queries": [{"name": "tx", "domain": "transaction"}], "outputs": ["tx"]}
     )
-    assert projected["values"][0]["value"] == "HKD 42.00"
-    assert "display_value" not in projected["values"][0]
-    assert projected["values"][0]["ref"] == "v1"
-    assert "value_marker" not in projected["values"][0]
-    assert "evidence_ref" not in projected["values"][0]
-    assert "formula_value" not in projected["values"][0]
-    assert "decimal_value" not in projected["values"][0]
-    assert projected["values"][0]["key"] == "total"
-    assert projected["values"][0]["unit"] == "HKD"
-    assert projected["values"][0]["per_unit"] == "month"
-    assert projected["values"][0]["temporal_scope"] == "2026-09"
-    assert projected["values"][0]["analysis_value_kind"] == "simulation"
-    assert projected["values"][0]["kind"] == "simulation"
-    assert "scenario_id" not in projected["values"][0]
-    assert "evidence" not in projected
+    result = _failed_result("command_execution_failed").model_copy(
+        update={"ledger_results": (published.receipt,)}
+    )
+
+    async def completed_command(_arguments):
+        return _tool_output(result, chat_session_id="completed-before-failure")
+
+    snapshots = runtime.proofs
+    definition = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)[0]
+    definition = replace(
+        definition,
+        handler=completed_command,
+        runtime=replace(definition.runtime, prepare_arguments=None),
+    )
+    run = runtime.run
+    handlers = build_runtime_tool_handlers(
+        custom_tool_handlers={definition.name: definition.handler},
+        tool_defs=(definition,),
+        attribution_run=run,
+        source_snapshot_sink=runtime.persist,
+        snapshot_user_id="partial-user",
+        unlimited=True,
+    )
+    outcome = await handlers["analysis_exec"]({"cmd": "false"}, call_id="partial")
+    assert outcome.kind is ToolOutcomeKind.HANDLER_FAILED
+    assert len(snapshots) == 2
+    payload = outcome.public_payload()
+    assert not payload.get("evidence")
+    projected = definition.results.model_projector(payload)
+
+    table = inspect_publication(published)["items"]["tx"]
+    assert "items" not in projected
+    receipt = published.receipt["result"]["items"]["tx"]
+    assert receipt["ref"] == table["ref"]
+    assert projected["results"] == [published.receipt["result"]]
+    assert receipt["fields"] == list(table["columns"])
+    assert receipt["answer_token"] == table["answer_token"]
+    assert "rows" not in receipt
+    assert projected["diagnostics"]["stdout"] == payload["stdout"]
+    assert "vql_results" not in projected
+    assert "ledger_results" not in projected
+    assert "artifacts" not in projected
+    assert "values" not in projected
+    assert table["ref"]
+    assert len(table["rows"]) == count
+    from vestry.attribution.references import ModelEvidenceReferenceIndex
+    from vestry.vql.coordinates import field_reference
+
+    references = ModelEvidenceReferenceIndex.from_snapshot(run.freeze())
+    root = references.evidence_for_reference(table["ref"])
+    from vestry.runtime.loop.execution import _compile_answer_for_delivery
+
+    answer = _compile_answer_for_delivery(
+        draft=f"[Result](result:{receipt['ref']})",
+        snapshot=run.freeze(),
+        visibility="user",
+    )
+    assert answer.document.blocks[0].result_evidence_id == root.evidence_id
+    assert len(answer.document.blocks[0].rows) == count
+    for ordinal, row in enumerate(table["rows"]):
+        field = field_reference(table["result_id"], ordinal, "amount")
+        assert references.evidence_for_reference(
+            field
+        ).quantity.decimal_value == Decimal(row["amount"]["value"])
+    assert (
+        len([e for e in run.freeze().evidence if e.locator.endswith(".amount")])
+        == count
+    )
+    assert "rows" not in receipt
+    assert "columns" not in receipt
+    assert published.result["items"]["tx"]["columns"] == table["columns"]
+    assert Decimal(receipt["row_count"]["value"]) == table["row_count"]
+    assert references.evidence_for_reference(
+        receipt["row_count"]["ref"]
+    ).quantity.decimal_value == count
+    assert receipt["scope"] == table["scope"]
+    assert receipt["meaning"] == table["meaning"]
+    assert projected["status"] == "failed"
+    assert projected["exit_code"] == 1
+    assert len(run.freeze().evidence) > 0
+
+
+def test_structured_results_preserve_the_programs_selected_stdout():
+    from copy import deepcopy
+
+    projector = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)[
+        0
+    ].results.model_projector
+    source = {
+        "execution_id": "execution",
+        "status": "succeeded",
+        "values": [{"key": "answer", "value": "42"}],
+        "stdout": {
+            "text": "Full printed result",
+            "total_bytes": 19,
+            "omitted_bytes": 0,
+        },
+        "stderr": {"text": "", "total_bytes": 0, "omitted_bytes": 0},
+    }
+    original = deepcopy(source)
+    result = projector(source)
+    assert "values" not in result
+    assert result["diagnostics"]["stdout"] == source["stdout"]
+    assert source == original
+    source["status"] = "failed"
+    assert projector(source)["diagnostics"]["stdout"] == source["stdout"]

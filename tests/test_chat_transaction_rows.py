@@ -1,0 +1,199 @@
+from __future__ import annotations
+
+from functools import partial
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+from tests.support.vql_commands import command_harness, patch_command_dependency
+from vestry.application.services.ledger_commands import support as command_support
+from vestry.application.services.proposals import ProposalService
+from vestry.application.services.proposals_store import InMemoryProposalStore
+
+ACCOUNT = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+CATEGORY = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
+
+
+def row(**changes):
+    return {
+        "type": "expense",
+        "amount": "17.74",
+        "currency": "CNY",
+        "description": "CSV purchase",
+        "date": "2026-07-18",
+        "source_account_id": ACCOUNT,
+        "category_id": CATEGORY,
+        "tags": ["Daily Expenses"],
+        "sources": [
+            {
+                "provider": "wechat",
+                "external_id": changes.get("description", "source-001"),
+            }
+        ],
+        **changes,
+    }
+
+
+@pytest.fixture
+def runtime(monkeypatch):
+    state = SimpleNamespace()
+    repo = SimpleNamespace(
+        get_account_identities=AsyncMock(
+            return_value=[{"id": ACCOUNT, "name": "Cash", "currency_code": "CNY"}]
+        ),
+        get_categories=AsyncMock(
+            return_value=[{"id": CATEGORY, "name": "Food", "type": "expense"}]
+        ),
+    )
+    patch_command_dependency(
+        monkeypatch, "LedgerTransactionRepository", lambda **_kw: repo
+    )
+    state.account_guard = AsyncMock()
+    state.category_guard = AsyncMock()
+    patch_command_dependency(monkeypatch, "_assert_account_exists", state.account_guard)
+    patch_command_dependency(
+        monkeypatch, "_assert_category_exists", state.category_guard
+    )
+    state.writer = AsyncMock(return_value={"success": True})
+    state.service = ProposalService(
+        store=InMemoryProposalStore(), executors={"create_transaction": state.writer}
+    )
+    _, handlers = command_harness(
+        state.service, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    state.propose = handlers["transaction.insert"]
+    state.repo = repo
+    return state
+
+
+async def test_1457_rows_use_one_catalog_and_existing_approval_gate(runtime):
+    items = [row(description=f"CSV row {i}") for i in range(1457)]
+    result = await runtime.propose({"rows": items}, session_id="chat", actor="actor")
+    group = result["proposal_group"]
+    assert len(group["items"]) == 1457
+    runtime.repo.get_account_identities.assert_awaited_once()
+    runtime.repo.get_categories.assert_awaited_once()
+    runtime.account_guard.assert_awaited_once()
+    runtime.category_guard.assert_awaited_once()
+    runtime.writer.assert_not_awaited()
+    approved = await runtime.service.approve_all(
+        group["group_id"], actor="actor", expected_version=group["version"]
+    )
+    assert approved.status == "approved"
+    assert runtime.writer.await_count == 1457
+    assert runtime.writer.call_args.args[0]["amount"] == "17.74"
+    await runtime.service.approve_all(
+        group["group_id"], actor="actor", expected_version=group["version"]
+    )
+    assert runtime.writer.await_count == 1457
+
+
+async def test_adjustment_rows_preserves_semantics_without_posting(runtime):
+    item = row(
+        category_id=None,
+        tags=[],
+        exclude_from_budget=True,
+        exclude_from_ei=True,
+        sources=[
+            {
+                "provider": "bank",
+                "external_id": "balance-1",
+                "record_kind": "balance_adjustment",
+            }
+        ],
+    )
+    items = [item]
+    result = await runtime.propose({"rows": items}, session_id="chat", actor="actor")
+    payload = result["proposal_group"]["items"][0]["current_revision"]["payload"]
+    assert payload["sources"][0]["record_kind"] == "balance_adjustment"
+    assert payload["category_id"] is None and payload["tags"] == []
+    assert payload["exclude_from_budget"] and payload["exclude_from_ei"]
+    runtime.writer.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"amount": "NaN"},
+        {"amount": "-1"},
+        {"date": "not-a-date"},
+        {"description": ""},
+        {"idempotency_key": "injected-key"},
+        {"unknown": True},
+    ],
+)
+async def test_invalid_last_row_does_not_publish_partial_batch(runtime, changes):
+    items = [row() for _ in range(1000)] + [row(**changes)]
+    expected = "Row 1001" if "idempotency_key" in changes else r"rows\.1000"
+    with pytest.raises(ValueError, match=expected):
+        await runtime.propose({"rows": items}, session_id="chat", actor="actor")
+    runtime.writer.assert_not_awaited()
+
+
+async def test_explicit_input_contract_and_uncapped_rows(runtime):
+    with pytest.raises(ValueError, match="Extra inputs"):
+        await runtime.propose(
+            {"rows": [row()], "items_artifact": {}}, session_id="chat", actor="actor"
+        )
+    items = [row(description=f"row-{i}") for i in range(10001)]
+    result = await runtime.propose({"rows": items}, session_id="chat", actor="actor")
+    assert len(result["proposal_group"]["items"]) == 10001
+    runtime.repo.get_account_identities.assert_awaited_once()
+    runtime.repo.get_categories.assert_awaited_once()
+    runtime.writer.assert_not_awaited()
+
+
+async def test_source_identity_survives_new_batches_and_manual_rows_use_native_insert(
+    runtime,
+):
+    items = [row()]
+    first = await runtime.propose({"rows": items}, session_id="chat", actor="actor")
+    second = await runtime.propose({"rows": items}, session_id="chat", actor="actor")
+    a = first["proposal_group"]["items"][0]["current_revision"]["payload"]
+    b = second["proposal_group"]["items"][0]["current_revision"]["payload"]
+    assert "idempotency_key" not in a and "idempotency_key" not in b
+    assert a["sources"][0] == b["sources"][0]
+    assert a["sources"][0]["provider"] == "wechat"
+    assert a["sources"][0]["external_id"] == "source-001"
+    missing = row()
+    missing.pop("sources")
+    items = [missing]
+    manual = await runtime.propose({"rows": items}, session_id="chat", actor="actor")
+    assert len(manual["proposal_group"]["items"]) == 1
+
+
+async def test_approval_reuses_reference_reads_but_next_request_revalidates(runtime):
+    normalizer = partial(
+        command_support._normalize_transaction_payload,
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    )
+    runtime.service._payload_normalizers["create_transaction"] = normalizer
+    items = [row(description=f"row-{i}") for i in range(100)]
+    result = await runtime.propose({"rows": items}, session_id="chat", actor="actor")
+    group = result["proposal_group"]
+    runtime.repo.get_account_identities.reset_mock()
+    runtime.repo.get_categories.reset_mock()
+    runtime.account_guard.reset_mock()
+    runtime.category_guard.reset_mock()
+    await runtime.service.approve_all(
+        group["group_id"], actor="actor", expected_version=group["version"]
+    )
+    runtime.repo.get_account_identities.assert_awaited_once()
+    runtime.repo.get_categories.assert_awaited_once()
+    runtime.account_guard.assert_awaited_once()
+    runtime.category_guard.assert_awaited_once()
+    await normalizer(group["items"][0]["current_revision"]["payload"])
+    assert runtime.repo.get_account_identities.await_count == 2
+    assert runtime.account_guard.await_count == 2
+
+
+async def test_optional_categories_do_not_block_native_row_proposal(runtime):
+    result = await runtime.propose(
+        {"rows": [row(category_id=None, tags=[])]}, session_id="chat", actor="actor"
+    )
+    payload = result["proposal_group"]["items"][0]["current_revision"]["payload"]
+    assert payload.get("category_id") is None
+    assert payload["tags"] == []
+    runtime.writer.assert_not_awaited()

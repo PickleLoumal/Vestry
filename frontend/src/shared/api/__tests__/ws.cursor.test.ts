@@ -482,7 +482,6 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
         sequence: 2,
         frontier_version: 2,
         frontier_size: 4,
-        snapshot_hash: 'a'.repeat(64),
         cause_call_id: 'call-balance',
         added: [],
         proof_status: 'pending',

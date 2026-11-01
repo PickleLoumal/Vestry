@@ -3,93 +3,19 @@ from __future__ import annotations
 import asyncio
 import json
 import struct
-from decimal import Decimal
-from types import SimpleNamespace
+from contextlib import nullcontext
 
 import pytest
 
+from tests.support.vql_database import relational_session
+from tests.support.vql_publication import NativeRuntime
 from vestry.analysis_runtime.ledger_bridge import LedgerExecutionBridge
-from vestry.orchestrator.tools.ledger_execution_evidence import (
-    extract_ledger_execution_evidence,
-)
 
 
-class Connection:
-    def __init__(self, fail=False):
-        self.calls = []
-        self.committed = False
-        self.closed = False
-        self.fail = fail
-
-    def transaction(self):
-        return self
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, kind, exc, tb):
-        self.committed = kind is None
-
-    async def execute(self, sql, *_params):
-        self.calls.append(sql)
-        if self.fail and sql == "write":
-            raise ValueError("write failed")
-
-    async def fetch(self, sql):
-        self.calls.append(sql)
-        return [
-            {
-                "transaction_id": str(i),
-                "journal_entry_id": f"journal-{i}",
-                "description": f"row {i}",
-                "amount": Decimal(i),
-                "currency": "HKD",
-            }
-            for i in range(1, 2001)
-        ]
-
-    async def prepare(self, sql):
-        connection = self
-
-        class Statement:
-            def get_attributes(self):
-                return [
-                    SimpleNamespace(name=name, type=SimpleNamespace(name=kind))
-                    for name, kind in {
-                        "transaction_id": "text",
-                        "journal_entry_id": "text",
-                        "description": "text",
-                        "amount": "numeric",
-                        "currency": "text",
-                    }.items()
-                ]
-
-            async def fetch(self):
-                return await connection.fetch(sql)
-
-        return Statement()
-
-    async def close(self):
-        self.closed = True
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("fail", [False, True])
-async def test_one_transaction_retains_all_rows_only_after_commit(monkeypatch, fail):
-    connection = Connection(fail)
-
-    async def connect(_dsn):
-        return connection
-
-    monkeypatch.setattr(
-        "vestry.analysis_runtime.ledger_bridge.asyncpg.connect", connect
-    )
-    bridge = LedgerExecutionBridge({"VESTRY_LEDGER_DSN": "test"})
-    # Exercise the actual request handler without requiring a network socket.
+async def exchange(bridge, payload):
+    """Exercise the real framed request handler without a network socket."""
     reader = asyncio.StreamReader()
-    request = json.dumps(
-        {"statements": ["write", "returning"], "include_rows": True}
-    ).encode()
+    request = json.dumps(payload).encode()
     reader.feed_data(struct.pack("!Q", len(request)) + request)
     reader.feed_eof()
 
@@ -111,339 +37,441 @@ async def test_one_transaction_retains_all_rows_only_after_commit(monkeypatch, f
 
     writer = Writer()
     await bridge._handle(reader, writer)
-    response = json.loads(writer.data[8:])
-    assert connection.closed
-    if fail:
-        assert "error" in response
-        assert not connection.committed
-        assert bridge.results == []
-        assert "returning" not in connection.calls
-        return
-    assert response["committed"] and connection.committed
-    assert response["row_count"] == 2000
-    assert response["totals"] == {"HKD": "2001000"}
-    assert response["source_revision"] == bridge.results[0]["source_revision"]
-    assert len(response["rows"]) == 2000
-    assert connection.calls[1:] == ["write", "returning"]
-    result = bridge.results[0]
-    assert len(result["rows"]) == 2000
-    assert result["totals"] == {"HKD": "2001000"}
-    assert result["column_types"]["amount"] == "numeric"
-    observations = extract_ledger_execution_evidence({"ledger_results": bridge.results})
-    amounts = [
-        item
-        for item in observations
-        if item.measure == "amount" and item.aggregation != "sum"
-    ]
-    assert len(amounts) == 2000
-    for index, item in enumerate(amounts, 1):
-        assert item.numeric_value == Decimal(index)
-        assert item.metadata["source_record_key"] == str(index)
-        assert item.metadata["journal_entry_id"] == f"journal-{index}"
-        assert item.locator == f"ledger_results.0.rows.{index - 1}.amount"
+    return json.loads(writer.data[8:])
 
 
-@pytest.mark.asyncio
-async def test_canonical_operations_return_mapping_ids_in_the_committed_receipt():
-    async def operation(request):
-        assert request["operation"] == "create_categories"
-        return {
-            "rows": [{"id": "parent", "name": "Shopping", "parent_id": None}],
-            "ledger_state": {
-                "ledger_id": "ledger",
-                "captured_at": "2026-10-14T00:00:00Z",
-                "category_count": 1,
-            },
-        }
+async def test_python_client_retains_error_details_without_printing_them(monkeypatch):
+    from vestry.orchestrator.tool_contract import ToolInputRepairError
+    from vestry.vql.sdk.ledger_client import VQLError, query
 
-    bridge = LedgerExecutionBridge({}, execute_operation=operation)
-    reader = asyncio.StreamReader()
-    request = json.dumps(
-        {"operation": "create_categories", "include_rows": True}
-    ).encode()
-    reader.feed_data(struct.pack("!Q", len(request)) + request)
-    reader.feed_eof()
+    details = {
+        "errors": [
+            {"loc": ["queries", 0, "parameters", "period"], "type": "string_type"}
+        ]
+    }
 
-    class Writer:
-        data = b""
+    async def execute(_program):
+        raise ToolInputRepairError("period must be a string", details=details)
 
-        def write(self, data):
-            self.data += data
-
-        async def drain(self):
-            pass
-
-        def close(self):
-            pass
-
-        async def wait_closed(self):
-            pass
-
-    writer = Writer()
-    await bridge._handle(reader, writer)
-    result = json.loads(writer.data[8:])
-    assert result["operation"] == "create_categories"
-    assert result["row_count"] == 1
-    assert result["rows"][0]["id"] == "parent"
-    assert bridge.results[0]["committed"] is True
-
-
-@pytest.mark.asyncio
-async def test_describe_client_reads_real_rpc_contract_without_financial_receipt(
-    monkeypatch,
-):
-    from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-    from vestry.analysis_runtime import ledger_client
-    from vestry.application.services.ledger_execution import LedgerExecutionService
-    from vestry.presentation.dependencies.providers import _ledger_execution_row_models
-
-    def forbidden():
-        raise AssertionError("Discovery must not open the database")
-
-    monkeypatch.setattr(
-        "vestry.application.services.ledger_execution.session_scope", forbidden
-    )
-    service = LedgerExecutionService(
-        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
-        row_models=_ledger_execution_row_models(),
-    )
-    bridge = LedgerExecutionBridge({}, execute_operation=service.execute)
-    port = await bridge.start()
-    monkeypatch.setenv("VESTRY_LEDGER_PORT", port)
+    bridge = LedgerExecutionBridge(domain_query=execute)
+    monkeypatch.setenv("VESTRY_LEDGER_SOCKET", await bridge.start())
     try:
-        contract = await asyncio.to_thread(ledger_client.describe, "correct_balances")
-        assert set(contract["operations"]) == {"correct_balances"}
-        assert (
-            "difference_amount"
-            in contract["operations"]["correct_balances"]["properties"]
-        )
+        with pytest.raises(VQLError) as raised:
+            await asyncio.to_thread(query, {"queries": []})
+        assert str(raised.value) == "period must be a string"
+        assert raised.value.error_type == "ToolInputRepairError"
+        assert raised.value.details == details
         assert bridge.results == []
+        assert bridge.errors == [
+            {
+                "type": "ToolInputRepairError",
+                "message": "period must be a string",
+                "details": details,
+            }
+        ]
     finally:
         await bridge.close()
 
 
-def test_sql_record_projection_preserves_literal_types_and_exact_field_identity():
-    from vestry.attribution.run import AttributionRun
-    from vestry.orchestrator.tool_contract import ToolEvidenceSpec
-    from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
-    from vestry.orchestrator.tools.ledger_execution_evidence import (
-        project_ledger_execution_results,
-    )
-    from vestry.runtime.loop.execution import _compile_answer_for_delivery
+@pytest.mark.asyncio
+async def test_database_failure_returns_driver_diagnostic_and_logs_complete_exception(
+    monkeypatch,
+):
+    from sqlalchemy.exc import ProgrammingError
 
-    payload = {
-        "ledger_results": [
+    from vestry.analysis_runtime import ledger_bridge
+
+    failure = ProgrammingError(
+        "SELECT large_native_relation",
+        {"rows": ["original source"] * 2000},
+        ValueError("could not identify an equality operator for type json"),
+    )
+    recorded = []
+
+    class Log:
+        def exception(self, event):
+            import sys
+
+            recorded.append((event, sys.exception()))
+
+    monkeypatch.setattr(ledger_bridge, "logger", Log())
+
+    async def execute(_program):
+        raise failure
+
+    bridge = LedgerExecutionBridge(domain_query=execute)
+    response = await exchange(bridge, {"operation": "vql", "program": {}})
+    assert response["error"]["message"] == str(failure.orig)
+    assert response["error"]["type"] == "ProgrammingError"
+    assert "rows" not in json.dumps(response)
+    assert recorded == [("vql_database_execution_failed", failure)]
+    assert recorded[0][1].params["rows"] == ["original source"] * 2000
+
+
+@pytest.mark.asyncio
+async def test_vql_returns_complete_typed_cells_and_retains_host_proofs():
+    from tests.vql.test_domain_protocol import engine
+
+    service, calls = engine(n=2000)
+    runtime = NativeRuntime(service)
+    bridge = LedgerExecutionBridge(domain_query=runtime.query)
+    response = await exchange(
+        bridge,
+        {
+            "operation": "vql",
+            "program": {"queries": [{"name": "tx", "domain": "transaction"}]},
+        },
+    )
+    assert len(calls) == 1
+    assert len(response["items"]["tx"]["rows"]) == 2000
+    exported = await runtime.result(response["items"]["tx"]["result_id"])
+    assert len(exported["rows"]) == 2000
+    assert exported["rows"][-1]["amount"]["value"] == "2000"
+    assert len(calls) == 1
+    from pydantic import TypeAdapter
+
+    from vestry.vql.sdk.ledger_client import RuntimeResult, _decode_result
+
+    TypeAdapter(RuntimeResult).validate_python(
+        _decode_result(json.loads(json.dumps(response)))
+    )
+    assert response["items"]["tx"]["row_count"]["value"] == "2000"
+    assert "source_paths" not in response["items"]["tx"]
+    assert runtime.proofs[0].canonical_payload["items"]["tx"]["source_paths"]
+    assert "bundle" not in bridge.results[0]
+    assert len(bridge.results) == 1
+    observations = runtime.run.freeze().evidence
+    root = next(o for o in observations if o.metadata.get("vql_result"))
+    count = next(o for o in observations if o.locator.endswith(".row_count"))
+    assert count.metadata["count_source_locator"] == "items.tx.rows"
+    assert all(
+        p.startswith("sources.")
+        for row in root.metadata["vql_result"]["rows"]
+        for p in row["cells"].values()
+    )
+
+
+async def test_runtime_field_definitions_survive_real_bridge_factoring_and_reuse():
+    from dataclasses import replace
+
+    from tests.vql.test_domain_protocol import engine, extractor, restored_rows
+    from vestry.query_session import QuerySession, query_session_scope
+    from vestry.vql.catalog import Catalog
+    from vestry.vql.engine import DomainQueryEngine
+
+    service, calls = engine(n=2000, currencies=["HKD", "USD"])
+
+    def extract(data):
+        return [
+            observation.model_copy(
+                update={
+                    "calculation_method": "Posted cash flow; transfers excluded",
+                    "temporal_scope": "2026-10",
+                    "semantic_role": "observation",
+                    "metadata": {"respect_ei_exclusion": True},
+                }
+            )
+            for observation in extractor(data)
+        ]
+
+    relation = replace(
+        service.catalog.resolve("transaction", "default"), extractors=(extract,)
+    )
+    runtime = NativeRuntime(
+        DomainQueryEngine(Catalog([relation]), session_scope=relational_session)
+    )
+    bridge = LedgerExecutionBridge(domain_query=runtime.query)
+    request = {
+        "operation": "vql",
+        "program": {"queries": [{"name": "tx", "domain": "transaction"}]},
+    }
+    with query_session_scope(QuerySession(), "ledger"):
+        first = await exchange(bridge, request)
+        second = await exchange(bridge, request)
+        exported = await runtime.result(first["items"]["tx"]["result_id"])
+    assert len(calls) == 1
+    assert first["items"] == second["items"]
+    dataset = exported
+    assert dataset["columns"]["amount"]["evidence"]["definition"] == (
+        "Posted cash flow; transfers excluded"
+    )
+    for index, row in enumerate(restored_rows({"items": {"tx": exported}}, "tx")):
+        context = row["amount"]
+        assert context["definition"] == "Posted cash flow; transfers excluded"
+        assert context["temporal_scope"] == "2026-10"
+        assert context["respect_ei_exclusion"] is True
+        assert context["unit"] == ("HKD" if index % 2 == 0 else "USD")
+        assert "definition" not in row["description"]
+    assert len(runtime.proofs[0].canonical_payload["observations"]) > 2000
+
+
+async def test_code_reuses_owned_result_before_tool_receipt_without_another_read():
+    from decimal import Decimal
+
+    from tests.vql.test_domain_protocol import engine
+    from vestry.query_session import QuerySession, query_session_scope
+
+    service, calls = engine()
+    runtime = NativeRuntime(service)
+    bridge = LedgerExecutionBridge(domain_query=runtime.query)
+    session = QuerySession()
+    with query_session_scope(session, "owner-ledger"):
+        first = await exchange(
+            bridge,
             {
-                "source_revision": "revision",
-                "row_count": 1,
-                "include_rows": True,
-                "column_types": {
-                    "name": "text",
-                    "next_charge_date": "date",
-                    "remaining": "int4",
-                    "active": "bool",
-                    "notes": "text",
-                },
-                "rows": [
+                "operation": "vql",
+                "program": {"queries": [{"name": "tx", "domain": "transaction"}]},
+            },
+        )
+        request = {
+            "operation": "vql",
+            "program": {
+                "reuse": [
                     {
-                        "name": "Service",
-                        "amount": "100",
-                        "currency": "HKD",
-                        "next_charge_date": "2026-11-01",
-                        "remaining": 12,
-                        "active": True,
-                        "account_name": "Card",
-                        "notes": "first\nsecond",
+                        "name": "saved",
+                        "result_id": first["items"]["tx"]["result_id"],
                     }
                 ],
-            }
-        ]
-    }
-    output = attach_tool_evidence(
-        "analysis_exec",
-        payload,
-        ToolEvidenceSpec(
-            extractors=(extract_ledger_execution_evidence,), requires_evidence=True
-        ),
+                "views": [
+                    {
+                        "name": "total",
+                        "source": "saved",
+                        "aggregates": [
+                            {"name": "amount", "op": "sum", "field": "amount"},
+                        ],
+                    }
+                ],
+            },
+        }
+        second = await exchange(bridge, request)
+        exported = await runtime.result(
+            next(iter(second["items"].values()))["result_id"]
+        )
+    assert Decimal(exported["rows"][0]["amount"]["value"]) == Decimal("10")
+    assert len(calls) == 1
+    assert (
+        first["items"]["tx"]["result_id"]
+        == runtime.bundles[0]["items"]["tx"]["result_id"]
     )
-    run = AttributionRun.open(run_id="r", session_id="s")
-    from vestry.attribution.contracts import EvidenceDraft
-    from vestry.attribution.references import ModelEvidenceReferenceIndex
-    from vestry.attribution.tool_evidence import MaterializedToolEvidence
+    assert first["items"]["tx"]["row_count"]["value"] == "4"
+    with query_session_scope(session, "another-ledger"):
+        rejected = await exchange(bridge, request)
+    assert "Unknown VQL result_id" in rejected["error"]["message"]
+    assert len(calls) == 1
 
-    run.ingest_tool_result(
-        call_id="sql",
-        tool_name="analysis_exec",
-        drafts=tuple(
-            EvidenceDraft.model_validate_json(json.dumps(d)) for d in output["evidence"]
-        ),
+
+async def test_native_catalog_describes_executable_contracts_without_financial_reads():
+    from vestry.application.services.vql import build_catalog
+    from vestry.application.services.vql_commands import build_command_executor
+    from vestry.vql.catalog import describe_catalog
+
+    catalog = build_catalog(None)
+    commands = build_command_executor(None).commands.values()
+    bridge = LedgerExecutionBridge(
+        domain_write=object(),
+        domain_catalog=lambda **kwargs: describe_catalog(catalog, commands, **kwargs),
     )
-    snapshot = run.freeze()
-    refs = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
-    output["evidence"] = [
-        MaterializedToolEvidence(
-            model_ref=refs.reference_for_evidence_id(item.evidence_id),
-            handle=handle,
-            item=item,
-        ).model_dump(mode="json")
-        for item, handle in zip(snapshot.evidence, snapshot.handles, strict=True)
-    ]
-    row = project_ledger_execution_results(output, max_bytes=8000)[0]["rows"][0]
-    assert "value:v" in row["next_charge_date"]
-    assert "value:v" in row["remaining"]
-    assert row["notes"]["text"] == "first\nsecond"
-    answer, _ = _compile_answer_for_delivery(
-        draft=f"Service {row['amount']} on Card, next 2026-11-01.",
-        snapshot=snapshot,
-        visibility="user",
-    )
-    bound = {b.evidence_id for edge in answer.attribution.edges for b in edge.bindings}
+    index = await exchange(bridge, {"operation": "vql_catalog"})
+    assert index["protocol"] == "vql/1"
     assert {
-        item.evidence_id
-        for item in snapshot.evidence
-        if item.locator.endswith(
-            (".name", ".amount", ".account_name", ".next_charge_date")
-        )
-    } <= bound
+        "account",
+        "category",
+        "goal",
+        "installment",
+        "subscription",
+        "transaction",
+    } <= {entry["domain"] for entry in index["commands"].values()}
+    assert [
+        entry["action"]
+        for entry in index["commands"].values()
+        if entry["domain"] == "account"
+    ] == ["insert", "reconcile", "change"]
+    described = await exchange(
+        bridge, {"operation": "vql_catalog", "domain": "account"}
+    )
+    assert {entry["domain"] for entry in described["relations"].values()} == {
+        "account"
+    }
+    assert "account.default" in described["relations"]
+    assert set(described["commands"]) == {
+        "account.insert", "account.reconcile", "account.change"
+    }
+    insert = await exchange(
+        bridge, {"operation": "vql_catalog", "domain": "account", "action": "insert"}
+    )
+    insert = insert["commands"]["account.insert"]
+    assert insert["parameters"]["required"] == ["rows"]
+    assert insert["parameters"]["properties"]["rows"]["type"] == "array"
+    row_ref = insert["parameters"]["properties"]["rows"]["items"]["$ref"]
+    row = insert["parameters"]["$defs"][row_ref.removeprefix("#/$defs/")]
+    assert "name" in row["properties"]
+    assert insert["meaning"]
+    schema = await exchange(bridge, {"operation": "vql_catalog", "schema": "result"})
+    assert schema["error"]["type"] == "TypeError"
+    assert "schema" in schema["error"]["message"]
+    assert "returns" not in insert
+    assert bridge.results == []
 
 
-def test_compact_receipt_keeps_private_rows_without_expanding_the_evidence_graph():
-    result = {
-        "source_revision": "large-batch",
-        "row_count": 2000,
-        "include_rows": False,
-        "rows": [
-            {"transaction_id": str(i), "amount": "1", "currency": "HKD"}
-            for i in range(2000)
+@pytest.mark.asyncio
+async def test_coding_bridge_reuses_read_sources_until_a_native_write():
+    from contextlib import asynccontextmanager
+
+    from tests.vql.test_domain_protocol import engine
+    from vestry.query_session import QuerySession, query_session_scope
+    from vestry.vql.catalog import Command
+    from vestry.vql.commands import CommandExecutor
+    from vestry.vql.engine import DomainQueryEngine
+    from vestry.vql.parameters import Parameters
+
+    service, calls = engine()
+    coding_engine = DomainQueryEngine(service.catalog, session_scope=relational_session)
+
+    @asynccontextmanager
+    async def commit(_args):
+        yield {"items": [], "query_scope": {"ledger_id": "L1"}}
+
+    commands = CommandExecutor(
+        [
+            Command(
+                domain="transaction",
+                action="insert",
+                producer="transaction.insert",
+                parameters=Parameters,
+                execute=commit,
+                extractors=(),
+                rows="items",
+                keys=("id",),
+                meaning="committed rows",
+                columns={},
+                default_columns=(),
+            )
         ],
-        "totals": {"HKD": "2000"},
-        "ledger_state": {
-            "ledger_id": "ledger",
-            "captured_at": "2026-10-14T00:00:00Z",
-            "transaction_count": 2000,
-            "system_account_count": 18,
+        transaction_scope=nullcontext,
+    )
+    runtime = NativeRuntime(coding_engine)
+
+    async def write(program):
+        return await runtime.publish(await commands.execute(program), program)
+
+    bridge = LedgerExecutionBridge(domain_query=runtime.query, domain_write=write)
+    plan = {"queries": [{"name": "tx", "domain": "transaction"}]}
+    with query_session_scope(QuerySession(), "actor-ledger"):
+        await service.execute(plan)
+        response = await exchange(bridge, {"operation": "vql", "program": plan})
+        assert "error" not in response
+        assert len(calls) == 1
+        assert runtime.bundles[0]["reads"]["reused"] == 1
+        response = await exchange(
+            bridge,
+            {
+                "operation": "vql_write",
+                "program": {
+                    "domain": "transaction",
+                    "action": "insert",
+                    "parameters": {},
+                },
+            },
+        )
+        assert response["committed"] is True
+        await service.execute(plan)
+        assert len(calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_failed_command_is_not_retried_or_published():
+    calls = []
+
+    async def fail(program):
+        calls.append(program)
+        raise ValueError("transaction rolled back")
+
+    bridge = LedgerExecutionBridge(domain_write=fail)
+    response = await exchange(bridge, {"operation": "vql_write", "program": {}})
+    assert response == {
+        "error": {
+            "type": "ValueError",
+            "message": "transaction rolled back",
+            "details": {},
+        }
+    }
+    assert calls == [{}]
+    assert not bridge.results
+
+
+@pytest.mark.asyncio
+async def test_native_catalog_query_is_metadata_not_a_financial_result():
+    from tests.vql.test_domain_protocol import engine
+    from vestry.vql.catalog import describe_catalog
+
+    service, calls = engine()
+    runtime = NativeRuntime(service)
+    bridge = LedgerExecutionBridge(
+        domain_query=runtime.query,
+        domain_catalog=lambda **kwargs: describe_catalog(service.catalog, (), **kwargs),
+    )
+    result = await exchange(bridge, {"operation": "vql_catalog"})
+    assert result["relations"]
+    assert "result_index" not in result
+    assert not bridge.results
+    assert not calls
+    result = await exchange(
+        bridge,
+        {
+            "operation": "vql",
+            "program": {"queries": [{"name": "t", "domain": "transaction"}]},
         },
-    }
-    observations = extract_ledger_execution_evidence({"ledger_results": [result]})
-    assert len(observations) == 4
-    assert not any(".rows." in o.locator for o in observations)
-    assert {o.measure for o in observations} == {
-        "returned_records",
-        "amount",
-        "transaction_count",
-        "system_account_count",
-    }
-    assert all(o.unit == "count" for o in observations if o.measure.endswith("_count"))
-    result["include_rows"] = True
-    assert len(extract_ledger_execution_evidence({"ledger_results": [result]})) > 2000
+    )
+    assert result["items"]["t"]["row_count"]["value"] == "4"
+    assert len(bridge.results) == 1
 
 
-def test_model_rows_and_receipts_share_output_budget_without_truncating_sources():
-    from vestry.orchestrator.tools.analysis_workspace import _model_projection
+@pytest.mark.asyncio
+async def test_coding_calls_share_evidence_identity_with_independent_source_replay():
+    from tests.vql.test_domain_protocol import engine
+    from vestry.attribution.compiler import AnswerAttributor
+    from vestry.attribution.posthoc_verification import verify_answer_snapshot
+    from vestry.query_session import QuerySession, query_session_scope
 
-    rows = [
-        {"id": str(i), "description": f"source row {i}", "amount": "10.00"}
-        for i in range(773)
+    service, calls = engine()
+    runtime = NativeRuntime(service, run_id="bridge-reuse")
+    refs = []
+    with query_session_scope(QuerySession(), "ledger"):
+        for _ in range(2):
+            bridge = LedgerExecutionBridge(domain_query=runtime.query)
+            for _ in range(2):
+                data = await exchange(
+                    bridge,
+                    {
+                        "operation": "vql",
+                        "program": {
+                            "queries": [{"name": "records", "domain": "transaction"}]
+                        },
+                    },
+                )
+                table = data["items"]["records"]
+                exported = await runtime.result(table["result_id"])
+                refs.append([row["amount"]["ref"] for row in exported["rows"]])
+            assert all("bundle" not in receipt for receipt in bridge.results)
+    assert len(calls) == len(runtime.proofs) == 1
+    assert len(refs) == 4
+    assert all(ref == refs[0] for ref in refs)
+    answer = AnswerAttributor.compile_results(
+        references=(table["ref"],), evidence=runtime.run.freeze()
+    )
+    replay = verify_answer_snapshot(
+        answer, interaction_id="bridge-reuse", source_snapshots=tuple(runtime.proofs)
+    )
+    assert replay.status == "passed", [
+        (e.evidence_id, e.reason_codes) for e in replay.evidence if e.status != "passed"
     ]
-    payload = {
-        "status": "succeeded",
-        "max_output_tokens": 2000,
-        "ledger_results": [
-            {
-                "operation": "sql",
-                "row_count": len(rows),
-                "include_rows": True,
-                "source_revision": "immutable",
-                "rows": rows,
-            }
-        ],
-        "evidence": [
-            {
-                "model_ref": "v1",
-                "item": {
-                    "locator": "ledger_results.0.row_count",
-                    "display_value": "773",
-                    "quantity": {"dimension": "count", "canonical_unit": "count"},
-                },
-            }
-        ],
-        "stdout": {
-            "text": "diagnostic" * 10000,
-            "total_bytes": 100000,
-            "omitted_bytes": 0,
-        },
-    }
-    projected = _model_projection(payload)
-    assert len(json.dumps(projected, ensure_ascii=False).encode()) <= 8000
-    assert projected["ledger_results"][0]["rows_truncated"] is True
-    assert len(projected["ledger_results"][0]["rows"]) < len(rows)
-    assert len(payload["ledger_results"][0]["rows"]) == 773
-    assert "source_revision" not in projected["ledger_results"][0]
-    payload["ledger_results"] *= 1000
-    projected = _model_projection(payload)
-    assert projected["ledger_results_truncated"] is True
-    assert len(json.dumps(projected, ensure_ascii=False).encode()) <= 8000
 
 
-def test_committed_count_semantics_bind_classifiers_and_reject_wrong_values():
-    from vestry.attribution.run import AttributionRun
-    from vestry.orchestrator.tool_contract import ToolEvidenceSpec
-    from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
-    from vestry.runtime.loop.execution import _compile_answer_for_delivery
+async def test_failed_e1_export_path_is_removed():
+    from vestry.vql.sdk import ledger_client
 
-    payload = {
-        "ledger_results": [
-            {
-                "source_revision": "committed-state",
-                "row_count": 0,
-                "rows": [],
-                "ledger_state": {
-                    "ledger_id": "ledger",
-                    "captured_at": "2026-10-14T00:00:00Z",
-                    "transaction_count": 727,
-                    "category_count": 28,
-                    "system_account_count": 18,
-                },
-            }
-        ]
-    }
-    output = attach_tool_evidence(
-        "analysis_exec",
-        payload,
-        ToolEvidenceSpec(extractors=(extract_ledger_execution_evidence,)),
+    assert not hasattr(ledger_client, "materialize")
+    response = await exchange(
+        LedgerExecutionBridge(), {"operation": "vql_export", "result_id": "retired"}
     )
-    run = AttributionRun.open(run_id="count-state", session_id="session")
-    from vestry.attribution.contracts import EvidenceDraft
-
-    run.ingest_tool_result(
-        tool_name="analysis_exec",
-        call_id="state",
-        drafts=tuple(
-            EvidenceDraft.model_validate_json(json.dumps(item))
-            for item in output["evidence"]
-        ),
-    )
-    snapshot = run.freeze()
-    refs = {
-        item.quantity.measure: run.reference_for_evidence_id(item.evidence_id)
-        for item in snapshot.evidence
-    }
-    for metric, label in [
-        ("transaction_count", "727 笔"),
-        ("category_count", "28 个"),
-        ("system_account_count", "18 个"),
-    ]:
-        answer = _compile_answer_for_delivery(
-            draft=f"数量: [{label}](value:{refs[metric]}).",
-            snapshot=snapshot,
-            visibility="user",
-        )[0]
-        assert not any(
-            i.code == "VALUE_LABEL_MISMATCH" for i in answer.attribution.issues
-        )
-    wrong = _compile_answer_for_delivery(
-        draft=f"数量: [4 个](value:{refs['system_account_count']}).",
-        snapshot=snapshot,
-        visibility="user",
-    )[0]
-    assert any(i.code == "VALUE_LABEL_MISMATCH" for i in wrong.attribution.issues)
+    assert "error" in response

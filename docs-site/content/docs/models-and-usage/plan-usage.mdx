@@ -1,7 +1,7 @@
 ---
 title: Plan and usage
 description: Review monthly tokens, model distribution, daily usage, projections, and the limits of beta plan controls.
-lastUpdated: 2026-10-17
+lastUpdated: 2026-11-01
 ---
 
 Open **Settings → Plan & usage**. This page combines recorded AI activity with a **BETA** plan preview.
@@ -10,7 +10,7 @@ Open **Settings → Plan & usage**. This page combines recorded AI activity with
 
 Request counts, token totals, model distribution, daily history, and provider costs come from your recorded AI activity. The displayed plan name, price, and plan catalog are preview values. The monthly token allowance used by the usage display comes from the server configuration for your account; it is not taken from the preview plan catalog. **See plans** shows the preview catalog; it does not purchase or change a subscription.
 
-**On-Demand Usage** and **Spend Limit** are saved preferences on this device, scoped to the signed-in account. They do not activate billing, authorize a payment, or enforce a provider spending limit. Continue to manage provider-side quotas and billing in the provider's account.
+**On-Demand Usage** and **Spend Limit** are saved preferences on this device, scoped to the signed-in account. They do not activate billing, authorize a payment, or enforce a provider spending limit. Managed-service access and request limits are controlled separately by Vestry.
 
 ## Review a month
 
@@ -56,3 +56,9 @@ Supported usage-threshold events can appear in [Notifications](/docs/account-and
 Select an AI-usage notification to open its month’s usage card inside Notifications. Review model share, daily activity and available costs, then use **View requests** for that month’s request list. The event month is preserved even when the current calendar month has changed.
 
 This panel shares the settings card’s allowance, preview-pricing and local-preference rules. Missing cost remains unknown; opening or snoozing the alert does not enforce a provider quota.
+
+## Managed service limits
+
+AI requests require an available signed-in session. The managed service can restrict models, operations, request size, and request frequency independently of the allowance displayed here. Follow a rate-limit message's retry interval and use [AI access recovery](/docs/models-and-usage/ai-access#recover-access) for sign-in or service errors.
+
+Recorded provider cost is an activity estimate, not a payment taken from your ledger or a personal provider invoice.

@@ -1,4 +1,5 @@
 import { CommandActivitySummary } from './CommandActivitySummary'
+import { vqlActivity } from './vqlActivity'
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { CodexAnalysisShell } from '@/components/codex/CodexAnalysisShell'
 import { MoneyParts } from '@/components/common/MoneyParts'
@@ -36,6 +37,7 @@ export function AnalysisActivity({
   const recipes = rows(input.values)
   const formulaOnly = recipes.length > 0 && !text(input.cmd)
   const command = formulaOnly ? '' : text(input.cmd) || text(output.command)
+  const activity = vqlActivity(output)
   const status =
     output.status === 'running' ||
     output.status === 'succeeded' ||
@@ -97,6 +99,7 @@ export function AnalysisActivity({
           </>
         ) : (
           <CommandActivitySummary
+            activity={activity}
             command={command}
             status={status}
             expanded={expanded}
@@ -192,19 +195,16 @@ const AnalysisDetails = memo(function AnalysisDetails({
       )}
       {ledger.map((result, index) => {
         const resultRows = rows(result.rows)
+        const statements = Array.isArray(result.statements)
+          ? result.statements.map(text).filter(Boolean).join(';\n')
+          : ''
+        if (resultRows.length === 0 && !statements) return null
         const columns = Object.keys(resultRows[0] ?? {})
         return (
           <div key={text(result.source_revision) || index} data-ledger-operation>
-            <p className="text-strong">
-              {text(result.operation) === 'sql'
-                ? 'Ledger query'
-                : text(result.operation).replaceAll('_', ' ')}{' '}
-              · {String(result.row_count ?? 0)} rows ·{' '}
-              {result.committed === true ? 'Committed' : 'Not committed'}
-            </p>
-            {Array.isArray(result.statements) && (
+            {statements && (
               <pre className="overflow-x-auto whitespace-pre-wrap break-words text-subtle">
-                {result.statements.map(text).join(';\n')}
+                {statements}
               </pre>
             )}
             {resultRows.length > 0 && (

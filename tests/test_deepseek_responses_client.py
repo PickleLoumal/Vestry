@@ -102,6 +102,108 @@ def _client(handler: Any, **kwargs: Any) -> DeepSeekResponsesClient:
 
 
 @pytest.mark.asyncio
+async def test_program_output_remains_selected_across_provider_continuations():
+    from copy import deepcopy
+
+    from tests.test_model_tool_loop import _runtime_tool_handler, _tool_snapshot
+    from vestry.orchestrator.tools.analysis_workspace import _model_projection
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeCompleted
+
+    requests = []
+    table = {
+        "result_id": "owned-result",
+        "ref": "v1",
+        "preview": {"rows": [{"amount": {"ref": "v2", "display": "HK$10"}}]},
+    }
+    native = {"protocol": "vql/1", "items": {"balance": table}}
+    selected = table["preview"]["rows"][0]["amount"]
+    receipt = _model_projection(
+        {
+            "status": "succeeded",
+            "ledger_results": [{"result": native}],
+            "stdout": {"text": json.dumps(selected)},
+        }
+    )
+    original = deepcopy(receipt)
+
+    async def transport(request):
+        requests.append(json.loads(await request.aread()))
+        n = len(requests)
+        output = (
+            {
+                "id": f"fc-{n}",
+                "type": "function_call",
+                "call_id": f"call-{n}",
+                "name": "read_balance",
+                "arguments": "{}",
+            }
+            if n < 3
+            else {
+                "id": "answer",
+                "type": "message",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": "Done."}],
+            }
+        )
+        return httpx.Response(
+            200,
+            content=_sse(
+                {"type": "response.created", "response": {"id": f"resp-{n}"}},
+                {"type": "response.output_item.done", "item": output},
+                {
+                    "type": "response.completed",
+                    "response": {
+                        "id": f"resp-{n}",
+                        "status": "completed",
+                        "output": [output],
+                        "usage": _usage(),
+                    },
+                },
+            ),
+        )
+
+    @_runtime_tool_handler
+    async def read_balance(_arguments):
+        return receipt
+
+    client = _client(transport)
+    try:
+        events = [
+            event
+            async for event in ModelToolLoop(
+                client=client,
+                tool_registry=_tool_snapshot({"read_balance": read_balance}),
+            ).run(
+                model="deepseek-flash",
+                input=[{"role": "user", "content": "全面分析我的财务状况"}],
+                metadata={"provider": "deepseek"},
+            )
+        ]
+    finally:
+        await client._http.aclose()
+    assert len(requests) == 3
+    sent = [
+        json.loads(item["output"])
+        for item in requests[-1]["input"]
+        if item.get("type") == "function_call_output"
+    ]
+    assert sent == [receipt, receipt]
+    assert all("vql_results" not in output for output in sent)
+    assert all(
+        json.loads(output["diagnostics"]["stdout"]["text"]) == selected
+        for output in sent
+    )
+    assert receipt == original
+    assert isinstance(events[-1], RuntimeCompleted)
+    saved = [
+        json.loads(item.output)
+        for item in events[-1].response_items
+        if item.type == "function_call_output"
+    ]
+    assert saved == [receipt, receipt]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "first_name,first_arguments,recovery_code",
     [
@@ -436,7 +538,7 @@ async def test_native_stream_projects_semantic_events_and_responses_request(
     assert body["tools"][0]["name"] == "automation_finalize"
     assert body["tools"][1:] == [{"type": "web_search"}]
     assert all(tool.get("type") != "custom" for tool in body["tools"])
-    assert "tool_choice" not in body
+    assert body["tool_choice"] == "required"
     assert body["user"].startswith("vestry_")
     assert "user@example.com" not in body["user"]
     assert "messages" not in body
@@ -507,7 +609,7 @@ async def test_native_stream_projects_semantic_events_and_responses_request(
 
 
 @pytest.mark.asyncio
-async def test_tool_choice_none_removes_declarations_for_v4_closeout() -> None:
+async def test_tool_choice_none_uses_native_selection_for_v4_closeout() -> None:
     requests: list[dict[str, Any]] = []
 
     async def handler(request: httpx.Request) -> httpx.Response:
@@ -545,10 +647,10 @@ async def test_tool_choice_none_removes_declarations_for_v4_closeout() -> None:
         extra_body={"provider_options": {"thinking": False}},
     )
 
-    assert "tool_choice" not in requests[0]
+    assert requests[0]["tool_choice"] == "none"
     assert requests[0]["reasoning"] == {"effort": "none"}
     assert requests[0]["temperature"] == 0.4
-    assert "tools" not in requests[0]
+    assert requests[0]["tools"][0]["name"] == "analysis_exec"
     assert response["output"][0]["content"][0]["text"] == " Done. "
     await client.close()
 
@@ -592,7 +694,7 @@ async def test_specific_tool_choice_uses_native_responses_shape() -> None:
         tool_choice={"type": "function", "name": "analysis_exec"},
     )
 
-    assert "tool_choice" not in requests[0]
+    assert requests[0]["tool_choice"] == {"type": "function", "name": "analysis_exec"}
     assert [tool["name"] for tool in requests[0]["tools"]] == [
         "analysis_exec",
         "analysis_write",
@@ -1042,8 +1144,8 @@ async def test_tool_free_stream_preserves_native_text_without_forcing_tool_choic
             break
     await stream.aclose()
 
-    assert "tool_choice" not in requests[0]
-    assert "tools" not in requests[0]
+    assert requests[0].get("tool_choice", "none") == "none"
+    assert requests[0]["tools"][0]["name"] == "read_data"
     assert [
         event
         for event in events
@@ -1449,7 +1551,8 @@ async def test_non_stream_uses_native_structured_output_and_byok(
                     "name": "result",
                     "schema": {
                         "type": "object",
-                        "properties": {"ok": {"type": "boolean"}},
+                        "$defs": {"Flag": {"type": "boolean"}},
+                        "properties": {"ok": {"$ref": "#/$defs/Flag"}},
                         "required": ["ok"],
                         "additionalProperties": False,
                     },
@@ -1464,6 +1567,9 @@ async def test_non_stream_uses_native_structured_output_and_byok(
     assert requests[0]["input"] == [{"role": "user", "content": "Return JSON."}]
     assert requests[0]["reasoning"] == {"effort": "high"}
     assert requests[0]["text"]["format"]["type"] == "json_schema"
+    wire_schema = requests[0]["text"]["format"]["schema"]
+    assert wire_schema["$defs"] == {"Flag": {"type": "boolean"}}
+    assert wire_schema["properties"]["ok"] == {"$ref": "#/$defs/Flag"}
     assert response["_provider_request_id"] == "resp_json"
     assert response["continuation_state"]["schema_version"] == 3
     attempt = provider_usage_spy["recorded"][0]["provider_attempt"]

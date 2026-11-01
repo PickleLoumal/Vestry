@@ -6,13 +6,13 @@ import threading
 import pandas as pd
 import pytest
 
+from vestry.application.services.financial_context import FinancialReadContext
 from vestry.market.engine import MarketDataEngine
 from vestry.market.evidence import (
     extract_market_evidence,
     extract_market_history_evidence,
 )
-from vestry.orchestrator.tools.evidence import _attach_evidence
-from vestry.orchestrator.tools.handlers.financial import FinancialToolContext
+from tests.support.tool_evidence import materialize_configured_evidence
 from vestry.orchestrator.tools.handlers.market import build_market_handlers
 
 
@@ -155,8 +155,8 @@ async def test_market_handler_returns_evidence_from_combined_result(
         async def get_reporting_currency(self) -> str:
             return "HKD"
 
-    async def resolve_context(**_kwargs) -> FinancialToolContext:
-        return FinancialToolContext(
+    async def resolve_context(**_kwargs) -> FinancialReadContext:
+        return FinancialReadContext(
             ledger_id=await _Repo().resolved_ledger_id(),
             as_of="2026-08-14",
             timezone="UTC",
@@ -168,7 +168,7 @@ async def test_market_handler_returns_evidence_from_combined_result(
     output = await handlers["market_quote_history"](
         {"tickers": ["BTC-USD"], "period": "3mo"}
     )
-    output = _attach_evidence("market_quote_history", output)
+    output = materialize_configured_evidence("market_quote_history", output)
 
     assert output["evidence"]
     assert output["availability"] == "available"

@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from tests.test_csv_review_resolution_agent import JevFixture
+from vestry.application.services import transaction_classification as tools
 from vestry.application.services.transaction_batch_classification import classify_batch
 from vestry.infrastructure.choice_batch import fits, pack_choices
 from vestry.infrastructure.clients.typesafe import ChoiceQuestion, TypeSafeError
@@ -20,7 +21,6 @@ from vestry.orchestrator.tool_runtime_context import (
     reset_active_tool_invocation_context,
     set_active_tool_invocation_context,
 )
-from vestry.orchestrator.tools import transaction_batch as tools
 
 CATEGORIES = [
     {
@@ -41,7 +41,7 @@ def item(**kwargs):
         "description": "Lunch",
         "amount": "12.50",
         "currency": "CNY",
-        "import_source": {"provider": "test", "external_id": "1"},
+        "sources": [{"provider": "test", "external_id": "1"}],
         **kwargs,
     }
 
@@ -49,8 +49,7 @@ def item(**kwargs):
 async def test_thousand_occurrences_share_judgment_without_collapsing_rows():
     jev = JevFixture()
     rows = [
-        item(import_source={"provider": "test", "external_id": str(i)})
-        for i in range(1000)
+        item(sources=[{"provider": "test", "external_id": str(i)}]) for i in range(1000)
     ]
     result = await classify_batch(rows, CATEGORIES, jev=jev, model="jev-1.13.0")
     assert len(jev.calls) == 1
@@ -58,7 +57,7 @@ async def test_thousand_occurrences_share_judgment_without_collapsing_rows():
     assert result["row_count"] == 1000
     assert result["suggestions"][0]["rows"] == list(range(1, 1001))
     assert result["unresolved"] == []
-    assert all(r["import_source"]["external_id"] == str(i) for i, r in enumerate(rows))
+    assert all(r["sources"][0]["external_id"] == str(i) for i, r in enumerate(rows))
 
 
 async def test_distinct_contexts_not_merged_and_confirmed_values_not_reclassified():
@@ -255,14 +254,7 @@ def test_packing_keeps_all_questions_and_respects_both_limits():
 
 @pytest.fixture
 def handler_setup(monkeypatch, tmp_path):
-    content = json.dumps(
-        {
-            "items": [
-                item(import_source={"provider": "test", "external_id": str(i)})
-                for i in range(101)
-            ]
-        }
-    ).encode()
+    content = json.dumps({"items": [item()]}).encode()
 
     def resolve_artifact(**kwargs):
         assert kwargs["expected_session_scope_id"]
@@ -278,7 +270,7 @@ def handler_setup(monkeypatch, tmp_path):
         "LedgerTransactionRepository",
         lambda **_kw: SimpleNamespace(
             get_categories=AsyncMock(return_value=CATEGORIES),
-            import_source_snapshot=AsyncMock(return_value=[]),
+            source_snapshot=AsyncMock(return_value=[]),
         ),
     )
     monkeypatch.setattr(
@@ -291,7 +283,7 @@ def handler_setup(monkeypatch, tmp_path):
     call = AsyncMock(
         return_value={
             "status": "classified",
-            "row_count": 101,
+            "row_count": 1,
             "suggestions": [],
             "unresolved": [],
             "reasons": [],
@@ -308,62 +300,27 @@ async def test_concurrent_and_restarted_tool_reuses_durable_result(handler_setup
     args = {
         "items_artifact": {"workspace_id": "w", "execution_id": "e", "artifact_id": "a"}
     }
-    td = tools.make_transaction_batch_tool(workspace, None, store=store)
+    td = tools.build_batch_classifier(workspace, None, store=store)
     results = await asyncio.gather(
-        *(td.handler(args, actor="actor", session_id="chat") for _ in range(5))
+        *(td(args, actor="actor", session_id="chat") for _ in range(5))
     )
-    restarted = tools.make_transaction_batch_tool(workspace, None, store=store)
-    cached = await restarted.handler(args, actor="actor", session_id="chat")
+    restarted = tools.build_batch_classifier(workspace, None, store=store)
+    cached = await restarted(args, actor="actor", session_id="chat")
     assert cached["reused"]
     assert cached["suggestions"] == results[0]["suggestions"]
     call.assert_awaited_once()
-    await restarted.handler(args, actor="other", session_id="chat")
+    await restarted(args, actor="other", session_id="chat")
     assert call.await_count == 2
 
 
-@pytest.mark.parametrize("count,limit", [(100, None), (101, 100), (101, None)])
-async def test_classifier_threshold_uses_selected_records_before_provider_requests(
-    handler_setup,
-    count,
-    limit,
-):
-    workspace, store, call = handler_setup
-    rows = [
-        item(import_source={"provider": "test", "external_id": str(i)})
-        for i in range(count)
-    ]
-    content = json.dumps({"items": rows}).encode()
-    workspace.resolve_artifact = lambda **_: (
-        SimpleNamespace(
-            mime_type="application/json",
-            byte_length=len(content),
-            sha256=hashlib.sha256(content).hexdigest(),
-        ),
-        io.BytesIO(content),
-    )
-    td = tools.make_transaction_batch_tool(workspace, None, store=store)
-    args = {
-        "items_artifact": {"workspace_id": "w", "execution_id": "e", "artifact_id": "a"}
-    }
-    if limit is not None:
-        args["limit"] = limit
-    if min(count, limit or count) <= 100:
-        with pytest.raises(ValueError, match="more than 100 selected"):
-            await td.handler(args, actor="actor", session_id="chat")
-        call.assert_not_awaited()
-    else:
-        await td.handler(args, actor="actor", session_id="chat")
-        assert len(call.call_args.args[0]) == 101
-
-
-async def test_source_matching_selects_101_and_preserves_artifact_rows(
+async def test_source_matching_selects_100_and_preserves_artifact_rows(
     handler_setup, monkeypatch
 ):
     from vestry.application.services.transaction_artifact import apply_classification
 
     workspace, store, call = handler_setup
     rows = [
-        item(import_source={"provider": "bank", "external_id": str(i)})
+        item(sources=[{"provider": "bank", "external_id": str(i)}])
         for i in [0, 0, *range(1, 106)]
     ]
     content = json.dumps({"items": rows}).encode()
@@ -377,7 +334,7 @@ async def test_source_matching_selects_101_and_preserves_artifact_rows(
     )
     repository = SimpleNamespace(
         get_categories=AsyncMock(return_value=CATEGORIES),
-        import_source_snapshot=AsyncMock(
+        source_snapshot=AsyncMock(
             return_value=[
                 {
                     "id": "posted",
@@ -387,7 +344,7 @@ async def test_source_matching_selects_101_and_preserves_artifact_rows(
                     "entry_kind": "expense",
                     "amount": "12.50",
                     "currency": "CNY",
-                    "source_identities": [{"provider": "csv:bank", "external_id": "0"}],
+                    "source_identities": [{"provider": "bank", "external_id": "0"}],
                 }
             ]
         ),
@@ -395,10 +352,10 @@ async def test_source_matching_selects_101_and_preserves_artifact_rows(
     monkeypatch.setattr(tools, "LedgerTransactionRepository", lambda **_: repository)
     call.return_value = {
         "status": "classified",
-        "row_count": 101,
+        "row_count": 100,
         "suggestions": [
             {
-                "rows": list(range(1, 102)),
+                "rows": list(range(1, 101)),
                 "category_id": "food",
                 "tags": ["Daily Expenses"],
             }
@@ -407,29 +364,29 @@ async def test_source_matching_selects_101_and_preserves_artifact_rows(
         "reasons": [],
         "usage": {},
     }
-    td = tools.make_transaction_batch_tool(workspace, None, store=store)
-    result = await td.handler(
+    td = tools.build_batch_classifier(workspace, None, store=store)
+    result = await td(
         {
             "items_artifact": {
                 "workspace_id": "w",
                 "execution_id": "e",
                 "artifact_id": "a",
             },
-            "limit": 101,
+            "limit": 100,
         },
         actor="actor",
         session_id="chat",
     )
-    assert result["selected_rows"] == list(range(3, 104))
+    assert result["selected_rows"] == list(range(3, 103))
     assert result["excluded_rows"] == [1, 2]
-    assert len(call.call_args.args[0]) == 101
+    assert len(call.call_args.args[0]) == 100
     stored = store.fetch(
         session_id="chat", reference_id=result["classification_ref"], view="full"
     )["value"]
     selected = apply_classification(rows, stored)
-    assert len(selected) == 101
-    assert selected[0]["import_source"]["external_id"] == "1"
-    assert selected[-1]["import_source"]["external_id"] == "101"
+    assert len(selected) == 100
+    assert selected[0]["sources"][0]["external_id"] == "1"
+    assert selected[-1]["sources"][0]["external_id"] == "100"
     assert all(row["category_id"] == "food" for row in selected)
 
 
@@ -439,10 +396,10 @@ async def test_interrupted_request_not_silently_recharged(handler_setup):
     args = {
         "items_artifact": {"workspace_id": "w", "execution_id": "e", "artifact_id": "a"}
     }
-    td = tools.make_transaction_batch_tool(workspace, None, store=store)
+    td = tools.build_batch_classifier(workspace, None, store=store)
     with pytest.raises(RuntimeError):
-        await td.handler(args, actor="actor", session_id="chat")
-    result = await td.handler(args, actor="actor", session_id="chat")
+        await td(args, actor="actor", session_id="chat")
+    result = await td(args, actor="actor", session_id="chat")
     assert result["status"] == "interrupted"
     call.assert_awaited_once()
 
@@ -458,8 +415,8 @@ async def test_disabled_binding_does_not_pass_live_client(handler_setup, monkeyp
             enabled=False,
         ),
     )
-    td = tools.make_transaction_batch_tool(workspace, None, store=store)
-    await td.handler(
+    td = tools.build_batch_classifier(workspace, None, store=store)
+    await td(
         {
             "items_artifact": {
                 "workspace_id": "w",
@@ -473,34 +430,34 @@ async def test_disabled_binding_does_not_pass_live_client(handler_setup, monkeyp
     assert call.call_args.kwargs["jev"] is None
 
 
-async def test_scheduler_identity_is_used_without_explicit_actor_kwargs(handler_setup):
-    workspace, store, call = handler_setup
-    args = {
-        "items_artifact": {"workspace_id": "w", "execution_id": "e", "artifact_id": "a"}
-    }
-    td = tools.make_transaction_batch_tool(workspace, None, store=store)
-    token = set_active_tool_invocation_context(
-        ToolInvocationContext(
-            actor_id="trusted",
-            user_id="trusted",
-            session_id="chat",
-            run_id="run",
-            canonical_call_id="call",
-            provider_call_id="provider",
-            provider_turn=1,
-            tool_ref=td.tool_ref,
-            tool_snapshot_id=None,
-            ledger_id="ledger",
-        )
+async def test_native_classification_uses_request_context(handler_setup, monkeypatch):
+    from vestry.application.services import vql_artifacts
+    from vestry.application.services.ledger_commands.context import (
+        CommandRequestContext,
+        command_request_scope,
     )
-    try:
-        result = await td.handler(args, call_id="call")
-        assert result["status"] == "classified"
-        cached = await td.handler(args, actor="untrusted", session_id="other")
-        assert cached["reused"]
-        call.assert_awaited_once()
-    finally:
-        reset_active_tool_invocation_context(token)
+    from vestry.application.services.vql import build_catalog
+
+    workspace, store, call = handler_setup
+    classify = tools.build_batch_classifier(workspace, None, store=store)
+    monkeypatch.setattr(vql_artifacts, "build_batch_classifier", lambda *_: classify)
+    relation = build_catalog(None, workspace).resolve("transaction", "classification")
+    arguments = relation.parameters.model_validate(
+        {
+            "items_artifact": {
+                "workspace_id": "w",
+                "execution_id": "e",
+                "artifact_id": "a",
+            }
+        }
+    )
+    with command_request_scope(session_id="chat", actor="trusted"):
+        result = await relation.execute(arguments)
+        cached = await relation.execute(arguments)
+    assert result["status"] == "classified"
+    assert result["query_scope"]["actor"] == "trusted"
+    assert cached["reused"]
+    call.assert_awaited_once()
 
 
 def test_artifact_rejects_hash_mismatch():
@@ -657,34 +614,28 @@ async def test_user_answers_reuse_same_artifact_and_do_not_repay_resolved_rows(
     jev.aclose = AsyncMock()
     monkeypatch.setattr(tools, "TypeSafeClient", lambda **_kw: jev)
     monkeypatch.setattr(tools, "classify_batch", classify_batch)
-    td = tools.make_transaction_batch_tool(workspace, None, store=store)
+    td = tools.build_batch_classifier(workspace, None, store=store)
     args = {
         "items_artifact": {"workspace_id": "w", "execution_id": "e", "artifact_id": "a"}
     }
-    first = await td.handler(args, actor="actor", session_id="chat")
+    first = await td(args, actor="actor", session_id="chat")
     assert first["unresolved"][0]["context"]["description"] == "Lunch"
     confirmed = {
         **args,
         "classification_ref": first["classification_ref"],
-        "resolutions": [{"rows": list(range(1, 102)), "tags": ["Daily Expenses"]}],
+        "resolutions": [{"rows": [1], "tags": ["Daily Expenses"]}],
     }
-    second = await td.handler(confirmed, actor="actor", session_id="chat")
+    second = await td(confirmed, actor="actor", session_id="chat")
     assert second["status"] == "classified"
     assert len(jev.calls) == 1
     saved = store.fetch(
         session_id="chat", reference_id=second["classification_ref"], view="full"
     )["value"]
-    rows = apply_classification(
-        [
-            item(import_source={"provider": "test", "external_id": str(i)})
-            for i in range(101)
-        ],
-        saved,
-    )
+    rows = apply_classification([item()], saved)
     assert rows[0]["category_id"] == "food"
     assert rows[0]["tags"] == ["Daily Expenses"]
-    assert rows[0]["import_source"] == {"provider": "test", "external_id": "0"}
-    assert (await td.handler(confirmed, actor="actor", session_id="chat"))["reused"]
+    assert rows[0]["sources"][0] == item()["sources"][0]
+    assert (await td(confirmed, actor="actor", session_id="chat"))["reused"]
     assert len(jev.calls) == 1
 
 

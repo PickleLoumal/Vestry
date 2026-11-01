@@ -7,10 +7,13 @@ from typing import Any
 
 from pydantic_core import to_jsonable_python
 
+from vestry.application.services.financial_context import (
+    FinancialReadContext,
+    resolve_actor_financial_context,
+)
 from vestry.ledger.business_date import ledger_business_date
 from vestry.market.contracts import (
     make_market_query_scope,
-    validate_market_tool_result,
 )
 from vestry.market.tools import (
     MarketDataProvider,
@@ -24,17 +27,11 @@ from vestry.market.tools import (
 from vestry.market.tools import (
     market_quote_history as fetch_market_quote_history,
 )
-from vestry.orchestrator.tools.handlers.financial import (
-    FinancialToolContext,
-    resolve_actor_financial_tool_context,
-)
 
-MarketContextResolver = Callable[..., Awaitable[FinancialToolContext]]
+MarketContextResolver = Callable[..., Awaitable[FinancialReadContext]]
 
 _MARKET_SUMMARY_TEXT: dict[str, str] = {
-    "market_fx_rates": (
-        "The requested FX pair observation was retrieved."
-    ),
+    "market_fx_rates": ("The requested FX pair observation was retrieved."),
     "market_macro_indicators": "Macroeconomic indicators retrieved.",
     "market_quote_history": (
         "Latest quote and historical trend summary retrieved in one market-data request."
@@ -74,7 +71,7 @@ def _contractualize_market_result(
     tool_name: str,
     arguments: dict[str, Any],
     result: Any,
-    context: FinancialToolContext,
+    context: FinancialReadContext,
 ) -> dict[str, Any]:
     if not isinstance(result, dict):
         raise TypeError("market producers must return an object")
@@ -122,18 +119,15 @@ def _contractualize_market_result(
     if availability == "partial":
         summary_text = f"{summary_text} Some requested market data is missing."
 
-    return validate_market_tool_result(
-        tool_name,
-        {
-            **canonical_result,
-            "availability": availability,
-            "query_scope": query_scope,
-            "scope_fingerprint": query_scope["scope_fingerprint"],
-            "summary_text": summary_text,
-            "reporting_currency": context.reporting_currency,
-            "claim_constraints": _MARKET_CLAIM_CONSTRAINTS[tool_name],
-        },
-    )
+    return {
+        **canonical_result,
+        "availability": availability,
+        "query_scope": query_scope,
+        "scope_fingerprint": query_scope["scope_fingerprint"],
+        "summary_text": summary_text,
+        "reporting_currency": context.reporting_currency,
+        "claim_constraints": _MARKET_CLAIM_CONSTRAINTS[tool_name],
+    }
 
 
 def build_market_handlers(
@@ -141,10 +135,10 @@ def build_market_handlers(
     *,
     context_resolver: MarketContextResolver | None = None,
 ) -> dict[str, Any]:
-    async def resolve_context(**kwargs: Any) -> FinancialToolContext:
+    async def resolve_context(**kwargs: Any) -> FinancialReadContext:
         if context_resolver is not None:
             return await context_resolver(**kwargs)
-        return await resolve_actor_financial_tool_context(
+        return await resolve_actor_financial_context(
             market_data_provider=market_data_provider,
             **kwargs,
         )
@@ -155,7 +149,9 @@ def build_market_handlers(
             "base_currency": str(arguments["base_currency"]).strip().upper(),
             "quote_currency": str(arguments["quote_currency"]).strip().upper(),
         }
-        result = await fetch_market_fx_rates(market_data_provider, **effective_arguments)
+        result = await fetch_market_fx_rates(
+            market_data_provider, **effective_arguments
+        )
         return _contractualize_market_result(
             tool_name="market_fx_rates",
             arguments=effective_arguments,

@@ -1,0 +1,404 @@
+"""The production transaction relation never loads a paginated financial DTO."""
+
+import json
+import os
+import time
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import event
+
+from tests.support.vql_projection import scalar_datasets
+from tests.test_credit_card_lifecycle_postgres import TODAY
+from tests.test_credit_card_lifecycle_postgres import card_case as _card_case
+from tests.vql.test_native_sources_postgres import replay
+from tests.vql.test_reconciliation_batch_postgres import (
+    service as reconciliation_service,
+)
+from tests.vql.test_transaction_batch_postgres import payload, write
+from vestry.application.services.vql import build_domain_engine
+from vestry.ledger.db import initialize_ledger_engine
+from vestry.ledger.repositories.category import LedgerCategoryRepository
+
+
+async def test_reconciliation_exposes_contra_identity_without_inferring_from_names(
+    card_case,
+):
+    await reconciliation_service(card_case).apply_target_balances(
+        [
+            {
+                "account_id": card_case["card"],
+                "target_balance": "-2345.67",
+                "transaction_date": TODAY,
+            },
+        ]
+    )
+    engine = build_domain_engine(card_case["transactions"]._market_data_provider)
+    bundle = await engine.execute(
+        {
+            "queries": [{"name": "tx", "domain": "transaction"}],
+            "views": [
+                {
+                    "name": "adjustments",
+                    "source": "tx",
+                    "where": [
+                        {"field": "entry_kind", "op": "eq", "value": "reconciliation"}
+                    ],
+                }
+            ],
+            "outputs": ["adjustments"],
+        }
+    )
+    rows = scalar_datasets(bundle)["adjustments"]["rows"]
+    assert len(rows) == 1
+    row = rows[0]
+    contra = next(
+        side for side in ("source", "destination") if row[f"{side}_account_is_system"]
+    )
+    assert row[f"{contra}_account_system_purpose"] == "reconciliation_contra"
+    assert row[f"{contra}_account_linked_account_id"] == card_case["card"]
+    amount = next(
+        o
+        for o in bundle["observations"]
+        if o["locator"].endswith(".amount") and o.get("numeric_value") is not None
+    )
+    assert amount["metadata"][f"{contra}_account_is_system"] is True
+    replay(bundle)
+
+
+card_case = _card_case
+pytestmark = pytest.mark.skipif(
+    not os.getenv("VESTRY_TEST_POSTGRES_DSN"), reason="Requires isolated PostgreSQL"
+)
+
+
+@pytest.mark.parametrize(
+    ("operation", "expected"),
+    [("sum", "7"), ("min", "2"), ("max", "5"), ("mean", "3.5")],
+)
+async def test_native_count_reduction_keeps_decimal_quantity_and_members(
+    card_case, operation, expected
+):
+    await write(
+        card_case,
+        [
+            payload(card_case, i, date="2026-09-21" if i < 2 else "2026-09-22")
+            for i in range(7)
+        ],
+    )
+    engine = build_domain_engine(card_case["transactions"]._market_data_provider)
+    bundle = await engine.execute(
+        {
+            "queries": [{"name": "tx", "domain": "transaction"}],
+            "views": [
+                {
+                    "name": "days",
+                    "source": "tx",
+                    "group_by": ["transaction_date"],
+                    "aggregates": [{"name": "n", "op": "count"}],
+                }
+            ],
+            "metrics": [{"name": "total", "expression": f"{operation}(days.n)"}],
+            "outputs": ["total"],
+        }
+    )
+    result = scalar_datasets(bundle)["total"]["rows"][0]["value"]
+    assert Decimal(result) == Decimal(expected)
+    assert len(bundle["sources"][0]["data"]["items"]) == 7
+    replay(bundle)
+
+
+async def test_posted_source_join_group_and_projection_use_one_sql_with_full_proof(
+    card_case, monkeypatch
+):
+    case = card_case
+    category = await LedgerCategoryRepository().create_many(
+        [{"name": "Recorded category", "category_type": "expense"}]
+    )
+    category_id = str(category[0]["id"])
+    await write(
+        case,
+        [
+            payload(
+                case,
+                i,
+                category_id=category_id,
+                notes=":meal's 中文" if i % 100 == 0 else "not selected",
+                tags=["Daily Expenses", "设备"],
+            )
+            for i in range(2000)
+        ],
+    )
+
+    await LedgerCategoryRepository().update(category_id, name="Current category")
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError(
+            "A native source cannot execute a paged read or rebind rows"
+        )
+
+    for path in (
+        "vestry.application.services.ledger_reads.LedgerReadService.query_transactions",
+        "vestry.ledger.repositories.transaction.LedgerTransactionRepository.query_transactions",
+        "vestry.postgres_relations.PostgresRelations.bind_values",
+    ):
+        monkeypatch.setattr(path, forbidden)
+    engine = build_domain_engine(case["transactions"]._market_data_provider)
+    db = await initialize_ledger_engine()
+    statements = []
+
+    def observed(_conn, _cursor, sql, _params, _context, _many):
+        statements.append(sql)
+
+    event.listen(db.sync_engine, "before_cursor_execute", observed)
+    started = time.perf_counter()
+    try:
+        bundle = await engine.execute(
+            {
+                "queries": [
+                    {
+                        "name": "tx",
+                        "domain": "transaction",
+                        "parameters": {"as_of": "2026-10-03"},
+                    },
+                    {"name": "categories", "domain": "category"},
+                ],
+                "joins": [
+                    {
+                        "name": "joined",
+                        "left": "tx",
+                        "right": "categories",
+                        "on": {"category_id": "id"},
+                        "cardinality": "many_to_one",
+                    }
+                ],
+                "views": [
+                    {
+                        "name": "selected",
+                        "source": "joined",
+                        "where": [
+                            {
+                                "field": "left.notes",
+                                "op": "contains",
+                                "value": ":MEAL'S 中文",
+                            }
+                        ],
+                    },
+                    {
+                        "name": "totals",
+                        "source": "selected",
+                        "group_by": ["left.currency", "right.name"],
+                        "aggregates": [
+                            {"name": "amount", "op": "sum", "field": "left.amount"},
+                            {"name": "count", "op": "count"},
+                        ],
+                    },
+                    {
+                        "name": "shown",
+                        "source": "selected",
+                        "columns": [
+                            "left.transaction_id",
+                            "left.description",
+                            "left.account_name",
+                            "left.amount",
+                            "left.category",
+                        ],
+                        "order_by": [{"field": "left.description"}],
+                    },
+                ],
+                "outputs": ["totals", "shown"],
+            }
+        )
+    finally:
+        event.remove(db.sync_engine, "before_cursor_execute", observed)
+    elapsed_ms = (time.perf_counter() - started) * 1000
+    rows = scalar_datasets(bundle)
+    assert rows["totals"]["rows"] == [
+        {
+            "left.currency": "HKD",
+            "right.name": "Current category",
+            "amount": "24.6000",
+            "count": "20",
+        }
+    ]
+    assert len(rows["shown"]["rows"]) == 20
+    assert all(
+        row["left.category"] == "Recorded category" for row in rows["shown"]["rows"]
+    )
+    tx_source = next(
+        s for s in bundle["sources"] if s.get("producer") == "transactions"
+    )
+    assert len(tx_source["data"]["items"]) == 20
+    assert all(r["source_account_type"] == "asset" for r in tx_source["data"]["items"])
+    assert all(
+        r["tags"] == ["Daily Expenses", "设备"] for r in tx_source["data"]["items"]
+    )
+    assert (
+        not {"match_frontier", "source_revision", "period_totals", "date_totals"}
+        & tx_source["data"].keys()
+    )
+    source_sql = [s for s in statements if s.startswith("WITH source_")]
+    assert len(source_sql) == 1
+    assert "journal_entries" in source_sql[0] and "postings" in source_sql[0]
+    assert "current_transactions" not in source_sql[0]
+    assert "UNNEST" not in source_sql[0]
+    proof = replay(bundle)
+    print(
+        json.dumps(
+            {
+                "input_rows": 2000,
+                "captured_transactions": 20,
+                "elapsed_ms": elapsed_ms,
+                "source_sql": source_sql,
+                "proof": proof.model_dump(mode="json"),
+            },
+            ensure_ascii=False,
+        )
+    )
+
+
+async def test_native_tags_preserve_parent_revision_and_positions(card_case):
+    case = card_case
+    await write(
+        case, [payload(case, 0, tags=["设备", "Daily Expenses"]), payload(case, 1)]
+    )
+    engine = build_domain_engine(case["transactions"]._market_data_provider)
+    bundle = await engine.execute(
+        {
+            "queries": [
+                {
+                    "name": "tags",
+                    "domain": "transaction",
+                    "view": "tags",
+                    "parameters": {"as_of": "2026-10-03"},
+                }
+            ],
+            "views": [
+                {
+                    "name": "shown",
+                    "source": "tags",
+                    "columns": [
+                        "transaction_id",
+                        "journal_entry_id",
+                        "tag",
+                        "position",
+                    ],
+                    "order_by": [{"field": "position"}],
+                }
+            ],
+        }
+    )
+    rows = scalar_datasets(bundle)["shown"]["rows"]
+    assert [r["tag"] for r in rows] == ["设备", "Daily Expenses"]
+    assert [Decimal(r["position"]) for r in rows] == [1, 2]
+    assert len({r["transaction_id"] for r in rows}) == 1
+    assert all(r["journal_entry_id"] for r in rows)
+    replay(bundle)
+
+
+async def test_posted_contract_links_and_all_fields_replay_without_label_rewrites(
+    card_case,
+):
+    from datetime import date
+    from uuid import UUID, uuid4
+
+    from vestry.ledger.db import session_scope
+    from vestry.ledger.models import InstallmentModel, SubscriptionModel
+
+    case = card_case
+    sid, iid = uuid4(), uuid4()
+    async with session_scope() as session:
+        session.add(
+            SubscriptionModel(
+                id=sid,
+                ledger_id=case["ledger"],
+                name="Linked subscription",
+                amount=Decimal("12"),
+                currency="HKD",
+                account_id=UUID(case["cash"]),
+                tags=[],
+            )
+        )
+        session.add(
+            InstallmentModel(
+                id=iid,
+                ledger_id=case["ledger"],
+                name="Phone",
+                currency="HKD",
+                account_id=UUID(case["card"]),
+                total_amount=Decimal("120"),
+                original_amount=Decimal("120"),
+                input_amount=Decimal("120"),
+                installment_amount=Decimal("10"),
+                installments_total=12,
+                start_date=date(2026, 9, 21),
+                next_due_date=date(2026, 10, 21),
+            )
+        )
+    await write(
+        case,
+        [
+            payload(
+                case,
+                0,
+                sources=[],
+                source_type="subscription",
+                source_id=str(sid),
+                source_occurrence_id="subscription-occurrence",
+                entry_kind="subscription_charge",
+            ),
+            payload(
+                case,
+                1,
+                sources=[],
+                source_type="installment",
+                source_id=str(iid),
+                source_occurrence_id="installment-occurrence",
+                entry_kind="installment_charge",
+                source_account_id=case["card"],
+                external_ref=f"installment:{iid}:1",
+                description="Installment: Phone (1/12)",
+            ),
+            payload(case, 2, description="Same expense without linked contract"),
+        ],
+    )
+    engine = build_domain_engine(case["transactions"]._market_data_provider)
+    queries, views = [], []
+    for domain, view in [
+        ("transaction", "default"),
+        ("subscription", "charges"),
+        ("installment", "charges"),
+    ]:
+        queries.append(
+            {
+                "name": domain,
+                "domain": domain,
+                "view": view,
+                "parameters": {"as_of": "2026-10-03"},
+            }
+        )
+        views.append(
+            {
+                "name": domain + "_shown",
+                "source": domain,
+                "columns": list(engine.catalog.resolve(domain, view).columns),
+            }
+        )
+    bundle = await engine.execute({"queries": queries, "views": views})
+    rows = scalar_datasets(bundle)
+    assert len(rows["transaction_shown"]["rows"]) == 3
+    subscription = rows["subscription_shown"]["rows"]
+    assert len(subscription) == 1 and subscription[0]["subscription_id"] == str(sid)
+    installment = rows["installment_shown"]["rows"]
+    assert len(installment) == 1
+    assert installment[0]["installment_plan_id"] == str(iid)
+    assert installment[0]["source_account_type"] == "credit_card"
+    assert installment[0]["installment_kind"] == "charge"
+    assert Decimal(installment[0]["installment_payment_number"]) == 1
+    assert Decimal(installment[0]["installment_payments_total"]) == 12
+    assert installment[0]["description"] == "Installment: Phone (1/12)"
+    for view in views:
+        assert all(
+            set(row) == set(view["columns"]) for row in rows[view["name"]]["rows"]
+        )
+    replay(bundle)

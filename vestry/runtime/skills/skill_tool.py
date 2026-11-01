@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import time
+from difflib import get_close_matches
 from typing import Any
 
 from vestry.logging import get_logger
 from vestry.orchestrator.tool_runtime_context import get_active_tool_runtime_state
 from vestry.runtime.skills.context import get_skill_invocation_context
 from vestry.runtime.skills.registry import get_skill_registry
-from vestry.runtime.skills.visibility import skill_is_visible
+from vestry.runtime.skills.visibility import skill_is_visible, visible_skill_manifests
 
 logger = get_logger(__name__)
 
@@ -40,11 +41,35 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
     args_str = str(args).strip() if args is not None else ""
 
     registry = get_skill_registry()
+    ctx = get_skill_invocation_context()
     manifest = registry.get(requested_id)
     if manifest is None:
+        suggested_ids = get_close_matches(
+            requested_id,
+            [
+                candidate.id
+                for candidate in visible_skill_manifests(
+                    registry,
+                    allowed_skill_ids=ctx.allowed_skill_ids
+                    if ctx is not None
+                    else None,
+                )
+            ],
+            n=3,
+            cutoff=0.75,
+        )
         return {
             "error": True,
+            "error_code": "unknown_skill",
             "summary": f"Unknown skill {_skill_label_for_user(requested_id)}.",
+            "suggested_skill_ids": suggested_ids,
+            "note": (
+                "No skill was loaded. Check the suggested skill IDs against the "
+                "intended method, then retry Skill with the exact ID."
+                if suggested_ids
+                else "No skill was loaded. Choose an exact skill ID from the "
+                "available skills discovery list before retrying."
+            ),
         }
     skill_id = manifest.id
     if skill_id != requested_id:
@@ -55,7 +80,6 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
         )
 
     state = get_active_tool_runtime_state()
-    ctx = get_skill_invocation_context()
     actor = ctx.actor if ctx is not None else "anonymous"
     if not skill_is_visible(
         manifest, allowed_skill_ids=ctx.allowed_skill_ids if ctx is not None else None

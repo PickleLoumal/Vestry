@@ -53,7 +53,7 @@ def evidence_ids_referenced_by_provider_input(
     selected = {
         item.evidence_id
         for reference in model_references_in(provider_input)
-        if (item := references.evidence_by_reference.get(reference)) is not None
+        if (item := references.evidence_for_reference(reference)) is not None
     }
     return frozenset(selected)
 
@@ -70,20 +70,16 @@ def _catalog_line(
             {
                 "source_authority": item.source_authority,
                 "title": item.label,
-                "citation_marker": cell["citation_marker"],
+                "ref": reference,
                 "text": item.metadata.get("source_quote") or item.display_value,
             },
             ensure_ascii=False,
         )
-    marker = (
-        cell.get("value_marker") or cell.get("citation_marker") or f"ref={reference}"
-    )
     qualifiers = [f"field={item.locator}", f"origin_run={item.origin_run_id}"]
     for key in (
         "dimension",
         "unit",
         "per_unit",
-        "analysis_value_kind",
         "semantic_role",
         "definition",
         "statement_id",
@@ -122,16 +118,7 @@ def _catalog_line(
         qualifiers.append(f"entity={literal_key.entity_id}")
         if literal_key.period_id:
             qualifiers.append(f"period_id={literal_key.period_id}")
-        qualifiers.append(f"citation_marker={cell['citation_marker']}")
-    display = (
-        (
-            f"value={json.dumps(cell['value'], ensure_ascii=False)}; value_marker={marker}"
-            if "value_marker" in cell
-            else f"ref={reference}; value={json.dumps(cell['value'], ensure_ascii=False)}"
-        )
-        if "value" in cell
-        else marker
-    )
+    display = f"ref={reference}; value={json.dumps(cell['value'], ensure_ascii=False)}"
     return f"- {item.label}: {display}; " + "; ".join(qualifiers)
 
 
@@ -153,19 +140,8 @@ def _record_catalog_line(
         if reference is None:
             raise ValueError("Producer record field has no model reference")
         cell = model_evidence_cell(reference, field.evidence.model_dump(mode="json"))
-        marker = (
-            cell.get("value_marker")
-            or cell.get("citation_marker")
-            or f"ref={reference}"
-        )
         display = (
-            (
-                f"value={json.dumps(cell['value'], ensure_ascii=False)}; value_marker={marker}"
-                if "value_marker" in cell
-                else f"ref={reference}; value={json.dumps(cell['value'], ensure_ascii=False)}"
-            )
-            if "value" in cell
-            else marker
+            f"ref={reference}; value={json.dumps(cell['value'], ensure_ascii=False)}"
         )
         identity = "; ".join(
             f"{key}={cell[key]}"
@@ -177,15 +153,12 @@ def _record_catalog_line(
                 "entity_scope",
                 "aggregation",
                 "scenario_id",
-                "analysis_value_kind",
                 "definition",
             )
             if key in cell
         )
         if field.evidence.source_authority is not None:
             identity += f"; authority={field.evidence.source_authority}"
-        if field.evidence.literal is not None:
-            identity += f"; citation_marker={cell['citation_marker']}"
         fields.append(f"{field.field_label}: {display} ({identity})")
     return (
         "- producer_record; "
@@ -240,8 +213,8 @@ def project_evidence_catalog(
         prelude.append(
             "Producer record fields keep their own vN refs. When presenting a "
             "record, keep its scoped fields together and author every visible "
-            "quantity using [value:vN] with that field's ref, "
-            "including counts. The renderer inserts the value."
+            "quantity using [value:<ref>] with that field's ref in place of the "
+            "quantity, including counts. The renderer inserts the value."
         )
     return EvidenceCatalogProjection(
         text="\n".join((*prelude, *(line for line, _ids in lines))),

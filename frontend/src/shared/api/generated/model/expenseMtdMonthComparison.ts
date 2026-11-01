@@ -5,11 +5,14 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { FlowPeriod } from './flowPeriod'
 
 /**
  * Current month-to-date expense versus the prior month's same day range.
  */
 export interface ExpenseMtdMonthComparison {
+  current_period: FlowPeriod
+  prior_period: FlowPeriod
   /** Sum of expenses from month-start through today in reporting currency */
   current_mtd_expense?: number
   /** Sum of expenses from prior month 1st through the matching calendar day (clamped to that month's length) */

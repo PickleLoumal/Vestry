@@ -279,6 +279,12 @@ class ToolRuntimeState:
         return tuple(self._tool_result_refs.values())
 
     @property
+    def final_answer_markdown(self) -> str | None:
+        if self.automation_finalization is not None:
+            return self.automation_finalization.body_markdown.strip()
+        return None
+
+    @property
     def is_empty(self) -> bool:
         return not (
             self.discovered_capabilities
@@ -378,10 +384,7 @@ class ToolRuntimeState:
     ) -> None:
         """Replace session discoveries after validation against one catalog."""
 
-        self.discovered_capabilities = {
-            grant.tool_ref: grant
-            for grant in grants
-        }
+        self.discovered_capabilities = {grant.tool_ref: grant for grant in grants}
 
     def capability_grant(self, tool_ref: str) -> DiscoveredCapability | None:
         return self.discovered_capabilities.get(tool_ref)

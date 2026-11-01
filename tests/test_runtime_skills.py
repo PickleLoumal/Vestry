@@ -6,11 +6,13 @@ from pathlib import Path
 
 import pytest
 
+from vestry.orchestrator.tool_outcome import ToolOutcome, ToolResponseAction
 from vestry.orchestrator.tool_runtime_context import (
     reset_active_tool_runtime_state,
     set_active_tool_runtime_state,
 )
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+from vestry.orchestrator.tools.handlers.misc import build_skill_handler
 from vestry.runtime.skills.catalog_formatter import (
     format_skill_catalog_markdown,
     skill_runtime_section,
@@ -23,7 +25,64 @@ from vestry.runtime.skills.loader import (
 from vestry.runtime.skills.models import SkillManifest
 from vestry.runtime.skills.registry import SkillRegistry
 from vestry.runtime.skills.skill_tool import skill_tool_handler
-from vestry.runtime.skills.visibility import user_visible_skill_manifests
+
+
+@pytest.mark.asyncio
+async def test_misspelled_skill_can_be_repaired_without_loading_a_guess() -> None:
+    state = ToolRuntimeState()
+    token = set_active_tool_runtime_state(state)
+    handler = build_skill_handler()
+    try:
+        with skill_invocation_scope(actor="test-actor"):
+            outcome = await handler({"skill": "pf-intertemtemporal-planning"})
+            assert isinstance(outcome, ToolOutcome)
+            restored = ToolOutcome.from_durable_payload(outcome.to_durable_payload())
+            assert restored.response_action is ToolResponseAction.REPAIR_CALL
+            failure = restored.public_payload()
+            assert failure["error_code"] == "unknown_skill"
+            assert failure["suggested_skill_ids"][0] == "pf-intertemporal-planning"
+            assert "protocol_markdown" not in failure
+            assert not state.active_skills
+            assert not state.invoked_skills
+
+            canonical_id = failure["suggested_skill_ids"][0]
+            loaded = await handler({"skill": canonical_id})
+            assert loaded["skill_id"] == canonical_id
+            assert "# Life-cycle consumption" in loaded["protocol_markdown"]
+            companion = await handler(
+                {"skill": canonical_id, "resource": "consumption-models.md"}
+            )
+            assert companion["resource"] == "consumption-models.md"
+            assert companion["protocol_markdown"]
+            repeated = await handler({"skill": canonical_id})
+            assert repeated["already_active"] is True
+            assert len(state.invoked_skills) == 1
+    finally:
+        reset_active_tool_runtime_state(token)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("requested", "allowed", "expected"),
+    [
+        (
+            "pf-intertemtemporal-planning",
+            ("pf-intertemporal-planning",),
+            ["pf-intertemporal-planning"],
+        ),
+        ("pf-intertemtemporal-planning", ("subscription-editor",), []),
+        ("pf-intertemtemporal-planning", (), []),
+        ("zzzzzzzzzzzz", None, []),
+    ],
+)
+async def test_unknown_skill_suggestions_follow_turn_assignment(
+    requested, allowed, expected
+) -> None:
+    with skill_invocation_scope(actor="test-actor", allowed_skill_ids=allowed):
+        result = await skill_tool_handler({"skill": requested})
+    assert result["error"] is True
+    assert result["suggested_skill_ids"] == expected
+    assert "protocol_markdown" not in result
 
 
 def test_format_skill_catalog_respects_budget() -> None:
@@ -85,26 +144,6 @@ def test_financial_method_scopes_survive_full_installed_catalog_budget() -> None
         assert f"- `{skill_id}`: {manifest.when_to_use}" in catalog
 
 
-def test_skill_runtime_section_has_general_blocking_mandate() -> None:
-    # Claim attribution is an internal, always-loaded protocol. It must not
-    # depend on the classifier recommending it or on the model electing to call
-    # Skill before it starts writing tool-backed conclusions.
-    section = skill_runtime_section(catalog_markdown="- `demo`: demo skill")
-    assert "BLOCKING REQUIREMENT" in section
-    assert "user-visible conclusions" in section
-    assert "Always-loaded internal protocols" in section
-    assert "`fact-citation`" in section
-    assert "## Evidence authoring contract" in section
-    assert "`value_marker`" in section
-    assert "copy its returned `value_marker` exactly" in section
-    assert "[value:<alias>]" not in section
-    assert "Do not call `Skill` again for an always-loaded protocol" in section
-    assert "`resource` (string, optional)" in section
-    assert "Load the Skill entrypoint first" in section
-    # No recommendations passed -> no "Recommended for this turn" block.
-    assert "Recommended for this turn" not in section
-
-
 def test_skill_runtime_section_without_skill_tool_omits_discovery_mandate() -> None:
     section = skill_runtime_section(
         catalog_markdown="- `demo`: demo skill",
@@ -112,7 +151,7 @@ def test_skill_runtime_section_without_skill_tool_omits_discovery_mandate() -> N
         skill_tool_available=False,
     )
 
-    assert "Always-loaded internal protocols" in section
+    assert not section
     assert "Available skills (discovery only)" not in section
     assert "### Blocking rules" not in section
     assert "Recommended for this turn" not in section
@@ -124,7 +163,7 @@ def test_skill_runtime_section_injects_recommended_ids() -> None:
     # fact-citation protocol is already present independently of this list.
     section = skill_runtime_section(
         catalog_markdown="- `demo`: demo skill",
-        recommended_ids=["fact-citation", "inv-stock-eval", "fs-dcf-model"],
+        recommended_ids=["inv-stock-eval", "fs-dcf-model"],
     )
     assert "Recommended for this turn" in section
     assert "inv-stock-eval" in section
@@ -133,30 +172,6 @@ def test_skill_runtime_section_injects_recommended_ids() -> None:
     assert "candidates" in recommended_block
     assert "BLOCKING REQUIREMENT" not in recommended_block
     assert "fact-citation" not in recommended_block
-
-
-def test_unified_prompt_receives_minimal_always_loaded_attribution_protocol() -> None:
-    from vestry.orchestrator.prompts.system import (
-        UNIFIED_AGENT_SYSTEM_PROMPT,
-        build_unified_system_prompt,
-    )
-
-    # The static base delegates authoring to one compact server-owned protocol
-    # instead of repeating its syntax or backend implementation details.
-    assert "Load the **fact-citation**" not in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "Evidence authoring contract" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "Every occurrence of a financial quantity" not in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "never substitute mental arithmetic" in UNIFIED_AGENT_SYSTEM_PROMPT
-    runtime_section = skill_runtime_section(catalog_markdown="- `demo`: demo skill")
-    prompt = build_unified_system_prompt(skill_runtime_section=runtime_section)
-    protocol = SkillRegistry.default().load_body("fact-citation")
-    assert protocol
-    # Verify the canonical protocol is loaded completely, once; do not keep a
-    # second hand-maintained copy of its prose in this integration test.
-    assert prompt.count(protocol) == 1
-    assert "`fact-citation` (already loaded)" in prompt
-    assert "ToolResultSnapshot" not in prompt
-    assert "AttributionGraphSnapshot" not in prompt
 
 
 def test_skill_runtime_section_ignores_empty_recommendations() -> None:
@@ -309,35 +324,6 @@ def test_runtime_skill_library_contains_no_second_execution_surface() -> None:
     )
 
 
-def test_user_visible_skill_catalog_excludes_internal_fact_citation() -> None:
-    registry = SkillRegistry.default()
-    public_ids = {manifest.id for manifest in user_visible_skill_manifests(registry)}
-
-    assert registry.get("fact-citation") is not None
-    assert "fact-citation" not in public_ids
-    assert "budget-reallocation" in public_ids
-
-
-@pytest.mark.asyncio
-async def test_skill_tool_loads_fact_citation() -> None:
-    state = ToolRuntimeState()
-    token = set_active_tool_runtime_state(state)
-    try:
-        with skill_invocation_scope(actor="test-actor"):
-            result = await skill_tool_handler({"skill": "fact-citation", "args": ""})
-    finally:
-        reset_active_tool_runtime_state(token)
-    assert result.get("error") is not True
-    assert result.get("summary") == "Learning fact citation skill"
-    registry = SkillRegistry.default()
-    protocol = registry.load_body("fact-citation")
-    assert protocol
-    assert result["protocol_markdown"].endswith(protocol)
-    assert result["protocol_markdown"].count(protocol) == 1
-    assert result["skill_root"] == str(registry.skill_dir("fact-citation"))
-    assert result.get("skill_id") == "fact-citation"
-
-
 @pytest.mark.parametrize(
     "relative_path",
     [
@@ -355,28 +341,9 @@ def test_domain_skills_delegate_to_the_single_evidence_authoring_contract(
     normalized = " ".join(text.split())
 
     assert "[value:" not in text
-    assert "Evidence authoring contract" in normalized
+    assert "Evidence authoring contract" not in normalized
     assert "citation aliases" not in normalized
     assert "Write canonical display values" not in normalized
-
-
-@pytest.mark.parametrize(
-    ("skill_id", "expected_version"),
-    [
-        ("fact-citation", "54"),
-        ("goal-builder", "11"),
-        ("pf-savings-goals", "16"),
-        ("mkt-market-data", "8"),
-        ("chain-of-thought", "4"),
-        ("fs-earnings-analysis", "5"),
-        ("fs-initiating-coverage", "6"),
-    ],
-)
-def test_changed_evidence_contract_skills_have_auditable_versions(
-    skill_id: str,
-    expected_version: str,
-) -> None:
-    assert SkillRegistry.default().get(skill_id).version == expected_version
 
 
 def test_reasoning_skill_does_not_reintroduce_numeric_shortcuts() -> None:
@@ -385,8 +352,8 @@ def test_reasoning_skill_does_not_reintroduce_numeric_shortcuts() -> None:
 
     assert "Show the reasoning steps" not in reasoning
     assert "default: HKD" not in reasoning
-    assert "Do not expose private chain-of-thought or provider reasoning." in " ".join(
-        reasoning.split()
+    assert "Do not expose private chain-of-thought or provider reasoning" in (
+        " ".join(reasoning.split())
     )
 
 
@@ -474,3 +441,14 @@ async def test_skill_tool_denies_skill_outside_turn_assignment() -> None:
     assert result.get("error") is True
     assert "not available in this context" in str(result.get("summary"))
     assert len(state.invoked_skills) == 0
+
+
+def test_runtime_skills_do_not_inject_a_second_answer_contract():
+    registry = SkillRegistry.default()
+    assert registry.get("fact-citation") is None
+    section = skill_runtime_section(catalog_markdown="- `demo`: demo skill")
+    assert "user-visible conclusions" in section
+    assert "fact-citation" not in section
+    assert "[value:" not in section
+    assert "[fact:" not in section
+    assert "`resource` (string, optional)" in section

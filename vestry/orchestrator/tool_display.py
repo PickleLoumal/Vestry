@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from vestry.orchestrator.tool_contract import ToolDef, ToolDisplaySpec
-from vestry.runtime.skills.constants import SKILL_TOOL_NAME, USER_HIDDEN_SKILL_IDS
+from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 
 
 def _normalized_string(value: Any) -> str | None:
@@ -35,30 +35,11 @@ def _display_tag(tool_def: ToolDef | None, context: dict[str, Any]) -> str | Non
     return _resolve_formatter(tool_def.display.tag_builder, context)
 
 
-def _is_user_hidden_skill_id(skill_id: str | None) -> bool:
-    return bool(skill_id and skill_id.strip() in USER_HIDDEN_SKILL_IDS)
-
-
 def is_user_hidden_tool_call(
-    *,
-    tool_name: str,
-    arguments: Mapping[str, Any],
+    *, tool_name: str, arguments: Mapping[str, Any]
 ) -> bool:
-    """Return whether a call is intentionally absent from the user timeline."""
-
-    if tool_name == "tool_search":
-        return True
-    if tool_name != SKILL_TOOL_NAME:
-        return False
-    skill_id = arguments.get("skill")
-    return _is_user_hidden_skill_id(skill_id if isinstance(skill_id, str) else None)
-
-
-def _skill_id_from_output(output: Any) -> str | None:
-    if not isinstance(output, Mapping):
-        return None
-    value = output.get("skill_id")
-    return value.strip() if isinstance(value, str) and value.strip() else None
+    """Tool discovery is an internal action, not a user-facing activity."""
+    return tool_name == "tool_search"
 
 
 def _base_payload(
@@ -150,14 +131,18 @@ def build_tool_call_display(
         "state": "running",
     }
     label = (
-        _resolve_formatter(tool_def.display.tool_use_summary, context)
-        if tool_def is not None
-        else None
-    ) or (
-        _resolve_formatter(tool_def.display.activity_description, context)
-        if tool_def is not None
-        else None
-    ) or f"Calling {display_name}"
+        (
+            _resolve_formatter(tool_def.display.tool_use_summary, context)
+            if tool_def is not None
+            else None
+        )
+        or (
+            _resolve_formatter(tool_def.display.activity_description, context)
+            if tool_def is not None
+            else None
+        )
+        or f"Calling {display_name}"
+    )
     payload = _base_payload(
         tool_def,
         tool_name=tool_name,
@@ -169,8 +154,6 @@ def build_tool_call_display(
         sid = arguments["skill"].strip()
         if sid:
             payload["user_facing_name"] = sid.replace("-", " ").strip()
-    if is_user_hidden_tool_call(tool_name=tool_name, arguments=arguments):
-        payload["hidden"] = True
     return payload
 
 
@@ -236,10 +219,6 @@ def build_tool_result_display(
     )
     if skill_friendly is not None:
         payload["user_facing_name"] = skill_friendly
-    if tool_name == SKILL_TOOL_NAME and _is_user_hidden_skill_id(
-        _skill_id_from_output(output)
-    ):
-        payload["hidden"] = True
     artifact_ref = _artifact_ref_payload(output)
     if artifact_ref is not None:
         payload["artifact_ref"] = artifact_ref
@@ -263,14 +242,18 @@ def build_tool_permission_request_display(
         "state": "pending",
     }
     label = (
-        _resolve_formatter(tool_def.display.tool_use_summary, context)
-        if tool_def is not None
-        else None
-    ) or (
-        _resolve_formatter(tool_def.display.activity_description, context)
-        if tool_def is not None
-        else None
-    ) or f"{prefix} required for {display_name}"
+        (
+            _resolve_formatter(tool_def.display.tool_use_summary, context)
+            if tool_def is not None
+            else None
+        )
+        or (
+            _resolve_formatter(tool_def.display.activity_description, context)
+            if tool_def is not None
+            else None
+        )
+        or f"{prefix} required for {display_name}"
+    )
     payload = _base_payload(
         tool_def,
         tool_name=tool_name,

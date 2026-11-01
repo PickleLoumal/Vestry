@@ -11,6 +11,7 @@ export interface LedgerUpcomingPaymentSummary {
   source_type: string
   currency: string
   payment_effect: LedgerUpcomingPaymentSummaryPaymentEffect
-  amount: number
+  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
+  amount: string
   count: number
 }

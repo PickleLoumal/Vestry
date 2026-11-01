@@ -10,6 +10,8 @@ const csvGuides = new Set([
 
 export function retiredDocsDestination(slug: string): string | undefined {
   const path = slug.replace(/\/+$/, "");
+  if (path === "models-and-usage/provider-keys")
+    return "/docs/models-and-usage/ai-access";
   if (csvGuides.has(path)) return "/docs/vestry-intelligence/statement-review";
   if (path === "vestry-intelligence/dream")
     return "/docs/vestry-intelligence/memory";

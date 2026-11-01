@@ -17,7 +17,6 @@ import {
   VestrySelectionMenuOption,
 } from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
-import { useGetProviderCredentialStatusProviderCredentialsGet } from '@/shared/api/generated/endpoints/provider-credentials/provider-credentials'
 import { useEffect, useRef, useState } from 'react'
 import {
   CHAT_MODEL_PROVIDERS,
@@ -88,28 +87,10 @@ export function ChatModelEffortPicker({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [disabled, enableShortcut])
 
-  // Catalog presence is not availability: the runtime binds the actor's
-  // stored credentials with no env fallback, so a provider without a stored
-  // key cannot run. Gate options on the same credential status the runtime
-  // resolves from, and refresh it when the menu opens.
-  const credentialStatus = useGetProviderCredentialStatusProviderCredentialsGet({
-    query: { staleTime: 15_000 },
-  })
-  const managed = credentialStatus.data?.mode === 'managed'
-  const configured = managed ? credentialStatus.data?.available : credentialStatus.data?.configured
+  // Selection is local state, not an inference preflight. Subscription discovery
+  // enriches the catalog; loading or failed status requests must not lock it.
   const chatGPTModels = useChatGPTModels()
-  const providerHasKey = (provider: ChatModelProvider): boolean =>
-    managed
-      ? credentialStatus.data?.models?.[
-          provider.provider === 'chatgpt' ? 'openai' : provider.provider
-        ]?.includes(provider.providerModel) === true
-      : provider.provider === 'chatgpt'
-        ? configured?.chatgpt === true &&
-          chatGPTModels.data?.models.some((model) => model.id === provider.providerModel) === true
-        : configured?.[provider.provider] === true
-  const catalog = managed
-    ? providers.filter((provider) => provider.provider !== 'chatgpt')
-    : [...withChatGPTModels(providers, chatGPTModels.data?.models)]
+  const catalog = [...withChatGPTModels(providers, chatGPTModels.data?.models ?? [])]
   const savedProvider = providerForChatModel(model)
   if (
     savedProvider.provider === 'chatgpt' &&
@@ -132,8 +113,7 @@ export function ChatModelEffortPicker({
   const modelChoices = [...groups.values()].map(
     (group) =>
       group.find((provider) => provider.key === currentProvider.key) ??
-      group.find((provider) => provider.provider === 'chatgpt' && providerHasKey(provider)) ??
-      group.find(providerHasKey) ??
+      group.find((provider) => provider.provider === 'chatgpt') ??
       group[0]
   )
   const effort = chatModelReasoningEffort(model)
@@ -145,8 +125,6 @@ export function ChatModelEffortPicker({
   const handleOpenChange = (next: boolean) => {
     setOpen(next)
     if (!next) setCascade(null)
-    if (next && credentialStatus.isStale) void credentialStatus.refetch()
-    if (next && configured?.chatgpt && chatGPTModels.isStale) void chatGPTModels.refetch()
   }
 
   return (
@@ -207,22 +185,17 @@ export function ChatModelEffortPicker({
             {cascade === 'model' ? (
               <VestrySelectionMenuCascade side="right" style={{ top: 0 }}>
                 <VestrySelectionMenuLabel>Model</VestrySelectionMenuLabel>
-                {modelChoices.map((provider) => {
-                  const hasKey = providerHasKey(provider)
-                  return (
-                    <VestrySelectionMenuOption
-                      key={provider.key}
-                      label={provider.label}
-                      selected={currentProvider.key === provider.key}
-                      disabled={!hasKey}
-                      className={hasKey ? undefined : 'pointer-events-none text-subtle'}
-                      onSelect={() => {
-                        const nextEffort = coerceEffortForProvider(provider, effort)
-                        onModelChange(chatModelIdForEffort(provider, nextEffort))
-                      }}
-                    />
-                  )
-                })}
+                {modelChoices.map((provider) => (
+                  <VestrySelectionMenuOption
+                    key={provider.key}
+                    label={provider.label}
+                    selected={currentProvider.key === provider.key}
+                    onSelect={() => {
+                      const nextEffort = coerceEffortForProvider(provider, effort)
+                      onModelChange(chatModelIdForEffort(provider, nextEffort))
+                    }}
+                  />
+                ))}
                 {chatGPTModels.isError && (
                   <div role="alert" className="max-w-64 px-2 py-1 text-xs text-muted-foreground">
                     {chatGPTErrorMessage(chatGPTModels.error)}{' '}
@@ -256,7 +229,7 @@ export function ChatModelEffortPicker({
           </div>
         </VestrySelectionMenuContent>
       </Popover>
-      {!managed && currentProvider.provider === 'chatgpt' && (
+      {currentProvider.provider === 'chatgpt' && (
         <span className="inline-flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
           Using ChatGPT plan
           <a

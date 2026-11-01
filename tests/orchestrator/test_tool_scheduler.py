@@ -661,8 +661,7 @@ async def test_scheduler_runs_safe_batches_with_cap_and_stable_order() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("hidden_tool", ["Skill", "tool_search"])
-async def test_parallel_display_group_excludes_hidden_members(hidden_tool: str) -> None:
+async def test_parallel_display_group_includes_skill_members() -> None:
     from vestry.orchestrator.tool_scheduler import (
         SchedulerToolResult,
         SchedulerToolStart,
@@ -674,7 +673,7 @@ async def test_parallel_display_group_excludes_hidden_members(hidden_tool: str) 
     async def _handler(
         arguments: dict[str, object], *, call_id: str
     ) -> dict[str, object]:
-        assert call_id in {"call_visible_1", "call_hidden_skill"}
+        assert call_id in {"call_visible_1", "call_skill"}
         handler_call_ids.add(call_id)
         return {"summary": "ok", **arguments}
 
@@ -690,10 +689,10 @@ async def test_parallel_display_group_excludes_hidden_members(hidden_tool: str) 
             ),
             _buffered_call(
                 index=1,
-                call_id="call_hidden_skill",
-                tool_name=hidden_tool,
+                call_id="call_skill",
+                tool_name="Skill",
                 handler=_handler,
-                arguments={"skill": "fact-citation"},
+                arguments={"skill": "budget-reallocation"},
                 permission=PermissionDecision.allow(),
             ),
         ),
@@ -705,13 +704,13 @@ async def test_parallel_display_group_excludes_hidden_members(hidden_tool: str) 
         for event in result.events
         if isinstance(event, SchedulerToolStart | SchedulerToolResult)
     ]
-    assert handler_call_ids == {"call_visible_1", "call_hidden_skill"}
+    assert handler_call_ids == {"call_visible_1", "call_skill"}
     assert len(lifecycle_events) == 4
-    assert all(event.execution_group is None for event in lifecycle_events)
+    assert all(event.execution_group.size == 2 for event in lifecycle_events)
 
 
 @pytest.mark.asyncio
-async def test_parallel_display_group_reindexes_visible_members_around_hidden_skill() -> (  # noqa: E501
+async def test_parallel_display_group_preserves_indices_for_skill_members() -> (  # noqa: E501
     None
 ):
     from vestry.orchestrator.tool_scheduler import (
@@ -726,7 +725,7 @@ async def test_parallel_display_group_reindexes_visible_members_around_hidden_sk
         arguments: dict[str, object], *, call_id: str
     ) -> dict[str, object]:
         assert call_id in {
-            "call_hidden_skill",
+            "call_skill",
             "call_visible_1",
             "call_visible_2",
         }
@@ -746,7 +745,7 @@ async def test_parallel_display_group_reindexes_visible_members_around_hidden_sk
             )
             for index, (call_id, tool_name, arguments) in enumerate(
                 (
-                    ("call_hidden_skill", "Skill", {"skill": "fact-citation"}),
+                    ("call_skill", "Skill", {"skill": "budget-reallocation"}),
                     ("call_visible_1", "quant_get_expenses", {}),
                     ("call_visible_2", "ledger_transactions_query", {}),
                 )
@@ -761,7 +760,7 @@ async def test_parallel_display_group_reindexes_visible_members_around_hidden_sk
         if isinstance(event, SchedulerToolStart | SchedulerToolResult)
     ]
     assert handler_call_ids == {
-        "call_hidden_skill",
+        "call_skill",
         "call_visible_1",
         "call_visible_2",
     }
@@ -770,19 +769,19 @@ async def test_parallel_display_group_reindexes_visible_members_around_hidden_sk
         for event in lifecycle_events
         if isinstance(event, SchedulerToolStart)
     }
-    assert groups_by_call["call_hidden_skill"] is None
+    assert groups_by_call["call_skill"].index == 0
     assert groups_by_call["call_visible_1"] is not None
     assert groups_by_call["call_visible_2"] is not None
-    assert groups_by_call["call_visible_1"].id == "tool-group:call_visible_1"
-    assert groups_by_call["call_visible_2"].id == "tool-group:call_visible_1"
+    assert groups_by_call["call_visible_1"].id == "tool-group:call_skill"
+    assert groups_by_call["call_visible_2"].id == "tool-group:call_skill"
     assert (
         groups_by_call["call_visible_1"].index,
         groups_by_call["call_visible_1"].size,
-    ) == (0, 2)
+    ) == (1, 3)
     assert (
         groups_by_call["call_visible_2"].index,
         groups_by_call["call_visible_2"].size,
-    ) == (1, 2)
+    ) == (2, 3)
 
 
 @pytest.mark.asyncio

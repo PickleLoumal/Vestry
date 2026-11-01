@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import hashlib
 import importlib.metadata
+import importlib.util
 import os
 import secrets
 import shutil
@@ -33,7 +34,6 @@ from vestry.analysis_runtime.contracts import (
     AnalysisExecutionResult,
     AnalysisStatus,
     AnalysisStoredArtifact,
-    AnalysisValue,
     AnalysisWorkspaceFile,
     AnalysisWriteRequest,
     analysis_data_manifest_sha256,
@@ -75,6 +75,10 @@ class AnalysisRuntimePreparationError(ProcessError):
 
 
 class AnalysisWorkspaceExecutor(Protocol):
+    async def read_spreadsheet(
+        self, *, owner_id: str, session_id: str, request: dict
+    ) -> dict: ...
+
     async def read_pdf(
         self, *, owner_id: str, session_id: str, request: dict
     ) -> dict: ...
@@ -159,6 +163,8 @@ class _ManagedExecution(ProcessSession):
     workspace_input_files: tuple[AnalysisWorkspaceFile, ...]
     sandbox_policy_sha256: str
     ledger_bridge: LedgerExecutionBridge | None = None
+    ledger_result_cursor: int = 0
+    ledger_error_cursor: int = 0
     result: AnalysisExecutionResult | None = None
     forced_error: AnalysisExecutionErrorCode | None = None
     monitor_task: asyncio.Task[None] | None = None
@@ -173,13 +179,15 @@ class AnalysisWorkspaceService:
         *,
         execution_policy: AnalysisExecutionPolicy,
         read_roots: Callable[[], tuple[Path, ...]] | None = None,
-        database_environment: Callable[[], dict[str, str]] | None = None,
-        ledger_execute_operation=None,
+        domain_write=None,
+        domain_query=None,
+        domain_catalog=None,
     ) -> None:
         self.root = root
         self._read_roots = read_roots
-        self._database_environment = database_environment
-        self._ledger_execute_operation = ledger_execute_operation
+        self._domain_write = domain_write
+        self._domain_query = domain_query
+        self._domain_catalog = domain_catalog
         self.execution_policy = execution_policy
         self.sandbox: ResolvedNativeSandbox | None = None
         self._lifecycle_lock = asyncio.Lock()
@@ -215,7 +223,6 @@ class AnalysisWorkspaceService:
             request.workspace_scope.workspace_id,
             asyncio.Lock(),
         )
-        ledger_bridge = None
         try:
             async with workspace_lock:
                 active_session_id = self.active_workspaces.get(
@@ -243,31 +250,46 @@ class AnalysisWorkspaceService:
                 )
                 shell = _resolve_shell(request.shell)
                 workdir = self._workdir(layout, request.workdir)
-                environment = {}
-                read_roots = self._read_roots() if self._read_roots else ()
-                if request.unlimited:
-                    if self._database_environment is None:
-                        raise AnalysisRuntimePreparationError(
-                            "Database environment is unavailable"
+                spreadsheet_sdk = Path(__file__).resolve().parent / "sdk"
+                environment = {"PYTHONPATH": str(spreadsheet_sdk)}
+                ledger_bridge = None
+                ledger_socket = None
+                read_roots = (
+                    layout.receipts_dir,
+                    spreadsheet_sdk,
+                    *(self._read_roots() if self._read_roots else ()),
+                )
+                if self._domain_query is not None or self._domain_write is not None:
+                    sdk_root = Path(__file__).resolve().parents[1] / "vql" / "sdk"
+                    library_roots = tuple(
+                        dict.fromkeys(
+                            Path(importlib.util.find_spec(name).origin).parent.parent
+                            for name in ("pyarrow", "ibis")
                         )
-                    environment = self._database_environment()
-                    source_root = Path(__file__).resolve().parents[1]
-                    environment["VESTRY_SOURCE_DIR"] = str(source_root)
-                    read_roots = (*read_roots, source_root)
-                    ledger_bridge = LedgerExecutionBridge(
-                        environment,
-                        execute_operation=self._ledger_execute_operation,
                     )
-                    environment["VESTRY_LEDGER_PORT"] = await ledger_bridge.start()
-                    environment["PYTHONPATH"] = str(Path(__file__).resolve().parent)
-                    if psql := environment.get("VESTRY_PSQL"):
-                        # The desktop already ships PostgreSQL's CLI and libraries.
-                        # Expose that installation to the existing command process.
-                        read_roots = (*read_roots, Path(psql).resolve().parent.parent)
+                    read_roots = (*read_roots, sdk_root, *library_roots)
+                    ledger_bridge = LedgerExecutionBridge(
+                        domain_write=self._domain_write if request.unlimited else None,
+                        domain_query=self._domain_query,
+                        domain_catalog=self._domain_catalog,
+                    )
+                    ledger_socket = Path(await ledger_bridge.start())
+                    read_roots = (*read_roots, ledger_socket.parent)
+                    environment["VESTRY_LEDGER_SOCKET"] = str(ledger_socket)
+                    environment["PYTHONPATH"] = os.pathsep.join(
+                        map(str, (spreadsheet_sdk, sdk_root, *library_roots))
+                    )
                 from vestry.analysis_runtime.pdf import native_root
 
                 if pdf_root := native_root():
                     read_roots = (*read_roots, pdf_root)
+                from vestry.analysis_runtime.sdk.spreadsheet_client import (
+                    native_root as spreadsheet_native_root,
+                )
+
+                if spreadsheet_root := spreadsheet_native_root():
+                    read_roots = (*read_roots, spreadsheet_root)
+                    environment["VESTRY_SPREADSHEET_RUNTIME"] = str(spreadsheet_root)
                 sandbox_layout = SandboxLayout(
                     work_dir=layout.work_dir,
                     data_dir=layout.data_dir,
@@ -277,6 +299,7 @@ class AnalysisWorkspaceService:
                     results_path=layout.results_path,
                     read_only_roots=read_roots,
                     network=request.unlimited,
+                    ledger_socket=ledger_socket,
                 )
                 launch = sandbox.builder(
                     sandbox_layout,
@@ -304,16 +327,7 @@ class AnalysisWorkspaceService:
                     workspace_input_files=workspace_input_files,
                     sandbox_policy_sha256=launch.sandbox_policy_sha256,
                     launcher_argv=launch.argv,
-                    environment={
-                        **launch.env,
-                        **environment,
-                        "VESTRY_INPUTS_JSON": canonical_json_bytes(
-                            {
-                                name: str(layout.data_dir / path)
-                                for name, path in request.input_paths.items()
-                            }
-                        ).decode("utf-8"),
-                    },
+                    environment={**launch.env, **environment},
                     cwd=workdir,
                 )
                 execution.ledger_bridge = ledger_bridge
@@ -321,12 +335,8 @@ class AnalysisWorkspaceService:
                 self.active_workspaces[request.workspace_scope.workspace_id] = (
                     execution.session_id
                 )
-        except BaseException as exc:
-            if ledger_bridge is not None:
-                await ledger_bridge.close()
-            if isinstance(exc, (AnalysisWorkspaceError, OSError, ValueError)):
-                raise AnalysisRuntimePreparationError(str(exc)) from exc
-            raise
+        except (AnalysisWorkspaceError, OSError, ValueError) as exc:
+            raise AnalysisRuntimePreparationError(str(exc)) from exc
 
         execution.monitor_task = asyncio.create_task(
             self._monitor(execution),
@@ -551,7 +561,9 @@ class AnalysisWorkspaceService:
             raise AnalysisWorkspaceError("Chat image attachment identity changed")
         return f"data:{data_file.media_type};base64,{data_file.content_base64}"
 
-    async def _open_pdf_source(self, *, owner_id: str, session_id: str, source_id: str):
+    async def _open_document_source(
+        self, *, owner_id: str, session_id: str, source_id: str
+    ):
         if not source_id.startswith("artifact:"):
             return await self.open_session_data_file(
                 owner_id=owner_id,
@@ -588,11 +600,44 @@ class AnalysisWorkspaceService:
             ), handle
         return None
 
+    async def read_spreadsheet(
+        self, *, owner_id: str, session_id: str, request: dict
+    ) -> dict:
+        from vestry.analysis_runtime.spreadsheets import (
+            SpreadsheetRequest,
+            read_spreadsheet,
+        )
+
+        selection = SpreadsheetRequest.model_validate(request)
+        opened = await self._open_document_source(
+            owner_id=owner_id, session_id=session_id, source_id=selection.source_id
+        )
+        if opened is None:
+            raise FileNotFoundError("Workbook does not exist in this session")
+        binding, handle = opened
+
+        def extract():
+            with handle:
+                content = handle.read()
+            if hashlib.sha256(content).hexdigest() != binding.sha256:
+                raise AnalysisWorkspaceError("Workbook source identity changed")
+            return read_spreadsheet(
+                content,
+                str(
+                    binding.metadata.get("name")
+                    or binding.metadata.get("filename")
+                    or Path(binding.relative_path).name
+                ),
+                selection,
+            )
+
+        return await asyncio.to_thread(extract)
+
     async def read_pdf(self, *, owner_id: str, session_id: str, request: dict) -> dict:
         from vestry.analysis_runtime.pdf import PdfRequest, read_pdf, run_pdf_work
 
         selection = PdfRequest.model_validate(request)
-        opened = await self._open_pdf_source(
+        opened = await self._open_document_source(
             owner_id=owner_id,
             session_id=session_id,
             source_id=selection.source_id,
@@ -608,8 +653,11 @@ class AnalysisWorkspaceService:
                 raise AnalysisWorkspaceError("PDF source identity changed")
             return read_pdf(
                 content,
-                str(binding.metadata.get("name") or binding.metadata.get("filename")
-                    or Path(binding.relative_path).name),
+                str(
+                    binding.metadata.get("name")
+                    or binding.metadata.get("filename")
+                    or Path(binding.relative_path).name
+                ),
                 selection,
             )
 
@@ -631,7 +679,7 @@ class AnalysisWorkspaceService:
             dpi=view["dpi"],
             crop=view.get("crop"),
         )
-        opened = await self._open_pdf_source(
+        opened = await self._open_document_source(
             owner_id=owner_id,
             session_id=session_id,
             source_id=selection.source_id,
@@ -784,7 +832,11 @@ class AnalysisWorkspaceService:
         try:
             started = time.monotonic()
             while execution.process.poll() is None:
-                if time.monotonic() - started > self.execution_policy.wall_time_seconds:
+                if (
+                    not execution.request.tty
+                    and time.monotonic() - started
+                    > self.execution_policy.wall_time_seconds
+                ):
                     execution.forced_error = "analysis_timeout"
                     await execution.terminate(
                         self.execution_policy.terminate_grace_seconds
@@ -834,7 +886,11 @@ class AnalysisWorkspaceService:
             if execution.ledger_bridge is not None:
                 await execution.ledger_bridge.close()
                 result = result.model_copy(
-                    update={"ledger_results": tuple(execution.ledger_bridge.results)}
+                    update={
+                        "ledger_results": tuple(execution.ledger_bridge.results),
+                        "vql_activity": tuple(execution.ledger_bridge.activity),
+                        "ledger_errors": tuple(execution.ledger_bridge.errors),
+                    }
                 )
             execution.result = result
             await asyncio.to_thread(self.store.persist_terminal, result)
@@ -916,11 +972,9 @@ class AnalysisWorkspaceService:
             return result
 
         try:
-            structured, value_errors = await asyncio.to_thread(
+            structured = await asyncio.to_thread(
                 self.store.read_structured_output,
                 execution.layout,
-                data_files=execution.data_files,
-                input_paths=execution.request.input_paths,
             )
             artifacts = await asyncio.to_thread(
                 self.store.materialize_artifacts,
@@ -957,7 +1011,6 @@ class AnalysisWorkspaceService:
             return result
 
         published_output_hash = analysis_published_output_sha256(
-            values=structured.values,
             artifacts=artifacts,
         )
         request_hash = analysis_request_hash(execution.request)
@@ -966,14 +1019,12 @@ class AnalysisWorkspaceService:
             execution_id=execution.execution_id,
             workspace_scope=execution.request.workspace_scope,
             command=execution.request.command,
-            command_sha256=sha256_hex(execution.request.command.encode("utf-8")),
             request_sha256=request_hash,
             shell=shell,
             workdir=execution.request.workdir,
             tty=execution.request.tty,
             login=execution.request.login,
             data_files=execution.data_files,
-            input_paths=execution.request.input_paths,
             data_manifest_sha256=analysis_data_manifest_sha256(execution.data_files),
             workspace_input_files=execution.workspace_input_files,
             workspace_input_manifest_sha256=analysis_workspace_manifest_sha256(
@@ -1001,10 +1052,8 @@ class AnalysisWorkspaceService:
             status="succeeded",
             finished_at=finished_at,
             exit_code=return_code,
-            values=structured.values,
             artifacts=artifacts,
             receipt=receipt,
-            value_errors=value_errors,
         )
         return result
 
@@ -1017,15 +1066,19 @@ class AnalysisWorkspaceService:
         exit_code: int | None = None,
         error_code: AnalysisExecutionErrorCode | None = None,
         error_message: str | None = None,
-        values: tuple[AnalysisValue, ...] = (),
-        value_errors: tuple[str, ...] = (),
         artifacts: tuple[AnalysisArtifact, ...] = (),
         receipt: AnalysisExecutionReceipt | None = None,
     ) -> AnalysisExecutionResult:
         request = execution.request
         return AnalysisExecutionResult(
+            vql_activity=tuple(execution.ledger_bridge.activity)
+            if execution.ledger_bridge is not None
+            else (),
             ledger_results=tuple(execution.ledger_bridge.results)
-            if execution.ledger_bridge is not None and status != "running"
+            if execution.ledger_bridge is not None
+            else (),
+            ledger_errors=tuple(execution.ledger_bridge.errors)
+            if execution.ledger_bridge is not None
             else (),
             unlimited=request.unlimited,
             workspace_id=request.workspace_scope.workspace_id,
@@ -1034,7 +1087,6 @@ class AnalysisWorkspaceService:
             execution_id=execution.execution_id,
             status=status,
             command=request.command,
-            command_sha256=sha256_hex(request.command.encode("utf-8")),
             request_sha256=analysis_request_hash(request),
             shell=str(_resolve_shell(request.shell)),
             workdir=request.workdir,
@@ -1042,8 +1094,6 @@ class AnalysisWorkspaceService:
             login=request.login,
             data_files=execution.data_files,
             data_manifest_sha256=analysis_data_manifest_sha256(execution.data_files),
-            values=values,
-            value_errors=value_errors,
             artifacts=artifacts,
             receipt=receipt,
             stdout=execution.stdout.transcript(),
@@ -1097,15 +1147,23 @@ class AnalysisWorkspaceService:
             else self._base_result(execution, status="running")
         )
         assert base is not None
-        output_tokens = min(max_output_tokens, self.execution_policy.max_output_tokens)
+        # A completed VQL call owns its proof independently of the shell lifetime.
+        # Like stdout, deliver each completed result once; the terminal archive
+        # retains all results for the execution.
+        ledger_results = base.ledger_results[execution.ledger_result_cursor :]
+        execution.ledger_result_cursor = len(base.ledger_results)
+        ledger_errors = base.ledger_errors[execution.ledger_error_cursor :]
+        execution.ledger_error_cursor = len(base.ledger_errors)
         # One call has one model-output budget, shared across both streams.
-        output_bytes = output_tokens * 4
+        output_bytes = max_output_tokens * 4
         stdout_bytes = min(
             execution.stdout.pending_bytes,
             max(output_bytes // 2, output_bytes - execution.stderr.pending_bytes),
         )
         return base.model_copy(
             update={
+                "ledger_results": ledger_results,
+                "ledger_errors": ledger_errors,
                 "stdout": execution.stdout.drain_bytes(stdout_bytes),
                 "stderr": execution.stderr.drain_bytes(output_bytes - stdout_bytes),
             }

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import time
 import unicodedata
@@ -19,6 +18,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Literal, cast
 
 import sentry_sdk
+from pydantic import BaseModel
 from pydantic_core import from_json
 from sentry_sdk.tracing import Span
 
@@ -26,10 +26,6 @@ from vestry.attribution.contracts import AttributionRunSnapshot, SuggestedAction
 from vestry.runtime.loop.models import ModelAnswer
 from vestry.attribution.references import (
     MODEL_EVIDENCE_REFERENCE_RE,
-    ModelEvidenceReferenceIndex,
-    model_evidence_cell,
-    model_references_in,
-    rebind_model_references,
 )
 from vestry.infrastructure.clients.provider_retry import ProviderRetryPolicy
 from vestry.infrastructure.clients.responses_types import (
@@ -62,7 +58,6 @@ from vestry.orchestrator.ask_user_question import (
 )
 from vestry.orchestrator.stream_coalescing import coalesce_response_stream
 from vestry.orchestrator.tool_contract import ToolDef
-from vestry.orchestrator.tool_display import is_user_hidden_tool_call
 from vestry.orchestrator.tool_invocation import (
     ToolInvocationResolutionError,
     resolve_effective_tool_call,
@@ -122,7 +117,6 @@ from vestry.runtime.loop_state import (
     ResponsesLoopState,
 )
 from vestry.runtime.ordered_rollout import OrderedRollout
-from vestry.runtime.plugin_mentions import get_plugin_mention
 from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
 from vestry.runtime.run_usage import run_usage_registry
 from vestry.runtime.transcript_items import (
@@ -149,45 +143,6 @@ FrontierCompactor = Callable[
 ]
 logger = get_logger(__name__)
 
-_VOLATILE_FRONTIER_OUTPUT_FIELDS = frozenset({"call_id"})
-
-
-def _pending_plugin_skill_instruction(
-    input_items: Sequence[Mapping[str, Any]],
-) -> str | None:
-    """Project validated plugin URIs into the active provider frontier.
-
-    turn/steer arrives after the turn's immutable system prompt was assembled,
-    so its plugin mentions need a frontier-local instruction. The server catalog
-    remains authoritative; client labels and unknown paths are never trusted.
-    """
-    definitions = []
-    seen: set[str] = set()
-    for item in input_items:
-        if item.get("type") != "mention":
-            continue
-        path = item.get("path")
-        if not isinstance(path, str) or not path.startswith("plugin://"):
-            continue
-        definition = get_plugin_mention(path.removeprefix("plugin://").strip())
-        if definition is None or definition.plugin_id in seen:
-            continue
-        seen.add(definition.plugin_id)
-        definitions.append(definition)
-    if not definitions:
-        return None
-    mappings = "\n".join(
-        f"- {definition.label}: load runtime skill `{definition.skill_name}` with Skill."
-        if definition.skill_name else
-        f"- {definition.label}: discover native plugin tools with tool_search namespace `{definition.plugin_namespace}` and use them."
-        for definition in definitions
-    )
-    return (
-        "The user explicitly mentioned these Vestry plugins:\n"
-        f"{mappings}\n"
-        "Use the referenced capabilities for this follow-up."
-    )
-
 
 def _provider_input_items(value: Any) -> list[dict[str, Any]]:
     """Normalize one provider request into the loop's canonical item list."""
@@ -201,211 +156,12 @@ def _provider_input_items(value: Any) -> list[dict[str, Any]]:
     return [{"role": "user", "content": str(value)}]
 
 
-def _semantic_frontier_value(
-    value: Any, snapshot: AttributionRunSnapshot | None
-) -> Any:
-    """Compare business observations, independently of proof hashes and vN aliases.
-
-    Only canonical evidence cells may discard their redundant presentation. Raw
-    tool output, unknown refs, source revisions, periods, entities and quote
-    timestamps keep their meaning. Integrity fingerprints are never changed.
-    """
-    index = ModelEvidenceReferenceIndex.from_snapshot(snapshot) if snapshot else None
-    evidence = index.evidence_by_reference if index else {}
-    sources = (
-        {source.source_id: source for source in snapshot.sources} if snapshot else {}
-    )
-    source_receipts = (
-        {
-            span.span_id: sources[span.source_id].metadata.get("execution_receipt")
-            for span in snapshot.evidence_spans
-            if span.source_id in sources
-        }
-        if snapshot
-        else {}
-    )
-    identities = {}
-    for ref, item in evidence.items():
-        raw = item.model_dump(mode="json")
-        semantic = {
-            key: raw[key]
-            for key in (
-                "tool_name",
-                "source",
-                "kind",
-                "label",
-                "quantity",
-                "literal",
-                "source_revision",
-                "locator",
-                "confidence",
-                "source_authority",
-                "metadata",
-            )
-        }
-        if item.source in {"market", "web", "user"}:
-            semantic["captured_at"] = raw["captured_at"]
-        metadata = raw["metadata"]
-        receipt = metadata.get("execution_receipt") or next(
-            (
-                source_receipts[span_id]
-                for span_id in item.source_span_ids
-                if source_receipts.get(span_id) is not None
-            ),
-            None,
-        )
-        if (
-            item.source == "calc"
-            and metadata.get("provenance_kind") == "execution_receipt"
-            and isinstance(receipt, Mapping)
-        ):
-            # The receipt hash proves this execution. Progress instead compares
-            # its unchanged program, input dependencies and published output.
-            # Keep the original receipt intact in the canonical evidence graph.
-            semantic["source_revision"] = {
-                key: value
-                for key, value in receipt.items()
-                if key
-                not in {
-                    "execution_id",
-                    "started_at",
-                    "finished_at",
-                    "duration_ms",
-                    "receipt_sha256",
-                }
-            }
-            semantic["metadata"] = {
-                key: value
-                for key, value in metadata.items()
-                if key not in {"execution_receipt", "source_content_hash"}
-            }
-        identities[ref] = (
-            "evidence:"
-            + hashlib.sha256(
-                json.dumps(
-                    semantic,
-                    sort_keys=True,
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                ).encode()
-            ).hexdigest()
-        )
-
-    def normalize(current: Any) -> Any:
-        if isinstance(current, Mapping):
-            ref = current.get("ref")
-            if isinstance(ref, str) and ref in evidence:
-                cell = model_evidence_cell(ref, evidence[ref].model_dump(mode="json"))
-                if all(
-                    current[key] == expected
-                    for key, expected in cell.items()
-                    if key in current
-                ):
-                    return {
-                        "evidence": identities[ref],
-                        **{
-                            key: normalize(item)
-                            for key, item in current.items()
-                            if key not in cell
-                        },
-                    }
-            return {key: normalize(item) for key, item in current.items()}
-        if isinstance(current, (list, tuple)):
-            return [normalize(item) for item in current]
-        if isinstance(current, str) and current.lstrip().startswith(("{", "[")):
-            try:
-                return normalize(json.loads(current))
-            except json.JSONDecodeError:
-                pass
-        return current
-
-    normalized = normalize(value)
-    refs = model_references_in(normalized)
-    return rebind_model_references(
-        normalized, {ref: identities.get(ref, ref) for ref in refs}
-    )
-
-
-def _tool_frontier_fingerprint(
-    calls: Sequence[BufferedToolCall],
-    outputs: Sequence[Mapping[str, Any]],
-    *,
-    snapshot: AttributionRunSnapshot | None = None,
-) -> str:
-    """Hash semantic tool work while excluding provider-generated identities."""
-
-    rejected_inputs: dict[str, dict[str, Any]] = {}
-    for output in outputs:
-        raw = output.get("output")
-        if not isinstance(raw, str):
-            continue
-        try:
-            payload = json.loads(raw)
-        except json.JSONDecodeError:
-            continue
-        if (
-            not isinstance(payload, dict)
-            or payload.get("error_code") != "tool_input_contract_invalid"
-        ):
-            continue
-        recovery = payload.get("recovery")
-        recovery = recovery if isinstance(recovery, dict) else {}
-        rejected_inputs[str(output.get("call_id"))] = {
-            "error_code": payload["error_code"],
-            "code": (
-                "invalid_arguments"
-                if recovery.get("code")
-                in {"invalid_arguments_json", "invalid_arguments_envelope"}
-                else recovery.get("code")
-            ),
-            "validation_path": recovery.get("validation_path"),
-            "validation_keyword": recovery.get("validation_keyword"),
-        }
-    semantic_outputs = [
-        rejected_inputs[str(output.get("call_id"))]
-        if str(output.get("call_id")) in rejected_inputs
-        else _semantic_frontier_value(
-            {
-                key: value
-                for key, value in output.items()
-                if key not in _VOLATILE_FRONTIER_OUTPUT_FIELDS
-            },
-            snapshot,
-        )
-        for output in outputs
-    ]
-    return hashlib.sha256(
-        json.dumps(
-            {
-                "calls": [
-                    {
-                        "tool": call.effective_tool_name,
-                        # Rephrasing prose or moving a JSON syntax error does
-                        # not repair the same invalid field. Successful work
-                        # still fingerprints its actual arguments and results.
-                        "arguments": rejected_inputs.get(
-                            call.call_id,
-                            _semantic_frontier_value(call.arguments, snapshot),
-                        ),
-                    }
-                    for call in calls
-                ],
-                "outputs": semantic_outputs,
-            },
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-            default=str,
-        ).encode("utf-8")
-    ).hexdigest()
-
-
 @dataclass(frozen=True, slots=True)
 class LoopProgressPolicy:
-    """High ceilings plus deterministic no-progress recovery for long intents."""
+    """Provider turn budget and bounded empty-response transport recovery."""
 
     max_provider_turns: int = 256
-    max_repeated_frontiers: int = 3
+    max_empty_responses: int = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -610,6 +366,10 @@ class _AssistantItemState:
     def text(self) -> str:
         return visible_stream_text(self.authored_text, completed=self.completed)
 
+    @property
+    def memory_citation(self) -> MemoryCitation | None:
+        return split_citation(self.authored_text)[1]
+
 
 def _assistant_preview_retractions(
     items: Mapping[str, _AssistantItemState],
@@ -637,6 +397,7 @@ def _assistant_preview_retractions(
 class RuntimeCompleted:
     response_id: str
     usage: dict[str, int]
+    output: BaseModel | None = field(default=None, compare=False, repr=False)
     response_items: tuple[ModelRolloutItem, ...] = field(
         default_factory=tuple,
         compare=False,
@@ -1073,7 +834,9 @@ class ModelToolLoop:
     ) -> list[dict[str, Any]] | None:
         if not self._execution_snapshot.wire_tools:
             return None
-        resolved_tools = self._execution_snapshot.provider_tools()
+        resolved_tools = self._execution_snapshot.provider_tools(
+            self._tool_runtime_state.discovered_capabilities
+        )
         if not resolved_tools:
             raise RuntimeError(
                 "Tool snapshot has wire declarations without provider request tools"
@@ -1158,22 +921,12 @@ class ModelToolLoop:
                 runtime_state=self._tool_runtime_state,
             )
         except ToolInvocationResolutionError as exc:
-            raw_ref = wire_arguments.get("tool_ref")
-            target = (
-                self._execution_snapshot.registry.resolve_ref(raw_ref)
-                if isinstance(raw_ref, str)
-                else None
-            )
+            target = self._execution_snapshot.registry.get(item.tool_name)
             target_name = target.name if target is not None else item.tool_name
             target_ref = (
                 target.tool_ref if target is not None else f"{target_name}@unresolved"
             )
-            target_arguments = wire_arguments.get("arguments")
-            normalized_arguments = (
-                dict(target_arguments)
-                if isinstance(target_arguments, dict)
-                else dict(wire_arguments)
-            )
+            normalized_arguments = dict(wire_arguments)
 
             async def _resolution_error_handler(
                 _arguments: dict[str, Any],
@@ -1356,8 +1109,7 @@ class ModelToolLoop:
                     "Tool result fetch rejected an evidence ref. Evidence refs bind "
                     "answer facts and cannot be fetched. Use only a tr_... id from "
                     "a prior tool_result_reference payload; for "
-                    "transaction pages, call ledger_transactions_query with "
-                    "pagination.next_cursor."
+                    "financial data, use VQL result references or a new scoped query."
                 ),
                 "reference_id": reference_id,
             }
@@ -1484,7 +1236,6 @@ class ModelToolLoop:
         frontier_guard: FrontierGuard | None = None,
         frontier_compactor: FrontierCompactor | None = None,
         text: dict[str, Any] | None = None,
-        tool_goal_complete: Callable[[], bool] | None = None,
         planning_gate_binding: (
             Callable[[], FinancialMissionBinding | None] | None
         ) = None,
@@ -1502,13 +1253,16 @@ class ModelToolLoop:
                 "planning_gate_binding provider"
             )
         current_input = input
+
         active_model = model
         rollout_scope = (
             metadata.get("run_id")
             if metadata is not None and metadata.get("run_id")
             else "runtime"
         )
-        ordered_rollout = OrderedRollout(run_id=rollout_scope)
+        ordered_rollout = OrderedRollout(
+            run_id=rollout_scope,
+        )
         current_previous_response_id = previous_response_id
         current_continuation_state = (
             dict(continuation_state) if continuation_state is not None else None
@@ -1623,30 +1377,21 @@ class ModelToolLoop:
                     compaction_initial_input
                 ).estimated_tokens,
             )
-        seen_frontier_fingerprints = set(
-            restored_loop_state.seen_frontier_fingerprints
-            if restored_loop_state is not None
-            else ()
+        empty_response_count = (
+            restored_loop_state.empty_response_count if restored_loop_state else 0
         )
-        repeated_frontier_count = (
-            restored_loop_state.repeated_frontier_count
-            if restored_loop_state is not None
-            else 0
-        )
-        answer_draft = restored_loop_state.answer_draft if restored_loop_state else None
         final_response_identity: dict[str, Any] | None = None
 
         async def _drain_pending_turn_input(
             *,
             provider_turn: int,
         ) -> list[ModelResponseItem]:
-            nonlocal repeated_frontier_count, answer_draft
+            nonlocal empty_response_count
             if pending_input_source is None:
                 return []
             accepted = await pending_input_source()
             accepted_items: list[ModelResponseItem] = []
             for pending in accepted:
-                plugin_instruction = _pending_plugin_skill_instruction(pending.input)
                 text_parts = [
                     str(item.get("text", ""))
                     for item in pending.input
@@ -1668,15 +1413,6 @@ class ModelToolLoop:
                     raise ValueError(
                         "accepted steer input has no provider-visible content"
                     )
-                if plugin_instruction is not None:
-                    accepted_items.append(
-                        response_item_from_message(
-                            role="system",
-                            content=plugin_instruction,
-                            run_id=rollout_scope,
-                            provider_turn=provider_turn,
-                        )
-                    )
                 accepted_items.append(
                     response_item_from_message(
                         role="user",
@@ -1687,9 +1423,7 @@ class ModelToolLoop:
                     )
                 )
             if accepted_items:
-                answer_draft = None
-                seen_frontier_fingerprints.clear()
-                repeated_frontier_count = 0
+                empty_response_count = 0
             return accepted_items
 
         def _loop_state_payload(*, next_turn_index: int) -> ResponsesLoopState:
@@ -1707,10 +1441,8 @@ class ModelToolLoop:
                     item.model_dump(mode="json", exclude_none=True)
                     for item in rollout_response_items
                 ),
-                seen_frontier_fingerprints=tuple(sorted(seen_frontier_fingerprints)),
-                repeated_frontier_count=repeated_frontier_count,
+                empty_response_count=empty_response_count,
                 visible_evidence_ids=tuple(sorted(visible_evidence_ids)),
-                answer_draft=answer_draft,
             )
 
         def _reset_recorded_item_ids() -> None:
@@ -1868,18 +1600,13 @@ class ModelToolLoop:
             return next_input, previous_response_id, continuation
 
         async def _recover_no_provider_output(completed: ResponseCompleted) -> None:
-            nonlocal repeated_frontier_count
+            nonlocal empty_response_count
             nonlocal \
                 current_input, \
                 current_previous_response_id, \
                 current_continuation_state, \
                 turn_index
-            fingerprint = "provider:no_action_or_answer"
-            if fingerprint in seen_frontier_fingerprints:
-                repeated_frontier_count += 1
-            else:
-                seen_frontier_fingerprints.add(fingerprint)
-                repeated_frontier_count = 1
+            empty_response_count += 1
             next_input = [
                 contextual_user_message(
                     source="runtime_provider_output_recovery",
@@ -1906,7 +1633,7 @@ class ModelToolLoop:
                 accepted_input=steered_input,
             )
             turn_index += 1
-            if repeated_frontier_count >= self._progress_policy.max_repeated_frontiers:
+            if empty_response_count >= self._progress_policy.max_empty_responses:
                 raise RuntimeError(
                     "Provider repeatedly returned no complete action or answer"
                 )
@@ -1941,69 +1668,13 @@ class ModelToolLoop:
                 ]
 
         while True:
-            if answer_draft is not None:
-                # Finish a draft checkpoint written by the retired selector.
-                # Resume through the same final verifier without another request.
-                draft = answer_draft
-                if frontier_guard is not None:
-                    await frontier_guard()
-                steered_input = await _drain_pending_turn_input(
-                    provider_turn=turn_index + 1
-                )
-                if steered_input:
-                    yield RuntimeAssistantMessage(
-                        item_id=draft.item_id,
-                        phase="final_answer",
-                        text=str(draft.content),
-                        output_index=draft.output_index,
-                        status="retracted",
-                    )
-                    (
-                        current_input,
-                        current_previous_response_id,
-                        current_continuation_state,
-                    ) = await _commit_frontier(
-                        next_input=[],
-                        completed=ResponseCompleted(
-                            response_id=current_previous_response_id
-                            or draft.response_id,
-                            usage={},
-                            continuation_state=current_continuation_state,
-                        ),
-                        next_turn_index=turn_index + 1,
-                        accepted_input=steered_input,
-                        allow_compaction=False,
-                    )
-                    turn_index += 1
-                    continue
-                final_text = str(draft.content)
-                yield RuntimeTextDelta(text=final_text)
-                yield RuntimeCompleted(
-                    response_id=draft.response_id,
-                    usage=accumulated_usage,
-                    response_items=tuple(rollout_response_items),
-                    final_response_identity=draft.model_dump(
-                        mode="json",
-                        exclude_none=True,
-                        include={
-                            "response_id",
-                            "item_id",
-                            "output_index",
-                            "provider_turn",
-                            "phase",
-                            "memory_citation",
-                        },
-                    ),
-                )
-                return
-            automation_finalization = self._tool_runtime_state.automation_finalization
-            if automation_finalization is not None:
+            final_body = self._tool_runtime_state.final_answer_markdown
+            if final_body is not None:
                 if current_previous_response_id is None:
                     raise RuntimeError(
                         "Server-owned finalization requires a committed tool frontier"
                     )
                 final_item_id = f"{rollout_scope}:assistant:{turn_index}:0"
-                final_body = automation_finalization.body_markdown.strip()
                 yield RuntimeAssistantMessageStart(
                     item_id=final_item_id,
                     phase="final_answer",
@@ -2242,9 +1913,8 @@ class ModelToolLoop:
                     buffered_prefix = state.control_prefix_buffer
                     state.control_prefix_buffer = ""
                     resolved_delta = _append_assistant_delta(state, buffered_prefix)
-                # The original answer owns the visible preview and final identity.
-                # Binding may annotate it, but its private JSON is never another
-                # answer. Keep the preview visible while verification completes.
+                if phase is None and not state.text:
+                    return ()
                 if state.published or state.retracted:
                     return (resolved_delta,) if resolved_delta is not None else ()
                 state.published = True
@@ -2366,7 +2036,7 @@ class ModelToolLoop:
                     phase="commentary",
                     text=state.text,
                     output_index=state.output_index,
-                    memory_citation=split_citation(state.authored_text)[1],
+                    memory_citation=state.memory_citation,
                 )
 
             def _register_final_candidate(
@@ -2531,6 +2201,7 @@ class ModelToolLoop:
 
             turn_queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
             provider_request_kwargs = dict(create_kwargs)
+            provider_request_kwargs["input"] = _provider_input_items(current_input)
             if provider_input_projector is not None:
                 provider_request_kwargs["input"] = await provider_input_projector(
                     _provider_input_items(provider_request_kwargs["input"])
@@ -2887,7 +2558,7 @@ class ModelToolLoop:
                             for state in assistant_items.values():
                                 if (
                                     state.phase is not None
-                                    or not state.text.strip()
+                                    or not state.raw_text.strip()
                                     or state.retracted
                                 ):
                                     continue
@@ -2967,22 +2638,22 @@ class ModelToolLoop:
                                 for event in _attempt_failure_cleanup(error=error):
                                     yield event
                                 raise RuntimeError(error)
-                        if (
-                            publish_phase == "commentary"
-                            or state.published
-                            or f"{state.text}{visible_text}".strip()
-                        ):
-                            for event in _publish_assistant_item(
-                                state,
-                                phase=publish_phase,
-                            ):
-                                yield event
                         if state.phase == "commentary":
                             ordered_rollout.note_commentary(
                                 provider_turn=turn_index,
                                 text=visible_text,
                             )
                         delta = _append_assistant_delta(state, visible_text)
+                        if (
+                            publish_phase == "commentary"
+                            or state.published
+                            or state.text.strip()
+                        ):
+                            for event in _publish_assistant_item(
+                                state,
+                                phase=publish_phase,
+                            ):
+                                yield event
                         if delta is not None:
                             yield delta
                         continue
@@ -3064,7 +2735,7 @@ class ModelToolLoop:
                                 phase="commentary",
                                 text=state.text,
                                 output_index=state.output_index,
-                                memory_citation=split_citation(state.authored_text)[1],
+                                memory_citation=state.memory_citation,
                             )
                         continue
 
@@ -3118,7 +2789,7 @@ class ModelToolLoop:
                         for state in assistant_items.values():
                             if (
                                 state.phase is None
-                                and state.text.strip()
+                                and state.raw_text.strip()
                                 and not state.retracted
                             ):
                                 for event in _publish_assistant_item(
@@ -3258,7 +2929,7 @@ class ModelToolLoop:
                 for state in assistant_items.values():
                     if (
                         state.phase is None
-                        and state.text.strip()
+                        and state.raw_text.strip()
                         and not state.retracted
                     ):
                         for event in _publish_assistant_item(
@@ -3270,7 +2941,7 @@ class ModelToolLoop:
                         state.phase == "final_answer"
                         and state.published
                         and not state.retracted
-                        and state.text.strip()
+                        and state.raw_text.strip()
                     ):
                         state.retracted = True
                         yield RuntimeAssistantMessage(
@@ -3309,12 +2980,12 @@ class ModelToolLoop:
                         continue
                     if (
                         state.phase is None
-                        and state.text.strip()
+                        and state.raw_text.strip()
                         and not state.retracted
                     ):
                         error = _register_final_candidate(
                             state,
-                            text=state.text,
+                            text=state.raw_text,
                         )
                         if error is not None:
                             for event in _attempt_failure_cleanup(error=error):
@@ -3347,12 +3018,12 @@ class ModelToolLoop:
                             selected_final_item = state
 
             for state in assistant_items.values():
-                _, citation = split_citation(state.authored_text)
+                citation = state.memory_citation
                 if citation is not None and self._memory_usage_recorder is not None:
                     await self._memory_usage_recorder(citation)
 
             if selected_final_item is not None:
-                _, citation = split_citation(selected_final_item.authored_text)
+                citation = selected_final_item.memory_citation
                 final_response_identity = {
                     "response_id": last_completed.response_id,
                     "item_id": selected_final_item.item_id,
@@ -3387,7 +3058,7 @@ class ModelToolLoop:
                         response_item_from_message(
                             role="assistant",
                             content=state.text,
-                            memory_citation=split_citation(state.authored_text)[1],
+                            memory_citation=state.memory_citation,
                             run_id=rollout_scope,
                             response_id=last_completed.response_id,
                             phase="commentary",
@@ -3498,14 +3169,7 @@ class ModelToolLoop:
             )
 
             if buffered_tool_calls:
-                visible_call_ids = tuple(
-                    call.call_id
-                    for call in buffered_tool_calls
-                    if not is_user_hidden_tool_call(
-                        tool_name=call.effective_tool_name,
-                        arguments=call.arguments,
-                    )
-                )
+                visible_call_ids = tuple(call.call_id for call in buffered_tool_calls)
                 work_update = ordered_rollout.begin_visible_tool_batch(
                     provider_turn=turn_index,
                     call_ids=visible_call_ids,
@@ -3794,61 +3458,7 @@ class ModelToolLoop:
             # non-retryable; keep the remaining capability surface available so
             # the model can recover with a different tool.
             if buffered_tool_calls and pending_tool_outputs:
-                frontier_fingerprint = _tool_frontier_fingerprint(
-                    buffered_tool_calls,
-                    pending_tool_outputs,
-                    snapshot=(
-                        self._attribution_snapshot_provider()
-                        if self._attribution_snapshot_provider
-                        else None
-                    ),
-                )
-                if frontier_fingerprint in seen_frontier_fingerprints:
-                    repeated_frontier_count += 1
-                else:
-                    seen_frontier_fingerprints.add(frontier_fingerprint)
-                    repeated_frontier_count = 1
-            if (
-                buffered_tool_calls
-                and pending_tool_outputs
-                and tool_goal_complete is not None
-                and tool_goal_complete()
-            ):
-                record_tool_output_items(
-                    pending_tool_outputs,
-                    calls=buffered_tool_calls,
-                    response_id=last_completed.response_id,
-                )
-                next_turn_index = turn_index + 1
-                next_input = _ordered_tool_outputs(
-                    pending_tool_outputs,
-                    calls=buffered_tool_calls,
-                )
-                steered_input = await _drain_pending_turn_input(
-                    provider_turn=next_turn_index,
-                )
-                (
-                    current_input,
-                    current_previous_response_id,
-                    current_continuation_state,
-                ) = await _commit_frontier(
-                    next_input=next_input,
-                    completed=last_completed,
-                    next_turn_index=next_turn_index,
-                    allow_compaction=bool(steered_input),
-                    accepted_input=steered_input,
-                )
-                if steered_input:
-                    turn_index = next_turn_index
-                    continue
-                yield RuntimeCompleted(
-                    response_id=last_completed.response_id,
-                    usage=accumulated_usage,
-                    response_items=tuple(rollout_response_items),
-                    final_response_identity=None,
-                )
-                return
-            if buffered_tool_calls and pending_tool_outputs:
+                empty_response_count = 0
                 record_tool_output_items(
                     pending_tool_outputs,
                     calls=buffered_tool_calls,
@@ -3858,57 +3468,45 @@ class ModelToolLoop:
                     pending_tool_outputs,
                     calls=buffered_tool_calls,
                 )
-                if terminal_tool_failure:
-                    next_input.append(
-                        contextual_user_message(
-                            source="runtime_tool_failure_recovery",
-                            content=(
-                                "One or more tool calls reported a non-retryable "
-                                "server-side output failure. Do not retry those "
-                                "failed calls. Other available tools remain usable; "
-                                "continue with a different capability when it can "
-                                "satisfy the request, otherwise answer from the "
-                                "successful evidence and state the unavailable "
-                                "capability."
-                            ),
-                        )
-                    )
                 next_turn_index = turn_index + 1
-                steered_input = await _drain_pending_turn_input(
-                    provider_turn=next_turn_index,
-                )
-                (
-                    current_input,
-                    current_previous_response_id,
-                    current_continuation_state,
-                ) = await _commit_frontier(
-                    next_input=next_input,
-                    completed=last_completed,
-                    next_turn_index=next_turn_index,
-                    allow_compaction=(
-                        self._tool_runtime_state.automation_finalization is None
-                    ),
-                    accepted_input=steered_input,
-                )
-                if (
-                    repeated_frontier_count
-                    >= self._progress_policy.max_repeated_frontiers
-                ):
-                    rejected = any(
-                        isinstance(event, SchedulerToolResult)
-                        and event.outcome.kind.value == "input_rejected"
-                        for result in completed_turn_results
-                        for event in result.events
-                    )
-                    raise RuntimeError(
-                        "Unable to complete this request after repeated "
-                        "invalid tool requests. "
-                        "The rejected calls were not executed."
-                        if rejected
-                        else (
-                            "Unable to complete this request after repeated "
-                            "tool calls without progress."
+                steered_input = ()
+                allow_compaction = False
+                try:
+                    if terminal_tool_failure:
+                        next_input.append(
+                            contextual_user_message(
+                                source="runtime_tool_failure_recovery",
+                                content=(
+                                    "One or more tool calls reported a non-retryable "
+                                    "server-side output failure. Do not retry those "
+                                    "failed calls. Other available tools remain "
+                                    "usable; "
+                                    "continue with a different capability when it can "
+                                    "satisfy the request, otherwise answer from the "
+                                    "successful evidence and state the unavailable "
+                                    "capability."
+                                ),
+                            )
                         )
+                    steered_input = await _drain_pending_turn_input(
+                        provider_turn=next_turn_index,
+                    )
+                    allow_compaction = (
+                        self._tool_runtime_state.final_answer_markdown is None
+                    )
+                finally:
+                    # Finalization may await more VQL work, then fail. Persist
+                    # those completed observations with this tool frontier too.
+                    (
+                        current_input,
+                        current_previous_response_id,
+                        current_continuation_state,
+                    ) = await _commit_frontier(
+                        next_input=next_input,
+                        completed=last_completed,
+                        next_turn_index=next_turn_index,
+                        allow_compaction=allow_compaction,
+                        accepted_input=steered_input,
                     )
                 turn_index = next_turn_index
                 continue

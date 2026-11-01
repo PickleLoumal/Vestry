@@ -199,6 +199,8 @@ def _deepseek_responses_declarations(
         thawed = thaw_json_value(tool)
         if not isinstance(thawed, dict):
             raise TypeError("provider tool declaration must be a JSON object")
+        if tool_type == "function":
+            thawed["strict"] = False
         projected.append(thawed)
     return projected
 

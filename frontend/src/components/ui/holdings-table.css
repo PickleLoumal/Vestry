@@ -81,6 +81,16 @@
   background: var(--muted);
   font-size: var(--vestry-type-normal-size);
 }
+/* Let the matrix's complete amounts size its columns and card together. The
+   page owns horizontal scrolling, so keep sticky headers out of a new scrollport. */
+.vestry-category-matrix {
+  container-type: normal;
+  width: max-content;
+  min-width: max(100%, 1160px);
+}
+.vestry-category-matrix .vestry-holdings-table {
+  table-layout: auto;
+}
 .vestry-holdings-sort {
   display: inline-flex;
   align-items: center;

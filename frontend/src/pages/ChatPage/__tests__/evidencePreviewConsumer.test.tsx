@@ -19,13 +19,13 @@ it('resolves public aliases and model references to the same evidence', () => {
   expect(resolveLiveEvidenceReferences('v999,e_missing', index)).toEqual([])
 })
 
-it.each(['answer', 'commentary', 'tool'] as const)('renders Python lexer output in %s without blessing an incorrect authored amount', (surface) => {
-  const source = { kind: 'preview' as const, itemId: 'lexer-item', revealOrigin: 'immediate' as const, markdown: fixture.normalized, liveEvidence: evidence }
+it.each(['answer', 'commentary', 'tool'] as const)('renders original Markdown in %s without blessing an incorrect authored amount', (surface) => {
+  const source = { kind: 'preview' as const, itemId: 'native-item', revealOrigin: 'immediate' as const, markdown: fixture.raw, liveEvidence: evidence }
   const view = render(surface === 'answer'
     ? <AttributedAnswerRenderer source={source} />
     : surface === 'commentary'
-      ? <StreamingAgentMessage markdown={fixture.normalized} isStreaming={false} liveEvidence={evidence} />
-      : <EvidenceMarkdownInline markdown={fixture.normalized} liveEvidence={evidence} />)
+      ? <StreamingAgentMessage markdown={fixture.raw} isStreaming={false} liveEvidence={evidence} />
+      : <EvidenceMarkdownInline markdown={fixture.raw} liveEvidence={evidence} />)
   const values = [...view.container.querySelectorAll('[data-evidence-id]')]
   expect(values).toHaveLength(2)
   expect(values[0]).toHaveTextContent('HKD -99.00')
@@ -63,4 +63,31 @@ it.skipIf(!capturePath)('resolves all 113 captured public value aliases before c
     expect(node).toHaveAttribute('data-claim-status', 'pending')
   }
   store.clearAll()
+})
+
+
+it.each(['answer', 'commentary', 'tool'] as const)('resolves native coordinates intact in %s', surface => {
+  const source = structuredClone(evidence[0])
+  const manifest = structuredClone(evidence[0])
+  manifest.model_ref = 'v2'
+  manifest.handle.alias = 'e_result'
+  manifest.item.evidence_id = 'result-evidence'
+  manifest.item.metadata.vql_result = {
+    presentation_id: 'a'.repeat(32), rows: [{ cells: { 'amount/net': source.item.locator } }],
+    evidence_bindings: { [source.item.locator]: source.item.evidence_id },
+  }
+  const refs = [source, manifest]
+  const coordinate = `vql://results/${'a'.repeat(32)}#/rows/0/amount~1net`
+  const index = createLiveEvidenceIndex(refs)
+  expect(index.get(coordinate)).toBe(source)
+  expect(index.get(coordinate.replace('/rows/0/', '/rows/1/'))).toBeUndefined()
+  const markdown = `Balance [value:${coordinate}].`
+  const view = render(surface === 'answer'
+    ? <AttributedAnswerRenderer source={{ kind: 'preview', itemId: 'native-ref', revealOrigin: 'immediate', markdown, liveEvidence: refs }} />
+    : surface === 'commentary'
+      ? <StreamingAgentMessage markdown={markdown} isStreaming={false} liveEvidence={refs} />
+      : <EvidenceMarkdownInline markdown={markdown} liveEvidence={refs} />)
+  expect(view.container.querySelector('[data-evidence-id]')).toHaveAttribute('data-evidence-id', source.item.evidence_id)
+  expect(view.container).toHaveTextContent('HKD 10.00')
+  expect(view.container).not.toHaveTextContent('vql://')
 })

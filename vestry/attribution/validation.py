@@ -10,7 +10,7 @@ from __future__ import annotations
 import decimal
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal, DecimalException
 from itertools import pairwise
@@ -43,11 +43,10 @@ from vestry.attribution.contracts import (
     table_claim_contexts,
 )
 from vestry.attribution.formula_semantics import (
-    contextual_quantity_signatures,
+    declared_quantity_signature,
     evaluate_decimal_expression,
     infer_formula_quantity_signature,
     quantity_signature,
-    quantity_signatures_compatible,
 )
 from vestry.attribution.quantity_parser import (
     ParsedVisibleQuantity,
@@ -59,7 +58,6 @@ from vestry.attribution.quantity_parser import (
 from vestry.attribution.quantity_parser import (
     normalize_visible_unit as _normalize_unit,
 )
-from vestry.canonical_json import canonical_json_hash
 
 # CanonicalQuantity stores percentages with canonical_unit "percent"; visible
 # prose renders them with the "%" sign.
@@ -149,12 +147,11 @@ def validate_attribution(
     *,
     document: AnswerDocument,
     attribution: AttributionGraphSnapshot,
+    on_progress: Callable[[int, int], None] | None = None,
 ) -> AttributionValidationReport:
-    """Validate a complete answer without fuzzy matching or LLM calls."""
+    """Validate answer semantics after its owning contracts decode or seal it."""
 
     issues = _IssueCollector(attribution.issues)
-    # The typed document and graph already validate their content hashes on
-    # construction/deserialization. Guardian checks evidence semantics here.
     if document.document_id != attribution.document_id:
         issues.add("DOCUMENT_ID_MISMATCH", "Document and attribution IDs differ.")
     if document.revision != attribution.revision:
@@ -215,7 +212,9 @@ def validate_attribution(
         issues,
     )
 
-    leaves, mentions, terminal_citations = _document_index(document, evidence, issues)
+    leaves, mentions, terminal_citations = _document_index(
+        document, evidence, issues, attribution.edges
+    )
     leaves_by_container = _leaf_container_index(leaves)
     _validate_claim_span_closure(
         claims=claims,
@@ -227,6 +226,7 @@ def validate_attribution(
     )
     _validate_mention_edge_closure(
         mentions=mentions,
+        on_progress=on_progress,
         evidence=evidence,
         evidence_spans=evidence_spans,
         claims=claims,
@@ -299,7 +299,7 @@ def binding_target_analysis(
     answer_spans = _unique_index(
         attribution.answer_spans, "span_id", "DUPLICATE_ANSWER_SPAN_ID", issues
     )
-    leaves, _, _ = _document_index(document, evidence, issues)
+    leaves, _, _ = _document_index(document, evidence, issues, attribution.edges)
     for assessment in attribution.assessments:
         _add_uncited_assessment_issue(assessment, issues)
     quantities = _validate_bare_quantities(
@@ -334,7 +334,9 @@ def literal_integer_ranges(
     rule used by bare-quantity validation; they are not financial value proofs.
     """
     evidence = {item.evidence_id: item for item in attribution.evidence}
-    leaves, _, _ = _document_index(document, evidence, _IssueCollector())
+    leaves, _, _ = _document_index(
+        document, evidence, _IssueCollector(), attribution.edges
+    )
     literals = _claim_literal_texts(attribution.edges, evidence)
     for claim_id, texts in (selected_literals_by_claim or {}).items():
         literals[claim_id].update(texts)
@@ -365,10 +367,6 @@ def _unique_index(items, attribute, code, issues):
             continue
         result[identity] = item
     return result
-
-
-def _canonical_hash(payload: object) -> str:
-    return canonical_json_hash(payload)
 
 
 def _walk_blocks(blocks: tuple[AnswerBlock, ...]):
@@ -407,13 +405,26 @@ def _visible_text(inline: InlineNode, evidence: dict[str, EvidenceItem]) -> str:
         return inline.value
     if isinstance(inline, EvidenceValueInline):
         item = evidence.get(inline.evidence_id)
-        return item.display_value if item is not None else ""
+        return (
+            inline.display_value
+            if inline.display_value is not None
+            else item.display_value
+            if item is not None
+            else ""
+        )
     if isinstance(inline, SoftBreakInline | HardBreakInline):
         return "\n"
     return ""
 
 
-def _document_index(document, evidence, issues):
+def _document_index(document, evidence, issues, edges=()):
+    evidence_edges = {edge.edge_id: edge for edge in edges}
+    value_bindings = {
+        node_id: (binding.evidence_id, edge.claim_id, edge.edge_id)
+        for edge in edges
+        for binding in edge.bindings
+        for node_id in binding.value_mention_ids
+    }
     block_ids: set[str] = set()
     leaves: dict[str, _Leaf] = {}
     mentions: dict[str, _Mention] = {}
@@ -451,13 +462,36 @@ def _document_index(document, evidence, issues):
                         inline.citation_group_id, inline.node_id
                     )
                     continue
-                if not isinstance(inline, EvidenceValueInline):
+                if isinstance(inline, EvidenceValueInline):
+                    mention_id = inline.mention_id
+                    evidence_id, claim_id, edge_id = (
+                        inline.evidence_id,
+                        inline.claim_id,
+                        inline.edge_id,
+                    )
+                elif (
+                    isinstance(inline, TextInline) and inline.node_id in value_bindings
+                ):
+                    mention_id = inline.node_id
+                    evidence_id, claim_id, edge_id = value_bindings[inline.node_id]
+                else:
                     continue
                 mention = _Mention(
-                    mention_id=inline.mention_id,
-                    evidence_ids=frozenset((inline.evidence_id,)),
-                    claim_id=inline.claim_id,
-                    edge_id=inline.edge_id,
+                    mention_id=mention_id,
+                    evidence_ids=frozenset(
+                        (
+                            evidence_id,
+                            *(
+                                binding.evidence_id
+                                for binding in evidence_edges[edge_id].bindings
+                                if mention_id in binding.value_mention_ids
+                            ),
+                        )
+                        if edge_id in evidence_edges
+                        else (evidence_id,)
+                    ),
+                    claim_id=claim_id,
+                    edge_id=edge_id,
                     node_id=inline.node_id,
                 )
                 if mention.mention_id in mentions:
@@ -639,7 +673,7 @@ def _validate_non_overlapping_spans(spans, leaves, issues) -> None:
 
 
 def _validate_mention_edge_closure(
-    *, mentions, evidence, evidence_spans, claims, edges, issues
+    *, mentions, evidence, evidence_spans, claims, edges, issues, on_progress=None
 ):
     bound_occurrences: defaultdict[str, list[tuple[str, str, str]]] = defaultdict(list)
     for edge in edges.values():
@@ -694,7 +728,10 @@ def _validate_mention_edge_closure(
                         claim_id=edge.claim_id,
                         evidence_id=binding.evidence_id,
                     )
-                if set(binding.evidence_span_ids) - set(evidence_spans):
+                if any(
+                    span_id not in evidence_spans
+                    for span_id in binding.evidence_span_ids
+                ):
                     issues.add(
                         "ORPHAN_EVIDENCE_LOCALIZATION",
                         (
@@ -709,8 +746,13 @@ def _validate_mention_edge_closure(
                     (edge.edge_id, edge.claim_id, binding.evidence_id)
                 )
 
-    for mention in mentions.values():
-        missing = mention.evidence_ids - set(evidence)
+    total = len(mentions)
+    if on_progress is not None:
+        on_progress(0, total)
+    for checked, mention in enumerate(mentions.values(), 1):
+        missing = any(
+            evidence_id not in evidence for evidence_id in mention.evidence_ids
+        )
         if missing:
             issues.add(
                 "ORPHAN_EVIDENCE_REFERENCE",
@@ -741,6 +783,8 @@ def _validate_mention_edge_closure(
                 claim_id=mention.claim_id,
                 mention_id=mention.mention_id,
             )
+        if on_progress is not None:
+            on_progress(checked, total)
     for mention_id, occurrences in bound_occurrences.items():
         if mention_id not in mentions:
             issues.add(
@@ -844,7 +888,7 @@ def _validate_citation_groups(
                 "Citation group "
                 f"{group.citation_group_id} contains another claim's edge.",
             )
-        if set(group.claim_ids) - set(claims):
+        if any(claim_id not in claims for claim_id in group.claim_ids):
             issues.add(
                 "ORPHAN_CITATION_GROUP_CLAIM",
                 f"Citation group {group.citation_group_id} references a missing claim.",
@@ -852,7 +896,7 @@ def _validate_citation_groups(
         bound_evidence = {
             binding.evidence_id for edge in group_edges for binding in edge.bindings
         }
-        if bound_evidence - set(evidence):
+        if any(evidence_id not in evidence for evidence_id in bound_evidence):
             issues.add(
                 "ORPHAN_CITATION_GROUP_EVIDENCE",
                 f"Citation group {group.citation_group_id} resolves missing evidence.",
@@ -935,7 +979,7 @@ def _validate_assessments(attribution, claims, edges, issues):
                 f"Assessment {assessment.assessment_id} references missing claim.",
                 claim_id=assessment.claim_id,
             )
-        if set(assessment.edge_ids) - set(edges):
+        if any(edge_id not in edges for edge_id in assessment.edge_ids):
             issues.add(
                 "ORPHAN_ASSESSMENT_EDGE",
                 f"Assessment {assessment.assessment_id} references missing edges.",
@@ -1111,26 +1155,6 @@ def _validate_sources(evidence, evidence_spans, sources, issues):
                     evidence_id=item.evidence_id,
                     span_id=span_id,
                 )
-            if getattr(span, "kind", None) == "structured":
-                value_payload = (
-                    item.quantity.model_dump(mode="json")
-                    if item.quantity is not None
-                    else (
-                        item.literal.model_dump(mode="json")
-                        if item.literal is not None
-                        else item.display_value
-                    )
-                )
-                if span.value_hash != _canonical_hash(value_payload):
-                    issues.add(
-                        "SOURCE_VALUE_HASH_MISMATCH",
-                        (
-                            f"Evidence {item.evidence_id} and structured span "
-                            "values differ."
-                        ),
-                        evidence_id=item.evidence_id,
-                        span_id=span_id,
-                    )
 
 
 def _validate_quantities(items: Iterable[EvidenceItem], issues) -> None:
@@ -1226,11 +1250,23 @@ def _claim_literal_ranges(
     literals_by_claim,
     *,
     entity_names_by_evidence=None,
+    value_bindings=(),
 ):
     claim_by_leaf: dict[str, str] = {}
     literal_ranges_by_leaf: dict[str, list[tuple[int, int]]] = defaultdict(list)
     source_names = entity_names_by_evidence or {}
     entity_names = {name for names in source_names.values() for name in names}
+    inline_nodes = {
+        leaf.inline.mention_id: leaf.inline.node_id
+        for leaf in leaves.values()
+        if isinstance(leaf.inline, EvidenceValueInline)
+    }
+    values_by_node = {
+        inline_nodes.get(node_id, node_id): binding.evidence_id
+        for edge in value_bindings
+        for binding in edge.bindings
+        for node_id in binding.value_mention_ids
+    }
     for span in answer_spans:
         start = leaves.get(span.start.leaf_id)
         end = leaves.get(span.end.leaf_id)
@@ -1239,6 +1275,11 @@ def _claim_literal_ranges(
         owned = _leaves_in_range(leaves_by_container, start, end)
         for leaf in owned:
             claim_by_leaf.setdefault(leaf.inline.node_id, span.claim_id)
+        # Only authored text/link leaves are checked for bare quantities.
+        # Native evidence cells already have exact value identities; searching
+        # every source name for each such cell repeats irrelevant text work.
+        if not any(isinstance(leaf.inline, TextInline | LinkInline) for leaf in owned):
+            continue
         literal_texts = literals_by_claim.get(span.claim_id, ())
         if not literal_texts and not entity_names:
             continue
@@ -1263,8 +1304,8 @@ def _claim_literal_ranges(
         for name in sorted(entity_names):
             for begin, finish in source_entity_spans(text, (name,)):
                 if all(
-                    not isinstance(leaves[node_id].inline, EvidenceValueInline)
-                    or name in source_names.get(leaves[node_id].inline.evidence_id, ())
+                    node_id not in values_by_node
+                    or name in source_names.get(values_by_node[node_id], ())
                     for node_id, offset, _, length in offsets
                     if begin < offset + length and finish > offset
                 ):
@@ -1301,11 +1342,53 @@ def _validate_bare_quantities(
         answer_spans.values(),
         leaves_by_container,
         _claim_literal_texts(edges, evidence),
+        value_bindings=edges,
         entity_names_by_evidence={
             evidence_id: source_entity_names((item,))
             for evidence_id, item in evidence.items()
         },
     )
+    source_literal_values = {
+        node_id: item.display_value
+        for edge in edges
+        for binding in edge.bindings
+        if (item := evidence.get(binding.evidence_id)) is not None
+        and item.literal is not None
+        for node_id in binding.value_mention_ids
+    }
+    # Headings contain structural ordinals and calendar labels. Parse their
+    # complete inline text once so a formatting/claim split such as "4." +
+    # " Overview" does not turn a layout ordinal into a financial quantity.
+    heading_quantities = {}
+    for container in leaves_by_container.values():
+        if not container or container[0].block_id not in heading_block_ids:
+            continue
+        # Native value nodes already own their quantities. Keep offsets but
+        # exclude those values from the scan of authored text around them.
+        text = "".join(
+            " " * len(leaf.visible_text)
+            if isinstance(leaf.inline, EvidenceValueInline)
+            else leaf.visible_text
+            for leaf in container
+        )
+        quantities = parse_visible_quantities(text)
+        offset = 0
+        for leaf in container:
+            right = offset + len(leaf.visible_text)
+            heading_quantities[leaf.inline.node_id] = tuple(
+                ParsedVisibleQuantity(
+                    surface=q.surface,
+                    decimal_value=q.decimal_value,
+                    unit=q.unit,
+                    start=max(0, q.start - offset),
+                    end=min(right, q.end) - offset,
+                    scale=q.scale,
+                    granularity=q.granularity,
+                )
+                for q in quantities
+                if q.start < right and q.end > offset
+            )
+            offset = right
     quantities_by_leaf = {}
     line_starts: dict[str, bool] = {}
     for leaf in sorted(
@@ -1321,17 +1404,24 @@ def _validate_bare_quantities(
             line_starts[leaf.container_id] = False
         if not isinstance(inline, TextInline | LinkInline):
             continue
+        if source_literal_values.get(inline.node_id) == inline.text:
+            continue
         # The compiler has already established the canonical claim spans.
         # Layout labels outside those spans, and heading text owned by the
         # Markdown AST, are structural rather than unattributed claims.
-        if inline.node_id not in claim_by_leaf or leaf.block_id in heading_block_ids:
+        heading = leaf.block_id in heading_block_ids
+        if inline.node_id not in claim_by_leaf and not heading:
             continue
         quantities = tuple(
             quantity
-            for quantity in parse_visible_quantities(
-                inline.text,
-                in_code="code" in inline.marks,
-                at_line_start=at_line_start,
+            for quantity in (
+                heading_quantities[inline.node_id]
+                if heading
+                else parse_visible_quantities(
+                    inline.text,
+                    in_code="code" in inline.marks,
+                    at_line_start=at_line_start,
+                )
             )
             if not any(
                 left <= quantity.start and quantity.end <= right
@@ -1355,6 +1445,7 @@ def _validate_bare_quantities(
 
 def _validate_formulas(*, formulas, evidence, edges, issues):
     outputs: dict[str, FormulaRecord] = {}
+    invocations = {}
     for formula in formulas:
         previous = outputs.get(formula.output_evidence_id)
         if previous is not None:
@@ -1379,12 +1470,6 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
                 f"Formula {formula.formula_id} output is not calculation evidence.",
                 evidence_id=formula.output_evidence_id,
             )
-        if len(set(formula.input_evidence_ids)) != len(formula.input_evidence_ids):
-            issues.add(
-                "FORMULA_DUPLICATE_INPUT",
-                f"Formula {formula.formula_id} repeats an input evidence ID.",
-                evidence_id=formula.output_evidence_id,
-            )
         if any(item is None for item in inputs):
             issues.add(
                 "FORMULA_MISSING_INPUT",
@@ -1392,7 +1477,45 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
                 evidence_id=formula.output_evidence_id,
             )
             continue
-        if output.quantity is None:
+        if formula.kind in {
+            "date_bucket",
+            "literal_extremum",
+            "domain_function",
+            "period_equivalent",
+        }:
+            from vestry.attribution.domain_functions import verify_domain_function
+            from vestry.attribution.formula_semantics import verify_period_equivalent
+            from vestry.attribution.literal_aggregates import verify_literal_extremum
+            from vestry.attribution.temporal import verify_date_bucket
+
+            try:
+                matches = (
+                    verify_date_bucket(formula, output, inputs[0])
+                    if formula.kind == "date_bucket"
+                    else verify_period_equivalent(formula, output, inputs[0])
+                    if formula.kind == "period_equivalent"
+                    else verify_domain_function(formula, output, inputs, invocations)
+                    if formula.kind == "domain_function"
+                    else verify_literal_extremum(formula, output, inputs)
+                )
+            except (ValueError, KeyError, TypeError) as exc:
+                issues.add(
+                    "FORMULA_EVALUATION_ERROR",
+                    str(exc),
+                    evidence_id=formula.output_evidence_id,
+                )
+            else:
+                if not matches:
+                    issues.add(
+                        "FORMULA_RESULT_MISMATCH",
+                        "Calculation differs from its declared inputs and operation.",
+                        evidence_id=formula.output_evidence_id,
+                    )
+            continue
+        output_is_null = (
+            output.literal is not None and output.literal.datatype == "null"
+        )
+        if output.quantity is None and not output_is_null:
             issues.add(
                 "FORMULA_NON_NUMERIC_EVIDENCE",
                 (f"Formula {formula.formula_id} requires a canonical output quantity."),
@@ -1441,6 +1564,40 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
                 ),
                 evidence_id=formula.output_evidence_id,
             )
+        if result is None or output_is_null:
+            if result is not None or not output_is_null:
+                issues.add(
+                    "FORMULA_RESULT_MISMATCH",
+                    "Calculation's finite or undefined state differs from its inputs.",
+                    evidence_id=formula.output_evidence_id,
+                )
+            # The expression and finite operand identities still determine its
+            # output type even when the equation has no finite real solution.
+            try:
+                output_type = (
+                    output.metadata["quantity_type"] if output_is_null else None
+                )
+                infer_formula_quantity_signature(
+                    formula.expression,
+                    tuple(quantity_signature(item.quantity) for item in inputs),
+                    output_signature=(
+                        *declared_quantity_signature(
+                            unit=output_type["unit"],
+                            currency=output_type.get("currency"),
+                            per_unit=output_type.get("per_unit"),
+                        )[:4],
+                        output_type.get("measure"),
+                    )
+                    if output_is_null
+                    else quantity_signature(output.quantity),
+                )
+            except (KeyError, ValueError) as exc:
+                issues.add(
+                    "FORMULA_QUANTITY_IDENTITY_MISMATCH",
+                    f"Formula {formula.formula_id} mixes quantity identities: {exc}.",
+                    evidence_id=formula.output_evidence_id,
+                )
+            continue
         # Re-evaluate at full Decimal precision and compare at the canonical
         # output's declared precision. Visible rounding is validated separately
         # as a presentation transform and never replaces this formula identity.
@@ -1461,22 +1618,12 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
                 ),
                 evidence_id=formula.output_evidence_id,
             )
-        input_signatures = contextual_quantity_signatures(
-            formula.expression,
-            tuple(item.quantity for item in inputs),
-            tuple(bool(item.metadata.get("source_text_locator")) for item in inputs),
-            output_unit=output.quantity.canonical_unit,
-            output_currency=output.quantity.currency,
-            output_per_unit=output.quantity.per_unit,
-        )
+        input_signatures = tuple(quantity_signature(item.quantity) for item in inputs)
         output_signature = quantity_signature(output.quantity)
         try:
-            inferred_signature = infer_formula_quantity_signature(
+            infer_formula_quantity_signature(
                 formula.expression,
                 input_signatures,
-                simulation_literals=output.metadata.get("analysis_value_kind")
-                == "simulation",
-                output_per_unit=output.quantity.per_unit,
                 output_signature=output_signature,
             )
         except ValueError as exc:
@@ -1485,19 +1632,6 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
                 f"Formula {formula.formula_id} mixes quantity identities: {exc}.",
                 evidence_id=formula.output_evidence_id,
             )
-        else:
-            if not quantity_signatures_compatible(
-                inferred_signature,
-                output_signature,
-            ):
-                issues.add(
-                    "FORMULA_QUANTITY_IDENTITY_MISMATCH",
-                    (
-                        f"Formula {formula.formula_id} output quantity identity "
-                        "does not match its dimensionally inferred result."
-                    ),
-                    evidence_id=formula.output_evidence_id,
-                )
 
     _detect_formula_cycles(outputs, issues)
     uncertain = {
@@ -1563,38 +1697,21 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
 
 
 def _detect_formula_cycles(outputs: dict[str, FormulaRecord], issues) -> None:
-    state: dict[str, int] = {}
-    path: list[str] = []
-    reported: set[frozenset[str]] = set()
+    from graphlib import CycleError, TopologicalSorter
 
-    def visit(evidence_id: str) -> None:
-        status = state.get(evidence_id, 0)
-        if status == 2:
-            return
-        if status == 1:
-            start = path.index(evidence_id)
-            cycle = frozenset(path[start:])
-            if cycle not in reported:
-                reported.add(cycle)
-                issues.add(
-                    "FORMULA_CYCLE",
-                    "Formula dependency graph contains a cycle: "
-                    + " -> ".join((*path[start:], evidence_id))
-                    + ".",
-                    evidence_id=evidence_id,
-                )
-            return
-        state[evidence_id] = 1
-        path.append(evidence_id)
-        formula = outputs[evidence_id]
-        for dependency in formula.input_evidence_ids:
-            if dependency in outputs:
-                visit(dependency)
-        path.pop()
-        state[evidence_id] = 2
-
-    for evidence_id in outputs:
-        visit(evidence_id)
+    graph = {
+        key: tuple(i for i in formula.input_evidence_ids if i in outputs)
+        for key, formula in outputs.items()
+    }
+    try:
+        TopologicalSorter(graph).prepare()
+    except CycleError as exc:
+        cycle = exc.args[1]
+        issues.add(
+            "FORMULA_CYCLE",
+            "Formula dependency graph contains a cycle: " + " -> ".join(cycle) + ".",
+            evidence_id=cycle[0],
+        )
 
 
 __all__ = [

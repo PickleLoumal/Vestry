@@ -23,6 +23,8 @@ from pydantic import (
     model_validator,
 )
 
+from vestry.analysis_runtime.tabular import TableProfile
+
 _WIRE_CONFIG = ConfigDict(strict=True, extra="forbid")
 RequestId = StrictStr | StrictInt
 
@@ -72,6 +74,7 @@ class ChatAttachmentReferenceModel(BaseModel):
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     byte_length: int = Field(alias="byteLength", ge=0)
     content_href: str = Field(alias="contentHref", min_length=1, max_length=1024)
+    table: TableProfile | None = None
 
 
 class ImageUserInputModel(ChatAttachmentReferenceModel):

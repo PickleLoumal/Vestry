@@ -12,6 +12,7 @@ import type { CategoryCreateRequestCategoryType } from './categoryCreateRequestC
  */
 export interface CategoryCreateRequest {
   /**
+   * Name within an income/expense type and parent. Different types or parents may share the same name; returned IDs identify each category.
    * @minLength 1
    * @maxLength 255
    */

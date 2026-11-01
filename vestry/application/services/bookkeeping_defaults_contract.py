@@ -8,6 +8,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from vestry.temporal_types import BusinessDate
+
 BookkeepingConfidence = Literal["none", "low", "medium", "high"]
 BookkeepingMatchStrategy = Literal[
     "none",
@@ -53,7 +55,7 @@ class BookkeepingMatchedTransaction(BaseModel):
     description: str
     amount: str
     currency: str = Field(pattern=r"^[A-Z]{3}$")
-    date: str
+    date: BusinessDate
     score: float | None = Field(default=None, ge=0, le=1)
     source_account_id: str | None = None
     source_account: str | None = None
@@ -97,7 +99,7 @@ class BookkeepingDefaultsResult(BaseModel):
     candidate_source: BookkeepingCandidateSource
     tag_confidence: BookkeepingConfidence
     ledger_id: str = Field(min_length=1)
-    as_of: str
+    as_of: BusinessDate
     scope_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
     source_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
 
@@ -140,15 +142,10 @@ def validate_bookkeeping_defaults_result(payload: Any) -> dict[str, Any]:
     return BookkeepingDefaultsResult.model_validate(payload).model_dump(mode="json")
 
 
-def bookkeeping_defaults_output_schema() -> dict[str, Any]:
-    return BookkeepingDefaultsResult.model_json_schema()
-
-
 __all__ = [
     "BookkeepingCandidateSource",
     "BookkeepingConfidence",
     "BookkeepingDefaultsResult",
     "BookkeepingMatchStrategy",
-    "bookkeeping_defaults_output_schema",
     "validate_bookkeeping_defaults_result",
 ]

@@ -1,59 +1,48 @@
 ---
 title: Set up your workspace
-description: Establish your profile, providers, accounts, categories, and monthly cash flow, then resume saved progress.
-lastUpdated: 2026-10-17
+description: Sign in, establish accounts and categories, and check your financial starting point.
+lastUpdated: 2026-11-01
 ---
 
-After sign-in, first-time setup opens at `/onboarding`. New setup starts from a blank workspace. The former upload-or-blank choice and Settings CSV import page are no longer available. After setup, attach PDF or CSV statements in [Chat](/docs/vestry-intelligence/statement-review) to review them against your records.
-
-## Before you begin
-
-Have current account balances, native currencies, and any card statement information ready. Reporting currency is the common unit for summaries; it does not change account or transaction currencies.
+After sign-in, first-time setup opens automatically. Have your current account balances, account currencies, and any credit-card statement information ready. Your reporting currency is the common unit for summaries; each account keeps its native currency.
 
 ## Complete setup
 
-1. Enter your preferred name, confirm the timezone, and optionally upload your own profile image.
-2. On **Connect your AI providers**, configure both the **TypeSafe API key (Jev)** and **DeepSeek API key**. Both displayed providers must be configured before continuing; newly entered keys are verified before saving. There is no **Set up later** action in this step. Keep keys out of Chat.
-3. Add accounts and check type, currency, balance, and liquidity or debt classification. Use issuer information for cards and any seed statement.
-4. Choose a category template. Hover or focus a template to preview its tree; click to select it. The selected template determines what you confirm.
-5. Enter monthly take-home income, all-in expenses, and income stability in reporting currency.
-6. Review the financial picture and any remaining preferred-name confirmation. The current setup does not require age, gender, occupation, or employment-profile fields.
-7. Confirm completion and enter Vestry.
+1. Enter your preferred name, confirm the timezone, and optionally add a profile image.
+2. Add accounts. Check each type, native currency, opening balance, and liquidity or debt classification. For credit cards, use the issuer's details and statement information.
+3. Choose a category template. Hover or focus a template to preview its tree, then select the structure you want to use.
+4. Enter monthly take-home income, all-in expenses, and income stability in reporting currency.
+5. Review the financial picture and any remaining preferred-name confirmation.
+6. Confirm completion and enter Vestry.
 
-Account identity matters: a similar name or a different currency does not make two accounts interchangeable. See [Accounts](/docs/ledger/accounts) and [Categories](/docs/ledger/categories).
+AI access uses your signed-in Vestry account. See [AI access and sign-in](/docs/models-and-usage/ai-access) if an online AI request cannot start.
+
+Account identity matters: a similar name or a different currency does not make two accounts interchangeable. Read [Accounts](/docs/ledger/accounts) and [Categories](/docs/ledger/categories) when choosing the structure.
 
 ## Edit accounts during setup
 
-Use the side cards to return to an account's fields. The current card shows **Editing** with an outer dashed outline; an incomplete inactive card shows **Drafted**. Completeness follows the required values rather than whether you clicked confirmation. Changing a card face updates its side preview.
+Use the side cards to return to an account's fields. **Editing** identifies the active card; an incomplete inactive card shows **Drafted**. Completeness follows the required values. Changing a card face updates its preview.
 
-Switching cards retains the previous input. Hover a side card to find edit and delete actions. Check the remaining cards and count after deletion. The empty **New account** card is an entry point, not another added account.
+Switching cards retains the previous input. Hover a side card to find edit and delete actions. Check the remaining cards after deletion. The empty **New account** card is an entry point, not an added account.
 
 ## Resume saved progress
 
-Setup saves checkpoints as you advance. Returning restores the saved draft and any saved import session. Copy unsaved input before a full reload.
+Setup saves checkpoints as you advance. Returning restores the saved draft. Preserve unsaved input before a full reload.
 
-If progress cannot save, another window may have advanced its version. Reload the current setup after preserving your input and review it before retrying; repeatedly pressing Continue can reuse the same stale draft. If setup remains on a preparation animation after a start failure, reopen it and report the error if it persists.
+If progress cannot save, another window may have advanced the draft. Reload after preserving your input and review the current values before retrying. If setup remains on a preparation animation after a start failure, reopen it and report a persistent error.
 
-When completion already succeeded, continue from that state instead of creating the same accounts again.
+When completion has succeeded, inspect the workspace before repeating any account creation.
 
-## Continue an older CSV setup
+## Check your starting point
 
-An older saved CSV onboarding draft can still resume its saved setup state. This compatibility path does not restore the retired Settings import workspace. Finish the available onboarding steps and inspect Accounts and Transactions to determine what was saved. If recovery fails, preserve the error and contact support; do not use the old Settings URL or repeat the upload without checking existing records.
+Open Accounts and verify the roster, currencies, opening positions, and liquidity settings. Review the category tree and **Settings → General** for timezone and reporting currency.
 
-Estimates use complete months and transaction-date FX when usable history exists. Partial calculations can omit rows without FX. Enter averages yourself when history is insufficient or reporting currency changes. Profile averages do not rewrite posted transactions.
+Entered income and spending averages provide planning context; they do not create income or expense transactions. A financial preview does not establish complete historical coverage. Keep opening balances separate from transactions already included in those balances.
 
-Confirming accounts or categories can save those structures before transaction posting. Cancelling later review does not undo them. Inspect which rows actually posted before repeating any import.
+The getting-started checklist is manually checked and stored for the current user on this device. It does not certify that each ledger task succeeded. Completing every item can dismiss the checklist automatically.
 
-## Continue after setup
+## Bring in statements and begin a review
 
-The getting-started checklist is manually checked and stored for the current user on this device/browser. It does not query the ledger to certify that each task succeeded. Checking every item can dismiss it automatically.
+Attach PDF or CSV statements in [Chat](/docs/vestry-intelligence/statement-review), identify the account and period, and ask for a read-only comparison. Review differences before authorizing changes.
 
-Open [Overview](/docs/ledger/overview), [API keys](/docs/models-and-usage/provider-keys), or [your first conversation](/docs/vestry-intelligence/overview) to continue.
-
-## Confirm what setup actually created
-
-After completion, inspect the Accounts roster, native currencies, opening positions, category tree, and General settings. Your entered income and spending averages are planning context; they are not income or expense transactions. A preview of financial health does not certify complete historical coverage.
-
-If a saved key later expires or is removed, update the affected provider in Settings before retrying Chat or a supporting AI task. Settings lets you replace one provider independently. Manual ledger forms remain separate from AI-provider availability.
-
-Continue with [Your first financial review](/docs/getting-started/first-review) to check current records before introducing forecasts or recurring writes.
+Continue with [Your first financial review](/docs/getting-started/first-review) to check balances, coverage, obligations, and Evidence before relying on forecasts or recurring work.

@@ -10,6 +10,7 @@ from vestry.application.services.installments import (
 )
 from vestry.presentation.dependencies.auth import get_current_user
 from vestry.presentation.dependencies.providers import get_market_data_engine
+from vestry.presentation.schemas.financial_wire import financial_wire_type
 from vestry.presentation.schemas.installments import (
     InstallmentCreateRequest,
     InstallmentDeletePreviewResponse,
@@ -65,7 +66,7 @@ async def delete_installment(
 
 @router.get(
     "",
-    response_model=InstallmentListResponse,
+    response_model=financial_wire_type(InstallmentListResponse),
     dependencies=[Depends(get_current_user)],
 )
 async def list_installments(
@@ -80,7 +81,7 @@ async def list_installments(
 
 @router.post(
     "/preview",
-    response_model=InstallmentPreviewResponse,
+    response_model=financial_wire_type(InstallmentPreviewResponse),
     dependencies=[Depends(get_current_user)],
 )
 async def preview_installment(
@@ -97,7 +98,7 @@ async def preview_installment(
 
 @router.post(
     "",
-    response_model=InstallmentResponse,
+    response_model=financial_wire_type(InstallmentResponse),
     dependencies=[Depends(get_current_user)],
 )
 async def create_installment(request: InstallmentCreateRequest) -> InstallmentResponse:
@@ -112,7 +113,7 @@ async def create_installment(request: InstallmentCreateRequest) -> InstallmentRe
 
 @router.patch(
     "/{installment_id}",
-    response_model=InstallmentResponse,
+    response_model=financial_wire_type(InstallmentResponse),
     dependencies=[Depends(get_current_user)],
 )
 async def update_installment(
@@ -133,7 +134,7 @@ async def update_installment(
 
 @router.post(
     "/{installment_id}/preview",
-    response_model=InstallmentResponse,
+    response_model=financial_wire_type(InstallmentResponse),
     dependencies=[Depends(get_current_user)],
 )
 async def preview_installment_update(
@@ -154,7 +155,7 @@ async def preview_installment_update(
 
 @router.post(
     "/{installment_id}/pay",
-    response_model=InstallmentPayResponse,
+    response_model=financial_wire_type(InstallmentPayResponse),
     dependencies=[Depends(get_current_user)],
 )
 async def pay_installment(

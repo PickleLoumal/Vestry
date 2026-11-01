@@ -14,7 +14,7 @@ signal.
   relative returns, volatility contraction, pivot and risk levels, and
   position-size illustrations.
 
-Use the `analysis_exec` tool contract and the always-loaded Evidence authoring contract for inputs, calculations, results, and citations.
+Use the `analysis_exec` tool contract for inputs, calculations, results, and citations.
 
 ## Method references
 

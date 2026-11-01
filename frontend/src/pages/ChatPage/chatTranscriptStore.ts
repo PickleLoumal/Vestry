@@ -52,7 +52,6 @@ import {
   runtimeEventToRunTimelineItems,
   toolPermissionFromRuntimeRequest,
   toolPermissionFromRuntimeResolved,
-  verificationSidecarToActivityStep,
 } from './chatStreamUtils'
 import { type ChatMention, chatMentionFromPath } from './mentions/types'
 import type { ProposalGroupView } from './proposals/types'
@@ -66,7 +65,7 @@ import type {
   ToolActivityDetails,
 } from './types'
 
-export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 5
+export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 7
 
 export type TranscriptHydrationSource = 'pending' | 'events'
 
@@ -2329,39 +2328,10 @@ export class ChatTranscriptStore {
             chatPageActions.upsertLiveEvidence(run.loadingMessageId, event.added)
           )
         }
-        run.timelineThrottle.add({
-          kind: 'tool',
-          callId: event.cause_call_id,
-          toolName: event.added[0]?.item.tool_name ?? 'evidence',
-          step: {
-            type: 'log',
-            agent: 'orchestrator',
-            action: `Evidence proof ${event.proof_status}`,
-            timestamp: now,
-            metadata: {
-              evidence_frontier_version: event.frontier_version,
-              evidence_frontier_size: event.frontier_size,
-              evidence_snapshot_hash: event.snapshot_hash,
-              evidence_proof_status: event.proof_status,
-              evidence_proof_attempts: event.proof_attempts,
-              evidence_proof_error_type: event.proof_error_type,
-            },
-          },
-        })
         return
       }
-      case 'verification': {
-        const step = verificationSidecarToActivityStep(event, context)
-        run.timelineThrottle.add({
-          kind: 'verification',
-          itemId: `${event.run_id}:${event.sequence}`,
-          verifier: event.verifier ?? 'verification',
-          status: event.status,
-          summary: event.summary,
-          step,
-        })
+      case 'verification':
         return
-      }
       case 'answer_document': {
         run.answerThrottle.flush()
         const itemId = event.final_response_identity.item_id

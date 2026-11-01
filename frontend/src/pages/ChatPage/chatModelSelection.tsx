@@ -53,6 +53,7 @@ export const CHAT_MODEL_PROVIDERS: ChatModelProvider[] = [
     maxOutputTokens: 393_216,
     supportsVision: true,
     effortModeIds: {
+      off: 'deepseek-flash-effort-none',
       low: 'deepseek-flash-effort-low',
       high: 'deepseek-flash-effort-high',
       max: 'deepseek-flash-effort-max',
@@ -68,6 +69,7 @@ export const CHAT_MODEL_PROVIDERS: ChatModelProvider[] = [
     maxOutputTokens: 393_216,
     supportsVision: false,
     effortModeIds: {
+      off: 'deepseek-v4-pro-effort-none',
       low: 'deepseek-v4-pro-effort-low',
       high: 'deepseek-v4-pro-effort-high',
       max: 'deepseek-v4-pro-effort-max',

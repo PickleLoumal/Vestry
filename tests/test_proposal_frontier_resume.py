@@ -33,6 +33,8 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseToolCall,
 )
 from vestry.infrastructure.runtime_store.responses_loop_state_migration import (
+    _upgrade_answer_state,
+    _upgrade_progress_state,
     _upgrade_progress_history,
     _upgrade_proposal_completion,
 )
@@ -268,10 +270,14 @@ async def test_resume_explains_committed_proposal_without_duplicate_write(
             force_final_synthesis=True,
             last_frontier_fingerprint=None,
         )
-        state.pop("seen_frontier_fingerprints", None)
-        state = _upgrade_progress_history(
-            _upgrade_proposal_completion({"loop_state": state})
-        )["loop_state"]
+        state.pop("empty_response_count")
+        state["repeated_frontier_count"] = 0
+        state = _upgrade_answer_state(
+            _upgrade_progress_history(
+                _upgrade_proposal_completion({"loop_state": state})
+            )
+        )
+        state = _upgrade_progress_state(state)["loop_state"]
     restored = await restore(frontier, snapshot, store)
     client = _FakeResponsesClient(
         [

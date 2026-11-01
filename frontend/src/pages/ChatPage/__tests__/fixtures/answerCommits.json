@@ -117,7 +117,7 @@
       "digest": "1b20d16c2769847194d0bbfbd1cc4d7a04cb174fb730b2a6baa0d2ebaf160ec9"
     },
     "attribution": {
-      "schema_version": 3,
+      "schema_version": 4,
       "graph_id": "graph",
       "run_id": "run",
       "session_id": "session",
@@ -135,7 +135,7 @@
       "formulas": [],
       "issues": [],
       "metrics": [],
-      "graph_hash": "5b237ad008b093e50460d3c380aa60eba3a90dd03bb51a1dfb73a4611e330241"
+      "graph_hash": "6c7e28e1768253401cd5e0de70438685eaa637b1f779cf0a7fce56d488b21f75"
     }
   },
   "evidenceCommit": {
@@ -230,7 +230,6 @@
           "confidence": null,
           "source_authority": "current_run_live",
           "presentations": [],
-          "fingerprint": "4d2d18c9499b4e337c31a0d06d404a93b8a3b1a94a7811f407988da9aa912498",
           "source_span_ids": [
             "ev_run_262b8811d98843093824:source-span:1"
           ],
@@ -248,8 +247,7 @@
           "source_id": "src_run_06f35ae776dc0c0e427a",
           "source_revision": "r1",
           "locator": "amount",
-          "record_key": null,
-          "value_hash": "60a100bd226c070439dc520328aeec14a98ff4e1c073a98b643b0795990dfb3a"
+          "record_key": null
         }
       ],
       "claims": [
@@ -426,7 +424,7 @@
       "digest": "601224ba843985361a272ba52526cb43e498ea603a20efd61a61980f50a7a4e7"
     },
     "attribution": {
-      "schema_version": 3,
+      "schema_version": 4,
       "graph_id": "run:attribution:1",
       "run_id": "run",
       "session_id": "session",
@@ -480,7 +478,6 @@
           "confidence": null,
           "source_authority": "current_run_live",
           "presentations": [],
-          "fingerprint": "4d2d18c9499b4e337c31a0d06d404a93b8a3b1a94a7811f407988da9aa912498",
           "source_span_ids": [
             "ev_run_262b8811d98843093824:source-span:1"
           ],
@@ -498,8 +495,7 @@
           "source_id": "src_run_06f35ae776dc0c0e427a",
           "source_revision": "r1",
           "locator": "amount",
-          "record_key": null,
-          "value_hash": "60a100bd226c070439dc520328aeec14a98ff4e1c073a98b643b0795990dfb3a"
+          "record_key": null
         }
       ],
       "claims": [
@@ -620,7 +616,7 @@
           "value": "1"
         }
       ],
-      "graph_hash": "2dae4918dc62a89069a09ce452668dd5b299460d33f4e498a55a3560177504a6"
+      "graph_hash": "1784f75790a2ed8c9dcc3b57157a91fb763a9b27ddb528f306f1048ac6d55ad2"
     }
   }
 }

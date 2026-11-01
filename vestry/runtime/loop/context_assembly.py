@@ -21,6 +21,10 @@ from vestry.attribution.contracts import (
     AttributionRunSnapshot,
     EvidenceHandle,
 )
+from vestry.attribution.history import (
+    read_persisted_attribution,
+    upgrade_persisted_answer_payload,
+)
 from vestry.attribution.references import (
     ModelEvidenceReferenceIndex,
     model_references_in,
@@ -493,7 +497,9 @@ def _validated_completed_output(
         logger.warning("chat_run_events_completed_output_missing", run_id=run_id)
         return None
     try:
-        output = RunOutput.model_validate_json(_canonical_json(output_payload))
+        output = RunOutput.model_validate_json(
+            _canonical_json(upgrade_persisted_answer_payload(output_payload))
+        )
     except Exception as exc:
         logger.warning(
             "chat_run_events_completed_output_invalid",
@@ -861,7 +867,7 @@ def _item_exposes_run_local_evidence_ref(item: ModelRolloutItem) -> bool:
     if isinstance(item, ModelFunctionCallOutputItem):
         return bool(model_references_in(item.output, field="tool_output"))
     if isinstance(item, ModelFunctionCallItem):
-        return bool(model_references_in(item.arguments))
+        return bool(model_references_in(item.arguments, field="arguments"))
     return False
 
 
@@ -929,7 +935,7 @@ def _snapshot_from_completed_graph(
         for formula in graph.formulas
         if formula.output_evidence_id in referenced_evidence_ids
     )
-    return AttributionRunSnapshot(
+    return AttributionRunSnapshot.from_records(
         run_id=graph.run_id,
         session_id=graph.session_id,
         sources=sources,
@@ -937,10 +943,11 @@ def _snapshot_from_completed_graph(
         evidence_spans=evidence_spans,
         handles=tuple(
             EvidenceHandle.create(
+                ordinal=ordinal,
                 evidence_id=item.evidence_id,
                 display_value=item.display_value,
             )
-            for item in evidence
+            for ordinal, item in enumerate(evidence, 1)
         ),
         formulas=formulas,
     )
@@ -987,9 +994,7 @@ def _attribution_snapshots_for_replay(
         record_run_id = str(getattr(record, "run_id", "") or "")
         if record_run_id not in model_visible_alias_run_ids:
             continue
-        item = AttributionFrontierItem.model_validate_json(
-            json.dumps(getattr(record, "event", {}), separators=(",", ":"))
-        )
+        item = AttributionFrontierItem.from_persisted(getattr(record, "event", {}))
         if item.run_id != record_run_id:
             raise ValueError("Attribution frontier run identity mismatch")
         if item.snapshot.run_id != item.run_id:
@@ -1021,9 +1026,7 @@ def _attribution_snapshots_for_replay(
         graph = (
             completed.attribution
             if completed is not None
-            else AttributionGraphSnapshot.model_validate_json(
-                json.dumps(raw_graph, separators=(",", ":"))
-            )
+            else read_persisted_attribution(raw_graph)
         )
         if graph.run_id != record_run_id:
             raise ValueError("Completed attribution graph run identity mismatch")
@@ -1121,6 +1124,7 @@ class CanonicalChatTranscriptStore:
             user_id=user_id,
             thread_id=thread_id,
             after_sequence=after_sequence,
+            record_kinds=("context_marker",),
         )
         records = _rollout_records_from_protocol(protocol_records)
         if exclude_run_id:
@@ -1223,15 +1227,15 @@ class CanonicalChatTranscriptStore:
         frontiers: dict[str, AttributionRunSnapshot] = {}
         for record in self.records:
             if record.item_kind == ITEM_KIND_ATTRIBUTION_FRONTIER:
-                frontier = AttributionFrontierItem.model_validate_json(
-                    json.dumps(record.event)
-                )
+                frontier = AttributionFrontierItem.from_persisted(record.event)
                 if frontier.run_id != record.run_id:
                     raise ValueError("Attribution frontier run identity mismatch")
                 frontiers[record.run_id] = frontier.snapshot
         reference_maps = {
             run_id: {
-                old_ref: current.reference_by_evidence_id[item.evidence_id]
+                old_ref: old_ref
+                if old_ref.startswith("vql://results/")
+                else current.reference_by_evidence_id[item.evidence_id]
                 for old_ref, item in ModelEvidenceReferenceIndex.from_snapshot(
                     origin
                 ).evidence_by_reference.items()
@@ -1272,14 +1276,18 @@ class CanonicalChatTranscriptStore:
                 references = {
                     **{
                         ref: f"unresolved_{ref}"
-                        for ref in model_references_in(item.arguments)
+                        for ref in model_references_in(
+                            item.arguments, field="arguments"
+                        )
                         if ref not in references
                     },
                     **references,
                 }
                 item = item.model_copy(
                     update={
-                        "arguments": rebind_model_references(item.arguments, references)
+                        "arguments": rebind_model_references(
+                            item.arguments, references, field="arguments"
+                        )
                     }
                 )
             elif isinstance(item, ModelFunctionCallOutputItem):
@@ -1296,9 +1304,7 @@ class CanonicalChatTranscriptStore:
                     reference_maps.get(item.run_id or "", {}),
                     field="tool_output",
                 )
-                output = project_model_output(
-                    output, "full", canonical_evidence=current.evidence_by_reference
-                )
+                output = project_model_output(output, "full")
                 item = item.model_copy(
                     update={
                         "output": (

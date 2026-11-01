@@ -29,6 +29,7 @@ class PostHocAnswerNotAttributed(RuntimeError):
 class AttributedInteraction(Protocol):
     document: AnswerDocument | None
     attribution: AttributionGraphSnapshot | None
+    stored_attribution_hash: str | None
 
 
 class PostHocVerificationStore(Protocol):
@@ -98,22 +99,21 @@ class PostHocVerificationService:
         if interaction.document is None or interaction.attribution is None:
             raise PostHocAnswerNotAttributed(interaction_id)
 
-        answer = AttributedAnswer(
+        answer = AttributedAnswer.from_validated_parts(
             document=interaction.document,
             attribution=interaction.attribution,
         )
         proof_refs = required_tool_result_proof_refs(answer.attribution)
-        source_snapshots = (
-            await self._store.get_tool_result_snapshots_for_proofs(
-                session_id=session_id,
-                proof_refs=proof_refs,
-                user_id=user_id,
-            )
+        source_snapshots = await self._store.get_tool_result_snapshots_for_proofs(
+            session_id=session_id,
+            proof_refs=proof_refs,
+            user_id=user_id,
         )
         result = verify_answer_snapshot(
             answer,
             interaction_id=interaction_id,
             source_snapshots=source_snapshots,
+            stored_graph_hash=interaction.stored_attribution_hash,
         )
         try:
             return await self._store.save_posthoc_verification(

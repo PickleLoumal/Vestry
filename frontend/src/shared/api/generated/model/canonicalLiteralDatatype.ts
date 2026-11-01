@@ -15,4 +15,5 @@ export const CanonicalLiteralDatatype = {
   datetime: 'datetime',
   boolean: 'boolean',
   identifier: 'identifier',
+  null: 'null',
 } as const

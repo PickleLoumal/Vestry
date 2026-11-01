@@ -11,7 +11,7 @@ from vestry.attribution.contracts import (
     CanonicalQuantity,
     EvidenceDraft,
     EvidenceValueInline,
-    FormulaRecord,
+    DecimalExpressionFormulaRecord,
 )
 from vestry.attribution.run import AttributionRun
 
@@ -73,14 +73,9 @@ def _replace_graph(
     values = graph.model_dump(exclude={"graph_hash"})
     values.update(updates)
     from vestry.attribution.contracts import EvidenceItem
-    from vestry.attribution.identity import evidence_content_fingerprint
 
     values["evidence"] = tuple(
-        (
-            item
-            if isinstance(item, EvidenceItem)
-            else EvidenceItem.model_validate(item)
-        ).model_copy(update={"fingerprint": evidence_content_fingerprint(item)})
+        item if isinstance(item, EvidenceItem) else EvidenceItem.model_validate(item)
         for item in values["evidence"]
     )
     from vestry.attribution.contracts import DecimalExpressionFormulaRecord
@@ -258,7 +253,7 @@ def test_guardian_evaluates_formula_with_exact_decimal_arithmetic() -> None:
         _draft("Output", "15.00"),
     )
     evidence_ids = tuple(item.evidence_id for item in answer.attribution.evidence)
-    formula = FormulaRecord(
+    formula = DecimalExpressionFormulaRecord(
         formula_id="formula-add",
         output_evidence_id=evidence_ids[2],
         input_evidence_ids=evidence_ids[:2],
@@ -318,7 +313,7 @@ def test_guardian_formula_rounds_decimal_results_explicitly() -> None:
     budget_id, days_id, output_id = (
         item.evidence_id for item in answer.attribution.evidence
     )
-    formula = FormulaRecord(
+    formula = DecimalExpressionFormulaRecord(
         formula_id="formula-rounded-division",
         output_evidence_id=output_id,
         input_evidence_ids=(budget_id, days_id),
@@ -359,7 +354,7 @@ def test_division_cannot_turn_period_totals_into_months() -> None:
     )
     cash, expense, output = answer.attribution.evidence
     output = output.model_copy(update={"kind": "calculation"})
-    formula = FormulaRecord(
+    formula = DecimalExpressionFormulaRecord(
         formula_id="period-coverage",
         output_evidence_id=output.evidence_id,
         input_evidence_ids=(cash.evidence_id, expense.evidence_id),
@@ -399,7 +394,7 @@ def test_unscaled_ratio_cannot_be_persisted_as_percent() -> None:
             answer,
             evidence=(cash, expense, output),
             formulas=(
-                FormulaRecord(
+                DecimalExpressionFormulaRecord(
                     formula_id="unscaled-percent",
                     output_evidence_id=output.evidence_id,
                     input_evidence_ids=(cash.evidence_id, expense.evidence_id),
@@ -420,7 +415,7 @@ def test_guardian_quantizes_formula_result_to_canonical_display_precision() -> N
         _draft("Daily dining", "194.63"),
     )
     input_id, output_id = (item.evidence_id for item in answer.attribution.evidence)
-    formula = FormulaRecord(
+    formula = DecimalExpressionFormulaRecord(
         formula_id="formula-canonical-rounded-division",
         output_evidence_id=output_id,
         input_evidence_ids=(input_id,),
@@ -488,7 +483,7 @@ def test_additive_formula_scope_is_not_confused_with_quantity_identity() -> None
     )
     current, baseline, output = answer.attribution.evidence
     output = output.model_copy(update={"kind": "calculation"})
-    formula = FormulaRecord(
+    formula = DecimalExpressionFormulaRecord(
         formula_id="formula-cross-period-difference",
         output_evidence_id=output.evidence_id,
         input_evidence_ids=(current.evidence_id, baseline.evidence_id),
@@ -529,7 +524,7 @@ def test_growth_formula_allows_same_currency_difference_to_become_percentage() -
     )
     q2_income, q1_income, growth = answer.attribution.evidence
     growth = growth.model_copy(update={"kind": "calculation"})
-    formula = FormulaRecord(
+    formula = DecimalExpressionFormulaRecord(
         formula_id="formula-quarterly-income-growth",
         output_evidence_id=growth.evidence_id,
         input_evidence_ids=(q2_income.evidence_id, q1_income.evidence_id),
@@ -574,7 +569,7 @@ def test_formula_rejects_currency_difference_mislabeled_as_percentage() -> None:
         answer,
         evidence=(q2_income, q1_income, output),
         formulas=(
-            FormulaRecord(
+            DecimalExpressionFormulaRecord(
                 formula_id="formula-mislabeled-difference",
                 output_evidence_id=output.evidence_id,
                 input_evidence_ids=(q2_income.evidence_id, q1_income.evidence_id),
@@ -605,7 +600,7 @@ def test_formula_rejects_addition_across_different_currencies() -> None:
         answer,
         evidence=(hkd_income, usd_income, output),
         formulas=(
-            FormulaRecord(
+            DecimalExpressionFormulaRecord(
                 formula_id="formula-mixed-currency-total",
                 output_evidence_id=output.evidence_id,
                 input_evidence_ids=(hkd_income.evidence_id, usd_income.evidence_id),
@@ -630,21 +625,21 @@ def test_guardian_rejects_formula_cycles_and_incomplete_input_use() -> None:
     )
     a, b, c = (item.evidence_id for item in answer.attribution.evidence)
     cyclic = (
-        FormulaRecord(
+        DecimalExpressionFormulaRecord(
             formula_id="formula-a",
             output_evidence_id=a,
             input_evidence_ids=(b,),
             expression="x0 + 5",
             evaluator_version="decimal-expression-v1",
         ),
-        FormulaRecord(
+        DecimalExpressionFormulaRecord(
             formula_id="formula-b",
             output_evidence_id=b,
             input_evidence_ids=(a,),
             expression="x0 - 5",
             evaluator_version="decimal-expression-v1",
         ),
-        FormulaRecord(
+        DecimalExpressionFormulaRecord(
             formula_id="formula-c",
             output_evidence_id=c,
             input_evidence_ids=(a, b),
@@ -676,7 +671,7 @@ def test_guardian_formula_evaluator_rejects_calls_and_attributes() -> None:
         _draft("Output", "10.00"),
     )
     input_id, output_id = (item.evidence_id for item in answer.attribution.evidence)
-    formula = FormulaRecord(
+    formula = DecimalExpressionFormulaRecord(
         formula_id="formula-unsafe",
         output_evidence_id=output_id,
         input_evidence_ids=(input_id,),
@@ -774,7 +769,7 @@ def test_exact_ratio_display_does_not_bypass_quantity_identity_validation():
                     output.model_copy(update={"kind": "calculation"}),
                 ),
                 formulas=(
-                    FormulaRecord(
+                    DecimalExpressionFormulaRecord(
                         formula_id="exact-mislabeled-ratio",
                         output_evidence_id=output.evidence_id,
                         input_evidence_ids=(cash.evidence_id, expense.evidence_id),
@@ -787,3 +782,13 @@ def test_exact_ratio_display_does_not_bypass_quantity_identity_validation():
         assert {issue.code for issue in report.issues} == {
             "FORMULA_QUANTITY_IDENTITY_MISMATCH"
         }
+
+
+def test_guardian_reports_actual_mention_check_progress() -> None:
+    answer, _ = _compile(_draft("One"), _draft("Two", value="20.00"))
+    progress = []
+    report = GuardianAgent().validate(
+        answer, on_progress=lambda checked, total: progress.append((checked, total))
+    )
+    assert report.checked_mention_count == 2
+    assert progress == [(0, 2), (1, 2), (2, 2)]

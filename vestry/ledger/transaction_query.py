@@ -8,11 +8,22 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
+from pydantic_core import PydanticCustomError
 
 from vestry.domain.entities.transaction import Transaction
 from vestry.ledger.tag_query import (
     normalize_tags_for_api,
+    normalize_transaction_tags_for_write,
     row_matches_business_tag_filter,
 )
 from vestry.ledger.transaction_text_search import (
@@ -29,6 +40,139 @@ TransactionSortField = Literal[
 ]
 SortDirection = Literal["asc", "desc"]
 TRANSACTION_FRONTIER_ALGORITHM = "ledger-transaction-frontier-v2"
+
+
+TransactionTypeValue = Literal["expense", "income", "transfer", "investment"]
+CurrencyCode = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Za-z]{3}$"),
+]
+
+
+def normalized_query_values(values: list[str] | None) -> list[str]:
+    """Canonical set-valued query inputs, preserving first display spelling."""
+    normalized: dict[str, str] = {}
+    for value in values or []:
+        value = value.strip()
+        if value:
+            normalized.setdefault(value.casefold(), value)
+    return sorted(normalized.values(), key=str.casefold)
+
+
+class TransactionQuerySelectionParameters(BaseModel):
+    """Source-owned query semantics shared by planning and persisted scope."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    as_of: date = Field(
+        strict=False,
+        description=(
+            "Inclusive ledger-local observation date; defaults to the fixed "
+            "business date of this run."
+        ),
+    )
+    start_date: date | None = Field(default=None, strict=False)
+    end_date: date | None = Field(default=None, strict=False)
+    transaction_types: list[TransactionTypeValue] = Field(
+        default_factory=lambda: ["expense", "income", "investment", "transfer"]
+    )
+    entry_kinds_any: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Posted journal kinds, e.g. subscription_charge or installment_charge; "
+            "independent of expense category."
+        ),
+    )
+    text_query: str | None = None
+    text_match: TransactionTextMatch = "contains"
+    account_ids_any: list[str] = Field(default_factory=list)
+    category_ids_any: list[str] = Field(default_factory=list)
+    tags_any: list[str] = Field(default_factory=list)
+    currencies_any: list[CurrencyCode] = Field(
+        default_factory=list,
+        description=(
+            "Exactly one currency is required for native amount filtering or "
+            "sorting. Cross-currency amounts have no common ordering without "
+            "conversion."
+        ),
+    )
+    currencies_exclude: list[CurrencyCode] = Field(default_factory=list)
+    amount_min: Decimal | None = Field(default=None, strict=False, allow_inf_nan=False)
+    amount_max: Decimal | None = Field(default=None, strict=False, allow_inf_nan=False)
+    sort_by: TransactionSortField = "transaction_date"
+    sort_direction: SortDirection = "desc"
+    limit: int | None = Field(
+        default=None,
+        gt=0,
+        description="Omit for the full relation; no implicit row cap.",
+    )
+    exclude_from_ei: bool | None = None
+    exclude_from_budget: bool | None = None
+
+    @field_validator("transaction_types")
+    @classmethod
+    def normalize_types(cls, value):
+        return normalized_query_values(value) or [
+            "expense",
+            "income",
+            "investment",
+            "transfer",
+        ]
+
+    @field_validator("entry_kinds_any", "account_ids_any", "category_ids_any")
+    @classmethod
+    def normalize_ids(cls, value):
+        return normalized_query_values(value)
+
+    @field_validator("tags_any")
+    @classmethod
+    def normalize_tags(cls, value):
+        return normalize_transaction_tags_for_write(normalized_query_values(value))
+
+    @field_validator("currencies_any", "currencies_exclude")
+    @classmethod
+    def normalize_currencies(cls, value):
+        return normalized_query_values(value)
+
+    @field_validator("text_query")
+    @classmethod
+    def normalize_text(cls, value):
+        return value.strip() or None if value is not None else None
+
+    @model_validator(mode="after")
+    def resolve_selection(self):
+        self.end_date = self.end_date or self.as_of
+        if self.end_date > self.as_of:
+            raise ValueError("end_date must not be after as_of")
+        if self.start_date is not None and self.start_date > self.end_date:
+            raise ValueError("end_date must be on or after start_date")
+        if (
+            self.amount_min is not None
+            and self.amount_max is not None
+            and self.amount_min > self.amount_max
+        ):
+            raise ValueError("amount_max must be on or after amount_min")
+        if (
+            self.amount_min is not None
+            or self.amount_max is not None
+            or self.sort_by == "amount"
+        ) and len(self.currencies_any) != 1:
+            raise PydanticCustomError(
+                "single_currency_required_for_amount_semantics",
+                "amount filtering or sorting requires exactly one currency",
+            )
+        if self.sort_by == "relevance" and (
+            self.text_query is None or self.text_match != "fuzzy"
+        ):
+            raise ValueError(
+                "sort_by='relevance' requires text_match='fuzzy' and text_query"
+            )
+        return self
+
+
+class LedgerTransactionQueryParameters(TransactionQuerySelectionParameters):
+    cursor: str | None = None
+    include_reporting_amount: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +197,7 @@ class LedgerTransactionQueryRequest:
     exclude_from_budget: bool | None = None
     currencies_exclude: tuple[str, ...] = ()
     include_reporting_amount: bool = False
+    entry_kinds_any: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,6 +251,8 @@ def _matches_request(
     if tx.date > request.end_date:
         return False, 0.0
     if tx.transaction_type.value not in request.transaction_types:
+        return False, 0.0
+    if request.entry_kinds_any and tx.entry_kind not in request.entry_kinds_any:
         return False, 0.0
     if request.account_ids_any and not {
         str(tx.source_account_id or ""),
@@ -175,6 +322,7 @@ def _transaction_source_record(tx: Transaction) -> dict[str, Any]:
         "currency": tx.currency.upper(),
         "transaction_date": tx.date.isoformat(),
         "description": tx.description,
+        "notes": tx.notes,
         "source_account_id": tx.source_account_id,
         "destination_account_id": tx.destination_account_id,
         "category_id": tx.category_id,
@@ -251,33 +399,6 @@ def select_transaction_query_page(
     )
 
 
-def validate_selected_transaction_snapshot(
-    *,
-    candidates: Sequence[Transaction],
-    selected_rows: Sequence[Transaction],
-    selected_record_keys: tuple[str, ...],
-) -> None:
-    """Reject a page enriched from a different database statement snapshot."""
-
-    if tuple(row.id for row in selected_rows) != selected_record_keys:
-        raise ValueError(
-            "transaction query source snapshot changed; restart pagination"
-        )
-    candidate_by_id = {row.id: row for row in candidates}
-    if len(candidate_by_id) != len(candidates):
-        raise ValueError(
-            "transaction query source snapshot changed; restart pagination"
-        )
-    for row in selected_rows:
-        candidate = candidate_by_id.get(row.id)
-        if candidate is None or _transaction_source_record(
-            candidate
-        ) != _transaction_source_record(row):
-            raise ValueError(
-                "transaction query source snapshot changed; restart pagination"
-            )
-
-
 __all__ = [
     "TRANSACTION_FRONTIER_ALGORITHM",
     "LedgerTransactionQueryPage",
@@ -285,5 +406,4 @@ __all__ = [
     "LedgerTransactionQuerySelection",
     "select_transaction_query_page",
     "transaction_source_revision",
-    "validate_selected_transaction_snapshot",
 ]

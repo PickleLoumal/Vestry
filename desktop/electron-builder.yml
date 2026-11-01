@@ -33,6 +33,8 @@ extraResources:
     to: python
   - from: resources/pdf
     to: pdf
+  - from: resources/spreadsheets
+    to: spreadsheets
   - from: resources/frontend
     to: frontend
   - from: resources/pg

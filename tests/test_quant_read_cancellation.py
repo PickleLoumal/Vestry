@@ -8,7 +8,7 @@ import pytest
 
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.agents.quant.agent import QuantAgent
-from vestry.ledger.repositories.fx import MissingFxRatesError
+from vestry.domain.fx import MissingFxRatesError
 
 
 @pytest.mark.asyncio

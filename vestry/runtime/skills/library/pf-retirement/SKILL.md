@@ -7,12 +7,6 @@ priority: 72
 description: "Model evidence-backed retirement saving, spending, withdrawal, tax, and portfolio scenarios without mutating the user's source records."
 when_to_use: "Use for retirement readiness, FIRE, target-date planning, withdrawal illustrations, pension or Social Security assumptions, and retirement cash-flow scenarios."
 allowed_tools:
-  - quant_get_balance
-  - quant_get_cashflow
-  - quant_get_income
-  - quant_get_expenses
-  - goal_portfolio_read
-  - ledger_accounts_read
   - market_quote_history
   - market_fx_rates
   - web_search
@@ -45,8 +39,7 @@ State changes require the dedicated user-requested proposal/write boundary.
 
 ## Analysis contract
 
-Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
-contract for inputs, results, and citations. Analysis does not authorize ledger
+Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
 changes, private-storage access, package installation, or calls to external
 providers from analysis code. Missing observations remain unavailable; keep
 assumptions explicit rather than substituting them for source facts.

@@ -2,11 +2,11 @@
 
 The public operating guides live in `content/docs/`. Learn lessons are a separate collection; current Docs search and Markdown/LLM exports do not include them.
 
-Use [DOCS-COVERAGE.md](DOCS-COVERAGE.md) for the current content baseline and area ownership. The [58-round reconciliation](../artifacts/docs-site-content-reconciliation-20261006/REPORT.md) maps all existing review findings to their guides and distinguishes content corrections from unchanged product limitations.
+Use [DOCS-COVERAGE.md](DOCS-COVERAGE.md) for content ownership, editorial rules, and validation boundaries.
 
 ## Maintain a guide
 
-Read the finding and current feature source, then update the entry point, supported inputs, result, and recovery behavior. UI capability and API capability can differ. Keep release history dated; do not turn an old release note into a current procedure or claim that a package version proves deployment.
+Read the current feature source and mounted route, then update the entry point, supported inputs, result, and recovery behavior. Keep procedures focused on current use; remove superseded instructions and repeated explanations. UI capability and API capability can differ. Keep release history dated; do not turn an old release note into a current procedure or claim that a package version proves deployment.
 
 Preserve frontmatter, shared MDX components, route targets, and linked headings. Set `lastUpdated: YYYY-MM-DD` when the content changes; the footer uses this explicit editorial date rather than the checkout or deployment timestamp. Check dependent guides for repeated promises. Keep implementation audit evidence in `artifacts/`; the public guide should explain what a user can do and what its result means.
 

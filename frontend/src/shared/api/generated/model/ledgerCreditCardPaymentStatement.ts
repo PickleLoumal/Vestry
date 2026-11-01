@@ -12,11 +12,11 @@ export interface LedgerCreditCardPaymentStatement {
   statement_id: string
   closing_date: string
   due_date: string
-  statement_balance: string
-  remaining_due: string
-  minimum_payment_due: string
-  paid_amount: string
-  cash_paid_amount: string
+  statement_balance: number
+  remaining_due: number
+  minimum_payment_due: number
+  paid_amount: number
+  cash_paid_amount: number
   is_confirmed: boolean
   cycle_state: LedgerCreditCardPaymentStatementCycleState
   obligation_state: LedgerCreditCardPaymentStatementObligationState

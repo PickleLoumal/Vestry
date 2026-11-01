@@ -53,7 +53,7 @@ def _source(*values, dimension="count"):
 def _model_compile(markdown, snapshot):
     return _compile_answer_for_delivery(
         draft=markdown, snapshot=snapshot, visibility="user"
-    )[0]
+    )
 
 
 def _bindings(answer):
@@ -124,6 +124,71 @@ def test_quantity_affixes_preserve_the_producer_dimension_and_frequency(
         assert not _bindings(answer)
 
 
+@pytest.mark.parametrize(
+    ("label", "valid"),
+    [
+        ("购物 0.00 HKD", True),
+        ("教育培训 0.00 HKD", True),
+        ("The budget is HKD 0.00, leaving no allocation.", True),
+        ("购物 1.00 HKD", False),
+        ("购物 0.00 CNY", False),
+        ("购物 0.00 HKD/year", False),
+        ("购物 0.00 HKD 与教育 0.00 HKD", False),
+    ],
+)
+def test_explicit_money_label_preserves_prose_without_binding_it(label, valid):
+    run = AttributionRun.open(run_id="money-affixes", session_id="synthetic")
+    (handle,) = run.ingest_tool_result(
+        call_id="budget",
+        tool_name="ledger",
+        drafts=(
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Shopping budget",
+                display_value="0.00 HKD",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("0"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    temporal_scope="2026-10",
+                    entity_scope="category:shopping",
+                ),
+                source_revision="budget-v1",
+                locator="budget.shopping.allocated",
+            ),
+        ),
+    )
+    snapshot = run.freeze()
+    original = snapshot.model_dump_json()
+    answer = _model_compile(value_anchor(handle.alias, label), snapshot)
+    assert answer.document.plain_text == label
+    assert snapshot.model_dump_json() == original
+    if not valid:
+        assert not _bindings(answer)
+        assert "VALUE_LABEL_MISMATCH" in {
+            issue.code for issue in answer.attribution.issues
+        }
+        return
+    assert len(_bindings(answer)) == 1
+    assert _bindings(answer)[0].evidence_id == handle.evidence_id
+    nodes = answer.document.blocks[0].inlines
+    assert any(node.type == "text" for node in nodes)
+    value = next(node for node in nodes if node.type == "evidence_value")
+    assert value.display_value in {"0.00 HKD", "HKD 0.00"}
+    assert not GuardianAgent().validate(answer).issues
+    rendered = model_visible_answer_text(
+        answer.document,
+        answer.attribution,
+        evidence_references={handle.evidence_id: handle.alias},
+    )
+    after = _model_compile(rendered, snapshot)
+    assert after.document.plain_text == label
+    assert _bindings(after)[0].evidence_id == handle.evidence_id
+    assert not GuardianAgent().validate(after).issues
+
+
 @pytest.mark.parametrize("layout", ["prose", "table", "bold"])
 @pytest.mark.parametrize(
     ("value", "label"),
@@ -135,6 +200,15 @@ def test_quantity_affixes_preserve_the_producer_dimension_and_frequency(
         ("24", "24期"),
         ("24", "24 笔"),
         ("24", "24 transactions"),
+        ("24", "24 transactions completed"),
+        ("24", "Already completed 24 transactions"),
+        ("1387", "1,387 条"),
+        ("1387", "1,387"),
+        ("1387", "1.387k records"),
+        ("2", "第 2.0 期"),
+        ("24", "24.0 期"),
+        ("24", "24.00 笔"),
+        ("2", "第 02 期"),
     ],
 )
 def test_explicit_count_affixes_survive_compiler_and_model_visible_roundtrip(
@@ -202,15 +276,9 @@ def test_explicit_count_affixes_survive_compiler_and_model_visible_roundtrip(
         ("24", "24 months"),
         ("24", "24%"),
         ("24", "24 期 / 2 期"),
-        ("24", "24 transactions completed"),
-        ("24", "Already completed 24 transactions"),
         ("24.4", "24 笔"),
         ("23.6", "24 transactions"),
-        ("2", "第 2.0 期"),
-        ("24", "24.0 期"),
-        ("24", "24.00 笔"),
         ("2", "第 2.5 期"),
-        ("2", "第 02 期"),
     ],
     ids=[
         "wrong-ordinal",
@@ -221,18 +289,12 @@ def test_explicit_count_affixes_survive_compiler_and_model_visible_roundtrip(
         "duration",
         "percent",
         "multiple-numbers",
-        "trailing-predicate",
-        "leading-predicate",
         "rounded-down-count",
         "rounded-up-count",
-        "decimal-ordinal",
-        "decimal-count",
-        "decimal-existing-classifier",
         "fractional-ordinal",
-        "leading-zero-ordinal",
     ],
 )
-def test_count_label_cannot_change_quantity_sign_dimension_or_claim_content(
+def test_count_label_cannot_change_quantity_sign_or_dimension(
     value, label
 ):
     snapshot, (handle,) = _source(value)
@@ -308,7 +370,7 @@ def test_bound_count_label_cannot_fabricate_missing_source_proof():
         "ordinal-classifier-per-currency",
     ],
 )
-def test_count_affix_demotion_preserves_original_text_without_duplicate_affixes(
+def test_count_binding_does_not_absorb_or_validate_external_currency_text(
     label, suffix, layout
 ):
     snapshot, (handle,) = _source("2")
@@ -323,13 +385,10 @@ def test_count_affix_demotion_preserves_original_text_without_duplicate_affixes(
 
     before = AnswerAttributor.compile(raw_markdown=draft, evidence=snapshot)
     assert before.document.plain_text == expected_plain
-    assert any(
-        issue.code == "VALUE_LABEL_MISMATCH" and issue.evidence_id == handle.evidence_id
-        for issue in before.attribution.issues
-    )
+    assert not before.attribution.issues
     report = GuardianAgent().validate(before)
-    assert "VALUE_LABEL_MISMATCH" in {issue.code for issue in report.issues}
-    assert report.checked_mention_count == 0
+    assert not report.issues
+    assert report.checked_mention_count == 1
     assert AttributedAnswer.model_validate_json(before.model_dump_json()) == before
 
     rendered = model_visible_answer_text(
@@ -338,18 +397,18 @@ def test_count_affix_demotion_preserves_original_text_without_duplicate_affixes(
         evidence_references={handle.evidence_id: "v1"},
     )
     after = _model_compile(rendered, snapshot)
-    # Markdown replay contains the downgraded text, not the rejected value link.
+    # Roundtrip preserves the count binding and the separate authored text.
     for answer in (before, after):
         assert answer.document.plain_text == expected_plain
-        assert answer.attribution.evidence == ()
-        assert _bindings(answer) == ()
-        assert GuardianAgent().validate(answer).checked_mention_count == 0
+        assert answer.attribution.evidence == snapshot.evidence
+        assert _bindings(answer)[0].evidence_id == handle.evidence_id
+        assert GuardianAgent().validate(answer).checked_mention_count == 1
         nodes = (
             answer.document.blocks[0].rows[0][0].inlines
             if layout == "table"
             else answer.document.blocks[0].inlines
         )
-        assert not any(node.type == "evidence_value" for node in nodes)
+        assert sum(node.type == "evidence_value" for node in nodes) == 1
         if layout == "bold":
             assert all(
                 node.marks == ("strong",) for node in nodes if node.type == "text"

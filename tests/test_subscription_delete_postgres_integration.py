@@ -6,6 +6,7 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from sqlalchemy import select
 
 from vestry.application.services.reconciliation import AccountReconciliationService
@@ -49,13 +50,16 @@ async def test_deleting_subscription_charge_preserves_schedule_without_reposting
                         session.add(account)
                         await session.flush()
                         subscriptions = LedgerSubscriptionRepository(
-                            ledger_id=str(ledger_id), owner_user_id=owner
+                            ledger_id=str(ledger_id), owner_user_id=owner,
+                            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
                         )
                         transactions = LedgerTransactionModule(
-                            ledger_id=str(ledger_id), owner_user_id=owner
+                            ledger_id=str(ledger_id), owner_user_id=owner,
+                            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
                         )
                         balances = AccountReconciliationService(
-                            ledger_id=str(ledger_id), owner_user_id=owner
+                            ledger_id=str(ledger_id), owner_user_id=owner,
+                            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
                         )
                         subscription = await subscriptions.create(
                             name="Monthly test",

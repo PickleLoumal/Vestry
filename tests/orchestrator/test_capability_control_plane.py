@@ -174,7 +174,6 @@ async def test_bm25_search_returns_full_schema_and_namespace_browse() -> None:
         "name": market.name,
         "namespace": "market",
         "description": "Read current foreign exchange rates.",
-        "input_schema": market.input_schema,
         "schema_digest": market.schema_digest,
         "readiness": "ready",
         "permission_class": "read",
@@ -195,7 +194,9 @@ async def test_bm25_search_returns_full_schema_and_namespace_browse() -> None:
     assert browse["confidence"] == "browse"
 
 
-def test_use_tool_resolves_to_granted_target_and_validates_target_schema() -> None:
+def test_discovered_tool_resolves_to_granted_target_and_validates_target_schema() -> (
+    None
+):
     target = ToolDef(
         name="market_fx_rates",
         input_schema={
@@ -226,109 +227,21 @@ def test_use_tool_resolves_to_granted_target_and_validates_target_schema() -> No
 
     resolved = resolve_effective_tool_call(
         call_id="call-1",
-        wire_tool_name="use_tool",
-        wire_arguments={
-            "tool_ref": target.tool_ref,
-            "arguments": {"base_currency": "HKD"},
-        },
+        wire_tool_name=target.name,
+        wire_arguments={"base_currency": "HKD"},
         registry=registry,
         runtime_state=state,
         provider="glm",
     )
 
-    assert resolved.wire_tool_name == "use_tool"
+    assert resolved.wire_tool_name == target.name
     assert resolved.effective_tool_name == target.name
     assert resolved.tool_ref == target.tool_ref
     assert resolved.arguments == {"base_currency": "HKD"}
     assert resolved.tool_def.tool_ref == target.tool_ref
 
 
-def test_use_tool_accepts_bare_name_after_versioned_discovery_grant() -> None:
-    target = ToolDef(
-        name="market_fx_rates",
-        input_schema={
-            "type": "object",
-            "properties": {"base_currency": {"type": "string"}},
-            "required": ["base_currency"],
-            "additionalProperties": False,
-        },
-        handler=_handler,
-        description_builder="Read current foreign exchange rates.",
-        catalog=ToolCatalogSpec(
-            namespace="market",
-            contract_version="1",
-            exposure="searchable",
-        ),
-    )
-    registry = ToolRegistry(tool_defs=(target,))
-    state = ToolRuntimeState()
-    state.grant_capability(
-        DiscoveredCapability(
-            tool_ref=target.tool_ref,
-            schema_digest=target.schema_digest,
-            catalog_revision=registry.catalog_revision,
-            discovered_at_turn=1,
-            source="exact",
-        )
-    )
-
-    resolved = resolve_effective_tool_call(
-        call_id="call-bare",
-        wire_tool_name="use_tool",
-        wire_arguments={
-            "tool_ref": "market_fx_rates",
-            "arguments": {"base_currency": "HKD"},
-        },
-        registry=registry,
-        runtime_state=state,
-        provider="glm",
-    )
-
-    assert resolved.effective_tool_name == "market_fx_rates"
-    assert resolved.tool_ref == "market_fx_rates@1"
-    assert resolved.arguments == {"base_currency": "HKD"}
-
-
-def test_use_tool_decodes_one_json_encoded_arguments_object() -> None:
-    target = ToolDef(
-        name="market_fx_rates",
-        input_schema={
-            "type": "object",
-            "properties": {"base_currency": {"type": "string"}},
-            "required": ["base_currency"],
-            "additionalProperties": False,
-        },
-        handler=_handler,
-        description_builder="Read current foreign exchange rates.",
-        catalog=ToolCatalogSpec(exposure="searchable"),
-    )
-    registry = ToolRegistry((target,))
-    state = ToolRuntimeState()
-    state.grant_capability(
-        DiscoveredCapability(
-            tool_ref=target.tool_ref,
-            schema_digest=target.schema_digest,
-            catalog_revision=registry.catalog_revision,
-            discovered_at_turn=1,
-            source="exact",
-        )
-    )
-
-    resolved = resolve_effective_tool_call(
-        call_id="call-json-envelope",
-        wire_tool_name="use_tool",
-        wire_arguments={
-            "tool_ref": target.tool_ref,
-            "arguments": '{"base_currency": "HKD"}',
-        },
-        registry=registry,
-        runtime_state=state,
-    )
-
-    assert resolved.arguments == {"base_currency": "HKD"}
-
-
-def test_use_tool_bare_name_still_requires_discovery_grant() -> None:
+def test_discovered_tool_bare_name_still_requires_discovery_grant() -> None:
     target = ToolDef(
         name="market_fx_rates",
         input_schema={
@@ -349,17 +262,14 @@ def test_use_tool_bare_name_still_requires_discovery_grant() -> None:
     with pytest.raises(ToolInvocationResolutionError) as raised:
         resolve_effective_tool_call(
             call_id="call-undiscovered",
-            wire_tool_name="use_tool",
-            wire_arguments={
-                "tool_ref": "market_fx_rates",
-                "arguments": {"base_currency": "HKD"},
-            },
+            wire_tool_name="market_fx_rates",
+            wire_arguments={"base_currency": "HKD"},
             registry=ToolRegistry(tool_defs=(target,)),
             runtime_state=ToolRuntimeState(),
             provider="glm",
         )
 
-    assert raised.value.code == "capability_not_discovered"
+    assert raised.value.code == "search_required"
     assert raised.value.details["tool_ref"] == "market_fx_rates@1"
 
 
@@ -625,7 +535,7 @@ def test_direct_tool_execution_rechecks_request_admission(
     assert raised.value.code == "capability_not_admitted"
 
 
-def test_use_tool_rechecks_automation_admission_after_discovery() -> None:
+def test_discovered_tool_rechecks_automation_admission_after_discovery() -> None:
     target = ToolDef(
         name="market_fx_rates",
         input_schema={"type": "object", "properties": {}},
@@ -648,8 +558,8 @@ def test_use_tool_rechecks_automation_admission_after_discovery() -> None:
     with pytest.raises(ToolInvocationResolutionError) as raised:
         resolve_effective_tool_call(
             call_id="call-search-not-admitted",
-            wire_tool_name="use_tool",
-            wire_arguments={"tool_ref": target.tool_ref, "arguments": {}},
+            wire_tool_name=target.name,
+            wire_arguments={},
             registry=registry,
             runtime_state=state,
             provider=None,
@@ -662,7 +572,7 @@ def test_use_tool_rechecks_automation_admission_after_discovery() -> None:
     assert raised.value.code == "capability_not_admitted"
 
 
-def test_use_tool_discovery_grant_expands_only_chat_name_admission() -> None:
+def test_discovered_tool_discovery_grant_expands_only_chat_name_admission() -> None:
     target = ToolDef(
         name="market_fx_rates",
         input_schema={"type": "object", "properties": {}},
@@ -684,8 +594,8 @@ def test_use_tool_discovery_grant_expands_only_chat_name_admission() -> None:
 
     resolved = resolve_effective_tool_call(
         call_id="call-chat-discovered",
-        wire_tool_name="use_tool",
-        wire_arguments={"tool_ref": target.tool_ref, "arguments": {}},
+        wire_tool_name=target.name,
+        wire_arguments={},
         registry=registry,
         runtime_state=state,
         provider="qwen",
@@ -696,7 +606,6 @@ def test_use_tool_discovery_grant_expands_only_chat_name_admission() -> None:
                 {
                     "ledger_accounts_read",
                     "tool_search",
-                    "use_tool",
                 }
             ),
         ),
@@ -706,7 +615,7 @@ def test_use_tool_discovery_grant_expands_only_chat_name_admission() -> None:
     assert resolved.discovery_provenance is not None
 
 
-def test_use_tool_chat_discovery_grant_does_not_override_disabled_tool() -> None:
+def test_discovered_tool_chat_discovery_grant_does_not_override_disabled_tool() -> None:
     target = ToolDef(
         name="market_fx_rates",
         input_schema={"type": "object", "properties": {}},
@@ -729,15 +638,15 @@ def test_use_tool_chat_discovery_grant_does_not_override_disabled_tool() -> None
     with pytest.raises(ToolInvocationResolutionError) as raised:
         resolve_effective_tool_call(
             call_id="call-chat-disabled",
-            wire_tool_name="use_tool",
-            wire_arguments={"tool_ref": target.tool_ref, "arguments": {}},
+            wire_tool_name=target.name,
+            wire_arguments={},
             registry=registry,
             runtime_state=state,
             provider="qwen",
             request_ctx=ToolPoolRequest(
                 provider="qwen",
                 mode="chat",
-                enabled_tool_names=frozenset({"tool_search", "use_tool"}),
+                enabled_tool_names=frozenset({"tool_search"}),
                 disabled_tool_names=frozenset({target.name}),
             ),
         )
@@ -745,7 +654,7 @@ def test_use_tool_chat_discovery_grant_does_not_override_disabled_tool() -> None
     assert raised.value.code == "capability_not_admitted"
 
 
-def test_use_tool_chat_discovery_grant_preserves_tool_owned_enablement() -> None:
+def test_discovered_tool_chat_discovery_grant_preserves_tool_owned_enablement() -> None:
     target = ToolDef(
         name="market_fx_rates",
         input_schema={"type": "object", "properties": {}},
@@ -771,13 +680,13 @@ def test_use_tool_chat_discovery_grant_preserves_tool_owned_enablement() -> None
     with pytest.raises(ToolInvocationResolutionError) as raised:
         resolve_effective_tool_call(
             call_id="call-chat-tool-owned-disabled",
-            wire_tool_name="use_tool",
-            wire_arguments={"tool_ref": target.tool_ref, "arguments": {}},
+            wire_tool_name=target.name,
+            wire_arguments={},
             registry=registry,
             runtime_state=state,
             request_ctx=ToolPoolRequest(
                 mode="chat",
-                enabled_tool_names=frozenset({"tool_search", "use_tool"}),
+                enabled_tool_names=frozenset({"tool_search"}),
             ),
         )
 
@@ -787,7 +696,7 @@ def test_use_tool_chat_discovery_grant_preserves_tool_owned_enablement() -> None
 def test_model_loop_mints_discovery_grants_only_from_tool_search() -> None:
     from vestry.orchestrator.tool_outcome import ToolOutcome
     from vestry.orchestrator.tool_scheduler import BufferedToolCall
-    from vestry.orchestrator.tools.spec import _tool_search_def, _use_tool_def
+    from vestry.orchestrator.tools.spec import _tool_search_def
     from vestry.runtime.loop.model_loop import ModelToolLoop
 
     target = ToolDef(
@@ -804,8 +713,7 @@ def test_model_loop_mints_discovery_grants_only_from_tool_search() -> None:
         description_builder="Read ledger accounts.",
     )
     search = _tool_search_def(handler=_handler)
-    use_tool = _use_tool_def()
-    capability_registry = ToolRegistry((target, direct, search, use_tool))
+    capability_registry = ToolRegistry((target, direct, search))
     state = ToolRuntimeState()
     loop = ModelToolLoop(
         client=object(),
@@ -885,13 +793,13 @@ def test_model_loop_mints_discovery_grants_only_from_tool_search() -> None:
     assert grant.discovered_at_turn == 4
     resolved = resolve_effective_tool_call(
         call_id="use-after-restore",
-        wire_tool_name="use_tool",
-        wire_arguments={"tool_ref": target.tool_ref, "arguments": {}},
+        wire_tool_name=target.name,
+        wire_arguments={},
         registry=capability_registry,
         runtime_state=restored,
         request_ctx=ToolPoolRequest(
             mode="chat",
-            enabled_tool_names=frozenset({"tool_search", "use_tool"}),
+            enabled_tool_names=frozenset({"tool_search"}),
         ),
     )
     assert resolved.effective_tool_name == target.name
@@ -940,8 +848,8 @@ def test_unchanged_tool_survives_unrelated_catalog_changes(
         reconcile_discovery_grants(runtime_state=state, registry=changed_registry)
     resolved = resolve_effective_tool_call(
         call_id="use-unchanged-tool",
-        wire_tool_name="use_tool",
-        wire_arguments={"tool_ref": target.tool_ref, "arguments": {}},
+        wire_tool_name=target.name,
+        wire_arguments={},
         registry=changed_registry,
         runtime_state=state,
         request_ctx=ToolPoolRequest(mode="chat"),
@@ -953,11 +861,11 @@ def test_unchanged_tool_survives_unrelated_catalog_changes(
 
 
 @pytest.mark.parametrize("execution_count", [1, 2])
-async def test_search_use_tool_keeps_stable_prefix_and_grant_after_execution(
+async def test_search_loads_native_schema_once_and_retains_it_after_execution(
     execution_count: int,
 ) -> None:
     from vestry.orchestrator.tool_search import build_tool_search_handler
-    from vestry.orchestrator.tools.spec import _tool_search_def, _use_tool_def
+    from vestry.orchestrator.tools.spec import _tool_search_def
     from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeToolEnd
 
     executions: list[dict[str, object]] = []
@@ -985,8 +893,7 @@ async def test_search_use_tool_keeps_stable_prefix_and_grant_after_execution(
     )
     base_catalog = ToolRegistry(tool_defs=(target,))
     search = _tool_search_def(handler=build_tool_search_handler(base_catalog))
-    use_tool = _use_tool_def()
-    all_defs = (target, search, use_tool)
+    all_defs = (target, search)
 
     async def search_handler(
         arguments: dict[str, object],
@@ -1016,11 +923,8 @@ async def test_search_use_tool_keeps_stable_prefix_and_grant_after_execution(
                 elif self.turn <= execution_count + 1:
                     yield ResponseToolCall(
                         call_id=f"use-{self.turn - 1}",
-                        tool_name="use_tool",
-                        arguments=(
-                            '{"tool_ref":"market_fx_rates@1",'
-                            '"arguments":{"base_currency":"HKD"}}'
-                        ),
+                        tool_name="market_fx_rates",
+                        arguments=('{"base_currency": "HKD"}'),
                     )
                 else:
                     for event in assistant_message_events("done"):
@@ -1035,7 +939,7 @@ async def test_search_use_tool_keeps_stable_prefix_and_grant_after_execution(
         ToolPoolRequest(
             provider="glm",
             mode="chat",
-            enabled_tool_names=frozenset({"tool_search", "use_tool"}),
+            enabled_tool_names=frozenset({"tool_search"}),
         ),
     )
     registry = compiled.with_runtime_handlers(
@@ -1066,11 +970,13 @@ async def test_search_use_tool_keeps_stable_prefix_and_grant_after_execution(
         [tool["name"] for tool in call["tools"] if tool.get("type") == "function"]
         for call in client.create_calls
     ]
-    assert tool_names_by_turn == [["tool_search", "use_tool"]] * (execution_count + 2)
+    assert tool_names_by_turn == [["tool_search"]] + [
+        ["tool_search", target.name]
+    ] * (execution_count + 1)
 
 
 async def test_repeated_tool_searches_follow_codex_and_execute_normally() -> None:
-    from vestry.orchestrator.tools.spec import _tool_search_def, _use_tool_def
+    from vestry.orchestrator.tools.spec import _tool_search_def
     from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeToolEnd
 
     targets = tuple(
@@ -1085,7 +991,6 @@ async def test_repeated_tool_searches_follow_codex_and_execute_normally() -> Non
     )
     base_catalog = ToolRegistry(tool_defs=targets)
     search = _tool_search_def(handler=build_tool_search_handler(base_catalog))
-    use_tool = _use_tool_def()
     search_executions: list[str] = []
 
     async def search_handler(
@@ -1125,11 +1030,11 @@ async def test_repeated_tool_searches_follow_codex_and_execute_normally() -> Non
 
     client = Client()
     compiled = compile_tool_execution_snapshot(
-        ToolRegistry((*targets, search, use_tool)),
+        ToolRegistry((*targets, search)),
         ToolPoolRequest(
             provider="glm",
             mode="chat",
-            enabled_tool_names=frozenset({"tool_search", "use_tool"}),
+            enabled_tool_names=frozenset({"tool_search"}),
         ),
     )
     registry = compiled.with_runtime_handlers(
@@ -1165,7 +1070,7 @@ async def test_repeated_tool_searches_follow_codex_and_execute_normally() -> Non
     assert client.turn == 4
 
 
-def test_direct_and_use_tool_apply_the_same_target_permission_policy() -> None:
+def test_direct_and_discovered_tools_apply_the_same_permission_policy() -> None:
     from dataclasses import replace
 
     from vestry.infrastructure.clients.responses_types import ResponseToolCall
@@ -1220,14 +1125,14 @@ def test_direct_and_use_tool_apply_the_same_target_permission_policy() -> None:
         state,
         ResponseToolCall(
             call_id="dispatched",
-            tool_name="use_tool",
-            arguments=(f'{{"tool_ref":"{searchable.tool_ref}","arguments":{{}}}}'),
+            tool_name=searchable.name,
+            arguments="{}",
         ),
     )
 
     assert direct.permission == dispatched.permission
     assert dispatched.effective_tool_name == target.name
-    assert dispatched.wire_tool_name == "use_tool"
+    assert dispatched.wire_tool_name == target.name
 
 
 def test_incompatible_grant_requires_a_fresh_search() -> None:
@@ -1248,40 +1153,19 @@ def test_incompatible_grant_requires_a_fresh_search() -> None:
         )
     )
 
+    reconcile_discovery_grants(runtime_state=state, registry=ToolRegistry((target,)))
+
     with pytest.raises(ToolInvocationResolutionError) as raised:
         resolve_effective_tool_call(
             call_id="call-stale",
-            wire_tool_name="use_tool",
-            wire_arguments={"tool_ref": target.tool_ref, "arguments": {}},
+            wire_tool_name=target.name,
+            wire_arguments={},
             registry=ToolRegistry((target,)),
             runtime_state=state,
             provider="glm",
         )
 
-    assert raised.value.code == "schema_changed"
-    assert raised.value.details["input_schema"] == target.input_schema
-
-
-def test_wrong_version_of_direct_tool_returns_native_recovery_without_execution():
-    target = ToolDef(
-        name="propose_category_change",
-        input_schema={"type": "object", "properties": {}},
-        handler=_handler,
-        description_builder="Change a category.",
-        catalog=ToolCatalogSpec(
-            namespace="ledger", contract_version="2", exposure="direct"
-        ),
-    )
-    with pytest.raises(ToolInvocationResolutionError) as raised:
-        resolve_effective_tool_call(
-            call_id="wrong-version",
-            wire_tool_name="use_tool",
-            wire_arguments={"tool_ref": "propose_category_change@1", "arguments": {}},
-            registry=ToolRegistry(tool_defs=(target,)),
-            runtime_state=ToolRuntimeState(),
-        )
-    assert raised.value.code == "call_directly"
-    assert raised.value.details["tool_ref"] == "propose_category_change@2"
+    assert raised.value.code == "search_required"
 
 
 @pytest.mark.asyncio
@@ -1306,20 +1190,14 @@ async def test_search_pages_complete_schemas_and_resolves_known_query_names(
     )
     registry = ToolRegistry(tools)
     search = build_tool_search_handler(registry)
-    seen = []
-    offset = 0
-    while True:
-        result = await search({"query": "account", "limit": 4, "offset": offset})
-        assert len(result["results"]) == 1
-        item = result["results"][0]
-        assert item["input_schema"] == registry.get(item["name"]).input_schema
-        assert result["discovery_grants"][0]["tool_ref"] == item["tool_ref"]
-        seen.append(item["name"])
-        if result["next_offset"] is None:
-            break
-        assert result["next_offset"] > offset
-        offset = result["next_offset"]
-    assert len(set(seen)) == 4
+    result = await search({"query": "account", "limit": 4})
+    assert len(result["results"]) == 4
+    assert all("input_schema" not in item for item in result["results"])
+    snapshot = compile_tool_execution_snapshot(registry)
+    discovered = snapshot.provider_tools(item["tool_ref"] for item in result["results"])
+    assert {item["name"] for item in discovered} == {tool.name for tool in tools}
+    for item in discovered:
+        assert item["parameters"] == registry.get(item["name"]).input_schema
     known = await search({"query": tools[0].name, "limit": 1})
     assert known["confidence"] == "exact"
     assert known["next_offset"] is None

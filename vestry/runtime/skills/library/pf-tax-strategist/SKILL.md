@@ -7,11 +7,6 @@ priority: 80
 description: "Compare tax-efficient entity, compensation, deduction, investment, and timing strategies using current official rules and reproducible scenarios."
 when_to_use: "Use for entity structure, owner compensation, quarterly estimates, deduction strategy, capital gains and losses, retirement contributions, year-end planning, or audit-readiness decisions."
 allowed_tools:
-  - quant_get_balance
-  - quant_get_cashflow
-  - quant_get_income
-  - quant_get_expenses
-  - ledger_transactions_query
   - market_quote_history
   - market_fx_rates
   - web_search
@@ -57,8 +52,7 @@ schedules, CSVs, or spreadsheets are sourced analysis artifacts.
 
 ## Analysis contract
 
-Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
-contract for inputs, results, and citations. Analysis does not authorize ledger
+Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
 changes, private-storage access, package installation, or calls to external
 providers from analysis code. Missing observations remain unavailable; keep
 assumptions explicit rather than substituting them for source facts.

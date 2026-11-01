@@ -507,21 +507,21 @@ test('ApiClient sends admin CSRF header for multipart admin mutations', async (t
   t.after(() => {
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
-  const csvPath = path.join(tmpDir, 'cookie.csv')
+  const csvPath = path.join(tmpDir, 'records.csv')
   fs.writeFileSync(csvPath, 'date,amount\n2026-01-01,1\n', 'utf-8')
 
   const api = new ApiClient(config)
   await api.postMultipart(
-    '/admin/reset/run',
+    '/admin/test-upload',
     'file',
     csvPath,
-    { apply: 'true' },
-    { 'X-Vestry-Admin-Confirm': 'RESET' }
+    { title: 'records' },
+    { 'X-Request-ID': 'request-1' }
   )
 
   assert.equal(calls.length, 1)
   const headers = fetchHeadersFromCall(calls[0]!.input, calls[0]!.init)
   assert.equal(getHeader(headers, 'Authorization'), 'Bearer cli-token')
   assert.equal(getHeader(headers, 'X-Vestry-Admin'), '1')
-  assert.equal(getHeader(headers, 'X-Vestry-Admin-Confirm'), 'RESET')
+  assert.equal(getHeader(headers, 'X-Request-ID'), 'request-1')
 })

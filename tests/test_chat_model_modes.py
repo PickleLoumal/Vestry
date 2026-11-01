@@ -95,11 +95,11 @@ def test_resolve_deepseek_v4_modes_and_provider_options() -> None:
         "reasoning_effort": "max",
     }
     assert not any(
-        mode_id.endswith(("-effort-none", "-effort-medium", "-effort-xhigh"))
+        mode_id.endswith(("-effort-medium", "-effort-xhigh"))
         for mode_id in chat_model_mode_ids()
         if mode_id.startswith("deepseek-v4-")
     )
-    for legacy_effort in ("none", "medium", "xhigh"):
+    for legacy_effort in ("medium", "xhigh"):
         with pytest.raises(ValueError, match="Unsupported chat model/effort"):
             resolve_chat_turn_model("deepseek-v4-pro", legacy_effort)
     with pytest.raises(ValueError, match="Unsupported chat model mode"):
@@ -115,6 +115,16 @@ def test_deepseek_v41_native_model_keeps_selected_effort(effort: str) -> None:
         "thinking": True,
         "reasoning_effort": effort,
     }
+
+
+@pytest.mark.parametrize(
+    "model", ["deepseek-flash", "deepseek-v4-pro", "deepseek-v4-flash-vision-exp"]
+)
+def test_deepseek_non_thinking_is_a_native_responses_mode(model):
+    mode = resolve_chat_turn_model(model, "none")
+    assert mode.reasoning_effort == "none"
+    assert not mode.thinking
+    assert provider_options_for_chat_model_mode(mode.id) == {"thinking": False}
 
 
 def test_resolve_qwen_modes_and_official_sampling_options() -> None:

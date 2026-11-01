@@ -149,6 +149,9 @@ def _execution_context(
         metadata=metadata,
     )
     return TurnExecutionContext(
+        tool_pool_request=TurnContextSnapshot.from_turn_request(
+            request
+        ).tool_pool_request(),
         request=request,
         provider=ResolvedProvider(
             name=provider,
@@ -294,7 +297,8 @@ async def test_system_prompt_does_not_duplicate_active_intent_contract() -> None
 
     prompt = await executor._build_system_prompt(_execution_context(query=query))
 
-    assert prompt == "system"
+    assert prompt.startswith("system\n\n")
+    assert query not in prompt
 
 
 @pytest.mark.asyncio
@@ -315,9 +319,47 @@ async def test_system_prompt_omits_skill_discovery_when_skill_is_unavailable() -
     await executor._build_system_prompt(_execution_context(query="Analyze my budget."))
 
     section = str(captured["skill_runtime_section"])
-    assert "Always-loaded internal protocols" in section
+    assert section == ""
     assert "Available skills (discovery only)" not in section
     assert "### Blocking rules" not in section
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unlimited", [False, True])
+async def test_available_skill_catalog_reaches_the_executor_in_each_approval_mode(
+    unlimited,
+) -> None:
+    from vestry.runtime.loop import execution
+
+    async def load(_arguments):
+        return {}
+
+    snapshot = compile_tool_execution_snapshot(
+        ToolRegistry(tool_defs=(ToolDef(
+            name="Skill",
+            handler=load,
+            input_schema={
+                "type": "object", "properties": {}, "additionalProperties": False
+            },
+            description_builder="Load a runtime skill.",
+            display=ToolDisplaySpec(capability_kind="query"),
+        ),)),
+        request=ToolPoolRequest(unlimited=unlimited),
+    )
+    captured = {}
+
+    def build(**kwargs):
+        captured.update(kwargs)
+        return "system"
+
+    executor = execution.AgentTurnExecutor(
+        tool_registry=snapshot, system_prompt_builder=build
+    )
+    await executor._build_system_prompt(
+        _execution_context(query="全面分析我的财务状况")
+    )
+    assert "`pf-financial-analyst`" in captured["skill_runtime_section"]
+    assert "Available skills (discovery only)" in captured["skill_runtime_section"]
 
 
 @pytest.mark.asyncio
@@ -372,7 +414,6 @@ async def test_direct_route_skips_dynamic_context_and_full_tool_schema(
             )
         ),
         system_prompt_builder=_unexpected_prompt,
-        bookkeeping_schema_provider=_unexpected_dependency,
         memory_service=object(),  # type: ignore[arg-type]
     )
     context = _execution_context(
@@ -396,6 +437,53 @@ async def test_direct_route_skips_dynamic_context_and_full_tool_schema(
     ]
     sequences = [event.sequence for event in context.emitter.events]
     assert sequences == list(range(7, 7 + len(sequences)))
+
+
+@pytest.mark.asyncio
+async def test_preloaded_protocol_is_active_before_first_tool_call(monkeypatch):
+    from vestry.orchestrator.tool_runtime_context import (
+        reset_active_tool_runtime_state,
+        set_active_tool_runtime_state,
+    )
+    from vestry.runtime.loop import execution
+    from vestry.runtime.skills.context import skill_invocation_scope
+    from vestry.runtime.skills.skill_tool import skill_tool_handler
+
+    results = []
+
+    class Loop(ModelToolLoop):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.state = kwargs["tool_runtime_state"]
+
+        async def run(self, **_kwargs):
+            token = set_active_tool_runtime_state(self.state)
+            try:
+                with skill_invocation_scope(actor="test-actor"):
+                    results.append(await skill_tool_handler({"skill": "fact-citation"}))
+                    results.append(
+                        await skill_tool_handler(
+                            {"skill": "fact-citation", "args": "reload"}
+                        )
+                    )
+            finally:
+                reset_active_tool_runtime_state(token)
+            yield RuntimeTextDelta(text="完成")
+            yield RuntimeCompleted(
+                response_id="response-1",
+                usage={},
+                final_response_identity=_final_identity(),
+            )
+
+    monkeypatch.setattr(execution, "ModelToolLoop", Loop)
+    executor = execution.AgentTurnExecutor(
+        tool_registry=_empty_tool_snapshot(),
+        system_prompt_builder=lambda **_: "system",
+    )
+    await executor(_execution_context())
+    assert results[0]["already_active"] is True
+    assert "protocol_markdown" not in results[0]
+    assert results[1]["protocol_markdown"]
 
 
 @pytest.mark.asyncio
@@ -635,7 +723,7 @@ async def test_answer_verifier_returns_outcome_without_emitting_events() -> None
         attribution_snapshot=snapshot,
     )
     guardian = SimpleNamespace(
-        validate=lambda _answer: SimpleNamespace(
+        validate=lambda _answer, **_kwargs: SimpleNamespace(
             is_valid=True,
             issues=(),
             checked_claim_count=0,
@@ -663,15 +751,15 @@ async def test_answer_verifier_returns_outcome_without_emitting_events() -> None
         ),
         (
             "Observed count: [3](value:v999",
-            "Observed count: 3",
-            "MALFORMED_ATTRIBUTION_MARKER",
+            "Observed count: [3](value:v999",
+            None,
         ),
     ),
 )
 async def test_answer_verifier_preserves_invalid_annotation_labels_claim_locally(
     draft: str,
     expected_text: str,
-    expected_issue: str,
+    expected_issue: str | None,
 ) -> None:
     from vestry.agents.guardian import GuardianAgent
     from vestry.runtime.loop.execution import AnswerVerifier
@@ -693,7 +781,7 @@ async def test_answer_verifier_preserves_invalid_annotation_labels_claim_locally
     assert result.record.status == "flagged"
     assert result.answer.document.plain_text == expected_text
     assert {issue.code for issue in result.answer.attribution.issues} == {
-        expected_issue,
+        *([expected_issue] if expected_issue else []),
         "BARE_QUANTITY",
         "UNCITED_VERIFIABLE_CLAIM",
     }
@@ -756,7 +844,8 @@ async def test_executor_runs_real_model_loop_with_provider_stream(route):
             self.calls.append(kwargs)
 
             async def stream():
-                for event in assistant_message_events("已完成", phase="final_answer"):
+                answer = "已完成"
+                for event in assistant_message_events(answer, phase="final_answer"):
                     yield event
                 yield ResponseCompleted(response_id="response-integrated", usage={})
 
@@ -915,3 +1004,51 @@ async def test_followup_receives_current_approval_summary():
         "after account setup, ask continue/later"
         in admitted.developer_context[-1]["content"]
     )
+
+
+@pytest.mark.asyncio
+async def test_answer_verifier_publishes_worker_progress_on_run_emitter() -> None:
+    import asyncio
+    import threading
+
+    from vestry.runtime.loop.execution import AnswerVerifier
+
+    context = _execution_context()
+    snapshot = AttributionRun.open(
+        run_id=context.request.run_id, session_id=context.request.session_id
+    ).freeze()
+    agent = AgentOutcome(
+        draft_markdown="Hello",
+        draft_visibility="user",
+        final_response_identity=_final_identity(),
+        attribution_snapshot=snapshot,
+    )
+    event_loop_thread = threading.get_ident()
+    worker_threads = []
+
+    def validate(_answer, *, on_progress):
+        worker_threads.append(threading.get_ident())
+        on_progress(0, 2)
+        on_progress(1, 2)
+        on_progress(2, 2)
+        return SimpleNamespace(
+            is_valid=True,
+            issues=(),
+            checked_claim_count=1,
+            checked_mention_count=2,
+            checked_formula_count=0,
+            checked_citation_group_count=0,
+        )
+
+    result = await AnswerVerifier(guardian_agent=SimpleNamespace(validate=validate))(
+        context, agent
+    )
+    await asyncio.sleep(0)
+    events = context.emitter.events
+    assert worker_threads[0] != event_loop_thread
+    assert result.record.checked_mention_count == 2
+    assert events[0].metadata["checked_mention_count"] == 0
+    assert events[-1].metadata["checked_mention_count"] == 2
+    assert all(event.metadata["total_mention_count"] == 2 for event in events)
+    assert len({event.item_id for event in events}) == 1
+    assert all(event.activity_key == "checking_evidence" for event in events)

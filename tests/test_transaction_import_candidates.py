@@ -6,7 +6,9 @@ from vestry.application.services.transaction_artifact import (
 )
 from vestry.application.services.transaction_batch_classification import classify_batch
 from vestry.application.services.transaction_import_candidates import match_import_items
-from vestry.application.services.transaction_import_source import normalize_import_item
+from vestry.application.services.transaction_provenance import (
+    normalize_transaction_provenance,
+)
 
 
 def item(provider="bank", external_id="source-1", **changes):
@@ -17,7 +19,7 @@ def item(provider="bank", external_id="source-1", **changes):
         "description": "Purchase",
         "amount": "10.20",
         "currency": "CNY",
-        "import_source": {"provider": provider, "external_id": external_id},
+        "sources": [{"provider": provider, "external_id": external_id}],
         **changes,
     }
 
@@ -40,7 +42,7 @@ def record(**changes):
 @pytest.mark.parametrize("provider", ["bank", "wallet", "spreadsheet"])
 def test_exact_occurrence_and_repeated_rows_are_matched_for_every_source(provider):
     stored = record(
-        source_identities=[{"provider": "csv:" + provider, "external_id": "source-1"}]
+        source_identities=[{"provider": provider, "external_id": "source-1"}]
     )
     matches = match_import_items([item(provider), item(provider)], [stored])
     assert [m.kind for m in matches] == ["imported", "repeated_source"]
@@ -48,22 +50,20 @@ def test_exact_occurrence_and_repeated_rows_are_matched_for_every_source(provide
 
 
 def test_known_different_occurrences_are_not_collapsed_by_identical_values():
-    stored = record(
-        source_identities=[{"provider": "csv:bank", "external_id": "other"}]
-    )
+    stored = record(source_identities=[{"provider": "bank", "external_id": "other"}])
     assert match_import_items([item()], [stored]) == []
 
 
 def test_source_namespace_and_account_are_part_of_identity():
     other_provider = record(
-        source_identities=[{"provider": "csv:wallet", "external_id": "source-1"}]
+        source_identities=[{"provider": "wallet", "external_id": "source-1"}]
     )
     assert (
         match_import_items([item()], [other_provider])[0].kind == "possible_duplicate"
     )
     other_account = record(
         account_id="other",
-        source_identities=[{"provider": "csv:bank", "external_id": "source-1"}],
+        source_identities=[{"provider": "bank", "external_id": "source-1"}],
     )
     assert match_import_items([item()], [other_account]) == []
 
@@ -94,14 +94,16 @@ def test_transfer_matching_keeps_both_accounts():
 
 @pytest.mark.parametrize("flow", ["expense", "income"])
 async def test_explicit_balance_correction_is_not_classified_as_consumption(flow):
-    tx = normalize_import_item(
+    tx = normalize_transaction_provenance(
         item(
             type=flow,
-            import_source={
-                "provider": "bank",
-                "external_id": "adjustment",
-                "record_kind": "balance_adjustment",
-            },
+            sources=[
+                {
+                    "provider": "bank",
+                    "external_id": "adjustment",
+                    "record_kind": "balance_adjustment",
+                }
+            ],
         )
     )
     assert tx["exclude_from_ei"] and tx["exclude_from_budget"]
@@ -114,7 +116,7 @@ async def test_labels_do_not_infer_balance_semantics():
     tx = item(
         description="Balance adjustment", category_id="food", tags=["Daily Expenses"]
     )
-    normalized = normalize_import_item(tx)
+    normalized = normalize_transaction_provenance(tx)
     assert "exclude_from_budget" not in normalized
     result = await classify_batch([tx], [], jev=None, model="unused")
     assert result["unresolved"] == []
@@ -132,7 +134,7 @@ def test_proposal_selection_retains_original_row_bindings_without_rewriting_arti
         ],
     }
     result = apply_classification(items, classified)
-    assert [r["import_source"]["external_id"] for r in result] == ["1", "2"]
+    assert [r["sources"][0]["external_id"] for r in result] == ["1", "2"]
     assert result[1]["category_id"] == "food"
     assert len(apply_classification(items, classified, select_rows=False)) == 3
     assert items[2].get("category_id") is None

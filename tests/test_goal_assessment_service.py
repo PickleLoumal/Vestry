@@ -9,7 +9,7 @@ import pytest
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.services.goal_assessment import GoalAssessmentService
 from vestry.attribution.scope import canonical_scope_payload, scope_fingerprint
-from vestry.ledger.repositories.fx import MissingFxRatesError
+from vestry.domain.fx import MissingFxRatesError
 from vestry.presentation.schemas.goals import (
     GoalMetricSeriesResponse,
     GoalObservationScopePayload,
@@ -88,9 +88,15 @@ class GoalRepo:
         self.batch_save_calls = 0
         self.snapshots: list[dict] = []
 
-    async def list(self, *, lifecycle_states: tuple[str, ...]):
+    async def list(
+        self, *, lifecycle_states: tuple[str, ...], goal_ids=None, selection=None
+    ):
+        assert selection is None
         return [
-            goal for goal in self.goals if goal["lifecycle_state"] in lifecycle_states
+            goal
+            for goal in self.goals
+            if goal["lifecycle_state"] in lifecycle_states
+            and (goal_ids is None or goal["id"] in goal_ids)
         ]
 
     async def get_by_id(self, goal_id: str):

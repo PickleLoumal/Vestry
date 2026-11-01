@@ -77,7 +77,7 @@ def _setup(source="Device 18 plan"):
 def _compile(run, draft):
     return _compile_answer_for_delivery(
         draft=draft, snapshot=run.freeze(), visibility="user"
-    )[0]
+    )
 
 
 def _bare(answer):

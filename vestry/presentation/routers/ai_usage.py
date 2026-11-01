@@ -9,6 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field
 
+from vestry.domain.fx import MissingFxRatesError
 from vestry.infrastructure.ai_usage import (
     AI_USAGE_DEFAULT_PAGE_SIZE,
     AI_USAGE_PAGE_SIZES,
@@ -18,7 +19,7 @@ from vestry.infrastructure.ai_usage import (
     load_ai_usage_summary,
 )
 from vestry.ledger.business_date import ledger_business_date
-from vestry.ledger.repositories.fx import LedgerFxService, MissingFxRatesError
+from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.presentation.dependencies import (

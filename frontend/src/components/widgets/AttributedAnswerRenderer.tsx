@@ -1139,7 +1139,15 @@ const CalculationEvidenceDetails = ({
             className="min-h-[30px]"
           >
             <code className="break-all font-mono text-[11px] text-strong">
-              {formula.expression}
+              {formula.kind === 'date_bucket'
+                ? `date_bucket(source_date, ${formula.unit})`
+                : formula.kind === 'period_equivalent'
+                  ? `period_equivalent(source_rate, ${formula.per_unit})`
+                  : formula.kind === 'domain_function'
+                    ? formula.output_path
+                    : formula.kind === 'literal_extremum'
+                      ? `${formula.operation}(source_values)`
+                      : formula.expression}
             </code>
           </DetailPropertyRow>
         ) : null}
@@ -1798,7 +1806,7 @@ export const LiveEvidenceInline = memo(function LiveEvidenceInline({
   references,
   text,
 }: {
-  kind: 'value' | 'cite'
+  kind: 'fact' | 'value' | 'cite'
   references: MaterializedToolEvidence[]
   text?: string
 }) {
@@ -1829,7 +1837,7 @@ export const LiveEvidenceInline = memo(function LiveEvidenceInline({
 
   if (evidence.length === 0) return <>{text}</>
   const label = evidence.map((item) => evidenceDisplayLabel(item)).join(', ')
-  if (kind === 'value') {
+  if (kind === 'value' || kind === 'fact') {
     const item = evidence[0]
     // A known source is not yet a validated binding. Preserve the authored
     // quantity until the compiler checks its sign, unit and value; otherwise
@@ -1851,7 +1859,7 @@ export const LiveEvidenceInline = memo(function LiveEvidenceInline({
         allowInitialOpen={false}
       >
         <span data-evidence-id={item.evidence_id} data-claim-status="pending">
-          {text ?? item.display_value}
+          {kind === 'fact' ? `${item.label}: ${item.display_value}` : text ?? item.display_value}
         </span>
       </EvidencePopover>
     )
@@ -1897,7 +1905,7 @@ type PreviewBlock = { type: 'markdown'; node: MarkdownNode; definitions: Markdow
 export const prepareEvidencePreview = (markdown: string): string =>
   markdown
     .replace(/\[([^\]\n]*)\]\(value:[^)\n]*$/i, '$1')
-    .replace(/\[(?:value|cite):[^\]\n]*$/i, '')
+    .replace(/\[(?:fact|value|cite):[^\]\n]*$/i, '')
 
 const previewBlocksFromMarkdown = (markdown: string): PreviewBlock[] => {
   const root = answerMarkdownParser.parse(prepareEvidencePreview(markdown)) as unknown as MarkdownNode
@@ -1928,7 +1936,7 @@ const renderPreviewText = (
     const kind = match[1]?.toLowerCase()
     const references = resolveLiveEvidenceReferences(match[2] ?? '', evidenceByReference)
     content.push(
-      kind === 'value' || kind === 'cite' ? (
+      kind === 'fact' || kind === 'value' || kind === 'cite' ? (
         references.length > 0 ? (
           <LiveEvidenceInline
             key={`${path}.evidence.${ordinal}`}
@@ -2090,7 +2098,8 @@ const previewTextVisibleValue = (
     const start = match.index ?? 0
     visible += value.slice(cursor, start)
     const references = resolveLiveEvidenceReferences(match[2] ?? '', evidenceByReference)
-    visible += references.length === 0 ? '' : match[1]?.toLowerCase() === 'value'
+    visible += references.length === 0 ? '' : match[1]?.toLowerCase() === 'fact'
+      ? `${references[0].item.label}: ${references[0].item.display_value}` : match[1]?.toLowerCase() === 'value'
       ? references[0].item.display_value : String(references.length)
     cursor = start + match[0].length
   }
@@ -2137,7 +2146,7 @@ const canonicalInlineVisibleText = (
   if (inline.type === 'soft_break') return ' '
   if (inline.type === 'hard_break') return ''
   if (inline.type === 'evidence_value') {
-    return evidenceDisplayValue(evidenceById.get(inline.evidence_id))
+    return inline.display_value ?? evidenceDisplayValue(evidenceById.get(inline.evidence_id))
   }
   return String(citationSizeById.get(inline.citation_group_id) ?? 0)
 }
@@ -2235,7 +2244,8 @@ const clipPreviewText = (
       const evidence = evidenceByReference.get(reference.trim())
       return evidence ? [evidence] : []
     })
-    const visible = references.length === 0 ? '' : match[1]?.toLowerCase() === 'value'
+    const visible = references.length === 0 ? '' : match[1]?.toLowerCase() === 'fact'
+      ? `${references[0].item.label}: ${references[0].item.display_value}` : match[1]?.toLowerCase() === 'value'
       ? references[0].item.display_value : String(references.length)
     if (visible.length <= budget.remaining) {
       clipped += match[0]
@@ -2314,7 +2324,7 @@ const clipCanonicalInline = (
   }
   if (inline.type === 'hard_break') return budget.remaining > 0 ? inline : null
   if (inline.type === 'evidence_value') {
-    const visible = evidenceDisplayValue(evidenceById.get(inline.evidence_id))
+    const visible = inline.display_value ?? evidenceDisplayValue(evidenceById.get(inline.evidence_id))
     if (visible.length <= budget.remaining) {
       budget.remaining -= visible.length
       return inline
@@ -2560,6 +2570,10 @@ const renderInline = (inline: InlineNode, context: RenderContext, path: string):
   if (inline.type === 'evidence_value') {
     const evidence = context.evidenceById.get(inline.evidence_id)
     if (!evidence) throw new ProtocolViolation(`Unknown evidence "${inline.evidence_id}"`)
+    const sources = context.attribution.edges
+      .find((edge) => edge.edge_id === inline.edge_id)!
+      .bindings.filter((binding) => binding.value_mention_ids.includes(inline.mention_id))
+      .map((binding) => context.evidenceById.get(binding.evidence_id)!)
     const assessment = context.assessmentByClaimId.get(inline.claim_id)
     const isVerifying =
       context.postHocVerificationPending && context.verifyingEvidenceIds.has(evidence.evidence_id)
@@ -2569,7 +2583,7 @@ const renderInline = (inline: InlineNode, context: RenderContext, path: string):
     return (
       <Marked key={path} marks={inline.marks}>
         <EvidencePopover
-          evidence={[evidence]}
+          evidence={sources}
           context={context}
           claimIds={[inline.claim_id]}
           sentence={
@@ -2596,7 +2610,7 @@ const renderInline = (inline: InlineNode, context: RenderContext, path: string):
             <VerifyingNumber
               active={isVerifying}
               decorationClass={evidenceValueDecorationClass(assessment)}
-              value={evidenceDisplayValue(evidence)}
+              value={inline.display_value ?? evidenceDisplayValue(evidence)}
             />
           </span>
         </EvidencePopover>
@@ -3081,6 +3095,7 @@ const renderBlock = (
       <div
         key={path}
         data-answer-structural-path={path}
+        data-vql-result={block.result_evidence_id ?? undefined}
         className={answerPresentation.tableViewport}
       >
         <VestryDataTable stickyChatHeader className={answerPresentation.table}>

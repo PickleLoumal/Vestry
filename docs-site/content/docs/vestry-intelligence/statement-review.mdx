@@ -1,7 +1,7 @@
 ---
 title: Review statements and reconcile records
 description: Compare PDF statements or CSV exports with the ledger, investigate differences, and verify any changes made in Chat.
-lastUpdated: 2026-10-17
+lastUpdated: 2026-11-01
 ---
 
 Attach a PDF statement or CSV export in Chat when you want Vestry to compare external records with your accounts. You can ask it to identify missing entries, possible duplicates, unmatched transfers, fees, refunds, and differences in recorded balances. Start with a read-only review, then decide which corrections to make.
@@ -35,7 +35,7 @@ For example:
 
 A PDF preview does not establish that all rows were extracted accurately. If a scan, password protection, incomplete pages, or an unfamiliar layout prevents a reliable read, supply a readable export or clearer source. Ask Vestry to identify unreadable sections instead of filling in missing amounts.
 
-Use the limits and accepted file types shown by the Chat attachment control. Limits from the retired manual CSV importer do not describe Chat. Read an upload or execution error before splitting or resending files.
+Use the limits and accepted file types shown by the Chat attachment control. Read an upload or execution error before splitting or resending files.
 
 ## Review the comparison
 
@@ -62,7 +62,7 @@ For a scoped Unlimited request, state the exact changes authorized and what must
 
 > Add only the five confirmed missing entries listed in this review to the named account. Preserve the source dates, native amounts and actual settlements. Leave possible duplicates and unmatched transfers unchanged. Report each created record and any rejected entry.
 
-The former Settings CSV mapping and row-review workspace is no longer available. Work from the comparison in Chat, specify the changes you authorize, and verify each saved result. An attachment does not itself post transactions.
+Work from the comparison in Chat, specify the changes you authorize, and verify each saved result. An attachment does not itself post transactions.
 
 ## Verify the result and keep the report
 
@@ -71,3 +71,9 @@ After changes, reopen the affected account and Transactions period. Compare the 
 A stopped run or failed final answer does not undo earlier committed writes. Before retrying, inspect saved records and continue only unfinished work. See [Verify a write before retrying](/docs/vestry-intelligence/approval-modes#verify-a-write-before-retrying).
 
 Ask for a downloadable comparison table containing source references, matched ledger records, decisions, and remaining differences. Check that it appears in [Artifacts](/docs/vestry-intelligence/analysis-files), and download important outputs before deleting the conversation. A saved report reflects that review’s source period; it does not refresh automatically when the ledger changes.
+
+## Work from mail or a workbook
+
+Use [Gmail](/docs/vestry-intelligence/gmail) to find a statement and bring its attachment into Chat. Confirm the sender, period, and target account before comparing it with the ledger.
+
+For scans and cross-page tables, use the [PDF workflow](/docs/vestry-intelligence/pdf) and ask for visual checks of important values. For XLSX or XLSM sources, use [Spreadsheets](/docs/vestry-intelligence/spreadsheets) to identify the sheet and cell range and distinguish formulas from saved results.

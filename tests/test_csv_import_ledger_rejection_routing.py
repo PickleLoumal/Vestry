@@ -5,6 +5,7 @@ from uuid import UUID
 
 import pytest
 
+from vestry.domain.fx import MissingFxRatesError
 from vestry.imports.analysis import CsvImportAnalysisContext
 from vestry.imports.contracts import (
     CsvImportRow,
@@ -21,7 +22,6 @@ from vestry.imports.review_capabilities import (
     resolve_review_capability,
 )
 from vestry.imports.review_resolver import resolve_selected_review_rows
-from vestry.ledger.repositories.fx import MissingFxRatesError
 from vestry.runtime.loop.model_loop import RuntimeCompleted
 
 

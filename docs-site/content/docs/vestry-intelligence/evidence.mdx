@@ -1,306 +1,105 @@
 ---
 title: Evidence
-description: Inspect the facts and calculations behind an answer, then replay deterministic checks against its saved source proofs.
-lastUpdated: 2026-10-17
+description: Inspect the sources behind an answer, verify cited numbers, and understand what the checks establish.
+lastUpdated: 2026-11-01
 ---
 
-Evidence lets you inspect what an answer relied on. You can open an exact value to see where it came from, inspect the sources supporting a complete sentence, and replay deterministic checks against the information Vestry used when the answer was generated.
-
-This makes an answer traceable, but it does not make every source authoritative or every recommendation correct. Evidence shows what supports a statement, the scope of that support, and whether Vestry can reproduce a cited value from its saved proof.
+Evidence connects an answer's claims and values to the records, documents, or calculations used to produce them. It lets you inspect the source and check whether a cited value can be reproduced from the saved information.
 
 ## Inspect evidence in an answer
 
-An answer can expose Evidence at two levels.
+Select an underlined value to inspect its source. A numbered control beside a supported sentence opens the evidence for that wider claim. A comparison can need several sources even when each individual amount has its own binding.
 
-An exact value has a subtle dotted underline. Select the value to inspect the specific record that produced an amount, percentage, count, duration, date-bound metric, or calculated result.
+The detail view can show the value, currency or unit, period, record identity, source excerpt, calculation inputs, and verification result. Available fields depend on what the source supplied.
 
-A small numbered control can appear at the end of a supported sentence. Select it to inspect the distinct evidence items bound to that sentence. This is useful when a comparison or conclusion depends on several facts.
-
-Both controls can appear together. The value control remains specific to one quantity. The sentence control collects the wider support needed by the complete claim.
-
-The Evidence view can show:
-
-- the fact or metric represented by a value;
-- the claim that used it;
-- its source type and source status;
-- the displayed value, currency, unit, and period;
-- the relevant account, transaction, category, or obligation;
-- the source URL or captured excerpt when one exists;
-- the inputs and method behind a calculated value;
-- its generation assessment and latest verification result.
-
-Select an item in the Evidence view to open its detailed properties. The available fields depend on what Vestry captured from the source.
-
-Transactions and accounts can show their amount or balance, date, currency, classification, category, and account identity. Statements, subscriptions, installments, and payments can include their schedule, due dates, progress, account, and posting details. Aggregates can include their reporting period, filters, grouping, budget or category scope, and calculation method.
-
-Calculated evidence can show its result, method, stored expression when one exists, and its inputs. External and quoted evidence can show the recorded page, capture time, URL, excerpt, and source range.
-
-Use the answer's Sources control to open available web pages. Check the publisher, effective date, geography, currency, eligibility rules, and assumptions before relying on an external source for a material decision.
+Check the scope before comparing values. A current account balance, a monthly expense total, and a projected payment describe different things. See [Financial metric scopes](/docs/reference/financial-metric-scopes).
 
 ## Verify cited numbers
 
-When a completed answer contains eligible cited numbers, select the shield in the answer toolbar to run **Verify cited numbers**.
+On a completed answer with eligible cited numbers, select the shield in the answer toolbar to run **Verify cited numbers**. The check uses saved source proofs from that answer; it does not reread today's ledger or ask the model to judge itself.
 
-The action performs a separate deterministic replay against the source proofs saved when that answer was generated. It does not silently reread the current ledger, and it does not ask the model to judge its own answer.
-
-The action appears only when:
-
-- the answer has completed and has been saved;
-- its canonical Evidence graph is available;
-- it has a persisted interaction identity;
-- at least one user-visible numeric evidence item is eligible for replay.
-
-A qualitative answer with no eligible cited numbers does not show the action.
-
-While verification runs, the applicable values display an amber wave. Vestry saves the result with the interaction, so the latest result for the same answer and proof set can be restored when the session is reopened.
+The action requires a saved answer and eligible numerical evidence. Its absence on a qualitative answer does not mean that the answer failed. During checking, applicable values show an amber wave. The result is saved with the answer and can be restored when the session is reopened.
 
 ### If the verification request fails
 
-**Could not verify citations** means the request did not complete successfully. It is different from a returned **Failed** result, which reports a mismatch in the saved evidence. Resolve the connection or reported request error, then select the shield again. The button is disabled while a verification request is pending.
-
-An earlier displayed result can remain after a failed retry. Read it as the earlier result for that saved answer, not confirmation that the latest request succeeded. A missing result establishes neither a pass nor a failed calculation.
+**Could not verify citations** means the request did not complete. Resolve the reported connection or request error, then retry. An earlier visible result can remain after a failed retry; it is not confirmation that the new request succeeded.
 
 ### What the replay checks
 
-Post-hoc verification checks:
+The check follows a value to its captured record or stored calculation. It checks the source identity, value, relevant period, currency, entity, and dependencies. It also checks that the saved answer and its evidence match.
 
-- that the saved answer and Evidence graph still match;
-- that the expected source proof exists and belongs to the correct tool call;
-- that the saved source payload and its content hash match;
-- that the cited field resolves to the expected source record;
-- that the canonical value can be reproduced from that field;
-- that retained raw fields agree with the captured record;
-- that the period, currency, entity, ledger, and query scope remain consistent;
-- that typed constants and unit conversions are valid;
-- that formula dependencies are complete and free of cycles;
-- that a stored decimal formula reproduces its cited result.
-
-The replay is tied to a particular saved answer and proof set. If an account balance changes tomorrow, verification of yesterday's answer checks whether that answer represented yesterday's captured result faithfully. It does not claim that the old balance is still current.
+If your balance changes tomorrow, verifying yesterday's answer checks yesterday's captured result. Request a fresh analysis when you need the current balance.
 
 ## Understand verification results
 
-| Result | Meaning |
-| --- | --- |
-| Passed | Every applicable deterministic check succeeded against the saved generation-time proof. |
-| Failed | At least one check found a mismatch, contradiction, invalid dependency, or broken proof. |
-| Unverifiable | Vestry does not have enough saved generation-time material to complete the replay. Missing proof is never treated as a pass. |
+| Result | Meaning | Next step |
+| --- | --- | --- |
+| Passed | All applicable deterministic checks succeeded against the saved proof | Review the source's quality and whether its scope fits your decision |
+| Failed | A check found a mismatch, invalid dependency, or broken proof | Open the affected value and inspect the failed check |
+| Unverifiable | Saved material is insufficient to complete the check | Obtain a fresh supported result when the value matters |
 
-A failed or unverifiable result does not rewrite the original answer. Open the affected value to inspect its checks and source details.
-
-A failed result means the saved proof disagrees with some part of the cited value or dependency chain. An unverifiable result means the replay could not be completed; it does not, by itself, prove that the original value was wrong. If you need a current, verifiable answer, ask Vestry to run the analysis again so it can create a new answer from current sources and a new proof set.
+A failed result and an unavailable proof are different. Neither changes the original source record or applies a financial action. A passed result is not a probability that a recommendation is correct.
 
 ### Visual states
 
-Color and motion describe two different stages.
+Before replay, values normally have a dotted underline. Unsupported or unverifiable claim evidence can appear amber; contradicted evidence can appear red. After replay, passed values use the verification treatment.
 
-Before post-hoc verification:
-
-- a normal value uses dark text with a gray dotted underline;
-- unsupported or unverifiable claim evidence uses an amber treatment;
-- contradicted claim evidence uses a red treatment.
-
-During and after post-hoc verification:
-
-- applicable values show an amber wave while checks are running;
-- a shield in the Evidence view means checking completed for that item;
-- an amber value means its applicable post-hoc checks passed.
-
-A shield means that a result exists. It does not, by itself, mean the item passed; open the item to see whether it passed, failed, or was unverifiable.
-
-These states describe Evidence, not financial approval. They do not apply a proposed change or guarantee that an external source is authoritative.
-
-## How Vestry builds Evidence
-
-Evidence connects the displayed answer to the material used to produce it:
-
-- Vestry reads a source at a particular point in time;
-- relevant facts are converted into typed Evidence records;
-- each record receives a source location, revision, and analysis scope;
-- exact values and complete claims are bound to the records that support them;
-- the answer is compiled into one structured document and Evidence graph;
-- Guardian checks the deterministic integrity of that document and graph;
-- the completed answer, graph, and available source proofs are saved with the interaction.
-
-A correct value in a tool result is not enough if the answer cannot identify which claim used it. A source attached somewhere nearby does not automatically support every sentence in the same paragraph.
-
-### Source proofs
-
-For tool-produced Evidence, Vestry attempts to persist a private snapshot of the result used during generation. The snapshot binds the tool call, its arguments, the canonical result, its capture time, its user and ledger scope, and content hashes used to detect later changes.
-
-Proof persistence uses short, bounded retries. If storage remains unavailable, Vestry does not hold the answer open indefinitely. The answer can still complete, but a later replay that needs the missing proof will return **Unverifiable**.
-
-This distinction matters: proof availability determines whether Vestry can audit the saved value later. It does not retroactively determine whether the original answer was correct.
-
-### Typed records and scope
-
-An Evidence record can represent an amount, percentage, ratio, count, duration, date, qualitative fact, or calculated result. Where applicable, it retains:
-
-- its canonical and displayed value;
-- currency or unit;
-- account, transaction, entity, or ledger identity;
-- reporting period, effective date, timezone, and aggregation;
-- source type, revision, and exact source field or range;
-- formula inputs and method for a derived value;
-- its generation-time assessment.
-
-Typed scope prevents superficially similar values from being treated as interchangeable. A percentage is not a scalar, a balance is not cash flow, and amounts from different currencies, entities, or reporting periods require an explicit comparison or conversion rule.
-
-### Claims and values
-
-Vestry separates a source from the claim that uses it.
-
-Exact values receive their own inspectable bindings. Qualitative statements, comparisons, and conclusions can receive sentence-level support. A comparison should include Evidence for every side, and a calculated result should remain connected to the facts or source field that produced it.
-
-The graph can represent direct support, joint support from several records, a formula-derived relationship, a contradiction, or insufficient support. These relationships describe the attribution state; they do not mean every qualitative conclusion has received an independent semantic fact-check before publication.
+A shield indicates that a result exists, not that it passed. Open the item and read its actual status.
 
 ## Verification before publication
 
-Text shown while Vestry is answering is a temporary preview. It can be extended or retracted as the response streams. Internal Evidence aliases are not shown, and unresolved Evidence markers are withheld.
+Live answer text is provisional. Before publishing the completed response, Vestry checks that claims, values, sources, and calculation dependencies form a valid saved answer. Displayed amounts must match their bound evidence; a nearby number with the same digits is not a substitute for the correct source.
 
-Before completing the turn, Vestry compiles the draft into one canonical answer document and attribution graph. Guardian then performs deterministic integrity checks, including:
+Claim-specific authoring problems can produce flags without discarding unrelated valid sections. Structural integrity failures can prevent final publication. Read the terminal error before relying on a preview.
 
-- document, graph, claim, and source identities close correctly;
-- displayed values match their bound Evidence;
-- citations point to known records and source spans;
-- visible quantities have explicit bindings;
-- units and quantity types are compatible;
-- formula outputs, inputs, and scopes form a valid dependency graph.
-
-Guardian does not infer provenance because two numbers happen to look alike, and it does not prove that every qualitative interpretation is semantically true. It checks that the attribution structure is explicit and internally valid.
-
-An answer that uses explicit value bindings stays on that identity path. Vestry does not replace a bound quantity with a nearby textual number, and one explicit binding renders one value marker rather than duplicate chips beside the same claim. An unbound number remains visible with a local unsupported or unverifiable state; numerical similarity is not enough to attach it to another account, period, currency, or source.
-
-Local authoring defects can produce explicit verification flags on the affected claim without discarding unrelated valid sections. Structural integrity failures are different: if the canonical answer or attribution graph cannot satisfy its publication contract, the turn can fail instead of publishing that result as a completed answer. Inspect the terminal error before relying on a streaming preview.
-
-Verification annotates claim-local uncertainty while enforcing the integrity required for final publication. Vestry still fails the affected evidence relationship closed: it will not present an unresolved alias, invented source, incompatible formula, or hallucinated proposal anchor as verified support.
-
-Verification does not invent a missing source, turn an unsupported number into a cited one, or make a weak source authoritative.
+These checks validate attribution and supported calculations. They do not independently establish every qualitative interpretation or the truth of an external author's claim. Background semantic evaluation is separate and does not rewrite the completed answer or delay it for a second model pass.
 
 ## How calculated Evidence is verified
 
-Vestry uses two verification paths for calculated results.
+A ledger query can produce a direct total or a derived financial result. Vestry keeps the result's source scope and the captured inputs behind it. Further calculations can reuse that saved result, preserving the link to its original records.
 
-### Results returned by a domain tool
+For derived values, verification follows the stored dependencies and applicable calculation rules, including units, currencies, precision, and rounding. Missing sources or incompatible inputs remain explicit failures or unavailable values. A written formula without saved supporting inputs is not proof of the result.
 
-A financial analysis, projection, or simulation tool can return a calculated metric directly. Vestry binds the displayed result to the exact field in that tool's saved output.
-
-Post-hoc verification reproduces the result from that captured field and checks its source hash, period, currency, entity, and query scope. Vestry does not call another calculator merely to wrap a result that the domain tool already produced.
-
-### Results derived from existing Evidence
-
-When Vestry combines existing Evidence into a new exact result, it uses the deterministic formula system. That result stores a machine-readable expression, explicit inputs, quantity identity, precision, and rounding behavior.
-
-Guardian checks that:
-
-- every formula output has one formula;
-- each declared input has a unique identity, exists, and is used; a variable can appear more than once in the expression;
-- dependencies do not contain a cycle;
-- the expression uses the constrained Decimal evaluator;
-- precision and rounding are explicit;
-- the formula reproduces the displayed result;
-- addition and subtraction do not mix incompatible quantity identities;
-- the derived claim binds the correct formula output.
-
-Formula arguments are normalized before evaluation without permitting lossy coercion. Extreme Decimal values, malformed envelopes, incompatible units, missing inputs, and invalid scopes fail as explicit calculation states. Vestry keeps valid sibling calculations and the surrounding answer instead of silently coercing the bad input or presenting a misleading result.
-
-Post-hoc verification then checks the saved proof for each input recursively before accepting the formula result. A prose explanation of a method is not a substitute for a stored formula.
-
-Tool results are not truncated to an arbitrary fixed character allowance before Evidence is captured. The durable source snapshot can retain the complete validated result and supporting records while the model-facing view remains bounded to the material needed for the active answer. Internal tool names, call IDs, aliases, formula variables, and model-only references are removed from public prose and Evidence presentation without removing the supported product facts.
+A query can successfully observe zero activity within its stated period. That is different from a failed read or a missing account, and it does not prove that the ledger covers all real-world activity.
 
 ## Source types and context
 
-Sources are part of Evidence, not chat-history organization. A source explains where a claim or value came from; the session preserves the answer and the Evidence attached to it. See [Chat history and sessions](/docs/vestry-intelligence/chat-history-and-sessions) for the conversation lifecycle.
+| Source | What it supports | Limit to keep in mind |
+| --- | --- | --- |
+| Ledger | Captured records and scoped financial calculations | Coverage, date, filters, currency, and later changes |
+| Your message | What you supplied in the request | User-supplied assumptions are not independently verified |
+| Memory | Saved personal context and source references | Remembered amounts may be out of date |
+| PDF | Captured page text, tables, and page references | OCR errors, unreadable sections, and incomplete page coverage |
+| Spreadsheet | Captured sheet/cell values and formulas | Cached values can be stale; recalculation must be checked separately |
+| Gmail | Retrieved message material and attachment references | A snippet or message read does not establish full attachment coverage |
+| Web | Captured text, source URL, and retrieval context | Publisher quality, publication date, and incomplete retrieval |
 
-### User statements
-
-Amounts, percentages, durations, and other quantities in the current request can become user Evidence. Vestry treats them as records of what you supplied, not as independently verified external facts.
-
-Where available, user Evidence retains the quoted value, its range in the message, and a content hash for that message. If the source proof is unavailable, the item remains user-supplied or unverifiable.
-
-### Remembered context
-
-Memory provides durable context about preferences, circumstances, and goals. They are not automatically promoted to current ledger truth.
-
-
-If an answer needs an exact financial value, Vestry must obtain current Evidence from an authoritative read or clearly state that the analysis is conditional on the information you supplied.
-
-### Web sources
-
-Web Evidence preserves the recorded source identity and URL used by an answer. Provider-supplied source annotations become Evidence only after Vestry has brought them into the current attribution run and localized the material used by the claim.
-
-Verification can confirm that the answer is bound to the captured web material. It cannot make an outdated page current or prove that a publisher is authoritative.
-
-For material decisions, check:
-
-- whether the source is primary or secondary;
-- its publication and effective date;
-- its country, market, and currency;
-- eligibility rules and exclusions;
-- whether newer official information is available.
-
-## Generation assessment and verification result
-
-Generation assessment and post-hoc verification answer different questions.
-
-The generation assessment describes the attribution state Vestry had while compiling the answer. The Evidence view uses the authoritative claim assessment when one is available, then the confidence captured with the source item.
-
-The post-hoc result is a deterministic proof outcome:
-
-- a passed item has completed every applicable check;
-- a failed item has at least one failed check;
-- an unverifiable item has no complete proof outcome.
-
-This is not a probability that the answer is true. A passed result means the cited value was reproduced from its saved proof under the applicable verification rules. It does not score the quality of the source or the wisdom of a recommendation.
-
-Post-hoc verification does not overwrite the original Evidence record. Vestry stores it as a separate result for the same saved answer.
-
-## What Evidence does not guarantee
-
-Evidence improves traceability and detects structural or factual mismatches within the material Vestry captured. It does not guarantee that:
-
-- a web source is current, complete, or authoritative;
-- a user-provided assumption is externally true;
-- every qualitative interpretation has received an independent semantic fact-check;
-- a recommendation matches your priorities;
-- a later change to the ledger was reflected in an older answer;
-- an approved financial change is safe merely because its explanation is well sourced.
-
-Use Evidence to understand what an answer relied on and whether its exact values can be replayed. Use the ledger and dedicated product pages to confirm current financial state, and check dates and assumptions before acting on external information.
-
-## Evidence and financial changes
-
-Evidence verification and proposal approval are separate controls.
-
-Evidence answers: “What supports this statement or value?” Proposal approval answers: “Should this financial change be applied?” A verified explanation does not approve a transaction, budget, goal, subscription, installment, or other ledger mutation.
-
-Continue to review and approve financial changes from their proposal controls. Use Evidence to understand the facts and calculations behind the recommendation before making that decision.
+Open the relevant [PDF](/docs/vestry-intelligence/pdf), [workbook](/docs/vestry-intelligence/spreadsheets), [mail](/docs/vestry-intelligence/gmail), or [web source](/docs/vestry-intelligence/web-research) when a material detail needs review.
 
 ## Evidence while work is running
 
-The Working timeline can show evidence activity before the final answer is ready. Source capture, proof persistence, and final attribution are separate stages: an early evidence item is not a promise that every later claim has already passed verification.
+Working can show source reads and calculation activity before the answer is ready. **Preparing response** and evidence-checking activity describe work toward publication. A completed source read is not a completed final answer.
 
-The live publication path performs deterministic checks. Asynchronous semantic evaluation is a separate background measurement; it does not rewrite the completed answer or keep the user waiting for a second semantic pass.
-
-For financial comparisons, check every side's period, currency, and account scope. Calendar-month spending comparisons use separate month totals. Ledger totals use their reporting scope; a formula involving user-supplied amounts must preserve those inputs' currencies rather than silently adopting the ledger currency.
+After an interrupted run, successful saved results can remain available for follow-up work. A published file or completed tool step does not by itself establish that the final answer passed its checks.
 
 ## Memory sources and verification availability
 
-The unified Sources list can include current Memory topics, historical conversations, and workspace files alongside web material. Open a source to inspect its full context and referenced lines; a nearby citation does not support every claim automatically.
+A Memory topic can retain references to the conversations or records behind it. Inspect those sources when their dates or assumptions matter. A missing source remains unavailable; it must not be replaced with an invented proof.
 
-**Verify cited numbers** appears after completion when the answer has eligible visible numerical bindings. Saved verification belongs to that answer's matching graph snapshot. A shield means an item was checked; read its actual Passed, Failed, or Unverifiable result. Amber verified values apply to passed items, not every shielded item.
-
-Missing generation-time proof is **Unverifiable**, not a failed calculation or a passed claim. Start a new analysis for current evidence rather than rewriting the historical source.
+Verify cited numbers is available only for eligible visible numerical bindings. A source can still provide useful qualitative context without supporting numerical replay.
 
 ## Compare displayed numbers with their source
 
-Financial values retain their currency and supported precision in live answers and saved Chat history. A percentage, count, date, or average must be read with its own unit and source period, not treated as an interchangeable money value.
+Check the currency, units, period, account, and calculation scope together with the digits. Amounts use the source's financial precision and presentation. A rounded display is not permission to recompute a different exact value in your head and treat it as the saved result.
 
-When an average looks unexpected, inspect the numerator, count or elapsed period, exclusions, and rounding shown by its Evidence. A correctly rounded display is not a new transaction amount, and reopening an older answer does not refresh its underlying ledger snapshot.
+For a discrepancy, open the bound evidence and compare the captured source. Request a new calculation if the underlying records or assumptions have changed.
 
 ## Read publication dates and excerpts
 
-A web source can show an identified publication date and a captured excerpt. A fetch or capture time records when Vestry obtained the page; it is not automatically the publisher's publication date. When a publication date cannot be established, treat its freshness as unknown.
+An external source's publication date and Vestry's capture time are different. A recent retrieval can contain an old article. Search snippets and selected excerpts may omit qualifications, footnotes, or continued tables.
 
-Read the excerpt in context and open the source when eligibility, timing, or wording matters. An excerpt can support a local claim without supporting the entire recommendation. Generated [analysis files](/docs/vestry-intelligence/analysis-files) are browsed under Artifacts separately from these cited sources.
+Read the full relevant source when available and check the effective date, market, and currency. Reopening an answer restores its saved context rather than refreshing that source automatically.
 
-Finalized answers retain their saved attribution structure when reopened. An interrupted or failed turn can retract a transient preview instead of preserving it as a completed answer. A visible draft, partial tool output, or downloaded artifact alone does not establish final verification or a successful financial write.
+## Evidence and financial changes
+
+Verification and approval are separate. Evidence can explain a proposal, but it does not approve it. After an authorized change, inspect the owning account, transaction, budget, or Goal. If the final answer fails after a write, check saved state before retrying. See [Approval modes](/docs/vestry-intelligence/approval-modes).

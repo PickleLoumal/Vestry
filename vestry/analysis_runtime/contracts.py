@@ -6,42 +6,23 @@ import base64
 import hashlib
 import re
 import sys
-from collections.abc import Callable, Collection
 from datetime import datetime
-from decimal import Decimal, DecimalException, InvalidOperation
 from pathlib import PurePosixPath
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
-from vestry.attribution.contracts import CanonicalQuantity
-from vestry.attribution.formula_semantics import (
-    contextual_quantity_signatures,
-    declared_quantity_signature,
-    evaluate_decimal_expression,
-    expression_variables,
-    infer_formula_quantity_signature,
-    map_expression_variables,
-)
-from vestry.attribution.quantity_parser import normalize_visible_unit
-from vestry.attribution.scope import formula_evidence_scope_payload
 from vestry.canonical_json import canonical_json_bytes
-from vestry.ledger.currencies import (
-    currency_minor_units,
-    is_supported_currency,
-    normalize_currency_code,
-    quantize_currency_amount,
-)
 
 _IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 _SHA256_PATTERN = r"^[a-f0-9]{64}$"
 _DECIMAL_PATTERN = re.compile(r"^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$")
 # Match the NAME tokens consumed by expression_variables, including Unicode.
 ANALYSIS_VARIABLE_PATTERN = r"^[^\W\d]\w*$"
-DEFAULT_ANALYSIS_OUTPUT_TOKENS = 2_000
+DEFAULT_ANALYSIS_OUTPUT_TOKENS = 10_000
 # macOS /bin/sh is Bash 3.2: its heredocs ignore TMPDIR and fall back to
 # the current directory. zsh supports an explicitly scoped TMPPREFIX.
-DEFAULT_ANALYSIS_SHELL = "/bin/zsh" if sys.platform == "darwin" else "/bin/bash"
+DEFAULT_ANALYSIS_SHELL = "/bin/zsh" if sys.platform == "darwin" else "/bin/sh"
 
 
 class AnalysisContract(BaseModel):
@@ -87,39 +68,12 @@ class AnalysisWorkspaceScope(AnalysisContract):
     workspace_id: str = Field(min_length=1, max_length=128)
     session_scope_id: str = Field(min_length=1, max_length=128)
     ledger_scope_id: str = Field(min_length=1, max_length=128)
-    scope_sha256: str = Field(pattern=_SHA256_PATTERN)
-
-    @classmethod
-    def create(
-        cls,
-        *,
-        workspace_id: str,
-        session_scope_id: str,
-        ledger_scope_id: str,
-    ) -> AnalysisWorkspaceScope:
-        payload = {
-            "workspace_id": workspace_id,
-            "session_scope_id": session_scope_id,
-            "ledger_scope_id": ledger_scope_id,
-        }
-        return cls(**payload, scope_sha256=sha256_hex(canonical_json_bytes(payload)))
 
     @model_validator(mode="after")
     def validate_scope(self) -> AnalysisWorkspaceScope:
         validate_identifier(self.workspace_id, label="workspace_id")
         validate_identifier(self.session_scope_id, label="session_scope_id")
         validate_identifier(self.ledger_scope_id, label="ledger_scope_id")
-        expected = sha256_hex(
-            canonical_json_bytes(
-                {
-                    "workspace_id": self.workspace_id,
-                    "session_scope_id": self.session_scope_id,
-                    "ledger_scope_id": self.ledger_scope_id,
-                }
-            )
-        )
-        if self.scope_sha256 != expected:
-            raise ValueError("analysis workspace scope hash is invalid")
         return self
 
 
@@ -254,586 +208,6 @@ def analysis_workspace_manifest_sha256(
     return sha256_hex(canonical_json_bytes(ordered))
 
 
-class AnalysisDerivationInput(AnalysisContract):
-    """A field in a host-bound input, never a program-authored evidence identity."""
-
-    name: str = Field(min_length=1)
-    locator: str | None = Field(default=None, min_length=1)
-
-    @model_validator(mode="before")
-    @classmethod
-    def resolve_name(cls, value: object) -> object:
-        # Scalar bindings and batch outputs need only a name. The object form
-        # remains necessary to select a field from a bound record/result, and
-        # preserves the canonical encoding of existing execution receipts.
-        return {"name": value} if isinstance(value, str) else value
-
-
-class AnalysisDerivation(AnalysisContract):
-    expression: str = Field(min_length=1)
-    inputs: tuple[AnalysisDerivationInput, ...] = Field(min_length=1)
-    precision: int = Field(default=28, ge=1)
-    rounding_mode: str = "ROUND_HALF_EVEN"
-
-
-def normalize_analysis_derivation_inputs(
-    expression: str,
-    declared_refs: list[JsonValue] | None,
-    *,
-    record_input_names: Collection[str] = (),
-) -> tuple[list[JsonValue], bool]:
-    """One dependency rule for direct recipe binding and result ingestion."""
-    variables = expression_variables(expression)
-    inferred = not declared_refs or (
-        bool(variables)
-        and not any(re.fullmatch(r"x\d+", token.string) for token in variables)
-        and (
-            all(token.string not in record_input_names for token in variables)
-            or not any(
-                isinstance(ref, dict) and ref.get("locator") for ref in declared_refs
-            )
-        )
-    )
-    return (
-        [{"name": name} for name in dict.fromkeys(token.string for token in variables)]
-        if inferred
-        else declared_refs,
-        inferred,
-    )
-
-
-def resolve_analysis_derivation_inputs(
-    derivation: AnalysisDerivation,
-    *,
-    data_files: tuple[AnalysisDataBinding, ...],
-    input_paths: dict[str, str],
-    output_resolver: Callable[[str], dict[str, JsonValue]] | None = None,
-) -> tuple[dict[str, JsonValue], ...]:
-    """Resolve only fields projected by the host for this command's inputs."""
-    files = {item.relative_path: item for item in data_files}
-    resolved: list[dict[str, JsonValue]] = []
-    for reference in derivation.inputs:
-        binding = files.get(input_paths.get(reference.name, ""))
-        if binding is None and output_resolver is not None:
-            output = output_resolver(reference.name)
-            if reference.locator is not None:
-                raise ValueError(
-                    "a local output reference cannot specify a source locator"
-                )
-            resolved.append(output)
-            continue
-        if binding is None:
-            raise ValueError(
-                f"derivation input {reference.name!r} is not bound; supply it in inputs"
-            )
-        locator = reference.locator or binding.metadata.get("selected_locator")
-        fields = binding.metadata.get("quantity_evidence", [])
-        matches = (
-            [
-                item
-                for item in fields
-                if isinstance(item, dict) and item.get("locator") == locator
-            ]
-            if isinstance(fields, list)
-            else []
-        )
-        if len(matches) != 1:
-            raise ValueError(
-                f"derivation input {reference.name!r} locator {locator!r} "
-                "must identify one numeric source field"
-            )
-        resolved.append(matches[0])
-    ids = [item.get("evidence_id") or f"local:{item['locator']}" for item in resolved]
-    if len(set(ids)) != len(ids):
-        raise ValueError(
-            "derivation inputs repeat a source field; reuse its xN variable"
-        )
-    return tuple(resolved)
-
-
-def _materialize_analysis_value(
-    payload: dict[str, JsonValue],
-    *,
-    data_files: tuple[AnalysisDataBinding, ...],
-    input_paths: dict[str, str],
-    output_resolver: Callable[[str], dict[str, JsonValue]] | None = None,
-) -> tuple[dict[str, JsonValue], tuple[dict[str, JsonValue], ...], tuple[str, ...]]:
-    """New output ingestion: compute against source fields before issuing a receipt.
-
-    Historical receipts decode directly as AnalysisValue and keep their hashes.
-    Executable scripts still own arbitrary analysis and artifacts; exact derived
-    numbers use the same Decimal evaluator as the final attribution validator.
-    """
-    result = dict(payload)
-    # Display precision is not a second arithmetic contract. New outputs keep
-    # exact values; rounding belongs in the expression. Saved receipts decode
-    # directly as AnalysisValue, preserving their historical content hashes.
-    result.pop("precision", None)
-    result.pop("rounding", None)
-    if isinstance(result.get("currency"), str):
-        result["currency"] = normalize_currency_code(result["currency"])
-    unit = result.get("unit")
-    if isinstance(unit, str):
-        numerator, separator, denominator = unit.partition("/")
-        numerator = normalize_visible_unit(numerator)
-        if separator and is_supported_currency(numerator):
-            period = normalize_visible_unit(denominator)
-            result["per_unit"] = period
-            unit = numerator
-        else:
-            unit = normalize_visible_unit(unit)
-        result["unit"] = unit
-    if isinstance(unit, str) and is_supported_currency(unit):
-        currency = normalize_currency_code(unit)
-        result["currency"] = currency
-        # The authored unit is complete: HKD is a total, HKD/month a rate.
-        # Keep that distinction after lowering the currency numerator; legacy
-        # currency-only recipes still inherit cadence from their operands.
-        result.setdefault("per_unit", None)
-        result.pop("unit")
-    elif unit == "currency" and result.get("currency"):
-        result.pop("unit")
-    elif unit:
-        # An explicit non-monetary unit (e.g. percent) owns this quantity.
-        # Redundant currency metadata does not turn a share into an amount.
-        result.pop("currency", None)
-    raw_derivation = result.get("derivation")
-    if raw_derivation is None:
-        if not result.get("currency") and not result.get("unit"):
-            result["unit"] = "scalar"
-        return result, (), ()
-    if isinstance(raw_derivation, dict):
-        expression = raw_derivation.get("expression")
-        if isinstance(expression, str):
-            # Bind authored identifiers before parsing arithmetic. An input such
-            # as 'raise' is a source name, not a Python control-flow keyword.
-            variables = expression_variables(expression)
-            if not variables:
-                # Constant arithmetic does not turn assumptions into source-backed
-                # arithmetic. Reuse the existing parameter representation;
-                # dependent results already preserve its simulation identity.
-                value, _, _ = evaluate_decimal_expression(expression, ())
-                result.pop("derivation")
-                result["kind"] = "simulation"
-                if not result.get("currency"):
-                    result.setdefault("unit", "scalar")
-                result["value"] = format(
-                    value.copy_abs() if value.is_zero() else value, "f"
-                )
-                return result, (), ()
-            scalar_paths = {
-                item.relative_path
-                for item in data_files
-                if item.metadata.get("selection") == "value"
-            }
-            # Named formulas already identify their dependencies. An additional
-            # scalar input list cannot redefine them or reselect their fields.
-            # Positional formulas and record locators retain their mapping.
-            input_refs, inferred_inputs = normalize_analysis_derivation_inputs(
-                expression,
-                raw_derivation.get("inputs"),
-                record_input_names={
-                    name
-                    for name, path in input_paths.items()
-                    if path not in scalar_paths
-                },
-            )
-            raw_derivation = {**raw_derivation, "inputs": input_refs}
-            declared_inputs = AnalysisDerivation.model_validate(
-                raw_derivation, strict=False
-            ).inputs
-            names = [entry.name for entry in declared_inputs]
-            ordinals = {
-                name: f"x{index}"
-                for index, name in enumerate(names)
-                if names.count(name) == 1
-                and (inferred_inputs or re.fullmatch(r"x\d+", name) is None)
-            }
-            # Lower authored names once into the existing proof format. Keep
-            # literal text intact rather than round-tripping through floats.
-            # Function calls are excluded from variable tokens, so an input
-            # named 'round' cannot rewrite the function call itself.
-            expression = map_expression_variables(
-                expression, lambda name: ordinals.get(name, name)
-            )
-            raw_derivation = {
-                **raw_derivation,
-                "expression": expression,
-            }
-            result["derivation"] = raw_derivation
-    derivation = AnalysisDerivation.model_validate(raw_derivation, strict=False)
-    inputs = resolve_analysis_derivation_inputs(
-        derivation,
-        data_files=data_files,
-        input_paths=input_paths,
-        output_resolver=output_resolver,
-    )
-    if any(item.get("analysis_value_kind") == "simulation" for item in inputs):
-        # Arithmetic verifies the conditional result, not the premise. Carry
-        # the existing simulation identity through every dependent output.
-        result["kind"] = "simulation"
-        scenarios = {
-            item["quantity"].get("scenario_id")
-            for item in inputs
-            if item["quantity"].get("scenario_id")
-        }
-        if len(scenarios) == 1:
-            result.setdefault("scenario_id", next(iter(scenarios)))
-    quantities = tuple(
-        CanonicalQuantity.model_validate(item["quantity"], strict=False)
-        for item in inputs
-    )
-    periods = {
-        item.temporal_scope
-        for item in quantities
-        if item.semantic_role != "formula_constant"
-    }
-    if len(periods) == 1 and None not in periods:
-        result.setdefault("temporal_scope", next(iter(periods)))
-    try:
-        value, _, _ = evaluate_decimal_expression(
-            derivation.expression,
-            tuple(item.decimal_value for item in quantities),
-            precision=derivation.precision,
-            rounding_mode=derivation.rounding_mode,
-        )
-    except DecimalException as exc:
-        raise ValueError(f"derivation arithmetic failed: {type(exc).__name__}") from exc
-    result["value"] = format(value.copy_abs() if value.is_zero() else value, "f")
-    diagnostics: tuple[str, ...] = ()
-    try:
-        signatures = contextual_quantity_signatures(
-            derivation.expression,
-            quantities,
-            tuple(bool(item.get("source_text_locator")) for item in inputs),
-            output_unit=result.get("unit"),
-            output_currency=result.get("currency"),
-            output_per_unit=result.get("per_unit"),
-        )
-        signature = infer_formula_quantity_signature(
-            derivation.expression,
-            signatures,
-            simulation_literals=result.get("kind") == "simulation",
-            output_per_unit=result.get("per_unit"),
-            output_signature=(
-                declared_quantity_signature(
-                    unit=result.get("unit") or "currency",
-                    currency=result.get("currency"),
-                    per_unit=result.get("per_unit"),
-                )
-                # Currency names the numerator, not a missing time denominator.
-                # Omitted cadence inherits the formula. Only an explicit cadence
-                # (including null for a total) can type a standalone time factor.
-                if result.get("unit")
-                or (result.get("currency") and "per_unit" in result)
-                else None
-            ),
-        )
-        dimension, unit, currency, per_unit, measure = signature
-        # The expression owns its exact value and quantity identity together.
-        # Authoring a different unit cannot relabel or convert source arithmetic.
-        result["currency"] = currency
-        result["unit"] = None if currency else unit
-        result["per_unit"] = per_unit
-        result["measure"] = measure or (dimension if not currency else None)
-        if currency and not is_supported_currency(per_unit):
-            # Money is produced at the currency's minor unit. Keep that operation
-            # in the executable derivation, so proof replay verifies the same value.
-            rounded = quantize_currency_amount(value, currency)
-            if rounded != value:
-                digits = currency_minor_units(currency)
-                expression = f"round(({derivation.expression}), {digits})"
-                derivation = derivation.model_copy(
-                    update={"expression": expression, "rounding_mode": "ROUND_HALF_UP"}
-                )
-                result["derivation"] = derivation.model_dump(mode="json")
-                value = rounded
-    except ValueError as exc:
-        # Arithmetic succeeded. Keep the result and its formula; quality is
-        # assessed independently from whether the number can be displayed.
-        diagnostics = (str(exc),)
-        if not result.get("currency"):
-            result.setdefault("unit", "scalar")
-    # A formula's value is an output, not a second model-authored input.
-    result["value"] = format(value.copy_abs() if value.is_zero() else value, "f")
-    result.setdefault("calculation_method", "decimal-expression-v1")
-    return result, inputs, diagnostics
-
-
-def _analysis_value_binding(
-    value: AnalysisValue,
-    index: int,
-    inputs: tuple[dict[str, JsonValue], ...],
-) -> dict[str, JsonValue]:
-    is_parameter = value.kind == "simulation" and value.derivation is None
-    signature = declared_quantity_signature(
-        unit="currency" if value.currency else value.unit,
-        currency=value.currency,
-        per_unit=value.per_unit,
-    )
-    quantity = CanonicalQuantity(
-        decimal_value=Decimal(value.value),
-        dimension=signature[0],
-        canonical_unit=signature[1],
-        currency=value.currency,
-        per_unit=value.per_unit,
-        measure=value.measure,
-        temporal_scope=value.temporal_scope,
-        entity_scope=value.entity_scope,
-        aggregation=value.aggregation,
-        scenario_id=value.scenario_id,
-        semantic_role="formula_constant" if is_parameter else "observation",
-    )
-    scope = formula_evidence_scope_payload(inputs)
-    return {
-        "locator": f"values.{index}.value",
-        "quantity": quantity.model_dump(mode="json"),
-        "source_authority": (
-            "parametric_unattributed" if is_parameter else "current_run_derivation"
-        ),
-        "analysis_value_kind": value.kind,
-        **(
-            {"source_text_locator": inputs[0]["source_text_locator"]}
-            if value.derivation is not None
-            and value.derivation.expression.strip() == "x0"
-            and len(inputs) == 1
-            and inputs[0].get("source_text_locator")
-            else {}
-        ),
-        **(
-            {"is_partial": True}
-            if any(
-                item.get("is_partial") is True
-                or item.get("period_state") == "current_partial"
-                for item in inputs
-            )
-            else {}
-        ),
-        **(
-            {
-                "scope_payload": {
-                    key: item
-                    for key, item in scope.items()
-                    if key != "scope_fingerprint"
-                },
-                "scope_fingerprint": scope["scope_fingerprint"],
-            }
-            if scope is not None
-            else {}
-        ),
-    }
-
-
-def materialize_analysis_values(
-    values: list[JsonValue],
-    *,
-    data_files: tuple[AnalysisDataBinding, ...],
-    input_paths: dict[str, str],
-) -> tuple[list[JsonValue], dict[str, dict[str, JsonValue]], tuple[str, ...]]:
-    """Resolve a result batch once, including forward references and cycles.
-
-    Inputs keep their host-owned identities; local dependencies keep their
-    values.N.value locators for the existing attribution graph to bind.
-    """
-    indices: dict[str, int] = {}
-    for index, value in enumerate(values):
-        if not isinstance(value, dict) or not isinstance(value.get("key"), str):
-            raise ValueError("analysis values require an object with a string key")
-        if not re.fullmatch(ANALYSIS_VARIABLE_PATTERN, value["key"]):
-            raise ValueError("analysis value keys must be expression identifiers")
-        if value["key"] in indices:
-            if values[indices[value["key"]]] == value:
-                continue
-            raise ValueError("analysis value keys must be unique")
-        indices[value["key"]] = index
-    active: set[str] = set()
-    failures: dict[str, str] = {}
-    published: dict[str, dict[str, JsonValue]] = {}
-    diagnostics_by_key: dict[str, tuple[str, ...]] = {}
-    local: dict[str, dict[str, JsonValue]] = {}
-
-    def resolve_output(name: str) -> dict[str, JsonValue]:
-        if name not in indices:
-            raise ValueError(f"derivation input {name!r} is not bound or a result key")
-        if name in failures:
-            raise ValueError(failures[name])
-        if name in active:
-            raise ValueError(f"analysis derivation cycle at {name!r}")
-        raw_value = values[indices[name]]
-        if name not in published:
-            active.add(name)
-            try:
-                try:
-                    payload, inputs, diagnostics = _materialize_analysis_value(
-                        raw_value,
-                        data_files=data_files,
-                        input_paths=input_paths,
-                        output_resolver=resolve_output,
-                    )
-                except ValueError as exc:
-                    if "value" not in raw_value:
-                        raise
-                    payload = dict(raw_value)
-                    payload.pop("derivation", None)
-                    payload.pop("precision", None)
-                    payload.pop("rounding", None)
-                    diagnostics = (str(exc),)
-                    inputs = ()
-                diagnostics_by_key[name] = diagnostics
-                value = AnalysisValue.model_validate(payload, strict=False)
-                local[name] = _analysis_value_binding(value, indices[name], inputs)
-                published[name] = payload
-            except ValueError as exc:
-                message = str(exc)
-                # A dependency owns its failure. Reuse that root diagnostic
-                # rather than recomputing and prefixing it at every ancestor.
-                if message not in failures.values():
-                    message = f"value {name!r}: {message}"
-                failures[name] = message
-                raise ValueError(message) from exc
-            finally:
-                active.remove(name)
-        return local[name]
-
-    errors: list[str] = []
-    for name in indices:
-        try:
-            resolve_output(name)
-            errors.extend(
-                f"value {name!r}: {error}" for error in diagnostics_by_key[name]
-            )
-        except ValueError as exc:
-            errors.append(str(exc))
-    accepted = [name for name in indices if name in published]
-    # Published locators address the surviving result list, including when a
-    # rejected sibling preceded a valid forward dependency in program output.
-    for index, name in enumerate(accepted):
-        if name in local:
-            local[name]["locator"] = f"values.{index}.value"
-    return [published[name] for name in accepted], local, tuple(dict.fromkeys(errors))
-
-
-def analysis_output_bindings(
-    values: tuple[AnalysisValue, ...],
-    *,
-    data_files: tuple[AnalysisDataBinding, ...],
-    input_paths: dict[str, str],
-) -> tuple[
-    dict[str, dict[str, JsonValue]],
-    dict[str, tuple[dict[str, JsonValue], ...]],
-]:
-    """Project receipt values and scopes without executing their formulas again."""
-    by_key = {value.key: (index, value) for index, value in enumerate(values)}
-    bindings: dict[str, dict[str, JsonValue]] = {}
-    inputs_by_key: dict[str, tuple[dict[str, JsonValue], ...]] = {}
-    active: set[str] = set()
-
-    def resolve(name: str) -> dict[str, JsonValue]:
-        if name in bindings:
-            return bindings[name]
-        if name in active:
-            raise ValueError(f"analysis derivation cycle at {name!r}")
-        active.add(name)
-        try:
-            index, value = by_key[name]
-            inputs = (
-                resolve_analysis_derivation_inputs(
-                    value.derivation,
-                    data_files=data_files,
-                    input_paths=input_paths,
-                    output_resolver=resolve,
-                )
-                if value.derivation is not None
-                else ()
-            )
-            inputs_by_key[name] = inputs
-            bindings[name] = _analysis_value_binding(value, index, inputs)
-            return bindings[name]
-        finally:
-            active.remove(name)
-
-    for value in values:
-        resolve(value.key)
-    return bindings, inputs_by_key
-
-
-class AnalysisValue(AnalysisContract):
-    """A numeric output and, when supplied, its source-bound Decimal derivation."""
-
-    key: str = Field(min_length=1, max_length=128)
-    label: str | None = Field(default=None, min_length=1, max_length=256)
-    value: str
-    unit: str | None = Field(default=None, min_length=1, max_length=64)
-    currency: str | None = Field(default=None, min_length=3, max_length=3)
-    kind: Literal["derived", "simulation", "observation"] = "derived"
-    measure: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=128,
-        exclude_if=lambda value: value is None,
-    )
-    calculation_method: str = Field(
-        default="analysis-execution-v1", min_length=1, max_length=256
-    )
-    entity_id: str | None = Field(default=None, min_length=1, max_length=256)
-    period_id: str | None = Field(default=None, min_length=1, max_length=256)
-    temporal_scope: str | None = Field(default=None, min_length=1)
-    entity_scope: str | None = Field(default=None, min_length=1)
-    aggregation: str | None = Field(default=None, min_length=1, max_length=128)
-    scenario_id: str | None = Field(default=None, min_length=1, max_length=256)
-    per_unit: str | None = Field(default=None, min_length=1, max_length=128)
-    group: str | None = Field(default=None, min_length=1, max_length=128)
-    precision: int | None = Field(default=None, ge=0, le=28)
-    rounding: str | None = Field(default=None, min_length=1, max_length=64)
-    # Omitted defaults remain transparent to historical content/receipt hashes.
-    derivation: AnalysisDerivation | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    # Historical receipt payloads include this field in their content hash.
-    # Keep decoding it until those persisted receipts are migrated; new program
-    # output does not author it and evidence consumers must not infer semantics.
-    scope_relation: Literal["same_scope", "comparison"] = "same_scope"
-
-    @model_validator(mode="after")
-    def validate_numeric_value(self) -> AnalysisValue:
-        if not _DECIMAL_PATTERN.fullmatch(self.value):
-            raise ValueError("analysis value is not a canonical decimal string")
-        try:
-            decimal_value = Decimal(self.value)
-        except InvalidOperation as exc:
-            raise ValueError("analysis value is not a decimal number") from exc
-        if not decimal_value.is_finite():
-            raise ValueError("analysis values must be finite")
-        if decimal_value.is_zero() and self.value.startswith("-"):
-            raise ValueError("analysis value cannot use negative zero")
-        fractional_digits = (
-            len(self.value.rsplit(".", 1)[1]) if "." in self.value else 0
-        )
-        if self.precision is not None and fractional_digits != self.precision:
-            raise ValueError("analysis value does not match its declared precision")
-        if self.currency is not None:
-            if normalize_currency_code(self.currency) != self.currency:
-                raise ValueError(
-                    "analysis value currency must be a canonical ISO 4217 code"
-                )
-            if self.unit is not None:
-                raise ValueError("analysis value must use currency or unit, not both")
-            if (self.measure or "").casefold() in {
-                "percentage",
-                "percent",
-                "ratio",
-                "count",
-                "record_count",
-            }:
-                raise ValueError(
-                    f"analysis measure {self.measure!r} is non-monetary; remove "
-                    "currency and declare unit=percent, scalar, or count as appropriate"
-                )
-        elif self.unit is None:
-            raise ValueError("analysis value must declare currency or unit")
-        return self
-
-
 class AnalysisArtifactRegistration(AnalysisContract):
     artifact_id: str = Field(min_length=1, max_length=128)
     relative_path: str = Field(min_length=1)
@@ -860,17 +234,13 @@ class AnalysisStoredArtifact(AnalysisContract):
 
 
 class AnalysisStructuredOutput(AnalysisContract):
-    """Optional structured values and artifacts emitted by the program."""
+    """Files selected by the author for publication after successful execution."""
 
-    values: tuple[AnalysisValue, ...] = ()
     artifacts: tuple[AnalysisArtifactRegistration, ...] = ()
 
     @model_validator(mode="after")
     def validate_unique_outputs(self) -> AnalysisStructuredOutput:
-        value_keys = [item.key for item in self.values]
         artifact_ids = [item.artifact_id for item in self.artifacts]
-        if len(value_keys) != len(set(value_keys)):
-            raise ValueError("analysis value keys must be unique")
         if len(artifact_ids) != len(set(artifact_ids)):
             raise ValueError("analysis artifact IDs must be unique")
         return self
@@ -878,15 +248,13 @@ class AnalysisStructuredOutput(AnalysisContract):
 
 def analysis_published_output_sha256(
     *,
-    values: tuple[AnalysisValue, ...],
     artifacts: tuple[AnalysisArtifact, ...],
 ) -> str:
-    """Hash the runtime-materialized values and artifact content identities."""
+    """Hash the published artifact content identities."""
 
     return sha256_hex(
         canonical_json_bytes(
             {
-                "values": [item.model_dump(mode="json") for item in values],
                 "artifacts": [item.model_dump(mode="json") for item in artifacts],
             }
         )
@@ -905,7 +273,15 @@ class AnalysisExecutionPolicy(AnalysisContract):
     """Process and workspace resource budgets owned by application composition."""
 
     terminate_grace_seconds: float = Field(default=0.5, gt=0.0, le=10.0)
-    wall_time_seconds: float = Field(default=300.0, ge=1.0, le=3600.0)
+    wall_time_seconds: float = Field(
+        default=300.0,
+        ge=1.0,
+        le=3600.0,
+        description=(
+            "Wall time limit for noninteractive commands, "
+            "excluding interactive session lifetime."
+        ),
+    )
     cpu_time_seconds: int = Field(default=240, ge=1, le=3600)
     memory_bytes: int = Field(default=2 * 1024**3, ge=128 * 1024**2)
     max_processes: int = Field(default=64, ge=1, le=256)
@@ -913,9 +289,6 @@ class AnalysisExecutionPolicy(AnalysisContract):
     max_file_bytes: int = Field(default=256 * 1024**2, ge=1024**2)
     max_workspace_bytes: int = Field(default=1024**3, ge=16 * 1024**2)
     max_output_bytes: int = Field(default=1024**2, ge=4096, le=16 * 1024**2)
-    # The request default is concise; explicit diagnostic reads may expand up
-    # to the original policy ceiling.
-    max_output_tokens: int = Field(default=10_000, ge=1, le=262_144)
     workspace_ttl_seconds: int = Field(default=7 * 24 * 3600, ge=3600)
 
 
@@ -957,16 +330,12 @@ class AnalysisExecutionReceipt(AnalysisContract):
     execution_id: str = Field(min_length=1, max_length=128)
     workspace_scope: AnalysisWorkspaceScope
     command: str = Field(min_length=1, max_length=1024 * 1024)
-    command_sha256: str = Field(pattern=_SHA256_PATTERN)
     request_sha256: str = Field(pattern=_SHA256_PATTERN)
     shell: str = Field(min_length=1, max_length=1024)
     workdir: str = Field(min_length=1)
     tty: bool = False
     login: bool = False
     data_files: tuple[AnalysisDataBinding, ...] = ()
-    input_paths: dict[str, str] = Field(
-        default_factory=dict, exclude_if=lambda value: not value
-    )
     data_manifest_sha256: str = Field(pattern=_SHA256_PATTERN)
     workspace_input_files: tuple[AnalysisWorkspaceFile, ...] = ()
     workspace_input_manifest_sha256: str = Field(pattern=_SHA256_PATTERN)
@@ -981,55 +350,49 @@ class AnalysisExecutionReceipt(AnalysisContract):
     finished_at: datetime
     duration_ms: int = Field(ge=0)
     exit_code: int
-    receipt_sha256: str = Field(default="0" * 64, pattern=_SHA256_PATTERN)
+    receipt_sha256: str = Field(pattern=_SHA256_PATTERN)
 
     @classmethod
     def create(cls, **values: object) -> AnalysisExecutionReceipt:
-        return cls.model_validate(values)
+        payload = dict(values)
+        payload.pop("receipt_sha256", None)
+        provisional = cls.model_construct(receipt_sha256="0" * 64, **payload)
+        hash_payload = provisional.model_dump(mode="json", exclude={"receipt_sha256"})
+        return cls(
+            **payload,
+            receipt_sha256=sha256_hex(canonical_json_bytes(hash_payload)),
+        )
 
     @model_validator(mode="after")
     def validate_receipt(self) -> AnalysisExecutionReceipt:
         validate_identifier(self.execution_id, label="execution_id")
-        if sha256_hex(self.command.encode("utf-8")) != self.command_sha256:
-            raise ValueError("analysis receipt command hash is invalid")
-        if analysis_data_manifest_sha256(self.data_files) != self.data_manifest_sha256:
-            raise ValueError("analysis receipt data manifest hash is invalid")
-        if any(
-            path not in {item.relative_path for item in self.data_files}
-            for path in self.input_paths.values()
-        ):
-            raise ValueError("analysis receipt input path is outside its data manifest")
-        if (
-            analysis_workspace_manifest_sha256(self.workspace_input_files)
-            != self.workspace_input_manifest_sha256
-        ):
-            raise ValueError(
-                "analysis receipt workspace input manifest hash is invalid"
-            )
-        if (
-            analysis_workspace_manifest_sha256(self.workspace_output_files)
-            != self.workspace_output_manifest_sha256
-        ):
-            raise ValueError(
-                "analysis receipt workspace output manifest hash is invalid"
-            )
-        expected = sha256_hex(
-            canonical_json_bytes(
-                self.model_dump(mode="json", exclude={"receipt_sha256"})
-            )
-        )
-        if (
-            "receipt_sha256" in self.model_fields_set
-            and self.receipt_sha256 != expected
-        ):
-            raise ValueError("analysis execution receipt hash is invalid")
-        object.__setattr__(self, "receipt_sha256", expected)
-        self.__pydantic_fields_set__.add("receipt_sha256")
         return self
 
 
+class AnalysisVqlOperation(AnalysisContract):
+    """Actual native operations reached by a command, independent of its code."""
+
+    operation: Literal["catalog", "query", "write"]
+    targets: tuple[str, ...] = ()
+    queries: tuple[dict[str, JsonValue], ...] = ()
+    views: tuple[dict[str, JsonValue], ...] = ()
+    joins: tuple[dict[str, JsonValue], ...] = ()
+    outputs: tuple[str, ...] = ()
+
+
 class AnalysisExecutionResult(AnalysisContract):
+    vql_activity: tuple[AnalysisVqlOperation, ...] = Field(
+        default=(), exclude_if=lambda value: not value
+    )
+    # Historical execution archives retain raw authored documents. This field
+    # has no live producer or answer-publication consumer.
+    answer: dict[str, JsonValue] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     ledger_results: tuple[dict[str, JsonValue], ...] = Field(
+        default=(), exclude_if=lambda value: not value
+    )
+    ledger_errors: tuple[dict[str, JsonValue], ...] = Field(
         default=(), exclude_if=lambda value: not value
     )
     unlimited: bool = Field(default=False, exclude_if=lambda value: not value)
@@ -1039,7 +402,6 @@ class AnalysisExecutionResult(AnalysisContract):
     execution_id: str = Field(min_length=1, max_length=128)
     status: AnalysisStatus
     command: str = Field(min_length=1, max_length=1024 * 1024)
-    command_sha256: str = Field(pattern=_SHA256_PATTERN)
     request_sha256: str = Field(pattern=_SHA256_PATTERN)
     shell: str = Field(min_length=1, max_length=1024)
     workdir: str = Field(min_length=1)
@@ -1049,10 +411,6 @@ class AnalysisExecutionResult(AnalysisContract):
     data_manifest_sha256: str = Field(pattern=_SHA256_PATTERN)
     stdout: AnalysisLogSnapshot = Field(default_factory=AnalysisLogSnapshot)
     stderr: AnalysisLogSnapshot = Field(default_factory=AnalysisLogSnapshot)
-    values: tuple[AnalysisValue, ...] = ()
-    value_errors: tuple[str, ...] = Field(
-        default=(), exclude_if=lambda value: not value
-    )
     artifacts: tuple[AnalysisArtifact, ...] = ()
     receipt: AnalysisExecutionReceipt | None = None
     started_at: datetime
@@ -1072,17 +430,6 @@ class AnalysisExecutionResult(AnalysisContract):
         validate_identifier(self.execution_id, label="execution_id")
         if self.workspace_scope.workspace_id != self.workspace_id:
             raise ValueError("execution workspace scope identity is invalid")
-        if (
-            self.receipt is None
-            and sha256_hex(self.command.encode("utf-8")) != self.command_sha256
-        ):
-            raise ValueError("execution command hash is invalid")
-        if (
-            self.receipt is None
-            and analysis_data_manifest_sha256(self.data_files)
-            != self.data_manifest_sha256
-        ):
-            raise ValueError("execution data manifest hash is invalid")
         if self.terminal:
             if (
                 self.finished_at is None
@@ -1107,7 +454,6 @@ class AnalysisExecutionResult(AnalysisContract):
             receipt_fields = {
                 "workspace_scope": self.workspace_scope,
                 "command": self.command,
-                "command_sha256": self.command_sha256,
                 "request_sha256": self.request_sha256,
                 "shell": self.shell,
                 "workdir": self.workdir,
@@ -1125,14 +471,6 @@ class AnalysisExecutionResult(AnalysisContract):
                     raise ValueError(
                         f"execution receipt {field_name} does not match its result"
                     )
-            published_output_sha256 = analysis_published_output_sha256(
-                values=self.values,
-                artifacts=self.artifacts,
-            )
-            if published_output_sha256 != self.receipt.published_output_sha256:
-                raise ValueError(
-                    "execution receipt structured output does not match its result"
-                )
         elif self.status == "running":
             if (
                 self.error_code is not None
@@ -1148,7 +486,7 @@ class AnalysisExecutionResult(AnalysisContract):
                 and self.error_code not in ANALYSIS_FAILURE_ERROR_CODES
             ):
                 raise ValueError("failed execution requires a canonical failure code")
-            if self.values or self.artifacts or self.receipt is not None:
+            if self.artifacts or self.receipt is not None:
                 raise ValueError("unsuccessful execution cannot publish outputs")
         return self
 
@@ -1163,11 +501,6 @@ class AnalysisExecRequest(AnalysisContract):
     tty: bool = False
     login: bool = False
     data_files: tuple[AnalysisDataFile, ...] = ()
-    input_paths: dict[str, str] = Field(default_factory=dict)
-    # Owned by tool preparation, never a model-selectable bypass. Generic file
-    # analysis without canonical financial sources retains its execution proof.
-    # Decode legacy request hashes; publication no longer depends on this flag.
-    require_source_derivations: bool = False
     yield_time_ms: int = Field(default=10_000, ge=250, le=30_000)
     max_output_tokens: int = Field(
         default=DEFAULT_ANALYSIS_OUTPUT_TOKENS, ge=1, le=262_144
@@ -1184,13 +517,6 @@ class AnalysisExecRequest(AnalysisContract):
         sources = [item.source_id for item in self.data_files]
         if len(paths) != len(set(paths)) or len(sources) != len(set(sources)):
             raise ValueError("analysis data paths and source IDs must be unique")
-        for name, path in self.input_paths.items():
-            if not re.fullmatch(ANALYSIS_VARIABLE_PATTERN, name) or len(name) > 96:
-                raise ValueError("analysis input name must be an expression identifier")
-            if path not in paths:
-                raise ValueError(
-                    "analysis input path must reference a supplied data file"
-                )
         return self
 
 
@@ -1207,17 +533,13 @@ class AnalysisWriteRequest(AnalysisContract):
     @model_validator(mode="after")
     def validate_request(self) -> AnalysisWriteRequest:
         validate_identifier(self.session_scope_id, label="session_scope_id")
-        if self.terminate and self.chars:
-            raise ValueError("terminate cannot be combined with stdin characters")
-        if not self.chars and not self.terminate and self.yield_time_ms < 5_000:
-            raise ValueError("empty analysis polls require at least 5000 ms")
         return self
 
 
 def analysis_request_hash(request: AnalysisExecRequest) -> str:
     payload = {
-        "workspace_scope_sha256": request.workspace_scope.scope_sha256,
-        "command_sha256": sha256_hex(request.command.encode("utf-8")),
+        "workspace_scope": request.workspace_scope.model_dump(mode="json"),
+        "command": request.command,
         "shell": request.shell,
         "workdir": request.workdir,
         "tty": request.tty,
@@ -1227,10 +549,6 @@ def analysis_request_hash(request: AnalysisExecRequest) -> str:
             for item in request.data_files
         ],
     }
-    if request.input_paths:
-        payload["input_paths"] = request.input_paths
-    if request.require_source_derivations:
-        payload["require_source_derivations"] = True
     return sha256_hex(canonical_json_bytes(payload))
 
 
@@ -1256,7 +574,6 @@ __all__ = [
     "AnalysisLogSnapshot",
     "AnalysisStatus",
     "AnalysisStructuredOutput",
-    "AnalysisValue",
     "AnalysisWorkspaceScope",
     "AnalysisWriteRequest",
     "analysis_data_manifest_sha256",

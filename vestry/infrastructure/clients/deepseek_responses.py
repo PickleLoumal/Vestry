@@ -1686,6 +1686,7 @@ class DeepSeekResponsesClient:
             )
         optionals = {
             "tools": declarations or None,
+            "tool_choice": _deepseek_tool_choice(tool_policy),
             "instructions": instructions,
             "max_output_tokens": max_output_tokens,
             "text": copy.deepcopy(dict(text)) if text is not None else None,
@@ -1723,15 +1724,10 @@ class DeepSeekResponsesClient:
         # fields off the wire; ModelToolLoop owns the corresponding execution
         # concurrency and call-budget invariants.
         _ = (include, parallel_tool_calls, max_tool_calls)
-        # The official V4 thinking-mode compatibility contract rejects the
-        # ``tool_choice`` field. A logical ``none`` is therefore projected by
-        # removing the declarations for this sub-request; all other choices
-        # remain runtime-enforced while the declarations stay available.
-        raw_tools = (
-            None
-            if tool_choice == "none"
-            else (list(tools) if tools is not None else None)
-        )
+        # Selection is a native request control, not a locally simulated promise.
+        # Unsupported combinations (e.g. required in thinking mode) are reported by
+        # the provider; never silently send auto for a caller's required choice.
+        raw_tools = list(tools) if tools is not None else None
         tool_policy = resolve_provider_tool_policy(
             "deepseek",
             raw_tools or (),

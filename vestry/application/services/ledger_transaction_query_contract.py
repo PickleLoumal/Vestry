@@ -13,44 +13,12 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from vestry.application.services.ledger_read_contract import (
-    ledger_tool_producer_output_schema,
-    validate_ledger_tool_producer_result,
+from vestry.attribution.scope import scope_fingerprint
+from vestry.ledger.transaction_query import (
+    LedgerTransactionQueryParameters,
+    TransactionQuerySelectionParameters,
+    TransactionTypeValue,
 )
-from vestry.attribution.scope import canonical_scope_payload, scope_fingerprint
-
-TransactionTypeValue = Literal["expense", "income", "transfer", "investment"]
-TransactionTextMatch = Literal["exact", "contains", "fuzzy"]
-TransactionSortField = Literal[
-    "transaction_date",
-    "amount",
-    "description",
-    "relevance",
-]
-SortDirection = Literal["asc", "desc"]
-
-
-class LedgerTransactionQueryArgumentError(ValueError):
-    """Actionable validation failure for model-authored query arguments."""
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        code: str,
-        field: str,
-        correction: dict[str, Any],
-    ) -> None:
-        super().__init__(message)
-        self._detail = {
-            "code": code,
-            "message": message,
-            "field": field,
-            "correction": correction,
-        }
-
-    def to_detail(self) -> dict[str, Any]:
-        return dict(self._detail)
 
 
 class LedgerTransactionCursor(BaseModel):
@@ -101,124 +69,33 @@ def decode_ledger_transaction_cursor(cursor: str) -> LedgerTransactionCursor:
         payload = json.loads(raw.decode("utf-8"))
     except (binascii.Error, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError(
-            "cursor must be an opaque cursor returned by this tool"
+            "cursor must be an opaque cursor returned by the query"
         ) from exc
     return LedgerTransactionCursor.model_validate(payload)
 
 
-class LedgerTransactionQueryScope(BaseModel):
+class LedgerTransactionQueryScope(TransactionQuerySelectionParameters):
     """Canonical identity of one executed transaction detail query."""
 
     model_config = ConfigDict(strict=True, extra="forbid")
 
     ledger_id: str = Field(min_length=1)
     entity_scope: str = Field(pattern=r"^ledger:.+")
-    tool_name: Literal["ledger_transactions_query"]
-    as_of: str
+    relation: Literal["transaction"]
     timezone: str = Field(min_length=1)
-    start_date: str | None = None
-    end_date: str
-    transaction_types: list[TransactionTypeValue] = Field(min_length=1)
-    text_query: str | None = None
-    text_match: TransactionTextMatch
-    account_ids_any: list[str] = Field(default_factory=list)
-    category_ids_any: list[str] = Field(default_factory=list)
-    tags_any: list[str] = Field(default_factory=list)
-    currencies_any: list[str] = Field(default_factory=list)
-    currencies_exclude: list[str] = Field(default_factory=list)
-    amount_min: str | None = None
-    amount_max: str | None = None
-    exclude_from_ei: bool | None = None
-    exclude_from_budget: bool | None = None
-    sort_by: TransactionSortField
-    sort_direction: SortDirection
     cursor_offset: int = Field(ge=0)
-    limit: int | None = Field(default=None, ge=1)
+    relational_predicates: list[dict[str, Any]] = Field(default_factory=list)
     query_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
     scope_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
 
     @model_validator(mode="after")
-    def validate_scope(self) -> LedgerTransactionQueryScope:
+    def validate_scope(self):
         if self.entity_scope != f"ledger:{self.ledger_id}":
             raise ValueError("transaction query ledger identity mismatch")
-        parsed_as_of = date.fromisoformat(self.as_of)
-        parsed_end = date.fromisoformat(self.end_date)
-        parsed_start = date.fromisoformat(self.start_date) if self.start_date else None
-        if parsed_start is not None and parsed_start > parsed_end:
-            raise ValueError("transaction query date window is inverted")
-        if parsed_end > parsed_as_of:
-            raise ValueError("transaction query end_date exceeds as_of")
         try:
             ZoneInfo(self.timezone)
         except ZoneInfoNotFoundError as exc:
             raise ValueError("transaction query timezone is invalid") from exc
-        if self.sort_by == "relevance" and (
-            not self.text_query or self.text_match != "fuzzy"
-        ):
-            raise ValueError(
-                "relevance sorting requires text_query and text_match='fuzzy'"
-            )
-        if self.text_query is not None and self.text_query != self.text_query.strip():
-            raise ValueError("transaction query text_query is not canonical")
-        for field_name in (
-            "transaction_types",
-            "account_ids_any",
-            "category_ids_any",
-            "tags_any",
-            "currencies_any",
-            "currencies_exclude",
-        ):
-            values = getattr(self, field_name)
-            if any(not value.strip() for value in values):
-                raise ValueError(
-                    f"transaction query {field_name} contains an empty value"
-                )
-            if len({value.casefold() for value in values}) != len(values):
-                raise ValueError(f"transaction query {field_name} contains duplicates")
-        if any(
-            currency != currency.upper()
-            or len(currency) != 3
-            or not currency.isascii()
-            or not currency.isalpha()
-            for currency in (*self.currencies_any, *self.currencies_exclude)
-        ):
-            raise ValueError("transaction query currencies are not canonical")
-        amount_bounds = [
-            Decimal(value)
-            for value in (self.amount_min, self.amount_max)
-            if value is not None
-        ]
-        if any(not value.is_finite() for value in amount_bounds):
-            raise ValueError("transaction query amount bounds must be finite")
-        if (
-            self.amount_min is not None
-            and self.amount_max is not None
-            and Decimal(self.amount_min) > Decimal(self.amount_max)
-        ):
-            raise ValueError("transaction query amount range is inverted")
-        if (
-            self.amount_min is not None
-            or self.amount_max is not None
-            or self.sort_by == "amount"
-        ) and len(self.currencies_any) != 1:
-            raise ValueError(
-                "amount filtering or sorting requires exactly one currency"
-            )
-        expected_query_fingerprint = scope_fingerprint(
-            self.model_dump(
-                exclude={
-                    "cursor_offset",
-                    "limit",
-                    "query_fingerprint",
-                    "scope_fingerprint",
-                }
-            )
-        )
-        if self.query_fingerprint != expected_query_fingerprint:
-            raise ValueError("transaction query identity fingerprint mismatch")
-        expected = scope_fingerprint(self.model_dump(exclude={"scope_fingerprint"}))
-        if self.scope_fingerprint != expected:
-            raise ValueError("transaction query scope fingerprint mismatch")
         return self
 
 
@@ -227,7 +104,7 @@ class LedgerTransactionReportingAmount(BaseModel):
 
     model_config = ConfigDict(strict=True, extra="forbid")
 
-    amount: str
+    amount: Decimal = Field(strict=False, allow_inf_nan=False)
     currency: str = Field(pattern=r"^[A-Z]{3}$")
 
 
@@ -240,13 +117,14 @@ class LedgerTransactionQueryItem(BaseModel):
     journal_entry_id: str | None = Field(default=None, min_length=1)
     entry_kind: str | None = Field(default=None, min_length=1)
     transaction_type: TransactionTypeValue
-    amount: str
+    amount: Decimal = Field(strict=False, allow_inf_nan=False)
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     reporting_amount: LedgerTransactionReportingAmount | None = None
     exclude_from_ei: bool
     exclude_from_budget: bool
-    transaction_date: str
+    transaction_date: date = Field(strict=False)
     description: str
+    notes: str | None = None
     source_account_id: str | None = None
     source_account: str | None = None
     destination_account_id: str | None = None
@@ -267,8 +145,16 @@ class LedgerTransactionQueryItem(BaseModel):
     category_id: str | None = None
     category: str | None = None
     tags: list[str] = Field(default_factory=list)
-    subscription_id: str | None = None
-    subscription_name: str | None = None
+    subscription_id: str | None = Field(
+        default=None,
+        description=(
+            "Persisted subscription link. Null means this booking is unlinked, "
+            "not that no subscription contract exists. Names are not identity keys."
+        ),
+    )
+    subscription_name: str | None = Field(
+        default=None, description="Display name of the persisted linked subscription."
+    )
     installment_kind: Literal["charge", "fee", "adjustment"] | None = None
     installment_plan_id: str | None = None
     installment_source_plan_ids: list[str] = Field(default_factory=list)
@@ -283,7 +169,6 @@ class LedgerTransactionQueryItem(BaseModel):
             and not Decimal(self.reporting_amount.amount).is_finite()
         ):
             raise ValueError("transaction query item amount must be finite")
-        date.fromisoformat(self.transaction_date)
         return self
 
 
@@ -294,7 +179,7 @@ class LedgerTransactionPeriodTotal(BaseModel):
 
     period: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}$")
     currency: str = Field(pattern=r"^[A-Z]{3}$")
-    amount: str
+    amount: Decimal = Field(strict=False, allow_inf_nan=False)
     reporting_amount: LedgerTransactionReportingAmount | None = None
     count: int = Field(ge=1)
 
@@ -312,9 +197,9 @@ class LedgerTransactionDateTotal(BaseModel):
 
     model_config = ConfigDict(strict=True, extra="forbid")
 
-    transaction_date: str
+    transaction_date: date = Field(strict=False)
     currency: str = Field(pattern=r"^[A-Z]{3}$")
-    amount: str
+    amount: Decimal = Field(strict=False, allow_inf_nan=False)
     reporting_amount: LedgerTransactionReportingAmount | None = None
     count: int = Field(ge=1)
 
@@ -323,7 +208,6 @@ class LedgerTransactionDateTotal(BaseModel):
         value = Decimal(self.amount)
         if not value.is_finite():
             raise ValueError("transaction date total must be finite")
-        date.fromisoformat(self.transaction_date)
         return self
 
 
@@ -415,7 +299,7 @@ class LedgerTransactionsQueryResponse(BaseModel):
                 tuple[str, str], tuple[Decimal, Decimal | None, str | None, int]
             ] = {}
             for item in self.items:
-                key = (item.transaction_date[:date_width], item.currency)
+                key = (item.transaction_date.isoformat()[:date_width], item.currency)
                 reporting_currency = (
                     item.reporting_amount.currency if item.reporting_amount else None
                 )
@@ -439,7 +323,12 @@ class LedgerTransactionsQueryResponse(BaseModel):
                     count + 1,
                 )
             declared = {
-                (getattr(total, field), total.currency): (
+                (
+                    total.transaction_date.isoformat()
+                    if isinstance(total, LedgerTransactionDateTotal)
+                    else total.period,
+                    total.currency,
+                ): (
                     Decimal(total.amount),
                     Decimal(total.reporting_amount.amount)
                     if total.reporting_amount
@@ -491,58 +380,23 @@ class LedgerTransactionsQueryResponse(BaseModel):
 
 
 def make_ledger_transaction_query_scope(
+    query: LedgerTransactionQueryParameters,
     *,
     ledger_id: str,
-    as_of: date,
     timezone: str,
-    start_date: date | None,
-    end_date: date,
-    transaction_types: list[str],
-    text_query: str | None,
-    text_match: str,
-    account_ids_any: list[str],
-    category_ids_any: list[str],
-    tags_any: list[str],
-    currencies_any: list[str],
-    amount_min: Decimal | None,
-    amount_max: Decimal | None,
-    sort_by: str,
-    sort_direction: str,
-    cursor_offset: int,
-    limit: int | None,
-    exclude_from_ei: bool | None = None,
-    exclude_from_budget: bool | None = None,
-    currencies_exclude: list[str] | None = None,
+    cursor_offset: int = 0,
+    relational_predicates: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Build and validate a stable, ledger-bound query scope."""
-
-    payload = canonical_scope_payload(
-        {
-            "ledger_id": str(ledger_id),
-            "entity_scope": f"ledger:{ledger_id}",
-            "tool_name": "ledger_transactions_query",
-            "as_of": as_of.isoformat(),
-            "timezone": timezone,
-            "start_date": start_date.isoformat() if start_date else None,
-            "end_date": end_date.isoformat(),
-            "transaction_types": sorted(set(transaction_types)),
-            "text_query": str(text_query).strip() if text_query else None,
-            "text_match": text_match,
-            "account_ids_any": sorted(set(account_ids_any)),
-            "category_ids_any": sorted(set(category_ids_any)),
-            "tags_any": sorted(set(tags_any), key=str.casefold),
-            "currencies_any": sorted(set(currencies_any)),
-            "currencies_exclude": sorted(set(currencies_exclude or [])),
-            "amount_min": str(amount_min) if amount_min is not None else None,
-            "amount_max": str(amount_max) if amount_max is not None else None,
-            "sort_by": sort_by,
-            "sort_direction": sort_direction,
-            "cursor_offset": cursor_offset,
-            "limit": limit,
-            "exclude_from_ei": exclude_from_ei,
-            "exclude_from_budget": exclude_from_budget,
-        }
-    )
+    """Attach execution identity to the already normalized source query."""
+    payload = {
+        **query.model_dump(mode="json", exclude={"cursor", "include_reporting_amount"}),
+        "ledger_id": ledger_id,
+        "entity_scope": f"ledger:{ledger_id}",
+        "relation": "transaction",
+        "timezone": timezone,
+        "cursor_offset": cursor_offset,
+        "relational_predicates": relational_predicates or [],
+    }
     payload["query_fingerprint"] = scope_fingerprint(
         {
             key: value
@@ -551,7 +405,7 @@ def make_ledger_transaction_query_scope(
         }
     )
     payload["scope_fingerprint"] = scope_fingerprint(payload)
-    return LedgerTransactionQueryScope.model_validate(payload).model_dump(mode="json")
+    return payload
 
 
 def transaction_query_covers_match_set(payload: Mapping[str, Any]) -> bool:
@@ -562,33 +416,15 @@ def transaction_query_covers_match_set(payload: Mapping[str, Any]) -> bool:
     )
 
 
-def validate_ledger_transaction_query_result(payload: Any) -> dict[str, Any]:
-    """Validate and JSON-normalize a transaction query tool result."""
-
-    return validate_ledger_tool_producer_result(
-        model=LedgerTransactionsQueryResponse,
-        payload=payload,
-    )
-
-
-def ledger_transaction_query_output_schema() -> dict[str, Any]:
-    return ledger_tool_producer_output_schema(
-        model=LedgerTransactionsQueryResponse,
-    )
-
-
 __all__ = [
     "LedgerTransactionCursor",
     "LedgerTransactionMatchFrontier",
     "LedgerTransactionPeriodTotal",
-    "LedgerTransactionQueryArgumentError",
     "LedgerTransactionQueryItem",
     "LedgerTransactionQueryScope",
     "LedgerTransactionsQueryResponse",
     "decode_ledger_transaction_cursor",
     "encode_ledger_transaction_cursor",
-    "ledger_transaction_query_output_schema",
     "make_ledger_transaction_query_scope",
     "transaction_query_covers_match_set",
-    "validate_ledger_transaction_query_result",
 ]

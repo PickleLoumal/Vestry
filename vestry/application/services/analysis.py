@@ -21,6 +21,7 @@ from vestry.attribution.contracts import (
     AttributedAnswer,
     AttributionGraphSnapshot,
 )
+from vestry.attribution.history import read_persisted_attribution
 from vestry.logging import get_logger
 
 logger = get_logger(__name__)
@@ -59,7 +60,7 @@ def _canonical_attributed_answer(
     attribution = (
         attribution_raw
         if isinstance(attribution_raw, AttributionGraphSnapshot)
-        else AttributionGraphSnapshot.model_validate_json(json.dumps(attribution_raw))
+        else read_persisted_attribution(attribution_raw, document=document)
     )
     answer = AttributedAnswer(document=document, attribution=attribution)
     return (

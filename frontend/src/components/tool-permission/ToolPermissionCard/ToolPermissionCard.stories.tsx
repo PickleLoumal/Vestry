@@ -255,7 +255,6 @@ const budgetPlanAnalysisEvidence: EvidenceItem[] = budgetPlanAnalysisRows.flatMa
       locator,
       captured_at: '2026-06-04T10:52:00+08:00',
       confidence: 0.96,
-      fingerprint: storyHash(`evidence:${evidenceId}`),
       source_span_ids: [spanId],
       metadata: {
         calculation_method: metric.calculationMethod,
@@ -662,7 +661,7 @@ const budgetPlanAnalysisDocument: AnswerDocument = {
 }
 
 const budgetPlanAnalysisAttribution: AttributionGraphSnapshot = {
-  schema_version: 3,
+  schema_version: 4,
   graph_id: 'budget-analysis-attribution-graph',
   run_id: BUDGET_ANALYSIS_RUN_ID,
   session_id: BUDGET_ANALYSIS_SESSION_ID,
@@ -688,7 +687,6 @@ const budgetPlanAnalysisAttribution: AttributionGraphSnapshot = {
     source_revision: BUDGET_ANALYSIS_SOURCE_REVISION,
     locator: evidence.locator,
     record_key: evidence.quantity?.entity_scope ?? null,
-    value_hash: storyHash(`value:${evidence.evidence_id}:${evidence.display_value}`),
   })),
   claims: budgetPlanAnalysisClaims,
   answer_spans: budgetPlanAnalysisAnswerSpans,

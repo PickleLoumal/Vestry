@@ -1,0 +1,7 @@
+{
+  "name": "Budget",
+  "description": "Build and adjust a budget around your priorities",
+  "overview": "Budget helps Vestry create and maintain a practical spending plan. It can review cash flow, explain trade-offs, and rebalance category targets while preserving the commitments that matter.",
+  "skillName": "budget-reallocation",
+  "pluginNamespace": null
+}

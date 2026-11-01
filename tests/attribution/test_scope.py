@@ -33,11 +33,10 @@ def test_query_scope_uses_full_canonical_hash():
 
 
 @pytest.mark.parametrize("fingerprint", ["0" * 64, "0" * 24, "0" * 12])
-def test_invalid_or_truncated_hash_is_rejected(fingerprint):
+def test_scope_composition_uses_fields_instead_of_digest_gate(fingerprint):
     item = scope(period="2026-07")
     item["scope_fingerprint"] = fingerprint
-    with pytest.raises(ValueError, match="fingerprint is invalid"):
-        formula_scope_payload([item])
+    assert formula_scope_payload([item]) == scope(period="2026-07")
 
 
 def test_composition_preserves_distinct_queries_and_flattens_repeated_inputs():
@@ -99,3 +98,21 @@ def test_unattributed_observation_cannot_gain_scope_by_composition():
                 },
             ]
         )
+
+
+def test_scope_normalization_has_the_same_identity_on_both_sides_of_json():
+    source = {
+        "ledger_id": "ledger-a",
+        "scope_fingerprint": "ignored",
+        "selection": ({10: "十", 2: "二"}, -0.0, 1e-6, True, None),
+    }
+    normalized = {
+        "ledger_id": "ledger-a",
+        "selection": [{"10": "十", "2": "二"}, -0.0, 1e-6, True, None],
+    }
+    assert canonical_scope_payload(source) == normalized
+    assert scope_fingerprint(source) == scope_fingerprint(normalized)
+    assert scope_payload_with_fingerprint(source) == {
+        **normalized,
+        "scope_fingerprint": scope_fingerprint(normalized),
+    }

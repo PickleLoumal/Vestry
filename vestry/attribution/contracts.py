@@ -2,26 +2,21 @@
 
 from __future__ import annotations
 
-import hashlib
-import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import ROUND_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
 from typing import Annotated, Any, Literal
+from urllib.parse import quote
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    JsonValue,
     field_serializer,
     model_validator,
 )
 
-from vestry.attribution.identity import (
-    evidence_content_fingerprint,
-    formula_record_id,
-    source_record_id,
-)
 from vestry.canonical_json import canonical_json_hash
 
 ATTRIBUTION_MODEL_CONFIG = ConfigDict(
@@ -29,7 +24,6 @@ ATTRIBUTION_MODEL_CONFIG = ConfigDict(
     frozen=True,
     validate_assignment=True,
     extra="forbid",
-    str_strip_whitespace=True,
 )
 
 DETERMINISTIC_FORMULA_TOOL_NAME = "deterministic_formula_resolver"
@@ -38,6 +32,11 @@ AUTHORING_RECORD_METADATA_KEY = "authoring_record"
 
 class AttributionModel(BaseModel):
     model_config = ATTRIBUTION_MODEL_CONFIG
+
+
+# Immutable evidence is exact data, including strings nested inside JSON.
+# Producers own identifier/label normalization; the value contract never trims.
+StructuredValue = dict[str, JsonValue] | list[JsonValue]
 
 
 QuantityDimension = Literal[
@@ -87,6 +86,7 @@ CanonicalLiteralDatatype = Literal[
     "datetime",
     "boolean",
     "identifier",
+    "null",
 ]
 
 _PRESENTATION_ROUNDING_MODES = {
@@ -119,7 +119,7 @@ class LiteralSemanticKey(AttributionModel):
 class CanonicalLiteral(AttributionModel):
     """Exact typed source value whose lexical form is server-realized."""
 
-    lexical_value: str = Field(min_length=1)
+    lexical_value: str
     datatype: CanonicalLiteralDatatype
     semantic_key: LiteralSemanticKey
 
@@ -144,6 +144,8 @@ class CanonicalLiteral(AttributionModel):
                 raise ValueError("datetime literal must use canonical ISO 8601 form")
         elif self.datatype == "boolean" and value not in {"true", "false"}:
             raise ValueError("boolean literal must be 'true' or 'false'")
+        elif self.datatype == "null" and value != "null":
+            raise ValueError("null literal must use the JSON lexical value 'null'")
         return self
 
 
@@ -227,27 +229,69 @@ class CanonicalQuantity(AttributionModel):
 
 class EvidenceDerivationInput(AttributionModel):
     locator: str | None = Field(default=None, min_length=1)
-    alias: str | None = Field(default=None, pattern=r"^e_[a-f0-9]{20}$")
+    evidence_id: str | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
     def validate_reference(self) -> EvidenceDerivationInput:
-        if (self.locator is None) == (self.alias is None):
-            raise ValueError("derivation input requires exactly one locator or alias")
+        if (self.locator is None) == (self.evidence_id is None):
+            raise ValueError("derivation input requires one locator or evidence_id")
         return self
 
 
 class DecimalExpressionDerivationDraft(AttributionModel):
-    """A Decimal recipe whose inputs use locators or turn-local aliases."""
+    """A Decimal recipe whose inputs use local locators or canonical identities."""
 
     kind: Literal["decimal_expression"] = "decimal_expression"
     expression: str = Field(min_length=1)
     evaluator_version: Literal["decimal-expression-v1"] = "decimal-expression-v1"
-    inputs: tuple[EvidenceDerivationInput, ...] = Field(min_length=1)
+    inputs: tuple[EvidenceDerivationInput, ...]
     precision: int = Field(default=28, ge=1)
     rounding_mode: str = Field(default="ROUND_HALF_EVEN", min_length=1)
 
 
-EvidenceDerivationDraft = DecimalExpressionDerivationDraft
+class DateBucketDerivationDraft(AttributionModel):
+    """Calendar truncation of a date or timestamp in its declared timezone."""
+
+    kind: Literal["date_bucket"] = "date_bucket"
+    unit: Literal["year", "quarter", "month", "week", "day"]
+    timezone: str = "UTC"
+    evaluator_version: Literal["arrow-calendar-v1"] = "arrow-calendar-v1"
+    inputs: tuple[EvidenceDerivationInput]
+
+
+class PeriodEquivalentDerivationDraft(AttributionModel):
+    """Explicit recurring-rate conversion; ordinary arithmetic never changes cadence."""
+
+    kind: Literal["period_equivalent"] = "period_equivalent"
+    per_unit: Literal["year", "quarter", "month", "week", "day"]
+    inputs: tuple[EvidenceDerivationInput]
+
+
+class LiteralExtremumDerivationDraft(AttributionModel):
+    """An ordered literal aggregate over the complete non-null input set."""
+
+    kind: Literal["literal_extremum"] = "literal_extremum"
+    operation: Literal["min", "max"]
+    evaluator_version: Literal["arrow-extremum-v1"] = "arrow-extremum-v1"
+    inputs: tuple[EvidenceDerivationInput, ...] = Field(min_length=1)
+
+
+class DomainFunctionDerivationDraft(AttributionModel):
+    """One output of a versioned domain calculation over captured inputs."""
+
+    kind: Literal["domain_function"] = "domain_function"
+    inputs: tuple[EvidenceDerivationInput]
+    output_path: str = Field(min_length=1)
+
+
+EvidenceDerivationDraft = Annotated[
+    DecimalExpressionDerivationDraft
+    | DateBucketDerivationDraft
+    | PeriodEquivalentDerivationDraft
+    | LiteralExtremumDerivationDraft
+    | DomainFunctionDerivationDraft,
+    Field(discriminator="kind"),
+]
 
 
 class _FormulaRecordBase(AttributionModel):
@@ -258,14 +302,54 @@ class _FormulaRecordBase(AttributionModel):
 
 class DecimalExpressionFormulaRecord(_FormulaRecordBase):
     kind: Literal["decimal_expression"] = "decimal_expression"
-    input_evidence_ids: tuple[str, ...] = Field(min_length=1)
     expression: str = Field(min_length=1)
     evaluator_version: Literal["decimal-expression-v1"] = "decimal-expression-v1"
     precision: int = Field(default=28, ge=1)
     rounding_mode: str = Field(default="ROUND_HALF_EVEN", min_length=1)
 
 
-FormulaRecord = DecimalExpressionFormulaRecord
+class DateBucketFormulaRecord(_FormulaRecordBase):
+    kind: Literal["date_bucket"] = "date_bucket"
+    input_evidence_ids: tuple[str]
+    unit: Literal["year", "quarter", "month", "week", "day"]
+    timezone: str = "UTC"
+    evaluator_version: Literal["arrow-calendar-v1"] = "arrow-calendar-v1"
+
+
+class PeriodEquivalentFormulaRecord(_FormulaRecordBase):
+    kind: Literal["period_equivalent"] = "period_equivalent"
+    input_evidence_ids: tuple[str]
+    per_unit: Literal["year", "quarter", "month", "week", "day"]
+
+
+class LiteralExtremumFormulaRecord(_FormulaRecordBase):
+    kind: Literal["literal_extremum"] = "literal_extremum"
+    input_evidence_ids: tuple[str, ...] = Field(min_length=1)
+    operation: Literal["min", "max"]
+    evaluator_version: Literal["arrow-extremum-v1"] = "arrow-extremum-v1"
+
+
+class DomainFunctionFormulaRecord(_FormulaRecordBase):
+    kind: Literal["domain_function"] = "domain_function"
+    input_evidence_ids: tuple[str]
+    output_path: str = Field(min_length=1)
+
+
+FormulaRecord = Annotated[
+    DecimalExpressionFormulaRecord
+    | DateBucketFormulaRecord
+    | PeriodEquivalentFormulaRecord
+    | LiteralExtremumFormulaRecord
+    | DomainFunctionFormulaRecord,
+    Field(discriminator="kind"),
+]
+
+
+class EvidenceReference(AttributionModel):
+    """A result-local coordinate that refers to evidence already owned by a run."""
+
+    evidence_id: str = Field(min_length=1)
+    locator: str = Field(min_length=1)
 
 
 class EvidenceDraft(AttributionModel):
@@ -274,9 +358,12 @@ class EvidenceDraft(AttributionModel):
     source: EvidenceSource
     kind: EvidenceKind
     label: str = Field(min_length=1)
-    display_value: str = Field(min_length=1)
+    display_value: str
     quantity: CanonicalQuantity | None = None
     literal: CanonicalLiteral | None = None
+    structured: StructuredValue | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     source_revision: str = Field(min_length=1)
     locator: str = Field(min_length=1)
     captured_at: str | None = None
@@ -292,12 +379,27 @@ class EvidenceDraft(AttributionModel):
             display_value=self.display_value,
             quantity=self.quantity,
             literal=self.literal,
+            structured=self.structured,
         )
         if self.kind == "calculation":
             if self.derivation is None:
                 raise ValueError("calculation evidence requires a derivation")
-            if self.quantity is None:
-                raise ValueError("calculation evidence requires a canonical quantity")
+            if (
+                self.derivation.kind == "decimal_expression"
+                and self.quantity is None
+                and (self.literal is None or self.literal.datatype != "null")
+            ):
+                raise ValueError(
+                    "calculation evidence requires a canonical quantity or null"
+                )
+            if self.derivation.kind == "date_bucket" and (
+                self.literal is None or self.literal.datatype not in {"date", "null"}
+            ):
+                raise ValueError(
+                    "date bucket evidence requires a canonical date or null"
+                )
+            if self.derivation.kind == "literal_extremum" and self.literal is None:
+                raise ValueError("literal extrema require a canonical literal")
         elif self.derivation is not None:
             raise ValueError("derivation is only valid for calculation evidence")
         _validate_quantity_presentations(
@@ -310,7 +412,7 @@ class EvidenceDraft(AttributionModel):
 class EvidencePresentation(AttributionModel):
     """Server-derived display; immutable source text and identity stay separate."""
 
-    value: str = Field(min_length=1)
+    value: str
     amounts: dict[str, str] = Field(default_factory=dict)
 
 
@@ -324,16 +426,18 @@ class EvidenceItem(AttributionModel):
     source: EvidenceSource
     kind: EvidenceKind
     label: str = Field(min_length=1)
-    display_value: str = Field(min_length=1)
+    display_value: str
     quantity: CanonicalQuantity | None = None
     literal: CanonicalLiteral | None = None
+    structured: StructuredValue | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     source_revision: str = Field(min_length=1)
     locator: str = Field(min_length=1)
     captured_at: str | None = None
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     source_authority: EvidenceAuthorityClass | None = None
     presentations: tuple[QuantityPresentationTransform, ...] = ()
-    fingerprint: str = Field(min_length=64, max_length=64)
     source_span_ids: tuple[str, ...] = Field(min_length=1)
     metadata: dict[str, Any] = Field(default_factory=dict)
     presentation: EvidencePresentation | None = None
@@ -344,6 +448,7 @@ class EvidenceItem(AttributionModel):
             display_value=self.display_value,
             quantity=self.quantity,
             literal=self.literal,
+            structured=self.structured,
         )
         _validate_quantity_presentations(
             quantity=self.quantity,
@@ -364,9 +469,10 @@ def _validate_canonical_value(
     display_value: str,
     quantity: CanonicalQuantity | None,
     literal: CanonicalLiteral | None,
+    structured: StructuredValue | None,
 ) -> None:
-    if quantity is not None and literal is not None:
-        raise ValueError("evidence cannot be both a quantity and a literal")
+    if sum(value is not None for value in (quantity, literal, structured)) > 1:
+        raise ValueError("evidence owns one canonical value type")
     if literal is not None and display_value != literal.lexical_value:
         raise ValueError(
             "literal evidence display_value must equal its canonical lexical_value"
@@ -419,13 +525,19 @@ class EvidenceHandle(AttributionModel):
 
     alias: str = Field(pattern=r"^e_[a-f0-9]{20}$")
     evidence_id: str = Field(min_length=1)
-    display_value: str = Field(min_length=1)
+    display_value: str
+
+    @property
+    def model_reference(self) -> str:
+        """Display the ordinal already assigned by the run owner."""
+        return f"v{int(self.alias.removeprefix('e_'), 16)}"
 
     @classmethod
-    def create(cls, *, evidence_id: str, display_value: str) -> EvidenceHandle:
-        digest = hashlib.sha256(evidence_id.encode()).hexdigest()
+    def create(
+        cls, *, ordinal: int, evidence_id: str, display_value: str
+    ) -> EvidenceHandle:
         return cls(
-            alias=f"e_{digest[:20]}",
+            alias=f"e_{ordinal:020x}",
             evidence_id=evidence_id,
             display_value=display_value,
         )
@@ -456,8 +568,6 @@ class TextEvidenceSpan(AttributionModel):
     def validate_text_span(self) -> TextEvidenceSpan:
         if self.end_byte < self.start_byte:
             raise ValueError("Text evidence span end_byte precedes start_byte")
-        if self.quote_hash != hashlib.sha256(self.quote.encode("utf-8")).hexdigest():
-            raise ValueError("Text evidence span quote_hash mismatch")
         return self
 
 
@@ -468,7 +578,6 @@ class StructuredEvidenceSpan(AttributionModel):
     source_revision: str = Field(min_length=1)
     locator: str = Field(min_length=1)
     record_key: str | None = None
-    value_hash: str = Field(min_length=64, max_length=64)
 
 
 EvidenceSpan = Annotated[
@@ -477,31 +586,8 @@ EvidenceSpan = Annotated[
 ]
 
 
-def _validate_persisted_record_identities(
-    *,
-    sources: tuple[SourceRecord, ...],
-    evidence: tuple[EvidenceItem, ...],
-    formulas: tuple[FormulaRecord, ...],
-) -> None:
-    for source in sources:
-        expected_source_id = source_record_id(source=source)
-        if source.source_id != expected_source_id:
-            raise ValueError(
-                f"Source {source.source_id} does not match its persisted identity"
-            )
-    for item in evidence:
-        if item.fingerprint != evidence_content_fingerprint(item):
-            raise ValueError(
-                f"Evidence {item.evidence_id} does not match its content fingerprint"
-            )
-    for formula in formulas:
-        if formula.formula_id != formula_record_id(formula):
-            raise ValueError(
-                f"Formula {formula.formula_id} does not match its persisted identity"
-            )
-
-
 class AttributionRunSnapshot(AttributionModel):
+    schema_version: Literal[4] = 4
     run_id: str = Field(min_length=1)
     session_id: str = Field(min_length=1)
     sources: tuple[SourceRecord, ...] = ()
@@ -510,13 +596,36 @@ class AttributionRunSnapshot(AttributionModel):
     handles: tuple[EvidenceHandle, ...] = ()
     formulas: tuple[FormulaRecord, ...] = ()
 
+    @classmethod
+    def from_records(
+        cls,
+        *,
+        run_id: str,
+        session_id: str,
+        sources: tuple[SourceRecord, ...],
+        evidence: tuple[EvidenceItem, ...],
+        evidence_spans: tuple[EvidenceSpan, ...],
+        handles: tuple[EvidenceHandle, ...],
+        formulas: tuple[FormulaRecord, ...],
+    ) -> AttributionRunSnapshot:
+        """Link records created by the run or decoded by the persistence owner.
+
+        Check reference closure without rehashing records. Source snapshots
+        prove field values; the frontier and published graph carry whole-result
+        digests. JSON/DB input validates record shape and reference closure.
+        """
+        return cls.model_construct(
+            run_id=run_id,
+            session_id=session_id,
+            sources=sources,
+            evidence=evidence,
+            evidence_spans=evidence_spans,
+            handles=handles,
+            formulas=formulas,
+        ).validate_closed_snapshot()
+
     @model_validator(mode="after")
     def validate_closed_snapshot(self) -> AttributionRunSnapshot:
-        _validate_persisted_record_identities(
-            sources=self.sources,
-            evidence=self.evidence,
-            formulas=self.formulas,
-        )
         source_ids = _unique_ids(self.sources, "source_id", "source")
         evidence_ids = _unique_ids(self.evidence, "evidence_id", "evidence")
         span_ids = _unique_ids(self.evidence_spans, "span_id", "evidence span")
@@ -584,10 +693,6 @@ TextMark = Literal["strong", "emphasis", "code", "strikethrough"]
 
 
 class TextInline(AttributionModel):
-    model_config = ConfigDict(
-        **{**ATTRIBUTION_MODEL_CONFIG, "str_strip_whitespace": False}
-    )
-
     type: Literal["text"] = "text"
     node_id: str = Field(min_length=1)
     text: str
@@ -595,10 +700,6 @@ class TextInline(AttributionModel):
 
 
 class LinkInline(AttributionModel):
-    model_config = ConfigDict(
-        **{**ATTRIBUTION_MODEL_CONFIG, "str_strip_whitespace": False}
-    )
-
     type: Literal["link"] = "link"
     node_id: str = Field(min_length=1)
     href: str = Field(min_length=1)
@@ -624,12 +725,15 @@ class HardBreakInline(AttributionModel):
 
 
 class EvidenceValueInline(AttributionModel):
+    """Display one quantity; its edge owns all sources supporting the mention."""
+
     type: Literal["evidence_value"] = "evidence_value"
     node_id: str = Field(min_length=1)
     mention_id: str = Field(min_length=1)
     evidence_id: str = Field(min_length=1)
     claim_id: str = Field(min_length=1)
     edge_id: str = Field(min_length=1)
+    display_value: str | None = None
     marks: tuple[TextMark, ...] = ()
 
 
@@ -712,6 +816,8 @@ class TableBlock(AttributionModel):
     block_id: str = Field(min_length=1)
     header: tuple[TableCell, ...] = ()
     rows: tuple[tuple[TableCell, ...], ...] = ()
+    result_evidence_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    result_columns: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
 
 
 class ListItem(AttributionModel):
@@ -839,7 +945,7 @@ def canonical_answer_document_hash(payload: dict[str, Any]) -> str:
     return _hash_payload(stable(payload))
 
 
-class AnswerDocument(AttributionModel):
+class _AnswerDocumentContent(AttributionModel):
     schema_version: Literal[2] = 2
     document_id: str = Field(min_length=1)
     revision: int = Field(default=1, ge=1)
@@ -847,6 +953,9 @@ class AnswerDocument(AttributionModel):
     blocks: tuple[AnswerBlock, ...] = ()
     plain_text: str
     suggested_actions: tuple[SuggestedAction, ...] = ()
+
+
+class AnswerDocument(_AnswerDocumentContent):
     digest: str = Field(min_length=64, max_length=64)
 
     @classmethod
@@ -860,47 +969,18 @@ class AnswerDocument(AttributionModel):
         plain_text: str,
         suggested_actions: tuple[SuggestedAction, ...] = (),
     ) -> AnswerDocument:
-        # AttributionModel strips surrounding string whitespace during
-        # validation. Hash that same canonical value so documents ending in a
-        # Markdown hard break or table newline cannot invalidate themselves
-        # between construction and replay validation.
-        canonical_document_id = document_id.strip()
-        canonical_plain_text = plain_text.strip()
-        payload = {
-            "schema_version": 2,
-            "document_id": canonical_document_id,
-            "revision": revision,
-            "visibility": visibility,
-            "blocks": [block.model_dump(mode="json") for block in blocks],
-            "plain_text": canonical_plain_text,
-            "suggested_actions": [
-                action.model_dump(mode="json") for action in suggested_actions
-            ],
-        }
-        return cls(
-            document_id=canonical_document_id,
+        content = _AnswerDocumentContent(
+            document_id=document_id,
             revision=revision,
             visibility=visibility,
             blocks=blocks,
-            plain_text=canonical_plain_text,
+            plain_text=plain_text,
             suggested_actions=suggested_actions,
-            digest=canonical_answer_document_hash(payload),
         )
-
-    @model_validator(mode="after")
-    def validate_digest(self) -> AnswerDocument:
-        payload = self.model_dump(mode="json", exclude={"digest"})
-        legacy_payload = dict(payload)
-        if not legacy_payload.get("suggested_actions"):
-            legacy_payload.pop("suggested_actions", None)
-        # 0.3.1 also persisted hashes with explicit null presentation fields.
-        if self.digest != canonical_answer_document_hash(
-            payload
-        ) and self.digest != _hash_payload(legacy_payload):
-            raise ValueError(
-                "AnswerDocument digest does not match its canonical payload"
-            )
-        return self
+        return cls.model_construct(
+            **{name: getattr(content, name) for name in type(content).model_fields},
+            digest=canonical_answer_document_hash(content.model_dump(mode="json")),
+        )
 
 
 class DocPoint(AttributionModel):
@@ -920,9 +1000,7 @@ class AnswerSpan(AttributionModel):
     quote_hash: str = Field(min_length=64, max_length=64)
 
     @model_validator(mode="after")
-    def validate_quote_hash(self) -> AnswerSpan:
-        if self.quote_hash != hashlib.sha256(self.quote.encode("utf-8")).hexdigest():
-            raise ValueError("AnswerSpan quote_hash does not match quote")
+    def validate_span_location(self) -> AnswerSpan:
         if self.start.block_id != self.end.block_id:
             raise ValueError("AnswerSpan must stay within one block")
         if self.start.container_id != self.end.container_id:
@@ -939,9 +1017,7 @@ class SentenceSpan(AttributionModel):
     quote_hash: str = Field(min_length=64, max_length=64)
 
     @model_validator(mode="after")
-    def validate_quote_hash(self) -> SentenceSpan:
-        if self.quote_hash != hashlib.sha256(self.quote.encode("utf-8")).hexdigest():
-            raise ValueError("SentenceSpan quote_hash does not match quote")
+    def validate_span_location(self) -> SentenceSpan:
         if self.start.block_id != self.end.block_id:
             raise ValueError("SentenceSpan must stay within one block")
         if self.start.container_id != self.end.container_id:
@@ -1050,8 +1126,8 @@ class AttributionMetric(AttributionModel):
         return format(value, "f")
 
 
-class AttributionGraphSnapshot(AttributionModel):
-    schema_version: Literal[3] = 3
+class _AttributionGraphContent(AttributionModel):
+    schema_version: Literal[4] = 4
     graph_id: str = Field(min_length=1)
     run_id: str = Field(min_length=1)
     session_id: str = Field(min_length=1)
@@ -1069,47 +1145,9 @@ class AttributionGraphSnapshot(AttributionModel):
     formulas: tuple[FormulaRecord, ...] = ()
     issues: tuple[AttributionIssue, ...] = ()
     metrics: tuple[AttributionMetric, ...] = ()
-    graph_hash: str = Field(min_length=64, max_length=64)
-
-    @classmethod
-    def create(cls, **values: Any) -> AttributionGraphSnapshot:
-        payload = {"schema_version": 3, **values}
-        canonical = cls.model_construct(
-            **payload,
-            graph_hash="0" * 64,
-        ).model_dump(mode="json", exclude={"graph_hash"})
-        return cls(
-            **payload,
-            graph_hash=canonical_attribution_graph_hash(canonical),
-        )
-
-    def with_issues(
-        self,
-        issues: tuple[AttributionIssue, ...],
-    ) -> AttributionGraphSnapshot:
-        """Rebuild the complete immutable graph with a new issue collection."""
-
-        if self.issues == issues:
-            return self
-        preserved = {
-            field_name: getattr(self, field_name)
-            for field_name in type(self).model_fields
-            if field_name not in {"schema_version", "graph_hash", "issues"}
-        }
-        return type(self).create(**preserved, issues=issues)
 
     @model_validator(mode="after")
-    def validate_graph(self) -> AttributionGraphSnapshot:
-        payload = self.model_dump(mode="json", exclude={"graph_hash"})
-        if self.graph_hash != canonical_attribution_graph_hash(payload):
-            raise ValueError("AttributionGraphSnapshot hash mismatch")
-
-        _validate_persisted_record_identities(
-            sources=self.sources,
-            evidence=self.evidence,
-            formulas=self.formulas,
-        )
-
+    def validate_graph_content(self) -> _AttributionGraphContent:
         source_ids = _unique_ids(self.sources, "source_id", "source")
         evidence_ids = _unique_ids(self.evidence, "evidence_id", "evidence")
         evidence_span_ids = _unique_ids(self.evidence_spans, "span_id", "evidence span")
@@ -1124,14 +1162,16 @@ class AttributionGraphSnapshot(AttributionModel):
         del assessment_ids
         formula_ids = _unique_ids(self.formulas, "formula_id", "formula")
 
+        sources_by_id = {item.source_id: item for item in self.sources}
+        evidence_by_id = {item.evidence_id: item for item in self.evidence}
+        edges_by_id = {edge.edge_id: edge for edge in self.edges}
+
         for span in self.evidence_spans:
             if span.source_id not in source_ids:
                 raise ValueError(
                     f"Evidence span {span.span_id} references an unknown source"
                 )
-            source = next(
-                item for item in self.sources if item.source_id == span.source_id
-            )
+            source = sources_by_id[span.source_id]
             if span.source_revision != source.source_revision:
                 raise ValueError(
                     f"Evidence span {span.span_id} source revision mismatch"
@@ -1173,9 +1213,7 @@ class AttributionGraphSnapshot(AttributionModel):
                 raise ValueError(
                     f"Citation group {group.citation_group_id} references unknown edges"
                 )
-            group_edges = [
-                edge for edge in self.edges if edge.edge_id in group.edge_ids
-            ]
+            group_edges = [edges_by_id[edge_id] for edge_id in group.edge_ids]
             if {edge.claim_id for edge in group_edges} - set(group.claim_ids):
                 raise ValueError(
                     "Citation group "
@@ -1192,11 +1230,7 @@ class AttributionGraphSnapshot(AttributionModel):
                         f"Edge {edge.edge_id} references unknown evidence "
                         f"{binding.evidence_id}"
                     )
-                evidence_item = next(
-                    item
-                    for item in self.evidence
-                    if item.evidence_id == binding.evidence_id
-                )
+                evidence_item = evidence_by_id[binding.evidence_id]
                 unknown_localizations = set(binding.evidence_span_ids) - set(
                     evidence_item.source_span_ids
                 )
@@ -1239,6 +1273,33 @@ class AttributionGraphSnapshot(AttributionModel):
         return self
 
 
+class AttributionGraphSnapshot(_AttributionGraphContent):
+    graph_hash: str = Field(min_length=64, max_length=64)
+
+    @classmethod
+    def create(cls, **values: Any) -> AttributionGraphSnapshot:
+        """Validate content once, then seal it once; reads verify the seal."""
+        content = _AttributionGraphContent.model_validate(values)
+        return cls.model_construct(
+            **{name: getattr(content, name) for name in type(content).model_fields},
+            graph_hash=canonical_attribution_graph_hash(
+                content.model_dump(mode="json")
+            ),
+        )
+
+    def with_issues(
+        self, issues: tuple[AttributionIssue, ...]
+    ) -> AttributionGraphSnapshot:
+        if self.issues == issues:
+            return self
+        return type(self).create(
+            **{
+                name: issues if name == "issues" else getattr(self, name)
+                for name in _AttributionGraphContent.model_fields
+            }
+        )
+
+
 class AttributedAnswer(AttributionModel):
     document: AnswerDocument
     attribution: AttributionGraphSnapshot
@@ -1252,10 +1313,8 @@ class AttributedAnswer(AttributionModel):
     ) -> AttributedAnswer:
         """Link parts just validated by their owning constructors/field schemas.
 
-        JSON/DB input still uses ordinary model validation. Internal wrappers
-        already validate both fields; constructing another nested model there
-        repeats their full content hashes. Only the cross-document invariants
-        remain to be checked at this boundary.
+        Each part already owns its field validation. Only cross-document
+        invariants remain to be checked at this boundary.
         """
         return cls.model_construct(
             document=document, attribution=attribution
@@ -1272,6 +1331,13 @@ class AttributedAnswer(AttributionModel):
         leaf_to_location: dict[str, tuple[str, str]] = {}
         container_leaves: dict[str, list[tuple[str, str]]] = {}
         mentions: dict[str, tuple[set[str], str, str]] = {}
+        text_nodes = set()
+        literal_bindings = {
+            node_id: (binding.evidence_id, edge.claim_id, edge.edge_id)
+            for edge in self.attribution.edges
+            for binding in edge.bindings
+            for node_id in binding.value_mention_ids
+        }
         terminal_citations: dict[str, str] = {}
         evidence_index = {item.evidence_id: item for item in self.attribution.evidence}
         for block in _walk_blocks(self.document.blocks):
@@ -1296,6 +1362,8 @@ class AttributedAnswer(AttributionModel):
                             inline.claim_id,
                             inline.edge_id,
                         )
+                    elif isinstance(inline, TextInline):
+                        text_nodes.add(inline.node_id)
                     elif isinstance(inline, TerminalCitationInline):
                         if inline.citation_group_id in terminal_citations:
                             raise ValueError(
@@ -1303,6 +1371,11 @@ class AttributedAnswer(AttributionModel):
                                 f"{inline.citation_group_id}"
                             )
                         terminal_citations[inline.citation_group_id] = inline.node_id
+
+        for node_id, (evidence_id, claim_id, edge_id) in literal_bindings.items():
+            if node_id in mentions or node_id not in text_nodes:
+                continue
+            mentions[node_id] = ({evidence_id}, claim_id, edge_id)
 
         evidence_ids = {item.evidence_id for item in self.attribution.evidence}
         claim_ids = {claim.claim_id for claim in self.attribution.claims}
@@ -1315,14 +1388,14 @@ class AttributedAnswer(AttributionModel):
             edge = edge_index.get(edge_id)
             if edge is None or edge.claim_id != claim_id:
                 raise ValueError(f"Mention {mention_id} references an invalid edge")
-            bound_mentions = {
-                bound_mention
+            bound_sources = {
+                binding.evidence_id
                 for binding in edge.bindings
-                for bound_mention in binding.value_mention_ids
+                if mention_id in binding.value_mention_ids
             }
-            if mention_id not in bound_mentions:
+            if referenced_evidence - bound_sources:
                 raise ValueError(
-                    f"Mention {mention_id} is absent from its evidence edge"
+                    f"Mention {mention_id} display source is absent from its edge"
                 )
 
         for edge in self.attribution.edges:
@@ -1334,12 +1407,8 @@ class AttributedAnswer(AttributionModel):
                             f"Edge {edge.edge_id} references missing mention "
                             f"{mention_id}"
                         )
-                    mentioned_evidence, claim_id, edge_id = mention
-                    if (
-                        binding.evidence_id not in mentioned_evidence
-                        or claim_id != edge.claim_id
-                        or edge_id != edge.edge_id
-                    ):
+                    _, claim_id, edge_id = mention
+                    if claim_id != edge.claim_id or edge_id != edge.edge_id:
                         raise ValueError(
                             f"Edge {edge.edge_id} and mention {mention_id} disagree"
                         )
@@ -1463,7 +1532,11 @@ def _inline_text(
         item = evidence.get(inline.evidence_id)
         if item is None:
             raise ValueError(f"Unknown evidence value {inline.evidence_id}")
-        return item.display_value
+        return (
+            inline.display_value
+            if inline.display_value is not None
+            else item.display_value
+        )
     if isinstance(inline, InlineMath):
         return inline.value
     if isinstance(inline, SoftBreakInline | HardBreakInline):
@@ -1476,6 +1549,7 @@ def table_claim_contexts(
     evidence: dict[str, EvidenceItem],
     *,
     heading: str = "",
+    include_bound_literals: bool = True,
 ) -> dict[str, tuple[tuple[str, str], ...]]:
     """Resolve table predicates from the canonical document, not Markdown text.
 
@@ -1505,7 +1579,10 @@ def table_claim_contexts(
                         for cell in row
                         if not any(
                             isinstance(inline, EvidenceValueInline)
-                            and evidence[inline.evidence_id].quantity is not None
+                            and (
+                                not include_bound_literals
+                                or evidence[inline.evidence_id].quantity is not None
+                            )
                             for inline in cell.inlines
                         )
                     }
@@ -1570,16 +1647,12 @@ ListItem.model_rebuild(_types_namespace={"AnswerBlock": AnswerBlock})
 BlockquoteBlock.model_rebuild(_types_namespace={"AnswerBlock": AnswerBlock})
 
 
-_ID_SAFE_RE = re.compile(r"[^A-Za-z0-9_-]+")
-
-
 @dataclass(frozen=True, slots=True)
 class EvidenceIdentity:
     """Deterministic, run-scoped identity for one evidence occurrence."""
 
     evidence_id: str
     origin_run_id: str
-    fingerprint: str
 
     @classmethod
     def from_parts(
@@ -1596,20 +1669,13 @@ class EvidenceIdentity:
         if ordinal < 0:
             raise ValueError("ordinal must be non-negative")
 
-        fingerprint = canonical_json_hash(
-            {
-                "call_id": call_id,
-                "ordinal": ordinal,
-                "run_id": run_id,
-            }
-        )
-        safe_run_id = _ID_SAFE_RE.sub("-", run_id.strip()).strip("-")
-        if not safe_run_id:
-            raise ValueError("run_id must contain an identifier character")
+        # An occurrence is already identified by its run, call and ordinal.
+        # Escape namespace components rather than digesting each field again.
         return cls(
-            evidence_id=f"ev_{safe_run_id}_{fingerprint[:20]}",
+            evidence_id=(
+                f"ev_{quote(run_id, safe='')}:{quote(call_id, safe='')}:{ordinal}"
+            ),
             origin_run_id=run_id,
-            fingerprint=fingerprint,
         )
 
 
@@ -1635,9 +1701,13 @@ __all__ = [
     "ClaimEvidenceEdge",
     "ClaimStatus",
     "CodeBlock",
+    "DateBucketDerivationDraft",
+    "DateBucketFormulaRecord",
     "DecimalExpressionDerivationDraft",
     "DecimalExpressionFormulaRecord",
     "DocPoint",
+    "DomainFunctionDerivationDraft",
+    "DomainFunctionFormulaRecord",
     "EvidenceBinding",
     "EvidenceDerivationDraft",
     "EvidenceDerivationInput",

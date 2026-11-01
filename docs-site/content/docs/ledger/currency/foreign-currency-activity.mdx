@@ -1,7 +1,7 @@
 ---
 title: Foreign purchases and transfers
 description: Record original and settled money, preserve actual transfer outcomes, and distinguish executed rates from market references.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-11-01
 ---
 
 Foreign-currency activity begins in one currency and affects an account maintained in another. Vestry preserves both sides so that the ledger reflects what happened rather than only a converted approximation.
@@ -150,6 +150,7 @@ Review the proposal before approval. Tool permission allows Vestry Intelligence 
 
 ## Related pages
 
+- [Approval modes](/docs/vestry-intelligence/approval-modes)
 - [Transactions](/docs/ledger/transactions)
 - [Credit-card statements](/docs/ledger/accounts/credit-card-statements)
 - [Goal funding and archive](/docs/ledger/goals/funding-and-archive)
@@ -158,7 +159,3 @@ Review the proposal before approval. Tool permission allows Vestry Intelligence 
 ## Manual entry capability
 
 The ordinary Expense/Income creation form has one amount and currency pair; it does not provide a second actual-settlement pair. Its edit path can clear existing settlement metadata when the ordinary amount changes. Do not assume that an API settlement field is available in that form. Cross-currency **Transfer** provides the received amount. Use a supported source or workflow that captures settlement for other foreign-currency records; a market quote remains a valuation reference.
-
-## Execution mode and settlement checks
-
-The proposal instructions above apply when changes use Ask for approval or Approve for me. [Unlimited](/docs/vestry-intelligence/approval-modes) can execute changes directly without preview cards. In every mode, confirm actual sent and received amounts, currencies, dates, and fees from the saved records. A reference exchange rate is not an actual settlement, and a failed final answer does not undo a committed transfer.

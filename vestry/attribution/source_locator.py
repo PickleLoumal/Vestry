@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from collections.abc import Mapping
@@ -19,6 +20,7 @@ class ResolvedSourceLocator:
     field_parent: Mapping[str, Any] | None
     source_record: Mapping[str, Any] | None
     scope_record: Mapping[str, Any] | None
+    path: tuple[str, ...] = ()
 
 
 def source_record_identifier(value: Mapping[str, Any]) -> str | None:
@@ -73,10 +75,45 @@ def _locator_tokens(locator: str) -> list[str]:
         return [
             token.replace("~1", "/").replace("~0", "~")
             for token in locator.split("/")[1:]
-            if token
         ]
-    normalized = re.sub(r"\[([^\]]+)\]", r".\1", locator)
-    return [token for token in normalized.split(".") if token]
+    if "[" not in locator and "]" not in locator:
+        return [token for token in locator.split(".") if token]
+    tokens, position = [], 0
+    decoder = json.JSONDecoder()
+    while position < len(locator):
+        if locator[position] == ".":
+            position += 1
+        elif locator[position] == "[":
+            position += 1
+            if locator[position] == '"':
+                value, end = decoder.raw_decode(locator, position)
+                position = end
+            else:
+                end = locator.index("]", position)
+                value = locator[position:end]
+                position = end
+            if locator[position] != "]":
+                raise ValueError("Invalid source member selector")
+            tokens.append(value)
+            position += 1
+        else:
+            match = re.match(r"[^.\[\]]+", locator[position:])
+            if match is None:
+                raise ValueError("Invalid source member selector")
+            tokens.append(match.group())
+            position += len(match.group())
+    return tokens
+
+
+def format_source_locator(tokens) -> str:
+    """Quote JSON member names so punctuation and empty keys remain exact."""
+    result = ""
+    for token in tokens:
+        if not token or any(character in token for character in ".[]"):
+            result += "[" + json.dumps(token, ensure_ascii=False) + "]"
+        else:
+            result += ("." if result else "") + token
+    return result
 
 
 def resolve_source_locator_context(
@@ -103,9 +140,12 @@ def resolve_source_locator_context(
     )
     record_candidates: list[Mapping[str, Any]] = [payload]
     scope_record: Mapping[str, Any] | None = (
-        payload if isinstance(payload.get("scope_payload"), Mapping) else None
+        payload
+        if any(isinstance(payload.get(key), Mapping) for key in _SCOPE_CONTAINER_KEYS)
+        else None
     )
     inside_scope_container = False
+    resolved_path: list[str] = []
     for token in tokens:
         selected_list_row = isinstance(current, list)
         if isinstance(current, Mapping):
@@ -139,16 +179,20 @@ def resolve_source_locator_context(
                 )
                 if match is None:
                     raise KeyError(token)
+                token = str(current.index(match))
                 current = match
         else:
             raise KeyError(token)
+        resolved_path.append(token)
         if isinstance(current, Mapping):
             field_parent = current
             if not inside_scope_container:
                 record_candidates.append(current)
                 if selected_list_row or source_record_identifier(current) is not None:
                     source_record = current
-            if isinstance(current.get("scope_payload"), Mapping):
+            if any(
+                isinstance(current.get(key), Mapping) for key in _SCOPE_CONTAINER_KEYS
+            ):
                 scope_record = current
     if record_key not in (None, ""):
         source_record = next(
@@ -164,7 +208,27 @@ def resolve_source_locator_context(
         field_parent=field_parent,
         source_record=source_record,
         scope_record=scope_record,
+        path=tuple(resolved_path),
     )
+
+
+def canonical_observation_locator(
+    payload: Mapping[str, Any], locator: str, *, derived: bool = False
+) -> str:
+    """Normalize source coordinates without treating a formula as a stored field.
+
+    Derived observations own their result identity; their parent source and
+    operand fields still resolve against the immutable source payload.
+    """
+    if not derived:
+        return format_source_locator(
+            resolve_source_locator_context(payload, locator).path
+        )
+    tokens = _locator_tokens(locator)
+    if tokens[:1] == ["budget-plan"]:
+        tokens = tokens[2:]
+    parent = resolve_source_locator_context(payload, format_source_locator(tokens[:-1]))
+    return format_source_locator((*parent.path, tokens[-1]))
 
 
 def resolve_source_locator(
@@ -179,6 +243,7 @@ def resolve_source_locator(
 
 __all__ = [
     "ResolvedSourceLocator",
+    "canonical_observation_locator",
     "resolve_source_locator",
     "resolve_source_locator_context",
     "source_record_identifier",

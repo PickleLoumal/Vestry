@@ -1,6 +1,6 @@
 # Budget proposal workflow
 
-1. Read `budget_get_plan` for the target month with an explicit `as_of` date.
+1. Read `vql` relation `budget.definition` for the target month with an explicit `as_of` date.
    Preserve its `scope_fingerprint` and `source_revision`. An explicit
    `no_effective_plan` result permits a first plan; it supplies no current amounts.
 2. Read execution or complete-month history only for missing decision inputs.
@@ -13,7 +13,7 @@
    and tag allocations, including unchanged and zero rows. For a first plan, use
    selected or evidence-supported categories; leave other room unallocated.
    Category and tag sums must each fit the total; they are two views of one plan.
-5. Resolve `propose_budget_plan`, then supply the unchanged fingerprint and revision
+5. Resolve VQL `budget.plan`, then supply the unchanged fingerprint and revision
    from the plan read. The existing proposal approval applies the change. If the
    revision is stale, reread the plan and recompute the requested changes.
 

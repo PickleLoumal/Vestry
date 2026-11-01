@@ -1,0 +1,280 @@
+"""Run-owned VQL resolution for the coding runtime."""
+
+from contextlib import contextmanager
+from contextvars import ContextVar
+from graphlib import TopologicalSorter
+from uuid import uuid4
+
+from pydantic import ValidationError
+
+from vestry.orchestrator.tool_contract import (
+    PreparedToolArguments,
+    ToolEvidenceSpec,
+    ToolInputRepairError,
+)
+from vestry.query_session import read_source, result_in_session
+from vestry.vql.contracts import Program
+
+_execution_context = ContextVar("vql_execution_context", default=None)
+
+
+@contextmanager
+def vql_execution_scope(context):
+    token = _execution_context.set(context)
+    try:
+        yield
+    finally:
+        _execution_context.reset(token)
+
+
+def current_vql_context():
+    return _execution_context.get()
+
+
+async def publish_vql_result(arguments, bundle, context):
+    """Capture the native proof and assign field handles before returning to code."""
+    from vestry.attribution.source_snapshot import ToolResultProofRef
+    from vestry.vql.results import (
+        PublishedResult,
+        bind_captured_evidence,
+        result_observations,
+    )
+
+    async def publish():
+        captured = bind_captured_evidence(
+            bundle, context.attribution_run.evidence_id_for_source
+        )
+        bindings = captured.get("evidence_bindings", {})
+        dependencies = tuple(
+            dict.fromkeys(
+                ToolResultProofRef.from_evidence(
+                    context.attribution_run.evidence_for_id(evidence_id)
+                )
+                for evidence_id in bindings.values()
+            )
+        )
+        if captured["observations"] and all(
+            observation["locator"] in bindings
+            for observation in captured["observations"]
+        ):
+            return PublishedResult(
+                bundle=captured,
+                references={
+                    path: context.attribution_run.handle_for_id(
+                        identity
+                    ).model_reference
+                    for path, identity in bindings.items()
+                },
+                proof_refs=tuple(ref.model_dump(mode="json") for ref in dependencies),
+            )
+        captured = {
+            **captured,
+            "input_proofs": [ref.model_dump(mode="json") for ref in dependencies],
+        }
+        publication = await context.publish_result(
+            tool_name="vql",
+            call_id=f"{context.invocation.canonical_call_id}:vql:{uuid4().hex}",
+            arguments=arguments,
+            payload=captured,
+            evidence=ToolEvidenceSpec(
+                extractors=(result_observations,),
+                requires_evidence=True,
+                is_empty_result=lambda value: not value["items"],
+            ),
+        )
+        return PublishedResult(
+            bundle=captured,
+            references={
+                path: handle.model_reference
+                for path, handle in publication.handles.items()
+            },
+            proof_refs=(publication.proof.model_dump(mode="json"),),
+        )
+
+    result, _reused = await read_source(
+        (
+            "vql_publication",
+            bundle.get("committed"),
+            tuple(
+                (name, bundle["items"][name]["result_id"]) for name in bundle["outputs"]
+            ),
+        ),
+        publish,
+    )
+    return result
+
+
+async def restore_vql_results(output, context):
+    """Restore completed native results from their proofs; never repeat execution."""
+    from vestry.attribution.source_snapshot import ToolResultProofRef
+    from vestry.vql.results import result_observations
+
+    references = tuple(
+        dict.fromkeys(
+            ToolResultProofRef.model_validate(reference)
+            for result in output.get("ledger_results", ())
+            for reference in result["proof_refs"]
+        )
+    )
+    snapshots = {}
+    dependencies = {}
+    pending = references
+    while pending:
+        for proof in await context.resolve_source_snapshots(pending):
+            reference = ToolResultProofRef.from_snapshot(proof)
+            snapshots[reference] = proof
+            dependencies[reference] = tuple(
+                ToolResultProofRef.model_validate(value)
+                for value in proof.canonical_payload.get("input_proofs", ())
+            )
+        pending = tuple(
+            dict.fromkeys(
+                parent
+                for parents in dependencies.values()
+                for parent in parents
+                if parent not in snapshots
+            )
+        )
+    for reference in TopologicalSorter(dependencies).static_order():
+        proof = snapshots[reference]
+        await context.publish_result(
+            tool_name="vql",
+            call_id=proof.call_id,
+            arguments=proof.canonical_arguments,
+            payload=proof.canonical_payload,
+            evidence=ToolEvidenceSpec(
+                extractors=(result_observations,),
+                requires_evidence=True,
+                is_empty_result=lambda value: not value["items"],
+            ),
+            snapshot=proof,
+        )
+
+
+async def resolve_vql_result(result_id, context):
+    """Resolve an immutable result for a composed query or native presentation."""
+    from vestry.attribution.source_snapshot import ToolResultProofRef
+
+    if captured := result_in_session(result_id):
+        return captured, {}, None
+    evidence = context.attribution_run.evidence_since(0)
+    root = next(
+        (
+            item
+            for item in evidence
+            if item.metadata.get("vql_result", {}).get("presentation_id") == result_id
+        ),
+        None,
+    )
+    if root is None:
+        raise ToolInputRepairError(f"Unknown owned VQL result_id {result_id!r}")
+    proof_ref = ToolResultProofRef.from_evidence(root)
+
+    async def load():
+        return (await context.resolve_source_snapshots((proof_ref,)))[0]
+
+    proof, _ = await read_source(("vql_proof", proof_ref), load)
+    bindings = {
+        item.locator: item.evidence_id
+        for item in evidence
+        if (item.origin_run_id, item.origin_call_id)
+        == (root.origin_run_id, root.origin_call_id)
+    }
+    return (proof.canonical_payload, root.locator.split(".")[1]), bindings, proof
+
+
+def _validation_error(error, *, plan=None, catalog=None):
+    errors = error.errors(include_input=False, include_url=False, include_context=False)
+    for item in errors:
+        path = item["loc"]
+        if (
+            plan is not None
+            and len(path) >= 3
+            and path[0] == "queries"
+            and path[2] == "parameters"
+        ):
+            query = plan.queries[path[1]]
+            item["operation"] = {"domain": query.domain, "view": query.view}
+            if item["type"] == "extra_forbidden" and len(path) == 4:
+                relation = catalog.resolve(query.domain, query.view)
+                names = ", ".join(relation.parameters.model_fields) or "(none)"
+                item["msg"] += f"; accepted parameters: {names}"
+    return ToolInputRepairError(
+        "Invalid VQL plan: "
+        + "; ".join(
+            f"{'.'.join(map(str, item['loc'])) or '$'}: {item['msg']}"
+            for item in errors
+        ),
+        details={"errors": errors},
+    )
+
+
+async def prepare_vql(arguments, context, *, engine):
+    """Reuse the existing authenticated snapshot resolver, never a mutable cache."""
+    try:
+        plan = Program.model_validate(arguments)
+    except ValidationError as exc:
+        raise _validation_error(exc) from exc
+    resolved = {}
+    proofs = {}
+    bindings = {}
+    if plan.inputs:
+        from vestry.vql.contracts import FactInput
+        from vestry.vql.inputs import bind_inputs
+
+        references = context.attribution_run.reference_index()
+        evidence = {}
+        for node in plan.inputs:
+            if isinstance(node, FactInput):
+                item = references.evidence_for_reference(node.ref)
+                if item is None:
+                    raise ToolInputRepairError(f"Unknown source field {node.ref!r}")
+                evidence[node.name] = item
+        from vestry.canonical_json import canonical_json_bytes
+
+        async def capture_inputs():
+            return bind_inputs(plan.inputs, evidence)
+
+        bundle, _ = await read_source(
+            (
+                "vql_inputs",
+                canonical_json_bytes(
+                    [node.model_dump(mode="json") for node in plan.inputs]
+                ),
+                tuple((name, item.evidence_id) for name, item in evidence.items()),
+            ),
+            capture_inputs,
+        )
+        resolved.update((node.name, (bundle, node.name)) for node in plan.inputs)
+    for reuse in plan.reuse:
+        captured, owned, proof = await resolve_vql_result(reuse.result_id, context)
+        resolved[reuse.name] = captured
+        bindings[reuse.name] = owned
+        if proof is not None:
+            proofs[proof.snapshot_id] = proof
+    try:
+        query = engine.prepare(plan, reused=resolved, evidence_bindings=bindings)
+    except ValidationError as exc:
+        raise _validation_error(exc, plan=plan, catalog=engine.catalog) from exc
+    except ValueError as exc:
+        raise ToolInputRepairError(f"Invalid VQL plan: {exc}") from exc
+    return PreparedToolArguments(
+        handler_arguments={"query": query},
+        snapshot_arguments=arguments,
+        input_proof_refs=tuple(s.snapshot_id for s in proofs.values()),
+    )
+
+
+def write_reference_value(reference, context):
+    """Resolve an owned field at the command boundary, without a code-side export."""
+    item = context.attribution_run.reference_index().evidence_for_reference(reference)
+    if item is None:
+        raise ToolInputRepairError(f"Unknown source field {reference!r}")
+    if item.quantity is not None:
+        return item.quantity.decimal_value
+    literal = item.literal
+    if literal.datatype == "null":
+        return None
+    if literal.datatype == "boolean":
+        return literal.lexical_value == "true"
+    return literal.lexical_value

@@ -25,6 +25,7 @@ class SandboxLayout:
     results_path: Path
     read_only_roots: tuple[Path, ...] = ()
     network: bool = False
+    ledger_socket: Path | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -14,7 +14,7 @@ assumptions and omits methods whose required inputs are unavailable.
 - Use structured `analysis_exec` for normalization, DCF, comparable multiples,
   enterprise-to-equity bridges, SOTP, sensitivities, and blended ranges.
 
-Use the `analysis_exec` tool contract and the always-loaded Evidence authoring contract for inputs, calculations, results, and citations.
+Use the `analysis_exec` tool contract for inputs, calculations, results, and citations.
 
 ## Method references
 

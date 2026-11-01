@@ -12,7 +12,11 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel
 
-from vestry.attribution.contracts import EvidenceSource
+from vestry.attribution.contracts import (
+    EvidenceHandle,
+    EvidenceReference,
+    EvidenceSource,
+)
 from vestry.attribution.source_snapshot import ToolResultProofRef, ToolResultSnapshot
 from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.runtime.contracts import ExecutionMode, ToolLogicalIdentity
@@ -172,7 +176,9 @@ type PermissionMatcherFactory = Callable[[Any], Any]
 type DisplayFormatter = Callable[[Any], str]
 type ToolDescriptionBuilder = Callable[[Any], str] | str
 type ToolPromptBuilder = Callable[[Any], str] | str
-type EvidenceExtractor = Callable[[dict[str, Any]], list[EvidenceObservation]]
+type EvidenceExtractor = Callable[
+    [dict[str, Any]], list[EvidenceObservation | EvidenceReference]
+]
 type EvidenceEmptyResultPredicate = Callable[[dict[str, Any]], bool]
 type ModelOutputProjector = Callable[[Any], Any]
 type ToolResultValidator = Callable[[Any], dict[str, Any] | BaseModel]
@@ -245,13 +251,20 @@ class PreparedToolArguments:
 
 
 @dataclass(frozen=True, slots=True)
+class ToolResultPublication:
+    proof: ToolResultProofRef
+    handles: Mapping[str, EvidenceHandle]
+
+
+@dataclass(frozen=True, slots=True)
 class ToolRuntimePreparationContext:
-    """Run-owned, read-only services available to argument preparation."""
+    """Run-owned source resolution and result publication services."""
 
     attribution_run: AttributionRun
     evidence_resolver: EvidenceAuthoringResolver
     invocation: ToolInvocationContext
     source_snapshot_resolver: ToolSourceSnapshotResolver | None = None
+    publish_result: Callable[..., Awaitable[ToolResultPublication]] | None = None
 
     async def resolve_source_snapshots(
         self,
@@ -415,7 +428,11 @@ class ToolPermissionSpec:
 
 @dataclass(frozen=True, slots=True)
 class ToolResultSpec:
-    """One typed producer contract; the runtime owns attached evidence drafts."""
+    """Producer output and projections; evidence is owned by its materializer.
+
+    ``validate_output`` decodes untyped handler results when needed. Handlers
+    that construct their typed result directly do not need a second decoder.
+    """
 
     output_schema: Mapping[str, Any] | None = None
     validate_output: ToolResultValidator | None = None
@@ -430,7 +447,12 @@ class ToolResultSpec:
         "interaction_ref",
     ] = "full"
     model_projector: ModelOutputProjector | None = None
+    event_projector: ModelOutputProjector | None = None
     snapshot_policy: ToolResultSnapshotPolicy = ToolResultSnapshotPolicy.WHEN_EVIDENCE
+    restore_output: (
+        Callable[[dict[str, Any], ToolRuntimePreparationContext], Awaitable[None]]
+        | None
+    ) = None
     # Converts a canonical successful tool result into an Automation's terminal
     # publication draft. The resolver may also stage run memory before returning.
     # ``None`` means this result is non-terminal (for example, a blocked commit).
@@ -650,6 +672,9 @@ class ToolDef:
                 "model_view": self.results.model_view,
                 "model_projector": callable_contract_digest(
                     self.results.model_projector
+                ),
+                "event_projector": callable_contract_digest(
+                    self.results.event_projector
                 ),
                 "snapshot_policy": self.results.snapshot_policy,
                 "automation_completion_resolver": callable_contract_digest(

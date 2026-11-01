@@ -6,83 +6,8 @@ import pytest
 from pydantic import ValidationError
 
 from vestry.agents.quant.models import FinancialStructure
-from vestry.agents.quant.tools import quant_get_balance_impl
-from vestry.application.services.quant_tool_contract import QuantBalance
-
-
-def test_progress_uses_observations_not_fresh_references_and_capture_times():
-    from decimal import Decimal
-
-    from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
-    from vestry.attribution.references import (
-        ModelEvidenceReferenceIndex,
-        model_evidence_cell,
-    )
-    from vestry.attribution.run import AttributionRun
-    from vestry.runtime.loop.model_loop import _tool_frontier_fingerprint
-
-    def fingerprint(
-        identity,
-        *,
-        source="ledger",
-        amount="100",
-        revision="ledger-7",
-        period="2026-09",
-        captured="2026-09-28T12:00:00Z",
-        extra=None,
-    ):
-        run = AttributionRun.open(run_id=identity, session_id="session")
-        draft = EvidenceDraft(
-            source=source,
-            kind="fact",
-            label="Balance",
-            display_value=f"{amount} HKD",
-            quantity=CanonicalQuantity(
-                decimal_value=Decimal(amount),
-                dimension="currency",
-                canonical_unit="HKD",
-                currency="HKD",
-                temporal_scope=period,
-            ),
-            source_revision=revision,
-            locator="balance.net_worth",
-            captured_at=captured,
-        )
-        if identity == "later":
-            run.ingest_tool_result(
-                call_id="unrelated",
-                tool_name="balance",
-                drafts=[draft.model_copy(update={"locator": "unrelated"})],
-            )
-        handle = run.ingest_tool_result(
-            call_id=identity, tool_name="balance", drafts=[draft]
-        )[0]
-        snapshot = run.freeze()
-        index = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
-        ref = index.reference_by_evidence_id[handle.evidence_id]
-        cell = model_evidence_cell(
-            ref, index.evidence_by_reference[ref].model_dump(mode="json")
-        )
-        if extra:
-            cell.update(extra)
-        calls = [
-            SimpleNamespace(
-                call_id=identity, effective_tool_name="balance", arguments={}
-            )
-        ]
-        return _tool_frontier_fingerprint(
-            calls, [{"call_id": identity, "output": cell}], snapshot=snapshot
-        )
-
-    first = fingerprint("first")
-    assert first == fingerprint("later", captured="2026-09-28T12:01:00Z")
-    assert first != fingerprint("later", amount="101")
-    assert first != fingerprint("later", revision="ledger-8")
-    assert first != fingerprint("later", period="2026-08")
-    assert first != fingerprint("later", extra={"pending_operations": 1})
-    assert fingerprint("first", source="market") != fingerprint(
-        "later", source="market", captured="2026-09-28T12:01:00Z"
-    )
+from vestry.application.services.financial_analysis import balance
+from vestry.application.services.financial_analysis_contract import QuantBalance
 
 
 @pytest.mark.parametrize(
@@ -136,7 +61,6 @@ def test_valid_balance_binding_cannot_verify_an_unrelated_predicate(text):
 def _structure(**changes):
     return {
         "liquid_assets": 100.0,
-        "cash_assets": 50.0,
         "liquidity_coverage": {
             "state": "available",
             "months": 2.0,
@@ -164,15 +88,15 @@ async def test_balance_tool_returns_one_strict_financial_structure(
             "net_worth": 100.0,
             "reporting_currency": currency,
             "assets_breakdown": [],
-            "financial_structure": _structure(cash_assets=amount),
+            "financial_structure": _structure(liquid_assets=amount),
         }
 
-    result = await quant_get_balance_impl(
+    result = await balance(
         SimpleNamespace(sql_repo=SimpleNamespace(get_net_worth=read))
     )
-    balance = QuantBalance.model_validate(result["balance"])
-    assert isinstance(balance.financial_structure, FinancialStructure)
-    assert balance.financial_structure.cash_assets == expected
+    result_balance = QuantBalance.model_validate(result["balance"])
+    assert isinstance(result_balance.financial_structure, FinancialStructure)
+    assert result_balance.financial_structure.liquid_assets == expected
     assert "report" not in result
 
 
@@ -180,7 +104,7 @@ async def test_balance_tool_returns_one_strict_financial_structure(
     "change",
     [
         {"unknown_amount": 1},
-        {"cash_assets": float("nan")},
+        {"liquid_assets": float("nan")},
         {"liquid_assets": float("inf")},
         {"installment_commitments": -1},
     ],

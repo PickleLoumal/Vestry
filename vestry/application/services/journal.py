@@ -107,6 +107,7 @@ class JournalSpec:
     exclude_from_ei: bool
     status: str
     postings: list[PostingSpec]
+    notes: str | None = None
     fx_execution: FxExecutionSpec | None = None
 
 
@@ -125,6 +126,7 @@ class JournalCommand:
     fx_fee_money: Money | None
     fx_fee_category_id: str | None
     external_ref: str | None
+    notes: str | None = None
     tags: tuple[str, ...] = ()
     exclude_from_budget: bool = False
     exclude_from_ei: bool = False
@@ -141,7 +143,9 @@ class JournalCommand:
         object.__setattr__(self, "description", (self.description or "").strip())
         object.__setattr__(self, "tags", tuple(self.tags))
         if self.executed_fx_rate is not None:
-            object.__setattr__(self, "executed_fx_rate", _to_decimal(self.executed_fx_rate))
+            object.__setattr__(
+                self, "executed_fx_rate", _to_decimal(self.executed_fx_rate)
+            )
         if self.reference_fx_rate is not None:
             object.__setattr__(
                 self, "reference_fx_rate", _to_decimal(self.reference_fx_rate)
@@ -156,7 +160,9 @@ def build_budget_comparison_snapshot(
     comparison_policy: str = DEFAULT_BUDGET_COMPARISON_POLICY,
     comparison_fx_rate_id: str | None = None,
 ) -> BudgetComparisonSnapshot:
-    normalized_policy = (comparison_policy or DEFAULT_BUDGET_COMPARISON_POLICY).strip().lower()
+    normalized_policy = (
+        (comparison_policy or DEFAULT_BUDGET_COMPARISON_POLICY).strip().lower()
+    )
     if normalized_policy != DEFAULT_BUDGET_COMPARISON_POLICY:
         raise ValueError("comparison_policy must be fixed_at_create")
     return BudgetComparisonSnapshot(
@@ -173,8 +179,12 @@ def build_journal_spec(
     account_currency_map: dict[str, str],
 ) -> JournalSpec:
     if command.entry_kind in {"transfer", "fx_exchange", "reconciliation"}:
-        return _build_transfer_like_spec(command, account_currency_map=account_currency_map)
-    return _build_single_account_spec(command, account_currency_map=account_currency_map)
+        return _build_transfer_like_spec(
+            command, account_currency_map=account_currency_map
+        )
+    return _build_single_account_spec(
+        command, account_currency_map=account_currency_map
+    )
 
 
 def _build_single_account_spec(
@@ -193,7 +203,9 @@ def _build_single_account_spec(
         posting_currency=settled_money.currency,
     )
 
-    posting_role = "settlement" if command.entry_kind in EXPENSE_ENTRY_KINDS else "primary"
+    posting_role = (
+        "settlement" if command.entry_kind in EXPENSE_ENTRY_KINDS else "primary"
+    )
     signed_amount = settled_money.amount
     if command.entry_kind in EXPENSE_ENTRY_KINDS:
         signed_amount = -signed_amount
@@ -228,6 +240,7 @@ def _build_single_account_spec(
         entry_kind=command.entry_kind,
         occurred_at=command.occurred_at,
         description=command.description,
+        notes=command.notes,
         primary_category_id=command.primary_category_id,
         external_ref=command.external_ref,
         tags=command.tags,
@@ -306,6 +319,7 @@ def _build_transfer_like_spec(
         entry_kind=command.entry_kind,
         occurred_at=command.occurred_at,
         description=command.description,
+        notes=command.notes,
         primary_category_id=command.primary_category_id,
         external_ref=command.external_ref,
         tags=command.tags,
@@ -331,8 +345,12 @@ def _build_fx_execution(command: JournalCommand) -> FxExecutionSpec | None:
         settled_amount=settled_money.amount,
         settled_currency=settled_money.currency,
         executed_rate=command.executed_fx_rate,
-        fee_amount=command.fx_fee_money.amount if command.fx_fee_money is not None else None,
-        fee_currency=command.fx_fee_money.currency if command.fx_fee_money is not None else None,
+        fee_amount=command.fx_fee_money.amount
+        if command.fx_fee_money is not None
+        else None,
+        fee_currency=command.fx_fee_money.currency
+        if command.fx_fee_money is not None
+        else None,
         source=command.fx_rate_source or "explicit_execution",
         reference_rate=command.reference_fx_rate,
         reference_rate_source=command.reference_fx_rate_source,

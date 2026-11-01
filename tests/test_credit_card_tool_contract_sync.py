@@ -5,15 +5,71 @@ from decimal import Decimal
 
 import pytest
 
-from tests.test_ledger_read_routes_and_tools import _statement_history_payload
 from tests.test_ledger_read_service import _service
-from vestry.agents.ledger import tools as ledger_tools
 from vestry.application.services.credit_card_payment import (
     CreditCardPaymentActionCommand,
 )
+from vestry.application.services.ledger_commands import support as ledger_tools
 from vestry.application.services.ledger_read_contract import (
     LedgerCardStatementHistoryReadResponse,
 )
+from vestry.attribution.scope import scope_payload_with_fingerprint
+
+
+def _statement_history_payload():
+    row = {
+        "id": "statement-1",
+        "cycle_start_date": "2026-04-18",
+        "closing_date": "2026-05-18",
+        "due_date": "2026-06-02",
+        "previous_balance": Decimal("1000"),
+        "new_charges": Decimal("300"),
+        "payments_credits": Decimal("100"),
+        "statement_balance": Decimal("1200"),
+        "paid_amount": Decimal("100"),
+        "cash_paid_amount": Decimal("70"),
+        "remaining_due": Decimal("1100"),
+        "minimum_payment_due": Decimal("200"),
+        "excluded_carry_amount": Decimal("200"),
+        "excluded_carry_settlement_amount": Decimal("0"),
+        "planned_payment_amount": Decimal("900"),
+        "balance_correction_amount": Decimal("0"),
+        "cycle_cash_payments": Decimal("70"),
+        "statement_credit_amount": Decimal("30"),
+        "balance_basis_adjustment": Decimal("0"),
+        "ledger_difference": Decimal("0"),
+        "cycle_state": "naturally_closed",
+        "obligation_state": "partially_paid",
+        "reminder_state": "overdue",
+        "manually_closed": False,
+        "carry_forward_disabled": True,
+        "is_confirmed": True,
+        "payment_attribution_basis": "posting_date",
+    }
+    return {
+        "cards": [
+            {
+                "account_id": "card-1",
+                "account_name": "HSBC Pulse HKD",
+                "card_network": "visa",
+                "card_last4": "1234",
+                "currency": "HKD",
+                "statements": [row],
+                "visible_statement_count": 1,
+                "statement_payment_status": "payment_required",
+            }
+        ],
+        "count": 1,
+        "visible_statement_count": 1,
+        "query_scope": scope_payload_with_fingerprint(
+            {
+                "ledger_id": "ledger-test",
+                "entity_scope": "account:card-1",
+                "as_of": "2026-06-10",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
+    }
 
 
 def _rows():
@@ -30,6 +86,93 @@ def _rows():
             obligation_state="forecast",
         ),
     ]
+
+
+@pytest.mark.parametrize("ledger_difference", [None, Decimal("7.51")])
+@pytest.mark.asyncio
+async def test_statement_read_and_vql_preserve_complete_balance_components(
+    ledger_difference,
+):
+    from dataclasses import replace
+
+    from tests.support.vql_publication import NativeRuntime, returned_item
+    from tests.vql.test_domain_protocol import engine
+    from vestry.application.services.ledger_evidence import (
+        extract_card_statement_read_evidence,
+    )
+    from vestry.application.services.vql import build_catalog
+    from vestry.attribution.compiler import AnswerAttributor
+    from vestry.attribution.posthoc_verification import verify_answer_snapshot
+    from vestry.vql.catalog import Catalog
+    from vestry.vql.coordinates import field_reference
+
+    components = {
+        "cycle_cash_payments": Decimal("70"),
+        "statement_credit_amount": Decimal("30"),
+        "balance_basis_adjustment": Decimal("33.25"),
+        "ledger_difference": ledger_difference,
+    }
+    payload = _statement_history_payload()
+    row = payload["cards"][0]["statements"][0]
+    row.update(components)
+    item = _service()._card_statement_history_item(
+        row, current_id=row["id"], currency="HKD"
+    )
+    for name, value in components.items():
+        assert name in item
+        assert item[name] == value
+    payload["cards"][0]["statements"] = [item]
+    validated = LedgerCardStatementHistoryReadResponse.model_validate(payload)
+    assert validated.cards[0].statements[0].ledger_difference == ledger_difference
+    columns = build_catalog(None).resolve("account", "statements").columns
+    evidence = {
+        o.locator.rsplit(".", 1)[-1]: o
+        for o in extract_card_statement_read_evidence(payload)
+    }
+    for name, value in components.items():
+        assert name in columns
+        assert columns[name]["description"]
+        if value is not None:
+            assert evidence[name].numeric_value == value
+            assert evidence[name].calculation_method == columns[name]["description"]
+
+    async def read(_):
+        return payload
+
+    service, _ = engine()
+    service.catalog = Catalog(
+        [replace(build_catalog(None).resolve("account", "statements"), execute=read)]
+    )
+    native = NativeRuntime(service)
+    result = await native.query(
+        {
+            "queries": [
+                {
+                    "name": "statements",
+                    "domain": "account",
+                    "view": "statements",
+                }
+            ]
+        }
+    )
+    table = returned_item(result, "statements")
+    refs = [field_reference(table["result_id"], 0, name) for name in components]
+    for ref, value in zip(refs, components.values(), strict=True):
+        item = native.run.reference_index().evidence_for_reference(ref)
+        assert item is not None
+        if value is None:
+            assert item.literal.datatype == "null"
+        else:
+            assert item.quantity.decimal_value == value
+            assert item.quantity.currency == "HKD"
+    answer = AnswerAttributor.compile(
+        raw_markdown=" ".join(f"[value:{ref}]" for ref in refs),
+        evidence=native.run.freeze(),
+    )
+    checked = verify_answer_snapshot(
+        answer, interaction_id=native.run.run_id, source_snapshots=tuple(native.proofs)
+    )
+    assert checked.status == "passed", checked.model_dump_json()
 
 
 @pytest.mark.parametrize(
@@ -181,15 +324,9 @@ def test_cycle_read_normalizes_chart_money_and_preserves_unknown_coverage():
     assert row["spending_progress"]["daily_spend"] == [0.0, 10.25]
 
 
-async def test_cycle_model_summary_has_evidence_and_retains_raw_series(monkeypatch):
-    from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-    from tests.test_ledger_read_routes_and_tools import _runtime_tool_defs
-    from vestry.attribution.run import AttributionRun
-    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
-    from vestry.orchestrator.tools.handlers import ledger_reads as handlers_module
-    from vestry.orchestrator.tools.model_projection import (
-        project_card_statement_for_model,
-    )
+def test_native_cycle_evidence_retains_raw_series():
+    from vestry.application.services.vql import build_catalog
+    from vestry.attribution.source_locator import resolve_source_locator
 
     payload = _statement_history_payload()
     row = payload["cards"][0]["statements"][0]
@@ -199,51 +336,26 @@ async def test_cycle_model_summary_has_evidence_and_retains_raw_series(monkeypat
             row, current_id=row["id"], currency="HKD"
         )
     ]
-
-    class ReadService:
-        async def card_statements(self, **_kwargs):
-            return payload
-
-    monkeypatch.setattr(
-        handlers_module, "LedgerReadService", lambda **_kwargs: ReadService()
-    )
-    handlers = handlers_module.build_ledger_read_handlers(
-        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-    )
-    runtime = build_runtime_tool_handlers(
-        custom_tool_handlers={
-            "ledger_card_statement_read": handlers["ledger_card_statement_read"]
-        },
-        tool_defs=_runtime_tool_defs("ledger_card_statement_read"),
-        attribution_run=AttributionRun.open(
-            run_id="cycle-chart", session_id="cycle-chart"
-        ),
-    )
-    result = (
-        await runtime["ledger_card_statement_read"]({}, call_id="read")
-    ).public_payload()
-    model_statement = project_card_statement_for_model(result)["cards"][0][
-        "statements"
-    ][0]
-    summary = model_statement["spending_progress"]
-    assert summary["series_locator"] == "cards.0.statements.0.spending_progress"
-    assert "daily_spend" not in summary
+    relation = build_catalog(None).resolve("account", "statements")
+    observations = [
+        item for extractor in relation.extractors for item in extractor(payload)
+    ]
+    by_locator = {item.locator: item for item in observations}
+    prefix = "cards.0.statements.0."
+    for field in ("credit_limit", "projected_due_date_amount", "daily_average_amount"):
+        locator = prefix + "spending_progress." + field
+        assert locator in by_locator
+        assert by_locator[locator].numeric_value == Decimal(
+            str(cycle_progress()[field])
+        )
+        assert resolve_source_locator(payload, locator)[0] == Decimal(
+            str(cycle_progress()[field])
+        )
+    assert prefix + "is_current" in by_locator
+    assert prefix + "payment_eligible" in by_locator
     assert (
-        result["cards"][0]["statements"][0]["spending_progress"][
+        payload["cards"][0]["statements"][0]["spending_progress"][
             "daily_statement_balances"
         ][0]
         is None
     )
-    for field, amount in (
-        ("credit_limit", "10000"),
-        ("projected_due_date_amount", "20.50"),
-        ("daily_average_amount", "5.25"),
-    ):
-        cell = summary[field]
-        evidence = next(
-            e["item"] for e in result["evidence"] if e["model_ref"] == cell["ref"]
-        )
-        assert Decimal(evidence["quantity"]["decimal_value"]) == Decimal(amount)
-        assert evidence["quantity"]["entity_scope"] == "statement-1"
-    assert model_statement["is_current"]["ref"]
-    assert model_statement["payment_eligible"]["ref"]

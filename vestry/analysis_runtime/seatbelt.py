@@ -65,6 +65,10 @@ _BASE_POLICY = r"""
   (literal "/dev/null") (literal "/dev/zero")
   (literal "/dev/random") (literal "/dev/urandom"))
 (allow file-write-data (literal "/dev/null"))
+; Calc's private-profile IPC lives inside the execution's existing scratch dir.
+; This grants no TCP, external Unix socket, or shared /tmp access.
+(allow network-bind network-inbound (local unix-socket (subpath (param "TMP_DIR"))))
+(allow network-outbound (remote unix-socket (subpath (param "TMP_DIR"))))
 ; Match Codex's inherited-PTY ioctl permission. This does not grant permission
 ; to open or read other terminals.
 (allow file-ioctl (regex #"^/dev/ttys[0-9]+"))
@@ -147,6 +151,12 @@ def build_seatbelt_launch(
     policy = _BASE_POLICY
     if layout.network:
         policy += "\n(allow network*)"
+    elif layout.ledger_socket is not None:
+        parameters["LEDGER_SOCKET"] = layout.ledger_socket
+        policy += (
+            "\n(allow network-outbound "
+            '(remote unix-socket (literal (param "LEDGER_SOCKET"))))'
+        )
     for index, root in enumerate(layout.read_only_roots):
         name = f"READ_ROOT_{index}"
         parameters[name] = root.resolve(strict=True)

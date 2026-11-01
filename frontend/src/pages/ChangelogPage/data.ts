@@ -7083,14 +7083,26 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
   release(
     '0.5.0',
     'November 1, 2026',
-    ['Chat', 'Gmail', 'PDF', 'Models', 'Desktop'],
-    'Bring email and documents into your financial conversations',
-    'Connect Gmail, find receipts and attachments, and inspect email and PDF sources beside your conversation. Chat presents clearer activity details, personal context, follow-up questions, and traceable values, with a refreshed set of plugin icons and review states.',
+    ['VQL', 'Chat', 'Gmail', 'PDF', 'Spreadsheets', 'Models', 'Desktop'],
+    'Introducing VQL and new ways to work with your finances',
+    'Introducing VQL, Vestry’s own financial query and calculation engine, inspired by Bloomberg BQL and built for personal finance and AI analysis. Bring email receipts, PDF statements, and editable workbooks into your financial workflow, with more personal starting points and follow-up questions.',
     [
       group('Highlights', [
         item(
+          'Introducing VQL',
+          'VQL brings financial queries and calculations into one engine, with precise amounts, consistent financial scopes, and reusable results. Vestry can work through complex financial questions with less repeated processing while keeping results connected to their sources.'
+        ),
+        item(
           'Gmail in Chat',
-          'Connect your mailbox from Plugins and mention Gmail to search messages, read threads, and retrieve attachments. Open message results in the side panel with sender details and the original email body. Remote email images load only when you choose to load remote content. Mailbox changes continue to follow the configured tool permissions.'
+          'Connect Gmail from Plugins to let Vestry find bills, receipts, and subscription notices, extract transaction details from messages and attachments, and help organize your income and spending. Review the original email beside the conversation and compare it with existing records to avoid duplicate entries.'
+        ),
+        item(
+          'Editable spreadsheets',
+          'Read workbooks, create financial models, edit formulas, and recalculate supported results. Download an editable XLSX file and inspect its PDF preview alongside your conversation.'
+        ),
+        item(
+          'OpenAI models',
+          'You can now choose OpenAI models for conversations and financial analysis in Vestry. Currently available to users in the United States.'
         ),
         item(
           'Read and preview PDFs',
@@ -7098,7 +7110,7 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
         ),
         item(
           'AI through your Vestry account',
-          'Signed-in sessions can use the managed model service without entering provider keys. Model choices follow the service catalog, while ledger data, tool execution, and financial approvals remain on your device. OpenAI access from Hong Kong without a VPN remains an unresolved availability limitation; this release does not establish regional availability or introduce subscription billing.'
+          'Vestry now provides and updates its available models centrally, making it easier to bring you new models and improvements as they become available.'
         ),
       ]),
       group('Changed', [
@@ -7130,6 +7142,10 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
         ),
       ]),
       group('Fixed', [
+        item(
+          'Model selection and startup recovery',
+          'Model choices remain available while discovery loads, and an interrupted startup can be retried. Financial tables keep amounts and currency labels apart in narrower windows.'
+        ),
         item(
           'Provider backpressure and web results',
           'Model requests honor provider retry timing, retain cancellation behavior, and avoid extra retry layers. Valid DeepSeek search results are retained and parsed once.'

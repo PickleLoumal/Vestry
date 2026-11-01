@@ -16,7 +16,7 @@ aligned observation window.
   Spearman correlation, rolling windows, lead-lag exploration, clustering, and
   optional registered artifacts.
 
-Use the `analysis_exec` tool contract and the always-loaded Evidence authoring contract for inputs, calculations, results, and citations.
+Use the `analysis_exec` tool contract for inputs, calculations, results, and citations.
 
 See `references/sector_universes.md` for peer-selection rules. Historical
 correlation is not causation and is not a guarantee of future diversification.

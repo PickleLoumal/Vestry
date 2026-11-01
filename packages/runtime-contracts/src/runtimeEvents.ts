@@ -592,7 +592,6 @@ export const EvidenceFrontierUpdatedEventSchema = RuntimeEventBaseSchema.extend(
   event: z.literal('evidence_frontier_updated'),
   frontier_version: z.number().int().min(0),
   frontier_size: z.number().int().min(0),
-  snapshot_hash: TrimmedStringSchema.regex(/^[a-f0-9]{64}$/),
   cause_call_id: NonBlankStringSchema,
   added: z.array(MaterializedToolEvidenceSchema).default([]),
   proof_status: z.enum(['pending', 'available', 'missing']),

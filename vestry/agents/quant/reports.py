@@ -79,6 +79,8 @@ def build_flow_report_parts(
         ),
         expense_mtd=(
             ExpenseMtdMonthComparison(
+                current_period=expense_mtd_month["current_period"],
+                prior_period=expense_mtd_month["prior_period"],
                 current_mtd_expense=_money(
                     expense_mtd_month["current_mtd_expense"], reporting_currency
                 ),
@@ -91,6 +93,8 @@ def build_flow_report_parts(
         ),
         income_mtd=(
             IncomeMtdMonthComparison(
+                current_period=income_mtd_month["current_period"],
+                prior_period=income_mtd_month["prior_period"],
                 current_mtd_income=_money(
                     income_mtd_month["current_mtd_income"], reporting_currency
                 ),
@@ -106,21 +110,24 @@ def build_flow_report_parts(
 
 def _expense_chart_averages(
     sorted_cash_flow: list[CashFlowItem],
-    one_month_daily_avg: float,
+    one_month_daily_avg: float | None,
     reporting_currency: str,
 ) -> ExpenseChartAverages:
     exps = [Decimal(str(c.expense)) for c in sorted_cash_flow]
     n = len(exps)
 
-    def tail_mean(k: int) -> float:
-        if n == 0 or k <= 0:
-            return 0.0
-        take = min(k, n)
-        slice_ = exps[-take:]
+    def tail_mean(k: int) -> float | None:
+        if k <= 0 or n < k:
+            return None
+        slice_ = exps[-k:]
         return _money(sum(slice_) / len(slice_), reporting_currency)
 
     return ExpenseChartAverages(
-        one_month_daily=_money(one_month_daily_avg, reporting_currency),
+        one_month_daily=(
+            _money(one_month_daily_avg, reporting_currency)
+            if one_month_daily_avg is not None
+            else None
+        ),
         three_month=tail_mean(3),
         six_month=tail_mean(6),
         one_year=tail_mean(12),
@@ -144,6 +151,7 @@ def build_report(
     income_mtd_month: dict[str, Any] | None = None,
     resilience_floor: dict[str, Any] | None = None,
     analysis_scope: dict[str, Any] | None = None,
+    source_issues: list[str] | None = None,
 ) -> QuantReport:
     """Assemble the canonical ledger-backed Quant report."""
 
@@ -195,6 +203,7 @@ def build_report(
             net_worth=_money(net_worth["net_worth"], reporting_currency),
             reporting_currency=reporting_currency,
             assets_breakdown=items,
+            positions=net_worth.get("positions", []),
             financial_structure=financial_structure,
         )
 
@@ -204,9 +213,11 @@ def build_report(
     savings_rate = SavingsRate.from_flows(net=avg_net, income=avg_inc)
 
     expense_overview_model: ExpenseOverviewOneMonth | None = None
-    daily_avg_1m = 0.0
+    daily_avg_1m = None
     if expense_overview_1m and expense_overview_1m.get("days"):
         expense_overview_model = ExpenseOverviewOneMonth(
+            current_period=expense_overview_1m["current_period"],
+            prior_period=expense_overview_1m["prior_period"],
             days=[
                 ExpenseOverviewDayPoint(
                     date=d["date"],
@@ -249,10 +260,12 @@ def build_report(
         )
         daily_avg_1m = expense_overview_model.daily_average_expense
 
-    expense_chart_avgs = _expense_chart_averages(
-        sorted_cash_flow_models,
-        daily_avg_1m,
-        reporting_currency,
+    expense_chart_avgs = (
+        _expense_chart_averages(
+            sorted_cash_flow_models, daily_avg_1m, reporting_currency
+        )
+        if expense_overview_1m is not None
+        else None
     )
 
     expense_mtd_model = flow.expense_mtd
@@ -260,6 +273,8 @@ def build_report(
     income_overview_model: IncomeOverviewOneMonth | None = None
     if income_overview_1m and income_overview_1m.get("days"):
         income_overview_model = IncomeOverviewOneMonth(
+            current_period=income_overview_1m["current_period"],
+            prior_period=income_overview_1m["prior_period"],
             days=[
                 IncomeOverviewDayPoint(
                     date=d["date"],
@@ -391,4 +406,6 @@ def build_report(
     meta: dict[str, Any] = {"transactions_analyzed": tx_count}
     if analysis_scope is not None:
         meta["analysis_scope"] = dict(analysis_scope)
+    if source_issues:
+        meta["source_issues"] = source_issues
     return QuantReport(metrics=metrics, meta=meta)

@@ -1,0 +1,507 @@
+"""Native catalog discriminants select the actual authored relation/command."""
+
+import pytest
+from jsonschema import Draft202012Validator
+from pydantic import ValidationError
+
+from tests.support.vql_database import relational_session
+from vestry.application.services.vql import build_catalog
+from vestry.application.services.vql_commands import build_command_executor
+from vestry.orchestrator.tool_invocation import (
+    _most_actionable_schema_error,
+    _schema_error_path,
+)
+from vestry.vql.catalog import command_schema
+from vestry.vql.contracts import Program
+from vestry.vql.engine import DomainQueryEngine
+
+
+def test_batch_reports_every_parameter_error_without_reading_sources():
+    service = DomainQueryEngine(build_catalog(None), session_scope=relational_session)
+    program = Program.model_validate(
+        {
+            "queries": [
+                {
+                    "name": "budget",
+                    "domain": "budget",
+                    "parameters": {"month": "2026-13"},
+                },
+                {"name": "history", "domain": "goal", "view": "health"},
+                {
+                    "name": "flow",
+                    "domain": "financial",
+                    "view": "cashflow",
+                    "parameters": {"months": 0},
+                },
+            ]
+        }
+    )
+    with pytest.raises(ValidationError) as raised:
+        service.prepare(program)
+    locations = {error["loc"] for error in raised.value.errors()}
+    assert ("queries", 0, "parameters", "month") in locations
+    assert ("queries", 1, "parameters", "goal_ids") in locations
+    assert ("queries", 1, "parameters", "start_date") in locations
+    assert ("queries", 1, "parameters", "end_date") in locations
+    assert ("queries", 2, "parameters", "months") in locations
+
+
+def test_dependency_compiler_reports_missing_names_at_all_authored_locations():
+    from unittest.mock import Mock
+
+    catalog = build_catalog(None)
+    read = Mock(side_effect=AssertionError("Invalid plans must not read data"))
+    engine = DomainQueryEngine(catalog, session_scope=read)
+    program = Program.model_validate(
+        {
+            "queries": [{"name": "tx", "domain": "transaction"}],
+            "views": [
+                {"name": "bad_view", "source": "missing_source"},
+                {
+                    "name": "converted",
+                    "source": "tx",
+                    "derive": [
+                        {
+                            "name": "hkd",
+                            "op": "expression",
+                            "expression": (
+                                "convert_currency(amount, 'HKD', missing_rates)"
+                            ),
+                        }
+                    ],
+                },
+            ],
+            "joins": [
+                {
+                    "name": "bad_join",
+                    "left": "tx",
+                    "right": "missing_right",
+                    "on": {"account_id": "id"},
+                    "cardinality": "many_to_one",
+                }
+            ],
+            "unions": [{"name": "bad_union", "sources": ["tx", "missing_union"]}],
+            "metrics": [{"name": "runway", "expression": "cash.value / burn.value"}],
+            "outputs": ["tx", "missing_output"],
+        }
+    )
+    with pytest.raises(ValidationError) as raised:
+        engine.prepare(program)
+    errors = {e["loc"]: e for e in raised.value.errors()}
+    expected = {
+        ("views", 0, "source"): {"missing_source"},
+        ("views", 1, "derive", 0, "expression"): {"missing_rates"},
+        ("joins", 0, "right"): {"missing_right"},
+        ("unions", 0, "sources", 1): {"missing_union"},
+        ("metrics", 0, "expression"): {"cash", "burn"},
+        ("outputs", 1): {"missing_output"},
+    }
+    assert set(errors) == set(expected)
+    for path, names in expected.items():
+        assert errors[path]["type"] == "unknown_relation"
+        assert set(errors[path]["input"]) == names
+        assert all(name in errors[path]["msg"] for name in names)
+        assert "available" not in errors[path]["ctx"]
+    read.assert_not_called()
+
+
+def test_missing_relation_diagnostics_do_not_expand_with_unrelated_nodes():
+    service = DomainQueryEngine(build_catalog(None), session_scope=relational_session)
+
+    def diagnostics(unrelated_count):
+        program = Program.model_validate(
+            {
+                "queries": [
+                    {"name": f"unrelated_{i}", "domain": "transaction"}
+                    for i in range(unrelated_count)
+                ],
+                "views": [
+                    {"name": f"view_{i}", "source": f"missing_{i}"} for i in range(25)
+                ],
+            }
+        )
+        with pytest.raises(ValidationError) as raised:
+            service.prepare(program)
+        return raised.value.errors()
+
+    small = diagnostics(1)
+    large = diagnostics(200)
+    assert len(small) == 25
+    assert large == small
+
+
+@pytest.mark.asyncio
+async def test_unused_missing_metric_still_fails_before_source_execution():
+    from tests.vql.test_domain_protocol import engine
+
+    service, reads = engine()
+    program = {
+        "queries": [{"name": "tx", "domain": "transaction"}],
+        "metrics": [{"name": "unselected", "expression": "missing.value * 2"}],
+        "outputs": ["tx"],
+    }
+    with pytest.raises(ValidationError) as raised:
+        service.prepare(Program.model_validate(program))
+    assert raised.value.errors()[0]["loc"] == ("metrics", 0, "expression")
+    assert reads == []
+
+
+def test_current_observations_share_pinned_business_date_and_keep_historical_dates():
+    from datetime import date
+
+    from vestry.ledger.business_date import business_date_scope
+
+    service = DomainQueryEngine(build_catalog(None), session_scope=relational_session)
+    with business_date_scope(date(2026, 10, 16)):
+        prepared = service.prepare(
+            Program.model_validate(
+                {
+                    "queries": [
+                        {"name": "subscriptions", "domain": "subscription"},
+                        {"name": "transactions", "domain": "transaction"},
+                        {"name": "cashflow", "domain": "financial", "view": "cashflow"},
+                        {
+                            "name": "past",
+                            "domain": "financial",
+                            "view": "balance",
+                            "parameters": {"as_of": "2026-07-31"},
+                        },
+                    ]
+                }
+            )
+        )
+    by_name = {read.query.name: read.parameters.as_of for read in prepared.plan.reads}
+    assert by_name == {
+        "subscriptions": date(2026, 10, 16),
+        "transactions": date(2026, 10, 16),
+        "cashflow": date(2026, 10, 16),
+        "past": date(2026, 7, 31),
+    }
+
+
+@pytest.mark.parametrize("view", ["health", "health_factors"])
+def test_goal_history_reports_missing_window_in_authored_branch(view):
+    engine = DomainQueryEngine(build_catalog(None), session_scope=relational_session)
+    # Use the catalog's history views, including optional default view branches.
+    names = {r["view"] for r in build_catalog(None).describe() if r["domain"] == "goal"}
+    assert view in names
+    query = {
+        "name": "health",
+        "domain": "goal",
+        "view": view,
+        "parameters": {"goal_ids": []},
+    }
+    with pytest.raises(ValidationError) as raised:
+        engine.prepare(Program.model_validate({"queries": [query]}))
+    assert any(
+        e["loc"] == ("queries", 0, "parameters", "start_date")
+        for e in raised.value.errors()
+    )
+    query["parameters"].update(start_date="2026-10-01", end_date="2026-10-15")
+    with pytest.raises(ValidationError) as raised:
+        engine.prepare(Program.model_validate({"queries": [query]}))
+    assert any(
+        e["loc"] == ("queries", 0, "parameters", "goal_ids")
+        and e["type"] == "too_short"
+        for e in raised.value.errors()
+    )
+
+
+def test_each_native_relation_reports_its_own_unknown_parameter():
+    catalog = build_catalog(None)
+    engine = DomainQueryEngine(catalog, session_scope=relational_session)
+    for relation in catalog.describe():
+        query = {
+            "name": "r",
+            "domain": relation["domain"],
+            "view": relation["view"],
+            "parameters": {"undeclared_parameter": True},
+        }
+        # The provider receives one protocol shape, not every domain schema.
+        assert not list(
+            Draft202012Validator(Program.model_json_schema()).iter_errors(
+                {"queries": [query]}
+            )
+        )
+        with pytest.raises(ValidationError) as raised:
+            engine.prepare(Program.model_validate({"queries": [query]}))
+        assert any(
+            e["loc"] == ("queries", 0, "parameters", "undeclared_parameter")
+            and e["type"] == "extra_forbidden"
+            for e in raised.value.errors()
+        ), relation
+
+
+def test_each_native_command_reports_its_own_parameter_contract():
+    commands = build_command_executor(None).commands.values()
+    validator = Draft202012Validator(command_schema(commands))
+    for command in commands:
+        request = {
+            "domain": command.domain,
+            "action": command.action,
+            "parameters": {"undeclared_parameter": True},
+        }
+        error = _most_actionable_schema_error(list(validator.iter_errors(request)))
+        assert _schema_error_path(error) == "$.parameters.undeclared_parameter", command
+        assert error.validator == "additionalProperties", command
+
+
+def test_unknown_wrapper_reports_its_owner_and_actual_allowed_fields():
+    from vestry.orchestrator.tool_invocation import _schema_error_summary
+
+    error = next(
+        Draft202012Validator(Program.model_json_schema()).iter_errors(
+            {"program": {"queries": []}}
+        )
+    )
+    message = _schema_error_summary(tool_ref="vql@1", error=error)
+    assert "$.program: field is not declared" in message
+    assert 'allowed fields on $ are ["queries"' in message
+    assert '"catalog"' not in message
+    assert "contains undeclared fields" not in message
+
+
+@pytest.mark.asyncio
+async def test_coding_query_parses_the_program_once():
+    from unittest.mock import patch
+
+    from tests.vql.test_domain_protocol import engine
+    from vestry.orchestrator.vql_runtime import prepare_vql
+
+    service, _ = engine()
+    program = {"queries": [{"name": "tx", "domain": "transaction"}]}
+    with patch.object(Program, "model_validate", wraps=Program.model_validate) as parse:
+        await prepare_vql(program, None, engine=service)
+    assert parse.call_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "program,location",
+    [
+        (
+            {
+                "views": [
+                    {
+                        "name": "sorted",
+                        "source": "tx",
+                        "order_by": [{"field": "amount", "direction": "asc"}],
+                    }
+                ]
+            },
+            "views.0.order_by.0.direction",
+        ),
+        (
+            {
+                "queries": [
+                    {
+                        "name": "tx",
+                        "domain": "transaction",
+                        "parameters": {"undeclared_parameter": True},
+                    }
+                ]
+            },
+            "queries.0.parameters.undeclared_parameter",
+        ),
+    ],
+)
+async def test_coding_errors_preserve_the_exact_authored_location(program, location):
+    from vestry.orchestrator.tool_contract import ToolInputRepairError
+    from vestry.orchestrator.vql_runtime import prepare_vql
+
+    service = DomainQueryEngine(build_catalog(None), session_scope=relational_session)
+    with pytest.raises(ToolInputRepairError) as raised:
+        await prepare_vql(program, None, engine=service)
+    assert location in str(raised.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "operator,expected",
+    [
+        (
+            {"order_by": [{"field": "amount", "dir": "desc"}]},
+            "views.0.order_by.0.dir: Extra inputs are not permitted",
+        ),
+        (
+            {"aggregates": [{"name": "total", "expr": "sum(amount)"}]},
+            "views.0.aggregates.0.op: Field required",
+        ),
+        (
+            {
+                "derive": [
+                    {
+                        "name": "month",
+                        "op": "date_bucket",
+                        "field": "date",
+                        "unit": "month",
+                        "extra": True,
+                    }
+                ]
+            },
+            "views.0.derive.0.date_bucket.extra: Extra inputs are not permitted",
+        ),
+        (
+            {"where": [{"field": "amount", "op": "not_in_transfers"}]},
+            "Input should be 'eq', 'ne', 'lt', 'le', 'gt', 'ge', 'in', "
+            "'contains' or 'is_null'",
+        ),
+        (
+            {
+                "where": [
+                    {
+                        "op": "and",
+                        "predicates": [{"field": "amount", "op": "unknown"}],
+                    }
+                ]
+            },
+            "PredicateGroup.predicates.0.function-after[unary_null(), Predicate].op",
+        ),
+    ],
+)
+async def test_coding_error_preserves_native_diagnostics_without_revalidating(
+    operator, expected
+):
+    from unittest.mock import patch
+
+    from vestry.orchestrator.tool_contract import ToolInputRepairError
+    from vestry.orchestrator.vql_runtime import prepare_vql
+
+    service = DomainQueryEngine(build_catalog(None), session_scope=relational_session)
+    program = {
+        "queries": [{"name": "tx", "domain": "transaction"}],
+        "views": [{"name": "result", "source": "tx", **operator}],
+    }
+    with (
+        patch.object(Program, "model_validate", wraps=Program.model_validate) as parse,
+        pytest.raises(ToolInputRepairError) as raised,
+    ):
+        await prepare_vql(program, None, engine=service)
+    assert parse.call_count == 1
+    assert expected in str(raised.value)
+    assert raised.value.details["errors"]
+    assert "schemas" not in raised.value.details
+
+
+def test_transaction_relation_rejects_duplicate_page_filter_parameters():
+    service = DomainQueryEngine(build_catalog(None), session_scope=relational_session)
+    with pytest.raises(ValidationError) as raised:
+        service.prepare(
+            Program.model_validate(
+                {
+                    "queries": [
+                        {
+                            "name": "ids",
+                            "domain": "transaction",
+                            "parameters": {"account_ids_any": [1]},
+                        },
+                        {
+                            "name": "codes",
+                            "domain": "transaction",
+                            "parameters": {"currencies_any": "HKD"},
+                        },
+                    ]
+                }
+            )
+        )
+    assert {(e["loc"], e["type"]) for e in raised.value.errors()} == {
+        (("queries", 0, "parameters", "account_ids_any"), "extra_forbidden"),
+        (("queries", 1, "parameters", "currencies_any"), "extra_forbidden"),
+    }
+
+
+@pytest.mark.parametrize(
+    ("domain", "view", "parameters", "accepted", "missing"),
+    [
+        ("financial", "expense_trend", {"months": 12}, "period", "months"),
+        (
+            "transaction",
+            "default",
+            {"date_from": "2024-01-01", "date_to": "2026-11-01"},
+            "as_of",
+            "date_from",
+        ),
+    ],
+)
+async def test_parameter_error_returns_locations_and_accepted_names_without_schema(
+    domain, view, parameters, accepted, missing
+):
+    from tests.analysis_runtime.test_ledger_bridge import exchange
+    from vestry.analysis_runtime.ledger_bridge import LedgerExecutionBridge
+    from vestry.orchestrator.vql_runtime import prepare_vql
+
+    service = DomainQueryEngine(build_catalog(None), session_scope=relational_session)
+
+    async def query(program):
+        prepared = await prepare_vql(program, None, engine=service)
+        return await service.execute_prepared(prepared.handler_arguments["query"])
+
+    response = await exchange(
+        LedgerExecutionBridge(domain_query=query),
+        {
+            "operation": "vql",
+            "program": {
+                "queries": [
+                    {
+                        "name": name,
+                        "domain": domain,
+                        "view": view,
+                        "parameters": parameters,
+                    }
+                    for name in ("first", "second")
+                ]
+            },
+        },
+    )
+    error = response["error"]
+    assert error["type"] == "ToolInputRepairError"
+    details = error["details"]
+    assert [e["loc"] for e in details["errors"]] == [
+        ["queries", index, "parameters", parameter]
+        for index in (0, 1)
+        for parameter in parameters
+    ]
+    assert "schemas" not in details
+    assert all(
+        e["operation"] == {"domain": domain, "view": view} for e in details["errors"]
+    )
+    from vestry.vql.catalog import describe_catalog
+
+    contract = describe_catalog(
+        service.catalog, (), **details["errors"][0]["operation"], writable=False
+    )["relations"][f"{domain}.{view}"]["parameters"]
+    assert accepted in contract["properties"]
+    assert missing not in contract["properties"]
+    names = ", ".join(service.catalog.resolve(domain, view).parameters.model_fields)
+    assert f"accepted parameters: {names}" in error["message"]
+    assert all(f"accepted parameters: {names}" in e["msg"] for e in details["errors"])
+
+
+def test_native_discovery_exposes_complete_parameters_and_valid_view_choices():
+    from vestry.vql.catalog import describe_catalog
+
+    catalog = build_catalog(None)
+    index = describe_catalog(catalog, (), domain="financial")["relations"]
+    assert "period" in index["financial.expense_trend"]["parameters"]["properties"]
+    assert "months" not in index["financial.expense_trend"]["parameters"]["properties"]
+    assert "period" in index["financial.cashflow_summary"]["parameters"]["properties"]
+    for view in (
+        "health",
+        "health_cashflow",
+        "cashflow",
+        "cashflow_summary",
+        "expenses",
+        "income",
+    ):
+        assert {"period", "start_date", "end_date", "as_of"} <= set(
+            index[f"financial.{view}"]["parameters"]["properties"]
+        )
+        assert not {"months", "mode", "cash_flow_months"} & set(
+            index[f"financial.{view}"]["parameters"]["properties"]
+        )
+        Draft202012Validator(index[f"financial.{view}"]["parameters"]).validate(
+            {"period": "ytd"}
+        )
+        assert not index[f"financial.{view}"]["parameters"].get("required")
+    with pytest.raises(ValueError, match=r"views for financial:.*expense_trend"):
+        catalog.resolve("financial", "expense")

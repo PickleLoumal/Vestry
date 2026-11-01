@@ -8,17 +8,17 @@
 import type { ExpenseOverviewDayCategory } from './expenseOverviewDayCategory'
 
 /**
- * One day in the rolling 30-day expense overview (ledger reporting currency).
+ * One expense day with the prior month's calendar-aligned comparison.
  */
 export interface ExpenseOverviewDayPoint {
   /** ISO date YYYY-MM-DD */
   date: string
   /** Expense on this calendar day */
   expense: number
-  /** Expense on the day 30 calendar days earlier (prior rolling window) */
+  /** Expense on the same day-of-month in the prior month, clamped to its end */
   prior_period_expense: number
   /** Breakdown by category for this day, largest amounts first */
   by_category?: ExpenseOverviewDayCategory[]
-  /** Category breakdown for the comparison calendar day (30 days earlier) */
+  /** Category breakdown for the prior month's aligned calendar day */
   prior_by_category?: ExpenseOverviewDayCategory[]
 }

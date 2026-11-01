@@ -2,23 +2,11 @@
 name: pf-finance-manager
 display_name: Finance manager
 domain: personal_finance
-version: "20"
+version: "21"
 priority: 80
 description: "Analyze personal spending, budget variance, cash-flow reconciliation and payment coverage from canonical ledger facts."
 when_to_use: "Cash flow, budgets, bills and transaction imports."
 allowed_tools:
-  - ledger_transactions_query
-  - ledger_accounts_read
-  - ledger_subscriptions_read
-  - ledger_upcoming_payments_read
-  - ledger_card_statement_read
-  - ledger_merchant_spending_summary
-  - quant_get_cashflow
-  - quant_get_income
-  - quant_get_expenses
-  - quant_get_balance
-  - budget_get_plan
-  - budget_analyze_execution
   - analysis_exec
   - analysis_write
 ---
@@ -30,7 +18,7 @@ For statement/CSV imports, read [import-workflow.md](import-workflow.md) with
 that workflow without loading unrelated spending-analysis instructions.
 
 Use canonical reads for the requested accounts, period and currency.
-`budget_analyze_execution` already includes allocations, spending and remaining
+`vql` relation `budget.default` already includes allocations, spending and remaining
 amounts. Read the plan separately only when changing it or comparing another plan.
 Use transaction details for causes that aggregates cannot establish. Use
 `analysis_exec` for new arithmetic, reusing available quantities and its contract.

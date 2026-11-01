@@ -18,9 +18,9 @@ describe('current DeepSeek model catalog', () => {
     expect(SETTINGS_MODEL_PROVIDERS).toEqual(CHAT_MODEL_PROVIDERS)
     const provider = CHAT_MODEL_PROVIDERS[0]
     expect(provider.providerModel).toBe('deepseek-flash')
-    expect(effortOptionsForProvider(provider)).toEqual(['low', 'high', 'max'])
+    expect(effortOptionsForProvider(provider)).toEqual(['off', 'low', 'high', 'max'])
     expect(DEFAULT_CHAT_MODEL_ID).toBe('deepseek-flash-effort-high')
-    for (const effort of ['low', 'high', 'max'] as const) {
+    for (const effort of ['off', 'low', 'high', 'max'] as const) {
       const id = chatModelIdForEffort(provider, effort)
       expect(isAllowedChatModelId(id)).toBe(true)
       expect(getModelById(id)).toEqual({
@@ -81,7 +81,7 @@ it('offers Off only for the GPT-6 models that support disabling reasoning', () =
 })
 
 it('keeps the supported Pro model and its effort', () => {
-  for (const effort of ['low', 'high', 'max']) {
+  for (const effort of ['none', 'low', 'high', 'max']) {
     const id = `deepseek-v4-pro-effort-${effort}`
     expect(isAllowedChatModelId(id)).toBe(true)
     expect(getModelById(id)).toEqual({

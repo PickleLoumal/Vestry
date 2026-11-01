@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-import json
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, replace
+from contextlib import nullcontext
+from dataclasses import dataclass
+from functools import partial
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -12,7 +13,7 @@ from pydantic import BaseModel, ValidationError
 from pydantic_core import to_jsonable_python
 
 from vestry.attribution.authoring import EvidenceAuthoringResolver
-from vestry.attribution.contracts import EvidenceDraft
+from vestry.attribution.contracts import EvidenceDraft, EvidenceReference
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import (
     TOOL_RESULT_PROOF_ATTEMPT_TIMEOUT_SECONDS,
@@ -22,6 +23,7 @@ from vestry.attribution.source_snapshot import (
 )
 from vestry.attribution.tool_evidence import (
     MaterializedToolEvidence,
+    ToolResultContent,
     source_revision_for_tool_result,
     tool_result_payload_hash,
 )
@@ -38,13 +40,14 @@ from vestry.orchestrator.tool_contract import (
     ToolInputContractError,
     ToolInputRepairError,
     ToolOutputContractError,
+    ToolResultPublication,
     ToolResultSnapshotPolicy,
     ToolRuntimePreparationContext,
     ToolSourceSnapshotResolver,
     mark_runtime_tool_handler_wrapper,
     render_json_path,
 )
-from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
+from vestry.orchestrator.tool_evidence_runtime import materialize_tool_evidence
 from vestry.orchestrator.tool_outcome import (
     ToolDependencyUnavailableError,
     ToolHandlerExecutionState,
@@ -61,11 +64,11 @@ from vestry.orchestrator.tool_runtime_context import (
     set_active_tool_invocation_context,
 )
 from vestry.orchestrator.tool_scheduler import get_active_tool_provider_turn
+from vestry.query_session import QuerySession, query_session_scope, writing_scope
 from vestry.runtime.durable_intent import (
     DurableIntentCheckpointStore,
     DurableToolExecutionAttempt,
 )
-from vestry.runtime.json_types import freeze_json_value, thaw_json_value
 
 logger = get_logger(__name__)
 
@@ -125,6 +128,43 @@ def _observe_proof_completion(
         task.exception()
 
 
+async def _persist_source_snapshot_in_background(
+    *,
+    snapshot: ToolResultSnapshot,
+    sink: ToolResultSnapshotSink,
+) -> ToolResultProofPersistenceResult:
+    """Run one bounded proof write without failing the live tool-result path."""
+
+    try:
+        result = await sink(snapshot)
+        if not isinstance(result, ToolResultProofPersistenceResult):
+            raise TypeError("tool result snapshot sink returned an invalid result")
+        if result.status == "missing":
+            logger.warning(
+                "tool_result_proof_missing",
+                run_id=snapshot.run_id,
+                call_id=snapshot.call_id,
+                tool_name=snapshot.tool_name,
+                attempts=result.attempts,
+                error_type=result.last_error_type,
+            )
+        return result
+    except Exception as exc:
+        logger.warning(
+            "tool_result_snapshot_persistence_state",
+            proof_status="missing",
+            run_id=snapshot.run_id,
+            call_id=snapshot.call_id,
+            tool_name=snapshot.tool_name,
+            error_type=type(exc).__name__,
+        )
+        return ToolResultProofPersistenceResult(
+            status="missing",
+            attempts=1,
+            last_error_type=type(exc).__name__,
+        )
+
+
 def _schedule_source_snapshot_persistence(
     *,
     snapshot: ToolResultSnapshot,
@@ -135,7 +175,7 @@ def _schedule_source_snapshot_persistence(
     if existing is not None:
         return existing
     task = asyncio.create_task(
-        sink(snapshot),
+        _persist_source_snapshot_in_background(snapshot=snapshot, sink=sink),
         name=f"vestry-tool-proof:{snapshot.run_id}:{snapshot.call_id}",
     )
     task.add_done_callback(_observe_proof_completion)
@@ -186,12 +226,10 @@ def _materialize_attributed_output(
     call_id: str,
     tool_name: str,
     output: dict[str, Any],
-    drafts: tuple[EvidenceDraft, ...],
+    drafts: tuple[EvidenceDraft | EvidenceReference, ...],
 ) -> dict[str, Any]:
     """Materialize and validate one result in the run's sole transaction."""
 
-    if not drafts:
-        return {**output, "evidence": []}
     with attribution_run.transaction():
         handles = attribution_run.ingest_tool_result(
             call_id=call_id,
@@ -199,47 +237,30 @@ def _materialize_attributed_output(
             drafts=drafts,
         )
         materialized: list[dict[str, Any]] = []
-        for handle in handles:
-            model_reference = attribution_run.reference_for_evidence_id(
-                handle.evidence_id
-            )
-            if model_reference is None:
-                raise ValueError(
-                    "Materialized evidence lacks a run-local model reference"
-                )
-            model_visible = MaterializedToolEvidence(
-                model_ref=model_reference,
+        for handle, draft in zip(handles, drafts, strict=True):
+            item = attribution_run.evidence_for_id(handle.evidence_id)
+            # The run has already constructed these typed records. Wrapping
+            # them with validation reruns EvidenceItem's presentation validator
+            # for every field; this boundary only serializes owned records.
+            model_visible = MaterializedToolEvidence.model_construct(
+                model_ref=handle.model_reference,
+                locator=draft.locator if draft.locator != item.locator else None,
                 handle=handle,
-                item=attribution_run.evidence_for_id(handle.evidence_id),
-            ).model_dump(mode="json")
-            item_payload = model_visible.get("item")
-            if isinstance(item_payload, dict):
-                raw_metadata = item_payload.get("metadata")
-                if isinstance(raw_metadata, dict):
-                    item_payload["metadata"] = {
-                        key: value
-                        for key, value in raw_metadata.items()
-                        if key
-                        not in {
-                            "source_content_hash",
-                            "source_canonicalization_version",
-                        }
-                    }
+                item=item,
+            ).model_dump(
+                mode="json",
+                exclude={"locator"} if draft.locator == item.locator else set(),
+            )
             materialized.append(model_visible)
 
         enriched = dict(output)
         enriched["evidence"] = materialized
         raw_artifacts = enriched.get("_artifacts")
-        if isinstance(raw_artifacts, list) and raw_artifacts:
-            snapshot = attribution_run.freeze()
-            items_by_id = {item.evidence_id: item for item in snapshot.evidence}
-            span_by_id = {span.span_id: span for span in snapshot.evidence_spans}
-            current_source_ids = {
-                span_by_id[span_id].source_id
-                for handle in handles
-                for span_id in items_by_id[handle.evidence_id].source_span_ids
-            }
-            available_source_ids = {source.source_id for source in snapshot.sources}
+        if isinstance(raw_artifacts, list):
+            current_source_ids = attribution_run.source_ids_for_evidence(
+                handle.evidence_id for handle in handles
+            )
+            available_source_ids = attribution_run.source_ids
             linked_artifacts: list[Any] = []
             for raw_artifact in raw_artifacts:
                 if not isinstance(raw_artifact, dict):
@@ -435,6 +456,66 @@ def _tool_failure_outcome(
     )
 
 
+async def publish_tool_result(
+    *,
+    tool_name,
+    call_id,
+    arguments,
+    payload,
+    evidence,
+    attribution_run,
+    snapshot_user_id,
+    snapshot_ledger_id,
+    source_snapshot_sink,
+    source_snapshot_tasks=None,
+    snapshot=None,
+):
+    materialized = materialize_tool_evidence(
+        tool_name,
+        payload,
+        evidence,
+        evidence_id_for_source=attribution_run.evidence_id_for_source,
+    )
+    if snapshot is None:
+        snapshot = ToolResultSnapshot.from_content(
+            interaction_id=attribution_run.run_id,
+            user_id=snapshot_user_id,
+            session_id=attribution_run.session_id,
+            run_id=attribution_run.run_id,
+            call_id=call_id,
+            arguments=arguments,
+            content=materialized.source,
+            ledger_id=snapshot_ledger_id,
+        )
+        persisted = await _schedule_source_snapshot_persistence(
+            snapshot=snapshot,
+            sink=source_snapshot_sink,
+            registry=source_snapshot_tasks,
+        )
+        if persisted.status == "missing":
+            raise ToolOutputContractError(
+                tool_name,
+                stage="proof_persistence",
+                cause=RuntimeError("native result proof persistence returned missing"),
+            )
+    elif source_snapshot_tasks is not None:
+        restored = asyncio.get_running_loop().create_future()
+        restored.set_result(
+            ToolResultProofPersistenceResult(status="available", attempts=0)
+        )
+        source_snapshot_tasks[call_id] = restored
+    handles = attribution_run.ingest_tool_result(
+        call_id=call_id, tool_name=tool_name, drafts=materialized.drafts
+    )
+    return ToolResultPublication(
+        proof=ToolResultProofRef.from_snapshot(snapshot),
+        handles={
+            draft.locator: handle
+            for draft, handle in zip(materialized.drafts, handles, strict=True)
+        },
+    )
+
+
 def build_runtime_tool_handlers(
     *,
     custom_tool_handlers: dict[str, ToolHandler],
@@ -464,6 +545,7 @@ def build_runtime_tool_handlers(
     wrapped: dict[str, RuntimeToolHandler] = {}
     internal_wrapped: dict[str, _InternalRuntimeToolHandler] = {}
     read_flights: dict[str, _ReadFlight] = {}
+    query_session = QuerySession(on_invalidate=read_flights.clear)
     defs_by_name: dict[str, ToolDef] = {}
     for tool_def in tool_defs:
         for name in (tool_def.name, *tool_def.semantics.aliases):
@@ -611,14 +693,7 @@ def build_runtime_tool_handlers(
                     elif flight.waiters == 0 and not flight.task.done():
                         flight.task.cancel()
                         read_flights.pop(semantic_key, None)
-                return replace(
-                    ToolOutcome.from_durable_payload(
-                        thaw_json_value(
-                            freeze_json_value(shared_outcome.to_durable_payload())
-                        )
-                    ),
-                    diagnostic_exception=shared_outcome.diagnostic_exception,
-                )
+                return shared_outcome
             decision = None
             if journal_enabled:
                 assert intent_store is not None
@@ -646,6 +721,25 @@ def build_runtime_tool_handlers(
                 ledger_id=snapshot_ledger_id,
                 unlimited=unlimited,
             )
+
+            def result_context():
+                return ToolRuntimePreparationContext(
+                    attribution_run=attribution_run,
+                    evidence_resolver=EvidenceAuthoringResolver.from_snapshot(
+                        attribution_run.freeze()
+                    ),
+                    invocation=invocation_context,
+                    source_snapshot_resolver=source_snapshot_resolver,
+                    publish_result=partial(
+                        publish_tool_result,
+                        attribution_run=attribution_run,
+                        snapshot_user_id=snapshot_user_id,
+                        snapshot_ledger_id=snapshot_ledger_id,
+                        source_snapshot_sink=source_snapshot_sink,
+                        source_snapshot_tasks=source_snapshot_tasks,
+                    ),
+                )
+
             executed_now = False
             source_snapshot_arguments = dict(arguments)
             handler_started = False
@@ -656,15 +750,7 @@ def build_runtime_tool_handlers(
             else:
                 executed_now = True
                 try:
-                    resolver = EvidenceAuthoringResolver.from_snapshot(
-                        attribution_run.freeze()
-                    )
-                    preparation_context = ToolRuntimePreparationContext(
-                        attribution_run=attribution_run,
-                        evidence_resolver=resolver,
-                        invocation=invocation_context,
-                        source_snapshot_resolver=source_snapshot_resolver,
-                    )
+                    preparation_context = result_context()
                     invocation_token = set_active_tool_invocation_context(
                         invocation_context
                     )
@@ -698,10 +784,29 @@ def build_runtime_tool_handlers(
                                 stage="physical_started",
                                 journal_call_id=journal_call_id,
                             )
-                        handler_started = True
-                        handler_output = await _handler(
-                            dict(prepared.handler_arguments)
+                        from vestry.ledger.business_date import (
+                            get_actor_timezone,
+                            ledger_business_date,
                         )
+                        from vestry.ledger.tenancy import get_ledger_owner_user_id
+
+                        scope = (
+                            invocation_context.actor_id,
+                            get_ledger_owner_user_id(),
+                            invocation_context.ledger_id,
+                            ledger_business_date().isoformat(),
+                            get_actor_timezone(),
+                        )
+                        handler_started = True
+                        with (
+                            query_session_scope(query_session, scope),
+                            writing_scope()
+                            if execution_mode is ExecutionMode.EXTERNAL_WRITE
+                            else nullcontext(),
+                        ):
+                            handler_output = await _handler(
+                                dict(prepared.handler_arguments)
+                            )
                     finally:
                         reset_active_tool_invocation_context(invocation_token)
                     reported_outcome = (
@@ -873,16 +978,18 @@ def build_runtime_tool_handlers(
                     raise
 
             output = outcome.canonical_payload()
+            materialized = None
 
-            if outcome.succeeded and tool_def.evidence.extractors:
+            if output is not None and tool_def.evidence.extractors:
                 assert isinstance(output, dict)
                 try:
-                    output = attach_tool_evidence(
+                    materialized = materialize_tool_evidence(
                         _name,
                         output,
                         tool_def.evidence,
+                        evidence_id_for_source=attribution_run.evidence_id_for_source,
                     )
-                    outcome = outcome.with_canonical_output(output)
+                    output = materialized.payload
                 except Exception as exc:
                     outcome = _tool_failure_outcome(
                         _name,
@@ -896,34 +1003,7 @@ def build_runtime_tool_handlers(
                     output = None
 
             raw_evidence = output.get("evidence") if isinstance(output, dict) else None
-            drafts: tuple[EvidenceDraft, ...] = ()
-            if raw_evidence is not None and outcome.succeeded:
-                try:
-                    if not isinstance(raw_evidence, list):
-                        raise ValueError("evidence must be a list")
-                    drafts = tuple(
-                        item
-                        if isinstance(item, EvidenceDraft)
-                        else EvidenceDraft.model_validate_json(
-                            json.dumps(
-                                item,
-                                ensure_ascii=False,
-                                separators=(",", ":"),
-                            )
-                        )
-                        for item in raw_evidence
-                    )
-                except Exception as exc:
-                    outcome = _tool_failure_outcome(
-                        _name,
-                        ToolOutputContractError(
-                            _name,
-                            stage="evidence_validation",
-                            cause=exc,
-                        ),
-                        execution_mode=execution_mode,
-                    )
-                    output = None
+            drafts = materialized.drafts if materialized is not None else ()
 
             source_snapshot: ToolResultSnapshot | None = None
             snapshot_policy = tool_def.results.snapshot_policy
@@ -935,7 +1015,7 @@ def build_runtime_tool_handlers(
                     and raw_evidence is not None
                 )
             )
-            if outcome.succeeded and should_capture_snapshot:
+            if output is not None and should_capture_snapshot:
                 assert isinstance(output, dict)
                 try:
                     if not snapshot_user_id or not attribution_run.session_id:
@@ -948,15 +1028,18 @@ def build_runtime_tool_handlers(
                             "required tool result snapshot lacks a persistence sink"
                         )
                     else:
-                        source_snapshot = ToolResultSnapshot.capture(
+                        source_snapshot = ToolResultSnapshot.from_content(
                             interaction_id=attribution_run.run_id,
                             user_id=snapshot_user_id,
                             session_id=attribution_run.session_id,
                             run_id=attribution_run.run_id,
                             call_id=journal_call_id,
-                            tool_name=_name,
                             arguments=source_snapshot_arguments,
-                            payload=output,
+                            content=(
+                                materialized.source
+                                if materialized is not None
+                                else ToolResultContent.capture(_name, output)
+                            ),
                             ledger_id=snapshot_ledger_id,
                         )
                 except Exception as exc:
@@ -973,7 +1056,7 @@ def build_runtime_tool_handlers(
 
             proof_task = None
             if (
-                outcome.succeeded
+                output is not None
                 and not executed_now
                 and (
                     snapshot_required
@@ -1001,7 +1084,7 @@ def build_runtime_tool_handlers(
                 if source_snapshot_tasks is not None:
                     source_snapshot_tasks[journal_call_id] = proof_task
             elif (
-                outcome.succeeded
+                output is not None
                 and source_snapshot is not None
                 and source_snapshot_sink is not None
                 and snapshot_required
@@ -1027,8 +1110,15 @@ def build_runtime_tool_handlers(
                     )
                     output = None
 
+            if (
+                output is not None
+                and not executed_now
+                and tool_def.results.restore_output is not None
+            ):
+                await tool_def.results.restore_output(output, result_context())
+
             durable_outcome = outcome
-            if outcome.succeeded and raw_evidence is not None:
+            if output is not None and raw_evidence is not None:
                 assert isinstance(output, dict)
                 try:
                     output = _materialize_attributed_output(
@@ -1053,7 +1143,7 @@ def build_runtime_tool_handlers(
                     output = None
 
             if (
-                outcome.succeeded
+                output is not None
                 and source_snapshot is not None
                 and source_snapshot_sink is not None
                 and not snapshot_required
@@ -1066,17 +1156,21 @@ def build_runtime_tool_handlers(
             # Durable success belongs after canonical output validation,
             # evidence materialization, and artifact binding. Required proofs
             # are awaited; optional proofs use the same run-owned task registry.
-            # Store raw drafts so replay
-            # can rematerialize run-local handles deterministically.
+            # Store the producer result. Replay extracts evidence from that
+            # source; draft and run-local handle copies are unnecessary.
             if journal_enabled and executed_now:
                 assert intent_store is not None
                 assert attempt is not None
                 source_revision = (
-                    source_revision_for_tool_result(
-                        tool_name=_name,
-                        payload=durable_outcome.canonical_payload(),
+                    (
+                        materialized.source.source_revision
+                        if materialized is not None
+                        else source_revision_for_tool_result(
+                            tool_name=_name,
+                            payload=durable_outcome.canonical_payload(),
+                        )
                     )
-                    if durable_outcome.succeeded
+                    if durable_outcome.has_canonical_output
                     else None
                 )
                 await intent_store.complete_tool_execution(

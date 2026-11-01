@@ -767,7 +767,10 @@ async def test_output_contract_failure_survives_evidence_only_projection() -> No
 
 
 @pytest.mark.asyncio
-async def test_durable_success_waits_for_atomic_evidence_materialization() -> None:
+@pytest.mark.parametrize("invalid_artifact", [True, False])
+async def test_durable_success_waits_for_atomic_evidence_materialization(
+    invalid_artifact: bool,
+) -> None:
     from vestry.attribution.run import AttributionRun
     from vestry.orchestrator.tool_contract import ToolDef, ToolEvidenceSpec
     from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
@@ -776,7 +779,7 @@ async def test_durable_success_waits_for_atomic_evidence_materialization() -> No
     async def _invalid_artifact(_arguments):
         return {
             "value": "42",
-            "_artifacts": [{"source_ids": ["src_unknown"]}],
+            "_artifacts": [{"source_ids": ["src_unknown"]}] if invalid_artifact else [],
         }
 
     def _value_evidence(_payload):
@@ -840,12 +843,21 @@ async def test_durable_success_waits_for_atomic_evidence_materialization() -> No
     outcome = await handler({}, call_id="call-materialization")
     output = _public(outcome)
 
-    assert output["error_stage"] == "evidence_materialization"
-    assert outcome.kind is ToolOutcomeKind.OUTPUT_REJECTED
-    assert run.evidence_count == 0
     assert len(store.completions) == 1
-    assert store.completions[0]["outcome"] == "error"
-    assert ToolOutcome.from_durable_payload(store.completions[0]["output"]) == outcome
+    persisted = ToolOutcome.from_durable_payload(store.completions[0]["output"])
+    if invalid_artifact:
+        assert output["error_stage"] == "evidence_materialization"
+        assert outcome.kind is ToolOutcomeKind.OUTPUT_REJECTED
+        assert run.evidence_count == 0
+        assert store.completions[0]["outcome"] == "error"
+        assert persisted == outcome
+    else:
+        assert outcome.succeeded
+        assert run.evidence_count == 1
+        assert len(output["evidence"]) == 1
+        assert store.completions[0]["outcome"] == "success"
+        assert persisted.canonical_payload() == {"value": "42", "_artifacts": []}
+        assert _value_evidence(persisted.canonical_payload())[0].numeric_value == 42
 
 
 @pytest.mark.asyncio
@@ -928,7 +940,7 @@ async def test_runtime_tool_rejects_output_that_breaks_owning_contract() -> None
 
 
 @pytest.mark.asyncio
-async def test_runtime_validates_producer_once_before_attaching_evidence() -> None:
+async def test_runtime_decodes_producer_once_and_preserves_attached_evidence() -> None:
     from decimal import Decimal
 
     from vestry.attribution.run import AttributionRun
@@ -939,11 +951,11 @@ async def test_runtime_validates_producer_once_before_attaching_evidence() -> No
     async def producer(_arguments):
         return {"value": "42"}
 
-    validations = []
+    decoded = []
 
     def validate_producer(output):
         assert "evidence" not in output
-        validations.append(output)
+        decoded.append(output)
         return output
 
     tool_def = ToolDef(
@@ -983,7 +995,7 @@ async def test_runtime_validates_producer_once_before_attaching_evidence() -> No
     outcome = await handler({}, call_id="call-two-phase-result")
 
     assert outcome.kind is ToolOutcomeKind.SUCCEEDED
-    assert len(validations) == 1
+    assert len(decoded) == 1
     assert _public(outcome)["tool_name"] == "two_phase_result"
     assert _public(outcome)["summary"] == "Two-phase result"
     assert len(_public(outcome)["evidence"]) == 1
@@ -1028,10 +1040,15 @@ async def test_read_singleflight_keeps_the_selected_handler_identity() -> None:
         ),
     )
 
-    output = _public(await handlers["first_read"]({}, call_id="call-first"))
+    first = await handlers["first_read"]({}, call_id="call-first")
+    second = await handlers["first_read"]({}, call_id="call-second")
+    output = _public(first)
 
     assert output == {"selected": "first"}
     assert calls == ["first"]
+    assert first is second
+    output["selected"] = "mutated"
+    assert _public(second) == {"selected": "first"}
 
 
 @pytest.mark.asyncio
@@ -1084,102 +1101,65 @@ async def test_runtime_tool_output_crosses_the_json_event_boundary() -> None:
 
 
 @pytest.mark.asyncio
-async def test_quant_deep_scan_handler_uses_canonical_cash_flow_months(
+async def test_native_health_reader_passes_the_resolved_window(
     monkeypatch,
 ) -> None:
-    from vestry.orchestrator.tools.handlers import (
-        financial as financial_handlers_module,
-    )
-    from vestry.orchestrator.tools.handlers import quant as quant_handlers_module
+    from vestry.application.services import vql_financial
+    from vestry.data_contract import columns_for_model
 
-    async def _fake_deep_scan_impl(
-        *, agent: object, cash_flow_months: int
-    ) -> dict[str, object]:
-        del agent
+    resolved_window = object()
+
+    async def _fake_deep_scan_impl(*, agent: object, window) -> dict[str, object]:
+        assert window is resolved_window
         return {
             "report": {},
-            "cash_flow_months": cash_flow_months,
+            "health": {"status": "available"},
         }
 
     class _Repo:
+        async def resolve_cashflow_window(self, **parameters):
+            assert parameters == {
+                "as_of": date(2026, 10, 15),
+                "period": "last_6_complete_months",
+                "start_date": None,
+                "end_date": None,
+            }
+            return resolved_window
+
         async def resolved_ledger_id(self) -> str:
             return "ledger-test"
 
         async def get_reporting_currency(self) -> str:
             return "HKD"
 
-    tools = SimpleNamespace(quant_deep_scan_impl=_fake_deep_scan_impl)
-    monkeypatch.setattr(quant_handlers_module, "_quant_tools", lambda: tools)
+    monkeypatch.setattr(vql_financial.analysis, "health", _fake_deep_scan_impl)
     monkeypatch.setattr(
-        financial_handlers_module,
-        "validate_quant_tool_result",
-        lambda _tool_name, payload: payload,
+        vql_financial,
+        "QuantAgent",
+        lambda **_: SimpleNamespace(sql_repo=_Repo()),
     )
-    handlers = quant_handlers_module.build_quant_handlers(
-        quant_agent=SimpleNamespace(sql_repo=_Repo())
+    relation = next(
+        r
+        for r in vql_financial.financial_relations(None, columns_for_model)
+        if r.view == "health"
     )
-    result = await handlers["quant_deep_scan"]({"cash_flow_months": "6"})
-
-    assert result["cash_flow_months"] == 6
-
-
-def test_quant_deep_scan_provider_boundary_rejects_non_string_window() -> None:
-    from vestry.orchestrator.tools.handlers.quant import _provider_deep_scan_window
-
-    with pytest.raises(ValueError, match="cash_flow_months must be one of 3, 6, 12"):
-        _provider_deep_scan_window(3.0)
-
-
-@pytest.mark.asyncio
-async def test_budget_history_handler_owns_its_actor_scoped_repository(
-    monkeypatch,
-) -> None:
-    from tests.support.analysis_runtime import (
-        CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    result = await relation.execute(
+        relation.parameters.model_validate(
+            {"period": "last_6_complete_months", "as_of": "2026-10-15"}
+        )
     )
-    from vestry.orchestrator.tools.handlers import budget as budget_handlers_module
 
-    class _Repo:
-        received: tuple[int, date] | None = None
+    assert result["query_scope"]["parameters"]["period"] == "last_6_complete_months"
 
-        async def resolved_ledger_id(self) -> str:
-            return "ledger-budget"
 
-        async def get_reporting_currency(self) -> str:
-            return "HKD"
+@pytest.mark.parametrize("window", ["3", 5, 3.5])
+def test_native_health_boundary_rejects_noncanonical_window(window) -> None:
+    from pydantic import ValidationError
 
-        async def get_budget_category_history(self, *, months: int, as_of: date):
-            self.received = (months, as_of)
-            return {
-                "as_of": as_of.isoformat(),
-                "start_date": "2026-05-01",
-                "end_date": "2026-07-31",
-                "months": ["2026-05", "2026-06", "2026-07"],
-                "currency": "HKD",
-                "categories": [],
-                "source_transaction_count": 0,
-            }
+    from vestry.vql.parameters import Health
 
-    repository = _Repo()
-
-    def repository_factory(*, market_data_provider):
-        del market_data_provider
-        return repository
-
-    monkeypatch.setattr(
-        budget_handlers_module,
-        "make_actor_financial_repository",
-        repository_factory,
-    )
-    handler = budget_handlers_module.build_budget_handlers(
-        CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-    )["budget_history_read"]
-
-    result = await handler({"as_of": "2026-08-20", "months": 3})
-
-    assert repository.received == (3, date(2026, 8, 20))
-    assert result["query_scope"]["tool_name"] == "budget_history_read"
-    assert result["query_scope"]["ledger_id"] == "ledger-budget"
+    with pytest.raises(ValidationError):
+        Health.model_validate({"as_of": "2026-10-15", "period": window})
 
 
 @pytest.mark.asyncio

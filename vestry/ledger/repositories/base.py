@@ -16,7 +16,7 @@ from vestry.config import settings
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import LedgerModel
-from vestry.ledger.tenancy import get_ledger_owner_user_id
+from vestry.ledger.tenancy import get_ledger_owner_user_id, get_resolved_ledger
 
 
 class AmbiguousLedgerStateError(RuntimeError):
@@ -114,6 +114,10 @@ class LedgerRepositoryBase:
         ID, zero ledgers creates the singleton and more than one fails closed.
         """
         explicit = self._coerce_uuid(self._ledger_id)
+        if resolved := get_resolved_ledger(self._owner_user_id):
+            if explicit is not None and explicit != resolved.ledger_id:
+                raise ValueError("Ledger not found")
+            return resolved.ledger_id
         existing = await self._find_existing_ledger(session, explicit)
         if existing is not None:
             return existing.id
@@ -127,9 +131,7 @@ class LedgerRepositoryBase:
                 reporting_currency=settings.default_reporting_currency,
                 owner_user_id=self._owner_user_id,
             )
-            .on_conflict_do_nothing(
-                constraint="uq_ledgers_owner_user_id_singleton"
-            )
+            .on_conflict_do_nothing(constraint="uq_ledgers_owner_user_id_singleton")
             .returning(LedgerModel.id)
         )
         created_id = await session.scalar(create_singleton)

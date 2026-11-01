@@ -20,13 +20,12 @@ function migrate(value: string | null, version: string | null = null) {
 
 describe('DeepSeek model preference migration', () => {
   it.each([
-    ['deepseek-v4-flash-effort-none', 'deepseek-flash-effort-low'],
+    ['deepseek-v4-flash-effort-none', 'deepseek-flash-effort-none'],
     ['deepseek-v4-flash-effort-low', 'deepseek-flash-effort-low'],
     ['deepseek-v4-flash-effort-medium', 'deepseek-flash-effort-high'],
     ['deepseek-v4-flash-effort-high', 'deepseek-flash-effort-high'],
     ['deepseek-v4-flash-effort-xhigh', 'deepseek-flash-effort-high'],
     ['deepseek-v4-flash-effort-max', 'deepseek-flash-effort-max'],
-    ['deepseek-v4-pro-effort-none', 'deepseek-v4-pro-effort-low'],
     ['deepseek-v4-pro-effort-medium', 'deepseek-v4-pro-effort-high'],
     ['deepseek-v4-pro-effort-xhigh', 'deepseek-v4-pro-effort-high'],
   ])('rewrites %s to %s', (legacy, canonical) => {
@@ -38,16 +37,17 @@ describe('DeepSeek model preference migration', () => {
 
   it('leaves canonical and unrelated values unchanged', () => {
     expect(migrate('deepseek-flash-effort-max').migrated).toBe('deepseek-flash-effort-max')
+    expect(migrate('deepseek-v4-pro-effort-none').migrated).toBe('deepseek-v4-pro-effort-none')
     expect(migrate('glm-thinking').migrated).toBe('glm-thinking')
     expect(migrate(null).migrated).toBeNull()
   })
 
   it('canonicalizes a restored legacy value before reaffirming the audit marker', () => {
-    const result = migrate('deepseek-v4-pro-effort-none', '1')
+    const result = migrate('deepseek-v4-pro-effort-medium', '1')
 
-    expect(result.migrated).toBe('deepseek-v4-pro-effort-low')
+    expect(result.migrated).toBe('deepseek-v4-pro-effort-high')
     expect(result.writes).toEqual([
-      ['model', 'deepseek-v4-pro-effort-low'],
+      ['model', 'deepseek-v4-pro-effort-high'],
       ['model:deepseek-reasoning-schema', '3'],
     ])
   })

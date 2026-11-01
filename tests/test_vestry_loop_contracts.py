@@ -9,6 +9,7 @@ from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import AttributionIssue
 from vestry.attribution.run import AttributionRun
 from vestry.runtime.contracts import RunError, RunOutput, WorkActivityEvent
+from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.models import (
     AgentOutcome,
@@ -142,6 +143,9 @@ def test_turn_context_and_model_outputs_are_deeply_immutable() -> None:
     )
     emitter = RunEventEmitter(run_id=request.run_id)
     context = TurnExecutionContext(
+        tool_pool_request=TurnContextSnapshot.from_turn_request(
+            request
+        ).tool_pool_request(),
         request=request,
         provider=_provider(),
         emitter=emitter,

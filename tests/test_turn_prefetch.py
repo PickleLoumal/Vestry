@@ -284,7 +284,8 @@ async def test_disabled_classifier_fails_closed_without_provider_request(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("query", ["好了", "done", "okay", "Just checking in with you"])
 async def test_context_dependent_small_talk_retains_agentic_history(
-    monkeypatch: pytest.MonkeyPatch, query: str,
+    monkeypatch: pytest.MonkeyPatch,
+    query: str,
 ) -> None:
     client = _FakeClassifierClient(
         {"route": "direct", "skills": ["budget-reallocation"]}
@@ -509,3 +510,20 @@ async def test_disabled_mission_preserves_skill_preparation(monkeypatch):
     assert plan.execution_kind is TurnExecutionKind.CHAT
     assert plan.recommended_skill_ids == ("cashflow",)
     assert plan.classifier_used
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("query", ["全面分析我的财物状况", "帮我还信用卡", "好了"])
+async def test_unlimited_enters_agent_without_unused_classifier(monkeypatch, query):
+    client = _FakeClassifierClient({"route": "agentic", "skills": ["budget"]})
+    _wire_classifier(monkeypatch, client, manifests=[_manifest("budget")])
+    prefetch = TurnPrefetch.start(
+        request=_request(query), provider_registry=object(), unlimited=True
+    )
+    plan = await prefetch.collect()
+    await prefetch.close()
+    assert plan.route is TurnRoute.AGENTIC
+    assert plan.recommended_skill_ids == ()
+    assert plan.classifier_used is False
+    assert plan.classifier_latency_ms == 0
+    assert client.calls == []

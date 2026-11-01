@@ -50,12 +50,7 @@ import {
   isBalanceReconciliationTransaction,
 } from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableRow,
-} from '@/components/ui/table'
+import { Table, TableBody, TableCell, TableRow } from '@/components/ui/table'
 import { useCategories } from '@/features/categories/hooks'
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
@@ -507,7 +502,9 @@ function StatementActivityGroup({
 
 export function AccountDetailPage() {
   const [detailView, setDetailView] = useState<'overview' | 'history'>('overview')
-  const [periodControlsContainer, setPeriodControlsContainer] = useState<HTMLDivElement | null>(null)
+  const [periodControlsContainer, setPeriodControlsContainer] = useState<HTMLDivElement | null>(
+    null
+  )
   const { id } = useParams<{ id: string }>()
   const { scrollRef, minHeight, preserveScrollRange, releaseUnusedScrollRange } =
     useStatementScrollRange(`${id}:${detailView}`)
@@ -1037,13 +1034,13 @@ export function AccountDetailPage() {
                 {isSystemAccount && account.type === 'asset' ? (
                   <div className="mb-4 max-w-sm">
                     <AccountLiquidityField
-                      value={account.liquidity_class ?? 'unclassified'}
+                      value={account.is_liquid}
                       disabled={updateAccount.isPending}
-                      onChange={async (liquidityClass) => {
+                      onChange={async (isLiquid) => {
                         try {
                           await updateAccount.mutateAsync({
                             accountId: account.id,
-                            data: { liquidity_class: liquidityClass },
+                            data: { is_liquid: isLiquid },
                           })
                           await invalidateLedgerDerivedQueries(queryClient)
                         } catch (error) {
@@ -1337,7 +1334,8 @@ export function AccountDetailPage() {
                                           statement={statement}
                                           currency={account.currency_code}
                                           onMakePayment={
-                                            paymentStatementId && statement.id === paymentStatementId
+                                            paymentStatementId &&
+                                            statement.id === paymentStatementId
                                               ? () => openPayDialog(statement)
                                               : undefined
                                           }
@@ -1591,7 +1589,6 @@ export function AccountDetailPage() {
                   }}
                   formatManualCloseDate={formatTimelineDateLabel}
                 />
-
 
                 <BalanceReconciliationDialog
                   open={balanceEditOpen}

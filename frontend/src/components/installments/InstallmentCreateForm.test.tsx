@@ -16,7 +16,7 @@ const ACCOUNTS: AccountResponse[] = [
     name: 'Pluse HKD',
     type: 'credit_card',
     currency_code: 'HKD',
-    account_role: 'credit_card',
+
   } as AccountResponse,
 ]
 const CATEGORIES: CategoryResponse[] = [

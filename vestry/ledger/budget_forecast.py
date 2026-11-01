@@ -7,6 +7,8 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
+from pydantic_core import to_jsonable_python
+
 from vestry.ledger.budget_pace import BudgetHistoryMonth, BudgetPaceCalculator
 from vestry.ledger.currencies import quantize_currency_amount
 
@@ -31,6 +33,7 @@ def budget_scope_forecast(
     transactions. Known pending occurrences enter once, on their due dates;
     an unspent fixed allowance is a reserve, not an additional obligation.
     """
+    arguments = to_jsonable_python(dict(locals()))
     days = (period_end - period_start).days + 1
     if days <= 0:
         raise ValueError("budget forecast requires a nonempty period")
@@ -56,10 +59,8 @@ def budget_scope_forecast(
         )
     daily = list(daily_spend) if valid_daily else None
 
-    def money(value: Decimal | None) -> float | None:
-        return (
-            None if value is None else float(quantize_currency_amount(value, currency))
-        )
+    def money(value: Decimal | None) -> Decimal | None:
+        return None if value is None else quantize_currency_amount(value, currency)
 
     fixed = (
         list(daily_fixed_spend)
@@ -118,6 +119,10 @@ def budget_scope_forecast(
     if pending is None and state == "current" and pace["health"] == "on_track":
         # Missing schedule/FX evidence cannot certify a favorable outcome.
         pace["health"] = "unknown"
+    pace["calculation"] = {
+        "evaluator_version": "budget-forecast-v1",
+        "arguments": arguments,
+    }
     projected = pace["projected_month_end_amount"]
     status = {
         "no_budget": "no_budget",

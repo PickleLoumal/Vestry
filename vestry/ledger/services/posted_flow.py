@@ -8,7 +8,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from sqlalchemy import select
+from sqlalchemy import Boolean, and_, case, func, or_, select, type_coerce
 
 from vestry.ledger.models import JournalEntryModel, PostingModel
 
@@ -46,33 +46,48 @@ class PostedFlow:
     category_snapshot: dict[str, object] | None = None
 
 
-def classify_posted_flow(
-    *,
-    entry_kind: str,
-    posting_role: str,
-    amount_signed: Decimal,
-) -> FlowType | None:
-    """Map a validated Posting to cash-flow semantics in exactly one place."""
-    kind = (entry_kind or "").strip().lower()
-    role = (posting_role or "").strip().lower()
-    if role == "transfer_fee":
-        return "expense" if amount_signed < 0 else None
-    if kind == "income" and role == "primary":
-        return "income" if amount_signed > 0 else None
-    if kind in _EXPENSE_ENTRY_KINDS and role in {"settlement", "fx_fee"}:
-        return "expense" if amount_signed < 0 else None
-    return None
+def posted_flow_type(entry_kind, posting_role, amount_signed):
+    """Canonical economic classification of validated journal postings."""
+    return case(
+        (and_(posting_role == "transfer_fee", amount_signed < 0), "expense"),
+        (
+            and_(entry_kind == "income", posting_role == "primary", amount_signed > 0),
+            "income",
+        ),
+        (
+            and_(
+                entry_kind.in_(_EXPENSE_ENTRY_KINDS),
+                posting_role.in_(("settlement", "fx_fee")),
+                amount_signed < 0,
+            ),
+            "expense",
+        ),
+    )
 
 
-async def load_posted_flows(
+def posted_flow_relation(
     *,
-    session,
     ledger_id: uuid.UUID,
     start_date: date | None = None,
     end_date: date | None = None,
     account_id: uuid.UUID | None = None,
-) -> list[PostedFlow]:
-    """Load current posted effects; no aggregate or compatibility projection reads."""
+    flow_type: FlowType | None = None,
+    economic_only: bool = False,
+    tags: tuple[str, ...] = (),
+    tag_operator: Literal["any", "not"] = "any",
+    respect_budget_exclusion: bool = False,
+    respect_ei_exclusion: bool = False,
+):
+    """Prepare current economic effects without transferring posting rows.
+
+    Financial, budget and goal callers compose this same SELECT. Selection is
+    part of the source expression, before currency projection or aggregation.
+    """
+    classification = posted_flow_type(
+        JournalEntryModel.entry_kind,
+        PostingModel.posting_role,
+        PostingModel.amount_signed,
+    )
     statement = (
         select(
             JournalEntryModel.transaction_id,
@@ -80,7 +95,6 @@ async def load_posted_flows(
             JournalEntryModel.occurred_at,
             JournalEntryModel.description,
             JournalEntryModel.entry_kind,
-            JournalEntryModel.primary_category_id,
             JournalEntryModel.tags,
             JournalEntryModel.exclude_from_budget,
             JournalEntryModel.exclude_from_ei,
@@ -88,8 +102,11 @@ async def load_posted_flows(
             PostingModel.account_id,
             PostingModel.amount_signed,
             PostingModel.currency,
-            PostingModel.category_id.label("posting_category_id"),
+            func.coalesce(
+                PostingModel.category_id, JournalEntryModel.primary_category_id
+            ).label("category_id"),
             PostingModel.category_snapshot,
+            classification.label("flow_type"),
         )
         .select_from(PostingModel)
         .join(
@@ -109,32 +126,43 @@ async def load_posted_flows(
         statement = statement.where(JournalEntryModel.occurred_at <= end_date)
     if account_id is not None:
         statement = statement.where(PostingModel.account_id == account_id)
+    if flow_type is not None:
+        statement = statement.where(classification == flow_type)
+    elif economic_only:
+        statement = statement.where(classification.is_not(None))
+    if tags:
+        matches = posted_tags_match(JournalEntryModel.tags, tags)
+        statement = statement.where(~matches if tag_operator == "not" else matches)
+    if respect_budget_exclusion:
+        statement = statement.where(JournalEntryModel.exclude_from_budget.is_(False))
+    if respect_ei_exclusion:
+        statement = statement.where(JournalEntryModel.exclude_from_ei.is_(False))
+    return statement
 
-    rows = (await session.execute(statement)).all()
-    flows: list[PostedFlow] = []
-    for row in rows:
-        amount_signed = Decimal(str(row.amount_signed))
-        flows.append(
-            PostedFlow(
-                transaction_id=row.transaction_id,
-                journal_entry_id=row.journal_entry_id,
-                occurred_at=row.occurred_at,
-                description=str(row.description or ""),
-                entry_kind=str(row.entry_kind),
-                posting_role=str(row.posting_role),
-                account_id=row.account_id,
-                amount_signed=amount_signed,
-                currency=str(row.currency),
-                category_id=row.posting_category_id or row.primary_category_id,
-                category_snapshot=row.category_snapshot,
-                tags=tuple(row.tags or ()),
-                exclude_from_budget=bool(row.exclude_from_budget),
-                exclude_from_ei=bool(row.exclude_from_ei),
-                flow_type=classify_posted_flow(
-                    entry_kind=str(row.entry_kind),
-                    posting_role=str(row.posting_role),
-                    amount_signed=amount_signed,
-                ),
-            )
+
+def posted_tags_match(column, tags):
+    """One tag predicate for source selection and grouped financial projections."""
+    from vestry.ledger.tag_query import (
+        CANONICAL_LEDGER_TAGS,
+        TAG_QUERY_UNTAGGED,
+        business_tag_literals_for_filter,
+    )
+
+    selected = []
+    for tag in tags:
+        labels = (
+            CANONICAL_LEDGER_TAGS
+            if tag.casefold() == TAG_QUERY_UNTAGGED.casefold()
+            else business_tag_literals_for_filter(tag)
         )
-    return flows
+        match = or_(False, *(column.contains([label]) for label in labels))
+        selected.append(
+            ~match if tag.casefold() == TAG_QUERY_UNTAGGED.casefold() else match
+        )
+    return type_coerce(or_(*selected), Boolean)
+
+
+async def load_posted_flows(*, session, **parameters) -> list[PostedFlow]:
+    """Materialize only the canonical selected relation for row consumers."""
+    rows = (await session.execute(posted_flow_relation(**parameters))).mappings()
+    return [PostedFlow(**{**row, "tags": tuple(row["tags"] or ())}) for row in rows]

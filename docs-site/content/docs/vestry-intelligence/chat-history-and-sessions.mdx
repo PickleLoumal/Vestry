@@ -1,7 +1,7 @@
 ---
 title: Chat history and sessions
 description: Continue, queue, steer, restore, organize, branch, archive, and delete work while understanding what is durable and what remains local.
-lastUpdated: 2026-10-17
+lastUpdated: 2026-11-01
 ---
 
 A session keeps one continuing line of work with Vestry together. It preserves the conversation, completed answers, Evidence, tool activity, permissions, and proposals needed to understand how that work developed.
@@ -71,11 +71,7 @@ Chat history is separate from Memory. History preserves how a conversation devel
 
 Switching to another session does not stop the active turn. Vestry can continue the server-owned work and show the session as **Running** in the sidebar.
 
-A temporary network interruption also does not require the completed part of the turn to be sent again. The main transcript is committed as canonical turn and item records. Live delivery and reconnect replay project those same records, so one accepted user item, tool row, answer, and terminal state do not become parallel copies after recovery.
-
-Long-running tools can publish ordered progress from durable, idempotent checkpoints before the provider finishes. A checkpoint records committed work; it is not itself permission for an ordinary write tool to expose a half-finished mutation. When a supported tool resumes, it continues from the saved frontier instead of intentionally repeating an accepted action.
-
-The Working timeline coalesces high-frequency progress while preserving causal order, stable tool-row identity, and terminal states. Unchanged completed rows remain settled instead of being remounted for every streamed update. Runtime events can still support progress, accounting, and other sidecars, but the canonical turn/item transcript owns the visible live-and-restored conversation.
+After a temporary connection loss, reopen the same session and inspect its current activity and saved results. Completed work can be restored without resending the original instruction. If recovery reports a failure, check what committed before retrying.
 
 Use **Stop** when you intend to cancel the active execution. Leaving the session and stopping the turn are different actions.
 
@@ -119,28 +115,15 @@ A tool permission request pauses the current turn at a controlled boundary. Appr
 
 Vestry saves the continuation state needed to resume after the decision. Work and tool results already committed before the pause are not supposed to run again. If Vestry cannot safely recover that continuation, it fails the turn instead of knowingly repeating a completed side effect.
 
-The resumed request restores deterministic tool discovery and merges into the existing tool frontier. It should not create a duplicate tool row, call, result, answer, or business action merely because the permission decision arrived after a reconnect.
-
 This distinction is separate from proposal approval. Tool permission authorizes a capability to run. A proposal decision authorizes, rejects, or edits the resulting product change. See the documentation for the feature that owns that proposal for its complete workflow.
 
 ## Reopen a session
 
 Select a session from the sidebar to restore its active conversation in chronological order.
 
-Sessions are rebuilt from the same canonical turn and item records used for live presentation. Legacy history was materialized into that contract during migration and is not selected as a second runtime history source.
+Reopening a session restores its saved requests, tool activity, completed answers, and Evidence. Current proposal states are refreshed from their owning records.
 
-The replay restores:
-
-- requests on the active branch;
-- canonical answers;
-- Evidence and verification controls;
-- tool and permission history;
-- proposals associated with those answers;
-- completion or failure state.
-
-The server-owned active-turn snapshot is restored at the same replay boundary. A turn that already completed, failed, or was interrupted cannot become Running again merely because an older event arrives after reconnect.
-
-Locally queued follow-ups are then reconciled beside the restored server transcript. A queue row whose canonical user item already committed is retired instead of being submitted twice.
+A completed or failed turn retains that outcome. Waiting local messages are reconciled with the restored conversation; an already accepted message is not submitted again.
 
 Reopening restores saved work. It does not rerun the analysis. Ask a new question or regenerate the relevant answer when you need current ledger data, refreshed web information, or a different assumption.
 
@@ -166,11 +149,9 @@ The transcript you can reopen is not identical to the bounded context sent to th
 
 In a long session, Vestry can compact older model-facing material into a checkpoint. The checkpoint preserves the objective, relevant earlier work, unresolved items, and recent conversation needed to continue. Compaction does not create a new session and does not, by itself, remove the visible transcript.
 
-The active request—not an older superseded request—owns the compacted turn. Vestry retains the current model and reasoning choice, committed tool state, permission continuation, business context, and the complete Evidence ledger outside the smaller model-facing view. Large active requests are bounded without restoring an earlier objective. Visible Thinking can pause while this maintenance step runs and resume when provider work continues; that pause is not a new answer or a lost session.
+Compaction preserves the current objective, relevant results, unresolved items, and continuation state. Thinking can pause while this happens. The visible conversation remains available.
 
-One turn also pins one ledger business date from admission through tool calls, permission resumes, and final answer generation. A long-running request therefore does not silently cross into a different financial day halfway through its calculations. Starting a new turn can resolve a new business date.
-
-Provider-reported active-context usage is combined with Vestry's own additions to decide when compaction is needed. This reduces both premature compaction and late failures without changing the visible transcript. After recovery, the provider receives one coherent continuation rather than a synthesized duplicate user request or an already-consumed tool result.
+A turn keeps one ledger business date through its work and permission pauses. Start a new request when you need a fresh date or updated sources.
 
 Important instructions should still live in the appropriate durable product record or be stated again when exact wording matters. Current balances, prices, dates, and other changing facts should be read again rather than treated as permanently valid because they appeared earlier in the conversation.
 
@@ -287,7 +268,7 @@ Chat history and sources serve different purposes.
 
 A source supports a claim or value in an answer. A session preserves the conversation in which that answer was produced. Source snapshots, captured excerpts, typed Evidence, calculation inputs, scope, and verification therefore belong to the [Evidence](/docs/vestry-intelligence/evidence) model.
 
-Chat history keeps that Evidence attached to the correct canonical answer. It does not need a separate source-history model.
+Chat history keeps Evidence attached to the answer that used it. Open the answer’s Evidence controls to inspect the saved sources.
 
 ## Visible context maintenance
 

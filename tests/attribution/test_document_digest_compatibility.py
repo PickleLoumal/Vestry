@@ -66,6 +66,14 @@ def test_compatibility_does_not_accept_tampered_content(change):
         AnswerDocument.model_validate_json(json.dumps(payload))
 
 
+def test_history_decode_authenticates_content_before_semantic_validation():
+    doc = AnswerDocument.model_validate_json(json.dumps(legacy_document()))
+    assert AnswerDocument.model_validate_json(doc.model_dump_json()) == doc
+    tampered = doc.model_copy(update={"plain_text": "tampered"})
+    with pytest.raises(ValidationError, match="digest"):
+        AnswerDocument.model_validate_json(tampered.model_dump_json())
+
+
 def test_guardian_does_not_rehash_already_validated_answer(monkeypatch):
     from tests.attribution.test_validation import _compile, _draft
     from vestry.agents.guardian.agent import GuardianAgent

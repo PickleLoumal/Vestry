@@ -22,6 +22,10 @@ from vestry.presentation.routers import quant
 
 
 def repository(currency="HKD"):
+    periods = {
+        "current_period": {"start_date": "2026-10-01", "end_date": "2026-10-20"},
+        "prior_period": {"start_date": "2026-09-01", "end_date": "2026-09-20"},
+    }
     rows = [
         {
             "period": f"2026-0{month}",
@@ -42,12 +46,14 @@ def repository(currency="HKD"):
         get_cashflow_breakdowns = AsyncMock(return_value=(rows, [], [], [], []))
         get_expense_mtd_vs_prior_mtd = AsyncMock(
             return_value={
+                **periods,
                 "current_mtd_expense": Decimal("1.111"),
                 "prior_mtd_expense": Decimal("2.222"),
             }
         )
         get_income_mtd_vs_prior_mtd = AsyncMock(
             return_value={
+                **periods,
                 "current_mtd_income": Decimal("3.333"),
                 "prior_mtd_income": Decimal("4.444"),
             }

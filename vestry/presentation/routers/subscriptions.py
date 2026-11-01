@@ -17,6 +17,7 @@ from vestry.ledger.repositories.subscription import StaleSubscriptionVersionErro
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.dependencies.ledger import SubscriptionRepositoryDep
 from vestry.presentation.dependencies.providers import get_market_data_engine
+from vestry.presentation.schemas.financial_wire import financial_wire_type
 from vestry.presentation.schemas.ledger_reads import LedgerSubscriptionsReadResponse
 from vestry.presentation.schemas.subscriptions import (
     SubscriptionAppStoreLookupResponse,
@@ -77,7 +78,7 @@ async def list_subscription_occurrences(
 
 @router.get(
     "/read-summary",
-    response_model=LedgerSubscriptionsReadResponse,
+    response_model=financial_wire_type(LedgerSubscriptionsReadResponse),
 )
 async def read_subscriptions_summary(
     _current_user: CurrentUser = Depends(get_current_user),

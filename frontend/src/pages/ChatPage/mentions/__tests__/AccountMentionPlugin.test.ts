@@ -92,7 +92,9 @@ describe('AccountMentionPlugin', () => {
     expect(serialized).toBe('Pay from @Cash before rent')
   })
 
-  it('inserts a plugin as the same inline lexical mention used by body text', () => {
+  it.each([
+    ['goal', 'Goal'], ['pdf', 'PDF'], ['spreadsheets', 'Spreadsheets'],
+  ])('inserts %s as a typed inline mention', (pluginId, name) => {
     const editor = createEditor({
       namespace: 'PluginMentionTest',
       nodes: [AccountMentionNode],
@@ -100,7 +102,7 @@ describe('AccountMentionPlugin', () => {
         throw error
       },
     })
-    const goal = VESTRY_PLUGINS.find((plugin) => plugin.id === 'goal')
+    const goal = VESTRY_PLUGINS.find((plugin) => plugin.id === pluginId)
     expect(goal).toBeDefined()
     let serialized: ReturnType<typeof serializeCurrentEditor> | undefined
 
@@ -128,12 +130,12 @@ describe('AccountMentionPlugin', () => {
     )
 
     expect(serialized).toEqual({
-      query: 'Plan with @Goal next',
+      query: `Plan with @${name} next`,
       mentions: [
         {
           type: 'plugin',
-          id: 'goal',
-          label_snapshot: 'Goal',
+          id: pluginId,
+          label_snapshot: name,
         },
       ],
     })

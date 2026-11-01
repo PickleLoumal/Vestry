@@ -21,8 +21,8 @@ from vestry.application.services.transaction_defaults_suggestion import (
 )
 from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.domain.entities import Transaction
+from vestry.domain.fx import MissingFxRatesError
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
-from vestry.ledger.repositories.fx import MissingFxRatesError
 from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.ledger.tag_query import (
@@ -198,6 +198,7 @@ def _transaction_response(
         ),
         fx_gain_loss_currency=transaction.fx_gain_loss_currency,
         description=transaction.description,
+        notes=transaction.notes,
         transaction_date=transaction.date,
         source_account=transaction.source_account or "",
         source_account_id=transaction.source_account_id,

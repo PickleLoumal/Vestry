@@ -1,3 +1,5 @@
+import { ArrowUpRight01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import Link from "fumadocs-core/link";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
 import {
@@ -6,8 +8,6 @@ import {
   DocsPage,
   DocsTitle,
 } from "fumadocs-ui/layouts/docs/page";
-import { ArrowUpRight01Icon } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
 import { redirect, useParams } from "react-router";
 import { DocsMobileHeader } from "@/components/docs-mobile-header";
 import { DocsSidebarResizer } from "@/components/docs-sidebar-resizer";
@@ -84,36 +84,15 @@ function LearnOverview() {
     <>
       <DocsTitle className="vestry-docs-title">Learn Vestry</DocsTitle>
       <DocsBody className="vestry-docs-body vestry-learn-body">
-        <p>Welcome to Learn Vestry.</p>
         <p>
-          This course will teach you how to work with AI on financial decisions.
-          You will learn how Vestry finds the right context, uses financial
-          tools, supports important claims, and keeps action under your control.
-        </p>
-        <p>Imagine you are deciding whether to fund a major plan. You could:</p>
-        <ol>
-          <li>
-            Ask a general AI model to help you think through the decision.
-          </li>
-          <li>
-            Inspect your financial apps and assemble the numbers yourself.
-          </li>
-          <li>
-            Ask Vestry to connect the decision to your financial records,
-            calculations, and constraints.
-          </li>
-        </ol>
-        <p>
-          Each approach gives you a different kind of help. A general model can
-          explore the question, but it does not know your current financial
-          state. Financial software can show accurate records, but you still
-          have to connect them to the decision. Vestry brings the reasoning and
-          financial work together.
+          Learn to make financial decisions with Vestry: establish reliable
+          inputs, compare scenarios, inspect Evidence, and verify the changes
+          you authorize.
         </p>
         <p>
-          To use that well, it helps to understand what comes from the model,
-          what comes from your ledger, why Vestry calls tools, how evidence is
-          attached, and when a suggestion becomes a proposal.
+          Follow the course in order or choose a lesson for your current task.
+          Practical workflows include monthly reviews, credit-card statements,
+          Gmail receipts, and editable workbooks.
         </p>
         <p>
           The first chapter builds that mental model. The second follows one
@@ -143,7 +122,8 @@ function LearnOverview() {
                       <strong>{lesson.title}</strong>
                       <span>{lesson.description}</span>
                     </span>
-                    <HugeiconsIcon icon={ArrowUpRight01Icon}
+                    <HugeiconsIcon
+                      icon={ArrowUpRight01Icon}
                       className="vestry-learn-lesson-arrow"
                       size={17}
                       strokeWidth={1.6}

@@ -532,14 +532,16 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     expect(result.current.composerFocusKey).toBeGreaterThan(0)
   })
 
-  it('restores a plugin prompt as a typed mention while keeping the visual label separate', async () => {
+  it.each([
+    ['goal', 'Goal'], ['pdf', 'PDF'], ['spreadsheets', 'Spreadsheets'],
+  ])('restores %s as a typed plugin mention from its prompt', async (pluginId, name) => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'old-session'
-    const prefill = '@Goal I want to buy a house within five years'
+    const prefill = `@${name} Help me with this file`
 
     const prefillWrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={queryClient}>
         <MemoryRouter
-          initialEntries={[`/chat?new=1&prefill=${encodeURIComponent(prefill)}&plugin=goal`]}
+          initialEntries={[`/chat?new=1&prefill=${encodeURIComponent(prefill)}&plugin=${pluginId}`]}
         >
           <ChatStreamProvider>{children}</ChatStreamProvider>
         </MemoryRouter>
@@ -552,7 +554,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     await waitFor(() => {
       expect(result.current.input).toBe(prefill)
       expect(result.current.mentions).toEqual([
-        { type: 'plugin', id: 'goal', label_snapshot: 'Goal' },
+        { type: 'plugin', id: pluginId, label_snapshot: name },
       ])
     })
     expect(result.current.sessionId).not.toBe('old-session')

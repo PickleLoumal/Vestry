@@ -12,7 +12,7 @@ tools, then derive temporary analytics in the owned Python analysis runtime.
 - Use `analysis_exec` for returns, volatility, covariance, drawdowns, rolling
   statistics, transformations, and requested artifacts.
 
-Use the `analysis_exec` tool contract and the always-loaded Evidence authoring contract for inputs, calculations, results, and citations.
+Use the `analysis_exec` tool contract for inputs, calculations, results, and citations.
 
 See `references/api_reference.md` for routing and series semantics. Analysis has
 no source-fetching or private-data role.

@@ -1317,3 +1317,54 @@ it('copies the server money presentation from historical evidence without changi
   await waitFor(() => expect(copyTextMock).toHaveBeenCalledWith('Expenses: 31,701.46 HKD/月.'))
   expect(answer.document.plain_text).toBe('Expenses: HKD 31,701.46/月.')
 })
+
+
+it('keeps the same evidence row mounted while counts advance and flags settle', () => {
+  const message = buildMessage({ isLoading: true, streamComplete: false, content: '' })
+  const onDecision = vi.fn()
+  const view = (checked: number, completed = false) => (
+    <StructuredStrategistRow
+      msg={{ ...message, runTimeline: [{
+        kind: 'work_activity', itemId: 'checking-run', activityKey: 'checking_evidence',
+        status: completed ? 'completed' : 'started',
+        metadata: {
+          checked_mention_count: checked, total_mention_count: 40,
+          ...(completed ? { verification_status: 'flagged' } : {}),
+        },
+      }] }}
+      onToolPermissionDecision={onDecision}
+      showLogo={false}
+    />
+  )
+  const { container, rerender } = render(view(3))
+  const row = container.querySelector('[data-run-timeline-item="work_activity"]')
+  expect(row).toHaveTextContent('Evidence checking 3/40')
+  rerender(view(5))
+  expect(row).toHaveTextContent('Evidence checking 5/40')
+  rerender(view(40, true))
+  expect(row).toHaveTextContent('Evidence checked 40/40 · Issues flagged')
+  expect(container.querySelectorAll('[data-run-timeline-item="work_activity"]')).toHaveLength(1)
+  expect(container.querySelector('[data-run-timeline-item="work_activity"]')).toBe(row)
+})
+
+
+it('shows private answer generation immediately and replaces it with checking in place', () => {
+  const message = buildMessage({
+    isLoading: true, streamComplete: false, content: '',
+    document: null, attribution: null,
+  })
+  const { container, rerender, onToolPermissionDecision } = renderRow(message)
+  const row = container.querySelector('[data-run-timeline-item="work_activity"]')
+  expect(row).toHaveTextContent('Preparing answer')
+  rerender(<StructuredStrategistRow msg={{ ...message, runTimeline: [{
+    kind: 'work_activity', itemId: 'run-1:checking-evidence',
+    activityKey: 'checking_evidence', status: 'started',
+    metadata: { checked_mention_count: 3, total_mention_count: 40 },
+  }] }} onToolPermissionDecision={onToolPermissionDecision} showLogo={false} />)
+  expect(container.querySelector('[data-run-timeline-item="work_activity"]')).toBe(row)
+  expect(row).toHaveTextContent('Evidence checking 3/40')
+  expect(screen.queryByText('Preparing answer')).not.toBeInTheDocument()
+  rerender(<StructuredStrategistRow msg={{ ...message, answerItemId: undefined }}
+    onToolPermissionDecision={onToolPermissionDecision} showLogo={false} />)
+  expect(container.querySelector('[data-run-timeline-item="work_activity"]')).toBeNull()
+})

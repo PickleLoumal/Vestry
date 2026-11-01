@@ -10,11 +10,13 @@ import type { LedgerCardStatementObligationDetailAmountKind } from './ledgerCard
 export interface LedgerCardStatementObligationDetail {
   statement_id: string
   source_status: string
-  settlement_remaining_due: number
-  remaining_due: number
-  statement_balance?: number | null
-  minimum_payment_due?: number | null
-  paid_amount?: number | null
+  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
+  settlement_remaining_due: string
+  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
+  remaining_due: string
+  statement_balance?: string | null
+  minimum_payment_due?: string | null
+  paid_amount?: string | null
   closing_date?: string | null
   is_confirmed: boolean
   cycle_state?: string | null
