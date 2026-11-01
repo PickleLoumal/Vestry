@@ -336,7 +336,10 @@ def provider_message_content_from_chat_input(
         )
         if item.get("table") is not None:
             attachments.append(
-                "  Table metadata: " + json.dumps(item["table"], ensure_ascii=False)
+                "  Table metadata (CSV read_options are pyarrow.csv "
+                "ReadOptions/ParseOptions/ConvertOptions; apply all three when "
+                "loading, then use .to_pandas() if needed): "
+                + json.dumps(item["table"], ensure_ascii=False)
             )
     attachment_context = (
         "\n\nAttached workspace files:\n" + "\n".join(attachments)

@@ -14,7 +14,10 @@ from vestry.analysis_runtime.workspace_store import AnalysisWorkspaceStore
 from vestry.runtime.transcript_items import provider_message_content_from_chat_input
 
 
-def test_csv_structure_survives_staging_without_inlining_or_changing_rows(tmp_path):
+@pytest.mark.asyncio
+async def test_csv_structure_survives_staging_without_inlining_or_changing_rows(
+    tmp_path,
+):
     stream = StringIO()
     stream.write("Exported measurements\n")
     writer = csv.writer(stream, lineterminator="\n")
@@ -39,16 +42,53 @@ def test_csv_structure_survives_staging_without_inlining_or_changing_rows(tmp_pa
     _, handle = store.open_session_data_file("session-table", binding.source_id)
     with handle:
         assert handle.read() == original
-    path = tmp_path / "session-table/staging/files/table.csv"
-    options = table["read_options"]
-    read = pcsv.read_csv(
-        path,
-        read_options=pcsv.ReadOptions(**options["read_options"]),
-        parse_options=pcsv.ParseOptions(**options["parse_options"]),
-        convert_options=pcsv.ConvertOptions(**options["convert_options"]),
+    store.commit_staged_session_data_files(
+        "session-table", source_ids=frozenset({binding.source_id})
     )
-    assert read.num_rows == 2000
-    assert read["note"][0].as_py() == records[0][2]
+    from vestry.analysis_runtime import (
+        AnalysisExecRequest,
+        AnalysisWorkspaceScope,
+        AnalysisWorkspaceService,
+        resolve_native_analysis_sandbox,
+    )
+
+    service = AnalysisWorkspaceService(
+        tmp_path, execution_policy=AnalysisExecutionPolicy()
+    )
+    await service.initialize(resolve_native_analysis_sandbox())
+    try:
+        result = await service.analysis_exec(
+            AnalysisExecRequest(
+                workspace_scope=AnalysisWorkspaceScope(
+                    workspace_id="read-table",
+                    session_scope_id="session-table",
+                    ledger_scope_id="ledger",
+                ),
+                command="""python - <<'PY'
+import json, os
+from pathlib import Path
+import pyarrow.csv as csv
+root = Path(os.environ['VESTRY_DATA_DIR'])
+binding, = json.loads((root / '_manifest.json').read_text())['files']
+options = binding['metadata']['table']['read_options']
+frame = csv.read_csv(
+    root / binding['relative_path'],
+    read_options=csv.ReadOptions(**options['read_options']),
+    parse_options=csv.ParseOptions(**options['parse_options']),
+    convert_options=csv.ConvertOptions(**options['convert_options']),
+).to_pandas()
+assert list(frame.columns) == ['record', 'value', 'note']
+assert frame['value'].iloc[0] == '12.30'
+assert frame['note'].iloc[0] == 'Quoted "value",\\nnext line'
+print(len(frame))
+PY""",
+                yield_time_ms=10000,
+            )
+        )
+        assert result.status == "succeeded", result.stderr.text
+        assert result.stdout.text.strip() == "2000"
+    finally:
+        await service.aclose()
     content = provider_message_content_from_chat_input(
         [{"type": "file", "relativePath": binding.relative_path, "table": table}],
         fallback_text="Analyze these measurements",

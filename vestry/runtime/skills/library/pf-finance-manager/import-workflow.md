@@ -4,8 +4,12 @@
 For statement/CSV imports, follow this single workflow. The per-spend default
 lookup below applies only to manually described transactions.
 
-1. Read the attachment once with `analysis_exec`, parse the requested date/range,
-   and register a normalized JSON transaction artifact. Inspect account names,
+1. Load the attachment with `analysis_exec` using its supplied table reader
+   options from the attachment metadata or `$VESTRY_DATA_DIR/_manifest.json`.
+   These preserve the actual header row, delimiter, quoting and lexical values;
+   default `pandas.read_csv` options do not replace them. If profiling failed,
+   inspect the raw structure before selecting columns. Normalize the requested
+   date/range and register a JSON transaction artifact. Inspect account names,
    occurrence IDs, transaction types, refunds and recurring-charge evidence in
    that pass. Keep the original product/service/purpose, counterparty and occasion
    evidence in each row's `notes`; a short display description is not a substitute.

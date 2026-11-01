@@ -2,7 +2,7 @@
 name: pf-finance-manager
 display_name: Finance manager
 domain: personal_finance
-version: "20"
+version: "21"
 priority: 80
 description: "Analyze personal spending, budget variance, cash-flow reconciliation and payment coverage from canonical ledger facts."
 when_to_use: "Cash flow, budgets, bills and transaction imports."
