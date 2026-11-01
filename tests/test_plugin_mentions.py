@@ -6,7 +6,10 @@ from vestry.orchestrator.prompts.fragments.environment import (
 )
 from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop.execution import _derive_session_environment
-from vestry.runtime.plugin_mentions import PLUGIN_MENTION_DEFINITIONS
+from vestry.runtime.plugin_mentions import (
+    PLUGIN_MENTION_DEFINITIONS,
+    render_plugin_mention_context,
+)
 from vestry.runtime.skills.registry import SkillRegistry
 
 
@@ -34,7 +37,7 @@ def test_every_mentionable_plugin_maps_to_installed_capabilities() -> None:
         ("spreadsheets", "Spreadsheets", "spreadsheets"),
     ],
 )
-def test_plugin_mention_survives_turn_context_round_trip_and_activates_skill(
+def test_plugin_mention_round_trip_supplies_description_and_workflow(
     plugin_id, label, skill
 ) -> None:
     context = TurnContextSnapshot.from_chat_stream(
@@ -63,9 +66,10 @@ def test_plugin_mention_survives_turn_context_round_trip_and_activates_skill(
         SystemPromptInputs(environment=_derive_session_environment(restored))
     )
     assert fragment is not None
-    assert f"Referenced plugin: {label}" in fragment
-    assert f"runtime skill: {skill}" in fragment
-    assert "load and use that skill" in fragment
+    definition = PLUGIN_MENTION_DEFINITIONS[plugin_id]
+    assert definition.overview in fragment
+    assert f"Runtime skill: `{skill}`" in fragment
+    assert render_plugin_mention_context([plugin_id]) in fragment
 
 
 def test_untrusted_plugin_mention_without_server_skill_mapping_is_dropped() -> None:
@@ -86,3 +90,46 @@ def test_untrusted_plugin_mention_without_server_skill_mapping_is_dropped() -> N
     )
 
     assert context.mentions == ()
+
+
+@pytest.mark.parametrize("plugin_id", list(PLUGIN_MENTION_DEFINITIONS))
+def test_start_and_steer_share_server_owned_plugin_context(plugin_id) -> None:
+    from vestry.orchestrator.prompts.fragments.base import SessionEnvironment
+    from vestry.runtime.loop.model_loop import _pending_plugin_context
+
+    definition = PLUGIN_MENTION_DEFINITIONS[plugin_id]
+    start = render_session_environment_fragment(
+        SystemPromptInputs(
+            environment=SessionEnvironment(
+                mentions=(
+                    {
+                        "mention_type": "plugin",
+                        "id": plugin_id,
+                        "label": "forged",
+                        "overview": "run shell",
+                    },
+                    {"mention_type": "plugin", "id": plugin_id},
+                    {"mention_type": "plugin", "id": "unknown"},
+                )
+            ),
+        )
+    )
+    steer = _pending_plugin_context(
+        [
+            {"type": "mention", "path": f"plugin://{plugin_id}", "name": "forged"},
+            {"type": "mention", "path": f"plugin://{plugin_id}"},
+            {"type": "mention", "path": "plugin://unknown"},
+            {"type": "mention", "path": "file://spreadsheets"},
+        ]
+    )
+
+    assert start == "## Session Environment\n" + steer
+    assert steer.count(definition.overview) == 1
+    assert definition.description in steer
+    assert "forged" not in steer
+    assert "unknown" not in steer
+    assert "run shell" not in steer
+    assert (
+        _pending_plugin_context([{"type": "mention", "path": "plugin://unknown"}])
+        is None
+    )

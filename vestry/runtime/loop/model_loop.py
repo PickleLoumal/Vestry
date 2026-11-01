@@ -117,7 +117,7 @@ from vestry.runtime.loop_state import (
     ResponsesLoopState,
 )
 from vestry.runtime.ordered_rollout import OrderedRollout
-from vestry.runtime.plugin_mentions import get_plugin_mention
+from vestry.runtime.plugin_mentions import render_plugin_mention_context
 from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
 from vestry.runtime.run_usage import run_usage_registry
 from vestry.runtime.transcript_items import (
@@ -145,7 +145,7 @@ FrontierCompactor = Callable[
 logger = get_logger(__name__)
 
 
-def _pending_plugin_skill_instruction(
+def _pending_plugin_context(
     input_items: Sequence[Mapping[str, Any]],
 ) -> str | None:
     """Project validated plugin URIs into the active provider frontier.
@@ -154,31 +154,12 @@ def _pending_plugin_skill_instruction(
     so its plugin mentions need a frontier-local instruction. The server catalog
     remains authoritative; client labels and unknown paths are never trusted.
     """
-    definitions = []
-    seen: set[str] = set()
-    for item in input_items:
-        if item.get("type") != "mention":
-            continue
-        path = item.get("path")
-        if not isinstance(path, str) or not path.startswith("plugin://"):
-            continue
-        definition = get_plugin_mention(path.removeprefix("plugin://").strip())
-        if definition is None or definition.plugin_id in seen:
-            continue
-        seen.add(definition.plugin_id)
-        definitions.append(definition)
-    if not definitions:
-        return None
-    mappings = "\n".join(
-        f"- {definition.label}: load runtime skill `{definition.skill_name}` with Skill."
-        if definition.skill_name else
-        f"- {definition.label}: discover native plugin tools with tool_search namespace `{definition.plugin_namespace}` and use them."
-        for definition in definitions
-    )
-    return (
-        "The user explicitly mentioned these Vestry plugins:\n"
-        f"{mappings}\n"
-        "Use the referenced capabilities for this follow-up."
+    return render_plugin_mention_context(
+        path.removeprefix("plugin://").strip()
+        for item in input_items
+        if item.get("type") == "mention"
+        and isinstance(path := item.get("path"), str)
+        and path.startswith("plugin://")
     )
 
 
@@ -1430,7 +1411,7 @@ class ModelToolLoop:
             accepted = await pending_input_source()
             accepted_items: list[ModelResponseItem] = []
             for pending in accepted:
-                plugin_instruction = _pending_plugin_skill_instruction(pending.input)
+                plugin_instruction = _pending_plugin_context(pending.input)
                 text_parts = [
                     str(item.get("text", ""))
                     for item in pending.input

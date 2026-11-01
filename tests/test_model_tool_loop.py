@@ -107,16 +107,9 @@ async def test_structured_answer_request_preserves_markdown_and_follow_ups(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("plugin_id", "label", "skill"),
-    [
-        ("budget", "Budget", "budget-reallocation"),
-        ("pdf", "PDF", "pdf"),
-        ("spreadsheets", "Spreadsheets", "spreadsheets"),
-    ],
+    "plugin_id", ["budget", "pdf", "spreadsheets", "gmail", "goal"]
 )
-async def test_accepted_steer_forces_same_turn_provider_follow_up(
-    plugin_id, label, skill
-) -> None:
+async def test_accepted_steer_forces_same_turn_provider_follow_up(plugin_id) -> None:
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         RuntimeAssistantMessage,
@@ -124,6 +117,7 @@ async def test_accepted_steer_forces_same_turn_provider_follow_up(
         RuntimeTextDelta,
     )
     from vestry.runtime.loop.models import PendingTurnInput
+    from vestry.runtime.plugin_mentions import render_plugin_mention_context
 
     client = _FakeResponsesClient(
         streams=[
@@ -173,11 +167,7 @@ async def test_accepted_steer_forces_same_turn_provider_follow_up(
     assert client.create_calls[1]["input"][-2] == {
         "type": "message",
         "role": "system",
-        "content": (
-            "The user explicitly mentioned these Vestry plugins:\n"
-            f"- {label}: load runtime skill `{skill}` with Skill.\n"
-            "Use the referenced capabilities for this follow-up."
-        ),
+        "content": render_plugin_mention_context([plugin_id]),
     }
     assert client.create_calls[1]["input"][-1] == {
         "type": "message",
