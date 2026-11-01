@@ -49199,6 +49199,29 @@
               "directory"
             ],
             "title": "Entry Type"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At",
+            "description": "Last conversation update included in this source snapshot, in UTC."
           }
         },
         "additionalProperties": false,

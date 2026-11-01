@@ -124,13 +124,15 @@ it.skipIf(!cookiePath)(
 )
 
 it.skipIf(!cookiePath || !toolRunPath)(
-  'expands actual memory results from the desktop socket in the shared tool detail surface',
+  'presents actual memory results from the desktop socket as compact source actions',
   async () => {
     const run = JSON.parse(readFileSync(toolRunPath!, 'utf8'))
     const { WebSocket: NodeWebSocket } = await import('ws')
     const { ChatWsClient } = await import('@/shared/api/ws')
     const { ChatTranscriptStore } = await import('@/pages/ChatPage/chatTranscriptStore')
     const { ToolActivityRow } = await import('@/pages/ChatPage/ThinkingBlock')
+    const { UserAuthProvider } = await import('@/contexts/UserAuthContext')
+    const { ChatCsvPreviewProvider } = await import('@/pages/ChatPage/ChatCsvPreview')
     const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
     const { MemoryRouter } = await import('react-router')
     const queryClient = new QueryClient({
@@ -190,50 +192,42 @@ it.skipIf(!cookiePath || !toolRunPath)(
         const { container } = render(
           <MemoryRouter>
             <QueryClientProvider client={queryClient}>
-              <ToolActivityRow step={item.step} details={item.details} />
+              <UserAuthProvider>
+                <ChatCsvPreviewProvider sessionId={session}>
+                  <ToolActivityRow step={item.step} details={item.details} />
+                </ChatCsvPreviewProvider>
+              </UserAuthProvider>
             </QueryClientProvider>
           </MemoryRouter>
         )
-        const button = screen.getByRole('button')
-        fireEvent.click(button)
-        expect(button).toHaveAttribute('aria-expanded', 'true')
-        const panel = document.getElementById(button.getAttribute('aria-controls')!)!
-        expect(panel).toHaveAttribute('aria-hidden', 'false')
-        if (item.toolName !== 'memories_read') {
-          expect(within(panel).getByRole('table')).toHaveClass('vestry-data-table')
-          expect(container.querySelector('.vcw-tool-result-table-surface')).not.toBeNull()
+        const activity = container.querySelector('[data-memory-activity]') as HTMLElement
+        expect(activity).not.toBeNull()
+        expect(within(activity).queryByRole('table')).not.toBeInTheDocument()
+        expect(activity).not.toHaveTextContent(`Completed ${item.toolName}`)
+        expect(activity).not.toHaveTextContent(/More sources are available|Open the original conversation/)
+        const disclosure = activity.querySelector<HTMLButtonElement>('button[aria-expanded]')
+        if (disclosure) {
+          fireEvent.click(disclosure)
+          expect(disclosure).toHaveAttribute('aria-expanded', 'true')
+          const panel = document.getElementById(disclosure.getAttribute('aria-controls')!)!
+          expect(panel).toHaveAttribute('aria-hidden', 'false')
+          if (item.toolName === 'memories_list' || item.toolName === 'memories_search') {
+            const rows = original.entries ?? original.matches
+            const sourceCount = new Set(rows.map((row: any) => row.path)).size
+            expect(within(panel).queryAllByRole('listitem')).toHaveLength(Math.min(5, sourceCount))
+            if (sourceCount > 5) {
+              fireEvent.click(within(panel).getByRole('button', { name: `Show ${sourceCount - 5} more` }))
+              expect(within(panel).getAllByRole('listitem')).toHaveLength(sourceCount)
+            }
+          } else if (original.changes?.length) {
+            for (const change of original.changes) {
+              expect(within(panel).getByRole('button', { name: `Copy changes for ${change.title}` })).toBeInTheDocument()
+            }
+          }
         }
-        expect(panel).not.toHaveTextContent(`Completed ${item.toolName}`)
-        if (item.toolName === 'memories_list') {
-          for (const entry of original.entries) expect(panel).toHaveTextContent(entry.path)
-          if (!original.entries.length) expect(panel).toHaveTextContent('No files found.')
-          if (original.truncated) expect(panel).toHaveTextContent('More files available')
-        } else if (item.toolName === 'memories_search') {
-          for (const query of original.queries) expect(panel).toHaveTextContent(query)
-          for (const match of original.matches) {
-            expect(panel).toHaveTextContent(match.path)
-            expect(panel).toHaveTextContent(String(match.match_line_number))
-            expect(panel).toHaveTextContent(match.content.replace(/\s+/g, ' ').trim())
-          }
-          if (!original.matches.length) expect(panel).toHaveTextContent('No matches found.')
-          if (original.truncated) expect(panel).toHaveTextContent('More matches available')
-        } else if (item.toolName === 'memories_read') {
-          expect(within(panel).getByLabelText('Memory content')).toBeInTheDocument()
-          expect(panel).not.toHaveTextContent(/"timestamp"|"function_call"|"formula_ref"|"aliases"/)
-          if (original.path.startsWith('sessions/')) {
-            expect(within(panel).getByRole('link')).toHaveAttribute(
-              'href',
-              `/chat?session=${original.path.slice(9, -6)}`
-            )
-          }
-          if (original.truncated) expect(panel).toHaveTextContent('Showing an excerpt')
-        } else if (item.toolName === 'memories_add_ad_hoc_note') {
-          const args = item.details?.arguments as {
-            filename: string
-            note: string
-          }
-          expect(panel).toHaveTextContent(args.filename)
-          expect(panel).toHaveTextContent(args.note.replace(/\s+/g, ' ').trim())
+        for (const button of within(activity).queryAllByRole('button', { name: /^Preview / })) {
+          await waitFor(() => expect(button).not.toHaveTextContent(/\.jsonl|knowledge\//))
+          expect(button.classList).not.toContain('underline')
         }
         cleanup()
       }

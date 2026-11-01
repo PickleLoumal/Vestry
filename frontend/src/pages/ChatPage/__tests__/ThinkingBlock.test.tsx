@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import userEvent from '@testing-library/user-event'
 import { type ReactNode, createElement } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -8,6 +9,14 @@ const previewSource = vi.hoisted(() => vi.fn())
 vi.mock('../ChatCsvPreview', async (importOriginal) => ({
   ...await importOriginal<typeof import('../ChatCsvPreview')>(),
   useChatSourcePreview: () => previewSource,
+}))
+
+vi.mock('@/contexts/UserAuthContext', () => ({ useUserAuth: () => ({ me: { id: 'actor' } }) }))
+vi.mock('@/hooks/useMemoryFiles', () => ({
+  useMemoryWiki: () => ({ data: { pages: [{ id: 'goals/trip', title: '旅行计划' }] } }),
+}))
+vi.mock('@/hooks/useSessionTitles', () => ({
+  useSessionTitles: () => ({ data: { titles: { 'source-session': '分期计划与自动扣款' } } }),
 }))
 
 vi.mock('framer-motion', async (importOriginal) => {
@@ -89,7 +98,7 @@ describe('ThinkingBlock', () => {
     }))
   })
 
-  it('omits query and match-mode captions from memory search results', () => {
+  it('shows memory search as a compact action with named source links', () => {
     render(
       <ToolActivityRow
         step={{
@@ -102,6 +111,7 @@ describe('ThinkingBlock', () => {
           status: 'success',
           output: {
             queries: ['储蓄率', '旅行'],
+            truncated: true,
             match_mode: { type: 'any' },
             matches: [
               { path: 'knowledge/goals/trip.md', match_line_number: 7, content: '安排出行。' },
@@ -110,11 +120,112 @@ describe('ThinkingBlock', () => {
         }}
       />
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Executed memories_search' }))
-    expect(screen.getByRole('table', { name: 'Memory search matches' })).toHaveTextContent(
-      '安排出行。'
-    )
-    expect(screen.queryByText(/Any term|All memory files|储蓄率/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Searched for 储蓄率 · 旅行 in memory topics' }))
+    expect(screen.getByRole('button', { name: 'Preview 旅行计划' })).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Any term|knowledge\/|Match line|安排出行/)).not.toBeInTheDocument()
+    expect(screen.queryByText('More sources are available.')).not.toBeInTheDocument()
+  })
+
+  it('names the searched conversation without requiring expansion', () => {
+    render(<ToolActivityRow step={{ type: 'log', agent: 'orchestrator', action: 'Completed memories_search', metadata: { tool: 'memories_search' } }}
+      details={{ status: 'success', output: { path: 'sessions/source-session.jsonl', title: '分期计划与自动扣款', queries: ['提前还款'], matches: [] } }} />)
+    expect(screen.getByRole('button', { name: 'Searched for 提前还款 in 分期计划与自动扣款' })).toBeInTheDocument()
+  })
+
+  it('shows the canonical failure reason when a memory call is rejected before execution', () => {
+    const summary = 'Tool arguments are not valid JSON at line 1, column 10: Expecting value.'
+    render(<ToolActivityRow step={{ type: 'log', agent: 'orchestrator', action: 'Failed memories_search', metadata: { tool: 'memories_search' } }}
+      details={{ status: 'error', summary, output: { kind: 'tool_error', error: true, summary, error_code: 'tool_input_contract_invalid' } }} />)
+    expect(screen.getByRole('alert')).toHaveTextContent(summary)
+    expect(screen.queryByText('Could not complete this memory action.')).not.toBeInTheDocument()
+  })
+
+  it('does not present a queued organization job as a completed update', () => {
+    render(<ToolActivityRow step={{ type: 'log', agent: 'orchestrator', action: 'Completed memories_organize', metadata: { tool: 'memories_organize' } }}
+      details={{ status: 'success', output: { id: 'job-id', stage: 'queued' } }} />)
+    expect(screen.getByText('Memory update queued')).toBeInTheDocument()
+    expect(screen.queryByText('Updated')).not.toBeInTheDocument()
+    expect(screen.queryByText('Organized memories')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Preview / })).not.toBeInTheDocument()
+  })
+
+  it('describes a multi-conversation user-message query without exposing JSON syntax', () => {
+    render(<ToolActivityRow step={{ type: 'log', agent: 'orchestrator', action: 'Completed memories_search', metadata: { tool: 'memories_search' } }}
+      details={{ status: 'success', output: { path: ['sessions/first.jsonl', 'sessions/second.jsonl'], role: 'user', queries: [], matches: [
+        { path: 'sessions/first.jsonl', title: '预算偏好' }, { path: 'sessions/second.jsonl', title: '旅行计划' },
+      ] } }} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Searched your messages in 2 past conversations' }))
+    expect(screen.getByRole('button', { name: 'Preview 预算偏好' })).toBeInTheDocument()
+    expect(screen.queryByText(/jsonl|session_meta|"role"/)).not.toBeInTheDocument()
+  })
+
+  it('resolves a JSONL memory read to its session title and omits transport metadata', () => {
+    render(<ToolActivityRow step={{ type: 'log', agent: 'orchestrator', action: 'Completed memories_read', metadata: { tool: 'memories_read' } }}
+      details={{ status: 'success', output: {
+        path: 'sessions/source-session.jsonl', start_line_number: 1, truncated: true,
+        content: JSON.stringify({ type: 'session_meta', payload: { cwd: '/private/runtime', session_id: 'source-session' } }),
+      } }} />)
+    const source = screen.getByRole('button', { name: 'Preview 分期计划与自动扣款' })
+    expect(source).not.toHaveAttribute('title')
+    expect(screen.queryByText(/jsonl|cwd|source-session/)).not.toBeInTheDocument()
+    fireEvent.click(source)
+    expect(previewSource).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'conversation', referenceId: 'source-session' }))
+    expect(previewSource.mock.lastCall?.[0].body).toBeUndefined()
+  })
+
+  it('lists memory sources without file/type columns and opens the named conversation', () => {
+    render(<ToolActivityRow step={{ type: 'log', agent: 'orchestrator', action: 'Completed memories_list', metadata: { tool: 'memories_list' } }}
+      details={{ status: 'success', output: { path: 'sessions/', entries: [{ path: 'sessions/source-session.jsonl', entry_type: 'file' }] } }} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Browsed past conversations' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Preview 分期计划与自动扣款' }))
+    expect(previewSource).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'conversation' }))
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.queryByText(/jsonl|File|Type/)).not.toBeInTheDocument()
+  })
+
+  it('updates a memory topic with a single source action instead of a repeated summary', () => {
+    render(<ToolActivityRow step={{ type: 'log', agent: 'orchestrator', action: 'Completed memories_save_page', metadata: { tool: 'memories_save_page' } }}
+      details={{ status: 'success', summary: 'Updated installments.', output: { id: 'finance/installments', title: '分期计划', summary: 'Updated installments.', body: '记忆正文。' } }} />)
+    expect(screen.getByText('Updated')).toBeInTheDocument()
+    expect(screen.getAllByText('分期计划')).toHaveLength(1)
+    expect(screen.queryByText('Updated installments.')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Preview 分期计划' })).not.toHaveAttribute('aria-expanded')
+  })
+
+  it('does not disclose a generic result summary already used as its action label', () => {
+    const label = '用户的购机与消费分期、入账及信用卡还款口径。'
+    render(<ToolActivityRow step={{ type: 'log', agent: 'orchestrator', action: label, metadata: { tool: 'topic_summary' } }}
+      details={{ status: 'success', summary: label, output: { summary: label } }} />)
+    expect(screen.getAllByText(label)).toHaveLength(1)
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('expands a saved memory into its real diff and reopens the same revision', async () => {
+    const patch = ['diff --git a/knowledge/finance/installments.md b/knowledge/finance/installments.md',
+      '--- a/knowledge/finance/installments.md', '+++ b/knowledge/finance/installments.md',
+      '@@ -1 +1 @@', '-Original preference.', '+Corrected preference.', ''].join('\n')
+    const { container } = render(<MemoryRouter><ToolActivityRow
+      step={{ type: 'log', agent: 'orchestrator', action: 'Completed memories_save_page', metadata: { tool: 'memories_save_page' } }}
+      details={{ status: 'success', output: { id: 'finance/installments', title: '分期计划',
+        changes: [{ id: 'finance/installments', title: '分期计划', kind: 'updated', diff: patch }] } }}
+    /></MemoryRouter>)
+    const toggle = screen.getByRole('button', { name: 'Updated 分期计划' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle.querySelector('[data-vestry-icon="pencil"]')).not.toBeNull()
+    expect(within(toggle).getByText('+1')).toBeInTheDocument()
+    expect(within(toggle).getByText('−1')).toBeInTheDocument()
+    expect(within(toggle).getByText('分期计划').classList).not.toContain('underline')
+    expect(container.querySelector('diffs-container')).toBeNull()
+    fireEvent.click(toggle)
+    const diffText = () => container.querySelector('diffs-container')?.shadowRoot?.textContent
+    await waitFor(() => expect(diffText()).toContain('Corrected preference.'))
+    expect(diffText()).toContain('Original preference.')
+    expect(screen.getByRole('button', { name: 'Copy changes for 分期计划' })).toBeInTheDocument()
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(toggle)
+    await waitFor(() => expect(diffText()).toContain('Corrected preference.'))
   })
 
   it('keeps interrupted partial reasoning visible but inactive', () => {

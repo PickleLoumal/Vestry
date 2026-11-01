@@ -2,7 +2,7 @@ import { WebSearchActivity } from './WebSearchActivity'
 import { pluginForTool } from '@/lib/pluginPresentation'
 import { GmailActivity } from './GmailActivity'
 import { PdfActivity } from './PdfActivity'
-import { MemoryReadActivity } from './MemoryReadActivity'
+import { MemoryActivity } from './MemoryActivity'
 import { SkillActivity } from './SkillActivity'
 import { ClarificationActivity } from './ClarificationActivity'
 import { Shimmer } from '@/components/ai-elements/shimmer'
@@ -919,64 +919,6 @@ const standardToolTablesFromMetadata = (
   if (name === 'bookkeeping_suggest_defaults') {
     return bookkeepingTablesFromMetadata(metadata)
   }
-
-  if (name === 'memories_list' && Array.isArray(metadata.entries)) {
-    return [
-      {
-        ariaLabel: 'Memory files',
-        caption: `${toStringValue(metadata.path) ?? '.'}${metadata.truncated ? ' · More files available' : ''}`,
-        columns: [
-          { key: 'path', label: 'File' },
-          { key: 'type', label: 'Type' },
-        ],
-        emptyMessage: 'No files found.',
-        rows: toRecordArray(metadata.entries).map((entry, index) => ({
-          key: `${index}-${entry.path}`,
-          cells: {
-            path: { value: toStringValue(entry.path), format: 'text' },
-            type: textCell(entry.entry_type, 'state'),
-          },
-        })),
-      },
-    ]
-  }
-
-  if (name === 'memories_search' && Array.isArray(metadata.matches)) {
-    return [
-      {
-        ariaLabel: 'Memory search matches',
-        columns: [
-          { key: 'path', label: 'File' },
-          { key: 'line', label: 'Match line' },
-          { key: 'content', label: 'Content' },
-        ],
-        emptyMessage: 'No matches found.',
-        rows: toRecordArray(metadata.matches).map((match, index) => ({
-          key: `${index}-${match.path}-${match.match_line_number}`,
-          cells: {
-            path: { value: toStringValue(match.path), format: 'text' },
-            line: textCell(match.match_line_number),
-            content: { value: toStringValue(match.content), format: 'text' },
-          },
-        })),
-      },
-    ]
-  }
-
-  if (name === 'memories_add_ad_hoc_note' && metadata.status === 'success') {
-    const args = asRecord(metadata.arguments)
-    if (typeof args?.note === 'string') {
-      return [
-        {
-          ariaLabel: 'Saved memory',
-          caption: toStringValue(args.filename) ?? undefined,
-          columns: [{ key: 'content', label: 'Saved content' }],
-          rows: [{ key: 'note', cells: { content: { value: args.note, format: 'text' } } }],
-        },
-      ]
-    }
-  }
-
 
   if (name === 'dream_profile_snapshot_read') {
     const profile = asRecord(metadata.profile)
@@ -2821,8 +2763,8 @@ export const ToolActivityRow = memo(function ToolActivityRow(props: Parameters<t
   if (effectiveToolName?.split('.').pop() === 'Skill') {
     return <SkillActivity metadata={metadata} details={details} isActive={isActive} leadingVisual={leadingVisual} />
   }
-  if (effectiveToolName?.split('.').pop() === 'memories_read') {
-    return <MemoryReadActivity metadata={metadata} details={details} isActive={isActive} leadingVisual={leadingVisual} />
+  if (effectiveToolName?.split('.').pop()?.startsWith('memories_')) {
+    return <MemoryActivity toolName={effectiveToolName.split('.').pop()!} metadata={metadata} details={details} isActive={isActive} leadingVisual={leadingVisual} />
   }
   if (effectiveToolName?.split('.').pop() === 'pdf_read') {
     return <PdfActivity details={details} isActive={isActive} />
@@ -2856,7 +2798,9 @@ function toolResultData(
   effectiveToolName: string | null, metadata: MetadataValue, reportingCurrency: string | null,
   details: ToolActivityDetails | null, display: ToolDisplayMetadata | null, stepAction: string,
 ) {
-  const resultText = toolResultText(details, display)
+  const summary = toolResultText(details, display)
+  const rowLabel = display ? authoredToolLabel(display) : stepAction
+  const resultText = summary?.trim() === rowLabel?.trim() ? null : summary
   const toolDisplay = extractToolDisplayData(effectiveToolName, metadata, reportingCurrency ?? '')
   const sources = uniqueStrings(toStringArray(metadata.sources))
   const sourceUris = uniqueStrings(toStringArray(metadata.source_uris))

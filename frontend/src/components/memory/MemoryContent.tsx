@@ -82,7 +82,7 @@ export function readableMemory(
       }
     })
     return {
-      body: parts.join('\n\n') || 'Open the original conversation to view this source.',
+      body: parts.join('\n\n'),
     }
   }
   const frontmatter = content.match(/^---\s*\n([\s\S]*?)\n---\s*\n/)
@@ -107,5 +107,5 @@ export function MemoryContent({ content, path }: { content: string; path: string
     (_, id, label) =>
       `[${label ?? id.split('/').at(-1)?.replaceAll('-', ' ')}](/memory?topic=${encodeURIComponent(id)})`
   )
-  return <MemoryMarkdownRenderer>{linked}</MemoryMarkdownRenderer>
+  return linked ? <MemoryMarkdownRenderer>{linked}</MemoryMarkdownRenderer> : null
 }

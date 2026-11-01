@@ -13664,6 +13664,13 @@ export interface components {
              * @enum {string}
              */
             entry_type: "file" | "directory";
+            /** Title */
+            title?: string | null;
+            /**
+             * Updated At
+             * @description Last conversation update included in this source snapshot, in UTC.
+             */
+            updated_at?: string | null;
         };
         /** MemoryFileResponse */
         MemoryFileResponse: {

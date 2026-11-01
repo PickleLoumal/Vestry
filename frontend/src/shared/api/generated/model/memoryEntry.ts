@@ -10,4 +10,7 @@ import type { MemoryEntryEntryType } from './memoryEntryEntryType'
 export interface MemoryEntry {
   path: string
   entry_type: MemoryEntryEntryType
+  title?: string | null
+  /** Last conversation update included in this source snapshot, in UTC. */
+  updated_at?: string | null
 }
