@@ -1,7 +1,8 @@
 // Drive the real installed updater (Sparkle, or legacy Electron/Squirrel) without confirmation dialogs
 // in an explicitly isolated test app. Requires old/new ZIPs, blockmaps and a mounted-DMG
 // installation prepared under the external probe root, or an explicitly allowed
-// fresh internal Applications directory. All data and reports stay external.
+// fresh internal Applications directory. Ledger data and reports stay external;
+// native updater state belongs to the isolated application container.
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -102,8 +103,13 @@ const updateLog = path.join(home, 'logs/vestry-updates.log')
 const logOffset = fs.existsSync(updateLog) ? fs.statSync(updateLog).size : 0
 const readUpdateLog = () => fs.existsSync(updateLog) ? fs.readFileSync(updateLog).subarray(logOffset).toString('utf8') : ''
 const executable = execFileSync('plutil', ['-extract', 'CFBundleExecutable', 'raw', '-o', '-', path.join(appPath, 'Contents/Info.plist')], { encoding: 'utf8' }).trim()
+// launchd must open ShipIt's stdout/stderr before starting it. Relocating its
+// home to the external data volume prevents that (EPERM), so keep native helper
+// state beside the isolated app while Vestry's ledger remains in `home`.
+const nativeHome = path.join(path.dirname(appPath), '.native-home')
+fs.mkdirSync(nativeHome, { recursive: true, mode: 0o700 })
 const fd = fs.openSync(path.join(probe, 'full-electron.log'), 'a')
-const env = { ...process.env, CFFIXED_USER_HOME: home, ...(process.env.UPDATE_E2E_API_TOKEN ? { VESTRY_API_TOKEN: apiToken } : {}), CI: 'true', VESTRY_DESKTOP_HEADLESS: '1', VESTRY_DESKTOP_DATA_HOME: home, VESTRY_DESKTOP_UPDATE_E2E: '1' }
+const env = { ...process.env, CFFIXED_USER_HOME: nativeHome, ...(process.env.UPDATE_E2E_API_TOKEN ? { VESTRY_API_TOKEN: apiToken } : {}), CI: 'true', VESTRY_DESKTOP_HEADLESS: '1', VESTRY_DESKTOP_DATA_HOME: home, VESTRY_DESKTOP_UPDATE_E2E: '1' }
 // Credentials authorize only the test client, not the application or its children.
 delete env.SMOKE_ACCESS_TOKEN
 delete env.SMOKE_PASSWORD
