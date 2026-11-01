@@ -1,10 +1,10 @@
 ---
 title: AI usage and Analytics
 description: Inspect recorded requests, tokens, provider costs, and expandable request groups in one date range.
-lastUpdated: 2026-10-22
+lastUpdated: 2026-11-01
 ---
 
-Open **Settings → Analytics**. The route remains `/settings/ai-usage`. For a monthly overview and model distribution, use [Plan & usage](/docs/models-and-usage/plan-usage).
+Open **Settings → Analytics**. For a monthly overview and model distribution, use [Plan & usage](/docs/models-and-usage/plan-usage).
 
 <span id="date-ranges-and-recovery" />
 
@@ -32,13 +32,13 @@ Vestry uses provider-reported costs when available and can estimate supported re
 
 The summary and request rows distinguish available amounts from missing costs. A partially priced group is incomplete, not a fully priced group with free remaining calls. An unavailable amount is not zero. A recorded zero also does not establish that a provider's entire service is free.
 
-Costs are stored in USD and displayed using your reporting currency when a conversion is available. This display is not a provider invoice: allowances, promotions, taxes, adjustments, and provider-specific accounting may differ. Check the provider account for actual billing.
+Costs are stored in USD and displayed using your reporting currency when a conversion is available. This display is not a provider invoice: allowances, promotions, taxes, adjustments, and provider-specific accounting may differ. Recorded cost does not by itself establish a charge to your Vestry account.
 
 <span id="inspect-request-rows" />
 
 ## Recent requests
 
-The table contains **Date**, **Model**, **Tokens**, and **Cost**. The current table does not display the older shadow Credits column.
+The table contains **Date**, **Model**, **Tokens**, and **Cost**.
 
 Calls from the same run, session, provider, model, reasoning effort, and task type can be grouped. A multi-request row shows a count; select the row to expand or collapse its individual requests. Expanded dates and model names are indented, and the original calls retain their own timestamps, token counts, and costs.
 
@@ -54,7 +54,7 @@ Pagination counts groups; the Requests summary counts individual calls. Expandin
 
 Chat, supporting AI features, Automations, Memory processing, and personalized suggestion preparation can produce recorded requests. A background request can appear even when you did not send a new Chat message.
 
-Changing a model setting affects future work rather than removing earlier usage. See [AI settings](/docs/models-and-usage/ai-settings), [Suggested prompts](/docs/vestry-intelligence/suggested-prompts), and [API keys](/docs/models-and-usage/provider-keys) for their separate controls.
+Changing a model setting affects future work rather than removing earlier usage. See [AI settings](/docs/models-and-usage/ai-settings), [Suggested prompts](/docs/vestry-intelligence/suggested-prompts), and [AI access](/docs/models-and-usage/ai-access) for their separate controls.
 
 ## Troubleshooting
 

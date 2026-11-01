@@ -1,7 +1,7 @@
 ---
 title: AI settings
 description: Set the default model and reasoning effort for new chats, and configure supported background AI tasks.
-lastUpdated: 2026-10-17
+lastUpdated: 2026-11-01
 ---
 
 Open **Settings → AI models**. Chat defaults and supporting-feature settings have separate save behavior. Automations retain their own model configuration, and [Suggested prompts](/docs/vestry-intelligence/suggested-prompts) has its own Settings page.
@@ -12,7 +12,7 @@ Open **Settings → AI models**. Chat defaults and supporting-feature settings h
 
 Choose a default Chat model and a supported reasoning effort. These choices apply to new conversations; an existing conversation can keep its selected model, and you can still change a turn's model in the composer.
 
-This settings section now contains **Default model** and its supported reasoning-effort control. It no longer provides a separate model-enablement list, search/filter controls or an Add model dialog. Choose an available model in the actual picker; saved defaults do not create provider credentials.
+Choose **Default model** and **Default effort** from the supported options. AI access uses your signed-in Vestry account; a saved preference does not enable an unavailable model.
 
 These Chat preferences save immediately for the signed-in account in this device's local storage. They are separate from the **Save changes** button for supporting features below and are not a promise of cross-device synchronization. If saving fails, allow local storage and retry.
 
@@ -42,9 +42,9 @@ If the page reports **Could not load model preferences**, use **Retry**. The ind
 
 ## When a feature is unavailable
 
-Check that the feature is enabled, its changes saved, and its selected model still appears in the current catalog. Confirm that the matching [API key](/docs/models-and-usage/provider-keys) is valid, then try a small request.
+Check that the feature is enabled, its changes saved, and its selected model still appears in the current catalog. Check your [online AI access](/docs/models-and-usage/ai-access), then try a small request.
 
-The model picker uses loaded credential status. A selectable model or catalog entry does not guarantee provider entitlement, quota, or a usable key. A saved model preference does not supply credentials.
+The model picker reflects the available catalog and connection state. Service access and request limits can still prevent a selected model from completing a request.
 
 ## Model availability and images
 
@@ -52,7 +52,7 @@ Image attachment requires a supported vision profile. Chat defaults and supporti
 
 ## Reset supporting features
 
-**Reset to default** immediately removes overrides for the supporting rows on this page and replaces their unsaved draft with the returned defaults. It does not reset new-chat preferences, Suggested prompts, API keys, or Automation models. Review the returned configuration before making further changes.
+**Reset to default** immediately removes overrides for the supporting rows on this page and replaces their unsaved draft with the returned defaults. It does not reset new-chat preferences, Suggested prompts, online access, or Automation models. Review the returned configuration before making further changes.
 
 ## Model choice, execution mode, and background work
 

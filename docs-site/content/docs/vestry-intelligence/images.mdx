@@ -1,7 +1,7 @@
 ---
 title: Images in Chat
 description: Add receipts, screenshots, and other images to a conversation and preserve their context in follow-ups.
-lastUpdated: 2026-10-17
+lastUpdated: 2026-11-01
 ---
 
 Use images when the information you want Vestry to interpret is in a receipt, screenshot, or photographed document.
@@ -16,7 +16,7 @@ Use images when the information you want Vestry to interpret is in a receipt, sc
 
 The composer recognizes PNG, JPEG, GIF, and WebP as image attachments. It also accepts an image-only message, although a written instruction makes the intended outcome clearer. Chat uploads have their own file and workspace limits. Limits shown on another upload screen do not automatically apply here. Read any upload error and check the model's request limits; a successful upload does not guarantee that the provider can process the complete request.
 
-Choose an image-capable model in the current picker before sending. Adding an attachment does not automatically choose a different model. A usable provider credential is still required. If the request cannot start, check [API keys](/docs/models-and-usage/provider-keys) and the model picker.
+Choose an image-capable model in the current picker before sending. Adding an attachment does not automatically choose a different model. The request needs an available online AI session. If it cannot start, check [AI access](/docs/models-and-usage/ai-access) and the model picker.
 
 ## Keep the source boundary clear
 
@@ -46,7 +46,7 @@ A CSV attached to Chat is task context. Ask Vestry to compare it with a named ac
 | --- | --- |
 | File is rejected | Check its actual image format and size; convert unsupported documents to a supported image only when visual analysis is the intended task |
 | Upload or request is too large | Read the workspace or provider error, reduce the file size or split the request, and retry only the unsuccessful work |
-| Vision request fails | Check the selected vision profile, provider credential, and the error in the current Chat |
+| Vision request fails | Check the selected vision profile, online access, and the error in the current Chat |
 | Amount is unclear | Supply a sharper image or state the exact amount and currency explicitly |
 | Transaction is absent | Inspect the proposal status and then the owning account; image analysis alone is not posting |
 

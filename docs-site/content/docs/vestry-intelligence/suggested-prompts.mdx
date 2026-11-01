@@ -1,7 +1,7 @@
 ---
 title: Suggested prompts
 description: Start a conversation from a personalized suggestion, manage background preparation, and understand the data and AI services involved.
-lastUpdated: 2026-10-17
+lastUpdated: 2026-11-01
 ---
 
 Suggested prompts appear below the composer in a new Chat. They offer starting points for questions about your finances, plans, and everyday life.
@@ -29,7 +29,7 @@ A suggested question is a starting point for investigation. Its wording can refl
 
 ## Background refresh
 
-Automatic preparation obeys the saved update frequency while the runtime is available. Source changes can make a batch out of date without bypassing that interval. **Manual only** disables scheduled generation; use **Update now** when you want a new batch. The app needs network access and usable provider credentials to finish preparation.
+Automatic preparation obeys the saved update frequency while the runtime is available. Source changes can make a batch out of date without bypassing that interval. **Manual only** disables scheduled generation; use **Update now** when you want a new batch. The app needs network access and an available signed-in AI session to finish preparation.
 
 Opening or refreshing Chat reads the prepared results; it does not itself start a new AI generation. If preparation is still running or fails, earlier suggestions can remain visible. When no prepared suggestions are available, Vestry can show generic starter questions instead. Those starters do not indicate that personalized research has completed.
 
@@ -66,13 +66,13 @@ If **Save changes** is disabled, check for an empty prompt, no selected sources,
 
 Background preparation can send relevant financial records and personal context to the model provider selected in **Suggested prompts**. The process also uses **TypeSafe Jev** to select combinations of source observations. That selection can include transaction descriptions, amounts, dates, currencies, categories, and account details. Changing the research model does not replace this separate TypeSafe stage.
 
-Required provider credentials must be available for preparation to complete. Background requests can create AI usage and provider charges even when you do not send a suggested question. Review [AI usage](/docs/models-and-usage/ai-usage) and [API keys](/docs/models-and-usage/provider-keys) for usage visibility and provider responsibility.
+Preparation requires [online AI access](/docs/models-and-usage/ai-access). Background requests contribute to recorded [AI usage](/docs/models-and-usage/ai-usage) even when you do not send a suggested question.
 
 Personalized prompts, Memory, and optional diagnostics have separate controls. Turning off diagnostics does not disable background AI processing. Provider retention and handling depend on the services involved; see the [Privacy policy](/docs/privacy/privacy-policy).
 
 ## If suggestions seem missing or out of date
 
-Check that **Enable suggested prompts** is on, its settings are saved, required credentials are available, and the Vestry runtime has network access. Check whether the update frequency is Manual only; use **Update now** for an explicit retry after fixing a credential or network error. Earlier successful suggestions remain available while a replacement is pending or fails.
+Check that **Enable suggested prompts** is on, its settings are saved, your online AI session is available, and the Vestry runtime has network access. Check whether the update frequency is Manual only; use **Update now** for an explicit retry after fixing an access or network error. Earlier successful suggestions remain available while a replacement is pending or fails.
 
 An older batch or a generic starter question is not proof of a successful refresh. You can always write your own request in Chat and ask Vestry to check the current records directly.
 
@@ -80,4 +80,10 @@ An older batch or a generic starter question is not proof of a successful refres
 
 Transient network and provider failures can receive a bounded retry. A request that exceeds its input budget stops rather than repeating the same oversized input indefinitely. Earlier published suggestions remain available while a replacement is pending or unavailable.
 
-Check the source choices, saved prompt, credentials, and reported failure before selecting Update now again. Changing the research model does not eliminate the separate TypeSafe selection stage. A cached suggestion is a usable starting question, not proof that new background research succeeded.
+Check the source choices, saved prompt, online access, and reported failure before selecting Update now again. Changing the research model does not eliminate the separate TypeSafe selection stage. A cached suggestion is a usable starting question, not proof that new background research succeeded.
+
+## Follow-up questions after an answer
+
+A completed answer can include suggested follow-up questions. Selecting one **sends it into the same conversation**; it does not first place a draft in the composer. If you want to change the scope, type your own follow-up instead.
+
+These questions come with the answer and use its context. They are separate from new-chat suggestions and their background refresh schedule. A follow-up starts another request under the conversation's current controls; it does not approve a financial proposal.
