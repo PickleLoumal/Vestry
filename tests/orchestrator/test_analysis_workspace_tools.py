@@ -149,7 +149,8 @@ def test_analysis_model_projection_exposes_structured_output_validation_error() 
     projected = projector(output)
 
     assert projected["error_code"] == "analysis_result_invalid"
-    assert output["error_message"] not in projected["summary"]
+    assert output["error_message"] not in output["summary"]
+    assert "summary" not in projected
     assert projected["error_message"] == ("artifacts.0.relative_path: missing path")
 
 
@@ -378,7 +379,7 @@ async def test_failed_code_retains_completed_vql_result_references(count):
     assert projected["diagnostics"]["stdout"] == payload["stdout"]
     assert "vql_results" not in projected
     assert "ledger_results" not in projected
-    assert projected["artifacts"] == []
+    assert "artifacts" not in projected
     assert "values" not in projected
     assert table["ref"]
     assert len(table["rows"]) == count

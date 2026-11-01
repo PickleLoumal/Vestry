@@ -8,9 +8,23 @@ from inspect import getdoc, getsource, signature
 from vestry.vql.sdk import ledger_client
 
 
-def _type_reference(value):
-    """Describe the installed type without exporting its implementation."""
-    tree = ast.parse(getsource(value))
+def _type_reference(*values):
+    """Render installed declarations once, without imports or implementation."""
+    tree = ast.Module(body=[], type_ignores=[])
+    seen = set()
+    for value in values:
+        include = True
+        for node in ast.parse(getsource(value)).body:
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                continue
+            # A trailing string documents the preceding type alias. Keep it
+            # with that declaration, including when removing a repeated alias.
+            if not isinstance(node, ast.Expr):
+                declaration = ast.dump(node)
+                include = declaration not in seen
+                seen.add(declaration)
+            if include:
+                tree.body.append(node)
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             doc = node.body[:1] if ast.get_docstring(node, clean=False) else []
@@ -59,10 +73,10 @@ def python_api_reference(*, writable):
     modules = [ledger_client.Program.__module__]
     if writable:
         modules.append(ledger_client.Write.__module__)
-    definitions = [getsource(import_module(name)) for name in modules]
-    definitions.append(_type_reference(ledger_client.SourceReference))
+    definitions = [import_module(name) for name in modules]
+    definitions.append(ledger_client.SourceReference)
     definitions.extend(
-        _type_reference(getattr(ledger_client, name))
+        getattr(ledger_client, name)
         for name in (
             "RuntimeValueCell",
             "RuntimeMissingCell",
@@ -77,7 +91,7 @@ def python_api_reference(*, writable):
         f'    """{getdoc(getattr(ledger_client, name))}"""\n'
         for name in names
     ]
-    rendered = "\n".join([*methods, *definitions])
+    rendered = "\n".join([*methods, _type_reference(*definitions)])
     public_types = sorted(
         (
             (f"{value.__module__}.{value.__qualname__}", name)

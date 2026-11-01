@@ -110,6 +110,8 @@ def describe(
     commands['account.insert'], including when selectors filter the catalog.
     Every operation contains its executable parameters, columns and meaning.
     Selectors filter this mapping; they do not change an operation's shape.
+    Discover names first; inspect only the selected operations' parameters and
+    columns instead of printing the complete catalog for every analysis.
     """
     return _request(
         {
@@ -126,7 +128,12 @@ def query(program: Program) -> RuntimeResult:
 
     Queries bind named domain sources. Views select, filter, order and aggregate;
     joins combine relations; metrics derive values. Program.outputs chooses the
-    returned results. Program.reuse continues from a returned result_id.
+    returned results. Inspect table['columns'] before indexing rows; joins use
+    qualified field names such as 'left.name'. Print only the rows and fields
+    needed for reasoning. The tool already returns each completed table's field
+    names, result_id and answer_token, even if later Python code fails.
+    Use answer_token to insert the native table, or Program.reuse with result_id
+    to continue from that result without repeating its source queries.
     """
     return _decode_result(_request({"operation": "vql", "program": program}))
 

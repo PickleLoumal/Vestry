@@ -220,8 +220,10 @@ PYTHON""",
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("fail_after_read", [False, True])
 async def test_running_python_retains_vql_state_and_publishes_completed_reads_once(
     tmp_path,
+    fail_after_read,
 ):
     from tests.support.vql_publication import NativeRuntime
     from tests.vql.test_domain_protocol import engine
@@ -262,7 +264,14 @@ input()
 cell = next(iter(saved["items"].values()))["rows"][0]["amount"]
 print("field-ref", cell.ref, flush=True)
 input()
-' """,
+"""
+                + (
+                    'unmatched = [(saved["items"]["tx"]["rows"][0], [])]\n'
+                    'for row in unmatched: print(row["amount"])\n'
+                    if fail_after_read
+                    else ""
+                )
+                + "'",
                 tty=True,
                 yield_time_ms=1000,
             )
@@ -341,6 +350,7 @@ input()
                 yield_time_ms=1000,
             )
         )
+        final_diagnostics = final.stdout.text + final.stderr.text
         for _ in range(20):
             if final.status != "running":
                 break
@@ -352,7 +362,13 @@ input()
                     yield_time_ms=250,
                 )
             )
-        assert final.status == "succeeded", final.stderr.text
+            final_diagnostics += final.stdout.text + final.stderr.text
+        assert final.status == ("failed" if fail_after_read else "succeeded"), (
+            final.stderr.text
+        )
+        if fail_after_read:
+            assert final.error_code == "command_execution_failed"
+            assert "TypeError" in final_diagnostics
         assert final.ledger_results == ()
         assert final.ledger_errors == ()
         assert len(reads) == 1
@@ -360,5 +376,31 @@ input()
         archived = service.executions[result.session_id].result
         assert archived.ledger_results == (receipt,)
         assert archived.ledger_errors == operation_errors
+        if fail_after_read:
+            # Repair only the presentation, using the result already returned
+            # before the asynchronous Python failure. No second source read.
+            import json
+            import shlex
+
+            table_id = receipt["result"]["items"]["tx"]["result_id"]
+            program = {
+                "reuse": [{"name": "saved", "result_id": table_id}],
+                "outputs": ["saved"],
+            }
+            repaired = await service.analysis_exec(
+                AnalysisExecRequest(
+                    workspace_scope=result.workspace_scope,
+                    command="python -c "
+                    + shlex.quote(
+                        "from ledger_client import query\n"
+                        f"table = query({json.dumps(program)})['items']['saved']\n"
+                        "print(table['row_count'].value)"
+                    ),
+                    yield_time_ms=10000,
+                )
+            )
+            assert repaired.status == "succeeded", repaired.stderr.text
+            assert repaired.stdout.text.strip() == "2"
+            assert len(reads) == 1
     finally:
         await service.aclose()

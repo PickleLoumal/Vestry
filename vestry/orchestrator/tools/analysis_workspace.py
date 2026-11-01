@@ -68,8 +68,8 @@ from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.runtime.contracts import ArtifactPayload
 from vestry.vql.runtime_contract import python_api_reference
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "132"
-_ANALYSIS_CONTROL_CONTRACT_VERSION = "89"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "133"
+_ANALYSIS_CONTROL_CONTRACT_VERSION = "90"
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
 
@@ -417,8 +417,11 @@ def _model_projection(value: Any) -> Any:
         for receipt in value.get("ledger_results", ())
     )
     return {
-        "status": value.get("status"),
-        "workdir": value.get("workdir"),
+        **{
+            key: value[key]
+            for key in ("status", "workdir", "exit_code", "error_code", "error_message")
+            if value.get(key) is not None
+        },
         **(
             {"session_id": value.get("session_id")}
             if value.get("status") == "running"
@@ -430,11 +433,7 @@ def _model_projection(value: Any) -> Any:
             if value.get("ledger_results")
             else {}
         ),
-        "artifacts": projected_artifacts,
-        "exit_code": value.get("exit_code"),
-        "error_code": value.get("error_code"),
-        "error_message": value.get("error_message"),
-        "summary": value.get("summary"),
+        **({"artifacts": projected_artifacts} if projected_artifacts else {}),
         "diagnostics": {
             **(
                 {"errors": value["ledger_errors"]} if value.get("ledger_errors") else {}
@@ -495,14 +494,7 @@ def _exec_schema() -> dict[str, Any]:
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 1_048_576,
-                "description": (
-                    "Run a shell command in the selected workdir. Files persist "
-                    "between calls; each call starts a fresh shell. "
-                    "Use relative paths or $TMPDIR for scratch files. "
-                    "Programs register {artifacts: [...]} directly to "
-                    "$VESTRY_RESULTS_PATH. "
-                    "Native VQL owns published facts and calculations."
-                ),
+                "description": "Shell command to execute.",
             },
             "workdir": {
                 "type": "string",
@@ -655,19 +647,19 @@ def make_analysis_tool_defs(
         input_schema=_exec_schema(),
         handler=execute,
         description_builder=(
-            "Execute code in a workspace with persistent files and interactive processes. "
-            "VQL references supply facts and evidence. A program can "
-            "register artifacts in $VESTRY_RESULTS_PATH. "
-            "Command diagnostics "
-            "return the program's stdout and stderr. VQL returns native results "
-            "to the program. Completed results also return their exact field names, "
-            "result_id and answer_token, even if later Python code fails. "
-            "Use answer_token to insert a native table; use Program.reuse with "
-            "result_id to continue filtering or calculating without repeating the query. "
-            "Their complete data and evidence stay in the runtime. "
-            "Attachments are listed in $VESTRY_DATA_DIR/_manifest.json. "
-            "The current directory is $VESTRY_WORKSPACE_DIR; generated artifacts "
-            "belong in $VESTRY_OUTPUTS_DIR.\n"
+            "Execute code in an isolated workspace. Files persist; each call starts "
+            "a fresh shell at workdir (default: $VESTRY_WORKSPACE_DIR).\n"
+            "For short Python programs use a heredoc (python - <<'PY'\n...\nPY); "
+            "for reusable scripts use relative paths. $TMPDIR is private writable scratch; "
+            "do not hardcode /tmp or /var/tmp. Select a subdirectory with workdir "
+            "instead of combining cd with repeated path prefixes.\n"
+            "Read attachments from $VESTRY_DATA_DIR/_manifest.json. Write artifacts "
+            "under $VESTRY_OUTPUTS_DIR and register {artifacts: [...]} in "
+            "$VESTRY_RESULTS_PATH. Native VQL owns published facts and calculations.\n"
+            "If status is running, poll its session_id with analysis_write. On "
+            "failure, inspect diagnostics and correct the failing step. Completed "
+            "queries, committed writes and files survive a later script failure; "
+            "do not blindly repeat writes.\n"
             "Installed ledger_client Python API (write commits in Unlimited):\n"
             + python_api_reference(writable=True)
         ),

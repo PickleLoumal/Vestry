@@ -458,11 +458,34 @@ def test_every_advertised_native_type_is_importable_from_the_client():
     from vestry.vql.runtime_contract import python_api_reference
 
     declarations = ast.parse(python_api_reference(writable=True)).body
-    names = {
+    declared_names = [
         node.name if isinstance(node, ast.ClassDef) else node.name.id
         for node in declarations
         if isinstance(node, (ast.ClassDef, ast.TypeAlias))
-    }
+    ]
+    names = set(declared_names)
+    assert len(declared_names) == len(names)
+    # Compact rendering retains every installed input field and its docs.
+    from importlib import import_module
+    from inspect import getsource
+
+    for module_name in (
+        ledger_client.Program.__module__,
+        ledger_client.Write.__module__,
+    ):
+        original = ast.parse(getsource(import_module(module_name))).body
+        for index, node in enumerate(original):
+            if not isinstance(node, (ast.ClassDef, ast.TypeAlias)):
+                continue
+            rendered = next(
+                position
+                for position, candidate in enumerate(declarations)
+                if ast.dump(candidate) == ast.dump(node)
+            )
+            if index + 1 < len(original) and isinstance(original[index + 1], ast.Expr):
+                assert ast.dump(declarations[rendered + 1]) == ast.dump(
+                    original[index + 1]
+                )
     namespace = {}
     exec(
         f"from {ledger_client.__name__} import {', '.join(sorted(names))}",

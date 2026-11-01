@@ -142,6 +142,12 @@ async def test_native_sandbox_cannot_read_shared_tmp(service):
         result = await execute(service, "cat " + shlex.quote(str(canary)))
         assert result.status == "failed"
         assert "outside-session" not in result.stdout.text
+        outside_script = Path(root) / "script.py"
+        result = await execute(
+            service, "printf 'print(42)' > " + shlex.quote(str(outside_script))
+        )
+        assert result.status == "failed"
+        assert not outside_script.exists()
         result = await execute(
             service, 'echo private > "$TMPDIR/canary"; cat "$TMPDIR/canary"'
         )
@@ -502,6 +508,12 @@ async def test_home_and_workdir_share_persistent_workspace_across_commands(servi
     second = await execute(service, "cat ~/project/state && cat project/state")
     assert second.status == "succeeded", second.stderr.text
     assert second.stdout.text.splitlines() == ["saved", "saved"]
+    selected = await execute(service, "cat state", workdir="project")
+    assert selected.status == "succeeded", selected.stderr.text
+    assert selected.stdout.text.strip() == "saved"
+    fresh = await execute(service, "cat project/state")
+    assert fresh.status == "succeeded", fresh.stderr.text
+    assert fresh.stdout.text.strip() == "saved"
     other = await service.analysis_exec(
         AnalysisExecRequest(
             workspace_scope=AnalysisWorkspaceScope(
