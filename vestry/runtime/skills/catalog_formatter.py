@@ -137,7 +137,9 @@ user's objective.
 {recommended_block}
 ### Skill tool parameters
 
-- `skill` (string, required): skill id from the list above.
+- `skill` (string, required): copy the exact skill id from the list above;
+  do not reconstruct it from the display name. If Skill reports an unknown id,
+  check its suggested IDs against the intended method and retry with the exact id.
 - `args` (string, optional): free-form args for future use; pass empty if unknown.
 - `resource` (string, optional): relative companion Markdown path advertised by
   the initial Skill result. Load the Skill entrypoint first, then request only

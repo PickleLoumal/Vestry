@@ -6,11 +6,13 @@ from pathlib import Path
 
 import pytest
 
+from vestry.orchestrator.tool_outcome import ToolOutcome, ToolResponseAction
 from vestry.orchestrator.tool_runtime_context import (
     reset_active_tool_runtime_state,
     set_active_tool_runtime_state,
 )
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+from vestry.orchestrator.tools.handlers.misc import build_skill_handler
 from vestry.runtime.skills.catalog_formatter import (
     format_skill_catalog_markdown,
     skill_runtime_section,
@@ -23,6 +25,64 @@ from vestry.runtime.skills.loader import (
 from vestry.runtime.skills.models import SkillManifest
 from vestry.runtime.skills.registry import SkillRegistry
 from vestry.runtime.skills.skill_tool import skill_tool_handler
+
+
+@pytest.mark.asyncio
+async def test_misspelled_skill_can_be_repaired_without_loading_a_guess() -> None:
+    state = ToolRuntimeState()
+    token = set_active_tool_runtime_state(state)
+    handler = build_skill_handler()
+    try:
+        with skill_invocation_scope(actor="test-actor"):
+            outcome = await handler({"skill": "pf-intertemtemporal-planning"})
+            assert isinstance(outcome, ToolOutcome)
+            restored = ToolOutcome.from_durable_payload(outcome.to_durable_payload())
+            assert restored.response_action is ToolResponseAction.REPAIR_CALL
+            failure = restored.public_payload()
+            assert failure["error_code"] == "unknown_skill"
+            assert failure["suggested_skill_ids"][0] == "pf-intertemporal-planning"
+            assert "protocol_markdown" not in failure
+            assert not state.active_skills
+            assert not state.invoked_skills
+
+            canonical_id = failure["suggested_skill_ids"][0]
+            loaded = await handler({"skill": canonical_id})
+            assert loaded["skill_id"] == canonical_id
+            assert "# Life-cycle consumption" in loaded["protocol_markdown"]
+            companion = await handler(
+                {"skill": canonical_id, "resource": "consumption-models.md"}
+            )
+            assert companion["resource"] == "consumption-models.md"
+            assert companion["protocol_markdown"]
+            repeated = await handler({"skill": canonical_id})
+            assert repeated["already_active"] is True
+            assert len(state.invoked_skills) == 1
+    finally:
+        reset_active_tool_runtime_state(token)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("requested", "allowed", "expected"),
+    [
+        (
+            "pf-intertemtemporal-planning",
+            ("pf-intertemporal-planning",),
+            ["pf-intertemporal-planning"],
+        ),
+        ("pf-intertemtemporal-planning", ("subscription-editor",), []),
+        ("pf-intertemtemporal-planning", (), []),
+        ("zzzzzzzzzzzz", None, []),
+    ],
+)
+async def test_unknown_skill_suggestions_follow_turn_assignment(
+    requested, allowed, expected
+) -> None:
+    with skill_invocation_scope(actor="test-actor", allowed_skill_ids=allowed):
+        result = await skill_tool_handler({"skill": requested})
+    assert result["error"] is True
+    assert result["suggested_skill_ids"] == expected
+    assert "protocol_markdown" not in result
 
 
 def test_format_skill_catalog_respects_budget() -> None:

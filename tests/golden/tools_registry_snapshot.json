@@ -137,14 +137,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "skills",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:eb873401c9e88827f2e8a5abf7ee6a435195097c84d71928a581ccfa89cc4387",
-        "tool_ref": "Skill@1"
+        "schema_digest": "sha256:4956ec4cf7998d151393dcf64564a31c87639202567e89c868f9b994eb40e3f4",
+        "tool_ref": "Skill@2"
       },
       "display": {
         "activity_surface": "work",
@@ -190,7 +190,7 @@
               "type": "string"
             },
             "skill": {
-              "description": "Skill id from the runtime discovery list.",
+              "description": "Copy the exact skill id from the runtime discovery list. Do not reconstruct it from the display name.",
               "type": "string"
             }
           },

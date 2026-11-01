@@ -172,7 +172,10 @@ _SKILL_TOOL: dict[str, Any] = _function_tool(
         "properties": {
             "skill": {
                 "type": "string",
-                "description": "Skill id from the runtime discovery list.",
+                "description": (
+                    "Copy the exact skill id from the runtime discovery list. "
+                    "Do not reconstruct it from the display name."
+                ),
             },
             "args": {
                 "type": "string",
@@ -349,6 +352,7 @@ def _custom_tool_def(
         description_builder=description,
         catalog=ToolCatalogSpec(
             contract_version={
+                SKILL_TOOL_NAME: "2",
                 "market_fx_rates": "3",
                 "market_macro_indicators": "2",
                 "market_quote_history": "2",
