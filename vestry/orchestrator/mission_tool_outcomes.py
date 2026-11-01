@@ -29,6 +29,7 @@ def financial_mission_conflict_outcome(
         if raw_mission_id is not None:
             mission_id = str(raw_mission_id)
 
+    recovery_action = "get" if mission_id is not None else "by_session"
     conflict: dict[str, Any] = {
         "type": "financial_mission",
     }
@@ -36,7 +37,7 @@ def financial_mission_conflict_outcome(
         "conflict": conflict,
         "recovery": {
             "tool_name": FINANCIAL_MISSION_QUERY_TOOL_NAME,
-            "action": "get",
+            "action": recovery_action,
             "instruction": (
                 "Load the current Mission, rebuild the intended mutation against "
                 "the returned version, and submit it with a new command_id. Do "
@@ -48,6 +49,14 @@ def financial_mission_conflict_outcome(
         details["mission_id"] = mission_id
         conflict["resource_id"] = mission_id
         details["recovery"]["mission_id"] = mission_id
+    else:
+        details["recovery"]["instruction"] = (
+            "Look up the Mission attached to this Chat. If one exists, rebuild "
+            "the intended mutation against its returned version. If no Mission "
+            "is attached, retry creation with a new command_id. Do not reuse "
+            "a command_id when any arguments change. Submit any rebuilt "
+            "mutation with a new command_id."
+        )
     if exc.expected_version is not None:
         details["expected_version"] = exc.expected_version
         conflict["expected_version"] = exc.expected_version
@@ -69,8 +78,8 @@ def financial_mission_conflict_outcome(
         error_code="financial_mission_conflict",
         summary=(
             f"{conflict} Call {FINANCIAL_MISSION_QUERY_TOOL_NAME} with "
-            "action='get', then rebuild the mutation using the returned version "
-            "and a new command_id."
+            f"action='{recovery_action}', then follow the recovery instruction "
+            "and submit with a new command_id."
         ),
         details=details,
     )
