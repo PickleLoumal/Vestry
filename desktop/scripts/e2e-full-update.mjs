@@ -9,6 +9,8 @@ import http from 'node:http'
 import crypto from 'node:crypto'
 import { spawn, execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
+import { deepStrictEqual } from 'node:assert/strict'
+import { upgradeLedgerSnapshot } from './upgrade-ledger-snapshot.mjs'
 
 const [appPath, artifacts, home, probe, oldVersion, newVersion, action = 'quit', baseline = 'fixture'] = process.argv.slice(2)
 if (!probe || ![artifacts, home].every(value => value && path.resolve(value).startsWith(path.resolve(probe) + path.sep))) throw new Error('Expected isolated artifacts/home/probe paths')
@@ -129,7 +131,8 @@ try {
   await until(async () => (await ready())?.desktop_build_id === oldVersion, 'old installed app')
   report.initialBootSeconds = (Date.now() - startedAt) / 1000
   await api('/accounts/', { name: `Full updater canary ${crypto.randomUUID()}`, account_type: 'asset', currency_code: 'HKD', opening_balance: '234.56' })
-  const before = JSON.stringify(await api('/accounts/'))
+  const before = await api('/accounts/')
+  report.accountsBefore = before
   const upload = path.join(home, 'uploads/full-update-canary.txt'); fs.mkdirSync(path.dirname(upload), { recursive: true }); fs.writeFileSync(upload, 'preserved through native app upgrade')
   allowManifest()
   console.log(JSON.stringify({ event: 'await_background_staging', appVersion: oldVersion, home, appPath, cache }))
@@ -151,7 +154,9 @@ try {
   await until(async () => (await ready())?.desktop_build_id === newVersion, 'native update installation and restart', 180_000)
   report.healthySecondsAfterReady = (Date.now() - readyAt) / 1000
   report.checks.push('native updater installed and launched the new app version')
-  if (JSON.stringify(await api('/accounts/')) !== before) throw new Error('Ledger changed through full update')
+  const after = await api('/accounts/')
+  report.accountsAfter = after
+  deepStrictEqual(after, upgradeLedgerSnapshot(before), 'Ledger changed through full update')
   report.checks.push('authenticated ledger data preserved through full update')
   if (fs.readFileSync(upload, 'utf8') !== 'preserved through native app upgrade') throw new Error('Upload changed through full update')
   report.checks.push('upload bytes preserved through full update')
