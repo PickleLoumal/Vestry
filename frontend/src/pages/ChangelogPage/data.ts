@@ -7083,80 +7083,44 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
   release(
     '0.5.0',
     'November 1, 2026',
-    ['VQL', 'Chat', 'Gmail', 'PDF', 'Spreadsheets', 'Models', 'Desktop'],
-    'Introducing VQL and new ways to work with your finances',
-    'Introducing VQL, Vestry’s own financial query and calculation engine, inspired by Bloomberg BQL and built for personal finance and AI analysis. Bring email receipts, PDF statements, and editable workbooks into your financial workflow, with more personal starting points and follow-up questions.',
+    ['VQL', 'Models', 'Gmail', 'PDF', 'Spreadsheets', 'Chat'],
+    'Vestry 0.5.0 is now available',
+    'Introducing VQL, new OpenAI models, and Gmail, PDF, and Spreadsheets plugins. More powerful financial analysis, less manual work, and more ways to explore your finances.',
     [
       group('Highlights', [
         item(
           'Introducing VQL',
-          'VQL brings financial queries and calculations into one engine, with precise amounts, consistent financial scopes, and reusable results. Vestry can work through complex financial questions with less repeated processing while keeping results connected to their sources.'
-        ),
-        item(
-          'Gmail in Chat',
-          'Connect Gmail from Plugins to let Vestry find bills, receipts, and subscription notices, extract transaction details from messages and attachments, and help organize your income and spending. Review the original email beside the conversation and compare it with existing records to avoid duplicate entries.'
-        ),
-        item(
-          'Editable spreadsheets',
-          'Read workbooks, create financial models, edit formulas, and recalculate supported results. Download an editable XLSX file and inspect its PDF preview alongside your conversation.'
+          'Meet VQL, Vestry’s own financial query and calculation engine. Inspired by Bloomberg BQL and built for personal finance and AI analysis, VQL brings powerful computation and greater efficiency to a faster, more capable financial analysis experience. In our latest local benchmarks, the same tasks took approximately 24%–72% less time to query and 62%–85% less time to generate results. Query results used 97%–99.95% less AI context and 84.7%–99.98% less text, with approximately 22%–30% fewer database accesses. Large-table throughput reached 3.59× the previous version, an increase of approximately 259%. Within the same analysis, repeat queries took approximately 99.95% less time. Local benchmarks compare the previous implementation with VQL; repeat-query results compare reuse with the initial query.'
         ),
         item(
           'OpenAI models',
-          'You can now choose OpenAI models for conversations and financial analysis in Vestry. Currently available to users in the United States.'
+          'You can now choose OpenAI models for conversations and financial analysis in Vestry. Currently available to users connecting from the United States.'
         ),
         item(
-          'Read and preview PDFs',
-          'Open PDF attachments in the side panel, navigate pages and thumbnails, search document text, zoom, rotate, and download. Reading activity identifies the document and page range, with file names linking back to the preview. Packaged PDF reading includes text extraction, page rendering, and OCR resources.'
+          'More model choices, sooner',
+          'All models are now provided and updated by Vestry, with no API key setup required. New models and capabilities can reach Vestry faster, bringing you more choices for conversations and financial analysis.'
         ),
         item(
-          'AI through your Vestry account',
-          'Vestry now provides and updates its available models centrally, making it easier to bring you new models and improvements as they become available.'
+          'Gmail plugin',
+          'You can now authorize Gmail from Plugins and let Vestry automatically extract transaction details from bills, receipts, and subscription notices in your emails and attachments, organizing your income and spending with less manual searching and entry.'
+        ),
+        item(
+          'PDF plugin',
+          'Vestry can now read PDF statements, reports, and scanned documents more reliably, with PDF previews available in the conversation side panel.'
+        ),
+        item(
+          'Spreadsheets plugin',
+          'Vestry can now read, create, and edit spreadsheets, with formula calculations, charts, and workbook previews to make organizing and analyzing financial data more efficient.'
+        ),
+        item(
+          'Follow-up suggestions',
+          'Vestry now recommends follow-up questions based on its answers, helping you compare options, understand their impact, and consider your next steps.'
         ),
       ]),
       group('Changed', [
         item(
-          'Clearer activity and source previews',
-          'Chat activity shows the actual action, document, command, or calculation instead of duplicate generic summary cards. PDF groups show document counts; memory and skill names open their source preview. Answered clarification questions retain both the questions and your answers. Search results show source icons and concise rows.'
-        ),
-        item(
-          'Personal starting points and follow-ups',
-          'Homepage questions use personal financial context, and follow-up questions arrive with the main answer instead of a separate delayed request.'
-        ),
-        item(
-          'Consistent evidence values',
-          'Answer values use one canonical representation for each evidence reference, preserving the connection between the displayed quantity and its source while removing duplicate projection paths.'
-        ),
-        item(
-          'Refined plugins and review states',
-          'Plugin cards, mentions, citations, and activity rows share branded icons. Subscription and installment artwork is updated, navigation icons use a consistent stroke weight, and pending review and approval states use theme-aware pills.'
-        ),
-        item(
-          'Model usage estimates',
-          'OpenAI and DeepSeek usage estimates use shared tariff definitions, including historical rates and cache accounting. These estimates are separate from provider invoices and are not user charges.'
-        ),
-      ]),
-      group('Security', [
-        item(
-          'Patched desktop redirect handling',
-          'Updated the desktop proxy dependency to retain custom sensitive-header protections when requests cross JavaScript contexts and follow a redirect.'
-        ),
-      ]),
-      group('Fixed', [
-        item(
-          'Model selection and startup recovery',
-          'Model choices remain available while discovery loads, and an interrupted startup can be retried. Financial tables keep amounts and currency labels apart in narrower windows.'
-        ),
-        item(
-          'Provider backpressure and web results',
-          'Model requests honor provider retry timing, retain cancellation behavior, and avoid extra retry layers. Valid DeepSeek search results are retained and parsed once.'
-        ),
-        item(
-          'Attachment reading and text recovery',
-          'Gmail attachment retrieval retains message identity and can resolve a matching attachment by name. PDF extraction removes unsupported null characters before text persistence and retains source names. Plain answers remain available when a provider returns them under structured-output mode.'
-        ),
-        item(
-          'Import matching and long text',
-          'Imported account names are normalized before evidence matching. Arbitrary text-length limits no longer reject otherwise valid file names, paths, and diagnostic text.'
+          'More fixes and improvements',
+          'This release also brings more personal homepage recommendations, clearer progress and sources in Chat, easier plugin navigation, and refreshed financial views, attachment previews, and icons. Improvements cover model selection and startup recovery; budgets, forecasts, goals, subscriptions, installments, and credit-card payments; multi-currency totals, cash flow, and CSV imports; conversation history, references, and task recovery; attachment reading, narrow-window tables, and desktop security.'
         ),
       ]),
     ]
