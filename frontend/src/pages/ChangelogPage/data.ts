@@ -7084,8 +7084,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.5.0',
     'November 1, 2026',
     ['VQL', 'Models', 'Gmail', 'PDF', 'Spreadsheets', 'Chat'],
-    'Vestry 0.5.0 is now available',
-    'Introducing VQL, new OpenAI models, and Gmail, PDF, and Spreadsheets plugins. More powerful financial analysis, less manual work, and more ways to explore your finances.',
+    'Introducing VQL',
+    'Analyze your finances with VQL, Vestry’s new financial query and calculation engine, inspired by Bloomberg BQL and built for personal finance and AI analysis. VQL combines precise financial calculations with reusable query results, reducing query processing time by 24%–72% and AI context usage by 97%–99.95% in local benchmarks against the previous implementation. This release also adds Gmail, PDF, and Spreadsheets plugins, expands model choices, and introduces follow-up suggestions.',
     [
       group('Highlights', [
         item(
