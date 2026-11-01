@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, create_autospec
 
 import pytest
 
@@ -53,7 +53,7 @@ async def test_both_insights_receive_actor_memory_and_the_same_recent_language_s
 @pytest.mark.asyncio
 async def test_financial_context_uses_complete_months_and_the_insight_cutoff():
     day = date(2026, 10, 17)
-    repo = SimpleNamespace(
+    fixtures = SimpleNamespace(
         get_monthly_cashflow=AsyncMock(
             return_value=[
                 {
@@ -84,12 +84,24 @@ async def test_financial_context_uses_complete_months_and_the_insight_cutoff():
             }
         ),
     )
+    repo = create_autospec(insight_worker.LedgerAnalyticsRepository, instance=True)
+    for name in (
+        "get_monthly_cashflow",
+        "get_resilience_floor_inputs",
+        "get_net_worth",
+    ):
+        getattr(repo, name).return_value = getattr(fixtures, name).return_value
+    repo.resolved_ledger_id.return_value = "ledger-test"
+    repo.get_reporting_currency.return_value = "HKD"
     context = await read_financial_context(repo, day)
-    repo.get_monthly_cashflow.assert_awaited_once_with(
-        months=3,
-        window_mode=CashFlowWindowMode.COMPLETE_MONTHS,
-        as_of=day,
-    )
+    repo.get_monthly_cashflow.assert_awaited_once()
+    scope = repo.get_monthly_cashflow.call_args.kwargs["scope"]
+    assert scope.ledger_id == "ledger-test"
+    assert scope.reporting_currency == "HKD"
+    assert scope.window.mode == CashFlowWindowMode.COMPLETE_MONTHS
+    assert scope.window.as_of == day
+    assert scope.window.start_date == date(2026, 7, 1)
+    assert scope.window.end_date == date(2026, 9, 30)
     repo.get_net_worth.assert_awaited_once_with(
         avg_monthly_expense=Decimal("120"), as_of=day
     )
