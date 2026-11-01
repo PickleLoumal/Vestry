@@ -1,0 +1,50 @@
+---
+title: Spreadsheets
+description: Read workbooks, build editable models, recalculate formulas, and download checked outputs.
+lastUpdated: 2026-11-01
+---
+
+Use **Plugins → Spreadsheets**, an **@Spreadsheets** mention, or attach a workbook in Chat. Vestry can inspect XLSX and XLSM files, create editable XLSX outputs, make supported edits, and prepare CSV or TSV tables. Specify whether the request is read-only or authorizes a changed copy.
+
+## Inspect an existing workbook
+
+Name the file, sheet, range, and question. If you do not know the sheet names, ask Vestry to list them first. Reads and searches operate on bounded ranges; a match in one range is not a search of every sheet.
+
+> Inspect this workbook's sheets, then review the budget inputs and summary formulas. Identify the cells you checked, distinguish formulas from saved values, and report missing inputs. Do not edit the workbook.
+
+Cell evidence can identify the workbook, sheet, address, formula, and saved value. An empty cell is missing input unless the model's definition explicitly makes it zero. A saved formula result can be stale, even when the formula itself looks correct.
+
+## Create an editable model
+
+Describe the decision, source period, currency, input assumptions, required sheets, formulas, charts, and expected output. Ask for assumptions in editable cells and calculated outputs linked to them.
+
+> Create an editable monthly budget workbook from my current ledger. Separate actual spending from next-month assumptions, include category totals and a chart, and recalculate the formulas. Publish the XLSX and a PDF preview. Do not change my saved budget.
+
+Creating a workbook does not save a Vestry budget, create a Goal, or post a transaction. If you later want a ledger change, request it separately and inspect the applicable [approval](/docs/vestry-intelligence/approval-modes) and saved record.
+
+## Edit, recalculate, and review
+
+Keep the original and name the exact sheets, cells, formulas, or formatting to change. Ask Vestry to preserve the remaining structure and report anything it cannot preserve.
+
+Formula text, cached results, and freshly recalculated results are distinct. Vestry uses LibreOffice for supported recalculation and print-layout previews; results and layout can differ from Excel. Review important formulas, changed inputs, errors, totals, charts, and the resulting page layout before using the output.
+
+If recalculation fails, request the error and the status of the exported values. Do not treat a workbook that merely saved successfully as recalculated. For scenario comparisons, label assumptions and scenario snapshots clearly.
+
+## Compatibility limits
+
+| Feature | What to expect |
+| --- | --- |
+| XLSX | Supported reading and authoring; check the exported file's formulas and formatting |
+| XLSM | Supported reading; macro behavior and reliable preservation during edits are not guaranteed |
+| CSV or TSV | Tables only; no multiple sheets, retained formulas, styling, or workbook charts |
+| PDF preview | Print-layout review; not an editable spreadsheet |
+| Macros, Power Query, external data connections, pivots, slicers, and advanced shapes | Not supported for reliable editing or recalculation; preserve the original |
+| Live Excel or Google Sheets | No live connection or in-place cloud editing; download the result for use in a compatible app |
+
+Vestry does not execute workbook macros or refresh external connections as part of this workflow. A changed copy should not silently replace a complex original whose features cannot be preserved.
+
+## Download and revisit
+
+Open the published output under [Artifacts](/docs/vestry-intelligence/analysis-files) and download the original XLSX. The current Chat workspace does not provide a full spreadsheet editor. A generated PDF can be inspected using the [PDF viewer](/docs/vestry-intelligence/pdf).
+
+Reopening an artifact does not refresh it from the ledger. Request a new dated analysis or an explicitly scoped update when the source changes. Keep important workbooks outside the conversation before permanent session deletion.

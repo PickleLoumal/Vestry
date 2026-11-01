@@ -1,0 +1,55 @@
+---
+title: Gmail
+description: Connect a mailbox, find messages and attachments, and control drafting, sending, and mailbox changes.
+lastUpdated: 2026-11-01
+---
+
+Gmail lets Vestry search and read your connected mailbox, work with attachments, prepare drafts and replies, send messages, and organize email. Open **Plugins → Gmail** to connect and manage it.
+
+## Connect your mailbox
+
+1. Select **Install plugin**.
+2. Complete Google sign-in and consent in the browser opened by the app.
+3. Return to Vestry and wait for the connected state.
+4. Select **Try now** to start a request with Gmail context.
+
+Check the connected email address before asking about a mailbox. If the installation reports that Gmail sign-in is unavailable, contact support. Cancelling sign-in, an expired authorization, and a failed status check are different outcomes. Use **Retry status** after a status-read failure; use **Reconnect plugin** when authorization needs renewal.
+
+## Start with a bounded request
+
+Type **@** in Chat and select Gmail, or use its plugin page. Specify dates, senders, subject terms, and the outcome you want:
+
+> Find receipts from October in my connected Gmail. Read the relevant messages and attachments, list merchant, date, currency and amount, and identify duplicates or unreadable files. Do not send messages or change the ledger.
+
+A search can return only one page of results. Ask Vestry to continue through the relevant results when completeness matters. Search snippets, full message reads, and downloaded attachments provide different coverage.
+
+## Read messages and attachments
+
+Open a message result or source in the Chat sidebar to inspect its sender, recipients, subject, date, and available body. Open an attachment from the message to bring it into the conversation workspace. A message read does not mean every attachment has been read. Remote images are blocked until you choose **Load Remote Content**; loading them can contact the image host.
+
+Use the [PDF guide](/docs/vestry-intelligence/pdf) for statements and scanned receipts, or [Spreadsheets](/docs/vestry-intelligence/spreadsheets) for workbooks. A receipt in Gmail is source information; it does not itself post an expense. Compare it with existing records through [statement review](/docs/vestry-intelligence/statement-review).
+
+## Choose permissions
+
+Open Gmail's management controls to set **Enable Gmail**, **Default approval**, and individual tool preferences. A tool can be disabled or use its own approval setting; **Use default** follows the plugin default.
+
+| Setting | Behavior |
+| --- | --- |
+| Auto | Requests approval for actions that change existing mail or send content outside your mailbox; ordinary reads and draft creation can proceed |
+| Ask every time | Requests approval for each tool invocation |
+| Ask for writes | Requests approval for write operations, including drafts |
+| Always allow | Does not request an ordinary tool approval for enabled operations |
+
+Review recipients, subject, body, attachments, and the exact operation before authorizing a send. Creating a draft and sending it are separate actions. Gmail permissions control mailbox operations; [ledger approval modes](/docs/vestry-intelligence/approval-modes) govern supported financial changes.
+
+## Recover a partial result
+
+If a send, draft, or mailbox change fails after starting, inspect the mailbox before repeating it. A lost response is not proof that nothing changed. Confirm which message or draft exists and continue only the unfinished work.
+
+If a message or attachment cannot load, retry that read after restoring access. Do not treat a missing attachment as an empty document or infer its financial contents from the filename.
+
+## Disconnect and data handling
+
+Select **Disconnect** to remove the local connection. If Vestry cannot confirm remote revocation, use **Manage Google access** to finish removing access in your Google account. Disabling the plugin, disconnecting it, and deleting saved conversations are separate actions.
+
+Retrieved messages and attachment contents can become part of saved tool results, Chat context, and AI requests. Disconnecting does not erase existing conversations or undo messages already sent. See the [Privacy policy](/docs/privacy/privacy-policy#gmail-connection).
