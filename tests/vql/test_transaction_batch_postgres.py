@@ -261,6 +261,35 @@ async def test_manual_identity_and_unidentified_rows_share_native_writer(card_ca
         assert aggregate.request_payload is None
 
 
+@pytest.mark.parametrize("changed_field", [None, "amount", "source_account_id"])
+async def test_pre_upgrade_manual_replay_requires_verifiable_request(
+    card_case, changed_field, monkeypatch
+):
+    case = card_case
+    row = payload(case, sources=[], idempotency_key="pre-upgrade-manual-entry")
+    # Seed the exact post-0127 legacy state without modifying immutable rows:
+    # old aggregates have no request payload after their fingerprints are removed.
+    with monkeypatch.context() as legacy:
+        legacy.setattr(case["transactions"], "_request_payload", lambda _: None)
+        first = await case["transactions"].create(row)
+    transaction_id = UUID(first["transaction"]["id"])
+    retry = dict(row)
+    if changed_field == "amount":
+        retry[changed_field] = "999"
+    elif changed_field == "source_account_id":
+        retry[changed_field] = case["card"]
+    with pytest.raises(ValueError, match=r"original request.*unavailable"):
+        await case["transactions"].create(retry)
+    async with session_scope() as session:
+        current = await session.get(CurrentTransactionModel, transaction_id)
+        assert current.amount == Decimal("1.23")
+        assert str(current.account_id) == case["cash"]
+        assert await session.scalar(
+            select(func.count()).select_from(TransactionAggregateModel)
+            .where(TransactionAggregateModel.ledger_id == case["ledger"])
+        ) == 1
+
+
 async def test_batch_preserves_dated_balance_with_one_shared_observation(card_case):
     case = card_case
     async with session_scope() as session:
