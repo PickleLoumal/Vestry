@@ -68,7 +68,7 @@ async def test_provider_failure_preserves_original_cause_and_response(stream, st
     serialized = json.dumps(result)
     assert "quota_exceeded" in serialized
     assert "provider-request-1" in serialized
-    assert "CREDENTIAL" in serialized
+    assert "CREDENTIAL" not in serialized
     assert "BULK_CONTENT_CANARY" in serialized
 
 
@@ -79,7 +79,11 @@ def test_fixture_preserves_all_diagnostic_fields_and_content():
     result = enrich_sentry_event(fixture["event"], {})
     serialized = json.dumps(result)
     assert all(value in serialized for value in fixture["diagnostics"].values())
-    assert all(value in serialized for value in fixture["credentials"])
+    assert result["request"]["headers"]["Cookie"] == "[Filtered]"
+    assert result["breadcrumbs"][0]["data"]["password"] == "[Filtered]"
+    assert result["contexts"]["run"]["nested"]["api_key"] == "[Filtered]"
+    for credential in ("COOKIE_CREDENTIAL", "PASSWORD_CREDENTIAL", "NESTED_CREDENTIAL"):
+        assert credential not in serialized
     assert "BULK_CONTENT_CANARY" in serialized
 
 
@@ -445,6 +449,7 @@ async def test_legacy_bearer_principal_clears_diagnostic_user(monkeypatch, actor
         AsyncMock(
             return_value=SimpleNamespace(
                 id=actor,
+                actor=actor,
                 username="legacy",
                 display_name=None,
             )

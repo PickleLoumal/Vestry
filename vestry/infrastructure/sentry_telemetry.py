@@ -137,10 +137,10 @@ def emit_diagnostic_log(method: str, event: Mapping[str, Any]) -> None:
 
     # Logs attributes are scalars. Preserve nested diagnostic fields as JSON.
     attributes = {}
-    for key, value in event.items():
-        if key in {"event", "exc_info"}:
-            continue
-        converted = diagnostic_value(value)
+    normalized = diagnostic_value(
+        {key: value for key, value in event.items() if key not in {"event", "exc_info"}}
+    )
+    for key, converted in normalized.items():
         attributes[key] = (
             converted
             if isinstance(converted, (str, int, float, bool))

@@ -266,42 +266,32 @@ async def persist_tool_result_snapshot_with_retry(
                     asyncpg.LockNotAvailableError,
                 ),
             )
-            if not retryable or attempt == max_attempts:
-                logger.warning(
-                    "tool_result_snapshot_persistence_state",
-                    proof_status="missing",
-                    run_id=snapshot.run_id,
-                    call_id=snapshot.call_id,
-                    tool_name=snapshot.tool_name,
-                    stage="snapshot_persistence",
-                    attempt_timeout_seconds=attempt_timeout_seconds,
-                    snapshot_id=snapshot.snapshot_id,
-                    attempt=attempt,
-                    max_attempts=max_attempts,
-                    error_type=type(exc).__name__,
-                    error=str(exc),
-                )
-                return ToolResultProofPersistenceResult(
-                    status="missing",
-                    attempts=attempt,
-                    last_error_type=type(exc).__name__,
-                )
-            delay = retry_delays[attempt - 1]
+            will_retry = retryable and attempt < max_attempts
+            delay = retry_delays[attempt - 1] if will_retry else None
             logger.warning(
                 "tool_result_snapshot_persistence_state",
-                proof_status="pending",
+                proof_status="pending" if will_retry else "missing",
                 run_id=snapshot.run_id,
                 call_id=snapshot.call_id,
                 tool_name=snapshot.tool_name,
                 stage="snapshot_persistence",
                 attempt_timeout_seconds=attempt_timeout_seconds,
                 snapshot_id=snapshot.snapshot_id,
+                snapshot=snapshot.model_dump(
+                    mode="json", exclude={"canonical_payload"}
+                ),
                 attempt=attempt,
                 max_attempts=max_attempts,
                 retry_in_seconds=delay,
                 error_type=type(exc).__name__,
                 error=str(exc),
             )
+            if not will_retry:
+                return ToolResultProofPersistenceResult(
+                    status="missing",
+                    attempts=attempt,
+                    last_error_type=type(exc).__name__,
+                )
             await sleep(delay)
         else:
             if attempt > 1:
