@@ -1,7 +1,7 @@
 ---
 title: Data and history lifecycles
 description: Understand which records are preserved, hidden, changed, or deleted by archive, reset, forgetting, and backup actions.
-lastUpdated: 2026-10-17
+lastUpdated: 2026-11-01
 ---
 
 Vestry stores financial records, conversations, files, Memory, Automation definitions, notifications, and preferences with different lifecycles. An action on one surface is not a general Undo or erasure command for the entire workspace.
@@ -36,11 +36,11 @@ Managed rows have stricter correction rules. Read [Correct and protect transacti
 
 Queued follow-ups have local persistence until their user turn commits. An unsaved editor draft, an in-memory preview, a queued message, and a saved transcript are different states. Preserve important input before a full reload. See [Chat history](/docs/vestry-intelligence/chat-history-and-sessions) and [Analysis files](/docs/vestry-intelligence/analysis-files).
 
-## Earlier CSV imports and posted records
+## Statement files and posted records
 
-Retiring the Settings CSV workspace does not undo transactions or account/category structures created by earlier imports. Inspect Accounts and Transactions before adding the same records from a statement again. Source cleanup, staged import records and posted ledger transactions have separate lifecycles; there is no current Import history screen to manage them.
+An attached statement and the transactions created from it have separate lifecycles. Removing a source file does not reverse posted activity or delete the accounts and categories used by that activity. Inspect Accounts and Transactions before adding the same source rows again.
 
-Use [Chat statement review](/docs/vestry-intelligence/statement-review) for new PDF/CSV work and [Data controls](/docs/account-and-app/privacy-and-backups) for current backup and account-reset controls.
+Use [Chat statement review](/docs/vestry-intelligence/statement-review) to compare PDF/CSV sources with saved records. Use the owning ledger controls for corrections and [Data controls](/docs/account-and-app/privacy-and-backups) for backup or workspace reset.
 
 ## Memory and Automation memory
 
@@ -64,7 +64,7 @@ Marking a notification or result read changes attention state. It does not appro
 
 An encrypted backup is a portable snapshot of the configured local database and files. Important analysis output may require a separate download. Restore replaces current local data after its warning and safety-snapshot checks; it is not a merge of two independent workspaces. Local `.vestrysnapshot` safety archives are permission-restricted but not encrypted like portable `.vestrybackup` exports. Keep their storage protected. A failed replacement triggers a recovery attempt, not a guarantee that rollback and service restart succeeded.
 
-Removing a saved API key affects future credential loading. It does not revoke the provider key or erase requests already received externally. Local deletion, optional diagnostics controls, explicit feedback, provider records, and exported backups have separate effects. See the [Privacy policy](/docs/privacy/privacy-policy) and [Data controls](/docs/account-and-app/privacy-and-backups).
+Disconnect Gmail from its plugin controls when you want to end mailbox access. Complete revocation in Google if Vestry cannot confirm it. Disconnection does not remove saved mail excerpts, downloaded attachments, or requests already processed by an AI service. Local deletion, diagnostics controls, feedback, and exported backups have separate effects. See the [Privacy policy](/docs/privacy/privacy-policy) and [Data controls](/docs/account-and-app/privacy-and-backups).
 
 **Reset Vestry data** clears the signed-in account's local workspace and returns it to onboarding. It is different from resetting the pseudonymous installation ID, deleting the account identity, or deleting independent provider and backup copies. Resetting that ID does not unlink signed-in crash reports from the account or remove previously sent reports. Read the reset warning and save needed data first.
 

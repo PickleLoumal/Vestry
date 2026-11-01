@@ -1,10 +1,10 @@
 ---
 title: Privacy policy
 description: How Vestry handles personal data, sensitive financial information, connected services, diagnostics, support, and privacy rights for invited users.
-lastUpdated: 2026-10-22
+lastUpdated: 2026-11-01
 ---
 
-Last updated: **22 October 2026**
+Last updated: **1 November 2026**
 
 This Privacy Policy explains how Vestry handles your personal data and the rights available to you. It applies to the invited-access version of Vestry Desktop, including its features, account verification, connected services, software updates, and user support.
 
@@ -22,7 +22,7 @@ Your core ledger and deterministic processing run locally on your Mac. Connected
 
 - **Financial and asset records:** accounts, balances, transactions, transfers, categories, tags, budgets, goals, subscriptions, installments, and credit-card statements.
 - **Files and interaction records:** imported CSV statements, uploaded supporting documents, conversation history, tool-call records, pending Proposals, Evidence chains, verification records, and workflow memory, including Memory and retained internal profile records.
-- **Configuration and backups:** profile information, timezone, reporting currency, runtime logs, encrypted third-party API keys, and exported local backup files.
+- **Configuration and backups:** profile information, timezone, reporting currency, runtime logs, encrypted connected-service credentials, and exported local backup files.
 
 **Financial-institution credentials:** Vestry does not access, obtain, or store your bank or financial-institution login ID, login password, one-time verification code, or transaction password. You create local accounts and records yourself or import them from files.
 
@@ -49,17 +49,19 @@ Connected AI features send their assembled request context to the selected servi
 
 When you use AI conversation, financial analysis, transaction classification, or scenario modeling, Vestry sends your instruction, the relevant context from the current conversation, selected ledger excerpts, tool results, and file excerpts to the selected model provider.
 
-- The current API Keys page exposes **TypeSafe (Jev)** and **DeepSeek**. The model catalog and feature configuration determine the channel used by each operation.
+- Signed-in Desktop uses Vestry-managed inference. Relevant request context travels from your device through the Vestry service on Cloudflare to its configured model provider. The service authenticates your Vestry account and controls available models and operations. Ledger storage and tool execution remain local, while the assembled AI request is processed remotely.
+- Managed requests can contain your message, selected conversation history, retrieved ledger values, Memory, document text or page images, email content, and tool results needed for the task. Provider access credentials are held by the managed service rather than entered into the current desktop interface.
+- The configured Cloudflare AI Gateway path records operational metadata including the authenticated account ID, provider, operation, usage, and cost information. Vestry requests that gateway payload logging and gateway response caching be disabled. Those settings do not establish zero retention by every upstream provider.
 - The models and configurations available to you are those shown in the current in-app catalog.
-- Review the selected provider's terms for retention and training restrictions. Removing a key or deleting a local Chat does not erase a request already received by that provider.
+- Review the selected provider's terms for retention and training restrictions. Deleting a local Chat does not erase a request already received by the service or provider.
 
 ### Background suggested prompts
 
 When enabled, suggested-prompt preparation can send selected financial context, recent conversation material, and Memory to the configured AI services before you send a Chat message. **Settings → Suggested prompts** controls its model, instructions, source choices, update frequency, and manual refresh. Source choices govern new preparation; changing them does not erase earlier provider requests or guarantee cancellation of work already in progress. See [Suggested prompts](/docs/vestry-intelligence/suggested-prompts) for the separate TypeSafe selection stage and usage implications.
 
-### Vector embeddings and semantic retrieval
+### Memory retrieval
 
-Current Memory uses local knowledge files and text retrieval. It does not send topic text to Voyage AI to build a vector index. Historical Voyage entries may remain in AI Usage for cost reconciliation; they do not establish a current embedding request.
+Memory stores local knowledge files and uses text retrieval. Relevant retrieved content can be included in an AI request when Memory use is enabled.
 
 ### Financial summaries
 
@@ -67,7 +69,7 @@ Weekly summary and Budget insight generate automatically from recent transaction
 
 ### Market data and external research
 
-- **Web research:** Web searches send the query to DeepSeek Search, and public-page reads send the requested URL to DeepSeek Fetch using the configured credentials. Retrieval does not use your signed-in browser session or its cookies. The retrieval service can contact the page host, and captured page text can become part of an AI request. Search and fetch usage is recorded separately from model tokens.
+- **Web research:** Web searches send the query to DeepSeek Search, and public-page reads send the requested URL to DeepSeek Fetch through Vestry’s managed service. Retrieval does not use your signed-in browser session or its cookies. The retrieval service can contact the page host, and captured page text can become part of an AI request. Search and fetch usage is recorded separately from model tokens.
 - **Market data and exchange rates:** A market-data request sends the minimum required parameters—such as the asset symbol, market identifier, quote currency, and date range—to sources such as Yahoo Finance.
 
 AI context may be assembled from ledger reads, Memory, conversation history, and tool results as well as text you type. Avoid external AI features when you require a record to remain entirely local. Memory learning and use have separate switches; see [Memory](/docs/vestry-intelligence/memory).
@@ -82,14 +84,21 @@ A profile photo supplied as an external HTTPS URL is requested from its host whe
 
 Cloudflare distributes Vestry-authored system and insight instructions managed in Langfuse. Signed-in desktop installations report their account ID, generated device ID, platform, app version, installed prompt versions and hashes, last-used versions, timestamps, and fixed synchronization error codes. The administration service joins these receipts with account email and display name from Supabase so operators can identify failed or pending updates. This operational update channel is separate from optional product analytics and does not upload financial records, conversation content, model responses, or user-authored prompts. Receipt change history is retained for ninety days; the latest device state remains while the account exists. After account deletion, the next successful account-directory synchronization removes the associated receipt records.
 
-## Bring-your-own-key management
+## Gmail connection
 
-The current interface accepts TypeSafe (Jev) and DeepSeek keys. It validates an entered key before replacing the saved credential.
+Gmail is an optional connection authorized through Google sign-in. Vestry requests Gmail access for the supported read and mailbox-management operations. Connection credentials are encrypted locally and scoped to the signed-in Vestry user. Gmail permissions can be disabled or configured per tool in **Plugins → Gmail**.
 
-- **Encrypted local storage:** API keys use AES-GCM encryption scoped to the user and provider. The desktop installation stores its encryption key in the local application data directory; this is not a claim that the provider key is stored in macOS Keychain. After configuration, Vestry displays only the saved status and does not reveal the complete key in plaintext.
-- **Independent provider relationship:** Requests made with your own key are sent directly from your device to the relevant provider and are governed by your agreement with that provider, including its terms of service and privacy policy. Deleting a key from Vestry does not automatically delete logs that the provider may already hold; manage those records through the provider's console.
+Search terms, message and thread identifiers, attachment requests, draft contents, recipients, and authorized mailbox changes are sent to Google as required by the operation. Retrieved mail and attachments can be retained in conversation/tool records and analysis files and can be included in AI processing through the managed service. Connecting a mailbox does not import every message into the financial ledger.
 
-Vestry does not authorize any third party to use your personal data to train Vestry's own general-purpose models.
+Email previews block remote images until you choose **Load Remote Content**. Loading remote images can disclose standard request information, including your IP address and the requested image, to the image host.
+
+Disconnecting removes the local connection and attempts remote token revocation. If revocation is not confirmed, remove Vestry access through **Manage Google access**. Disconnecting does not erase saved conversations, downloaded attachments, or provider records, and it does not undo messages already sent. See [Gmail](/docs/vestry-intelligence/gmail).
+
+## Documents and generated files
+
+PDF reading can extract text and tables locally and use local OCR. Page images and extracted content can be sent to the selected AI service when the task needs them. Spreadsheet processing can read sheet and cell values, write workbooks, recalculate supported formulas locally, and create PDF previews. Relevant cell data and rendered previews can also enter AI context.
+
+Generated outputs are retained with the conversation after publication. Exporting or opening a document does not approve a ledger change. Download important files separately and review [file retention](/docs/vestry-intelligence/analysis-files) before deleting a session.
 
 ## Automations and control over financial-data changes
 
@@ -139,9 +148,11 @@ The following parties may process data for the stated purpose:
 | Recipient or provider | Purpose | Storage or processing region |
 | --- | --- | --- |
 | **Supabase** | Account authentication and login security | Oregon, United States (AWS `us-west-2`) |
-| **TypeSafe (Jev), DeepSeek, and the services behind the selected model channel** | Cloud model inference and analysis | As specified by the selected channel and provider |
+| **Cloudflare** | Managed AI request routing, operational usage metadata, and managed instruction delivery | Determined by the configured service and routing |
+| **TypeSafe (Jev), DeepSeek, OpenAI, and the services behind the selected model channel** | Cloud model inference and analysis | As specified by the selected channel and provider |
 | **Google favicon service, jsDelivr, and Apple metadata/artwork services** | Source icons and subscription-brand artwork | Determined by the service |
 | **External profile-image hosts** | Displaying a profile photo supplied as an HTTPS URL | Determined by the host |
+| **Google Gmail** | Optional mailbox connection, message and attachment reads, and authorized mail actions | Determined by Google’s service infrastructure |
 | **Vercel Analytics** | Documentation website analytics, separate from desktop consent | Determined by the website deployment and service |
 | **Yahoo Finance and market-data or search services** | Requested market data or web information | Determined by the location of the source that fulfills the request |
 | **Sentry** | Submitted feedback and optional desktop analytics and crash diagnostics | European Union (Germany) |
@@ -155,9 +166,9 @@ Vestry interacts with these providers only to the extent required to provide the
 Vestry retains data only for as long as necessary to fulfill the purpose for which it was collected.
 
 - **Core on-device data:** Remains in the local workspace until removed through the relevant record or data-management operation. Deleting the application package does not remove its separate application data directory. Vestry's automatically managed migration snapshots retain only the five most recent copies in rotation. You control the retention and destruction of exported encrypted backups. Saved conversation, progress, and tool-execution records can grow with continued use; compacting a model's active context does not automatically erase stored history or reclaim its disk space.
-- **Files and analysis:** Chat analysis workspaces can persist across turns and follow session deletion. Execution workspaces have a default seven-day cleanup period. Raw files retained from earlier CSV imports have a separate seven-day expiry. Some outputs and exported files remain until separately deleted; app exit does not guarantee removal of every intermediate file. A Chat deletion can report pending analysis cleanup and require retrying that same deletion.
+- **Files and analysis:** Chat analysis workspaces can persist across turns and follow session deletion. Execution workspaces have a default seven-day cleanup period. Some outputs and exported files remain until separately deleted; app exit does not guarantee removal of every intermediate file. A Chat deletion can report pending analysis cleanup and require retrying that same deletion.
 - **Derived knowledge and backups:** Deleting a Chat removes its thread extraction records, but does not automatically forget published Memory topics, independent edits, or earlier backups. Manage those separately.
-- **API keys:** Remain encrypted locally until you remove them in Settings or clear the app's stored data.
+- **Gmail connection:** Local credentials remain until disconnected or removed through the applicable local-data operation. Disconnect separately from deleting saved conversations; revoke access in Google when remote revocation cannot be confirmed.
 - **Account-verification data:** Remains while your invited account is active. After receiving a request to close the account, Vestry deletes the data in accordance with applicable requirements and within the backup-rotation period.
 - **Diagnostic data:** Retention is governed by the Sentry project and service configuration in effect for the deployment. This policy does not guarantee a fixed 30-day deletion period. Remote diagnostics, local runtime logs, and model-provider request records have separate retention rules.
 - **Support records:** Submitted feedback is stored in Sentry and is retained for no more than **12 months after receipt**. Other support communications follow the retention applicable to the communication service and any necessary follow-up.
@@ -167,7 +178,7 @@ Vestry retains data only for as long as necessary to fulfill the purpose for whi
 Subject to applicable data-protection law, you may have the following rights in relation to your personal data:
 
 1. **Access, correction, and deletion:** You can view, modify, or delete local financial records, conversation history, workflow memory, and imported documents from the app at any time.
-2. **Permissions and connections:** You can replace or remove API keys, disable Automations, reset the device identifier, or disable product analytics and crash diagnostics in Settings at any time.
+2. **Permissions and connections:** You can manage or disconnect Gmail from Plugins, pause Automations, reset the device identifier, and change analytics or crash-diagnostic preferences in Settings.
 3. **Data export:** You can export all financial data as an encrypted backup protected by a passphrase you choose.
 4. **Withdrawal of consent:** You may withdraw a previous consent at any time. Withdrawal does not affect processing that was lawful before the withdrawal.
 5. **Data-subject requests and regulatory complaints:** To request access to, correction of, or deletion of cloud account information, or to exercise another applicable right, submit a privacy rights request through the support channel provided with your invitation. Vestry will verify your identity and respond within seven business days. If you are dissatisfied with the response, you may submit a complaint to the data-protection authority in your jurisdiction.
@@ -180,7 +191,7 @@ Closing your cloud account does not automatically delete data stored on your loc
 
 Vestry uses technical and organizational safeguards to protect personal data.
 
-- **On-device processing and isolation:** The core workspace runs locally, with data retained in the device's protected environment. Third-party API keys use a write-only interface and encrypted local isolation.
+- **On-device processing and isolation:** The core workspace runs locally, with data retained in the device's protected environment. Connected-service credentials use encrypted local storage scoped to the account.
 - **Encryption:** Connected HTTPS services use encrypted transport and certificate validation. No uniform minimum TLS version is asserted for every product connection. Exported local backups use passphrase-protected encryption; local workspace protection also depends on your device and disk settings.
 - **Signing and notarization:** The macOS client is signed and notarized by Apple to reduce the risk of malicious modification.
 - **Diagnostic choice:** Crash reporting is an independent control, selected by default in the first privacy notice and saved when you continue. Its technical context can contain sensitive information, as described above; it is not a substitute for redacting material you submit to support.

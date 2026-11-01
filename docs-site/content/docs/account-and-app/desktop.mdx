@@ -1,10 +1,10 @@
 ---
 title: Desktop settings
 description: Manage the macOS menu bar, check desktop updates, and read recent release notes.
-lastUpdated: 2026-10-22
+lastUpdated: 2026-11-01
 ---
 
-Open **Settings → General** in the Vestry desktop app. The former Desktop app settings link redirects to General.
+Open **Settings → General** in the Vestry desktop app.
 
 ## Show Vestry in the menu bar
 
@@ -38,9 +38,17 @@ Open **Settings → General → Updates**:
 
 These preferences are saved on this device. Update controls require the installed desktop app. **Check for Updates…** is also available from the macOS app menu when the updater is ready.
 
-An available update can show a notification with **Install** and **Later**. Install starts the download if needed and waits for the application to be ready before restarting. Later dismisses reminders for that version during the current app session. Background download and preparation do not keep a progress notification on screen; you can inspect the state in General settings. Choose **Restart to Update** there when available, then confirm the running version after restart. Changing the release channel does not itself install a version.
+The native macOS update window shows release notes, download progress, and installation preparation. Use **Show Update…** in Settings to reopen an active update.
 
-Development state is separate from the packaged app. The [Mobile page](/docs/account-and-app/mobile) remains covered by Coming soon; engineering prototype behavior is not an available pairing workflow.
+- **Download Update** starts the download. **Cancel** during downloading stops that download attempt.
+- **Remind Me Later** or **Later** dismisses reminders for that version during the current app session.
+- **Skip This Version** saves the skipped version for the selected release channel.
+- **Install and Relaunch** completes preparation and restarts Vestry when it is ready.
+- **Automatically download updates in the future** changes the same preference as Settings.
+
+If the update service could not start, use **Retry update check**. A failed native update window offers **Try Again**. Wait for installation to finish and confirm the running version after restart. Changing the release channel does not itself install a version.
+
+Update controls require a supported packaged installation. Development builds can report that automatic updates are disabled.
 
 ## Menu shortcuts and closing the app
 

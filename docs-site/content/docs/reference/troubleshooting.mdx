@@ -1,7 +1,7 @@
 ---
 title: Troubleshooting
 description: Diagnose common ledger, chat, approval, import, automation, AI, desktop, and backup problems from the owning layer.
-lastUpdated: 2026-10-17
+lastUpdated: 2026-11-01
 ---
 
 ## Start with the owning record
@@ -67,7 +67,7 @@ Typing approval text does not apply the proposal.
 - select Stop if the run is no longer useful;
 - refresh the session and inspect the canonical turn status and last committed item;
 - test a short read-only request with the same model;
-- check the matching provider key and AI model settings.
+- check online AI access and AI model settings.
 
 Do not assume a backend task is still running solely because an animation is visible.
 
@@ -94,7 +94,7 @@ Queued follow-ups are local until their canonical user item reaches the server. 
 
 ## A statement cannot be reviewed
 
-Attach the PDF or CSV in [Chat](/docs/vestry-intelligence/statement-review), identify the account and period, and start with a read-only comparison. The former Settings CSV import page redirects to General. Do not follow old mapping-editor or Intelligence Resolve instructions. If extraction is incomplete, preserve the original and ask Vestry to identify unreadable sections before authorizing changes.
+Attach the PDF or CSV in [Chat](/docs/vestry-intelligence/statement-review), identify the account and period, and start with a read-only comparison. If extraction is incomplete, preserve the original and ask Vestry to identify unreadable sections before authorizing changes.
 
 ## Auto-post created nothing
 
@@ -152,18 +152,16 @@ When reporting a problem, include:
 
 Do not include provider keys, backup passphrases, or sensitive full financial exports.
 
-## Newer workflow recovery
+## Task recovery
 
 | Symptom | Owning workflow and next step |
 | --- | --- |
 | Setup returns after a refresh | Resume the saved [setup](/docs/getting-started/setup) checkpoint; inspect completion before repeating account creation |
-| An image will not send | Check format, size, attachment count, and vision credentials in [Images in Chat](/docs/vestry-intelligence/images) |
-| A model cannot be selected | Configure the provider key, then reopen the picker |
+| An image will not send | Check format, size, attachment count, and vision availability in [Images in Chat](/docs/vestry-intelligence/images) |
+| A model cannot be selected | Check signed-in AI access and service availability, then reopen the picker |
 | Goal exists but funding is missing | Use Retry funding or finish binding on the created Goal |
-| Open-cycle payment proposal became stale | Reread payment options; new card activity can change the live forecast |
-| Tools opens Skills | This is the current route behavior; inspect results through Chat and Evidence |
+| Card payment proposal became stale | Reread the current issued statement and funding account; inspect any already recorded payment before preparing a replacement |
 | Automation Regenerate opens another run | This is an Automation rerun, separate from ordinary Chat branching |
-| Phone record is missing on desktop | Inspect the prototype's sync state and connection; local save alone is not remote posting |
 
 ## Distinguish failed reads from empty data
 
@@ -178,7 +176,7 @@ Proposal approval can synchronize a changed version and automatically retry. Ins
 | Symptom | Owning workflow and next step |
 | --- | --- |
 | Timezone or currency is missing from Profile | Open [General](/docs/account-and-app/general), or use Settings search |
-| Suggested prompts are stale | Check enabled sources, credentials, and the saved frequency; Manual only requires Update now |
+| Suggested prompts are stale | Check enabled sources, online access, and the saved frequency; Manual only requires Update now |
 | A new Chat uses an unexpected model | Check new-chat defaults in AI models, then the current composer's override |
 | A request count exceeds the table rows | Expand groups; summaries count individual calls while pagination counts groups |
 | Spend Limit does not stop provider usage | It is a local beta-preview preference, not an enforced billing limit |
@@ -201,7 +199,7 @@ The current Memory organization entry can show model activity commentary while e
 | Mark displayed as read leaves older unread entries | Load more; the action covers loaded entries rather than every unseen page |
 | Memory organization stopped at a budget limit | Inspect retained job state and the reported limit; do not start duplicate work to reset the budget |
 | Backup progress disappeared on refresh | Reopen Data controls and inspect retained operation status before starting another operation |
-| Mobile QR cannot be scanned from the app | The current page still shows Coming soon; follow the [prototype availability boundary](/docs/account-and-app/mobile#bind-a-computer) |
+| Mobile QR cannot be scanned from the app | The current page still shows Coming soon; follow the [Mobile availability](/docs/account-and-app/mobile) |
 
 For backend or renderer recovery, preserve drafts before refreshing. Reopen the same Chat or owning record after services return; do not assume an earlier write was rolled back because the interface was interrupted.
 
