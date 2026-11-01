@@ -248,7 +248,7 @@ jobs:
           echo "VESTRY_RUNTIME_CACHE_ENTRY=${cache_entry}" >> "$GITHUB_ENV"
           if [[ -f "${cache_entry}/.complete" ]]; then
             mkdir -p desktop/resources
-            for directory in python pg .dylibs node pdf; do
+            for directory in python pg .dylibs node pdf spreadsheets; do
               mkdir -p "desktop/resources/$directory"
               rsync -a --delete "${cache_entry}/${directory}/" "desktop/resources/${directory}/"
             done
@@ -443,7 +443,7 @@ jobs:
             fi
           }
           trap cleanup EXIT
-          for directory in python pg .dylibs node pdf; do
+          for directory in python pg .dylibs node pdf spreadsheets; do
             mkdir -p "$temporary_cache/$directory"
             rsync -a "desktop/resources/${directory}/" "$temporary_cache/${directory}/"
           done

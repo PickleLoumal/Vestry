@@ -566,7 +566,7 @@ def test_release_workflow_uses_external_content_addressed_runtime_cache() -> Non
     assert "VESTRY_RUNTIME_CACHE_ROOT" in workflow
     assert "macOS-ARM64-${cache_key}" in workflow
     assert "node desktop/scripts/runtime-cache-key.mjs ." in workflow
-    assert "for directory in python pg .dylibs node" in workflow
+    assert workflow.count("for directory in python pg .dylibs node pdf spreadsheets; do") == 2
     cache_script = (ROOT / "desktop/scripts/runtime-cache-key.mjs").read_text()
     assert "uv.lock" not in cache_script
     assert "desktop/requirements-runtime-build.lock" in cache_script
