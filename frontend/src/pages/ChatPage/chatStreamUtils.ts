@@ -186,7 +186,6 @@ const buildSidecarLog = (
 })
 
 type RetrievalSidecarEvent = Extract<RuntimeStreamEvent, { event: 'retrieval' }>
-type VerificationSidecarEvent = Extract<RuntimeStreamEvent, { event: 'verification' }>
 
 export const retrievalSidecarToActivitySteps = (
   event: RetrievalSidecarEvent,
@@ -207,42 +206,6 @@ export const retrievalSidecarToActivitySteps = (
       { source: 'skill', skills: skillIds }
     ),
   ]
-}
-
-export const verificationSidecarToActivityStep = (
-  event: VerificationSidecarEvent,
-  context: SidecarActivityContext = {}
-): LogChunk => {
-  const evidenceCount = event.checked_mention_count
-  const checkedSummary =
-    evidenceCount > 0
-      ? `${evidenceCount} evidence ${evidenceCount === 1 ? 'reference' : 'references'}`
-      : null
-  return buildSidecarLog(
-    event.status === 'passed'
-      ? checkedSummary
-        ? `Checked ${checkedSummary}`
-        : 'No numeric or citation references checked'
-      : event.status === 'failed'
-        ? checkedSummary
-          ? `Evidence checks failed after checking ${checkedSummary}`
-          : 'Evidence checks failed'
-        : checkedSummary
-          ? `Evidence checks flagged after checking ${checkedSummary}`
-          : 'Evidence checks flagged',
-    'guardian',
-    context,
-    {
-      verifier: event.verifier,
-      status: event.status,
-      summary: event.summary,
-      graph_hash: event.graph_hash,
-      issue_count: event.issues.length,
-      checked_claim_count: event.checked_claim_count,
-      checked_mention_count: event.checked_mention_count,
-      checked_formula_count: event.checked_formula_count,
-    }
-  )
 }
 
 /**
@@ -270,7 +233,9 @@ export const runtimeEventToRunTimelineItems = (
       return [
         {
           kind: 'work_activity',
-          itemId: event.item_id,
+          itemId: event.activity_key === 'checking_evidence'
+            ? `${event.run_id}:checking-evidence`
+            : event.item_id,
           activityKey: event.activity_key,
           status: event.status,
           durationMs: event.duration_ms,
@@ -341,19 +306,23 @@ export const runtimeEventToRunTimelineItems = (
         },
       ]
     }
-    case 'verification': {
-      const step = verificationSidecarToActivityStep(event, context)
-      return [
-        {
-          kind: 'verification',
-          itemId: `${event.run_id}:${event.sequence}`,
-          verifier: event.verifier ?? 'verification',
-          status: event.status,
+    case 'verification':
+      return [{
+        kind: 'work_activity',
+        itemId: `${event.run_id}:checking-evidence`,
+        activityKey: 'checking_evidence',
+        status: event.status === 'failed' ? 'failed' : 'completed',
+        metadata: {
+          verification_status: event.status,
+          checked_mention_count: event.checked_mention_count,
+          total_mention_count: event.checked_mention_count,
+          checked_claim_count: event.checked_claim_count,
+          checked_formula_count: event.checked_formula_count,
+          issue_count: event.issues.length,
           summary: event.summary,
-          step,
+          graph_hash: event.graph_hash,
         },
-      ]
-    }
+      }]
     default:
       return []
   }

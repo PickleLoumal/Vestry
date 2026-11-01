@@ -1573,6 +1573,21 @@ describe('ChatTranscriptStore canonical projection', () => {
       },
     ]
 
+    // The same run-owned row must survive progress, completion, replay and replicas.
+    const resultEnvelope = sidecars.pop()!
+    for (const [index, checked] of [0, 3, 5].entries()) {
+      sidecars.push({
+        globalSeq: 7 + index,
+        event: parseRuntimeStreamEvent({
+          event: 'work_activity', run_id: 'turn-1', sequence: 6 + index,
+          item_id: 'work:turn-1:initial:checking-evidence',
+          activity_key: 'checking_evidence', status: 'started',
+          metadata: { checked_mention_count: checked, total_mention_count: 5 },
+        }),
+      })
+    }
+    sidecars.push({ ...resultEnvelope, globalSeq: 10 })
+
     const live = new ChatTranscriptStore()
     live.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
     sidecars.forEach((envelope) => live.ingestSidecarEnvelope('thread-1', envelope))
@@ -1581,12 +1596,20 @@ describe('ChatTranscriptStore canonical projection', () => {
     replay.beginReplay('thread-1')
     replay.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
     sidecars.forEach((envelope) => replay.ingestSidecarEnvelope('thread-1', envelope))
-    replay.completeReplay('thread-1', 7)
+    replay.completeReplay('thread-1', 10)
     vi.runAllTimers()
 
     expect(replay.getSnapshot('thread-1').messages[0]?.runTimeline).toEqual(
       live.getSnapshot('thread-1').messages[0]?.runTimeline
     )
+    const checking = live.getSnapshot('thread-1').messages[0]?.runTimeline?.filter(
+      (item) => item.kind === 'work_activity' && item.activityKey === 'checking_evidence'
+    )
+    expect(checking).toHaveLength(1)
+    expect(checking?.[0]).toMatchObject({
+      status: 'completed', metadata: { verification_status: 'passed', checked_mention_count: 1 },
+    })
+
   })
 
   it('does not revive a terminal turn from a duplicated user item at the replay tail', () => {

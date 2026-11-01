@@ -10,7 +10,6 @@ import {
   buildLoadingMessage,
   buildUserMessage,
   createBatchedThrottle,
-  formatReasoningTokenSummary,
   getStorageItem,
   isAbortError,
   isToolPermissionHistoryRow,
@@ -21,6 +20,7 @@ import {
   proposalGroupFromToolOutput,
   resolveTimelineToolPermission,
   retrievalSidecarToActivitySteps,
+  runtimeEventToRunTimelineItems,
   scopedChatStorageKey,
   setStorageItem,
   settleRunningRunTimelineTools,
@@ -29,7 +29,6 @@ import {
   toolPermissionFromRuntimeResolved,
   upsertProposalGroups,
   upsertToolPermissions,
-  verificationSidecarToActivityStep,
 } from '../chatStreamUtils'
 import type { ProposalGroupView, RunTimelineItem, ToolPermissionState } from '../types'
 
@@ -399,9 +398,10 @@ describe('runtime timeline projection', () => {
       checked_formula_count: 0,
     })
     if (verification.event !== 'verification') throw new Error('Expected verification')
-    expect(verificationSidecarToActivityStep(verification)).toMatchObject({
-      agent: 'guardian',
-      action: 'Checked 1 evidence reference',
+    expect(runtimeEventToRunTimelineItems(verification)[0]).toMatchObject({
+      kind: 'work_activity',
+      activityKey: 'checking_evidence',
+      status: 'completed',
       metadata: {
         graph_hash: HASH,
         checked_claim_count: 1,
@@ -411,10 +411,7 @@ describe('runtime timeline projection', () => {
     })
   })
 
-  it.each([
-    [0, 'No numeric or citation references checked'],
-    [2, 'No numeric or citation references checked'],
-  ])('ignores retired citation-group counters with zero evidence references (%s)', (citations, action) => {
+  it.each([0, 2])('keeps zero checked references independent of citation-group counts (%s)', (citations) => {
     const verification = parseRuntimeStreamEvent({
       event: 'verification',
       run_id: 'run-empty',
@@ -430,7 +427,9 @@ describe('runtime timeline projection', () => {
       checked_citation_group_count: citations,
     })
     if (verification.event !== 'verification') throw new Error('Expected verification')
-    expect(verificationSidecarToActivityStep(verification)).toMatchObject({ action })
+    expect(runtimeEventToRunTimelineItems(verification)[0]).toMatchObject({
+      metadata: { checked_mention_count: 0, total_mention_count: 0 },
+    })
   })
 
   it('shows matched skills and suppresses non-skill retrieval', () => {
@@ -1073,4 +1072,36 @@ it('does not conflate separate executions or show discovery in replay', () => {
   expect(mergeRunTimelineItems([tool('a','one')],[tool('b','two')])).toHaveLength(2)
   const discovery: RunTimelineItem = {kind:'tool',callId:'search',toolName:'tool_search',step:{type:'log',agent:'orchestrator',action:'Search'}}
   expect(mergeRunTimelineItems([discovery],[discovery])).toEqual([])
+})
+
+
+it('updates one evidence checking row through progress and the final flagged result', () => {
+  let timeline: RunTimelineItem[] = []
+  for (const [sequence, checked] of [[1, 0], [2, 3], [3, 5]]) {
+    timeline = mergeRunTimelineItems(timeline, runtimeEventToRunTimelineItems(parseRuntimeStreamEvent({
+      event: 'work_activity', run_id: 'checking-run', sequence,
+      item_id: 'work:checking-run:initial:checking-evidence',
+      activity_key: 'checking_evidence', status: 'started',
+      metadata: { checked_mention_count: checked, total_mention_count: 40 },
+    })))
+    expect(timeline).toHaveLength(1)
+    expect(timeline[0]).toMatchObject({ metadata: { checked_mention_count: checked } })
+  }
+  const itemId = (timeline[0] as { itemId: string }).itemId
+  timeline = mergeRunTimelineItems(timeline, runtimeEventToRunTimelineItems(parseRuntimeStreamEvent({
+    event: 'work_activity', run_id: 'checking-run', sequence: 4,
+    item_id: 'work:checking-run:initial:checking-evidence',
+    activity_key: 'checking_evidence', status: 'completed', metadata: {},
+  })))
+  timeline = mergeRunTimelineItems(timeline, runtimeEventToRunTimelineItems(parseRuntimeStreamEvent({
+    event: 'verification', run_id: 'checking-run', sequence: 5,
+    verifier: 'guardian', status: 'flagged', summary: 'Some references flagged.',
+    graph_hash: HASH, issues: [], checked_claim_count: 10,
+    checked_mention_count: 40, checked_formula_count: 0,
+  })))
+  expect(timeline).toHaveLength(1)
+  expect(timeline[0]).toMatchObject({
+    kind: 'work_activity', itemId, status: 'completed',
+    metadata: { verification_status: 'flagged', checked_mention_count: 40 },
+  })
 })

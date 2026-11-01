@@ -52,7 +52,6 @@ import {
   runtimeEventToRunTimelineItems,
   toolPermissionFromRuntimeRequest,
   toolPermissionFromRuntimeResolved,
-  verificationSidecarToActivityStep,
 } from './chatStreamUtils'
 import { type ChatMention, chatMentionFromPath } from './mentions/types'
 import type { ProposalGroupView } from './proposals/types'
@@ -66,7 +65,7 @@ import type {
   ToolActivityDetails,
 } from './types'
 
-export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 6
+export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 7
 
 export type TranscriptHydrationSource = 'pending' | 'events'
 
@@ -2331,18 +2330,8 @@ export class ChatTranscriptStore {
         }
         return
       }
-      case 'verification': {
-        const step = verificationSidecarToActivityStep(event, context)
-        run.timelineThrottle.add({
-          kind: 'verification',
-          itemId: `${event.run_id}:${event.sequence}`,
-          verifier: event.verifier ?? 'verification',
-          status: event.status,
-          summary: event.summary,
-          step,
-        })
+      case 'verification':
         return
-      }
       case 'answer_document': {
         run.answerThrottle.flush()
         const itemId = event.final_response_identity.item_id
