@@ -357,6 +357,17 @@ def provider_message_content_from_chat_input(
             "Use pdf_read with sourceId for inspection, extraction, OCR, search "
             "and page images. A file path alone is not the document contents."
         )
+    if any(
+        str(item.get("name", "")).lower().endswith((".xlsx", ".xlsm", ".xls", ".ods"))
+        for item in items
+        if item.get("type") == "file"
+    ):
+        attachment_context += (
+            "\nWorkbook attachments: load Skill spreadsheets and workflow.md. "
+            "Use spreadsheet_read with sourceId to inspect XLSX/XLSM sheets and cells; "
+            "use the analysis runtime for edits and legacy-format conversion. "
+            "Saved formula caches are not proof of recalculation."
+        )
     provider_text = f"{fallback_text}{attachment_context}"
     if not any(item.get("type") == "image" for item in items):
         return provider_text

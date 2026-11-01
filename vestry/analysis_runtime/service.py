@@ -75,6 +75,10 @@ class AnalysisRuntimePreparationError(ProcessError):
 
 
 class AnalysisWorkspaceExecutor(Protocol):
+    async def read_spreadsheet(
+        self, *, owner_id: str, session_id: str, request: dict
+    ) -> dict: ...
+
     async def read_pdf(
         self, *, owner_id: str, session_id: str, request: dict
     ) -> dict: ...
@@ -246,11 +250,13 @@ class AnalysisWorkspaceService:
                 )
                 shell = _resolve_shell(request.shell)
                 workdir = self._workdir(layout, request.workdir)
-                environment = {}
+                spreadsheet_sdk = Path(__file__).resolve().parent / "sdk"
+                environment = {"PYTHONPATH": str(spreadsheet_sdk)}
                 ledger_bridge = None
                 ledger_socket = None
                 read_roots = (
                     layout.receipts_dir,
+                    spreadsheet_sdk,
                     *(self._read_roots() if self._read_roots else ()),
                 )
                 if self._domain_query is not None or self._domain_write is not None:
@@ -271,12 +277,19 @@ class AnalysisWorkspaceService:
                     read_roots = (*read_roots, ledger_socket.parent)
                     environment["VESTRY_LEDGER_SOCKET"] = str(ledger_socket)
                     environment["PYTHONPATH"] = os.pathsep.join(
-                        map(str, (sdk_root, *library_roots))
+                        map(str, (spreadsheet_sdk, sdk_root, *library_roots))
                     )
                 from vestry.analysis_runtime.pdf import native_root
 
                 if pdf_root := native_root():
                     read_roots = (*read_roots, pdf_root)
+                from vestry.analysis_runtime.sdk.spreadsheet_client import (
+                    native_root as spreadsheet_native_root,
+                )
+
+                if spreadsheet_root := spreadsheet_native_root():
+                    read_roots = (*read_roots, spreadsheet_root)
+                    environment["VESTRY_SPREADSHEET_RUNTIME"] = str(spreadsheet_root)
                 sandbox_layout = SandboxLayout(
                     work_dir=layout.work_dir,
                     data_dir=layout.data_dir,
@@ -548,7 +561,9 @@ class AnalysisWorkspaceService:
             raise AnalysisWorkspaceError("Chat image attachment identity changed")
         return f"data:{data_file.media_type};base64,{data_file.content_base64}"
 
-    async def _open_pdf_source(self, *, owner_id: str, session_id: str, source_id: str):
+    async def _open_document_source(
+        self, *, owner_id: str, session_id: str, source_id: str
+    ):
         if not source_id.startswith("artifact:"):
             return await self.open_session_data_file(
                 owner_id=owner_id,
@@ -585,11 +600,44 @@ class AnalysisWorkspaceService:
             ), handle
         return None
 
+    async def read_spreadsheet(
+        self, *, owner_id: str, session_id: str, request: dict
+    ) -> dict:
+        from vestry.analysis_runtime.spreadsheets import (
+            SpreadsheetRequest,
+            read_spreadsheet,
+        )
+
+        selection = SpreadsheetRequest.model_validate(request)
+        opened = await self._open_document_source(
+            owner_id=owner_id, session_id=session_id, source_id=selection.source_id
+        )
+        if opened is None:
+            raise FileNotFoundError("Workbook does not exist in this session")
+        binding, handle = opened
+
+        def extract():
+            with handle:
+                content = handle.read()
+            if hashlib.sha256(content).hexdigest() != binding.sha256:
+                raise AnalysisWorkspaceError("Workbook source identity changed")
+            return read_spreadsheet(
+                content,
+                str(
+                    binding.metadata.get("name")
+                    or binding.metadata.get("filename")
+                    or Path(binding.relative_path).name
+                ),
+                selection,
+            )
+
+        return await asyncio.to_thread(extract)
+
     async def read_pdf(self, *, owner_id: str, session_id: str, request: dict) -> dict:
         from vestry.analysis_runtime.pdf import PdfRequest, read_pdf, run_pdf_work
 
         selection = PdfRequest.model_validate(request)
-        opened = await self._open_pdf_source(
+        opened = await self._open_document_source(
             owner_id=owner_id,
             session_id=session_id,
             source_id=selection.source_id,
@@ -605,8 +653,11 @@ class AnalysisWorkspaceService:
                 raise AnalysisWorkspaceError("PDF source identity changed")
             return read_pdf(
                 content,
-                str(binding.metadata.get("name") or binding.metadata.get("filename")
-                    or Path(binding.relative_path).name),
+                str(
+                    binding.metadata.get("name")
+                    or binding.metadata.get("filename")
+                    or Path(binding.relative_path).name
+                ),
                 selection,
             )
 
@@ -628,7 +679,7 @@ class AnalysisWorkspaceService:
             dpi=view["dpi"],
             crop=view.get("crop"),
         )
-        opened = await self._open_pdf_source(
+        opened = await self._open_document_source(
             owner_id=owner_id,
             session_id=session_id,
             source_id=selection.source_id,
