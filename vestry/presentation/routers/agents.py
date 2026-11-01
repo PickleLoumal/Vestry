@@ -756,8 +756,12 @@ async def agents_ws(
         ):
             await _reject_ws_subscription(websocket, first_request.id, exc)
     finally:
-        if send_task is not None and not send_task.done():
-            send_task.cancel()
+        if send_task is not None:
+            if not send_task.done():
+                send_task.cancel()
+            # The socket owns this child even if it finished before receive
+            # noticed the disconnect. Join it so its exception is retrieved.
+            await asyncio.gather(send_task, return_exceptions=True)
         if actor_handle is not None and subscriber is not None:
             actor_handle.detach(subscriber)
 

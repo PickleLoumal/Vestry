@@ -709,6 +709,67 @@ async def test_session_state_bootstrap_failure_rejects_subscription() -> None:
 
 
 @pytest.mark.asyncio
+async def test_socket_owner_retrieves_sender_disconnect_before_detaching(monkeypatch):
+    import json
+    from unittest.mock import Mock
+
+    from starlette.websockets import WebSocketDisconnect
+
+    sender_started = asyncio.Event()
+    sender_tasks = []
+
+    async def disconnected_sender(*_args, **_kwargs):
+        sender_tasks.append(asyncio.current_task())
+        sender_started.set()
+        raise WebSocketDisconnect(code=1001)
+
+    class Socket:
+        first = True
+
+        async def accept(self, **_kwargs):
+            pass
+
+        async def receive_text(self):
+            if self.first:
+                self.first = False
+                return json.dumps(
+                    {
+                        "id": "subscribe",
+                        "method": "vestry/subscribe",
+                        "params": {"sessionId": "session-1"},
+                    }
+                )
+            await sender_started.wait()
+            raise WebSocketDisconnect(code=1001)
+
+    subscriber = SimpleNamespace(queue=asyncio.Queue())
+    actor = SimpleNamespace(attach=Mock(return_value=subscriber), detach=Mock())
+    monkeypatch.setattr(
+        agents_module, "_accepted_ws_subprotocol", lambda _ws: "vestry.v2"
+    )
+    monkeypatch.setattr(agents_module, "_has_bearer_subprotocol", lambda _ws: False)
+    monkeypatch.setattr(agents_module, "_ws_origin_allowed", lambda _ws: True)
+    monkeypatch.setattr(
+        agents_module, "_authorize_ws", AsyncMock(return_value=(True, "user-1"))
+    )
+    monkeypatch.setattr(
+        agents_module,
+        "get_session_manager",
+        lambda: SimpleNamespace(
+            get_or_create=AsyncMock(return_value=actor),
+        ),
+    )
+    monkeypatch.setattr(agents_module, "_bootstrap_ws_send_loop", disconnected_sender)
+    await agents_module.agents_ws(
+        Socket(), analysis_service=None, workspace_service=None
+    )
+    actor.detach.assert_called_once_with(subscriber)
+    assert sender_tasks[0].done()
+    # asyncio sets this flag until the failed task's result is retrieved.
+    assert not sender_tasks[0]._log_traceback
+
+
+@pytest.mark.asyncio
 async def test_failed_bootstrap_does_not_admit_buffered_mutation(monkeypatch):
     import json
     from unittest.mock import AsyncMock, Mock
