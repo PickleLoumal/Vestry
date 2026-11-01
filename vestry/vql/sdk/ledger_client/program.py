@@ -97,6 +97,9 @@ class Query(TypedDict):
     ]
     view: NotRequired[str]
     parameters: NotRequired[dict[str, Any]]
+    """
+    Operation arguments declared by describe(domain, view)['relations'][domain + '.' + view]['parameters']. Row filters, including date ranges, belong in View.where over the returned columns.
+    """
 
 
 class Reuse(TypedDict):

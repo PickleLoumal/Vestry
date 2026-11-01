@@ -410,7 +410,22 @@ def test_transaction_relation_rejects_duplicate_page_filter_parameters():
     }
 
 
-async def test_parameter_error_returns_locations_without_expanding_schema():
+@pytest.mark.parametrize(
+    ("domain", "view", "parameters", "accepted", "missing"),
+    [
+        ("financial", "expense_trend", {"months": 12}, "period", "months"),
+        (
+            "transaction",
+            "default",
+            {"date_from": "2024-01-01", "date_to": "2026-11-01"},
+            "as_of",
+            "date_from",
+        ),
+    ],
+)
+async def test_parameter_error_returns_locations_and_accepted_names_without_schema(
+    domain, view, parameters, accepted, missing
+):
     from tests.analysis_runtime.test_ledger_bridge import exchange
     from vestry.analysis_runtime.ledger_bridge import LedgerExecutionBridge
     from vestry.orchestrator.vql_runtime import prepare_vql
@@ -429,9 +444,9 @@ async def test_parameter_error_returns_locations_without_expanding_schema():
                 "queries": [
                     {
                         "name": name,
-                        "domain": "financial",
-                        "view": "expense_trend",
-                        "parameters": {"months": 12},
+                        "domain": domain,
+                        "view": view,
+                        "parameters": parameters,
                     }
                     for name in ("first", "second")
                 ]
@@ -442,21 +457,24 @@ async def test_parameter_error_returns_locations_without_expanding_schema():
     assert error["type"] == "ToolInputRepairError"
     details = error["details"]
     assert [e["loc"] for e in details["errors"]] == [
-        ["queries", 0, "parameters", "months"],
-        ["queries", 1, "parameters", "months"],
+        ["queries", index, "parameters", parameter]
+        for index in (0, 1)
+        for parameter in parameters
     ]
     assert "schemas" not in details
     assert all(
-        e["operation"] == {"domain": "financial", "view": "expense_trend"}
-        for e in details["errors"]
+        e["operation"] == {"domain": domain, "view": view} for e in details["errors"]
     )
     from vestry.vql.catalog import describe_catalog
 
     contract = describe_catalog(
         service.catalog, (), **details["errors"][0]["operation"], writable=False
-    )["relations"]["financial.expense_trend"]["parameters"]
-    assert "period" in contract["properties"]
-    assert "months" not in contract["properties"]
+    )["relations"][f"{domain}.{view}"]["parameters"]
+    assert accepted in contract["properties"]
+    assert missing not in contract["properties"]
+    names = ", ".join(service.catalog.resolve(domain, view).parameters.model_fields)
+    assert f"accepted parameters: {names}" in error["message"]
+    assert all(f"accepted parameters: {names}" in e["msg"] for e in details["errors"])
 
 
 def test_native_discovery_exposes_complete_parameters_and_valid_view_choices():

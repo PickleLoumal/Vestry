@@ -183,7 +183,7 @@ async def resolve_vql_result(result_id, context):
     return (proof.canonical_payload, root.locator.split(".")[1]), bindings, proof
 
 
-def _validation_error(error, *, plan=None):
+def _validation_error(error, *, plan=None, catalog=None):
     errors = error.errors(include_input=False, include_url=False, include_context=False)
     for item in errors:
         path = item["loc"]
@@ -195,6 +195,10 @@ def _validation_error(error, *, plan=None):
         ):
             query = plan.queries[path[1]]
             item["operation"] = {"domain": query.domain, "view": query.view}
+            if item["type"] == "extra_forbidden" and len(path) == 4:
+                relation = catalog.resolve(query.domain, query.view)
+                names = ", ".join(relation.parameters.model_fields) or "(none)"
+                item["msg"] += f"; accepted parameters: {names}"
     return ToolInputRepairError(
         "Invalid VQL plan: "
         + "; ".join(
@@ -251,7 +255,7 @@ async def prepare_vql(arguments, context, *, engine):
     try:
         query = engine.prepare(plan, reused=resolved, evidence_bindings=bindings)
     except ValidationError as exc:
-        raise _validation_error(exc, plan=plan) from exc
+        raise _validation_error(exc, plan=plan, catalog=engine.catalog) from exc
     except ValueError as exc:
         raise ToolInputRepairError(f"Invalid VQL plan: {exc}") from exc
     return PreparedToolArguments(

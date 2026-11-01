@@ -85,7 +85,14 @@ class Query(Contract):
         "ledger",
     ]
     view: str = "default"
-    parameters: dict[str, Any] = Field(default_factory=dict)
+    parameters: dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            "Operation arguments declared by describe(domain, view)['relations']"
+            "[domain + '.' + view]['parameters']. Row filters, including date "
+            "ranges, belong in View.where over the returned columns."
+        ),
+    )
 
 
 class Predicate(Contract):
