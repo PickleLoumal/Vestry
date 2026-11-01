@@ -545,7 +545,9 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
         "Build and sign macOS application"
     )
     serve = (ROOT / "vestry/desktop/serve.py").read_text(encoding="utf-8")
-    memory = (ROOT / "vestry/infrastructure/runtime_store/store.py").read_text(encoding="utf-8")
+    memory = (ROOT / "vestry/infrastructure/runtime_store/store.py").read_text(
+        encoding="utf-8"
+    )
     assert "error=required extension pgcrypto is unavailable in vestry_rag" in serve
     assert "CREATE EXTENSION IF NOT EXISTS pgcrypto" in memory
     assert "pg_available_extensions" not in memory
@@ -566,7 +568,9 @@ def test_release_workflow_uses_external_content_addressed_runtime_cache() -> Non
     assert "VESTRY_RUNTIME_CACHE_ROOT" in workflow
     assert "macOS-ARM64-${cache_key}" in workflow
     assert "node desktop/scripts/runtime-cache-key.mjs ." in workflow
-    assert workflow.count("for directory in python pg .dylibs node pdf spreadsheets; do") == 2
+    assert workflow.count(
+        "for directory in python pg .dylibs node pdf spreadsheets; do"
+    ) == 2
     cache_script = (ROOT / "desktop/scripts/runtime-cache-key.mjs").read_text()
     assert "uv.lock" not in cache_script
     assert "desktop/requirements-runtime-build.lock" in cache_script
@@ -1028,7 +1032,10 @@ def test_release_feed_is_real_and_uses_an_explicit_beta_channel() -> None:
     assert "releaseType: prerelease" in builder
 
 
-def test_release_notes_are_rendered_from_the_product_changelog(tmp_path: Path) -> None:
+@pytest.mark.parametrize("version", ["0.2.4", (ROOT / "VERSION").read_text().strip()])
+def test_release_notes_are_rendered_from_the_product_changelog(
+    tmp_path: Path, version: str
+) -> None:
     workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(encoding="utf-8")
     renderer = (ROOT / "desktop/scripts/render-changelog-release-notes.mjs").read_text(
         encoding="utf-8"
@@ -1041,7 +1048,7 @@ def test_release_notes_are_rendered_from_the_product_changelog(tmp_path: Path) -
             "node",
             str(ROOT / "desktop/scripts/render-changelog-release-notes.mjs"),
             "--version",
-            "0.2.4",
+            version,
             "--source-sha",
             source_sha,
             "--output",
@@ -1053,10 +1060,14 @@ def test_release_notes_are_rendered_from_the_product_changelog(tmp_path: Path) -
 
     notes = notes_path.read_text(encoding="utf-8")
     assert "## Highlights" in notes
-    assert "A library and workspace for every Goal" in notes
+    if version == "0.2.4":
+        assert "A library and workspace for every Goal" in notes
     assert f"Build provenance: `{source_sha}`" in notes
     assert "Signed and notarized Vestry" not in notes
     assert "render-changelog-release-notes.mjs" in workflow
+    assert workflow.index(
+        "await readChangelogRelease(process.argv[1])"
+    ) < workflow.index("Build and sign macOS application")
     assert workflow.count('--notes-file "$notes_file"') == 3
     assert workflow.count("gh release edit") == 2
     assert workflow.count("--draft=false") == 2
@@ -1115,7 +1126,8 @@ def test_javascript_lockfiles_use_only_the_official_npm_registry() -> None:
             resolved = package.get("resolved")
             if resolved:
                 if package.get("link") is True:
-                    assert (ROOT / relative_path).parent.joinpath(resolved).resolve().is_dir()
+                    link = (ROOT / relative_path).parent.joinpath(resolved).resolve()
+                    assert link.is_dir()
                     continue
                 if (relative_path, package_path, resolved) in allowed_workspace_links:
                     continue

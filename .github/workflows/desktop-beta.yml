@@ -82,6 +82,10 @@ jobs:
           fi
           node desktop/scripts/sync-release-version.mjs --check "$version"
 
+          node --input-type=module -e \
+            'import { readChangelogRelease } from "./desktop/scripts/render-changelog-release-notes.mjs"; await readChangelogRelease(process.argv[1]);' \
+            "$version"
+
           source_sha="$GITHUB_SHA"
           accepted_recovery_requested=false
           if [[ -n "$ACCEPTED_RECOVERY_SOURCE_SHA" ]]; then
