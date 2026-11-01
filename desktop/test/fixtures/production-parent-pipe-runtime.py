@@ -35,7 +35,7 @@ async def run(args: argparse.Namespace) -> None:
     try:
         result = await service.analysis_exec(
             AnalysisExecRequest(
-                workspace_scope=AnalysisWorkspaceScope.create(
+                workspace_scope=AnalysisWorkspaceScope(
                     workspace_id="desktop-parent-pipe",
                     session_scope_id="desktop-parent-pipe-session",
                     ledger_scope_id="desktop-parent-pipe-ledger",
