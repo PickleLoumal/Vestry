@@ -104,7 +104,7 @@ async function collectBundleContents(root) {
 
       directories.push(filePath)
       const extension = path.extname(entry.name)
-      if (extension === '.app' || extension === '.framework') {
+      if (extension === '.app' || extension === '.framework' || extension === '.xpc') {
         bundles.push(filePath)
       }
     }

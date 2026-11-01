@@ -48,7 +48,7 @@ for (const name of [oldZip, `${oldZip}.blockmap`]) {
   if (!fs.existsSync(file)) execFileSync('curl', ['-fSL', '--retry', '3', '--max-time', '900', '-o', file, `${releases}/v${oldVersion}/${name}`], { stdio: 'inherit' })
 }
 if (fs.statSync(path.join(artifacts, oldZip)).size !== oldEntry.size || await digest(path.join(artifacts, oldZip)) !== oldEntry.sha512) throw new Error('Published baseline ZIP does not match its manifest')
-for (const name of [zip, `${zip}.blockmap`]) fs.copyFileSync(path.join(candidateDirectory, name), path.join(artifacts, name))
+for (const name of [zip, `${zip}.blockmap`, 'appcast.xml']) fs.copyFileSync(path.join(candidateDirectory, name), path.join(artifacts, name))
 const internalInstall = process.env.VESTRY_UPGRADE_INTERNAL_INSTALL === 'true'
 let applications
 if (internalInstall) {

@@ -204,3 +204,27 @@ Never downgrade the installed binary or database schema. If a release is bad:
    later defect requires manual recovery, restore that snapshot or a compatible
    encrypted export, then publish a forward repair migration.
 5. Run the full N-1 to N drill before returning the rollout to 100%.
+
+
+## Sparkle migration
+
+macOS now uses Sparkle's unmodified standard UI and installer. Before building,
+configure `SPARKLE_PUBLIC_KEY` (base64 Ed25519 public key) and the matching
+`SPARKLE_PRIVATE_KEY` in the source repository's Actions secrets. Generate and
+back up this production key pair with Sparkle's official `generate_keys`; never
+commit the private key. Keep it stable across releases. Local packaging needs
+`SPARKLE_PUBLIC_KEY`; appcast signing also needs the private key.
+
+Resource assembly runs `prepare-sparkle.sh`. `afterPack` embeds the public key
+before Apple signing, and the workflow signs the final ZIP using `sign_update`.
+The appcast generator checks that signature against the embedded public key.
+Publish and read back `appcast.xml` together with the legacy channel YAML, DMG,
+ZIP and blockmap. Legacy feed assets remain required for pre-Sparkle clients.
+
+Acceptance must include the standard Sparkle windows (manual check, current
+version, available version/release notes, download, cancellation, install and
+relaunch), the native automatic-download checkbox reflected in Settings, a
+shutdown veto during backup/restore, normal quit installation, and a signed
+published-baseline upgrade. Never use the development-build disabled notice as
+acceptance evidence for the packaged updater. The current native adapter loads
+only in packaged macOS apps.

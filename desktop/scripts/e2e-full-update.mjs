@@ -1,4 +1,4 @@
-// Drive the real Electron updater without confirmation dialogs
+// Drive the real installed updater (Sparkle, or legacy Electron/Squirrel) without confirmation dialogs
 // in an explicitly isolated test app. Requires old/new ZIPs, blockmaps and a mounted-DMG
 // installation prepared under the external probe root, or an explicitly allowed
 // fresh internal Applications directory. All data and reports stay external.
@@ -34,12 +34,23 @@ const cert = path.join(home, 'fixture.crt'), key = path.join(home, 'fixture.key'
 execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-subj', '/CN=localhost', '-days', '1'], { stdio: 'ignore' })
 const length = fs.statSync(path.join(artifacts, zip)).size
 const sha512 = crypto.createHash('sha512').update(fs.readFileSync(path.join(artifacts, zip))).digest('base64')
+const usesSparkle = fs.existsSync(path.join(appPath, 'Contents/Frameworks/Sparkle.framework'))
 const requests = []
 const manifestRequests = []
 let allowManifest
 const manifestReady = new Promise(resolve => { allowManifest = resolve })
 const server = http.createServer(async (req, res) => {
   const name = path.basename(new URL(req.url, 'http://localhost').pathname)
+  if (name === 'appcast.xml') {
+    manifestRequests.push({ name, at: Date.now() })
+    await manifestReady
+    const appcast = fs.readFileSync(path.join(artifacts, 'appcast.xml'), 'utf8')
+      .replace(/(<enclosure\s+url=")[^"]+/, '$1' + `http://127.0.0.1:${server.address().port}/${zip}`)
+      .replace(/<vestry:rolloutPercentage>\d+<\/vestry:rolloutPercentage>/, '<vestry:rolloutPercentage>100</vestry:rolloutPercentage>')
+    res.setHeader('Content-Type', 'application/rss+xml')
+    res.end(appcast)
+    return
+  }
   if (name === 'beta-mac.yml' || name === 'latest-mac.yml') {
     manifestRequests.push({ name, at: Date.now() })
     await manifestReady
@@ -92,7 +103,7 @@ const logOffset = fs.existsSync(updateLog) ? fs.statSync(updateLog).size : 0
 const readUpdateLog = () => fs.existsSync(updateLog) ? fs.readFileSync(updateLog).subarray(logOffset).toString('utf8') : ''
 const executable = execFileSync('plutil', ['-extract', 'CFBundleExecutable', 'raw', '-o', '-', path.join(appPath, 'Contents/Info.plist')], { encoding: 'utf8' }).trim()
 const fd = fs.openSync(path.join(probe, 'full-electron.log'), 'a')
-const env = { ...process.env, ...(process.env.UPDATE_E2E_API_TOKEN ? { VESTRY_API_TOKEN: apiToken } : {}), CI: 'true', VESTRY_DESKTOP_HEADLESS: '1', VESTRY_DESKTOP_DATA_HOME: home, VESTRY_DESKTOP_UPDATE_E2E: '1' }
+const env = { ...process.env, CFFIXED_USER_HOME: home, ...(process.env.UPDATE_E2E_API_TOKEN ? { VESTRY_API_TOKEN: apiToken } : {}), CI: 'true', VESTRY_DESKTOP_HEADLESS: '1', VESTRY_DESKTOP_DATA_HOME: home, VESTRY_DESKTOP_UPDATE_E2E: '1' }
 // Credentials authorize only the test client, not the application or its children.
 delete env.SMOKE_ACCESS_TOKEN
 delete env.SMOKE_PASSWORD
@@ -124,7 +135,8 @@ async function api(route, body) {
 }
 const report = { action, baseline, oldVersion, newVersion, oldAsarDigest,
   applicationLocation: internalApp ? 'internal' : 'external',
-  kind: baseline === 'published' ? 'unmodified signed published baseline to signed candidate' : 'real native Electron updater with isolated test signing',
+  kind: baseline === 'published' ? 'unmodified signed published baseline to signed candidate' : 'real native updater with isolated test signing',
+  engine: usesSparkle ? 'sparkle' : 'squirrel',
   appPath, home, checks: [] }
 const startedAt = Date.now()
 try {
@@ -160,13 +172,19 @@ try {
   report.checks.push('authenticated ledger data preserved through full update')
   if (fs.readFileSync(upload, 'utf8') !== 'preserved through native app upgrade') throw new Error('Upload changed through full update')
   report.checks.push('upload bytes preserved through full update')
-  const downloaded = fs.readFileSync(path.join(cache, 'update.zip'))
-  if (crypto.createHash('sha512').update(downloaded).digest('base64') !== sha512) throw new Error('Downloaded ZIP checksum mismatch')
-  report.checks.push('real downloaded ZIP reconstructed with the expected SHA-512')
-  const rangedBytes = requests.filter(r => r.name === zip && r.range).reduce((n, r) => n + r.bytes, 0)
-  if (!rangedBytes || requests.some(r => r.name === zip && !r.range)) throw new Error('Updater did not complete a differential download')
-  report.checks.push('real updater used HTTP byte ranges without a full ZIP fallback')
-  report.download = { fullBytes: length, rangedBytes, savingsPercent: Math.round((1 - rangedBytes / length) * 1000) / 10 }
+  if (usesSparkle) {
+    if (!requests.some(r => r.name === zip)) throw new Error('Sparkle did not request the signed candidate ZIP')
+    report.checks.push('Sparkle installed the Ed25519-signed archive and the installed Apple signature is checked below')
+    report.download = { fullBytes: length, transferredBytes: requests.filter(r => r.name === zip).reduce((n, r) => n + r.bytes, 0) }
+  } else {
+    const downloaded = fs.readFileSync(path.join(cache, 'update.zip'))
+    if (crypto.createHash('sha512').update(downloaded).digest('base64') !== sha512) throw new Error('Downloaded ZIP checksum mismatch')
+    report.checks.push('real downloaded ZIP reconstructed with the expected SHA-512')
+    const rangedBytes = requests.filter(r => r.name === zip && r.range).reduce((n, r) => n + r.bytes, 0)
+    if (!rangedBytes || requests.some(r => r.name === zip && !r.range)) throw new Error('Updater did not complete a differential download')
+    report.checks.push('legacy updater used HTTP byte ranges without a full ZIP fallback')
+    report.download = { fullBytes: length, rangedBytes, savingsPercent: Math.round((1 - rangedBytes / length) * 1000) / 10 }
+  }
   report.upgradeSecondsFromFirstAssetRequest = (Date.now() - requests[0].at) / 1000
   await until(() => readUpdateLog().includes('installed-and-healthy'), 'healthy boot receipt')
   report.transitions = readUpdateLog().trim().split('\n').map(line => JSON.parse(line))

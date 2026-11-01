@@ -42,7 +42,9 @@ project accordingly.
 | numpy, scipy | BSD-3-Clause |
 | langchain-core | MIT |
 | React, Vite, TanStack Query | MIT |
-| electron-builder, electron-updater | MIT |
+| electron-builder, electron-updater (legacy feed tests only) | MIT |
+| Sparkle 2.10.1 | MIT and bundled component licenses; full notices ship in `Contents/Resources/native/Sparkle-LICENSE` |
+| node-api-headers (build only) | MIT |
 
 ## Vestry Loop architecture references
 

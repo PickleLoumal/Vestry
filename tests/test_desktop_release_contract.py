@@ -106,7 +106,7 @@ def test_cached_runtime_assembly_removes_bytecode_without_rebuilding(
     # This regression exercises Python cache pruning, not resource compilation.
     # The production assembler invokes separate composer and native UI builders.
     (scripts / "prepare-genui-resources.sh").write_text("#!/bin/bash\nexit 0\n")
-    (scripts / "prepare-native-update-ui.sh").write_text("#!/bin/bash\nexit 0\n")
+    (scripts / "prepare-sparkle.sh").write_text("#!/bin/bash\nexit 0\n")
     for directory in ("vestry", "alembic", "supabase/migrations"):
         (repo / directory).mkdir(parents=True)
     (repo / "alembic.ini").write_text("[alembic]\n")
@@ -160,7 +160,7 @@ def test_desktop_release_dependencies_are_exact_and_supported() -> None:
 
     assert package["devDependencies"]["electron"] == "43.2.0"
     assert package["devDependencies"]["electron-builder"] == "26.15.3"
-    assert package["dependencies"]["electron-updater"] == "6.8.9"
+    assert package["devDependencies"]["electron-updater"] == "6.8.9"
 
 
 def test_frontend_release_dependencies_use_the_patched_router_line() -> None:
