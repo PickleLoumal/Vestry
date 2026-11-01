@@ -7275,4 +7275,51 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.5.1',
+    'November 1, 2026',
+    ['Memory', 'Chat', 'Desktop', 'Models'],
+    'Clearer memory activity and native Mac updates',
+    'Memory activity now shows readable conversation names, focused search results, and expandable changes. This update also improves proposal delivery, startup during database upgrades, and managed model access, and introduces native macOS update controls.',
+    [
+      group('Highlights', [
+        item(
+          'Readable memory activity and changes',
+          'Memory searches and reads use compact activity rows with source icons and conversation titles. Updates expand into the actual saved changes, with neutral change counts. Raw session metadata, duplicate summaries, and repetitive helper text are removed from the activity view.'
+        ),
+        item(
+          'Native macOS update controls',
+          'Update checks, downloads, skipped versions, and installation now use Sparkle and its standard macOS controls. Existing installations retain their update path into this release.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Memory search and organization',
+          'Conversation searches can cover multiple sources in one request and select user messages directly. Memory organization uses the existing background job, and queued work is distinguished from completed changes. Source links retain the original conversation and cited passage.'
+        ),
+        item(
+          'More useful failure reports',
+          'Failed analysis commands now retain the command, exit status, and error output needed for diagnosis. Sensitive structured credentials are removed from diagnostic payloads.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Proposals appearing only after reload',
+          'Financial proposals are projected into the live conversation when their tool result arrives, including proposals prepared through VQL. Live delivery and restored conversations use the same proposal data.'
+        ),
+        item(
+          'Startup during database upgrades',
+          'Desktop startup now follows the backend readiness and failure lifecycle instead of terminating a still-running migration at a separate two-minute deadline. A repeated migration operation has also been removed.'
+        ),
+        item(
+          'Managed TypeSafe model access',
+          'TypeSafe requests now use the shared managed model connection and request context. Provider credentials remain on the managed service, with usage attributed to the authenticated account and conversation.'
+        ),
+        item(
+          'Insight periods and disconnected conversations',
+          'Financial insights use three complete reporting months consistently. Disconnected chat senders are cleaned up through the existing connection lifecycle, preserving the original failure for diagnosis.'
+        ),
+      ]),
+    ]
+  ),
 ]
