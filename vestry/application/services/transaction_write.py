@@ -590,7 +590,12 @@ class LedgerTransactionModule(LedgerRepositoryBase):
 
     @staticmethod
     def _assert_idempotent_payload(row, payload) -> None:
-        if row.request_payload is not None and row.request_payload != payload:
+        if row.request_payload is None:
+            raise ValueError(
+                "Cannot replay this transaction: "
+                "original request content is unavailable"
+            )
+        if row.request_payload != payload:
             raise ValueError(
                 "idempotency_key was already used with a different payload"
             )
