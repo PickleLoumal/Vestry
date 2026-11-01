@@ -7083,80 +7083,194 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
   release(
     '0.5.0',
     'November 1, 2026',
-    ['VQL', 'Chat', 'Gmail', 'PDF', 'Spreadsheets', 'Models', 'Desktop'],
-    'Introducing VQL and new ways to work with your finances',
-    'Introducing VQL, Vestry’s own financial query and calculation engine, inspired by Bloomberg BQL and built for personal finance and AI analysis. Bring email receipts, PDF statements, and editable workbooks into your financial workflow, with more personal starting points and follow-up questions.',
+    ['VQL', 'Models', 'Gmail', 'PDF', 'Spreadsheets', 'Chat'],
+    'Vestry 0.5.0 is now available',
+    'Introducing VQL, new OpenAI models, and Gmail, PDF, and Spreadsheets plugins. More powerful financial analysis, less manual work, and more ways to explore your finances.',
     [
       group('Highlights', [
         item(
           'Introducing VQL',
-          'VQL brings financial queries and calculations into one engine, with precise amounts, consistent financial scopes, and reusable results. Vestry can work through complex financial questions with less repeated processing while keeping results connected to their sources.'
-        ),
-        item(
-          'Gmail in Chat',
-          'Connect Gmail from Plugins to let Vestry find bills, receipts, and subscription notices, extract transaction details from messages and attachments, and help organize your income and spending. Review the original email beside the conversation and compare it with existing records to avoid duplicate entries.'
-        ),
-        item(
-          'Editable spreadsheets',
-          'Read workbooks, create financial models, edit formulas, and recalculate supported results. Download an editable XLSX file and inspect its PDF preview alongside your conversation.'
+          'Meet VQL, Vestry’s own financial query and calculation engine. Inspired by Bloomberg BQL and built for personal finance and AI analysis, VQL brings powerful computation and greater efficiency to a faster, more capable financial analysis experience. In our latest local benchmarks, the same tasks took approximately 24%–72% less time to query and 62%–85% less time to generate results. Query results used 97%–99.95% less AI context and 84.7%–99.98% less text, with approximately 22%–30% fewer database accesses. Large-table throughput reached 3.59× the previous version, an increase of approximately 259%. Within the same analysis, repeat queries took approximately 99.95% less time. Local benchmarks compare the previous implementation with VQL; repeat-query results compare reuse with the initial query.'
         ),
         item(
           'OpenAI models',
-          'You can now choose OpenAI models for conversations and financial analysis in Vestry. Currently available to users in the United States.'
+          'You can now choose OpenAI models for conversations and financial analysis in Vestry. Currently available to users connecting from the United States.'
         ),
         item(
-          'Read and preview PDFs',
-          'Open PDF attachments in the side panel, navigate pages and thumbnails, search document text, zoom, rotate, and download. Reading activity identifies the document and page range, with file names linking back to the preview. Packaged PDF reading includes text extraction, page rendering, and OCR resources.'
+          'More model choices, sooner',
+          'All models are now provided and updated by Vestry, with no API key setup required. New models and capabilities can reach Vestry faster, bringing you more choices for conversations and financial analysis.'
         ),
         item(
-          'AI through your Vestry account',
-          'Vestry now provides and updates its available models centrally, making it easier to bring you new models and improvements as they become available.'
+          'Gmail plugin',
+          'You can now authorize Gmail from Plugins and let Vestry automatically extract transaction details from bills, receipts, and subscription notices in your emails and attachments, organizing your income and spending with less manual searching and entry.'
+        ),
+        item(
+          'PDF plugin',
+          'Vestry can now read PDF statements, reports, and scanned documents more reliably, with PDF previews available in the conversation side panel.'
+        ),
+        item(
+          'Spreadsheets plugin',
+          'Vestry can now read, create, and edit spreadsheets, with formula calculations, charts, and workbook previews to make organizing and analyzing financial data more efficient.'
+        ),
+        item(
+          'Follow-up suggestions',
+          'Vestry now recommends follow-up questions based on its answers, helping you compare options, understand their impact, and consider your next steps.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          "Native VQL queries and results",
+          "Financial queries now use native PostgreSQL query plans, exact financial values, and reusable result references. Chat renders native facts and result tables, while calculations retain their source and derivation references across follow-up questions."
+        ),
+        item(
+          "Workbook editing and recalculation",
+          "Spreadsheets supports workbook reading, creation, formula editing, recalculation, charts, and PDF previews. Cell references retain worksheet names, addresses, formulas, and cached-value provenance. Generated XLSX files remain available after the execution workspace is cleaned up."
+        ),
+        item(
+          "Packaged document tools",
+          "The desktop app now includes the PDF text extraction, rendering, OCR, and spreadsheet recalculation resources used by the plugins. Workbook recalculation and PDF previews run within the existing analysis workspace."
         ),
       ]),
       group('Changed', [
         item(
-          'Clearer activity and source previews',
-          'Chat activity shows the actual action, document, command, or calculation instead of duplicate generic summary cards. PDF groups show document counts; memory and skill names open their source preview. Answered clarification questions retain both the questions and your answers. Search results show source icons and concise rows.'
+          "More personal homepage suggestions",
+          "Homepage recommendations now use your financial context, interests, and recent conversations. Follow-up suggestions are prepared with the main answer instead of arriving through a separate delayed request."
         ),
         item(
-          'Personal starting points and follow-ups',
-          'Homepage questions use personal financial context, and follow-up questions arrive with the main answer instead of a separate delayed request.'
+          "One activity row for answer preparation and evidence checks",
+          "After querying, Chat shows answer preparation and then updates the same row to Evidence checking with the actual checked/total reference count. Completion or flagged results replace that row in place. Live conversations and restored history use the same presentation."
         ),
         item(
-          'Consistent evidence values',
-          'Answer values use one canonical representation for each evidence reference, preserving the connection between the displayed quantity and its source while removing duplicate projection paths.'
+          "Query-specific activity labels",
+          "VQL activity uses metadata from the actual query to describe its financial scope and operation. Duplicate evidence and ledger-summary rows have been removed, and commands, documents, and calculations share a consistent expandable layout."
         ),
         item(
-          'Refined plugins and review states',
-          'Plugin cards, mentions, citations, and activity rows share branded icons. Subscription and installment artwork is updated, navigation icons use a consistent stroke weight, and pending review and approval states use theme-aware pills.'
+          "Email and document previews",
+          "Gmail messages and attachments open in the conversation side panel. PDF previews support page navigation, thumbnails, text search, zoom, rotation, and download. Document-reading activity includes file names and page ranges, with links back to the preview."
         ),
         item(
-          'Model usage estimates',
-          'OpenAI and DeepSeek usage estimates use shared tariff definitions, including historical rates and cache accounting. These estimates are separate from provider invoices and are not user charges.'
+          "Plugin navigation and mentions",
+          "PDF and Spreadsheets have dedicated plugin pages and can be mentioned in Chat. Plugin-owned names, descriptions, and icons are shared across cards, mentions, and activity rows. Built-in skill labels have been removed from plugin cards."
         ),
-      ]),
-      group('Security', [
         item(
-          'Patched desktop redirect handling',
-          'Updated the desktop proxy dependency to retain custom sensitive-header protections when requests cross JavaScript contexts and follow a redirect.'
+          "Sources and restored clarification answers",
+          "Search results and citations use clearer source names and branded icons. Memory and skill names can open their source previews. Answered clarification questions retain both the questions and your responses in the conversation."
+        ),
+        item(
+          "Financial views and icon updates",
+          "Refined spacing in financial overview cards and budget views. Subscription and installment artwork has been updated, navigation and settings icons share a lighter stroke weight, and result attachments have clearer file-type icons and preview layouts."
+        ),
+        item(
+          "Review and approval states",
+          "Pending review and approval pills now follow the active theme, with consistent focus treatment across Chat. Plugin mentions and citation logos use matching visual styles."
+        ),
+        item(
+          "Simpler account liquidity settings",
+          "Account liquidity is now a yes/no setting across account entry points. Existing asset classifications are migrated to the Boolean setting, preserving which assets count as liquid and retaining debt classifications separately."
+        ),
+        item(
+          "Model catalogs and reasoning preferences",
+          "API model choices and subscription-account discovery now use separate catalog paths. Model preferences and DeepSeek Responses reasoning parameters are aligned across the picker and runtime."
+        ),
+        item(
+          "Historical model usage estimates",
+          "OpenAI and DeepSeek estimates now share tariff definitions, including historical pricing and cache accounting. Historical OpenAI usage can be estimated with the applicable rates; estimates remain separate from provider invoices."
+        ),
+        item(
+          "Updated product documentation",
+          "Documentation now covers managed model access and recovery, Gmail/PDF/Spreadsheets workflows, evidence and financial analysis, privacy and data recovery, and practical lessons. Site documentation entry points have also been refreshed."
         ),
       ]),
       group('Fixed', [
         item(
-          'Model selection and startup recovery',
-          'Model choices remain available while discovery loads, and an interrupted startup can be retried. Financial tables keep amounts and currency labels apart in narrower windows.'
+          "Model choices disabled during discovery",
+          "Fixed model lists becoming unavailable while model discovery was still loading, which could require a full refresh before selecting a model. Existing model and reasoning preferences can be restored during initialization."
         ),
         item(
-          'Provider backpressure and web results',
-          'Model requests honor provider retry timing, retain cancellation behavior, and avoid extra retry layers. Valid DeepSeek search results are retained and parsed once.'
+          "Startup recovery after a backend timeout",
+          "A backend admission timeout no longer permanently blocks startup. The desktop can retry admission when the backend becomes available instead of requiring the app to be restarted."
         ),
         item(
-          'Attachment reading and text recovery',
-          'Gmail attachment retrieval retains message identity and can resolve a matching attachment by name. PDF extraction removes unsupported null characters before text persistence and retains source names. Plain answers remain available when a provider returns them under structured-output mode.'
+          "Amounts and currency labels in narrow tables",
+          "Fixed financial matrix cells allowing amounts to overlap currency labels in narrow windows. Amounts and currencies retain separate space as the table contracts."
         ),
         item(
-          'Import matching and long text',
-          'Imported account names are normalized before evidence matching. Arbitrary text-length limits no longer reject otherwise valid file names, paths, and diagnostic text.'
+          "Budget history, comparisons, and forecasts",
+          "Budget statistics, category and tag filters, historical comparisons, pace calculations, and forecasts now use shared reporting periods and precise financial values. History calculations consume the complete statistical inputs rather than incomplete summaries."
+        ),
+        item(
+          "Goal funding and account allocation",
+          "Corrected the distinction between planned funding and funds already allocated to a goal. Goal plans, linked accounts, funding allocation, and assessments now read the same funding definitions."
+        ),
+        item(
+          "Subscription schedules after changes and pauses",
+          "Batch subscription reads now include revisions, pause intervals, and linked charges when constructing payment schedules. Scheduled amounts and currencies are preserved instead of reconstructing incomplete schedules one subscription at a time."
+        ),
+        item(
+          "Installments and credit-card obligations",
+          "Installment exposure, credit-card statements, repayments, and future payment schedules now share precise amounts and source references, keeping payment calculations consistent across the related views."
+        ),
+        item(
+          "Multi-currency reporting and cash flow",
+          "Financial overview and analysis now share account balances, exchange rates, reporting periods, and actual cash-flow inputs. Batch transaction posting and historical cash-flow reads retain transaction sources and distinguish actual movements from planned amounts."
+        ),
+        item(
+          "Legacy transaction replays",
+          "Transactions migrated without their original request content can no longer be accepted as successful replays of an unverifiable request. Reusing an idempotency key with a changed amount or account is rejected; ordinary retries with matching stored request content remain supported."
+        ),
+        item(
+          "Historical conversations and evidence references",
+          "Fixed compatibility between older attribution snapshots and current runtime contracts. Embedded and indexed evidence frontiers are restored before use, preserving stored IDs, amount bindings, and source references without rewriting historical data or rejecting them through duplicate hash checks."
+        ),
+        item(
+          "Follow-up calculations and automations",
+          "Execution and derivation references are retained across follow-up turns and automation runs. Unknown or failed references remain errors rather than being replaced with invented evidence or results."
+        ),
+        item(
+          "Completed queries surviving later script errors",
+          "When VQL finishes but a later Python step fails, completed native results remain available through their result IDs, answer tokens, exact fields, and workspace references. Subsequent analysis can reuse the completed query instead of unnecessarily running it again."
+        ),
+        item(
+          "VQL parameter and proposal schemas",
+          "Invalid query parameters now report the parameters actually accepted by the operation and distinguish operation parameters from row filters. Native proposal schemas retain their definitions at the root so referenced types can be resolved."
+        ),
+        item(
+          "CSV parsing and account matching",
+          "CSV import guidance now uses the attachment reader options for header rows, quoted and multiline fields, and exact text values. Imported account names are normalized before matching them to evidence. The original attachment and parser metadata remain the source of truth."
+        ),
+        item(
+          "Mission conflict recovery without an ID",
+          "A Mission conflict without a mission ID now looks up the Mission associated with the current conversation. Recovery uses the returned version, or a new command ID when creation must be retried, instead of issuing an invalid lookup with a missing ID."
+        ),
+        item(
+          "Unknown skill identifiers",
+          "A misspelled skill ID now returns matching IDs from the skills visible to the current turn, allowing a corrected retry. Suggested skills are not loaded automatically, and the active skill set remains unchanged until an exact ID is requested."
+        ),
+        item(
+          "Gmail attachment selection",
+          "Gmail tools dispatch through their native handlers. Attachment retrieval retains message identity and can resolve a matching attachment by name, improving recovery when an attachment selection is incomplete."
+        ),
+        item(
+          "PDF extraction and long file names",
+          "PDF text extraction removes unsupported null characters before storing text and preserves source file names. Arbitrary length limits no longer reject otherwise valid file names, paths, and diagnostic text."
+        ),
+        item(
+          "Plain answers and valid web results",
+          "Plain Markdown answers remain visible when a provider returns them while structured output is requested. Valid DeepSeek search results are retained and parsed once instead of being discarded or passed through duplicate parsing."
+        ),
+        item(
+          "Provider backpressure and cancellation",
+          "Model requests honor provider retry timing across request paths without stacking redundant retry layers. Cancellation remains effective while a request is waiting to retry."
+        ),
+        item(
+          "Native runtime assembly and caching",
+          "PDF and spreadsheet resources are assembled before the final Python bytecode cleanup, and spreadsheet resources are included in runtime cache restore and persistence. This prevents otherwise valid packaged resources from failing release validation or disappearing from cached builds."
+        ),
+      ]),
+      group('Security', [
+        item(
+          "Patched desktop redirect handling",
+          "Updated the desktop proxy dependency to preserve custom sensitive-header protections when requests cross JavaScript contexts and follow redirects."
         ),
       ]),
     ]
