@@ -3,6 +3,24 @@ const {startRendererServer}=require('./source-module.cjs')('renderer-server');
 const {SidecarManager,findAvailableLoopbackPort}=require('./source-module.cjs')('sidecar');
 const WebSocket=require(require.resolve('ws',{paths:[path.resolve(__dirname,'../../frontend/node_modules')]}));
 const token='a'.repeat(43),cookie='vestry_desktop_startup='+token;
+test('a reset downstream WebSocket closes its upstream without throwing in the host', {timeout:5000}, async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'vestry-ws-reset-')),socketPath=path.join(dir,'api.sock'),port=await findAvailableLoopbackPort();
+ fs.writeFileSync(path.join(dir,'index.html'),'host remains available');
+ const backend=http.createServer();
+ const wss=new WebSocket.Server({server:backend});
+ await new Promise(r=>backend.listen(socketPath,r));
+ const host=await startRendererServer({port,socketPath,staticRoot:dir,startupToken:token});
+ t.after(async()=>{await host.close();wss.close();await new Promise(r=>backend.close(r));fs.rmSync(dir,{recursive:true,force:true})});
+ const base=`http://127.0.0.1:${port}`;
+ for(let i=0;i<3;i++){
+  const upstreamClosed=new Promise(resolve=>wss.once('connection',peer=>peer.once('close',resolve)));
+  const ws=new WebSocket(base.replace('http:','ws:')+'/agents/ws','vestry.v2',{headers:{cookie}});
+  await new Promise((resolve,reject)=>{ws.once('open',resolve);ws.once('error',reject)});
+  ws._socket.resetAndDestroy();
+  await upstreamClosed;
+  assert.equal(await(await fetch(base+'/',{headers:{cookie}})).text(),'host remains available');
+ }
+});
 test('an interrupted upstream response closes the client request and leaves the host available',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'vestry-response-reset-')),socketPath=path.join(dir,'api.sock'),port=await findAvailableLoopbackPort();
  fs.writeFileSync(path.join(dir,'index.html'),'<html>host still available</html>');
