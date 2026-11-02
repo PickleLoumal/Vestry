@@ -27,6 +27,10 @@ extraFiles:
     to: Frameworks/Sparkle.framework
 
 extraResources:
+  - from: native/messages-access/HintArrow.png
+    to: native/HintArrow.png
+  - from: resources/native/vestry-messages-access
+    to: native/vestry-messages-access
   - from: resources/native/vestry-sparkle.node
     to: native/vestry-sparkle.node
   - from: resources/native/Sparkle-LICENSE
@@ -74,6 +78,8 @@ mac:
   category: public.app-category.finance
   minimumSystemVersion: "12.0"
   extendInfo:
+    NSAppleEventsUsageDescription: "按你的指示通过信息应用发送消息或附件。"
+    NSContactsUsageDescription: "在信息插件中用联系人姓名查找和显示会话。"
     NSLocalNetworkUsageDescription: "与已绑定的手机在同一 Wi-Fi 下同步账户、分类和流水。"
     NSBonjourServices:
       - _vestry-ledger._tcp

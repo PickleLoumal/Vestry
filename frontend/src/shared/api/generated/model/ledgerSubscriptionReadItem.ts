@@ -6,9 +6,9 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { LedgerSubscriptionReadItemCardNetwork } from './ledgerSubscriptionReadItemCardNetwork'
-import type { VestryPresentationSchemasFinancialWireSubscriptionPauseIntervalResponse } from './vestryPresentationSchemasFinancialWireSubscriptionPauseIntervalResponse'
+import type { VestryPresentationSchemasFinancialWireSubscriptionScheduleRevisionResponse } from './vestryPresentationSchemasFinancialWireSubscriptionScheduleRevisionResponse'
 import type { VestryPresentationSchemasSubscriptionsSubscriptionOccurrenceBindingResponse } from './vestryPresentationSchemasSubscriptionsSubscriptionOccurrenceBindingResponse'
-import type { VestryPresentationSchemasSubscriptionsSubscriptionScheduleRevisionResponse } from './vestryPresentationSchemasSubscriptionsSubscriptionScheduleRevisionResponse'
+import type { VestryPresentationSchemasSubscriptionsSubscriptionPauseIntervalResponse } from './vestryPresentationSchemasSubscriptionsSubscriptionPauseIntervalResponse'
 
 export interface LedgerSubscriptionReadItem {
   account_id: string
@@ -24,14 +24,14 @@ export interface LedgerSubscriptionReadItem {
   /** Contract charge for one recurrence, in the contract currency. */
   amount: number
   currency: string
-  schedule: VestryPresentationSchemasSubscriptionsSubscriptionScheduleRevisionResponse
-  schedule_revisions: VestryPresentationSchemasSubscriptionsSubscriptionScheduleRevisionResponse[]
+  schedule: VestryPresentationSchemasFinancialWireSubscriptionScheduleRevisionResponse
+  schedule_revisions: VestryPresentationSchemasFinancialWireSubscriptionScheduleRevisionResponse[]
   next_due_date: string | null
   next_due_occurrence_key: string | null
   outstanding_occurrence_keys: string[]
   posted_occurrence_keys: string[]
   occurrence_bindings: VestryPresentationSchemasSubscriptionsSubscriptionOccurrenceBindingResponse[]
-  pause_intervals: VestryPresentationSchemasFinancialWireSubscriptionPauseIntervalResponse[]
+  pause_intervals: VestryPresentationSchemasSubscriptionsSubscriptionPauseIntervalResponse[]
   as_of: string
   version: number
   created_at: string

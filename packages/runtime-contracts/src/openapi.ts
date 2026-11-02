@@ -3961,6 +3961,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/plugins/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Status */
+        get: operations["status_plugins_messages_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/messages/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Settings */
+        get: operations["settings_plugins_messages_settings_get"];
+        /** Update Settings */
+        put: operations["update_settings_plugins_messages_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/messages/chats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Chats */
+        get: operations["chats_plugins_messages_chats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/messages/approvals/{call_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Approval */
+        get: operations["approval_plugins_messages_approvals__call_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/messages/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Permission Status */
+        get: operations["permission_status_plugins_messages_permissions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/messages/permissions/contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Request Contacts Permission */
+        post: operations["request_contacts_permission_plugins_messages_permissions_contacts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/imports/csv": {
         parameters: {
             query?: never;
@@ -10322,7 +10425,7 @@ export interface components {
             default_tools_approval_mode: "auto" | "prompt" | "writes" | "approve";
             /** Tools */
             tools?: {
-                [key: string]: components["schemas"]["ToolPreference"];
+                [key: string]: components["schemas"]["vestry__plugins__messages__policy__ToolPreference"];
             };
         };
         /** GmailSettingsResponse */
@@ -13280,7 +13383,7 @@ export interface components {
             tags?: string[];
             /** Auto Post */
             auto_post: boolean;
-            schedule: components["schemas"]["vestry__presentation__schemas__subscriptions__SubscriptionScheduleRevisionResponse"];
+            schedule: components["schemas"]["vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"];
             /** Source Url */
             source_url?: string | null;
             /** Active */
@@ -13340,9 +13443,9 @@ export interface components {
             amount: number;
             /** Currency */
             currency: string;
-            schedule: components["schemas"]["vestry__presentation__schemas__subscriptions__SubscriptionScheduleRevisionResponse"];
+            schedule: components["schemas"]["vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"];
             /** Schedule Revisions */
-            schedule_revisions: components["schemas"]["vestry__presentation__schemas__subscriptions__SubscriptionScheduleRevisionResponse"][];
+            schedule_revisions: components["schemas"]["vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"][];
             /** Next Due Date */
             next_due_date: string | null;
             /** Next Due Occurrence Key */
@@ -13354,7 +13457,7 @@ export interface components {
             /** Occurrence Bindings */
             occurrence_bindings: components["schemas"]["vestry__presentation__schemas__subscriptions__SubscriptionOccurrenceBindingResponse"][];
             /** Pause Intervals */
-            pause_intervals: components["schemas"]["vestry__presentation__schemas__financial_wire__SubscriptionPauseIntervalResponse"][];
+            pause_intervals: components["schemas"]["vestry__presentation__schemas__subscriptions__SubscriptionPauseIntervalResponse"][];
             /**
              * As Of
              * Format: date
@@ -13733,6 +13836,113 @@ export interface components {
             author: string;
             /** Message */
             message: string;
+        };
+        /** MessagesApprovalPreview */
+        MessagesApprovalPreview: {
+            /** Operation */
+            operation: string;
+            /** Session Id */
+            session_id: string;
+            /** Call Id */
+            call_id: string;
+            /** Chats */
+            chats: components["schemas"]["MessagesChatSummary"][];
+            /** Arguments */
+            arguments: {
+                [key: string]: unknown;
+            };
+        };
+        /** MessagesChatSummary */
+        MessagesChatSummary: {
+            /** Chat Guid */
+            chat_guid: string;
+            /** Display Name */
+            display_name: string;
+        };
+        /** MessagesChatsResponse */
+        MessagesChatsResponse: {
+            /** Chats */
+            chats: components["schemas"]["MessagesChatSummary"][];
+        };
+        /** MessagesConnectionStatus */
+        MessagesConnectionStatus: {
+            /** Available */
+            available: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "not_installed" | "permission_required" | "unsupported" | "unavailable";
+            /** Detail */
+            detail?: string | null;
+        };
+        /** MessagesContactsPermissionStatus */
+        MessagesContactsPermissionStatus: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "granted" | "denied" | "restricted" | "unavailable";
+        };
+        /** MessagesPermissionStatus */
+        MessagesPermissionStatus: {
+            /** Full Disk Access */
+            full_disk_access: boolean;
+            /**
+             * Contacts
+             * @enum {string}
+             */
+            contacts: "granted" | "denied" | "restricted" | "unavailable";
+        };
+        /** MessagesPreferences */
+        MessagesPreferences: {
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * Default Tools Approval Mode
+             * @default auto
+             * @enum {string}
+             */
+            default_tools_approval_mode: "auto" | "prompt" | "writes" | "approve";
+            /** Tools */
+            tools?: {
+                [key: string]: components["schemas"]["vestry__plugins__messages__policy__ToolPreference"];
+            };
+            /**
+             * Read Access Policy
+             * @default askPerChat
+             * @enum {string}
+             */
+            read_access_policy: "askPerChat" | "allowUnconfiguredChats" | "allowAllChats";
+            /** Read Decisions */
+            read_decisions?: {
+                [key: string]: "alwaysAllow" | "ask" | "alwaysDeny";
+            };
+            /**
+             * Send Allow All Chats
+             * @default false
+             */
+            send_allow_all_chats: boolean;
+            /** Send Approved Chats */
+            send_approved_chats?: string[];
+        };
+        /** MessagesSettingsResponse */
+        MessagesSettingsResponse: {
+            preferences: components["schemas"]["MessagesPreferences"];
+            /** Tools */
+            tools: components["schemas"]["MessagesToolSummary"][];
+        };
+        /** MessagesToolSummary */
+        MessagesToolSummary: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Read Only */
+            read_only: boolean;
         };
         /**
          * MetricAvailability
@@ -15960,9 +16170,9 @@ export interface components {
             amount: number;
             /** Currency */
             currency: string;
-            schedule: components["schemas"]["vestry__presentation__schemas__subscriptions__SubscriptionScheduleRevisionResponse"];
+            schedule: components["schemas"]["vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"];
             /** Schedule Revisions */
-            schedule_revisions: components["schemas"]["vestry__presentation__schemas__subscriptions__SubscriptionScheduleRevisionResponse"][];
+            schedule_revisions: components["schemas"]["vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"][];
             /** Next Due Date */
             next_due_date: string | null;
             /** Next Due Occurrence Key */
@@ -15974,7 +16184,7 @@ export interface components {
             /** Occurrence Bindings */
             occurrence_bindings: components["schemas"]["vestry__presentation__schemas__subscriptions__SubscriptionOccurrenceBindingResponse"][];
             /** Pause Intervals */
-            pause_intervals: components["schemas"]["vestry__presentation__schemas__financial_wire__SubscriptionPauseIntervalResponse"][];
+            pause_intervals: components["schemas"]["vestry__presentation__schemas__subscriptions__SubscriptionPauseIntervalResponse"][];
             /**
              * As Of
              * Format: date
@@ -16283,16 +16493,6 @@ export interface components {
             proof: components["schemas"]["ToolProofStatus"];
             /** Attribution Token */
             attribution_token: string;
-        };
-        /** ToolPreference */
-        ToolPreference: {
-            /**
-             * Enabled
-             * @default true
-             */
-            enabled: boolean;
-            /** Approval Mode */
-            approval_mode?: ("auto" | "prompt" | "writes" | "approve") | null;
         };
         /**
          * ToolProofStatus
@@ -17394,25 +17594,18 @@ export interface components {
             /** Aliases */
             aliases?: string[];
         };
-        /** SubscriptionPauseIntervalResponse */
-        vestry__presentation__schemas__financial_wire__SubscriptionPauseIntervalResponse: {
+        /** ToolPreference */
+        vestry__plugins__messages__policy__ToolPreference: {
             /**
-             * Paused From
-             * Format: date
+             * Enabled
+             * @default true
              */
-            paused_from: string;
-            /** Resumed On */
-            resumed_on: string | null;
-        };
-        /** SubscriptionOccurrenceBindingResponse */
-        vestry__presentation__schemas__subscriptions__SubscriptionOccurrenceBindingResponse: {
-            /** Occurrence Key */
-            occurrence_key: string;
-            /** Transaction Id */
-            transaction_id: string;
+            enabled: boolean;
+            /** Approval Mode */
+            approval_mode?: ("auto" | "prompt" | "writes" | "approve") | null;
         };
         /** SubscriptionScheduleRevisionResponse */
-        vestry__presentation__schemas__subscriptions__SubscriptionScheduleRevisionResponse: {
+        vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse: {
             /** Revision Id */
             revision_id: string;
             /**
@@ -17434,6 +17627,23 @@ export interface components {
              * Format: date
              */
             subscription_date: string;
+        };
+        /** SubscriptionOccurrenceBindingResponse */
+        vestry__presentation__schemas__subscriptions__SubscriptionOccurrenceBindingResponse: {
+            /** Occurrence Key */
+            occurrence_key: string;
+            /** Transaction Id */
+            transaction_id: string;
+        };
+        /** SubscriptionPauseIntervalResponse */
+        vestry__presentation__schemas__subscriptions__SubscriptionPauseIntervalResponse: {
+            /**
+             * Paused From
+             * Format: date
+             */
+            paused_from: string;
+            /** Resumed On */
+            resumed_on: string | null;
         };
     };
     responses: never;
@@ -26339,6 +26549,245 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    status_plugins_messages_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessagesConnectionStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    settings_plugins_messages_settings_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessagesSettingsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_settings_plugins_messages_settings_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessagesPreferences"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessagesPreferences"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    chats_plugins_messages_chats_get: {
+        parameters: {
+            query?: {
+                query?: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessagesChatsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approval_plugins_messages_approvals__call_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                call_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessagesApprovalPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    permission_status_plugins_messages_permissions_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessagesPermissionStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    request_contacts_permission_plugins_messages_permissions_contacts_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessagesContactsPermissionStatus"];
+                };
             };
             /** @description Validation Error */
             422: {

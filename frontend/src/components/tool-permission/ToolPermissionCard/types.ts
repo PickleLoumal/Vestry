@@ -4,7 +4,7 @@ import type { BudgetAllocationPaletteName } from './budgetPlan/BudgetAllocationS
 
 export type PermissionCardProps = {
   permission: ToolPermissionState
-  onDecision?: (callId: string, approved: boolean) => Promise<void> | void
+  onDecision?: (callId: string, approved: boolean, answers?: Record<string, string>) => Promise<void> | void
   proposalGroup?: never
 }
 

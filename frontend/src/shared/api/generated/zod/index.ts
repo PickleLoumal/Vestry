@@ -28824,6 +28824,223 @@ export const CancelLoginPluginsGmailLoginAttemptIdDeleteHeader = zod.object({
 export const CancelLoginPluginsGmailLoginAttemptIdDeleteResponse = zod.void()
 
 /**
+ * @summary Status
+ */
+export const StatusPluginsMessagesGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const StatusPluginsMessagesGetResponse = zod.object({
+  available: zod.boolean(),
+  status: zod.enum(['ready', 'not_installed', 'permission_required', 'unsupported', 'unavailable']),
+  detail: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+/**
+ * @summary Settings
+ */
+export const SettingsPluginsMessagesSettingsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const settingsPluginsMessagesSettingsGetResponsePreferencesEnabledDefault = false
+export const settingsPluginsMessagesSettingsGetResponsePreferencesDefaultToolsApprovalModeDefault = `auto`
+export const settingsPluginsMessagesSettingsGetResponsePreferencesToolsEnabledDefault = true
+export const settingsPluginsMessagesSettingsGetResponsePreferencesReadAccessPolicyDefault = `askPerChat`
+export const settingsPluginsMessagesSettingsGetResponsePreferencesSendAllowAllChatsDefault = false
+
+export const SettingsPluginsMessagesSettingsGetResponse = zod.object({
+  preferences: zod.object({
+    enabled: zod
+      .boolean()
+      .default(settingsPluginsMessagesSettingsGetResponsePreferencesEnabledDefault),
+    default_tools_approval_mode: zod
+      .enum(['auto', 'prompt', 'writes', 'approve'])
+      .default(
+        settingsPluginsMessagesSettingsGetResponsePreferencesDefaultToolsApprovalModeDefault
+      ),
+    tools: zod
+      .record(
+        zod.string(),
+        zod.object({
+          enabled: zod
+            .boolean()
+            .default(settingsPluginsMessagesSettingsGetResponsePreferencesToolsEnabledDefault),
+          approval_mode: zod
+            .union([zod.enum(['auto', 'prompt', 'writes', 'approve']), zod.null()])
+            .optional(),
+        })
+      )
+      .optional(),
+    read_access_policy: zod
+      .enum(['askPerChat', 'allowUnconfiguredChats', 'allowAllChats'])
+      .default(settingsPluginsMessagesSettingsGetResponsePreferencesReadAccessPolicyDefault),
+    read_decisions: zod
+      .record(zod.string(), zod.enum(['alwaysAllow', 'ask', 'alwaysDeny']))
+      .optional(),
+    send_allow_all_chats: zod
+      .boolean()
+      .default(settingsPluginsMessagesSettingsGetResponsePreferencesSendAllowAllChatsDefault),
+    send_approved_chats: zod.array(zod.string()).optional(),
+  }),
+  tools: zod.array(
+    zod.object({
+      name: zod.string(),
+      description: zod.string(),
+      read_only: zod.boolean(),
+    })
+  ),
+})
+
+/**
+ * @summary Update Settings
+ */
+export const UpdateSettingsPluginsMessagesSettingsPutHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const updateSettingsPluginsMessagesSettingsPutBodyEnabledDefault = false
+export const updateSettingsPluginsMessagesSettingsPutBodyDefaultToolsApprovalModeDefault = `auto`
+export const updateSettingsPluginsMessagesSettingsPutBodyToolsEnabledDefault = true
+export const updateSettingsPluginsMessagesSettingsPutBodyReadAccessPolicyDefault = `askPerChat`
+export const updateSettingsPluginsMessagesSettingsPutBodySendAllowAllChatsDefault = false
+
+export const UpdateSettingsPluginsMessagesSettingsPutBody = zod.object({
+  enabled: zod.boolean().default(updateSettingsPluginsMessagesSettingsPutBodyEnabledDefault),
+  default_tools_approval_mode: zod
+    .enum(['auto', 'prompt', 'writes', 'approve'])
+    .default(updateSettingsPluginsMessagesSettingsPutBodyDefaultToolsApprovalModeDefault),
+  tools: zod
+    .record(
+      zod.string(),
+      zod.object({
+        enabled: zod
+          .boolean()
+          .default(updateSettingsPluginsMessagesSettingsPutBodyToolsEnabledDefault),
+        approval_mode: zod
+          .union([zod.enum(['auto', 'prompt', 'writes', 'approve']), zod.null()])
+          .optional(),
+      })
+    )
+    .optional(),
+  read_access_policy: zod
+    .enum(['askPerChat', 'allowUnconfiguredChats', 'allowAllChats'])
+    .default(updateSettingsPluginsMessagesSettingsPutBodyReadAccessPolicyDefault),
+  read_decisions: zod
+    .record(zod.string(), zod.enum(['alwaysAllow', 'ask', 'alwaysDeny']))
+    .optional(),
+  send_allow_all_chats: zod
+    .boolean()
+    .default(updateSettingsPluginsMessagesSettingsPutBodySendAllowAllChatsDefault),
+  send_approved_chats: zod.array(zod.string()).optional(),
+})
+
+export const updateSettingsPluginsMessagesSettingsPutResponseEnabledDefault = false
+export const updateSettingsPluginsMessagesSettingsPutResponseDefaultToolsApprovalModeDefault = `auto`
+export const updateSettingsPluginsMessagesSettingsPutResponseToolsEnabledDefault = true
+export const updateSettingsPluginsMessagesSettingsPutResponseReadAccessPolicyDefault = `askPerChat`
+export const updateSettingsPluginsMessagesSettingsPutResponseSendAllowAllChatsDefault = false
+
+export const UpdateSettingsPluginsMessagesSettingsPutResponse = zod.object({
+  enabled: zod.boolean().default(updateSettingsPluginsMessagesSettingsPutResponseEnabledDefault),
+  default_tools_approval_mode: zod
+    .enum(['auto', 'prompt', 'writes', 'approve'])
+    .default(updateSettingsPluginsMessagesSettingsPutResponseDefaultToolsApprovalModeDefault),
+  tools: zod
+    .record(
+      zod.string(),
+      zod.object({
+        enabled: zod
+          .boolean()
+          .default(updateSettingsPluginsMessagesSettingsPutResponseToolsEnabledDefault),
+        approval_mode: zod
+          .union([zod.enum(['auto', 'prompt', 'writes', 'approve']), zod.null()])
+          .optional(),
+      })
+    )
+    .optional(),
+  read_access_policy: zod
+    .enum(['askPerChat', 'allowUnconfiguredChats', 'allowAllChats'])
+    .default(updateSettingsPluginsMessagesSettingsPutResponseReadAccessPolicyDefault),
+  read_decisions: zod
+    .record(zod.string(), zod.enum(['alwaysAllow', 'ask', 'alwaysDeny']))
+    .optional(),
+  send_allow_all_chats: zod
+    .boolean()
+    .default(updateSettingsPluginsMessagesSettingsPutResponseSendAllowAllChatsDefault),
+  send_approved_chats: zod.array(zod.string()).optional(),
+})
+
+/**
+ * @summary Chats
+ */
+export const chatsPluginsMessagesChatsGetQueryQueryDefault = ``
+
+export const ChatsPluginsMessagesChatsGetQueryParams = zod.object({
+  query: zod.string().default(chatsPluginsMessagesChatsGetQueryQueryDefault),
+})
+
+export const ChatsPluginsMessagesChatsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const ChatsPluginsMessagesChatsGetResponse = zod.object({
+  chats: zod.array(
+    zod.object({
+      chat_guid: zod.string(),
+      display_name: zod.string(),
+    })
+  ),
+})
+
+/**
+ * @summary Approval
+ */
+export const ApprovalPluginsMessagesApprovalsCallIdGetParams = zod.object({
+  call_id: zod.string(),
+})
+
+export const ApprovalPluginsMessagesApprovalsCallIdGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const ApprovalPluginsMessagesApprovalsCallIdGetResponse = zod.object({
+  operation: zod.string(),
+  session_id: zod.string(),
+  call_id: zod.string(),
+  chats: zod.array(
+    zod.object({
+      chat_guid: zod.string(),
+      display_name: zod.string(),
+    })
+  ),
+  arguments: zod.record(zod.string(), zod.unknown()),
+})
+
+/**
+ * @summary Permission Status
+ */
+export const PermissionStatusPluginsMessagesPermissionsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const PermissionStatusPluginsMessagesPermissionsGetResponse = zod.object({
+  full_disk_access: zod.boolean(),
+  contacts: zod.enum(['granted', 'denied', 'restricted', 'unavailable']),
+})
+
+/**
+ * @summary Request Contacts Permission
+ */
+export const RequestContactsPermissionPluginsMessagesPermissionsContactsPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const RequestContactsPermissionPluginsMessagesPermissionsContactsPostResponse = zod.object({
+  status: zod.enum(['granted', 'denied', 'restricted', 'unavailable']),
+})
+
+/**
  * @summary Upload Csv
  */
 export const UploadCsvImportsCsvPostHeader = zod.object({

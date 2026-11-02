@@ -1,6 +1,7 @@
 import { WebSearchActivity } from './WebSearchActivity'
 import { pluginForTool } from '@/lib/pluginPresentation'
 import { GmailActivity } from './GmailActivity'
+import { MessagesActivity } from './MessagesActivity'
 import { PdfActivity } from './PdfActivity'
 import { MemoryActivity } from './MemoryActivity'
 import { SkillActivity } from './SkillActivity'
@@ -2769,7 +2770,10 @@ export const ToolActivityRow = memo(function ToolActivityRow(props: Parameters<t
   if (effectiveToolName?.split('.').pop() === 'pdf_read') {
     return <PdfActivity details={details} isActive={isActive} />
   }
-  if (effectiveToolName && pluginForTool(effectiveToolName)) {
+  if (effectiveToolName && pluginForTool(effectiveToolName)?.id === 'messages') {
+    return <MessagesActivity toolName={effectiveToolName} details={details} isActive={isActive} leadingVisual={leadingVisual} />
+  }
+  if (effectiveToolName && pluginForTool(effectiveToolName)?.id === 'gmail') {
     return <GmailActivity toolName={effectiveToolName} details={details} isActive={isActive} leadingVisual={leadingVisual} />
   }
   if (effectiveToolName?.split('.').pop() === 'web_search') {

@@ -737,9 +737,9 @@ export default function ChatPage({
   )
 
   const submitToolPermissionDecision = useCallback(
-    async (messageId: number, permission: ToolPermissionState, approved: boolean) => {
+    async (messageId: number, permission: ToolPermissionState, approved: boolean, answers?: Record<string, string>) => {
       try {
-        await handleToolPermissionDecision(messageId, permission, approved)
+        await handleToolPermissionDecision(messageId, permission, approved, answers)
       } catch (error) {
         toast.error(
           approved ? 'Could not authorize this action' : 'Could not decline this action',
@@ -935,11 +935,12 @@ export default function ChatPage({
                   >
                     <ToolPermissionCard
                       permission={pendingToolPermission.permission}
-                      onDecision={async (_callId, approved) => {
+                      onDecision={async (_callId, approved, answers) => {
                         await submitToolPermissionDecision(
                           pendingToolPermission.message.id,
                           pendingToolPermission.permission,
-                          approved
+                          approved,
+                          answers
                         )
                       }}
                     />

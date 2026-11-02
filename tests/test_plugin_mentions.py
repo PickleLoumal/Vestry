@@ -25,10 +25,13 @@ def test_every_mentionable_plugin_maps_to_installed_capabilities() -> None:
             assert registry.get(definition.skill_name) is not None
         else:
             from vestry.orchestrator.tools.gmail import make_gmail_tools
+            from vestry.orchestrator.tools.messages import make_messages_tools
 
-            assert definition.plugin_namespace == "gmail"
+            factories = {"gmail": make_gmail_tools, "messages": make_messages_tools}
+            assert definition.plugin_namespace in factories
             assert all(
-                tool.catalog.namespace == "gmail" for tool in make_gmail_tools(None)
+                tool.catalog.namespace == definition.plugin_namespace
+                for tool in factories[definition.plugin_namespace](None)
             )
 
 

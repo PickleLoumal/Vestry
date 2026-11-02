@@ -1,5 +1,6 @@
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { useState } from 'react'
+import { MessagesPermissionPreview } from './MessagesPermissionPreview'
 
 import { normalizeMemoryMarkdown } from '@/components/memory/memoryMarkdown'
 import { Button } from '@/components/ui/Button'
@@ -417,6 +418,10 @@ export const PermissionRequestCard = ({ permission, onDecision }: PermissionCard
     } finally {
       setPendingAction(null)
     }
+  }
+
+  if (permission.toolName.startsWith('messages_')) {
+    return <MessagesPermissionPreview key={permission.callId} permission={permission} onDecision={onDecision} />
   }
 
   if (isDreamProfile && isPending && onDecision) {

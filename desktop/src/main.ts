@@ -51,6 +51,7 @@ import {
   goForwardWithinApp,
 } from './navigation'
 import { loadAppConfig, repoRoot, resolveRuntimePaths } from './paths'
+import { MessagesAccessGuide } from './messages-access'
 import {
   desktopStartupCookieOrigins,
   encodeCorsAllowedOrigins,
@@ -685,6 +686,20 @@ function registerTrustedIpcHandler(channel: string, handler: TrustedIpcHandler):
 }
 
 function registerIpc(): void {
+  const messagesAccessGuide = new MessagesAccessGuide(path.join(app.isPackaged ? process.resourcesPath : path.resolve(__dirname, '../resources'), 'native', 'vestry-messages-access'), () => {
+    getLiveMainWindow()?.webContents.send('messages:access-granted')
+  }, () => {
+    const window = getLiveMainWindow()
+    window?.show()
+    window?.focus()
+  }, error => {
+    console.error('[messages] Permission guide failed:', error)
+    const window = getLiveMainWindow()
+    window?.webContents.send('messages:access-error')
+    window?.show()
+    window?.focus()
+  })
+  app.once('will-quit', () => messagesAccessGuide.dispose())
   registerTrustedIpcHandler('startup:phase', (_event, phase: unknown, rendererMs: unknown) => {
     if (process.env.VESTRY_STARTUP_TRACE !== '1') return
     if (typeof phase !== 'string' || !/^[a-z_]{1,50}$/.test(phase) || typeof rendererMs !== 'number') return
@@ -709,6 +724,11 @@ function registerIpc(): void {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.setBackgroundColor(workspaceState.backgroundColor ?? (nativeTheme.shouldUseDarkColors ? '#141414' : '#fcfcfc'))
     }
+  })
+  registerTrustedIpcHandler('messages:open-privacy-settings', () => messagesAccessGuide.open())
+  registerTrustedIpcHandler('messages:open-contacts-settings', async () => {
+    if (process.platform !== 'darwin') throw new Error('Messages requires macOS.')
+    await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Contacts')
   })
   registerTrustedIpcHandler('backend:status', () => sidecar?.getStatus() ?? null)
   registerTrustedIpcHandler('backend:wait-ready', () => waitForBackendAdmission().then(() => undefined))

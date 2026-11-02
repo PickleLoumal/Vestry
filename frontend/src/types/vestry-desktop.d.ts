@@ -134,6 +134,10 @@ export interface VestryDesktopApi {
       privacyRequestUrl: string | null
     }
   }>
+  openMessagesPrivacySettings?(): Promise<void>
+  onMessagesAccessError?(callback: () => void): () => void
+  onMessagesAccessGranted?(callback: () => void): () => void
+  openMessagesContactsSettings?(): Promise<void>
   getPerformanceSnapshot(): Promise<DesktopPerformanceSnapshot>
   setTelemetryUser(user: DiagnosticUser | null): Promise<void>
   getTelemetryPreferences(): Promise<{

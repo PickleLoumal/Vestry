@@ -1,6 +1,8 @@
 import gmailLogo from '@/assets/plugin-icons/gmail.png'
+import messagesLogo from '@/assets/plugin-icons/messages.png'
 
 export const GMAIL_PRESENTATION = { id: 'gmail', name: 'Gmail', logo: gmailLogo } as const
+export const MESSAGES_PRESENTATION = { id: 'messages', name: 'Messages', logo: messagesLogo } as const
 
 // Codex-style activity labels, aligned with the actual Vestry operation.
 const gmailActivities: Record<string, readonly [string, string]> = {
@@ -28,6 +30,7 @@ const gmailActivities: Record<string, readonly [string, string]> = {
 }
 
 export function pluginForTool(toolName: string | null | undefined) {
+  if (toolName?.startsWith('messages_')) return MESSAGES_PRESENTATION
   return toolName?.startsWith('gmail_') ? GMAIL_PRESENTATION : null
 }
 
@@ -79,15 +82,26 @@ export function pluginActivityLabel(
   outputValue?: unknown,
 ) {
   if (!toolName || !pluginForTool(toolName)) return null
-  const operation = toolName.slice('gmail_'.length)
-  const activity = gmailActivities[operation]
+  const isMessages = toolName.startsWith('messages_')
+  const operation = toolName.slice(isMessages ? 'messages_'.length : 'gmail_'.length)
+  const messageActivities: Record<string, readonly [string, string]> = {
+    find_chats: ['Finding conversations', 'Found conversations'],
+    read_messages: ['Reading messages', 'Read messages'],
+    search_messages: ['Searching messages', 'Searched messages'],
+    count_message_activity: ['Counting messages', 'Counted messages'],
+    read_image: ['Reading message image', 'Read message image'],
+    send_message: ['Sending message', 'Sent message'],
+  }
+  const activity = (isMessages ? messageActivities : gmailActivities)[operation]
   if (!activity) return null
   const label = state === 'error'
     ? `Failed to ${operation === 'read_attachment' ? 'get attachment' : operation.replaceAll('_', ' ')}`
     : state === 'success' ? activity[1]
     : state === 'running' || state === 'inProgress' ? activity[0] : null
   // Codex's Gmail formatter (Gn/M) limits invocation context to 40 characters.
-  const normalized = activityContext(operation, argumentsValue, outputValue)
+  const normalized = isMessages
+    ? text(record(argumentsValue).text) || strings(record(argumentsValue).participants).join(', ')
+    : activityContext(operation, argumentsValue, outputValue)
   const preview = normalized.length > 40 ? `${normalized.slice(0, 39).trimEnd()}…` : normalized
   return label && preview ? `${label} "${preview}"` : label
 }

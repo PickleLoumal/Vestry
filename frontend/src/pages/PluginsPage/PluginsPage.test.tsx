@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { PluginDetailPage, PluginsPage } from './index'
 
 vi.mock('./GmailPluginActions', () => ({ GmailPluginActions: () => null }))
+vi.mock('./MessagesPluginActions', () => ({ MessagesPluginActions: () => null }))
 
 function ChatDestination() {
   const location = useLocation()
