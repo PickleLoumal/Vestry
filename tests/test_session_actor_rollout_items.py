@@ -3087,6 +3087,7 @@ async def test_reconcile_retires_terminal_permission_without_reopening_stream() 
             "call_id": call_id,
             "actor": "dev-token",
             "user_id": "dev-token",
+            "run_id": run_id,
         }
     ]
 

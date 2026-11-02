@@ -197,6 +197,16 @@ class InMemoryToolPermissionStore:
             waiter.cancel()
         return pending
 
+    def pending_for_run(
+        self, *, session_id: str, run_id: str
+    ) -> tuple[PendingToolPermission, ...]:
+        """Return only one canonical run's resident permission frontiers."""
+        return tuple(
+            pending
+            for pending in self._items.values()
+            if pending.session_id == session_id and pending.run_id == run_id
+        )
+
     async def wait_for_resolution(
         self,
         *,
@@ -293,6 +303,7 @@ class ToolPermissionContext:
     tool_def: ToolDef
     request_ctx: ToolPoolRequest
     actor_id: str | None = None
+    session_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
