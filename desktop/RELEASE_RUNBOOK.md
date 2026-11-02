@@ -174,12 +174,15 @@ release. Do not relabel a beta artifact as stable.
 If Apple timestamp requests fail on the runner's VPN path but succeed on a
 specific physical interface, dispatch with the optional
 `timestamp_network_interface` input (for example `en1`, after verifying the
-runner's interface). This selects a path only for Apple RFC3161 timestamp
+runner's interface). Set repository variable `VESTRY_TIMESTAMP_NETWORK_INTERFACE`
+to retain the verified interface for subsequent releases; an explicit dispatch
+input takes precedence. With neither configured, system routing is preserved.
+This selects a path only for Apple RFC3161 timestamp
 requests during signing. An ephemeral loopback relay forwards the original
 request and response to `http://timestamp.apple.com/ts01` using that interface;
 `codesign` still verifies Apple's signed timestamp. The relay closes on success
 or failure. VPN, DNS, system routes, signing identity and notarization are
-unchanged. An empty input preserves normal system routing. Never disable
+unchanged. Never disable
 timestamps or reuse a failed/unsigned build to work around network failures.
 
 All fixes ship in the signed full application. The separate Python business
