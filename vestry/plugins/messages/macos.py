@@ -93,13 +93,20 @@ class MacOSMessagesBridge:
                 "The system Messages bridge could not start.",
             ) from exc
         if completed.returncode:
-            # stderr may contain private text. Keep it outside public errors.
+            # Preserve the native failure for existing internal diagnostics.
+            # The public exception stays value-free; callers must not expose
+            # its diagnostic cause as a model/tool result.
             code = (
                 "messages_send_outcome_unknown"
                 if operation == "send"
                 else "messages_bridge_failed"
             )
-            raise MessagesPlatformError(code, "The native Messages request failed.")
+            raise MessagesPlatformError(
+                code, "The native Messages request failed."
+            ) from RuntimeError(
+                f"Messages native process: operation={operation}; "
+                f"returncode={completed.returncode}; stderr={completed.stderr.strip()}"
+            )
         try:
             response = json.loads(completed.stdout)
         except (TypeError, ValueError) as exc:
@@ -121,6 +128,12 @@ class MacOSMessagesBridge:
             raise MessagesPlatformError(
                 str(error.get("code") or "messages_bridge_failed"),
                 str(error.get("message") or "The native Messages request failed."),
+            ) from RuntimeError(
+                f"Messages native operation={operation}; "
+                f"type={error.get('error_type', 'NativeError')}; "
+                f"number={error.get('error_number')}; "
+                f"diagnostic={error.get('diagnostic', '')}; "
+                f"stderr={completed.stderr.strip()}"
             )
         return response.get("result")
 

@@ -24,6 +24,7 @@ from vestry.orchestrator.tool_contract import (
     ToolRuntimeSpec,
     ToolSemanticsSpec,
 )
+from vestry.orchestrator.tool_outcome import ToolOutcome
 from vestry.orchestrator.tool_runtime_context import get_active_tool_invocation_context
 from vestry.plugins.messages.contracts import (
     CATALOG,
@@ -196,12 +197,24 @@ def make_messages_tools(workspace=None) -> tuple[ToolDef, ...]:
         def discard_approval(arguments, context, _name=name):
             return get_messages_service().discard_approval(_name, arguments, context)
 
-        async def handler(arguments, _name=name):
+        async def handler(arguments, _name=name, _write=capability.write):
             context = get_active_tool_invocation_context()
-            value = await get_messages_service().execute(_name, arguments, context)
-            if _name == "read_image":
-                value = await stage_message_image(workspace, value, context)
-            return value
+            try:
+                value = await get_messages_service().execute(_name, arguments, context)
+                if _name == "read_image":
+                    value = await stage_message_image(workspace, value, context)
+                return value
+            except MessagesError as exc:
+                return ToolOutcome.handler_failed(
+                    tool_name=f"messages_{_name}",
+                    error_type=type(exc).__name__,
+                    error_code=exc.code,
+                    summary=f"Messages: {exc.message}",
+                    diagnostic_exception=exc,
+                    execution_mode=ExecutionMode.EXTERNAL_WRITE
+                    if _write
+                    else ExecutionMode.READ,
+                )
 
         def validate_output(value, _name=name):
             return validate_result(_name, value)
@@ -221,7 +234,7 @@ def make_messages_tools(workspace=None) -> tuple[ToolDef, ...]:
                 catalog=ToolCatalogSpec(
                     namespace="messages",
                     exposure="searchable",
-                    contract_version="1",
+                    contract_version="2",
                     permission_class="write" if capability.write else "read",
                     resource_claims=(
                         ResourceClaim(

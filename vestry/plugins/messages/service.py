@@ -14,6 +14,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from vestry.orchestrator.tool_outcome import ToolPermissionPreparationError
 from vestry.orchestrator.tool_policy import PermissionDecision
 
 from .contracts import normalize_arguments
@@ -28,6 +29,11 @@ from .policy import (
 )
 
 BODY_OPERATIONS = {"read_messages", "search_messages", "read_image"}
+_PERMISSION_FILTER_MESSAGE = (
+    "Some messages were omitted because read access was not approved "
+    "or was blocked by the Never allow setting. "
+    "No withheld content was returned."
+)
 _DIRECT_HANDLE = re.compile(r"^[+\d][\d\s().-]*$")
 
 
@@ -109,7 +115,7 @@ class MessagesService:
         except Exception as exc:
             raise MessagesError(
                 getattr(exc, "code", "messages_database_unavailable")
-            ) from None
+            ) from exc
 
     def _attachment(self, identifier: str) -> dict:
         try:
@@ -117,7 +123,7 @@ class MessagesService:
         except Exception as exc:
             raise MessagesError(
                 getattr(exc, "code", "messages_attachment_unavailable")
-            ) from None
+            ) from exc
 
     def search_chats(self, actor: str, query: str) -> dict:
         self._enabled(actor, None)
@@ -161,7 +167,7 @@ class MessagesService:
         except Exception as exc:
             raise MessagesError(
                 getattr(exc, "code", "messages_contacts_unavailable")
-            ) from None
+            ) from exc
 
     def _send_scope(self, arguments: dict) -> tuple[list[dict], dict]:
         args = dict(arguments)
@@ -181,7 +187,7 @@ class MessagesService:
                 except Exception as exc:
                     raise MessagesError(
                         getattr(exc, "code", "messages_contacts_unavailable")
-                    ) from None
+                    ) from exc
                 handles = list(
                     dict.fromkeys(
                         item["handle"] for item in contacts if item.get("handle")
@@ -244,20 +250,23 @@ class MessagesService:
                     "display_name": attachment["display_name"],
                 }
             ]
-        if operation == "search_messages":
-            return [
-                {
-                    "chat_guid": chat["chat_guid"],
-                    "display_name": chat.get("display_name", chat["chat_guid"]),
-                }
-                for chat in self._db(operation, arguments)["chats"]
-            ]
         return []
 
     def permission(self, context, operation: str) -> PermissionDecision:
         actor = context.actor_id
         try:
             preferences = self._enabled(actor, operation)
+        except MessagesError as exc:
+            if exc.code in {
+                "messages_desktop_required",
+                "messages_not_installed",
+                "messages_tool_disabled",
+            }:
+                return PermissionDecision.deny(reason=exc.message, rule_id=exc.code)
+            raise ToolPermissionPreparationError(
+                exc.message, error_code=exc.code
+            ) from exc
+        try:
             if not context.call_id:
                 asks = (
                     operation in BODY_OPERATIONS
@@ -298,7 +307,20 @@ class MessagesService:
                 )
             # Resolve chat names/content only when they determine a consent
             # prompt. Execution owns the actual read and filters denied chats.
-            chats = self._scope(operation, arguments) if needs_scope else []
+            search_snapshot = None
+            if operation == "search_messages" and needs_scope:
+                pending = self.store.pending(actor, session_id, call_id)
+                if (
+                    pending
+                    and pending.get("operation") == operation
+                    and pending.get("fingerprint") == arguments_fingerprint(arguments)
+                ):
+                    search_snapshot = pending.get("search_snapshot")
+                if search_snapshot is None:
+                    search_snapshot = self.database.prepare_search(arguments)
+                chats = search_snapshot["chats"]
+            else:
+                chats = self._scope(operation, arguments) if needs_scope else []
             if operation in BODY_OPERATIONS:
                 decisions = [
                     (chat, read_decision(preferences, chat["chat_guid"]))
@@ -328,7 +350,7 @@ class MessagesService:
                 )
             else:
                 requested = []
-            if not requested and not generic_prompt:
+            if not requested and not generic_prompt and search_snapshot is None:
                 return PermissionDecision.allow()
             self.store.set_pending(
                 actor,
@@ -342,8 +364,15 @@ class MessagesService:
                     "fingerprint": arguments_fingerprint(arguments),
                     "chats": requested,
                     "approved": False,
+                    **(
+                        {"search_snapshot": search_snapshot}
+                        if search_snapshot is not None
+                        else {}
+                    ),
                 },
             )
+            if not requested and not generic_prompt:
+                return PermissionDecision.allow()
             names = ", ".join(chat["display_name"] for chat in requested)
             if operation == "send_message":
                 reason = (
@@ -360,12 +389,12 @@ class MessagesService:
                 reason=reason, rule_id="messages-native-consent"
             )
         except MessagesError as exc:
-            return PermissionDecision.deny(reason=exc.message, rule_id=exc.code)
+            raise ToolPermissionPreparationError(
+                exc.message, error_code=exc.code
+            ) from exc
         except Exception as exc:
-            return PermissionDecision.deny(
-                reason=getattr(exc, "code", "messages_unavailable"),
-                rule_id="messages-unavailable",
-            )
+            code = getattr(exc, "code", "messages_unavailable")
+            raise ToolPermissionPreparationError(code, error_code=code) from exc
 
     def resolve_approval(
         self, operation: str, arguments: dict, answers: dict[str, str], context
@@ -511,11 +540,7 @@ class MessagesService:
         }
         if filtered:
             output["permission_filtered"] = True
-            output["permission_filter_message"] = (
-                "Some messages were omitted because read access was not approved "
-                "or was blocked by the Never allow setting. "
-                "No withheld content was returned."
-            )
+            output["permission_filter_message"] = _PERMISSION_FILTER_MESSAGE
         return output
 
     async def execute(self, operation: str, arguments: dict, context) -> dict:
@@ -595,6 +620,34 @@ class MessagesService:
                     raise MessagesError("messages_read_approval_required")
                 result = await asyncio.to_thread(self.bridge.read_image, attachment)
                 return result
+            search_snapshot = (
+                grant.get("search_snapshot")
+                if operation == "search_messages"
+                and grant
+                and grant.get("operation") == operation
+                and grant.get("fingerprint") == arguments_fingerprint(arguments)
+                else None
+            )
+            if search_snapshot is not None:
+                allowed = {
+                    chat["chat_guid"]
+                    for chat in search_snapshot["chats"]
+                    if read_decision(preferences, chat["chat_guid"]) == "alwaysAllow"
+                    or (
+                        read_decision(preferences, chat["chat_guid"]) != "alwaysDeny"
+                        and chat["chat_guid"] in approved_guids
+                    )
+                }
+                keys = search_snapshot["message_keys"]
+                authorized_keys = [key for key in keys if key[3] in allowed]
+                result = await asyncio.to_thread(
+                    self.database.execute_prepared_search,
+                    {**search_snapshot, "message_keys": authorized_keys},
+                )
+                if len(authorized_keys) != len(keys):
+                    result["permission_filtered"] = True
+                    result["permission_filter_message"] = _PERMISSION_FILTER_MESSAGE
+                return result
             result = await asyncio.to_thread(self._db, operation, arguments)
             if (
                 operation not in BODY_OPERATIONS
@@ -619,7 +672,7 @@ class MessagesService:
         except Exception as exc:
             raise MessagesError(
                 getattr(exc, "code", "messages_operation_failed")
-            ) from None
+            ) from exc
         finally:
             if grant is not None:
                 self.store.forget_pending(actor, session_id, call_id)

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
 from datetime import UTC, datetime
+from unittest.mock import patch
 
 import pytest
 
@@ -301,6 +303,125 @@ def test_modern_bodies_use_native_batches_for_read_and_scoped_search(database):
         assert default_page == explicit_page
 
 
+def test_prepared_search_matches_once_and_decodes_only_selected_page(database):
+    path, reader = database
+    batches = []
+
+    def decode_batch(values):
+        batches.append(len(values))
+        return [value.decode() for value in values]
+
+    reader.body_batch_decoder = decode_batch
+    for index in range(70):
+        text = f"receipt {index}" if index in {1, 2, 68} else f"noise {index}"
+        add(path, 2, None, "2026-11-01T00:00:00Z", blob=text.encode(), handle=2)
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE message SET guid='stable-message-' || ROWID")
+        db.execute("INSERT INTO message_attachment_join VALUES (69,1)")
+    args = {"text": "receipt", "participants": ["Alice"], "limit": 1}
+    with (
+        patch.object(
+            reader, "_select_messages", wraps=reader._select_messages
+        ) as match,
+        patch.object(reader, "_attachments", wraps=reader._attachments) as attachments,
+    ):
+        snapshot = reader.prepare_search(args)
+        assert match.call_count == 1
+        assert attachments.call_count == 0
+        assert batches == [64, 6]
+        assert snapshot["chats"] == [
+            {"chat_guid": "iMessage;-;+852111", "display_name": "Alice"}
+        ]
+        assert snapshot["message_keys"] == [
+            [69, 2, "stable-message-69", "iMessage;-;+852111"]
+        ]
+        encoded = json.dumps(snapshot)
+        for private_field in ("body", "text", "attributed", "attachments", "receipt"):
+            assert private_field not in encoded
+
+        # The durable approval state is JSON; no live rows or decoded content
+        # survive the boundary. Projection must not resolve the search again.
+        with patch.object(reader, "_participant_filters", side_effect=AssertionError):
+            result = reader.execute_prepared_search(json.loads(encoded))
+        assert match.call_count == 1
+        assert attachments.call_count == 1
+        assert batches == [64, 6, 1]
+        assert result["messages"][0]["body"] == "receipt 68"
+        assert result["messages"][0]["attachments"][0]["id"] == "image-guid"
+        assert result["next_cursor"] == snapshot["next_cursor"]
+
+
+def test_prepared_search_freezes_page_membership_and_continuation(database):
+    path, reader = database
+    add(path, 1, "receipt old", "2026-10-30T00:00:00Z")
+    add(path, 1, "receipt tie one", "2026-11-01T00:00:00Z")
+    add(path, 2, "receipt tie two", "2026-11-01T00:00:00Z", handle=2)
+    args = {"text": "receipt", "limit": 2}
+    expected = reader.execute("search_messages", args)
+    snapshot = reader.prepare_search(args)
+    add(path, 1, "receipt new", "2026-11-02T00:00:00Z")
+    add(path, 1, "receipt new backdated", "2026-10-29T00:00:00Z")
+    first = reader.execute_prepared_search(snapshot)
+    assert first == expected
+    next_args = {**args, "cursor": first["next_cursor"]}
+    second_snapshot = reader.prepare_search(next_args)
+    second = reader.execute_prepared_search(second_snapshot)
+    assert second == reader.execute("search_messages", next_args)
+    assert [message["body"] for message in second["messages"]] == ["receipt old"]
+    assert "next_cursor" not in second
+
+
+def test_prepared_search_omits_deleted_rows_without_refilling_page(database):
+    path, reader = database
+    add(path, 1, "receipt beyond page", "2026-10-30T00:00:00Z")
+    deleted = add(path, 1, "receipt deleted", "2026-10-31T00:00:00Z")
+    add(path, 1, "receipt retained", "2026-11-01T00:00:00Z")
+    snapshot = reader.prepare_search({"text": "receipt", "limit": 2})
+    with sqlite3.connect(path) as db:
+        db.execute("DELETE FROM message WHERE ROWID=?", (deleted,))
+    result = reader.execute_prepared_search(snapshot)
+    assert [message["body"] for message in result["messages"]] == ["receipt retained"]
+    assert result["next_cursor"] == snapshot["next_cursor"]
+
+
+@pytest.mark.parametrize("changed_identity", ["message", "chat", "chat_message_join"])
+def test_prepared_search_binds_message_and_chat_identity(database, changed_identity):
+    path, reader = database
+    message_id = add(path, 1, "receipt approved", "2026-11-01T00:00:00Z")
+    snapshot = reader.prepare_search({"text": "receipt"})
+    with sqlite3.connect(path) as db:
+        if changed_identity == "message":
+            db.execute(
+                "UPDATE message SET guid='replacement' WHERE ROWID=?", (message_id,)
+            )
+        elif changed_identity == "chat":
+            db.execute("UPDATE chat SET guid='replacement-chat' WHERE ROWID=1")
+        else:
+            db.execute(
+                "DELETE FROM chat_message_join WHERE message_id=?", (message_id,)
+            )
+    assert reader.execute_prepared_search(snapshot) == {
+        "chats": [],
+        "messages": [],
+        "senders": [],
+    }
+
+
+def test_prepared_search_keeps_shared_message_chat_links_in_page_order(database):
+    path, reader = database
+    message_id = add(path, 1, "shared", "2026-11-01T00:00:00Z")
+    with sqlite3.connect(path) as db:
+        db.execute("INSERT INTO chat_message_join VALUES (?,?,0)", (2, message_id))
+    args = {"text": "shared", "limit": 1}
+    snapshot = reader.prepare_search(args)
+    first = reader.execute_prepared_search(snapshot)
+    assert first == reader.execute("search_messages", args)
+    next_args = {**args, "cursor": snapshot["next_cursor"]}
+    second = reader.execute_prepared_search(reader.prepare_search(next_args))
+    assert second == reader.execute("search_messages", next_args)
+    assert first["chats"][0]["chat_guid"] != second["chats"][0]["chat_guid"]
+
+
 def test_contacts_permission_is_required_for_names_but_not_raw_handle_metadata(
     database,
 ):
@@ -496,3 +617,63 @@ def test_daily_calendar_buckets_follow_dst_in_configured_timezone(database):
         for bucket in output["buckets"]
     ]
     assert lengths == [24, 23, 24]
+
+
+def test_wire_dates_accept_iso_without_loosening_other_fields():
+    from pydantic import ValidationError
+
+    from vestry.plugins.messages.contracts import normalize_arguments
+
+    for operation, args in [
+        ("find_chats", {}),
+        ("read_messages", {"chat_guid": "bank"}),
+        ("search_messages", {"text": "ok"}),
+        ("count_message_activity", {}),
+    ]:
+        result = normalize_arguments(
+            operation, {**args, "from": "2026-09-01T00:00:00Z"}
+        )
+        assert result["from"] == "2026-09-01T00:00:00Z"
+        assert (
+            normalize_arguments(
+                operation, {**args, "from": "2026-11-02T00:00:00+08:00"}
+            )["from"]
+            == "2026-11-02T00:00:00+08:00"
+        )
+        for invalid in [None, "2026-09-01T00:00:00", 123]:
+            with pytest.raises(ValidationError):
+                normalize_arguments(operation, {**args, "from": invalid})
+    with pytest.raises(ValidationError):
+        normalize_arguments("find_chats", {"limit": "5"})
+
+
+@pytest.mark.parametrize(
+    "operation,arguments",
+    [
+        ("find_chats", {}),
+        ("read_messages", {"chat_guid": "iMessage;-;+852111"}),
+        ("search_messages", {"text": "receipt"}),
+        ("count_message_activity", {"breakdown": "chat"}),
+    ],
+)
+def test_contact_name_failure_preserves_message_results(
+    database, operation, arguments, caplog
+):
+    from vestry.plugins.messages.macos import MessagesPlatformError
+
+    path, reader = database
+    add(path, 2, "receipt", "2026-11-01T12:00:00Z", handle=2)
+
+    def broken(_query):
+        raise MessagesPlatformError("messages_bridge_failed", "Native Contacts failed")
+
+    reader.contact_resolver = broken
+    result = reader.execute(operation, arguments)
+    assert result["chats"][0]["display_name"] == "+852111"
+    assert "messages_contact_name_unavailable" in caplog.text
+    assert "Native Contacts failed" in caplog.text
+    if "messages" in result:
+        assert result["messages"][0]["body"] == "receipt"
+    # Identifying a participant by name is required, so it must still fail.
+    with pytest.raises(MessagesPlatformError, match="Native Contacts failed"):
+        reader.execute("find_chats", {"participants": ["Alice"]})
