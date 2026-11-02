@@ -68,6 +68,7 @@ class Plan:
     schemas: dict
     outputs: tuple[str, ...]
     consumed: frozenset[str]
+    fields: dict[str, frozenset[str]]
 
 
 @dataclass(frozen=True)
@@ -673,6 +674,17 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
         else operator
         for operator in operators
     ]
+    # Captured inputs need the same type coordinates as database reads. Keep
+    # this demand separate from the public schema and the immutable result.
+    for name, fields in demanded.items():
+        for field_name in tuple(fields):
+            shape = field(schemas[name], field_name)
+            schemas[name].setdefault(field_name, shape)
+            fields.update(
+                shape[key]
+                for key in ("unit_field", "currency_field", "per_unit_field")
+                if key in shape and shape[key] in schemas[name]
+            )
     for name, read in reads.items():
         fields = demanded.get(name, set()) | {f for p in read.where for f in p.fields}
         for field_name in tuple(fields):
@@ -770,4 +782,5 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
         frozenset(
             source for operator in operators for source in dependencies[operator.name]
         ),
+        {name: frozenset(fields) for name, fields in demanded.items()},
     )
