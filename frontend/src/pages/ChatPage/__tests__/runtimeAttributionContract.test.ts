@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import openApiContract from '@/shared/api/openapi.json'
 import { RuntimeStreamEventSchema, safeParseRuntimeStreamEvent } from '@/shared/api/streaming'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
+import literalFrontiers from '@/test/fixtures/literalFrontierEvents.json'
 import {
   AnswerBlockSchema,
   CanonicalLiteralSchema,
@@ -21,6 +22,23 @@ import {
 const digest = (value: string): string => bytesToHex(sha256(new TextEncoder().encode(value)))
 
 describe('typed answer runtime contract', () => {
+  it('keeps identity and exact literal linkage strict when source text is empty', () => {
+    const original = literalFrontiers[0].event
+    expect(safeParseRuntimeStreamEvent(original).success).toBe(true)
+    for (const key of ['evidence_id', 'origin_run_id', 'origin_call_id', 'source_revision', 'locator']) {
+      const event = structuredClone(original)
+      Object.assign(event.added[0].item, { [key]: '' })
+      expect(safeParseRuntimeStreamEvent(event).success).toBe(false)
+    }
+    const mismatch = structuredClone(original)
+    mismatch.added[0].item.literal.lexical_value = 'different source'
+    expect(safeParseRuntimeStreamEvent(mismatch).success).toBe(false)
+    for (const datatype of ['boolean', 'null', 'date', 'datetime']) {
+      expect(CanonicalLiteralSchema.safeParse({
+        ...original.added[0].item.literal, datatype,
+      }).success).toBe(false)
+    }
+  })
   it('retains one shared domain-function collection and output selector', () => {
     const formula = {
       kind: 'domain_function', formula_id: 'pace-projection',
