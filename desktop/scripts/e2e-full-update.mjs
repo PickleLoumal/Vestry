@@ -34,8 +34,14 @@ fs.mkdirSync(home, { recursive: true, mode: 0o700 })
 const cert = path.join(home, 'fixture.crt'), key = path.join(home, 'fixture.key')
 execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-subj', '/CN=localhost', '-days', '1'], { stdio: 'ignore' })
 const length = fs.statSync(path.join(artifacts, zip)).size
-const sha512 = crypto.createHash('sha512').update(fs.readFileSync(path.join(artifacts, zip))).digest('base64')
 const usesSparkle = fs.existsSync(path.join(appPath, 'Contents/Frameworks/Sparkle.framework'))
+// Sparkle verifies its signed appcast; only legacy Squirrel uses this YAML hash.
+let sha512
+if (!usesSparkle) {
+  const hash = crypto.createHash('sha512')
+  for await (const chunk of fs.createReadStream(path.join(artifacts, zip))) hash.update(chunk)
+  sha512 = hash.digest('base64')
+}
 const requests = []
 const manifestRequests = []
 let allowManifest
@@ -90,10 +96,13 @@ const server = http.createServer(async (req, res) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 fs.writeFileSync(path.join(home, 'update-test.json'), JSON.stringify({ action, caFile: cert,
   appRepositoryUrl: `http://127.0.0.1:${server.address().port}/`, visible: false }), { mode: 0o600 })
+// Sparkle downloads the signed candidate itself and never reads Squirrel's cache.
 const cache = path.join(home, 'cache/updater')
-fs.mkdirSync(cache, { recursive: true })
-fs.copyFileSync(path.join(artifacts, oldZip), path.join(cache, 'update.zip'))
-fs.copyFileSync(path.join(artifacts, `${oldZip}.blockmap`), path.join(cache, 'current.blockmap'))
+if (!usesSparkle) {
+  fs.mkdirSync(cache, { recursive: true })
+  fs.copyFileSync(path.join(artifacts, oldZip), path.join(cache, 'update.zip'), fs.constants.COPYFILE_FICLONE)
+  fs.copyFileSync(path.join(artifacts, `${oldZip}.blockmap`), path.join(cache, 'current.blockmap'))
+}
 const bundleId = execFileSync('plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', path.join(appPath, 'Contents/Info.plist')], { encoding: 'utf8' }).trim()
 if (baseline === 'fixture' && !bundleId.startsWith('com.vestry.upgradeprobe.')) throw new Error('Use an isolated upgrade-probe bundle identifier')
 if (baseline === 'published' && bundleId !== 'com.vestry.desktop') throw new Error('Published baseline must retain the production bundle identifier')

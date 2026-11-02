@@ -1,0 +1,40 @@
+name: Dependency Audit
+
+on:
+  pull_request:
+    paths:
+      - 'desktop/package-lock.json'
+      - 'frontend/package-lock.json'
+      - 'packages/runtime-contracts/package-lock.json'
+      - 'desktop/scripts/audit-package-lock.mjs'
+      - '.github/workflows/dependency-audit.yml'
+  schedule:
+    - cron: '23 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [desktop, frontend, packages/runtime-contracts]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      # The audit reads lockfiles directly: no dependency install or macOS runner.
+      - name: Audit shipped dependencies
+        run: node desktop/scripts/audit-package-lock.mjs --lock '${{ matrix.package }}/package-lock.json' --omit-dev --level high
+      - name: Audit build dependencies
+        if: ${{ !cancelled() }}
+        run: node desktop/scripts/audit-package-lock.mjs --lock '${{ matrix.package }}/package-lock.json' --level critical

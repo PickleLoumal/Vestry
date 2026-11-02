@@ -48,7 +48,7 @@ for (const name of [oldZip, `${oldZip}.blockmap`]) {
   if (!fs.existsSync(file)) execFileSync('curl', ['-fSL', '--retry', '3', '--max-time', '900', '-o', file, `${releases}/v${oldVersion}/${name}`], { stdio: 'inherit' })
 }
 if (fs.statSync(path.join(artifacts, oldZip)).size !== oldEntry.size || await digest(path.join(artifacts, oldZip)) !== oldEntry.sha512) throw new Error('Published baseline ZIP does not match its manifest')
-for (const name of [zip, `${zip}.blockmap`, 'appcast.xml']) fs.copyFileSync(path.join(candidateDirectory, name), path.join(artifacts, name))
+for (const name of [zip, `${zip}.blockmap`, 'appcast.xml']) fs.copyFileSync(path.join(candidateDirectory, name), path.join(artifacts, name), fs.constants.COPYFILE_FICLONE)
 const internalInstall = process.env.VESTRY_UPGRADE_INTERNAL_INSTALL === 'true'
 let applications
 if (internalInstall) {
@@ -65,7 +65,7 @@ if (internalInstall) {
 fs.writeFileSync(path.join(probe, 'upgrade-installation.json'), JSON.stringify({ applications, internalInstall, cleaned: false }, null, 2))
 execFileSync('ditto', ['-x', '-k', path.join(artifacts, oldZip), applications], { stdio: 'inherit' })
 const app = path.join(applications, 'Vestry.app')
-execFileSync('codesign', ['--verify', '--deep', '--strict', app], { stdio: 'inherit' })
+// e2e-full-update verifies the baseline signature immediately before launch.
 execFileSync('xcrun', ['stapler', 'validate', app], { stdio: 'inherit' })
 const installedVersion = execFileSync('plutil', ['-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', path.join(app, 'Contents/Info.plist')], { encoding: 'utf8' }).trim()
 if (installedVersion !== oldVersion) throw new Error('Baseline bundle version does not match published metadata')

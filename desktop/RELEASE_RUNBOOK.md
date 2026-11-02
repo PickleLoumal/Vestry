@@ -63,7 +63,7 @@ continue to come from GitHub Secrets; the external cache/state directories
 contain no credential or plaintext secret.
 
 The persistent runner does not imply persistent test data. Packaged runtime
-smoke tests use a new temporary home, and the Electron launch probe sets
+smoke tests use a new temporary home, and the installed-upgrade probe sets
 `VESTRY_DESKTOP_DATA_HOME` plus `VESTRY_DESKTOP_HEADLESS=1`. A release must
 never read or modify the user's real `Application Support/Vestry`.
 
@@ -79,15 +79,22 @@ never read or modify the user's real `Application Support/Vestry`.
    the external per-commit/channel recovery directory before submitting it to
    Apple.
 3. CI must pass desktop type checks/tests, desktop renderer contract checks,
-   dependency audits, Python package checks, release-contract tests, signing,
+   Python package checks, release-contract tests, signing,
    notarization, update-manifest checksum validation, and packaged-sidecar
    startup, authenticated session exchange, and a basic ledger read. Runtime
-   dependencies fail the release at `high`; the complete tree, including
-   pinned CI-only packaging tools, fails at `critical`. Build-tool advisories
+   dependencies are audited at `high`; the complete tree, including
+   pinned CI-only packaging tools, is audited at `critical`. These audits run
+   independently on dependency PRs and daily in `Dependency Audit`, not on the
+   release critical path. Review its findings before merging dependency changes.
+   Build-tool advisories
    must not be force-fixed through an unsupported downgrade or cross-major
    override. The release-critical renderer Vitest files run serially with
    their normal per-test timeout; do not restore file-level parallelism or hide
    a flaky release gate behind a longer timeout.
+   The final DMG installation owns Gatekeeper and runtime smoke checks. The
+   published N-1 upgrade owns Electron launch, new-build readiness, authenticated
+   ledger preservation and post-startup signature verification; there is no
+   separate weaker probe that only waits for PostgreSQL files to appear.
 4. `notarytool submit --no-wait` still uploads the complete archive before it
    returns a submission ID. The submit child process therefore has no arbitrary
    ten-minute timeout; the enclosing release job is the upload bound. Apple
