@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
@@ -26,6 +27,136 @@ from vestry.automation.service import AutomationService
 from vestry.ledger.tenancy import ledger_owner_scope
 
 NOW = datetime(2026, 10, 21, 14, tzinfo=UTC)
+
+
+@pytest.mark.asyncio
+async def test_corrected_snapshot_replaces_failed_overview_and_publishes_once(
+    automation_db,
+    monkeypatch,
+):
+    from contextlib import nullcontext
+    from decimal import Decimal
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    from vestry.automation import insight_worker
+    from vestry.automation.insights import InsightDefinition
+    from vestry.automation.scheduler import AutomationScheduler
+    from vestry.domain.financial_metrics import LiquidityCoverage
+    from vestry.presentation.routers import automations
+
+    memory, store, owner = automation_db
+    sut = service(store)
+    original = InsightDefinition.execution_config
+
+    def old_config(self):
+        config = original(self)
+        config.pop("snapshot_revision", None)
+        return config
+
+    with ledger_owner_scope(owner):
+        with monkeypatch.context() as old:
+            old.setattr(InsightDefinition, "execution_config", old_config)
+            await sut.ensure_overview_insights(
+                user_id=owner, timezone_name="Asia/Hong_Kong"
+            )
+        # Persist the terminal state left by the broken released worker.
+        async with memory._connection() as conn:
+            await conn.execute(
+                "UPDATE memory.automation_runs SET status='failed', "
+                "error='Object of type Decimal is not JSON serializable', "
+                "completed_at=$2 WHERE user_id=$1",
+                owner,
+                NOW,
+            )
+        corrected_now = NOW + timedelta(seconds=1)
+        sut = service(store, now=corrected_now)
+        await sut.ensure_overview_insights(
+            user_id=owner, timezone_name="Asia/Hong_Kong"
+        )
+        await sut.ensure_overview_insights(
+            user_id=owner, timezone_name="Asia/Hong_Kong"
+        )
+        runs = await store.list_recent_runs(
+            user_id=owner,
+            automation_ids=[d.automation_id(owner) for d in INSIGHT_DEFINITIONS],
+            since=NOW - timedelta(days=8),
+        )
+        assert sum(r.status == AutomationRunStatus.QUEUED for r in runs) == 8
+        assert sum(r.status == AutomationRunStatus.FAILED for r in runs) == 8
+
+        coverage = LiquidityCoverage.calculate(
+            liquid_assets=Decimal("1000.01"), average_monthly_expense=Decimal("120.00")
+        ).to_dict()
+        monkeypatch.setattr(
+            insight_worker, "load_actor_provider_credentials", AsyncMock()
+        )
+        monkeypatch.setattr(
+            insight_worker, "provider_credentials_scope", lambda _: nullcontext()
+        )
+        monkeypatch.setattr(
+            insight_worker,
+            "read_insight_snapshot",
+            AsyncMock(
+                return_value={"financial_context": {"liquidity_coverage": coverage}}
+            ),
+        )
+        client = SimpleNamespace(
+            chat=AsyncMock(
+                return_value='{"title":"Fresh insight","text":"Synthetic summary."}'
+            ),
+            close=AsyncMock(),
+        )
+        monkeypatch.setattr(insight_worker, "AsyncLLMClient", lambda **_: client)
+        monkeypatch.setattr("vestry.prompts.receipts.record_usage", Mock())
+        worker = insight_worker.AutomationInsightWorker(
+            service=sut, market_data=None, memories=None
+        )
+        scheduler = AutomationScheduler(
+            service=sut,
+            dispatcher=AsyncMock(return_value=False),
+            system_dispatcher=worker.dispatch,
+            worker_id="overview-recovery",
+            user_id=owner,
+            clock=lambda: corrected_now,
+        )
+        try:
+            for _ in range(8):
+                assert await scheduler.run_once() is not None
+            await asyncio.gather(*tuple(worker.tasks))
+            feed = await sut.read_insights(
+                user_id=owner, timezone_name="Asia/Hong_Kong"
+            )
+            items = [*feed.budget.items, *feed.daily_transactions.items]
+            assert len(items) == 8
+            assert all(
+                item.status == "ready" and item.title == "Fresh insight"
+                for item in items
+            )
+            assert client.chat.await_count == 8
+            # Exercise the actual page API and its response-model serialization,
+            # not just the internal feed projection.
+            app = FastAPI()
+            app.include_router(automations.router)
+            app.dependency_overrides[automations.get_current_user] = lambda: (
+                SimpleNamespace(actor=owner, timezone="Asia/Hong_Kong")
+            )
+            app.dependency_overrides[automations.get_automation_service] = lambda: sut
+            async with AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://test"
+            ) as http:
+                response = await http.get("/automations/insights")
+            assert response.status_code == 200
+            assert response.json() == feed.model_dump(mode="json")
+            await sut.ensure_overview_insights(
+                user_id=owner, timezone_name="Asia/Hong_Kong"
+            )
+            assert await scheduler.run_once() is None
+        finally:
+            await worker.close()
 
 
 def service(store, now=NOW):

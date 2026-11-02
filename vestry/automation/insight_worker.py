@@ -9,6 +9,8 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
+from pydantic_core import to_jsonable_python
+
 from vestry.agents.quant.reports import build_flow_report_parts
 from vestry.application.services.budget_plan import BudgetPlanService
 from vestry.automation.models import AutomationInsightResult
@@ -239,7 +241,9 @@ async def generate_insight(
                 {
                     "role": "user",
                     "content": json.dumps(
-                        snapshot, ensure_ascii=False, separators=(",", ":")
+                        to_jsonable_python(snapshot),
+                        ensure_ascii=False,
+                        separators=(",", ":"),
                     ),
                 },
             ],
