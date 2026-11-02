@@ -35,9 +35,9 @@ async def _adopt_rag_data(memory: RuntimeStore, *, user_id: str) -> None:
             legacy,
         )
         for table in (
-            "automations",
-            "automation_runs",
-            "automation_run_attempts",
+            "memory.automations",
+            "memory.automation_runs",
+            "memory.automation_run_attempts",
         ):
             exists = await conn.fetchval("SELECT to_regclass($1)", table)
             if exists:
