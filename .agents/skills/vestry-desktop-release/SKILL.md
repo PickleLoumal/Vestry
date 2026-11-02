@@ -159,8 +159,8 @@ bash .agents/skills/vestry-desktop-release/scripts/audit-release.sh \
 
 - Verify the release page and direct DMG, ZIP, and manifest URLs.
 - Verify the source tag points to the published source SHA.
-- Verify the release runner has no active release, notary, installed probe, or
-  probe database process.
+- Verify the completed release cleaned its exact source/channel state and
+  run/attempt probe paths. Do not require the shared runner to be globally idle.
 - Remove only exact completed recovery/probe paths after read-only resolution.
   Preserve incomplete submission records unless explicitly superseded.
 - Confirm local `main` equals `origin/main`; remove only merged or otherwise

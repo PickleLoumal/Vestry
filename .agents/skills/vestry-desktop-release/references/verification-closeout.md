@@ -105,8 +105,8 @@ After successful verification:
   investigation;
 - retain incomplete `In Progress` state/record unless the user explicitly
   authorizes its retirement;
-- ensure no release worker, `notarytool`, installed Vestry probe, sidecar, or
-  probe PostgreSQL process remains;
+- verify cleanup for the completed source SHA/channel and run/attempt paths;
+  another release worker or Apple submission is not a closeout blocker;
 - preserve unrelated developer/Homebrew services;
 - retain only `main` locally plus remote branches with independent unmerged
   commits;

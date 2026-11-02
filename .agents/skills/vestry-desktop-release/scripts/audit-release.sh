@@ -55,7 +55,7 @@ while (($#)); do
   esac
 done
 
-for command_name in gh git awk grep curl openssl ps tail; do
+for command_name in gh git awk grep curl openssl tail; do
   command -v "$command_name" >/dev/null || {
     echo "Missing required command: $command_name" >&2
     exit 2
@@ -542,25 +542,6 @@ for local_path in "$state_dir" "$probe_dir"; do
     echo "absent: $local_path"
   fi
 done
-
-process_snapshot="$(ps -axo pid=,comm=,args=)"
-release_processes="$(
-  awk -v root="$release_root" '
-    index($0, root) > 0 &&
-    ($0 ~ /Runner\.Worker/ || $0 ~ /Vestry\.app/ ||
-     $0 ~ /vestry-sidecar/ || $0 ~ /postgres/) {
-      print
-      next
-    }
-    $0 ~ /notarytool/ { print }
-  ' <<<"$process_snapshot"
-)"
-unset process_snapshot
-if [[ -n "$release_processes" ]]; then
-  echo "Release-related processes remain active:" >&2
-  printf '%s\n' "$release_processes" >&2
-  exit 1
-fi
 
 pull_requests="$(
   gh api "repos/${source_repo}/commits/${source_sha}/pulls" \
