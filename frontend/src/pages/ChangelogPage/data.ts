@@ -7401,6 +7401,9 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     'More reliable Messages searches',
     'Messages conversations remain readable when contact names are unavailable. Date-filtered queries accept ISO dates with time zones, and search approvals keep the selected page instead of repeating the full search.',
     [
+      group('Highlights', [
+        item('More dependable Messages access', 'Read and search conversations even when contact names cannot be loaded, and use explicit date ranges to narrow the results you approve.'),
+      ]),
       group('Fixed', [
         item('Read conversations without contact names', 'Contact-name lookup failures no longer block conversation lists, message reads or searches. Phone numbers and original identifiers remain visible; resolving a recipient by name still requires a definite match.'),
         item('Query messages within a date range', 'Conversation lookup, message reading, search and activity counts accept dates with explicit time zones while retaining checks for invalid or reversed ranges.'),
