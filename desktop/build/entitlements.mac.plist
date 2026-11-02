@@ -11,5 +11,10 @@
   <!-- The bundled Python runtime loads signed native extension modules at runtime. -->
   <key>com.apple.security.cs.disable-library-validation</key>
   <true/>
+  <!-- Messages uses Contacts and user-approved Apple Events under hardened runtime. -->
+  <key>com.apple.security.personal-information.addressbook</key>
+  <true/>
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
 </dict>
 </plist>
