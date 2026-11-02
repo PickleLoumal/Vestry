@@ -242,14 +242,22 @@ required_steps=(
   "Install signed DMG for verification"
   "Verify downloaded signed application"
   "Smoke-test packaged local runtime"
-  "Launch installed application"
   "Publish GitHub release and updater feed"
   "Finalize immutable source tag"
 )
-if git show "${source_sha}:.github/workflows/desktop-beta.yml" |
-  grep -F 'name: Verify previous published app upgrades to this candidate' >/dev/null; then
+source_workflow="$(git show "${source_sha}:.github/workflows/desktop-beta.yml")"
+# New releases prove Electron startup in the native upgrade drill. Older tagged
+# workflows may also carry the separate PG-file launch probe.
+if grep -F 'name: Launch installed application' <<<"$source_workflow" >/dev/null; then
+  required_steps+=("Launch installed application")
+fi
+if grep -F 'name: Verify previous published app upgrades to this candidate' <<<"$source_workflow" >/dev/null; then
   required_steps+=("Verify previous published app upgrades to this candidate")
 else
+  grep -F 'name: Launch installed application' <<<"$source_workflow" >/dev/null || {
+    echo "Tagged workflow has neither installed launch nor published upgrade evidence" >&2
+    exit 1
+  }
   echo "upgrade drill: historical workflow has no published-baseline gate; clean-install success is not upgrade evidence"
 fi
 for step_name in "${required_steps[@]}"; do
