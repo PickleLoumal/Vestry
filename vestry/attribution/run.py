@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -353,6 +352,20 @@ class AttributionRun:
                     )
                 },
             }
+            if (
+                existing is not None
+                and len(existing.presentations) == len(draft.presentations)
+                and all(
+                    previous.model_copy(update={"transform_id": current.transform_id})
+                    == current
+                    for previous, current in zip(
+                        existing.presentations, draft.presentations, strict=True
+                    )
+                )
+            ):
+                # Old snapshots used content hashes for these item-local IDs.
+                # Preserve their IDs on replay after matching every operation.
+                evidence_fields["presentations"] = existing.presentations
             candidate = EvidenceItem(**evidence_fields)
             output_ids.append(candidate.evidence_id)
             if existing is not None and existing != candidate:
@@ -397,17 +410,6 @@ class AttributionRun:
         previous_source: tuple[dict, str] | None,
     ) -> tuple[dict, str]:
         supplied_content_hash = draft.metadata.get("source_content_hash")
-        content_hash = (
-            supplied_content_hash
-            if supplied_content_hash is not None
-            else derived_source_content_hash(
-                run_id=self._run_id,
-                origin_call_id=candidate.origin_call_id,
-                source_kind=draft.source,
-                source_revision=draft.source_revision,
-                tool_name=tool_name,
-            )
-        )
         source_fields = {
             "source_kind": draft.source,
             "title": (
@@ -422,7 +424,7 @@ class AttributionRun:
                 if isinstance(draft.metadata.get("url"), str)
                 else None
             ),
-            "content_hash": content_hash,
+            "content_hash": supplied_content_hash,
             "metadata": {
                 "tool_name": tool_name,
                 "origin_run_id": self._run_id,
@@ -442,10 +444,22 @@ class AttributionRun:
         if previous_source is not None and previous_source[0] == source_fields:
             source_id = previous_source[1]
         else:
-            source_id = source_record_id(source=source_fields)
+            content = {
+                **source_fields,
+                "content_hash": supplied_content_hash
+                if supplied_content_hash is not None
+                else derived_source_content_hash(
+                    run_id=self._run_id,
+                    origin_call_id=candidate.origin_call_id,
+                    source_kind=draft.source,
+                    source_revision=draft.source_revision,
+                    tool_name=tool_name,
+                ),
+            }
+            source_id = source_record_id(source=content)
             if source_id not in self._sources_by_id:
                 self._sources_by_id[source_id] = SourceRecord(
-                    source_id=source_id, **source_fields
+                    source_id=source_id, **content
                 )
         span_id = candidate.source_span_ids[0]
         source_quote = draft.metadata.get("source_quote")
@@ -465,7 +479,6 @@ class AttributionRun:
                 start_byte=source_start,
                 end_byte=source_end,
                 quote=source_quote,
-                quote_hash=hashlib.sha256(source_quote.encode("utf-8")).hexdigest(),
             )
         else:
             self._spans_by_id[span_id] = StructuredEvidenceSpan(

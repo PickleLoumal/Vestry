@@ -23,6 +23,7 @@ from vestry.ledger.currencies import is_supported_currency
 
 _DURATION_UNITS = frozenset({"day", "week", "month", "year"})
 
+
 def text_quantity_evidence(
     text: str,
     *,
@@ -36,10 +37,13 @@ def text_quantity_evidence(
 
     normalized_reporting_currency = _normalize_reporting_currency(reporting_currency)
     normalized_reporting_ledger_id = _normalize_reporting_ledger_id(reporting_ledger_id)
+    quantities = parse_visible_quantities(text)
+    if not quantities:
+        return ()
     content_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
     revision = f"sha256:{content_hash}"
     drafts: list[EvidenceDraft] = []
-    for quantity in parse_visible_quantities(text):
+    for quantity in quantities:
         unit = normalize_visible_unit(quantity.unit)
         quantity_start_byte = len(text[: quantity.start].encode("utf-8"))
         quantity_end_byte = len(text[: quantity.end].encode("utf-8"))
@@ -109,7 +113,9 @@ def user_quantity_evidence(
     )
 
 
-def user_query_source_payload(query: str) -> dict[str, object]:
+def user_query_source_payload(
+    query: str, *, content_hash: str | None = None
+) -> dict[str, object]:
     """Build the canonical source payload shared by capture and replay.
 
     Quantity locators address exact UTF-8 byte slices while the complete query
@@ -120,6 +126,7 @@ def user_query_source_payload(query: str) -> dict[str, object]:
         query,
         kind="user_query",
         container_path=("user-query",),
+        content_hash=content_hash,
     )
 
 
@@ -129,6 +136,7 @@ def text_quantity_source_payload(
     kind: str,
     container_path: tuple[str, ...],
     container_metadata: Mapping[str, object] | None = None,
+    content_hash: str | None = None,
 ) -> dict[str, object]:
     """Build the one canonical payload shape addressed by text quantity locators."""
 
@@ -143,7 +151,7 @@ def text_quantity_source_payload(
     container: dict[str, object] = {
         **dict(container_metadata or {}),
         "text": text,
-        "text_sha256": hashlib.sha256(encoded).hexdigest(),
+        "text_sha256": content_hash or hashlib.sha256(encoded).hexdigest(),
         "bytes": byte_slices,
     }
     nested: dict[str, object] = container

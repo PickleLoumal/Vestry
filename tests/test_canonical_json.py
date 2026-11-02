@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import random
 from pathlib import Path
 
 import pytest
@@ -43,3 +45,31 @@ def test_key_encoding_reuse_never_reuses_payload_hashes():
     assert json.loads(canonical_json_string(value)) == value
     with pytest.raises(ValueError, match="Unicode scalar values"):
         canonical_json_string({"\ud800": 1})
+
+
+def test_streamed_hash_matches_canonical_bytes_across_large_unicode_graphs():
+    randomizer = random.Random(1507)
+    graph = {
+        "evidence": [
+            {
+                "中文😀": [None, True, False, '"\\\n', randomizer.uniform(-1e20, 1e20)],
+                "amount": str(randomizer.randrange(-100000, 100000)),
+                "scope": {"\ue000": "value", "😀": "other", "date": "2026-11-01"},
+            }
+            for _ in range(2000)
+        ],
+        "empty": ({}, []),
+    }
+    assert (
+        canonical_json_hash(graph)
+        == hashlib.sha256(canonical_json_bytes(graph)).hexdigest()
+    )
+    for invalid in [
+        float("inf"),
+        float("nan"),
+        {1: "bad"},
+        {"bad": "\ud800"},
+        9_007_199_254_740_993,
+    ]:
+        with pytest.raises((ValueError, TypeError)):
+            canonical_json_hash(invalid)

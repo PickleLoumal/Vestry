@@ -1,3 +1,4 @@
+import hashlib
 from datetime import date
 
 import pytest
@@ -30,6 +31,31 @@ def test_query_scope_uses_full_canonical_hash():
     assert query["respect_ei_exclusion"] is True
     assert "exclude_from_ei" not in query
     assert formula_scope_payload([query]) == query
+
+
+def test_repeated_operands_hash_only_the_final_scope(monkeypatch):
+    import vestry.attribution.scope as module
+
+    expected = scope(period="2026-07")
+    original = hashlib.sha256
+    calls = []
+
+    def counted(value):
+        calls.append(value)
+        return original(value)
+
+    monkeypatch.setattr(module.hashlib, "sha256", counted)
+    assert formula_scope_payload([expected] * 2000) == expected
+    assert len(calls) == 1
+
+
+def test_unique_scope_order_matches_persisted_digest_order():
+    inputs = [scope(period=period) for period in ("2026-05", "2026-06", "2026-07")]
+    result = formula_scope_payload(inputs * 5)
+    assert result["input_scopes"] == [
+        canonical_scope_payload(value)
+        for value in sorted(inputs, key=scope_fingerprint)
+    ]
 
 
 @pytest.mark.parametrize("fingerprint", ["0" * 64, "0" * 24, "0" * 12])
@@ -116,3 +142,56 @@ def test_scope_normalization_has_the_same_identity_on_both_sides_of_json():
         **normalized,
         "scope_fingerprint": scope_fingerprint(normalized),
     }
+
+
+def test_scope_pool_compares_complete_values_and_preserves_array_json():
+    import json
+
+    from vestry.attribution.scope import ScopePool
+
+    pool = ScopePool()
+    left = {
+        "ledger_id": "L1",
+        "as_of": "2026-10-31",
+        "scope_fingerprint": "same",
+        "ids": ["a"],
+    }
+    right = {**left, "as_of": "2026-11-01"}
+    first = pool.intern(left)
+    assert pool.intern(dict(left)) is first
+    assert pool.intern(right) is not first
+    assert first == left
+    assert json.loads(json.dumps(first)) == left
+    assert "scope_fingerprint" in first
+    assert pool.canonical(left) == canonical_scope_payload(left)
+
+
+def test_immutable_scope_normalization_runs_once_and_keeps_numeric_semantics():
+    from vestry.attribution.scope import ScopePool
+    from vestry.attribution.tool_evidence import canonical_tool_value
+
+    pool = ScopePool()
+    scope = pool.intern({"ledger_id": "L1", "weight": 1.25, "ids": ["a"]})
+    calls = []
+
+    def normalize(value):
+        calls.append(value)
+        return canonical_tool_value(value)
+
+    first = pool.normalize(scope, normalize)
+    assert first["weight"] == "1.25"
+    assert first["ids"] == ["a"]
+    assert pool.intern(scope) is scope
+    assert pool.canonical(scope) is scope
+    for _ in range(20):
+        assert pool.normalize(scope, normalize) is first
+        assert (
+            canonical_tool_value({"scope_payload": scope}, scope_pool=pool)[
+                "scope_payload"
+            ]
+            is first
+        )
+    assert len(calls) == 1
+    different = pool.intern({"ledger_id": "L2", "weight": 1.25, "ids": ["a"]})
+    assert pool.normalize(different, normalize) is not first
+    assert len(calls) == 2

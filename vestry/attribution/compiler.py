@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
@@ -293,7 +292,7 @@ class AnswerAttributor:
                 document_text=plain_text,
             )
         )
-        graph = AttributionGraphSnapshot.create(
+        graph = AttributionGraphSnapshot.from_records(
             graph_id=f"{resolved_document_id}:attribution:1",
             run_id=evidence.run_id,
             session_id=evidence.session_id,
@@ -1163,7 +1162,6 @@ class _MarkdownAttributionCompiler:
                         start=start,
                         end=end,
                         quote=quote,
-                        quote_hash=hashlib.sha256(quote.encode("utf-8")).hexdigest(),
                     )
                 )
                 evidence_items = [
@@ -1351,7 +1349,6 @@ class _MarkdownAttributionCompiler:
                         start=start,
                         end=end,
                         quote=quote,
-                        quote_hash=hashlib.sha256(quote.encode("utf-8")).hexdigest(),
                     )
                 )
                 self.state.citation_groups.append(

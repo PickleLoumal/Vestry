@@ -13,7 +13,9 @@ from pydantic import (
     ConfigDict,
     Field,
     JsonValue,
+    ValidationInfo,
     field_serializer,
+    field_validator,
     model_validator,
 )
 
@@ -123,10 +125,15 @@ class CanonicalLiteral(AttributionModel):
     datatype: CanonicalLiteralDatatype
     semantic_key: LiteralSemanticKey
 
-    @model_validator(mode="after")
-    def validate_lexical_value(self) -> CanonicalLiteral:
-        value = self.lexical_value
-        if self.datatype == "date":
+    @field_validator("datatype")
+    @classmethod
+    def validate_lexical_value(
+        cls, datatype: CanonicalLiteralDatatype, info: ValidationInfo
+    ) -> CanonicalLiteralDatatype:
+        if "lexical_value" not in info.data:
+            return datatype
+        value = info.data["lexical_value"]
+        if datatype == "date":
             try:
                 parsed = date.fromisoformat(value)
             except ValueError as exc:
@@ -135,18 +142,18 @@ class CanonicalLiteral(AttributionModel):
                 ) from exc
             if parsed.isoformat() != value:
                 raise ValueError("date literal must use canonical ISO 8601 form")
-        elif self.datatype == "datetime":
+        elif datatype == "datetime":
             try:
                 parsed_datetime = datetime.fromisoformat(value)
             except ValueError as exc:
                 raise ValueError("datetime literal must use ISO 8601 form") from exc
             if parsed_datetime.isoformat() != value:
                 raise ValueError("datetime literal must use canonical ISO 8601 form")
-        elif self.datatype == "boolean" and value not in {"true", "false"}:
+        elif datatype == "boolean" and value not in {"true", "false"}:
             raise ValueError("boolean literal must be 'true' or 'false'")
-        elif self.datatype == "null" and value != "null":
+        elif datatype == "null" and value != "null":
             raise ValueError("null literal must use the JSON lexical value 'null'")
-        return self
+        return datatype
 
 
 class QuantityPresentationTransform(AttributionModel):
@@ -190,7 +197,9 @@ class CanonicalQuantity(AttributionModel):
     decimal_value: Decimal
     dimension: QuantityDimension
     canonical_unit: str = Field(min_length=1)
-    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    currency: str | None = Field(
+        default=None, min_length=3, max_length=3, validate_default=True
+    )
     per_unit: str | None = Field(default=None, min_length=1)
     measure: str | None = Field(default=None, min_length=1)
     entity_scope: str | None = Field(default=None, min_length=1)
@@ -204,27 +213,47 @@ class CanonicalQuantity(AttributionModel):
     def serialize_decimal_value(self, value: Decimal) -> str:
         return format(value, "f")
 
-    @model_validator(mode="after")
-    def validate_quantity_identity(self) -> CanonicalQuantity:
-        if not self.decimal_value.is_finite():
+    @field_validator("decimal_value")
+    @classmethod
+    def validate_finite_decimal(cls, value: Decimal) -> Decimal:
+        if not value.is_finite():
             raise ValueError("decimal_value must be finite")
-        normalized_currency = self.currency.upper() if self.currency else None
-        if self.dimension == "currency" and normalized_currency is None:
+        return value
+
+    @field_validator("currency")
+    @classmethod
+    def validate_quantity_identity(
+        cls, value: str | None, info: ValidationInfo
+    ) -> str | None:
+        # These fields precede currency. Validate their relationship when the
+        # quantity is created/decoded, not each time a parent reuses the record.
+        dimension = info.data.get("dimension")
+        normalized_currency = value.upper() if value else None
+        if dimension == "currency" and normalized_currency is None:
             raise ValueError("currency quantities require an ISO currency code")
-        if self.currency is not None and self.currency != normalized_currency:
+        if value is not None and value != normalized_currency:
             raise ValueError("currency must use uppercase ISO notation")
-        if self.dimension != "currency" and self.currency is not None:
+        if dimension != "currency" and value is not None:
             raise ValueError("currency is only valid for currency quantities")
-        if self.dimension == "currency" and self.canonical_unit != normalized_currency:
-            raise ValueError("currency canonical_unit must equal the ISO currency code")
         if (
-            self.semantic_key is not None
-            and self.semantic_key.canonical_unit != self.canonical_unit
+            dimension == "currency"
+            and info.data.get("canonical_unit") != normalized_currency
+        ):
+            raise ValueError("currency canonical_unit must equal the ISO currency code")
+        return value
+
+    @field_validator("semantic_key")
+    @classmethod
+    def validate_semantic_key_unit(
+        cls, value: QuantitySemanticKey | None, info: ValidationInfo
+    ) -> QuantitySemanticKey | None:
+        if value is not None and value.canonical_unit != info.data.get(
+            "canonical_unit"
         ):
             raise ValueError(
                 "semantic_key canonical_unit must equal quantity canonical_unit"
             )
-        return self
+        return value
 
 
 class EvidenceDerivationInput(AttributionModel):
@@ -562,7 +591,10 @@ class TextEvidenceSpan(AttributionModel):
     start_byte: int = Field(ge=0)
     end_byte: int = Field(ge=0)
     quote: str = Field(min_length=1)
-    quote_hash: str = Field(min_length=64, max_length=64)
+    # Read compatibility only; new spans use the enclosing source/graph seals.
+    quote_hash: str | None = Field(
+        default=None, min_length=64, max_length=64, exclude_if=lambda v: v is None
+    )
 
     @model_validator(mode="after")
     def validate_text_span(self) -> TextEvidenceSpan:
@@ -997,7 +1029,9 @@ class AnswerSpan(AttributionModel):
     start: DocPoint
     end: DocPoint
     quote: str = Field(min_length=1)
-    quote_hash: str = Field(min_length=64, max_length=64)
+    quote_hash: str | None = Field(
+        default=None, min_length=64, max_length=64, exclude_if=lambda v: v is None
+    )
 
     @model_validator(mode="after")
     def validate_span_location(self) -> AnswerSpan:
@@ -1014,7 +1048,9 @@ class SentenceSpan(AttributionModel):
     start: DocPoint
     end: DocPoint
     quote: str = Field(min_length=1)
-    quote_hash: str = Field(min_length=64, max_length=64)
+    quote_hash: str | None = Field(
+        default=None, min_length=64, max_length=64, exclude_if=lambda v: v is None
+    )
 
     @model_validator(mode="after")
     def validate_span_location(self) -> SentenceSpan:
@@ -1275,6 +1311,24 @@ class _AttributionGraphContent(AttributionModel):
 
 class AttributionGraphSnapshot(_AttributionGraphContent):
     graph_hash: str = Field(min_length=64, max_length=64)
+
+    @classmethod
+    def from_records(cls, **values: Any) -> AttributionGraphSnapshot:
+        """Link compiler-owned typed records, preserving full graph validation.
+
+        Record constructors and persistence decoders own leaf validation and
+        presentation. This boundary checks closure, then seals the complete graph.
+        Raw dictionaries must use ``create`` or the ordinary model decoder.
+        """
+        content = _AttributionGraphContent.model_construct(
+            **values
+        ).validate_graph_content()
+        return cls.model_construct(
+            **{name: getattr(content, name) for name in type(content).model_fields},
+            graph_hash=canonical_attribution_graph_hash(
+                content.model_dump(mode="json")
+            ),
+        )
 
     @classmethod
     def create(cls, **values: Any) -> AttributionGraphSnapshot:

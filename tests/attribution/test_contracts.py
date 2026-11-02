@@ -417,3 +417,132 @@ def test_evidence_occurrence_coordinates_do_not_collide_or_hash(monkeypatch):
         EvidenceIdentity.from_parts(run_id="a:b", call_id="c", ordinal=0).evidence_id
         == ids[0]
     )
+
+
+def test_quantity_field_constraints_run_once_for_typed_record_reuse():
+    from typing import ClassVar
+
+    from pydantic import ValidationInfo, field_validator
+
+    class CountedQuantity(CanonicalQuantity):
+        identity_checks: ClassVar[int] = 0
+
+        @field_validator("currency")
+        @classmethod
+        def validate_quantity_identity(cls, value, info: ValidationInfo):
+            cls.identity_checks += 1
+            return super().validate_quantity_identity(value, info)
+
+    quantity = CountedQuantity(
+        decimal_value=Decimal("10.00"),
+        dimension="currency",
+        canonical_unit="HKD",
+        currency="HKD",
+    )
+    draft = EvidenceDraft(
+        source="ledger",
+        kind="fact",
+        label="Cash",
+        display_value="HKD 10.00",
+        quantity=quantity,
+        source_revision="revision",
+        locator="amount",
+    )
+    run = AttributionRun.open(run_id="reuse-checks", session_id="session")
+    run.ingest_tool_result(call_id="call", tool_name="ledger", drafts=(draft,))
+    snapshot = run.freeze()
+    assert snapshot.evidence[0].quantity is quantity
+    assert CountedQuantity.identity_checks == 1
+    assert CountedQuantity.model_validate_json(quantity.model_dump_json()) == quantity
+    assert CountedQuantity.identity_checks == 2
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"currency": None},
+        {"currency": "hkd"},
+        {"canonical_unit": "USD"},
+        {"dimension": "scalar"},
+        {"decimal_value": "NaN"},
+        {"semantic_key": {"metric_id": "cash", "canonical_unit": "USD"}},
+    ],
+)
+def test_quantity_json_boundary_still_rejects_invalid_identity(changes):
+    raw = {
+        "decimal_value": "10.00",
+        "dimension": "currency",
+        "canonical_unit": "HKD",
+        "currency": "HKD",
+        **changes,
+    }
+    with pytest.raises(ValidationError):
+        CanonicalQuantity.model_validate_json(json.dumps(raw))
+
+
+def test_currency_quantity_cannot_omit_its_currency():
+    with pytest.raises(ValidationError, match="currency quantities require"):
+        CanonicalQuantity(
+            decimal_value=Decimal("10"), dimension="currency", canonical_unit="HKD"
+        )
+
+
+def test_literal_field_constraints_run_once_for_typed_record_reuse():
+    from typing import ClassVar
+
+    from pydantic import ValidationInfo, field_validator
+
+    from vestry.attribution.tool_evidence import (
+        EvidenceObservation,
+        observation_to_evidence,
+    )
+
+    class CountedLiteral(CanonicalLiteral):
+        lexical_checks: ClassVar[int] = 0
+
+        @field_validator("datatype")
+        @classmethod
+        def validate_lexical_value(cls, value, info: ValidationInfo):
+            cls.lexical_checks += 1
+            return super().validate_lexical_value(value, info)
+
+    literal = CountedLiteral(
+        lexical_value="2026-10-31",
+        datatype="date",
+        semantic_key=LiteralSemanticKey(field_id="date", entity_id="tx1"),
+    )
+    observation = EvidenceObservation(
+        source="ledger",
+        kind="context",
+        label="Date",
+        display_value="2026-10-31",
+        literal=literal,
+        locator="date",
+    )
+    draft = observation_to_evidence(observation, source_revision="revision")
+    run = AttributionRun.open(run_id="literal-reuse", session_id="session")
+    run.ingest_tool_result(call_id="call", tool_name="ledger", drafts=(draft,))
+    assert run.freeze().evidence[0].literal is literal
+    assert CountedLiteral.lexical_checks == 1
+    assert CountedLiteral.model_validate_json(literal.model_dump_json()) == literal
+    assert CountedLiteral.lexical_checks == 2
+
+
+@pytest.mark.parametrize(
+    "datatype,lexical",
+    [
+        ("date", "2026-02-30"),
+        ("date", "20261031"),
+        ("datetime", "2026-10-31 12:00:00"),
+        ("boolean", "True"),
+        ("null", "None"),
+    ],
+)
+def test_literal_json_boundary_keeps_canonical_lexical_checks(datatype, lexical):
+    raw = {
+        "lexical_value": lexical,
+        "datatype": datatype,
+        "semantic_key": {"field_id": "value", "entity_id": "tx1"},
+    }
+    with pytest.raises(ValidationError):
+        CanonicalLiteral.model_validate_json(json.dumps(raw))

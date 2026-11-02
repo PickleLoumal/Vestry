@@ -12,7 +12,7 @@ from typing import Any
 from vestry.attribution.contracts import EvidenceDraft, EvidenceReference
 from vestry.attribution.financial_evidence import extract_availability_evidence
 from vestry.attribution.formula_semantics import evaluate_decimal_expression
-from vestry.attribution.scope import canonical_scope_payload, scope_fingerprint
+from vestry.attribution.scope import ScopePool, scope_fingerprint
 from vestry.attribution.source_locator import resolve_source_locator
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
@@ -28,9 +28,21 @@ logger = get_logger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class MaterializedToolResult:
-    payload: dict[str, Any]
+    output: dict[str, Any]
     drafts: tuple[EvidenceDraft | EvidenceReference, ...]
     source: ToolResultContent
+
+    @property
+    def payload(self) -> dict[str, Any]:
+        """Serialize drafts only for callers requesting their JSON representation.
+
+        Runtime publication uses ``source``/``drafts``; the generic handler uses
+        ``output`` and serializes its final EvidenceItems after ingestion.
+        """
+        return {
+            **self.output,
+            "evidence": [draft.model_dump(mode="json") for draft in self.drafts],
+        }
 
 
 def materialize_tool_evidence(
@@ -43,6 +55,7 @@ def materialize_tool_evidence(
     """Capture one source and materialize its evidence without a JSON round trip."""
 
     source = ToolResultContent.capture(tool_name, payload)
+    scope_pool = ScopePool()
     drafts: list[EvidenceDraft | EvidenceReference] = []
     enriched = dict(payload)
     # Evidence is owned by ToolDef. Producer-authored drafts are never trusted
@@ -76,7 +89,7 @@ def materialize_tool_evidence(
                 observation_positions.append(position)
         raw_query_scope = enriched.get("query_scope")
         if isinstance(raw_query_scope, dict):
-            query_scope_payload = canonical_scope_payload(raw_query_scope)
+            query_scope_payload = scope_pool.canonical(raw_query_scope)
             query_fingerprint = str(raw_query_scope.get("scope_fingerprint") or "")
             query_fingerprint = query_fingerprint or scope_fingerprint(
                 query_scope_payload
@@ -85,7 +98,7 @@ def materialize_tool_evidence(
             raw_result_scope = enriched.get("scope_payload")
             result_fingerprint = str(enriched.get("scope_fingerprint") or "").strip()
             if isinstance(raw_result_scope, dict):
-                result_scope_payload = canonical_scope_payload(raw_result_scope)
+                result_scope_payload = scope_pool.canonical(raw_result_scope)
                 fallback_scope = result_scope_payload
                 fallback_fingerprint = result_fingerprint or scope_fingerprint(
                     result_scope_payload
@@ -98,7 +111,7 @@ def materialize_tool_evidence(
                 observation_metadata = dict(observation.metadata or {})
                 raw_observation_scope = observation_metadata.get("scope_payload")
                 if isinstance(raw_observation_scope, dict):
-                    observation_scope = canonical_scope_payload(raw_observation_scope)
+                    observation_scope = scope_pool.canonical(raw_observation_scope)
                     observation_fingerprint = str(
                         observation_metadata.get("scope_fingerprint") or ""
                     ).strip()
@@ -268,7 +281,6 @@ def materialize_tool_evidence(
         for position, draft in zip(verifiable_positions, drafts, strict=True):
             ordered[position] = draft
         drafts = [draft for draft in ordered if draft is not None]
-        enriched["evidence"] = [draft.model_dump(mode="json") for draft in drafts]
     if spec.default_summary and not enriched.get("summary"):
         enriched["summary"] = spec.default_summary
     enriched["tool_name"] = tool_name

@@ -281,7 +281,7 @@ export const TextEvidenceSpanSchema = z
     start_byte: z.number().int().nonnegative(),
     end_byte: z.number().int().nonnegative(),
     quote: Id,
-    quote_hash: Hash,
+    quote_hash: Hash.optional(),
   })
   .strict()
   .refine((span) => span.end_byte >= span.start_byte, {
@@ -491,7 +491,7 @@ export const AnswerSpanSchema = z
     start: DocPointSchema,
     end: DocPointSchema,
     quote: Id,
-    quote_hash: Hash,
+    quote_hash: Hash.optional(),
   })
   .strict()
   .refine((span) => span.start.block_id === span.end.block_id, {
@@ -510,7 +510,7 @@ export const SentenceSpanSchema = z
     start: DocPointSchema,
     end: DocPointSchema,
     quote: Id,
-    quote_hash: Hash,
+    quote_hash: Hash.optional(),
   })
   .strict()
 
@@ -630,6 +630,7 @@ export const DateBucketFormulaRecordSchema = z
     kind: z.literal('date_bucket'),
     input_evidence_ids: z.tuple([Id]),
     unit: z.enum(['year', 'quarter', 'month', 'week', 'day']),
+    timezone: z.string().optional(),
     evaluator_version: z.literal('arrow-calendar-v1'),
   })
   .strict()

@@ -56,7 +56,9 @@ def current_turn_evidence_sources(
         reporting_ledger_id=ledger_id,
     )
     if user_drafts:
-        user_payload = user_query_source_payload(query)
+        user_payload = user_query_source_payload(
+            query, content_hash=user_drafts[0].metadata["source_content_hash"]
+        )
         scope_records: dict[str, dict[str, object]] = {}
         scoped_user_drafts: list[EvidenceDraft] = []
         for draft in user_drafts:
