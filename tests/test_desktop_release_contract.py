@@ -228,7 +228,7 @@ def test_packaged_artifacts_exclude_maps_and_enable_apple_release_security() -> 
     )
 
     assert '"!**/*.map"' in builder
-    assert 'copy-product-frontend.sh' in prepare
+    assert "copy-product-frontend.sh" in prepare
     copy_frontend = (ROOT / "desktop/scripts/copy-product-frontend.sh").read_text()
     assert "--exclude '*.map'" in copy_frontend
     assert "identity: null" not in builder
@@ -275,10 +275,10 @@ def test_embedded_postgres_uses_loopback_tcp_without_unix_sockets() -> None:
 
 def test_runtime_preserves_main_supported_host_matrix():
     prepare = (ROOT / "desktop/scripts/prepare-resources.sh").read_text()
-    assert 'x86_64)' in prepare
-    assert 'arm64)' in prepare
+    assert "x86_64)" in prepare
+    assert "arm64)" in prepare
     assert 'PBS_PYTHON="3.12.13"' in prepare
-    assert 'shasum -a 256 --check' in prepare
+    assert "shasum -a 256 --check" in prepare
 
 
 def test_packaged_backend_verifies_its_self_contained_currency_catalog() -> None:
@@ -433,9 +433,7 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     assert "chromadb==" not in runtime_lock
     assert "fastmcp==" not in runtime_lock
     assert "--hash=sha256:" in runtime_lock
-    assert (
-        "export --locked --no-dev --extra desktop --no-emit-project" in runtime_lock
-    )
+    assert "export --locked --no-dev --extra desktop --no-emit-project" in runtime_lock
     assert "pytest==" in release_test_lock
     assert "pytest-asyncio==" in release_test_lock
     assert (
@@ -555,9 +553,7 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
 
 
 def test_release_workflow_uses_external_content_addressed_runtime_cache() -> None:
-    workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(
-        encoding="utf-8"
-    )
+    workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(encoding="utf-8")
 
     assert "Restore deterministic desktop runtime" in workflow
     assert "Persist deterministic desktop runtime" in workflow
@@ -569,9 +565,10 @@ def test_release_workflow_uses_external_content_addressed_runtime_cache() -> Non
     assert "VESTRY_RUNTIME_CACHE_ROOT" in workflow
     assert "macOS-ARM64-${cache_key}" in workflow
     assert "node desktop/scripts/runtime-cache-key.mjs ." in workflow
-    assert workflow.count(
-        "for directory in python pg .dylibs node pdf spreadsheets; do"
-    ) == 2
+    assert (
+        workflow.count("for directory in python pg .dylibs node pdf spreadsheets; do")
+        == 2
+    )
     cache_script = (ROOT / "desktop/scripts/runtime-cache-key.mjs").read_text()
     assert "uv.lock" not in cache_script
     assert "desktop/requirements-runtime-build.lock" in cache_script
@@ -580,7 +577,10 @@ def test_release_workflow_uses_external_content_addressed_runtime_cache() -> Non
     assert "desktop/scripts/prune-runtime-bytecode.sh" in cache_script
     assert "steps.desktop-runtime-cache.outputs.cache-hit" in workflow
     assert "--skip-python" in workflow
-    assert workflow.count("spctl --assess --type execute --verbose=2") == 2
+    installed = workflow.split("- name: Verify downloaded signed application", 1)[
+        1
+    ].split("- name: Smoke-test packaged local runtime", 1)[0]
+    assert 'spctl --assess --type execute --verbose=2 "$installed_app"' in installed
     assert 'VESTRY_CODESIGN_CONCURRENCY: "4"' in workflow
     assert "desktop/requirements-release-test.lock" in workflow
     assert 'release_test_site="${RUNNER_TEMP}/vestry-release-test-site"' in workflow
@@ -783,22 +783,7 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert "npm run test:desktop-release --prefix frontend" in workflow
     assert "tests/test_ai_usage.py" in workflow
     assert "tests/test_telemetry_consent.py" in workflow
-    assert (
-        "node desktop/scripts/audit-package-lock.mjs "
-        "--lock desktop/package-lock.json --omit-dev --level high"
-    ) in workflow
-    assert (
-        "node desktop/scripts/audit-package-lock.mjs "
-        "--lock desktop/package-lock.json --level critical"
-    ) in workflow
-    assert (
-        "node desktop/scripts/audit-package-lock.mjs "
-        "--lock frontend/package-lock.json --omit-dev --level high"
-    ) in workflow
-    assert (
-        "node desktop/scripts/audit-package-lock.mjs "
-        "--lock frontend/package-lock.json --level critical"
-    ) in workflow
+    assert "audit-package-lock.mjs" not in workflow
     assert "prepare-update-manifest.mjs" in workflow
     assert "Smoke-test packaged local runtime" in workflow
     assert "Install signed DMG for verification" in workflow
@@ -806,9 +791,9 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert 'mount_point="${RUNNER_TEMP}/vestry-dmg"' not in workflow
     assert "trap cleanup_mount EXIT" in workflow
     assert 'rmdir "$mount_point"' in workflow
-    assert "Launch installed application" in workflow
+    assert "Launch installed application" not in workflow
     assert (
-        workflow.index("- name: Launch installed application")
+        workflow.index("- name: Smoke-test packaged local runtime")
         < workflow.index(
             "- name: Verify installed application signature after runtime probes"
         )
@@ -818,21 +803,11 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
         'release_probe_root="${VESTRY_RELEASE_ROOT}/probes/'
         '${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"'
     ) in workflow
-    assert (
-        'installed_app="${VESTRY_RELEASE_PROBE_ROOT}/Applications/Vestry.app"'
-        in workflow
-    )
-    assert 'isolated_data_home="${VESTRY_RELEASE_PROBE_ROOT}/data"' in workflow
-    assert 'backend_log="${isolated_data_home}/logs/vestry-backend.log"' in workflow
-    assert 'update_log="${isolated_data_home}/logs/vestry-updates.log"' in workflow
-    assert 'VESTRY_DESKTOP_DATA_HOME="$isolated_data_home"' in workflow
-    assert "VESTRY_DESKTOP_HEADLESS=1" in workflow
-    assert 'if ! kill -0 "$app_pid" 2>/dev/null; then' in workflow
-    assert "Installed application exited before PostgreSQL became ready" in workflow
-    assert '-f "${isolated_data_home}/pgdata/PG_VERSION"' in workflow
-    assert '-f "${isolated_data_home}/pgdata/postmaster.pid"' in workflow
-    assert "for _ in {1..180}" in workflow
-    assert "within 180 seconds" in workflow
+    upgrade = (ROOT / "desktop/scripts/e2e-full-update.mjs").read_text()
+    assert "VESTRY_DESKTOP_DATA_HOME: home" in upgrade
+    assert "VESTRY_DESKTOP_HEADLESS: '1'" in upgrade
+    assert "(await ready())?.desktop_build_id === newVersion" in upgrade
+    assert "installed application signature remains valid after startup" in upgrade
     assert "DESKTOP_SMOKE_EMAIL" not in secret_preflight
     assert "DESKTOP_SMOKE_PASSWORD" not in secret_preflight
     assert "DESKTOP_SMOKE_EMAIL" in smoke_preflight
@@ -874,6 +849,27 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert workflow.count("runs-on: [self-hosted, macOS, ARM64, vestry-release]") == 3
     assert "runs-on: macos-" not in workflow
     assert "runs-on: ubuntu-" not in workflow
+
+
+def test_dependency_audits_run_independently_on_changes_and_daily() -> None:
+    import yaml
+
+    workflow = yaml.safe_load(
+        (ROOT / ".github/workflows/dependency-audit.yml").read_text()
+    )
+    triggers = workflow[True]  # YAML 1.1 reads the GitHub `on` key as a bool.
+    assert triggers["schedule"]
+    assert "workflow_dispatch" in triggers
+    audit = workflow["jobs"]["audit"]
+    assert audit["runs-on"] == "ubuntu-latest"
+    assert workflow["permissions"] == {"contents": "read"}
+    for package in ("desktop", "frontend", "packages/runtime-contracts"):
+        assert package in audit["strategy"]["matrix"]["package"]
+        assert f"{package}/package-lock.json" in triggers["pull_request"]["paths"]
+    commands = [step.get("run", "") for step in audit["steps"]]
+    assert any("--omit-dev --level high" in command for command in commands)
+    assert any("--level critical" in command for command in commands)
+    assert all(not step.get("continue-on-error") for step in audit["steps"])
 
 
 def test_desktop_release_ui_tests_serialize_files_without_relaxing_timeouts() -> None:

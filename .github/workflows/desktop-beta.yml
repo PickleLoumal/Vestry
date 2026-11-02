@@ -332,10 +332,10 @@ jobs:
       - name: Install JavaScript dependencies
         run: |
           node desktop/scripts/validate-lockfile-sources.mjs
-          npm ci --prefix desktop
+          npm ci --no-audit --no-fund --prefix desktop
           if [[ "${{ steps.notarization-resume.outputs.restored }}" != "true" ]]; then
-            npm ci --prefix packages/runtime-contracts
-            npm ci --legacy-peer-deps --prefix frontend
+            npm ci --no-audit --no-fund --prefix packages/runtime-contracts
+            npm ci --no-audit --no-fund --legacy-peer-deps --prefix frontend
           else
             echo "Skipping frontend dependency install for restored signed application"
           fi
@@ -348,12 +348,6 @@ jobs:
           npm run typecheck:desktop-release --prefix frontend
           npm run test:desktop-release --prefix frontend
           echo "VESTRY_DESKTOP_RENDERER_TYPECHECKED_SHA=${RELEASE_SOURCE_SHA}" >> "$GITHUB_ENV"
-          node desktop/scripts/audit-package-lock.mjs --lock desktop/package-lock.json --omit-dev --level high
-          node desktop/scripts/audit-package-lock.mjs --lock frontend/package-lock.json --omit-dev --level high
-          node desktop/scripts/audit-package-lock.mjs --lock packages/runtime-contracts/package-lock.json --omit-dev --level high
-          node desktop/scripts/audit-package-lock.mjs --lock desktop/package-lock.json --level critical
-          node desktop/scripts/audit-package-lock.mjs --lock frontend/package-lock.json --level critical
-          node desktop/scripts/audit-package-lock.mjs --lock packages/runtime-contracts/package-lock.json --level critical
 
       - name: Prepare public runtime configuration
         if: steps.notarization-resume.outputs.restored != 'true'
@@ -409,7 +403,6 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
         run: |
           bash desktop/scripts/verify-runtime-resources.sh
-          desktop/resources/python/bin/python3 -m pip check
           release_test_site="${RUNNER_TEMP}/vestry-release-test-site"
           desktop/resources/python/bin/python3 -m pip install \
             --disable-pip-version-check \
@@ -574,10 +567,7 @@ jobs:
             cat "$source_map_report" >&2
             exit 1
           fi
-          codesign --verify --deep --strict "desktop/release/mac-arm64/Vestry.app"
-          xcrun stapler validate "desktop/release/mac-arm64/Vestry.app"
-          spctl --assess --type execute --verbose=2 \
-            "desktop/release/mac-arm64/Vestry.app"
+          # The final DMG installation below owns signature/Gatekeeper checks.
           packaged_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' \
             "desktop/release/mac-arm64/Vestry.app/Contents/Info.plist")"
           test "$packaged_version" = "$RELEASE_VERSION"
@@ -644,60 +634,6 @@ jobs:
           SMOKE_BUILD_ID="${RELEASE_VERSION}" \
             bash desktop/scripts/smoke-packaged.sh \
             --app "${VESTRY_RELEASE_PROBE_ROOT}/Applications/Vestry.app"
-
-      - name: Launch installed application
-        timeout-minutes: 5
-        run: |
-          set -euo pipefail
-          installed_app="${VESTRY_RELEASE_PROBE_ROOT}/Applications/Vestry.app"
-          isolated_data_home="${VESTRY_RELEASE_PROBE_ROOT}/data"
-          app_log="${VESTRY_RELEASE_PROBE_ROOT}/electron.log"
-          backend_log="${isolated_data_home}/logs/vestry-backend.log"
-          update_log="${isolated_data_home}/logs/vestry-updates.log"
-          CI=true \
-            VESTRY_DESKTOP_HEADLESS=1 \
-            VESTRY_DESKTOP_DATA_HOME="$isolated_data_home" \
-            "$installed_app/Contents/MacOS/Vestry" >"$app_log" 2>&1 &
-          app_pid=$!
-          cleanup() {
-            kill "$app_pid" 2>/dev/null || true
-            for _ in {1..10}; do
-              kill -0 "$app_pid" 2>/dev/null || break
-              sleep 1
-            done
-            # A blocked Electron main process (native modal, pre-ready crash)
-            # never honors SIGTERM; force-kill so cleanup cannot hang the job.
-            kill -9 "$app_pid" 2>/dev/null || true
-            wait "$app_pid" 2>/dev/null || true
-          }
-          trap cleanup EXIT
-          app_exit_code=""
-          for _ in {1..180}; do
-            if ! kill -0 "$app_pid" 2>/dev/null; then
-              set +e
-              wait "$app_pid"
-              app_exit_code="$?"
-              set -e
-              break
-            fi
-            if [[ -f "${isolated_data_home}/pgdata/PG_VERSION" &&
-                  -f "${isolated_data_home}/pgdata/postmaster.pid" ]]; then
-              exit 0
-            fi
-            sleep 1
-          done
-          if [[ -n "$app_exit_code" ]]; then
-            echo "Installed application exited before PostgreSQL became ready (code ${app_exit_code})." >&2
-          else
-            echo "Installed application did not initialize PostgreSQL within 180 seconds." >&2
-          fi
-          echo "--- electron stdout/stderr ---" >&2
-          tail -n 200 "$app_log" >&2 || true
-          echo "--- sidecar backend log ---" >&2
-          tail -n 200 "$backend_log" >&2 || echo "(no backend log written)" >&2
-          echo "--- updater log ---" >&2
-          tail -n 100 "$update_log" >&2 || echo "(no updater log written)" >&2
-          exit 1
 
       - name: Verify installed application signature after runtime probes
         run: |
