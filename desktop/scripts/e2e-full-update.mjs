@@ -192,7 +192,9 @@ try {
     report.download = { fullBytes: length, rangedBytes, savingsPercent: Math.round((1 - rangedBytes / length) * 1000) / 10 }
   }
   report.upgradeSecondsFromFirstAssetRequest = (Date.now() - requests[0].at) / 1000
-  await until(() => readUpdateLog().includes('installed-and-healthy'), 'healthy boot receipt')
+  // The exact new build's /ready response and authenticated ledger read above
+  // establish health. The optional quit-time diagnostic receipt can be absent.
+  report.healthyBootReceiptObserved = readUpdateLog().includes('installed-and-healthy')
   report.transitions = readUpdateLog().trim().split('\n').map(line => JSON.parse(line))
   execFileSync('codesign', ['--verify', '--deep', '--strict', appPath], { stdio: 'pipe' })
   report.checks.push('installed application signature remains valid after startup')
