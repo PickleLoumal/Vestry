@@ -47,6 +47,7 @@ from vestry.orchestrator.tool_policy import (
     PermissionDecision,
     ToolPermissionContext,
     build_default_tool_policy_engine,
+    prepare_tool_permission,
 )
 from vestry.orchestrator.tool_pool import (
     ToolExecutionSnapshot,
@@ -1834,7 +1835,8 @@ class TurnCoordinator:
             interrupt_behavior = "block"
             deadline_seconds = None
             if deferred_tool_def is not None:
-                deferred_permission = policy_engine.evaluate(
+                deferred_permission, deferred_handler = await prepare_tool_permission(
+                    policy_engine,
                     ToolPermissionContext(
                         call_id=deferred.call_id,
                         tool_name=deferred.effective_tool_name,
@@ -1843,11 +1845,13 @@ class TurnCoordinator:
                         request_ctx=request_ctx,
                         actor_id=pending.actor,
                         session_id=pending.session_id,
+                    ),
+                    deferred_handler,
+                )
+                if deferred_permission is not None:
+                    resource_claims = deferred_tool_def.resolve_resource_claims(
+                        dict(deferred.arguments)
                     )
-                )
-                resource_claims = deferred_tool_def.resolve_resource_claims(
-                    dict(deferred.arguments)
-                )
                 interrupt_behavior = deferred_tool_def.semantics.interrupt_behavior
                 deadline_seconds = deferred_tool_def.semantics.deadline_seconds
             calls.append(

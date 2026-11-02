@@ -3436,14 +3436,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "messages",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:2a0d2caf061fb2aa712c48fc458aebf761c2c45b6072929d79161ba8e4695001",
-        "tool_ref": "messages_count_message_activity@1"
+        "tool_ref": "messages_count_message_activity@2"
       },
       "display": {
         "activity_surface": "work",
@@ -3561,14 +3561,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "messages",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:26d4bbcac57a71c92192135c6dbf7e2d24f4c60f780d6d82f9755dfe0418afdc",
-        "tool_ref": "messages_find_chats@1"
+        "tool_ref": "messages_find_chats@2"
       },
       "display": {
         "activity_surface": "work",
@@ -3656,14 +3656,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "messages",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:413942297ebaabea33de243c8d813a0c13522dc8c8880f5926a96206e9806441",
-        "tool_ref": "messages_read_image@1"
+        "tool_ref": "messages_read_image@2"
       },
       "display": {
         "activity_surface": "work",
@@ -3719,14 +3719,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "messages",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:532d5b5b897ddad1cf3e9e55a7d492a0fb04431221861e63e5b8b951bc57c384",
-        "tool_ref": "messages_read_messages@1"
+        "tool_ref": "messages_read_messages@2"
       },
       "display": {
         "activity_surface": "work",
@@ -3808,14 +3808,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "messages",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:e707418dac17d77cb3b3b6d62b3296432d9018148d8e68dd6be2ae88cfa5d259",
-        "tool_ref": "messages_search_messages@1"
+        "tool_ref": "messages_search_messages@2"
       },
       "display": {
         "activity_surface": "work",
@@ -3916,14 +3916,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "messages",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:52b2741aef67feaaf14f5f835774d63159c19d37e829774847ec3d221049d6f0",
-        "tool_ref": "messages_send_message@1"
+        "tool_ref": "messages_send_message@2"
       },
       "display": {
         "activity_surface": "work",

@@ -675,6 +675,8 @@ class ToolSchedulerV2:
                 stage=(
                     "input_validation"
                     if outcome.kind is ToolOutcomeKind.INPUT_REJECTED
+                    else "permission_preparation"
+                    if outcome.kind is ToolOutcomeKind.PREPARATION_FAILED
                     else "tool_execution"
                 ),
                 action=raw_result.call.arguments.get("action"),

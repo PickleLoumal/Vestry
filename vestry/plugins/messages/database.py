@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
 import math
 import re
 import sqlite3
@@ -25,6 +26,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 APPLE_EPOCH = datetime(2001, 1, 1, tzinfo=UTC)
+logger = logging.getLogger(__name__)
 NANOSECOND = 1_000_000_000
 _READ_FILTERS = ("chat_guid", "from", "to", "unread_only")
 _SEARCH_FILTERS = (
@@ -87,19 +89,9 @@ def _now_ns() -> int:
 
 
 def _date_ns(value: str) -> int:
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        if parsed.tzinfo is None:
-            raise ValueError("missing time zone")
-        delta = parsed.astimezone(UTC) - APPLE_EPOCH
-        return (
-            delta.days * 86400 + delta.seconds
-        ) * NANOSECOND + delta.microseconds * 1000
-    except (AttributeError, ValueError, OverflowError):
-        _fail(
-            "invalid_messages_arguments",
-            "Dates must be ISO-8601 date-times with a time zone.",
-        )
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    delta = parsed.astimezone(UTC) - APPLE_EPOCH
+    return (delta.days * 86400 + delta.seconds) * NANOSECOND + delta.microseconds * 1000
 
 
 class MessagesDatabase:
@@ -198,6 +190,64 @@ class MessagesDatabase:
                 return self._messages(db, name, args)
             return self._activity(db, args)
 
+    def prepare_search(self, args: Mapping[str, Any]) -> dict:
+        """Select one matching page and retain only identities for consent."""
+        with self._open() as db:
+            rows, next_cursor = self._select_messages(db, "search_messages", args)
+            snapshot = {
+                "chats": [
+                    {
+                        "chat_guid": chat["chat_guid"],
+                        "display_name": chat["display_name"],
+                    }
+                    for chat in self._message_chats(db, rows)
+                ],
+                "message_keys": [
+                    [
+                        row["row_id"],
+                        row["chat_row_id"],
+                        row["message_guid"],
+                        row["chat_guid"],
+                    ]
+                    for row in rows
+                ],
+            }
+            if next_cursor is not None:
+                snapshot["next_cursor"] = next_cursor
+            return snapshot
+
+    def execute_prepared_search(self, snapshot: Mapping[str, Any]) -> dict:
+        """Read only the approved page identities, without repeating its search."""
+        keys = snapshot["message_keys"]
+        with self._open() as db:
+            rows = []
+            if keys:
+                parameters = [
+                    value
+                    for ordinal, key in enumerate(keys)
+                    for value in (ordinal, *key)
+                ]
+                rows = [
+                    dict(row)
+                    for row in db.execute(
+                        "WITH selected(ordinal,message_id,chat_id,"
+                        "message_guid,chat_guid) "
+                        f"AS (VALUES {','.join('(?,?,?,?,?)' for _ in keys)}) "
+                        f"SELECT {self._message_fields(db)} FROM selected s "
+                        "JOIN message m ON m.ROWID=s.message_id "
+                        "AND m.guid IS s.message_guid "
+                        "JOIN chat c ON c.ROWID=s.chat_id AND c.guid=s.chat_guid "
+                        "JOIN chat_message_join cmj ON cmj.message_id=m.ROWID "
+                        "AND cmj.chat_id=c.ROWID ORDER BY s.ordinal",
+                        parameters,
+                    )
+                ]
+                self._decode_rows(rows)
+            result = self._project_messages(db, rows)
+            if "next_cursor" in snapshot:
+                result["next_cursor"] = snapshot["next_cursor"]
+            return result
+
     @staticmethod
     def _contains(value: str | None, text: str | None) -> bool:
         return bool(
@@ -256,14 +306,6 @@ class MessagesDatabase:
             return "COALESCE(NULLIF(cmj.message_date, 0), m.date, 0)"
         return "COALESCE(m.date, 0)"
 
-    @staticmethod
-    def _limit(args: Mapping[str, Any], key: str, default: int) -> int:
-        return args.get(key, default)
-
-    @staticmethod
-    def _token(value: str, _label: str) -> str:
-        return value.strip()
-
     def _range(self, args: Mapping[str, Any]) -> tuple[int | None, int | None]:
         start = _date_ns(args["from"]) if args.get("from") is not None else None
         end = _date_ns(args["to"]) if args.get("to") is not None else None
@@ -304,12 +346,14 @@ class MessagesDatabase:
         try:
             db.contacts[key] = [dict(value) for value in self.contact_resolver(query)]
         except Exception as exc:
-            if not required and getattr(exc, "code", None) == (
-                "messages_contacts_permission_required"
-            ):
-                db.contacts[key] = []
-            else:
+            if required:
                 raise
+            # Display names are optional metadata. A Contacts failure must not
+            # prevent reading an already identified Messages chat/participant.
+            # Name-based lookup still fails above rather than guessing a handle.
+            if getattr(exc, "code", None) != "messages_contacts_permission_required":
+                logger.warning("messages_contact_name_unavailable", exc_info=True)
+            db.contacts[key] = []
         return db.contacts[key]
 
     def _participant_filters(
@@ -325,7 +369,7 @@ class MessagesDatabase:
         columns = self._columns(db, "handle")
         handles = list(db.execute("SELECT ROWID AS row_id,* FROM handle"))
         for participant in requested:
-            query = self._token(participant, "participant")
+            query = participant.strip()
             candidates = {normalized_handle(query)}
             ids = set()
             for row in handles:
@@ -377,11 +421,7 @@ class MessagesDatabase:
     ) -> tuple[list[str], list[Any]]:
         clauses, parameters = self._participant_filters(db, args)
         if args.get("chat_guids"):
-            guids = list(
-                dict.fromkeys(
-                    self._token(value, "chat_guid") for value in args["chat_guids"]
-                )
-            )
+            guids = list(dict.fromkeys(value.strip() for value in args["chat_guids"]))
             count = db.execute(
                 f"SELECT COUNT(*) FROM chat WHERE guid IN ({self._in(guids)})", guids
             ).fetchone()[0]
@@ -447,7 +487,7 @@ class MessagesDatabase:
         return participants, by_chat
 
     def _find_chats(self, db: _ReadConnection, args: Mapping[str, Any]) -> dict:
-        limit = self._limit(args, "limit", 20)
+        limit = args.get("limit", 20)
         clauses, parameters = self._participant_filters(db, args)
         clauses.append(self._normal(db))
         date = self._sort_date(db)
@@ -596,6 +636,26 @@ class MessagesDatabase:
     def _messages(
         self, db: _ReadConnection, name: str, args: Mapping[str, Any]
     ) -> dict:
+        rows, next_cursor = self._select_messages(db, name, args)
+        result = self._project_messages(db, rows)
+        if next_cursor is not None:
+            result["next_cursor"] = next_cursor
+        return result
+
+    def _message_fields(self, db: _ReadConnection) -> str:
+        columns = self._columns(db, "message")
+        attributed = "m.attributedBody" if "attributedBody" in columns else "NULL"
+        return (
+            f"m.ROWID AS row_id,m.guid AS message_guid,m.text,{attributed} "
+            f"AS attributed,c.ROWID AS chat_row_id,c.guid "
+            f"AS chat_guid,c.display_name,m.handle_id,m.is_from_me,"
+            f"COALESCE(m.date,0) AS message_date,{self._sort_date(db)} "
+            f"AS sort_date,({self._unread(db)}) AS is_unread"
+        )
+
+    def _select_messages(
+        self, db: _ReadConnection, name: str, args: Mapping[str, Any]
+    ) -> tuple[list[dict], str | None]:
         search = name == "search_messages"
         filters = _SEARCH_FILTERS if search else _READ_FILTERS
         cursor = self._cursor(name, args, filters)
@@ -607,10 +667,10 @@ class MessagesDatabase:
             if cursor
             else db.execute("SELECT COALESCE(MAX(ROWID),0) FROM message").fetchone()[0]
         )
-        limit = self._limit(args, "limit", 50)
+        limit = args.get("limit", 50)
         clauses, parameters = self._chat_scope(db, args) if search else ([], [])
         if not search:
-            guid = self._token(args.get("chat_guid"), "chat_guid")
+            guid = args["chat_guid"].strip()
             if (
                 db.execute("SELECT 1 FROM chat WHERE guid=?", (guid,)).fetchone()
                 is None
@@ -643,11 +703,7 @@ class MessagesDatabase:
             clauses.append(f"({key_fields})<({self._in(cursor['k'])})")
             parameters.extend(cursor["k"])
         sql = (
-            f"SELECT m.ROWID AS row_id,m.text,{attributed} "
-            f"AS attributed,c.ROWID AS chat_row_id,c.guid "
-            f"AS chat_guid,c.display_name,m.handle_id,m.is_from_me,"
-            f"COALESCE(m.date,0) AS message_date,{date} "
-            f"AS sort_date,({unread}) AS is_unread FROM message "
+            f"SELECT {self._message_fields(db)} FROM message "
             f"m JOIN chat_message_join cmj ON cmj.message_id=m.ROWID "
             f"JOIN chat c ON c.ROWID=cmj.chat_id WHERE {' AND '.join(clauses)} "
             f"ORDER BY sort_date DESC,m.ROWID DESC,c.ROWID DESC"
@@ -671,16 +727,22 @@ class MessagesDatabase:
             ]
             self._decode_rows(rows)
         selected = rows[:limit]
+        next_cursor = None
+        if len(rows) > limit:
+            last = selected[-1]
+            key = [last["sort_date"], last["row_id"]]
+            if search:
+                key.append(last["chat_row_id"])
+            next_cursor = self._next_cursor(name, args, filters, high_water, key)
+        return selected, next_cursor
+
+    def _message_chats(self, db: _ReadConnection, rows: Sequence[dict]) -> list[dict]:
         chats: list[dict] = []
-        senders: list[dict] = []
-        messages: list[dict] = []
-        chat_refs: dict[str, str] = {}
-        sender_refs: dict[int, str] = {}
-        for row in selected:
+        seen: set[str] = set()
+        for row in rows:
             guid = row["chat_guid"]
-            if guid not in chat_refs:
-                ref = str(len(chats))
-                chat_refs[guid] = ref
+            if guid not in seen:
+                seen.add(guid)
                 chat = {
                     "row_id": row["chat_row_id"],
                     "guid": guid,
@@ -689,10 +751,20 @@ class MessagesDatabase:
                 chats.append(
                     {
                         "chat_guid": guid,
-                        "local_ref": ref,
+                        "local_ref": str(len(chats)),
                         "display_name": self._display(db, chat),
                     }
                 )
+        return chats
+
+    def _project_messages(self, db: _ReadConnection, rows: Sequence[dict]) -> dict:
+        chats = self._message_chats(db, rows)
+        chat_refs = {chat["chat_guid"]: chat["local_ref"] for chat in chats}
+        senders: list[dict] = []
+        messages: list[dict] = []
+        sender_refs: dict[int, str] = {}
+        for row in rows:
+            guid = row["chat_guid"]
             sender = "me" if row["is_from_me"] else "unknown"
             if not row["is_from_me"] and row["handle_id"]:
                 handle_id = row["handle_id"]
@@ -734,16 +806,7 @@ class MessagesDatabase:
             if attachments:
                 item["attachments"] = attachments
             messages.append(item)
-        result = {"chats": chats, "messages": messages, "senders": senders}
-        if len(rows) > limit:
-            last = selected[-1]
-            key = [last["sort_date"], last["row_id"]]
-            if search:
-                key.append(last["chat_row_id"])
-            result["next_cursor"] = self._next_cursor(
-                name, args, filters, high_water, key
-            )
-        return result
+        return {"chats": chats, "messages": messages, "senders": senders}
 
     def _attachments(self, db: _ReadConnection, message_id: int) -> list[dict]:
         columns = self._columns(db, "attachment")
@@ -783,7 +846,7 @@ class MessagesDatabase:
             for guid in dict.fromkeys(chat_guids):
                 row = db.execute(
                     "SELECT ROWID AS row_id,guid,display_name FROM chat WHERE guid=?",
-                    (self._token(guid, "chat_guid"),),
+                    (guid.strip(),),
                 ).fetchone()
                 if row is None:
                     _fail(
@@ -798,7 +861,7 @@ class MessagesDatabase:
 
     def attachment(self, attachment_id: str) -> dict:
         with self._open() as db:
-            value = self._token(attachment_id, "attachment id")
+            value = attachment_id.strip()
             columns = self._columns(db, "attachment")
             selector = (
                 "(a.guid=? OR CAST(a.ROWID AS TEXT)=?)"
@@ -978,7 +1041,7 @@ class MessagesDatabase:
                     summary["counts_by_bucket"][key][row["bucket_index"]] = row[key]
             result["overall_activity"] = summary
             return result
-        limit = self._limit(args, "chat_limit", 20)
+        limit = args.get("chat_limit", 20)
         ranked_sql = (
             f"{activity},chat_totals AS (SELECT row_id,guid,display_name,"
             "service_name,type,COUNT(*) "

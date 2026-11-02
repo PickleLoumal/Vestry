@@ -7394,4 +7394,21 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.5.22',
+    'November 2, 2026',
+    ['Messages', 'Chat', 'Desktop'],
+    'More reliable Messages searches',
+    'Messages conversations remain readable when contact names are unavailable. Date-filtered queries accept ISO dates with time zones, and search approvals keep the selected page instead of repeating the full search.',
+    [
+      group('Fixed', [
+        item('Read conversations without contact names', 'Contact-name lookup failures no longer block conversation lists, message reads or searches. Phone numbers and original identifiers remain visible; resolving a recipient by name still requires a definite match.'),
+        item('Query messages within a date range', 'Conversation lookup, message reading, search and activity counts accept dates with explicit time zones while retaining checks for invalid or reversed ranges.'),
+        item('Distinguish tool failures from declined access', 'Failures while preparing conversation access are reported as tool errors instead of appearing as a permission refusal. Native diagnostics retain the cause for investigation.'),
+      ]),
+      group('Changed', [
+        item('Search once before approval', 'Approving a search retrieves only the selected page of messages. New messages do not enter that page while you review access, and unapproved conversations remain excluded.'),
+      ]),
+    ]
+  ),
 ]

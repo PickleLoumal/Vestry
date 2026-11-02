@@ -1214,3 +1214,23 @@ def test_desktop_runtime_uses_an_install_bound_startup_secret() -> None:
     assert "httpOnly: true" in main
     assert "install_desktop_startup_guard" in serve
     assert "_desktop_startup_token_valid" in agents
+
+
+def test_messages_hardened_runtime_has_resource_entitlements():
+    import plistlib
+
+    import yaml
+
+    config = yaml.safe_load((ROOT / "desktop/electron-builder.yml").read_text())
+    assert config["mac"]["hardenedRuntime"] is True
+    for key in ("entitlements", "entitlementsInherit"):
+        entitlements = plistlib.loads(
+            (ROOT / "desktop" / config["mac"][key]).read_bytes()
+        )
+        assert (
+            entitlements.get("com.apple.security.personal-information.addressbook")
+            is True
+        )
+        assert entitlements.get("com.apple.security.automation.apple-events") is True
+    assert config["mac"]["extendInfo"]["NSContactsUsageDescription"]
+    assert config["mac"]["extendInfo"]["NSAppleEventsUsageDescription"]

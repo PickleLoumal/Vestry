@@ -1070,7 +1070,8 @@ async def test_repeated_tool_searches_follow_codex_and_execute_normally() -> Non
     assert client.turn == 4
 
 
-def test_direct_and_discovered_tools_apply_the_same_permission_policy() -> None:
+@pytest.mark.asyncio
+async def test_direct_and_discovered_tools_apply_the_same_permission_policy() -> None:
     from dataclasses import replace
 
     from vestry.infrastructure.clients.responses_types import ResponseToolCall
@@ -1087,17 +1088,19 @@ def test_direct_and_discovered_tools_apply_the_same_permission_policy() -> None:
         ),
     )
 
-    def buffered(tool_def: ToolDef, state: ToolRuntimeState, item: ResponseToolCall):
+    async def buffered(
+        tool_def: ToolDef, state: ToolRuntimeState, item: ResponseToolCall
+    ):
         registry = compile_tool_execution_snapshot(
             ToolRegistry((tool_def,)),
         )
-        return ModelToolLoop(
+        return await ModelToolLoop(
             client=object(),
             tool_registry=registry,
             tool_runtime_state=state,
         )._buffer_tool_call(item, metadata=None, index=0, provider_turn=0)
 
-    direct = buffered(
+    direct = await buffered(
         target,
         ToolRuntimeState(),
         ResponseToolCall(
@@ -1120,7 +1123,7 @@ def test_direct_and_discovered_tools_apply_the_same_permission_policy() -> None:
             source="bm25",
         )
     )
-    dispatched = buffered(
+    dispatched = await buffered(
         searchable,
         state,
         ResponseToolCall(

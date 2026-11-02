@@ -5,7 +5,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from vestry.orchestrator.tool_contract import ToolDef
+from vestry.orchestrator.tool_contract import ToolDef, ToolHandler
+from vestry.orchestrator.tool_outcome import ToolPermissionPreparationError
 from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
     tool_pool_request_from_payload,
@@ -378,6 +379,28 @@ class ToolPolicyEngine:
                 return rule.to_decision()
 
         return PermissionDecision.allow()
+
+
+async def prepare_tool_permission(
+    engine: ToolPolicyEngine | AutomationToolPolicyEngine,
+    context: ToolPermissionContext,
+    handler: ToolHandler,
+) -> tuple[PermissionDecision | None, ToolHandler]:
+    """Prepare scope off-loop; report known failures through the tool scheduler."""
+    try:
+        return await asyncio.to_thread(engine.evaluate, context), handler
+    except ToolPermissionPreparationError as exc:
+
+        async def failed_preparation(
+            _arguments: dict[str, Any],
+            *,
+            call_id: str,
+            error: ToolPermissionPreparationError = exc,
+        ) -> Any:
+            del call_id
+            raise error
+
+        return None, failed_preparation
 
 
 class AutomationToolPolicyEngine:

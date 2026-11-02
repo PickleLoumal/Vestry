@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 import sqlite3
 from types import SimpleNamespace
@@ -9,6 +10,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from vestry.orchestrator.tool_outcome import ToolPermissionPreparationError
 from vestry.plugins.messages.database import MessagesDatabase
 from vestry.plugins.messages.policy import (
     MessagesError,
@@ -29,6 +31,7 @@ def context(arguments=None, *, actor="owner", session="session", call="call"):
 class Database:
     def __init__(self):
         self.calls = []
+        self.prepared = {}
         self.probes = 0
         self.chats = [
             {"chat_guid": "bank-a", "display_name": "Bank A", "local_ref": "0"},
@@ -118,6 +121,41 @@ class Database:
             "chat_guid": "bank-a",
             "display_name": "Bank A",
             "path": "/private/test/receipt.png",
+        }
+
+    def prepare_search(self, arguments):
+        page = self.execute("search_messages", arguments)
+        self.prepared = copy.deepcopy(page)
+        chats = {chat["local_ref"]: chat for chat in page["chats"]}
+        return {
+            "chats": [
+                {"chat_guid": chat["chat_guid"], "display_name": chat["display_name"]}
+                for chat in page["chats"]
+            ],
+            "message_keys": [
+                [index, index, str(index), chats[message["chat"]]["chat_guid"]]
+                for index, message in enumerate(page["messages"])
+            ],
+            "next_cursor": page["next_cursor"],
+        }
+
+    def execute_prepared_search(self, snapshot):
+        selected = [
+            self.prepared["messages"][key[0]] for key in snapshot["message_keys"]
+        ]
+        refs = {message["chat"] for message in selected}
+        senders = {message["sender"] for message in selected}
+        return {
+            "messages": selected,
+            "chats": [
+                chat for chat in self.prepared["chats"] if chat["local_ref"] in refs
+            ],
+            "senders": [
+                sender
+                for sender in self.prepared["senders"]
+                if sender["local_ref"] in senders
+            ],
+            "next_cursor": snapshot["next_cursor"],
         }
 
 
@@ -358,6 +396,70 @@ async def test_search_partial_approval_filters_all_unauthorized_content_and_refe
     assert result["next_cursor"] == "same-opaque-continuation"
     assert "B withheld personal content" not in json.dumps(result)
     assert "Bank B" not in json.dumps(result)
+    assert service.database.calls == [("search_messages", args)]
+
+
+@pytest.mark.asyncio
+async def test_search_selection_survives_resume_without_body_persistence(service):
+    args = {"text": "receipt"}
+    request = context(args)
+    assert service.permission(request, "search_messages").decision == "ask"
+    assert service.permission(request, "search_messages").decision == "ask"
+    record = json.dumps(service.store.read("owner"))
+    assert "withheld personal content" not in record
+    assert '"body"' not in record
+    resumed = MessagesService(
+        service.store.root, service.database, service.bridge, supported=True
+    )
+    resumed.resolve_approval("search_messages", args, {}, request)
+    assert (
+        len((await resumed.execute("search_messages", args, request))["messages"]) == 3
+    )
+    assert service.database.calls == [("search_messages", args)]
+    assert service.store.pending("owner", "session", "call") is None
+
+
+def test_scope_failure_is_not_a_permission_denial(service, monkeypatch):
+    from vestry.plugins.messages.macos import MessagesPlatformError
+
+    failure = MessagesPlatformError("messages_bridge_failed", "Native lookup failed")
+
+    def broken(_args):
+        raise failure
+
+    monkeypatch.setattr(service.database, "prepare_search", broken)
+    with pytest.raises(ToolPermissionPreparationError) as error:
+        service.permission(context({"text": "receipt"}), "search_messages")
+    assert error.value.error_code == "messages_bridge_failed"
+    assert error.value.__cause__ is failure
+    assert service.store.pending("owner", "session", "call") is None
+
+
+@pytest.mark.asyncio
+async def test_tool_result_keeps_error_code_but_native_diagnostics_stay_internal(
+    service, monkeypatch
+):
+    import vestry.orchestrator.tools.messages as tools
+    from vestry.plugins.messages.macos import MessagesPlatformError
+
+    def broken(_operation, _arguments):
+        raise MessagesPlatformError(
+            "messages_body_decode_failed", "private native diagnostic"
+        )
+
+    monkeypatch.setattr(service.database, "execute", broken)
+    monkeypatch.setattr(tools, "get_messages_service", lambda: service)
+    monkeypatch.setattr(tools, "get_active_tool_invocation_context", lambda: context())
+    tool = next(
+        tool
+        for tool in tools.make_messages_tools()
+        if tool.name == "messages_find_chats"
+    )
+    outcome = await tool.custom_handler({})
+    assert outcome.error_code == "messages_body_decode_failed"
+    assert "messages_body_decode_failed" in outcome.summary
+    assert "private native diagnostic" not in json.dumps(outcome.public_payload())
+    assert "private native diagnostic" in str(outcome.diagnostic_exception.__cause__)
 
 
 def test_read_subset_cannot_expand_the_presented_scope(service):
@@ -394,7 +496,10 @@ async def test_unknown_new_chat_after_search_approval_stays_filtered(service):
     result = await service.execute("search_messages", args, request)
     assert len(result["messages"]) == 3
     assert "Never approved" not in json.dumps(result)
-    assert result["permission_filtered"]
+    # This message did not exist in the selected page; it must neither enter
+    # that page nor change its permission/filter metadata after approval.
+    assert not result.get("permission_filtered")
+    assert service.database.calls == [("search_messages", args)]
 
 
 @pytest.mark.asyncio

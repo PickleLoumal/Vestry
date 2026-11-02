@@ -1,9 +1,13 @@
 /* System-framework boundary for Vestry Messages. No third-party runtime. */
 ObjC.import('Foundation');
 
-function fail(code, message) {
+function fail(code, message, cause) {
   const error = new Error(message);
   error.messagesCode = code;
+  if (cause) {
+    error.diagnostic = String(cause.diagnostic || cause.message || '');
+    error.errorNumber = cause.errorNumber;
+  }
   throw error;
 }
 
@@ -32,7 +36,7 @@ function decodeBodies(bodies) {
       if (value.isKindOfClass($.NSString)) return plain(value);
       fail('messages_body_decode_failed', 'The archived message is not text.');
     } catch (error) {
-      fail('messages_body_decode_failed', 'The archived message could not be decoded.');
+      fail('messages_body_decode_failed', 'The archived message could not be decoded.', error);
     }
   });
 }
@@ -63,9 +67,16 @@ function resolveContacts(query) {
   const keys = [$.CNContactIdentifierKey, $.CNContactGivenNameKey, $.CNContactFamilyNameKey,
     $.CNContactOrganizationNameKey, $.CNContactPhoneNumbersKey, $.CNContactEmailAddressesKey,
     $.CNContactFormatter.descriptorForRequiredKeysForStyle($.CNContactFormatterStyleFullName)];
-  const contacts = store.unifiedContactsMatchingPredicateKeysToFetchError(predicate, keys, null);
+  const nativeError = Ref();
+  const contacts = store.unifiedContactsMatchingPredicateKeysToFetchError(predicate, keys, nativeError);
   if (isNil(contacts)) {
-    fail('messages_contacts_unavailable', 'Contacts could not be read.');
+    const error = new Error('Contacts could not be read.');
+    error.messagesCode = 'messages_contacts_unavailable';
+    if (!isNil(nativeError[0])) {
+      error.errorNumber = Number(nativeError[0].code);
+      error.diagnostic = plain(nativeError[0].domain) + ': ' + plain(nativeError[0].localizedDescription);
+    }
+    throw error;
   }
   const result = [];
   const seen = {};
@@ -169,7 +180,7 @@ function send(request) {
     });
   } catch (error) {
     if (submitted || Number(error.errorNumber || error.number) === -1712) {
-      fail('messages_send_outcome_unknown', 'Message content may have been submitted; do not retry automatically.');
+      fail('messages_send_outcome_unknown', 'Message content may have been submitted; do not retry automatically.', error);
     }
     throw error;
   }
@@ -192,10 +203,12 @@ function send(request) {
 }
 
 function run() {
+  let operation = "unknown";
   try {
     const data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
     const input = plain($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding));
     const request = JSON.parse(input);
+    operation = request.operation;
     let result;
     switch (request.operation) {
       case 'decode_bodies': result = decodeBodies(request.bodies); break;
@@ -215,6 +228,9 @@ function run() {
     let code = error.messagesCode;
     if (!code && Number(error.errorNumber) === -1743) code = 'messages_automation_permission_required';
     return JSON.stringify({ok: false, error: {code: code || 'messages_bridge_failed',
-      message: error.messagesCode ? error.message : 'The system Messages operation failed.'}});
+      message: error.messagesCode ? error.message : 'The system Messages operation failed.',
+      operation: operation, error_type: ['Error', 'TypeError', 'ReferenceError', 'RangeError'].indexOf(error.name) >= 0 ? error.name : 'NativeError',
+      error_number: Number.isFinite(Number(error.errorNumber)) ? Number(error.errorNumber) : null,
+      diagnostic: String(error.diagnostic || error.message || '')}});
   }
 }

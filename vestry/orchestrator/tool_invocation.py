@@ -8,6 +8,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError as JsonSchemaValidationError
+from pydantic import ValidationError as PydanticValidationError
 
 from vestry.orchestrator.tool_contract import ToolDef, render_json_path
 from vestry.orchestrator.tool_pool import (
@@ -276,7 +277,7 @@ def validate_tool_arguments(
     tool_def: ToolDef,
     arguments: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """Normalize and validate arguments against the canonical ToolDef schema."""
+    """Normalize arguments, then validate with the tool's single input owner."""
 
     schema = thaw_json_value(
         tool_def.input_schema or {"type": "object", "properties": {}}
@@ -284,24 +285,48 @@ def validate_tool_arguments(
     if not isinstance(schema, dict):
         raise TypeError("tool input schema must be a JSON object")
     normalized = _normalize_schema_encoded_structures(dict(arguments), schema)
-    errors = sorted(
-        Draft202012Validator(schema).iter_errors(normalized),
-        key=lambda item: list(item.path),
-    )
-    if errors:
-        first_error = _most_actionable_schema_error(errors)
-        raise ToolInvocationResolutionError(
-            "schema_validation_failed",
-            _schema_error_summary(
-                tool_ref=tool_def.tool_ref,
-                error=first_error,
-            ),
-            details={
-                "tool_ref": tool_def.tool_ref,
-                "validation_path": _schema_error_path(first_error),
-                "validation_keyword": str(first_error.validator or "schema"),
-            },
+    validator = tool_def.permissions.validate_input
+    if validator is not None:
+        try:
+            normalized = validator(normalized)
+        except PydanticValidationError as exc:
+            error = exc.errors(
+                include_url=False, include_input=False, include_context=False
+            )[0]
+            path = render_json_path(error["loc"])
+            keyword = error["type"]
+            # A custom validator's message can interpolate private arguments.
+            # Expose the field and constraint, never the authored input or ctx.
+            raise ToolInvocationResolutionError(
+                "schema_validation_failed",
+                f"Arguments for {tool_def.tool_ref} do not satisfy the declared "
+                f"schema at {path}: violates the declared {keyword!r} constraint. "
+                "Revise that field and retry.",
+                details={
+                    "tool_ref": tool_def.tool_ref,
+                    "validation_path": path,
+                    "validation_keyword": keyword,
+                },
+            ) from None
+    else:
+        errors = sorted(
+            Draft202012Validator(schema).iter_errors(normalized),
+            key=lambda item: list(item.path),
         )
+        if errors:
+            first_error = _most_actionable_schema_error(errors)
+            raise ToolInvocationResolutionError(
+                "schema_validation_failed",
+                _schema_error_summary(
+                    tool_ref=tool_def.tool_ref,
+                    error=first_error,
+                ),
+                details={
+                    "tool_ref": tool_def.tool_ref,
+                    "validation_path": _schema_error_path(first_error),
+                    "validation_keyword": str(first_error.validator or "schema"),
+                },
+            )
     if not isinstance(normalized, dict):
         raise ToolInvocationResolutionError(
             "invalid_arguments_envelope",

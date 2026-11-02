@@ -866,6 +866,7 @@ class ToolInvocationOutcomePayload(BaseModel):
         "blocked",
         "deferred",
         "input_rejected",
+        "preparation_failed",
         "handler_failed",
         "output_rejected",
         "dependency_unavailable",

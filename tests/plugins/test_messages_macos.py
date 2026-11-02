@@ -238,6 +238,8 @@ def test_ambiguous_native_send_failure_does_not_expose_process_stderr():
         bridge.send({"recipients": ["+15550100"], "text": "synthetic"})
     assert error.value.code == "messages_send_outcome_unknown"
     assert "private" not in str(error.value)
+    assert "private message text" in str(error.value.__cause__)
+    assert "returncode=1" in str(error.value.__cause__)
 
 
 def test_image_is_loaded_from_resolved_metadata_without_exposing_path(tmp_path: Path):
@@ -365,3 +367,32 @@ def test_native_heic_applies_iphone_orientation_to_pixels(tmp_path: Path):
         bottom = image.convert("RGB").getpixel((20, 60))
         assert top[0] > 240 and top[2] < 15
         assert bottom[2] > 240 and bottom[0] < 15
+
+
+def test_native_failure_preserves_operation_and_safe_error_identity():
+    def runner(*_args, **_kwargs):
+        return subprocess.CompletedProcess(
+            [],
+            0,
+            json.dumps(
+                {
+                    "ok": False,
+                    "error": {
+                        "code": "messages_bridge_failed",
+                        "message": "The system Messages operation failed.",
+                        "error_type": "TypeError",
+                        "error_number": -10000,
+                    },
+                }
+            ),
+            "",
+        )
+
+    with pytest.raises(MessagesPlatformError) as failure:
+        MacOSMessagesBridge(runner=runner, platform="darwin").resolve_contacts(
+            "Synthetic"
+        )
+    assert "resolve_contacts" in str(failure.value.__cause__)
+    assert "TypeError" in str(failure.value.__cause__)
+    assert "-10000" in str(failure.value.__cause__)
+    assert "Synthetic" not in str(failure.value)
