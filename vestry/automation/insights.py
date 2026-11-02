@@ -96,6 +96,10 @@ class InsightDefinition:
             "skill_ids": [],
             "enabled_tool_names": [],
             "executor": "insight-v1",
+            # The exact-decimal snapshot replaces the released, unserializable
+            # input. Definition versioning republishes the visible week once,
+            # including days whose old attempts exhausted their retries.
+            "snapshot_revision": 2,
         }
 
 

@@ -28,6 +28,13 @@ export async function startRendererServer(options: {
     res.writeHead(503, { 'content-type': 'application/json', 'cache-control': 'no-store' })
     res.end(JSON.stringify({ detail: 'Backend is unavailable' }))
   }
+  // http-proxy-3 forwards downstream WebSocket socket errors to this event
+  // even when proxy.ws has a per-request callback. Without an owner here its
+  // default listener rethrows ECONNRESET in Electron's main process.
+  proxy.on('error', (_error, _req, response) => {
+    if ('writeHead' in response) unavailable(response)
+    else response.destroy()
+  })
   // http-proxy handles connection/request errors, but a response that breaks
   // after headers otherwise leaves its downstream response open indefinitely.
   proxy.on('proxyRes', (upstream, _req, res) => {

@@ -7365,4 +7365,33 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.5.21',
+    'November 2, 2026',
+    ['Overview', 'Chat', 'Goals', 'Desktop'],
+    'Restored insights and more reliable financial conversations',
+    'Overview can generate budget insights and daily summaries again, including replacing previously failed results for the visible week. This update also fixes chat errors after successful ledger changes, goal history queries, and desktop connection-reset exceptions.',
+    [
+      group('Highlights', [
+        item(
+          'Overview insights generate again',
+          'Budget insights and daily transaction summaries now handle precise financial amounts correctly. After updating, Vestry generates fresh results for the visible week once, including dates whose previous attempts failed.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Chat accepts empty source text',
+          'Financial tools can return records with empty text fields without interrupting the conversation with a protocol error. Original whitespace is preserved in live responses and restored conversations, while identifiers and evidence consistency remain validated.'
+        ),
+        item(
+          'Goal health history can save its snapshots',
+          'Historical goal assessments can save and reuse their completed-period snapshots instead of failing because the query was treated as read-only.'
+        ),
+        item(
+          'Connection resets stay within their affected connection',
+          'A reset WebSocket connection is closed without raising an uncaught exception in the desktop host. Other connections and the application remain available.'
+        ),
+      ]),
+    ]
+  ),
 ]

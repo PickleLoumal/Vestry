@@ -12,6 +12,9 @@ type GeneratedQuantityPresentationTransform = components['schemas']['QuantityPre
 type GeneratedQuantitySemanticKey = components['schemas']['QuantitySemanticKey']
 
 const Id = z.string().trim().min(1)
+// Evidence values are source data, not identifiers. Match the Python contract:
+// empty strings and whitespace are meaningful and must survive live/replay.
+const SourceText = z.string()
 const Hash = z.string().regex(/^[a-f0-9]{64}$/)
 const NullableId = Id.nullable()
 const OptionalNullableId = NullableId.optional().default(null)
@@ -69,7 +72,7 @@ const LiteralSemanticKeyShape = {
 export const LiteralSemanticKeySchema = z.object(LiteralSemanticKeyShape).strict()
 
 const CanonicalLiteralShape = {
-  lexical_value: Id,
+  lexical_value: SourceText,
   datatype: z.enum(['string', 'date', 'datetime', 'boolean', 'identifier', 'null']),
   semantic_key: LiteralSemanticKeySchema,
 } satisfies Record<keyof GeneratedCanonicalLiteral, z.ZodTypeAny>
@@ -78,6 +81,16 @@ export const CanonicalLiteralSchema = z
   .object(CanonicalLiteralShape)
   .strict()
   .superRefine((literal, ctx) => {
+    if (
+      (literal.datatype === 'date' || literal.datatype === 'datetime') &&
+      literal.lexical_value.trim().length === 0
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['lexical_value'],
+        message: 'Calendar literals require a value',
+      })
+    }
     if (
       literal.datatype === 'boolean' &&
       literal.lexical_value !== 'true' &&
@@ -178,9 +191,9 @@ const EvidenceItemShape = {
   source: z.enum(['quant', 'calc', 'market', 'ledger', 'web', 'user', 'document']),
   kind: z.enum(['fact', 'quote', 'observation', 'calculation']),
   label: Id,
-  display_value: Id,
+  display_value: SourceText,
   presentation: z
-    .object({ value: Id, amounts: z.record(z.string(), z.string()) })
+    .object({ value: SourceText, amounts: z.record(z.string(), z.string()) })
     .strict()
     .nullable()
     .optional(),
@@ -242,7 +255,7 @@ export const EvidenceHandleSchema = z
   .object({
     alias: z.string().regex(/^e_[a-f0-9]{20}$/),
     evidence_id: Id,
-    display_value: Id,
+    display_value: SourceText,
   })
   .strict()
 

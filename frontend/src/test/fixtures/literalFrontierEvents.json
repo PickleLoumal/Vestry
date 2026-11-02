@@ -1,0 +1,188 @@
+[
+  {
+    "source": "",
+    "python_accepts": true,
+    "event": {
+      "event": "evidence_frontier_updated",
+      "run_id": "empty-repro-0",
+      "sequence": 1,
+      "node": null,
+      "frontier_version": 1,
+      "frontier_size": 1,
+      "cause_call_id": "source-call",
+      "added": [
+        {
+          "model_ref": "v1",
+          "locator": "rows.0.notes",
+          "handle": {
+            "alias": "e_00000000000000000001",
+            "evidence_id": "ev_empty-repro-0:source-call:0",
+            "display_value": ""
+          },
+          "item": {
+            "evidence_id": "ev_empty-repro-0:source-call:0",
+            "origin_run_id": "empty-repro-0",
+            "origin_call_id": "source-call",
+            "tool_name": "vql_query",
+            "source": "ledger",
+            "kind": "fact",
+            "label": "Source text",
+            "display_value": "",
+            "quantity": null,
+            "literal": {
+              "lexical_value": "",
+              "datatype": "string",
+              "semantic_key": {
+                "field_id": "notes",
+                "entity_id": "synthetic-row",
+                "period_id": null,
+                "scenario_id": null
+              }
+            },
+            "source_revision": "synthetic-revision",
+            "locator": "rows.0.notes",
+            "captured_at": null,
+            "confidence": null,
+            "source_authority": "current_run_live",
+            "presentations": [],
+            "source_span_ids": [
+              "ev_empty-repro-0:source-call:0:source-span:1"
+            ],
+            "metadata": {},
+            "presentation": {
+              "value": "",
+              "amounts": {}
+            }
+          }
+        }
+      ],
+      "proof_status": "pending",
+      "proof_attempts": 0,
+      "proof_error_type": null
+    }
+  },
+  {
+    "source": "   ",
+    "python_accepts": true,
+    "event": {
+      "event": "evidence_frontier_updated",
+      "run_id": "empty-repro-1",
+      "sequence": 1,
+      "node": null,
+      "frontier_version": 1,
+      "frontier_size": 1,
+      "cause_call_id": "source-call",
+      "added": [
+        {
+          "model_ref": "v1",
+          "locator": "rows.0.notes",
+          "handle": {
+            "alias": "e_00000000000000000001",
+            "evidence_id": "ev_empty-repro-1:source-call:0",
+            "display_value": "   "
+          },
+          "item": {
+            "evidence_id": "ev_empty-repro-1:source-call:0",
+            "origin_run_id": "empty-repro-1",
+            "origin_call_id": "source-call",
+            "tool_name": "vql_query",
+            "source": "ledger",
+            "kind": "fact",
+            "label": "Source text",
+            "display_value": "   ",
+            "quantity": null,
+            "literal": {
+              "lexical_value": "   ",
+              "datatype": "string",
+              "semantic_key": {
+                "field_id": "notes",
+                "entity_id": "synthetic-row",
+                "period_id": null,
+                "scenario_id": null
+              }
+            },
+            "source_revision": "synthetic-revision",
+            "locator": "rows.0.notes",
+            "captured_at": null,
+            "confidence": null,
+            "source_authority": "current_run_live",
+            "presentations": [],
+            "source_span_ids": [
+              "ev_empty-repro-1:source-call:0:source-span:1"
+            ],
+            "metadata": {},
+            "presentation": {
+              "value": "   ",
+              "amounts": {}
+            }
+          }
+        }
+      ],
+      "proof_status": "pending",
+      "proof_attempts": 0,
+      "proof_error_type": null
+    }
+  },
+  {
+    "source": " padded source ",
+    "python_accepts": true,
+    "event": {
+      "event": "evidence_frontier_updated",
+      "run_id": "empty-repro-2",
+      "sequence": 1,
+      "node": null,
+      "frontier_version": 1,
+      "frontier_size": 1,
+      "cause_call_id": "source-call",
+      "added": [
+        {
+          "model_ref": "v1",
+          "locator": "rows.0.notes",
+          "handle": {
+            "alias": "e_00000000000000000001",
+            "evidence_id": "ev_empty-repro-2:source-call:0",
+            "display_value": " padded source "
+          },
+          "item": {
+            "evidence_id": "ev_empty-repro-2:source-call:0",
+            "origin_run_id": "empty-repro-2",
+            "origin_call_id": "source-call",
+            "tool_name": "vql_query",
+            "source": "ledger",
+            "kind": "fact",
+            "label": "Source text",
+            "display_value": " padded source ",
+            "quantity": null,
+            "literal": {
+              "lexical_value": " padded source ",
+              "datatype": "string",
+              "semantic_key": {
+                "field_id": "notes",
+                "entity_id": "synthetic-row",
+                "period_id": null,
+                "scenario_id": null
+              }
+            },
+            "source_revision": "synthetic-revision",
+            "locator": "rows.0.notes",
+            "captured_at": null,
+            "confidence": null,
+            "source_authority": "current_run_live",
+            "presentations": [],
+            "source_span_ids": [
+              "ev_empty-repro-2:source-call:0:source-span:1"
+            ],
+            "metadata": {},
+            "presentation": {
+              "value": " padded source ",
+              "amounts": {}
+            }
+          }
+        }
+      ],
+      "proof_status": "pending",
+      "proof_attempts": 0,
+      "proof_error_type": null
+    }
+  }
+]

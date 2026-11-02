@@ -383,6 +383,9 @@ def build_catalog(market_data_provider, workspace=None):
                     "payments",
                     "account.statements",
                     "account.payment_options",
+                    # Historical assessments materialize missing closed-period
+                    # snapshots within the query's owning transaction.
+                    "goal.health",
                 }
                 else "read",
                 extractors=(extractor,) if extractor else (),

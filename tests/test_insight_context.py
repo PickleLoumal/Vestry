@@ -1,3 +1,4 @@
+import json
 from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
@@ -7,7 +8,42 @@ import pytest
 
 from vestry.automation import insight_worker
 from vestry.automation.insight_worker import read_financial_context, read_insight_facts
+from vestry.domain.financial_metrics import LiquidityCoverage
 from vestry.ledger.cashflow_windows import CashFlowWindowMode
+
+
+@pytest.mark.asyncio
+async def test_insight_serializes_native_liquidity_decimals_without_precision_loss(
+    monkeypatch,
+):
+    coverage = LiquidityCoverage.calculate(
+        liquid_assets=Decimal("1234567890123456.12"),
+        average_monthly_expense=Decimal("120.00"),
+    ).to_dict()
+    snapshot = {"financial_context": {"liquidity_coverage": coverage}}
+    client = SimpleNamespace(
+        chat=AsyncMock(return_value='{"title":"Summary","text":"Synthetic summary"}'),
+        close=AsyncMock(),
+    )
+    monkeypatch.setattr(insight_worker, "AsyncLLMClient", lambda **_: client)
+    monkeypatch.setattr("vestry.prompts.receipts.record_usage", Mock())
+    request = SimpleNamespace(
+        provider="deepseek",
+        model="synthetic",
+        options={},
+        instruction="Summarize",
+        user_id="synthetic-owner",
+        prompt_revision=None,
+    )
+    result = await insight_worker.generate_insight(request, snapshot)
+    sent = json.loads(client.chat.call_args.kwargs["messages"][1]["content"])
+    assert sent["financial_context"]["liquidity_coverage"] == {
+        key: str(value) if isinstance(value, Decimal) else value
+        for key, value in coverage.items()
+    }
+    assert isinstance(coverage["liquid_assets"], Decimal)
+    assert result.title == "Summary"
+    client.close.assert_awaited_once()
 
 
 @pytest.mark.asyncio

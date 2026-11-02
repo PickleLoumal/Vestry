@@ -1,16 +1,39 @@
 from __future__ import annotations
 
+import json
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
-from vestry.attribution.compiler import AnswerAttributor
-from vestry.attribution.run import AttributionRun
-from vestry.attribution.contracts import CanonicalQuantity
-from vestry.attribution.contracts import EvidenceDraft
 from vestry.attribution.anchors import value_anchor
-from vestry.runtime.contracts import AnswerDocumentEvent, RunOutput
+from vestry.attribution.compiler import AnswerAttributor
+from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
+from vestry.attribution.run import AttributionRun
+from vestry.runtime.contracts import (
+    AnswerDocumentEvent,
+    EvidenceFrontierUpdatedEvent,
+    RunOutput,
+)
+
+
+def test_frontend_literal_frontier_fixtures_match_python_value_contract():
+    fixtures = json.loads(
+        (
+            Path(__file__).parents[2]
+            / "frontend/src/test/fixtures/literalFrontierEvents.json"
+        ).read_text()
+    )
+    for case in fixtures:
+        event = EvidenceFrontierUpdatedEvent.model_validate_json(
+            json.dumps(case["event"])
+        )
+        item = event.added[0]
+        assert item.handle.display_value == case["source"]
+        assert item.item.display_value == case["source"]
+        assert item.item.presentation.value == case["source"]
+        assert item.item.literal.lexical_value == case["source"]
 
 
 def _attributed_answer():

@@ -9,6 +9,7 @@ vi.mock('../runtime', () => ({
 }))
 
 import { ChatWsClient } from '../ws'
+import literalFrontiers from '@/test/fixtures/literalFrontierEvents.json'
 
 type SentOp = Record<string, unknown>
 
@@ -501,6 +502,33 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
       }),
     })
     expect(client.getLastSeq()).toBe(5)
+  })
+
+  it.each(literalFrontiers)('preserves exact source text "$source" in live and replayed frontiers', async ({ source, event }) => {
+    // This fixture is produced and validated by the Python evidence contract.
+    // A new connection must also accept an already-persisted frontier.
+    for (const session of ['live', 'replay']) {
+      const onSidecarEnvelope = vi.fn()
+      const onProtocolViolation = vi.fn()
+      const client = new ChatWsClient({ onSidecarEnvelope, onProtocolViolation })
+      await client.connect(session, 0)
+      await flush()
+      lastSocket()?.open()
+      const { event: _eventName, ...params } = event
+      const notification = { method: 'vestry/evidence/frontierUpdated', seq: 5, params }
+      lastSocket()?.receive(notification)
+      lastSocket()?.receive(notification)
+
+      expect(onProtocolViolation).not.toHaveBeenCalled()
+      expect(onSidecarEnvelope).toHaveBeenCalledTimes(1)
+      const added = onSidecarEnvelope.mock.calls[0][0].event.added[0]
+      expect(added.handle.display_value).toBe(source)
+      expect(added.item.display_value).toBe(source)
+      expect(added.item.presentation.value).toBe(source)
+      expect(added.item.literal.lexical_value).toBe(source)
+      expect(client.getLastSeq()).toBe(5)
+      client.close()
+    }
   })
 
   it('delivers typed native web-search activity details without flattening them', async () => {
