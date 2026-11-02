@@ -494,7 +494,7 @@ jobs:
         env:
           SPARKLE_PUBLIC_KEY: ${{ secrets.SPARKLE_PUBLIC_KEY }}
           VESTRY_CODESIGN_CONCURRENCY: "4"
-          VESTRY_TIMESTAMP_NETWORK_INTERFACE: ${{ inputs.timestamp_network_interface || '' }}
+          VESTRY_TIMESTAMP_NETWORK_INTERFACE: ${{ inputs.timestamp_network_interface || vars.VESTRY_TIMESTAMP_NETWORK_INTERFACE || '' }}
           CSC_KEYCHAIN: ${{ steps.signing-keychain.outputs.path }}
         run: |
           set -euo pipefail
