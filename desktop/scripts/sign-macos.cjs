@@ -2,7 +2,11 @@
 
 const fs = require('node:fs/promises')
 const path = require('node:path')
+const { execFile } = require('node:child_process')
+const { promisify } = require('node:util')
 const { withTimestampInterface } = require('./timestamp-interface.cjs')
+
+const execFileAsync = promisify(execFile)
 
 const DEFAULT_INSPECTION_CONCURRENCY = 64
 const DEFAULT_SIGNING_CONCURRENCY = 4
@@ -123,6 +127,27 @@ async function discoverSignTargets(
 ) {
   const startedAt = Date.now()
   const { files, bundles } = await collectBundleContents(root)
+  // codesign treats a bundle's main executable as the entire bundle, even
+  // when passed a file path. Sign it only via the enclosing bundle, after
+  // its helpers; queuing it as a parallel leaf races their .cstemp writes.
+  const enclosingApp = path.basename(root) === 'Contents' &&
+    path.extname(path.dirname(root)) === '.app' ? [path.dirname(root)] : []
+  const bundleExecutables = new Set()
+  for (const bundle of [...bundles, ...enclosingApp]) {
+    const framework = path.extname(bundle) === '.framework'
+    const info = path.join(bundle, framework ? 'Resources' : 'Contents', 'Info.plist')
+    try {
+      await fs.access(info)
+    } catch (error) {
+      if (error.code === 'ENOENT') continue
+      throw error
+    }
+    const { stdout } = await execFileAsync('/usr/bin/plutil', [
+      '-extract', 'CFBundleExecutable', 'raw', '-o', '-', info,
+    ])
+    const executable = path.join(bundle, framework ? '' : 'Contents/MacOS', stdout.trim())
+    bundleExecutables.add(await fs.realpath(executable))
+  }
   const machOBinaries = []
 
   await mapWithConcurrency(files, concurrency, async (filePath) => {
@@ -131,7 +156,9 @@ async function discoverSignTargets(
       const magic = Buffer.allocUnsafe(4)
       const { bytesRead } = await handle.read(magic, 0, magic.length, 0)
       if (bytesRead === magic.length && isMachOMagic(magic)) {
-        machOBinaries.push(filePath)
+        if (!bundleExecutables.has(await fs.realpath(filePath))) {
+          machOBinaries.push(filePath)
+        }
       }
     } finally {
       await handle.close()
