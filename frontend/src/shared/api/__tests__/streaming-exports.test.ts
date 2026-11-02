@@ -6,8 +6,21 @@ import {
   normalizeToolDisplay,
 } from '@/shared/api'
 import { describe, expect, it } from 'vitest'
+import { ToolInvocationOutcomeSchema } from '@vestry/runtime-contracts'
 
 describe('shared runtime schema exports', () => {
+  it('accepts permission preparation failure without claiming an attempted write', () => {
+    const outcome = {
+      schema_version: 2,
+      kind: 'preparation_failed',
+      execution_state: 'not_started',
+      side_effect_state: 'none',
+      response_action: 'continue_without_result',
+      error_code: 'messages_bridge_failed',
+    }
+    expect(ToolInvocationOutcomeSchema.parse(outcome)).toEqual(outcome)
+  })
+
   it('keeps the local thinking-timeline log contract available', () => {
     expect(LogChunkSchema.parse({ type: 'log', agent: 'quant', action: 'Computing' })).toEqual({
       type: 'log',

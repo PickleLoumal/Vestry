@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from vestry.orchestrator.tool_policy import PermissionDecision
 
 TOOL_OUTCOME_SCHEMA_VERSION = 2
-TOOL_INVOCATION_PIPELINE_REVISION = "5"
+TOOL_INVOCATION_PIPELINE_REVISION = "6"
 _DURABLE_OUTCOME_KIND = "vestry_tool_outcome"
 
 
@@ -26,6 +26,7 @@ class ToolOutcomeKind(StrEnum):
     BLOCKED = "blocked"
     DEFERRED = "deferred"
     INPUT_REJECTED = "input_rejected"
+    PREPARATION_FAILED = "preparation_failed"
     HANDLER_FAILED = "handler_failed"
     OUTPUT_REJECTED = "output_rejected"
     DEPENDENCY_UNAVAILABLE = "dependency_unavailable"
@@ -60,6 +61,9 @@ _EXPECTED_EXECUTION_STATES = {
     ToolOutcomeKind.BLOCKED: frozenset({ToolHandlerExecutionState.NOT_STARTED}),
     ToolOutcomeKind.DEFERRED: frozenset({ToolHandlerExecutionState.NOT_STARTED}),
     ToolOutcomeKind.INPUT_REJECTED: frozenset({ToolHandlerExecutionState.NOT_STARTED}),
+    ToolOutcomeKind.PREPARATION_FAILED: frozenset(
+        {ToolHandlerExecutionState.NOT_STARTED}
+    ),
     ToolOutcomeKind.HANDLER_FAILED: frozenset(
         {
             ToolHandlerExecutionState.STARTED,
@@ -82,6 +86,9 @@ _EXPECTED_RESPONSE_ACTIONS = {
     ToolOutcomeKind.BLOCKED: frozenset({ToolResponseAction.CONTINUE_WITHOUT_RESULT}),
     ToolOutcomeKind.DEFERRED: frozenset({ToolResponseAction.CONTINUE_WITHOUT_RESULT}),
     ToolOutcomeKind.INPUT_REJECTED: frozenset({ToolResponseAction.REPAIR_CALL}),
+    ToolOutcomeKind.PREPARATION_FAILED: frozenset(
+        {ToolResponseAction.CONTINUE_WITHOUT_RESULT}
+    ),
     ToolOutcomeKind.HANDLER_FAILED: frozenset(
         {
             ToolResponseAction.CONTINUE_WITHOUT_RESULT,
@@ -121,6 +128,14 @@ class ToolRuntimeFatalError(RuntimeError):
 
 class ToolDependencyUnavailableError(RuntimeError):
     """A handler could not reach a required runtime dependency."""
+
+    def __init__(self, message: str, *, error_code: str) -> None:
+        super().__init__(message)
+        self.error_code = error_code
+
+
+class ToolPermissionPreparationError(RuntimeError):
+    """Permission scope preparation failed before the tool handler was invoked."""
 
     def __init__(self, message: str, *, error_code: str) -> None:
         super().__init__(message)
@@ -434,6 +449,26 @@ class ToolOutcome:
             summary=summary,
             error_code="tool_input_contract_invalid",
             details=details,
+        )
+
+    @classmethod
+    def preparation_failed(
+        cls,
+        *,
+        tool_name: str,
+        error: ToolPermissionPreparationError,
+    ) -> ToolOutcome:
+        return cls(
+            tool_name=tool_name,
+            kind=ToolOutcomeKind.PREPARATION_FAILED,
+            execution_state=ToolHandlerExecutionState.NOT_STARTED,
+            side_effect_state=ToolSideEffectState.NONE,
+            response_action=ToolResponseAction.CONTINUE_WITHOUT_RESULT,
+            summary=str(error),
+            error_code=error.error_code,
+            details={"error_stage": "permission_preparation", "retryable": False},
+            internal_error_type=type(error).__name__,
+            diagnostic_exception=error,
         )
 
     @classmethod
@@ -871,6 +906,7 @@ __all__ = [
     "ToolHandlerExecutionState",
     "ToolOutcome",
     "ToolOutcomeKind",
+    "ToolPermissionPreparationError",
     "ToolResponseAction",
     "ToolRuntimeFatalError",
     "ToolSideEffectState",

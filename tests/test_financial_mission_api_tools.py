@@ -140,7 +140,7 @@ async def test_claims_resolution_failure_publishes_a_model_recoverable_error() -
             ToolPoolRequest(mode="financial_mission"),
         ),
     )
-    buffered = loop._buffer_tool_call(
+    buffered = await loop._buffer_tool_call(
         ResponseToolCall(
             call_id="claims-failure",
             tool_name=exploding.name,

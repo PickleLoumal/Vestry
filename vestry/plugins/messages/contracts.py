@@ -17,12 +17,11 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validato
 class Input(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    @model_validator(mode="before")
-    @classmethod
-    def omit_nulls(cls, value):
-        if isinstance(value, dict) and any(item is None for item in value.values()):
+    @model_validator(mode="after")
+    def omit_nulls(self):
+        if any(getattr(self, key) is None for key in self.model_fields_set):
             raise ValueError("Omit optional arguments instead of passing null")
-        return value
+        return self
 
 
 class DateRange(Input):

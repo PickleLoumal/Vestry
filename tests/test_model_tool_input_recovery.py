@@ -345,7 +345,7 @@ async def test_malformed_write_never_reaches_permission_or_business_handler() ->
         ),
         tool_policy_engine=policy,
     )
-    call = loop._buffer_tool_call(
+    call = await loop._buffer_tool_call(
         ResponseToolCall(
             call_id="malformed-write", tool_name="write_record", arguments='{"x":'
         ),

@@ -77,6 +77,7 @@ from vestry.orchestrator.tool_policy import (
     ToolPermissionResolution,
     ToolPolicyEngine,
     build_default_tool_policy_engine,
+    prepare_tool_permission,
 )
 from vestry.orchestrator.tool_pool import (
     ToolExecutionSnapshot,
@@ -929,7 +930,7 @@ class ModelToolLoop:
             raise KeyError(f"No handler registered for tool {tool_name!r}")
         return handler
 
-    def _buffer_tool_call(
+    async def _buffer_tool_call(
         self,
         item: ResponseToolCall,
         *,
@@ -1008,10 +1009,8 @@ class ModelToolLoop:
         deadline_seconds: float | None = None
 
         if tool_def is not None:
-            validator = tool_def.permissions.validate_input
-            if validator is not None:
-                arguments = validator(arguments)
-            permission = self._tool_policy_engine.evaluate(
+            permission, handler = await prepare_tool_permission(
+                self._tool_policy_engine,
                 ToolPermissionContext(
                     call_id=item.call_id,
                     tool_name=effective_call.effective_tool_name,
@@ -1021,13 +1020,18 @@ class ModelToolLoop:
                     actor_id=(metadata or {}).get("actor")
                     or (metadata or {}).get("user_id"),
                     session_id=(metadata or {}).get("session_id"),
-                )
+                ),
+                handler,
             )
             interrupt_behavior = tool_def.semantics.interrupt_behavior
             deadline_seconds = tool_def.semantics.deadline_seconds
 
         try:
-            resource_claims = tool_def.resolve_resource_claims(arguments)
+            resource_claims = (
+                tool_def.resolve_resource_claims(arguments)
+                if permission is not None
+                else ()
+            )
         except Exception as exc:
             # A failure while shaping the model's call is model input, not a
             # runtime invariant: publish it back as a tool error the model can
@@ -2844,7 +2848,7 @@ class ModelToolLoop:
                                     output_index=state.output_index,
                                     status="retracted",
                                 )
-                        call = self._buffer_tool_call(
+                        call = await self._buffer_tool_call(
                             item,
                             metadata=metadata,
                             index=len(buffered_tool_calls),
