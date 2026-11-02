@@ -13,7 +13,7 @@
 Require success for:
 
 1. unified version and release prerequisites;
-2. desktop/frontend release tests and dependency audits;
+2. desktop/frontend release tests and independent dependency audit results;
 3. deterministic Python/PostgreSQL runtime checks;
 4. Electron build and inside-out signing;
 5. Apple Accepted status and stapling;
@@ -22,7 +22,9 @@ Require success for:
 8. installed DMG verification;
 9. packaged embedded PostgreSQL/backend health, authentication, and ledger
    read;
-10. installed Electron headless launch;
+10. installed Electron headless launch, proven by the real native upgrade drill
+    for current workflows (the separate legacy launch step applies only when
+    present in the tagged source workflow);
 11. public Release asset publication;
 12. immutable private-source tag;
 13. Linear completion and completed recovery-state cleanup.
