@@ -76,3 +76,44 @@ test('afterPack embeds the production key and channel before signing and refuses
   assert.match(read('SUFeedURL'), /channel-stable\/appcast.xml$/)
   assert.equal(read('SUScheduledCheckInterval'), '3600')
 })
+
+test('bundle executables are signed only by their owner while standalone helpers remain leaves', async t => {
+  if (process.platform !== 'darwin') return t.skip('macOS plist and codesign semantics')
+  const { discoverSignTargets } = require('../scripts/sign-macos.cjs')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-bundle-owners-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const app = path.join(root, 'Vestry.app')
+  const contents = path.join(app, 'Contents')
+  const framework = path.join(contents, 'Frameworks/Sparkle.framework')
+  const version = path.join(framework, 'Versions/B')
+  const xpc = path.join(version, 'XPCServices/Installer.xpc')
+  const helperApp = path.join(version, 'Updater.app')
+  const binary = file => {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, Buffer.from('cffaedfe00000000', 'hex'))
+    return file
+  }
+  const info = (file, name) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, JSON.stringify({ CFBundleExecutable: name }))
+    execFileSync('plutil', ['-convert', 'binary1', file])
+  }
+  const mains = [
+    binary(path.join(contents, 'MacOS/Vestry')),
+    binary(path.join(version, 'Sparkle')),
+    binary(path.join(xpc, 'Contents/MacOS/Installer')),
+    binary(path.join(helperApp, 'Contents/MacOS/Updater')),
+  ]
+  const helper = binary(path.join(version, 'Autoupdate'))
+  info(path.join(contents, 'Info.plist'), 'Vestry')
+  info(path.join(version, 'Resources/Info.plist'), 'Sparkle')
+  info(path.join(xpc, 'Contents/Info.plist'), 'Installer')
+  info(path.join(helperApp, 'Contents/Info.plist'), 'Updater')
+  fs.symlinkSync('B', path.join(framework, 'Versions/Current'))
+  fs.symlinkSync('Versions/Current/Resources', path.join(framework, 'Resources'))
+  fs.symlinkSync('Versions/Current/Sparkle', path.join(framework, 'Sparkle'))
+  const scan = await discoverSignTargets(path.relative(process.cwd(), contents))
+  const targets = scan.targets.map(target => path.resolve(target))
+  for (const main of mains) assert.equal(targets.includes(main), false, main)
+  assert.deepEqual(new Set(targets), new Set([helper, framework, xpc, helperApp]))
+})
