@@ -27,6 +27,7 @@ from vestry.orchestrator.ask_user_question import (
     ASK_USER_QUESTION_TOOL_NAME,
     merge_user_answers_into_arguments,
 )
+from vestry.orchestrator.tool_contract import ToolApprovalResolutionContext
 from vestry.orchestrator.tool_display import (
     build_tool_call_display,
     build_tool_permission_request_display,
@@ -1220,6 +1221,16 @@ class TurnCoordinator:
                 f"Pending capability {pending.tool_ref!r} is no longer available; "
                 "refusing to resume a different version."
             )
+        if not approved and tool_def.permissions.discard_approval is not None:
+            tool_def.permissions.discard_approval(
+                dict(pending.arguments),
+                ToolApprovalResolutionContext(
+                    actor_id=pending.actor,
+                    session_id=session_id,
+                    call_id=pending.call_id,
+                    tool_name=pending.effective_tool_name,
+                ),
+            )
         decision = "allow" if approved else "deny"
         resolved_reason = (
             "User approved the action." if approved else "User denied the action."
@@ -1757,17 +1768,30 @@ class TurnCoordinator:
             raise KeyError(
                 f"No handler registered for tool {pending.effective_tool_name!r}"
             )
-        arguments = dict(pending.arguments)
-        if pending.effective_tool_name == ASK_USER_QUESTION_TOOL_NAME:
-            arguments = merge_user_answers_into_arguments(arguments, answers or {})
-        elif answers:
-            raise ValueError("answers may only be set when resolving ask_user_question")
         tool_def = tool_registry.get_tool_def_by_ref(pending.tool_ref)
         if tool_def is None:
             raise RuntimeError(
                 f"Pending capability {pending.tool_ref!r} is no longer available; "
                 "refusing to resume a different version."
             )
+        arguments = dict(pending.arguments)
+        resolve_approval = tool_def.permissions.resolve_approval
+        if resolve_approval is not None:
+            if execute_current:
+                arguments = resolve_approval(
+                    arguments,
+                    answers or {},
+                    ToolApprovalResolutionContext(
+                        actor_id=pending.actor,
+                        session_id=session_id,
+                        call_id=pending.call_id,
+                        tool_name=pending.effective_tool_name,
+                    ),
+                )
+        elif pending.effective_tool_name == ASK_USER_QUESTION_TOOL_NAME:
+            arguments = merge_user_answers_into_arguments(arguments, answers or {})
+        elif answers:
+            raise ValueError("answers may only be set when resolving ask_user_question")
         scheduler = ToolSchedulerV2(
             tool_runtime_state=tool_runtime_state,
             tool_result_store=self._tool_result_store,
@@ -1818,6 +1842,7 @@ class TurnCoordinator:
                         tool_def=deferred_tool_def,
                         request_ctx=request_ctx,
                         actor_id=pending.actor,
+                        session_id=pending.session_id,
                     )
                 )
                 resource_claims = deferred_tool_def.resolve_resource_claims(
@@ -2467,6 +2492,44 @@ class TurnCoordinator:
             user_id=user_id,
         )
 
+    async def discard_tool_approvals_for_run(
+        self, *, session_id: str, run_id: str, user_id: str
+    ) -> None:
+        """Discard tool-owned drafts only after the run's terminal is durable."""
+        pending_items = await self._permission_session.pending_for_run(
+            session_id=session_id, run_id=run_id, user_id=user_id
+        )
+        if not pending_items:
+            return
+        if self._tool_registry_factory is None:
+            raise RuntimeError("Terminal approval cleanup requires the tool registry")
+        discarded: set[tuple[str, str]] = set()
+        for pending in pending_items:
+            request = tool_pool_request_from_payload(pending.tool_pool_request)
+            registry = self._tool_registry_factory(request)
+            snapshot = (
+                compile_tool_execution_snapshot(registry, request)
+                if isinstance(registry, ToolRegistry)
+                else registry
+            )
+            for call in (pending, *pending.deferred_calls):
+                identity = (pending.actor, call.call_id)
+                if identity in discarded:
+                    continue
+                tool_def = snapshot.get_tool_def_by_ref(call.tool_ref)
+                if tool_def is None or tool_def.permissions.discard_approval is None:
+                    continue
+                tool_def.permissions.discard_approval(
+                    dict(call.arguments),
+                    ToolApprovalResolutionContext(
+                        actor_id=pending.actor,
+                        session_id=session_id,
+                        call_id=call.call_id,
+                        tool_name=call.effective_tool_name,
+                    ),
+                )
+                discarded.add(identity)
+
     async def repair_completed_tool_permission_continuation(
         self,
         *,
@@ -2474,9 +2537,14 @@ class TurnCoordinator:
         call_id: str,
         actor: str,
         user_id: str | None = None,
+        run_id: str | None = None,
     ) -> bool:
         """Retire stale permission state only after reconciliation sees terminal."""
 
+        if run_id is not None:
+            await self.discard_tool_approvals_for_run(
+                session_id=session_id, run_id=run_id, user_id=user_id or actor
+            )
         return await self._permission_session.repair_complete_pending(
             session_id=session_id,
             call_id=call_id,

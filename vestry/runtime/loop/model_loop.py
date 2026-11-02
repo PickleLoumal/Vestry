@@ -57,7 +57,7 @@ from vestry.orchestrator.ask_user_question import (
     merge_user_answers_into_arguments,
 )
 from vestry.orchestrator.stream_coalescing import coalesce_response_stream
-from vestry.orchestrator.tool_contract import ToolDef
+from vestry.orchestrator.tool_contract import ToolApprovalResolutionContext, ToolDef
 from vestry.orchestrator.tool_invocation import (
     ToolInvocationResolutionError,
     resolve_effective_tool_call,
@@ -761,6 +761,8 @@ def _call_with_resolution(
     call: BufferedToolCall,
     *,
     resolution: ToolPermissionResolution,
+    actor_id: str,
+    session_id: str,
     request_arguments: dict[str, Any] | None = None,
 ) -> BufferedToolCall:
     base_arguments = (
@@ -768,7 +770,23 @@ def _call_with_resolution(
         if request_arguments is not None
         else dict(call.arguments)
     )
-    if call.effective_tool_name == ASK_USER_QUESTION_TOOL_NAME:
+    resolve_approval = (
+        call.tool_def.permissions.resolve_approval
+        if call.tool_def is not None
+        else None
+    )
+    if resolve_approval is not None:
+        arguments = resolve_approval(
+            dict(call.arguments),
+            resolution.answers or {},
+            ToolApprovalResolutionContext(
+                actor_id=actor_id,
+                session_id=session_id,
+                call_id=call.call_id,
+                tool_name=call.effective_tool_name,
+            ),
+        )
+    elif call.effective_tool_name == ASK_USER_QUESTION_TOOL_NAME:
         arguments = merge_user_answers_into_arguments(
             base_arguments,
             resolution.answers or {},
@@ -777,7 +795,16 @@ def _call_with_resolution(
         raise ValueError("answers may only be set when resolving ask_user_question")
     else:
         arguments = dict(call.arguments)
-    return replace(call, arguments=arguments, permission=None)
+    return replace(
+        call,
+        arguments=arguments,
+        permission=None,
+        resource_claims=(
+            call.tool_def.resolve_resource_claims(arguments)
+            if resolve_approval is not None and call.tool_def is not None
+            else call.resource_claims
+        ),
+    )
 
 
 class ModelToolLoop:
@@ -991,7 +1018,9 @@ class ModelToolLoop:
                     arguments=arguments,
                     tool_def=tool_def,
                     request_ctx=self._execution_snapshot.request,
-                    actor_id=(metadata or {}).get("actor") or (metadata or {}).get("user_id"),
+                    actor_id=(metadata or {}).get("actor")
+                    or (metadata or {}).get("user_id"),
+                    session_id=(metadata or {}).get("session_id"),
                 )
             )
             interrupt_behavior = tool_def.semantics.interrupt_behavior
@@ -3366,6 +3395,21 @@ class ModelToolLoop:
                     if resolution.approved
                     else "User denied the action."
                 )
+                if (
+                    not resolution.approved
+                    and pending_call.tool_def is not None
+                    and (discard := pending_call.tool_def.permissions.discard_approval)
+                    is not None
+                ):
+                    discard(
+                        dict(pending_call.arguments),
+                        ToolApprovalResolutionContext(
+                            actor_id=actor,
+                            session_id=session_id,
+                            call_id=pending_call.call_id,
+                            tool_name=pending_call.effective_tool_name,
+                        ),
+                    )
                 yield RuntimeToolPermissionResolved(
                     call_id=pending_call.call_id,
                     tool_name=pending_call.effective_tool_name,
@@ -3385,6 +3429,8 @@ class ModelToolLoop:
                         _call_with_resolution(
                             pending_call,
                             resolution=resolution,
+                            actor_id=actor,
+                            session_id=session_id,
                             request_arguments=dict(pending_permission["arguments"]),
                         ),
                         *deferred_calls,

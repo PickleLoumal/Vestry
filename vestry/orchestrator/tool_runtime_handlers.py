@@ -989,7 +989,7 @@ def build_runtime_tool_handlers(
                         tool_def.evidence,
                         evidence_id_for_source=attribution_run.evidence_id_for_source,
                     )
-                    output = materialized.payload
+                    output = materialized.output
                 except Exception as exc:
                     outcome = _tool_failure_outcome(
                         _name,

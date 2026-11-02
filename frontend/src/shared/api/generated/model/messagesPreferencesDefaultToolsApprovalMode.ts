@@ -6,11 +6,10 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type ToolPreferenceApprovalMode =
-  | (typeof ToolPreferenceApprovalMode)[keyof typeof ToolPreferenceApprovalMode]
-  | null
+export type MessagesPreferencesDefaultToolsApprovalMode =
+  (typeof MessagesPreferencesDefaultToolsApprovalMode)[keyof typeof MessagesPreferencesDefaultToolsApprovalMode]
 
-export const ToolPreferenceApprovalMode = {
+export const MessagesPreferencesDefaultToolsApprovalMode = {
   auto: 'auto',
   prompt: 'prompt',
   writes: 'writes',

@@ -19,6 +19,7 @@ from vestry.postgres_decimal import decimal_quotient
 from vestry.postgres_relations import PostgresRelations
 from vestry.relational import filter_relation
 from vestry.vql.catalog import qualified_columns
+from vestry.vql.contracts import SetUnion, View
 from vestry.vql.metric_expression import ColumnExpression
 from vestry.vql.quantity_types import (
     aggregate_shape,
@@ -285,7 +286,7 @@ class NativePlan:
         )
         return self.nodes[name]
 
-    def captured_result(self, name, item, observations):
+    def captured_result(self, name, item, observations, *, fields=None):
         """A completed result is an immutable input, not another ledger read."""
         from vestry.vql.value_bindings import _column, cell_value
 
@@ -293,8 +294,13 @@ class NativePlan:
             "__row": (dt.string, [str(i) for i in range(len(item["rows"]))]),
             "__ordinal": (dt.int64, list(range(len(item["rows"])))),
         }
-        fields, schema, type_sources = {}, dict(item["columns"]), {}
-        for index, (field, shape) in enumerate(item["columns"].items()):
+        selected = {
+            field: shape
+            for field, shape in item["columns"].items()
+            if fields is None or field in fields
+        }
+        fields, schema, type_sources = {}, dict(selected), {}
+        for index, (field, shape) in enumerate(selected.items()):
             alias = fields[field] = f"f{index}"
             columns[alias] = _column(
                 [cell_value(row, field, observations) for row in item["rows"]], shape
@@ -1027,8 +1033,13 @@ class NativePlan:
                     distinct=False,
                 )
                 records = records.filter(records["__row"].notnull())
-                edges = records.select(result_row="__result_row", input_row="__row")
-                streams[f"edges_{name}_{parent}"] = edges
+                if isinstance(node.operation, SetUnion) or (
+                    isinstance(node.operation, View)
+                    and (node.operation.aggregates or node.operation.group_by)
+                ):
+                    streams[f"edges_{name}_{parent}"] = records.select(
+                        result_row="__result_row", input_row="__row"
+                    )
                 if parent not in complete:
                     # These are already filtered, typed parent records. A key
                     # semi-join would reread the unfiltered source at every edge.
@@ -1146,6 +1157,7 @@ class NativePlan:
                 read.relation,
                 index,
                 observations,
+                fields=read.fields,
             )
             coordinates[name] = {
                 raw["__row"]: row

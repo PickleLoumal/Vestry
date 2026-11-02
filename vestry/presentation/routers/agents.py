@@ -1550,7 +1550,7 @@ async def list_chat_artifacts(
             ),
         )
         for binding in bindings
-        if binding.source_id.startswith(("attachment:", "gmail-"))
+        if binding.source_id.startswith(("attachment:", "gmail-", "messages-image-"))
     ]
     for stored in artifacts:
         artifact = stored.artifact
@@ -1618,7 +1618,7 @@ async def read_chat_attachment_content(
     opened = await workspace_service.open_session_data_file(
         owner_id=current_user.actor,
         session_id=session_id,
-        source_id=attachment_id if attachment_id.startswith("gmail-") else f"attachment:{attachment_id}",
+        source_id=attachment_id if attachment_id.startswith(("gmail-", "messages-image-")) else f"attachment:{attachment_id}",
     )
     if opened is None:
         raise HTTPException(status_code=404, detail="Chat attachment not found")

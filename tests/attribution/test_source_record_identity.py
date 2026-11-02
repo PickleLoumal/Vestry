@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import json
 from copy import deepcopy
 
 import pytest
 
+from vestry.application.services.vql import build_catalog
 from vestry.attribution.anchors import value_anchor
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import EvidenceDraft
@@ -13,7 +13,6 @@ from vestry.attribution.run import AttributionRun
 from vestry.attribution.scope import scope_fingerprint
 from vestry.attribution.source_locator import resolve_source_locator_context
 from vestry.attribution.source_snapshot import ToolResultSnapshot
-from vestry.application.services.vql import build_catalog
 from vestry.orchestrator.tool_contract import ToolEvidenceSpec
 from vestry.orchestrator.tool_evidence_runtime import materialize_tool_evidence
 
@@ -62,12 +61,13 @@ def test_payment_detail_keeps_its_declared_occurrence_and_full_record_proof(nest
         "query_scope": {**scope, "scope_fingerprint": fingerprint},
     }
     attached = materialize_tool_evidence(
-        "vql", payload,
+        "vql",
+        payload,
         ToolEvidenceSpec(extractors=build_catalog(None).resolve("payment").extractors),
-    ).payload
+    )
     drafts = tuple(
-        EvidenceDraft.model_validate_json(json.dumps(item))
-        for item in attached["evidence"]
+        EvidenceDraft.model_validate_json(item.model_dump_json())
+        for item in attached.drafts
     )
     run = AttributionRun.open(run_id="record-run", session_id="record-session")
     handles = run.ingest_tool_result(

@@ -110,7 +110,8 @@ export interface StructuredStrategistRowProps {
   onToolPermissionDecision: (
     messageId: number,
     permission: NonNullable<ChatMessage['toolPermissions']>[number],
-    approved: boolean
+    approved: boolean,
+    answers?: Record<string, string>
   ) => Promise<void> | void
   onAskUserQuestionSubmit?: (
     messageId: number,
@@ -537,10 +538,10 @@ const ToolPermissionSection = ({
         <ToolPermissionCard
           key={permission.callId}
           permission={permission}
-          onDecision={(callId, approved) => {
+          onDecision={(callId, approved, answers) => {
             const nextPermission =
               toolPermissions.find((candidate) => candidate.callId === callId) ?? permission
-            return onToolPermissionDecision(messageId, nextPermission, approved)
+            return onToolPermissionDecision(messageId, nextPermission, approved, answers)
           }}
         />
       ))}

@@ -373,8 +373,13 @@ async def test_native_projected_outer_join_retains_immediate_records_and_nulls()
     async with relational_session() as session:
         result = await plan.execute(session, ["shown"])
     assert len(result["rows_shown"]) == 3
-    assert len(result["edges_joined_left"]) == 3
-    assert len(result["edges_joined_labels"]) == 2
+    assert {row["__left"] for row in result["rows_joined"]} == {
+        row["__row"] for row in result["rows_left"]
+    }
+    assert sum(row["__right"] is None for row in result["rows_joined"]) == 1
+    assert {
+        row["__right"] for row in result["rows_joined"] if row["__right"] is not None
+    } == {row["__row"] for row in result["rows_labels"]}
     assert sorted(row["id"] for row in result["rows_entries"]) == [1, 2]
     assert sorted(row["id"] for row in result["rows_labels"]) == [11, 12]
 
@@ -395,7 +400,10 @@ async def test_native_self_join_keeps_both_operand_occurrences():
     async with relational_session() as session:
         result = await plan.execute(session, ["pairs"])
     assert len(result["rows_pairs"]) == 4
-    assert len(result["edges_pairs_entries"]) == 8
+    identities = {row["__row"] for row in result["rows_entries"]}
+    assert {(row["__left"], row["__right"]) for row in result["rows_pairs"]} == {
+        (left, right) for left in identities for right in identities
+    }
     assert len(result["rows_entries"]) == 2
 
 

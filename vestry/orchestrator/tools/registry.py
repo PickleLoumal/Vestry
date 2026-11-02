@@ -96,12 +96,14 @@ def create_tool_registry(
 
     tool_defs.extend(make_analysis_tool_defs(analysis_workspace_service))
     from vestry.orchestrator.tools.gmail import make_gmail_tools
+    from vestry.orchestrator.tools.messages import make_messages_tools
     from vestry.orchestrator.tools.pdf import make_pdf_tool
     from vestry.orchestrator.tools.spreadsheets import make_spreadsheet_tool
 
     tool_defs.append(make_pdf_tool(analysis_workspace_service))
     tool_defs.append(make_spreadsheet_tool(analysis_workspace_service))
     tool_defs.extend(make_gmail_tools(analysis_workspace_service))
+    tool_defs.extend(make_messages_tools(analysis_workspace_service))
     from vestry.orchestrator.tools.vql import make_vql_proposal_tool
 
     tool_defs.append(

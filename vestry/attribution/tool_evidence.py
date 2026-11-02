@@ -47,6 +47,7 @@ from vestry.attribution.quantity_parser import (
     normalize_visible_unit,
     parse_visible_quantities,
 )
+from vestry.attribution.scope import FrozenScope, ScopePool
 
 _CURRENCY_UNITS = frozenset({"currency", "money"})
 _DURATION_UNITS = {
@@ -314,7 +315,8 @@ def canonical_tool_result_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
             key: value
             for key, value in payload.items()
             if key not in _NON_SOURCE_RESULT_KEYS
-        }
+        },
+        scope_pool=ScopePool(),
     )
 
 
@@ -380,6 +382,7 @@ def observation_to_evidence(
     *,
     source_revision: str,
     source_override: str | None = None,
+    scope_pool: ScopePool | None = None,
 ) -> EvidenceDraft:
     """Convert one extractor value into a strict, provenance-bearing draft."""
 
@@ -413,10 +416,7 @@ def observation_to_evidence(
     nested_metadata = value.metadata
     if isinstance(nested_metadata, Mapping):
         metadata.update(
-            {
-                str(key): canonical_tool_value(item)
-                for key, item in nested_metadata.items()
-            }
+            canonical_tool_value(nested_metadata, scope_pool=scope_pool or ScopePool())
         )
     if value.kind == "simulation":
         # Evidence kind describes the proof (observation or calculation), not
@@ -497,11 +497,13 @@ def observations_to_evidence(
     source_revision: str,
     source_override: str | None = None,
 ) -> tuple[EvidenceDraft, ...]:
+    scope_pool = ScopePool()
     return tuple(
         observation_to_evidence(
             value,
             source_revision=source_revision,
             source_override=source_override,
+            scope_pool=scope_pool,
         )
         for value in values
     )
@@ -547,6 +549,7 @@ def _presentation_transforms(
 
     presentations: list[QuantityPresentationTransform] = [
         _presentation_transform(
+            transform_id="pt_0",
             quantity=quantity,
             display_decimal=displayed,
             operation=operation,
@@ -570,6 +573,7 @@ def _presentation_transforms(
         seen.add(identity)
         presentations.append(
             _presentation_transform(
+                transform_id=f"pt_{len(presentations)}",
                 quantity=quantity,
                 display_decimal=alternative,
                 operation=(
@@ -585,6 +589,7 @@ def _presentation_transforms(
 
 def _presentation_transform(
     *,
+    transform_id: str,
     quantity: CanonicalQuantity,
     display_decimal: Decimal,
     operation: Literal["identity", "quantize"],
@@ -592,18 +597,7 @@ def _presentation_transform(
     notation_scale: Decimal,
     rounding_mode: Literal["ROUND_HALF_EVEN", "ROUND_HALF_UP"],
 ) -> QuantityPresentationTransform:
-    payload = "|".join(
-        (
-            format(quantity.decimal_value, "f"),
-            quantity.canonical_unit,
-            operation,
-            format(display_decimal, "f"),
-            format(quantum, "f"),
-            rounding_mode,
-            format(notation_scale, "f"),
-        )
-    )
-    transform_id = f"pt_{hashlib.sha256(payload.encode()).hexdigest()[:20]}"
+    # The ordinal is local to one evidence item's authorized display values.
     return QuantityPresentationTransform(
         transform_id=transform_id,
         operation=operation,
@@ -797,13 +791,25 @@ def _to_decimal(value: Any) -> Decimal:
     return decimal_value
 
 
-def canonical_tool_value(value: Any) -> Any:
+def canonical_tool_value(value: Any, *, scope_pool: ScopePool | None = None) -> Any:
     if value is None or isinstance(value, (str, int, bool)):
         return value
+    if scope_pool is not None and isinstance(value, FrozenScope):
+        return scope_pool.normalize(value, canonical_tool_value)
     if isinstance(value, Mapping):
-        return {str(key): canonical_tool_value(item) for key, item in value.items()}
+        result = {}
+        for key, item in value.items():
+            normalized = canonical_tool_value(item, scope_pool=scope_pool)
+            if (
+                scope_pool is not None
+                and str(key) == "scope_payload"
+                and isinstance(normalized, dict)
+            ):
+                normalized = scope_pool.intern(normalized)
+            result[str(key)] = normalized
+        return result
     if isinstance(value, (list, tuple)):
-        return [canonical_tool_value(item) for item in value]
+        return [canonical_tool_value(item, scope_pool=scope_pool) for item in value]
     if isinstance(value, Decimal):
         return format(value, "f")
     if isinstance(value, (datetime, date)):

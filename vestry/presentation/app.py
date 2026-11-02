@@ -58,6 +58,7 @@ from vestry.presentation.routers import (
     csv_imports,
     financial_missions,
     gmail,
+    messages,
     goals,
     health,
     installments,
@@ -429,6 +430,7 @@ def create_app() -> FastAPI:
     app.include_router(provider_credentials.router)
     app.include_router(chatgpt.router)
     app.include_router(gmail.router)
+    app.include_router(messages.router)
     app.include_router(csv_imports.router)
     app.include_router(landing.router, tags=["Landing"])
     app.include_router(landing.admin_router, tags=["Admin"])

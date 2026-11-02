@@ -51,6 +51,11 @@ describe('typed answer runtime contract', () => {
       evaluator_version: 'arrow-calendar-v1',
     }
     expect(FormulaRecordSchema.parse(formula)).toEqual(formula)
+    expect(FormulaRecordSchema.parse({ ...formula, timezone: 'Asia/Hong_Kong' })).toEqual({
+      ...formula,
+      timezone: 'Asia/Hong_Kong',
+    })
+    expect(FormulaRecordSchema.safeParse({ ...formula, timezone: 8 }).success).toBe(false)
     expect(FormulaRecordSchema.safeParse({ ...formula, unit: 'fiscal_year' }).success).toBe(false)
     expect(FormulaRecordSchema.safeParse({ ...formula, input_evidence_ids: [] }).success).toBe(false)
     expect(openApiContract.components.schemas.DateBucketDerivationDraft.properties.unit.enum).toContain(

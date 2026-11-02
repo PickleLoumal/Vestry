@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
 from datetime import datetime
 from decimal import Decimal
@@ -21,7 +21,11 @@ from vestry.attribution.contracts import (
     LiteralSemanticKey,
 )
 from vestry.attribution.financial_evidence import format_currency
-from vestry.attribution.scope import canonical_scope_payload, scope_fingerprint
+from vestry.attribution.scope import (
+    ScopePool,
+    canonical_scope_payload,
+    scope_fingerprint,
+)
 from vestry.attribution.source_locator import (
     canonical_observation_locator,
     resolve_source_locator_context,
@@ -61,6 +65,34 @@ def dependency_closure(required, inputs):
                 required.add(path)
                 pending.append(path)
     return required
+
+
+def observation_inputs(observations, path):
+    observation = observations[path]
+    if observation.derivation:
+        for operand in observation.derivation.inputs:
+            if operand.locator:
+                yield operand.locator
+    for locator in (observation.metadata or {}).get("state_input_locators", ()):
+        if locator in observations:
+            yield locator
+
+
+def contextual_observations(observations):
+    return {
+        path
+        for path, observation in observations.items()
+        if (
+            observation.kind == "context"
+            and not observation.literal
+            and observation.structured is None
+        )
+        or (
+            observation.metadata
+            and observation.metadata.get("count_source_locator")
+            and not observation.metadata.get("vql_result_locator")
+        )
+    }
 
 
 def bind_captured_evidence(bundle, evidence_id_for_source):
@@ -497,7 +529,48 @@ class CapturedSource:
             identity_at=identity_at,
         )
 
-    def bind(self, key, read, index, observations):
+    def bind(self, key, read, index, observations, *, fields=None):
+        relation_key = key
+        if fields is not None:
+            key = (*key, tuple(sorted(fields)))
+            columns = {
+                name: shape for name, shape in read.columns.items() if name in fields
+            }
+            for name in fields - columns.keys():
+                for prefix, shape in read.columns.items():
+                    declared = dynamic_value_schema(shape)
+                    if name.startswith(prefix + ".") and declared is not None:
+                        columns[name] = declared
+                        break
+            read = replace(read, columns=columns)
+        if key not in self.relations:
+            existing = next(
+                (
+                    item
+                    for cached_key, item in self.relations.items()
+                    if cached_key[: len(relation_key)] == relation_key
+                    and read.columns.keys() <= item["columns"].keys()
+                ),
+                None,
+            )
+            if existing is not None:
+                self.relations[key] = {
+                    **existing,
+                    "columns": {
+                        name: existing["columns"][name] for name in read.columns
+                    },
+                    "rows": [
+                        {
+                            **row,
+                            "cells": {
+                                name: path
+                                for name, path in row["cells"].items()
+                                if name in read.columns
+                            },
+                        }
+                        for row in existing["rows"]
+                    ],
+                }
         if key not in self.relations:
             self.relations[key] = _bind_relation(
                 read,
@@ -510,7 +583,14 @@ class CapturedSource:
             )
         item = self.relations[key]
         prefix = f"sources.{index}.data."
-        for observation in self.observations.values():
+        required = contextual_observations(self.observations)
+        required.update(path for row in item["rows"] for path in row["cells"].values())
+        dependency_closure(
+            required, lambda path: observation_inputs(self.observations, path)
+        )
+        for path, observation in self.observations.items():
+            if path not in required:
+                continue
             relocated = relocate_observation(observation, prefix)
             observations[relocated.locator] = relocated
         return {
@@ -559,7 +639,11 @@ def _bind_relation(read, data, scope, scope_hash, revision, identity_at, observa
         entity_id = f"{read.domain}:{revision}:{path}"
         cells = {}
         fields = (
-            [(read.element, record, *path.rsplit(".", 1))]
+            (
+                [(read.element, record, *path.rsplit(".", 1))]
+                if read.element in columns
+                else []
+            )
             if read.element
             else [
                 (field, value, path, source_field)
@@ -584,6 +668,8 @@ def _bind_relation(read, data, scope, scope_hash, revision, identity_at, observa
             ]
         )
         for coordinate in read.parents:
+            if coordinate.name not in columns and not coordinate.key:
+                continue
             field_name, parent_pattern, parent_field = (
                 coordinate.name,
                 coordinate.rows,
@@ -595,8 +681,11 @@ def _bind_relation(read, data, scope, scope_hash, revision, identity_at, observa
             value = resolve_source_locator_context(data, locator).value
             if coordinate.key and value is None:
                 raise ValueError(f"Missing parent coordinate: {field_name}")
-            fields.append((field_name, value, parent_path, parent_field))
+            if field_name in columns:
+                fields.append((field_name, value, parent_path, parent_field))
         for field_name, reference_field in read.column_references.items():
+            if field_name not in columns:
+                continue
             locator = record[reference_field]
             value = resolve_source_locator_context(data, locator).value
             owner_path, _, source_field = locator.rpartition(".")
@@ -890,45 +979,26 @@ def seal_result(output, observations):
         )
     required = {f"items.{name}.result_id" for name in items}
     # Frontier and availability remain proof inputs even for an empty result.
-    required.update(
-        path
-        for path, observation in observations.items()
-        if (
-            observation.kind == "context"
-            and not observation.literal
-            and observation.structured is None
-        )
-        or (
-            observation.metadata
-            and observation.metadata.get("count_source_locator")
-            and not observation.metadata.get("vql_result_locator")
-        )
-    )
+    required.update(contextual_observations(observations))
     for item in items.values():
         for row in item["rows"]:
             required.update(row["cells"].values())
 
-    def inputs(path):
-        observation = observations[path]
-        if observation.derivation:
-            for operand in observation.derivation.inputs:
-                if operand.locator:
-                    yield operand.locator
-        for locator in (observation.metadata or {}).get("state_input_locators", ()):
-            if locator in observations:
-                yield locator
-
-    dependency_closure(required, inputs)
+    dependency_closure(required, lambda path: observation_inputs(observations, path))
     selected = {
         path: observation
         for path, observation in observations.items()
         if path in required
     }
     _capture_calculations(output, selected)
-    output["observations"] = [
-        observation.model_dump(mode="json", exclude_none=True)
-        for observation in selected.values()
-    ]
+    scope_pool = ScopePool()
+    output["observations"] = []
+    for observation in selected.values():
+        record = observation.model_dump(mode="json", exclude_none=True)
+        metadata = record.get("metadata", {})
+        if isinstance(metadata.get("scope_payload"), dict):
+            metadata["scope_payload"] = scope_pool.intern(metadata["scope_payload"])
+        output["observations"].append(record)
     if "evidence_bindings" in output:
         output["evidence_bindings"] = {
             path: identity

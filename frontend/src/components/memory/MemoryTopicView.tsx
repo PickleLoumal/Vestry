@@ -4,7 +4,7 @@ import { WorkspacePageTitle } from '@/components/common/WorkspacePageTitle'
 import { useMemoryFile } from '@/hooks/useMemoryFiles'
 import type { WikiPage, WikiSource } from '@/shared/api/generated/model'
 import { remarkMemoryRevision } from './memoryMarkdownRevision'
-import { MemoryMarkdownRenderer } from './MemoryMarkdownRenderer'
+import { MemoryMarkdownLink, MemoryMarkdownRenderer } from './MemoryMarkdownRenderer'
 
 export function MemoryTopicHeading({ title, updatedAt }: { title: string; updatedAt?: string }) {
   return (
@@ -104,9 +104,9 @@ export function MemoryTopicBody({
               <sup>{children}</sup>
             </button>
           ) : (
-            <a {...props} href={href}>
+            <MemoryMarkdownLink {...props} href={href}>
               {children}
-            </a>
+            </MemoryMarkdownLink>
           ),
       }}
     >

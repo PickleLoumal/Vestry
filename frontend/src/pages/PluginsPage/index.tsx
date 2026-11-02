@@ -1,6 +1,8 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { PluginLogo } from '@/components/plugins/PluginLogo'
 import { GmailPluginActions } from './GmailPluginActions'
+import { MessagesPluginActions } from './MessagesPluginActions'
+import { PluginActionsMenu } from './PluginActionsMenu'
 import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
 import { VestrySearchInput } from '@/components/ui/VestrySearchInput'
 import {
@@ -10,8 +12,7 @@ import {
   Settings02Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { motion } from 'motion/react'
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { VESTRY_PLUGINS, type VestryPlugin, getVestryPlugin } from './catalog'
 import './PluginsPage.css'
@@ -19,8 +20,6 @@ import './PluginsPage.css'
 const BUTTON_BASE =
   'no-drag inline-flex cursor-interaction items-center justify-center gap-1 rounded-lg border whitespace-nowrap select-none focus:outline-none focus-visible:ring-1 focus-visible:ring-token-focus-border disabled:cursor-not-allowed disabled:opacity-40'
 const BUTTON_TOOLBAR = 'h-token-button-composer px-2 py-0 text-base leading-[18px]'
-const BUTTON_GHOST =
-  'border-transparent text-token-text-tertiary enabled:hover:bg-token-list-hover-background data-[state=open]:bg-token-list-hover-background'
 const BUTTON_PRIMARY =
   'border-token-border bg-token-foreground text-token-dropdown-background enabled:hover:bg-token-foreground/80'
 
@@ -31,16 +30,6 @@ function pluginPromptChatHref(plugin: VestryPlugin, prompt: string) {
     plugin: plugin.id,
   })
   return `/chat?${params.toString()}`
-}
-
-function MoreIcon() {
-  return (
-    <svg aria-hidden="true" className="size-5" fill="currentColor" viewBox="0 0 20 20">
-      <circle cx="4.5" cy="10" r="1.25" />
-      <circle cx="10" cy="10" r="1.25" />
-      <circle cx="15.5" cy="10" r="1.25" />
-    </svg>
-  )
 }
 
 function PromptArrowIcon() {
@@ -57,118 +46,30 @@ function PromptArrowIcon() {
   )
 }
 
-function FloatingMenu({
-  children,
-  label,
-  onClose,
-  width = 'w-44',
-}: { children: ReactNode; label: string; onClose: () => void; width?: string }) {
-  const menuRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const closeOnEscape = (event: KeyboardEvent) => event.key === 'Escape' && onClose()
-    const closeOutside = (event: PointerEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) onClose()
-    }
-    document.addEventListener('keydown', closeOnEscape)
-    document.addEventListener('pointerdown', closeOutside)
-    return () => {
-      document.removeEventListener('keydown', closeOnEscape)
-      document.removeEventListener('pointerdown', closeOutside)
-    }
-  }, [onClose])
-
-  return (
-    <motion.div
-      animate={{ opacity: 1, scale: 1, y: 0 }}
-      aria-label={label}
-      className={`absolute top-[calc(100%+4px)] right-0 z-50 ${width} origin-top-right rounded-xl border border-token-border bg-token-main-surface-primary p-1 shadow-lg`}
-      initial={{ opacity: 0, scale: 0.98, y: -2 }}
-      ref={menuRef}
-      role="menu"
-      transition={{ duration: 0.12, ease: 'easeOut' }}
-    >
-      {children}
-    </motion.div>
-  )
-}
-
-function MenuItem({
-  children,
-  icon,
-  onClick,
-}: { children: ReactNode; icon?: ReactNode; onClick: () => void }) {
-  return (
-    <button
-      className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-token-foreground hover:bg-token-list-hover-background"
-      onClick={onClick}
-      role="menuitem"
-      type="button"
-    >
-      {icon}
-      {children}
-    </button>
-  )
-}
-
 function PluginActions({ compact = false, plugin }: { compact?: boolean; plugin: VestryPlugin }) {
-  const [menuOpen, setMenuOpen] = useState(false)
   const navigate = useNavigate()
   const tryNow = () => navigate(pluginPromptChatHref(plugin, plugin.prompts[0]))
 
   if (plugin.id === 'gmail') return <GmailPluginActions compact={compact} onTry={tryNow} />
+  if (plugin.id === 'messages') return <MessagesPluginActions compact={compact} onTry={tryNow} />
 
-  if (compact) {
-    return (
-      // biome-ignore lint/a11y/useKeyWithClickEvents: this wrapper only prevents its nested native buttons from opening the parent card.
-      <div className="relative" onClick={(event) => event.stopPropagation()}>
-        <button
-          aria-label={`More actions for ${plugin.name}`}
-          className={`${BUTTON_BASE} ${BUTTON_GHOST} size-7 p-0`}
-          data-state={menuOpen ? 'open' : 'closed'}
-          onClick={() => setMenuOpen((value) => !value)}
-          type="button"
-        >
-          <MoreIcon />
-        </button>
-        {menuOpen ? (
-          <FloatingMenu label={`${plugin.name} actions`} onClose={() => setMenuOpen(false)}>
-            <MenuItem
-              icon={<HugeiconsIcon icon={BubbleChatIcon} size={16} strokeWidth={1.6} />}
-              onClick={tryNow}
-            >
-              Try now
-            </MenuItem>
-            <MenuItem
-              icon={<HugeiconsIcon icon={Settings02Icon} size={16} strokeWidth={1.6} />}
-              onClick={() => navigate(`/plugins/${plugin.id}`)}
-            >
-              Manage
-            </MenuItem>
-          </FloatingMenu>
-        ) : null}
-      </div>
-    )
-  }
+  const menu = (
+    <PluginActionsMenu
+      name={plugin.name}
+      compact={compact}
+      actions={compact ? [
+        { label: 'Try now', icon: <HugeiconsIcon icon={BubbleChatIcon} size={16} strokeWidth={1.6} />, onSelect: tryNow },
+        { label: 'Manage', icon: <HugeiconsIcon icon={Settings02Icon} size={16} strokeWidth={1.6} />, onSelect: () => navigate(`/plugins/${plugin.id}`) },
+      ] : [
+        { label: 'Open in Vestry', onSelect: () => navigate(plugin.appHref) },
+      ]}
+    />
+  )
+  if (compact) return menu
 
   return (
     <div className="flex items-center gap-2">
-      <div className="relative">
-        <button
-          aria-label={`More actions for ${plugin.name}`}
-          className={`${BUTTON_BASE} ${BUTTON_GHOST} size-8 p-0`}
-          data-state={menuOpen ? 'open' : 'closed'}
-          onClick={() => setMenuOpen((value) => !value)}
-          type="button"
-        >
-          <MoreIcon />
-        </button>
-        {menuOpen ? (
-          <FloatingMenu label={`${plugin.name} actions`} onClose={() => setMenuOpen(false)}>
-            <MenuItem onClick={() => navigate(plugin.appHref)}>Open in Vestry</MenuItem>
-          </FloatingMenu>
-        ) : null}
-      </div>
+      {menu}
       <button
         className={`${BUTTON_BASE} ${BUTTON_TOOLBAR} ${BUTTON_PRIMARY} gap-1.5 px-3`}
         onClick={tryNow}

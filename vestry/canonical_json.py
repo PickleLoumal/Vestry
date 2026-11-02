@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import math
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from functools import lru_cache
 from json.encoder import encode_basestring
 
@@ -103,7 +103,51 @@ def canonical_json_bytes(value: object) -> bytes:
 
 
 def canonical_json_hash(value: object) -> str:
-    return hashlib.sha256(canonical_json_bytes(value)).hexdigest()
+    # The digest consumes exactly the same canonical bytes without retaining
+    # the complete encoded graph alongside its model and JSON containers.
+    digest = hashlib.sha256()
+    chunks = []
+    size = 0
+    for chunk in _canonical_json_chunks(value):
+        chunks.append(chunk)
+        size += len(chunk)
+        if size >= 65536:
+            digest.update("".join(chunks).encode("utf-8"))
+            chunks.clear()
+            size = 0
+    if chunks:
+        digest.update("".join(chunks).encode("utf-8"))
+    return digest.hexdigest()
+
+
+def _canonical_json_chunks(value: object) -> Iterator[str]:
+    if isinstance(value, (list, tuple)):
+        yield "["
+        for index, item in enumerate(value):
+            if index:
+                yield ","
+            yield from _canonical_json_chunks(item)
+        yield "]"
+    elif isinstance(value, Mapping):
+        keys = tuple(value)
+        if any(not isinstance(key, str) for key in keys):
+            raise ValueError("canonical JSON objects must use string keys")
+        try:
+            ordered = _ordered_keys(keys)
+        except UnicodeEncodeError as exc:
+            raise ValueError(
+                "canonical JSON keys must contain only Unicode scalar values"
+            ) from exc
+        yield "{"
+        for index, (key, encoded_key) in enumerate(ordered):
+            if index:
+                yield ","
+            yield encoded_key
+            yield ":"
+            yield from _canonical_json_chunks(value[key])
+        yield "}"
+    else:
+        yield canonical_json_string(value)
 
 
 __all__ = ["canonical_json_bytes", "canonical_json_hash", "canonical_json_string"]

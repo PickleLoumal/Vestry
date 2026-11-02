@@ -705,6 +705,21 @@ describe('useAgentAnalyzeStream — tool permission', () => {
     ).toMatchObject({ status: 'allowed' })
   })
 
+  it('carries Messages reviewed fields and approval scope through the existing resolve transport', async () => {
+    const messagePermission = { ...permission, toolName: 'messages_send_message' }
+    const history = [{ ...strategistMessage(5, 'messages-x'), toolPermissions: [messagePermission] }]
+    const { result } = renderHook(() => useHarness({ chatHistory: history }), { wrapper })
+    await completeInitialReplay()
+    const answers = { mode: 'once', text: 'Reviewed message', recipients: '["+85211112222"]', attachments: '[]' }
+    await act(async () => {
+      await result.current.analyze.handleToolPermissionDecision(5, messagePermission, true, answers)
+    })
+    expect(lastOp()).toMatchObject({
+      method: 'vestry/toolPermission/resolve',
+      params: { callId: messagePermission.callId, approved: true, answers },
+    })
+  })
+
   it('keeps a permission pending when the resolution request fails', async () => {
     const history = [{ ...strategistMessage(5, 'int-x'), toolPermissions: [permission] }]
     const { result } = renderHook(() => useHarness({ chatHistory: history }), { wrapper })

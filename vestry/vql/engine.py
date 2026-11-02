@@ -203,7 +203,11 @@ class DomainQueryEngine:
                 cache[key] = capture_indices[source.capture_id]
             source, _reused = reads[key]
             items[query.name] = source.bind(
-                (read.domain, read.view), read, cache[key], observations
+                (read.domain, read.view),
+                read,
+                cache[key],
+                observations,
+                fields=prepared.fields,
             )
 
         output["reads"] = {
@@ -254,7 +258,9 @@ class DomainQueryEngine:
             native.source(name, source, compiled.schemas[name])
         captured = dict(output["items"])
         for name, item in captured.items():
-            native.captured_result(name, item, observations)
+            native.captured_result(
+                name, item, observations, fields=compiled.fields.get(name)
+            )
         errors, unavailable = [], set()
         for operation in compiled.operators:
             if any(

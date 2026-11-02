@@ -1862,6 +1862,15 @@ class SessionActor:
         if self._active_run_id == run_id:
             self._active_turn_finalizing = True
         try:
+            discard_approvals = getattr(
+                self._coordinator, "discard_tool_approvals_for_run", None
+            )
+            if callable(discard_approvals):
+                await discard_approvals(
+                    session_id=self.session_id,
+                    run_id=run_id,
+                    user_id=self.owner_user_id,
+                )
             await self._deliver_records(records)
         except BaseException:
             # The terminal/raw rows are already durable. Re-run the one
@@ -2041,6 +2050,7 @@ class SessionActor:
                     call_id=state.call_id,
                     actor=self.owner_user_id,
                     user_id=self.owner_user_id,
+                    run_id=state.run_id,
                 )
 
     async def _resolve_tool_permission(self, op: ToolPermissionOp) -> None:
@@ -2971,6 +2981,7 @@ class SessionActor:
                             call_id=state.call_id,
                             actor=self.owner_user_id,
                             user_id=self.owner_user_id,
+                            run_id=state.run_id,
                         )
             durable_states = tuple(live_durable_states)
             protected_run_ids = {

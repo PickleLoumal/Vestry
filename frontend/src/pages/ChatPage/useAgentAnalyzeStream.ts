@@ -31,7 +31,8 @@ interface UseAgentAnalyzeStreamResult {
   handleToolPermissionDecision: (
     messageId: number,
     permission: ToolPermissionState,
-    approved: boolean
+    approved: boolean,
+    answers?: Record<string, string>
   ) => Promise<void>
   handleAskUserQuestionSubmit: (
     messageId: number,
@@ -232,10 +233,11 @@ export function useAgentAnalyzeStream({
   // always present. Resolving is one correlated request — the same live
   // turn resumes and keeps streaming into the resident ingest; no re-run.
   const handleToolPermissionDecision = useCallback(
-    async (_messageId: number, permission: ToolPermissionState, approved: boolean) => {
+    async (_messageId: number, permission: ToolPermissionState, approved: boolean, answers?: Record<string, string>) => {
       await sendToolPermission({
         callId: permission.callId,
         approved,
+        ...(answers ? { answers } : {}),
       })
     },
     [sendToolPermission]

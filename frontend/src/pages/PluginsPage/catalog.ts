@@ -2,11 +2,13 @@ import budgetPreviewBackground from '@/assets/plugin-backgrounds/budget-preview.
 import goalPreviewBackground from '@/assets/plugin-backgrounds/goal-preview.png'
 import budgetPluginIcon from '@/assets/plugin-icons/budget-tool-mist-sage-fullbleed.png'
 import gmailPluginIcon from '@/assets/plugin-icons/gmail.png'
+import messagesPluginIcon from '@/assets/plugin-icons/messages.png'
 import goalPluginIcon from '@/assets/plugin-icons/goal-tool-ocean-blue-fullbleed.png'
 import pdfPluginIcon from '@/assets/plugin-icons/pdf-tool.png'
 import spreadsheetPluginIcon from '@/assets/plugin-icons/spreadsheets-tool.png'
 import budgetMetadata from '../../../../vestry/runtime/plugins/budget/plugin.json'
 import gmailMetadata from '../../../../vestry/runtime/plugins/gmail/plugin.json'
+import messagesMetadata from '../../../../vestry/runtime/plugins/messages/plugin.json'
 import goalMetadata from '../../../../vestry/runtime/plugins/goal/plugin.json'
 import pdfMetadata from '../../../../vestry/runtime/plugins/pdf/plugin.json'
 import spreadsheetsMetadata from '../../../../vestry/runtime/plugins/spreadsheets/plugin.json'
@@ -15,6 +17,7 @@ const pluginCatalog = {
   spreadsheets: spreadsheetsMetadata,
   pdf: pdfMetadata,
   gmail: gmailMetadata,
+  messages: messagesMetadata,
   goal: goalMetadata,
   budget: budgetMetadata,
 }
@@ -99,6 +102,25 @@ export const VESTRY_PLUGINS: readonly VestryPlugin[] = [
     appHref: '/plugins/gmail',
     logo: gmailPluginIcon,
     promptAccent: '#EA4335',
+    previewBackground: goalPreviewBackground,
+    skills: [],
+  },
+  {
+    ...pluginCatalog.messages,
+    description: 'Read, search, and send messages on your Mac.',
+    overview: 'Read, search, and send messages on your Mac.',
+    id: 'messages',
+    category: 'Communication',
+    developer: 'Vestry',
+    capabilities: ['Read', 'Search', 'Write'],
+    prompts: [
+      'Read my latest bank transaction messages',
+      'Find recent messages about payments',
+      'Summarize my most recent conversations',
+    ],
+    appHref: '/plugins/messages',
+    logo: messagesPluginIcon,
+    promptAccent: '#34a853',
     previewBackground: goalPreviewBackground,
     skills: [],
   },

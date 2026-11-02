@@ -64,6 +64,19 @@ const api = {
     }
   }> => ipcRenderer.invoke('app:info'),
 
+  openMessagesPrivacySettings: (): Promise<void> => ipcRenderer.invoke('messages:open-privacy-settings'),
+  onMessagesAccessGranted: (callback: () => void): (() => void) => {
+    const handler = () => callback()
+    ipcRenderer.on('messages:access-granted', handler)
+    return () => ipcRenderer.removeListener('messages:access-granted', handler)
+  },
+  onMessagesAccessError: (callback: () => void): (() => void) => {
+    const listener = () => callback()
+    ipcRenderer.on('messages:access-error', listener)
+    return () => ipcRenderer.removeListener('messages:access-error', listener)
+  },
+  openMessagesContactsSettings: (): Promise<void> => ipcRenderer.invoke('messages:open-contacts-settings'),
+
   getPerformanceSnapshot: (): Promise<DesktopPerformanceSnapshot> =>
     ipcRenderer.invoke('performance:snapshot'),
 

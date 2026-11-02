@@ -91,6 +91,12 @@
     "market_fx_rates",
     "market_macro_indicators",
     "market_quote_history",
+    "messages_count_message_activity",
+    "messages_find_chats",
+    "messages_read_image",
+    "messages_read_messages",
+    "messages_search_messages",
+    "messages_send_message",
     "pdf_read",
     "spreadsheet_read",
     "tool_result_fetch",
@@ -128,6 +134,12 @@
     "market_fx_rates",
     "market_macro_indicators",
     "market_quote_history",
+    "messages_count_message_activity",
+    "messages_find_chats",
+    "messages_read_image",
+    "messages_read_messages",
+    "messages_search_messages",
+    "messages_send_message",
     "pdf_read",
     "spreadsheet_read",
     "tool_result_fetch",
@@ -3425,6 +3437,596 @@
       "aliases": [],
       "catalog": {
         "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "messages",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:2a0d2caf061fb2aa712c48fc458aebf761c2c45b6072929d79161ba8e4695001",
+        "tool_ref": "messages_count_message_activity@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "read",
+        "collapse_kind": "default",
+        "group": "messages",
+        "interaction_kind": "none",
+        "result_kind": "text",
+        "result_surface": "work",
+        "user_facing_name": "Count message activity"
+      },
+      "evidence": {
+        "default_summary": "Messages source",
+        "extractors": [
+          "messages_evidence"
+        ],
+        "source_override": "document"
+      },
+      "is_native": false,
+      "name": "messages_count_message_activity",
+      "permission": {
+        "decision": "deny",
+        "reason": "messages_desktop_required",
+        "rule_id": "messages_desktop_required"
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "full",
+        "never_persist": false,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Count Messages activity over time, either overall or per chat. Returns total message counts split into sent and received, optionally grouped by calendar interval. When the request names specific chats or people, first resolve the intended chats with find_chats, then pass the returned chat_guid values as chat_guids. Set breakdown to overall for combined activity or chat for ranked per-chat activity. When more chats are available, the response includes next_cursor; pass that value as cursor in the next count_message_activity call with the original filter arguments. If from or to was originally omitted, continue omitting it. Every counts_by_bucket object contains total, sent, and received arrays aligned by index with buckets, including intervals with no activity.",
+        "name": "messages_count_message_activity",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "breakdown": {
+              "default": "overall",
+              "description": "Return combined overall activity or ranked, paginated per-chat activity.",
+              "enum": [
+                "overall",
+                "chat"
+              ],
+              "type": "string"
+            },
+            "chat_guids": {
+              "description": "Optional stable chat_guid values for existing chats. When provided, counts only those chats.",
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "type": "array"
+            },
+            "chat_limit": {
+              "description": "For chat breakdowns, sets the maximum number of chats per page; defaults to 20.",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "chat_type": {
+              "description": "Optional chat type filter. Omit to include both direct and group chats.",
+              "enum": [
+                "direct",
+                "group"
+              ],
+              "type": "string"
+            },
+            "cursor": {
+              "description": "The next_cursor returned by the preceding count_message_activity response. Use it unchanged to retrieve the next chat page, with the same from, to, interval, chat_type, chat_guids, breakdown, and rank_by values.",
+              "minLength": 1,
+              "type": "string"
+            },
+            "from": {
+              "description": "Include activity at or after this ISO-8601 date-time. Omit to begin at the oldest matching activity.",
+              "format": "date-time",
+              "type": "string"
+            },
+            "interval": {
+              "default": "total",
+              "description": "Calendar interval for buckets. total returns one bucket for a nonempty range; weeks begin Monday.",
+              "enum": [
+                "total",
+                "day",
+                "week",
+                "month",
+                "year"
+              ],
+              "type": "string"
+            },
+            "rank_by": {
+              "description": "For chat breakdowns, rank chats by total, sent, or received message count; defaults to total.",
+              "enum": [
+                "total",
+                "sent",
+                "received"
+              ],
+              "type": "string"
+            },
+            "to": {
+              "description": "Include activity before this ISO-8601 date-time. Omit to end at the first request's current time.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "messages",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:26d4bbcac57a71c92192135c6dbf7e2d24f4c60f780d6d82f9755dfe0418afdc",
+        "tool_ref": "messages_find_chats@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "search",
+        "collapse_kind": "default",
+        "group": "messages",
+        "interaction_kind": "none",
+        "result_kind": "text",
+        "result_surface": "work",
+        "user_facing_name": "Find chats"
+      },
+      "evidence": {
+        "default_summary": "Messages source",
+        "extractors": [
+          "messages_evidence"
+        ],
+        "source_override": "document"
+      },
+      "is_native": false,
+      "name": "messages_find_chats",
+      "permission": {
+        "decision": "deny",
+        "reason": "messages_desktop_required",
+        "rule_id": "messages_desktop_required"
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "full",
+        "never_persist": false,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Find recent Messages chats by participant, chat name, date range, or unread status. When multiple participants are provided, every participant must belong to the chat. Returns each chat's unread_count and stable chat_guid for reuse with read_messages, search_messages, send_message, and count_message_activity. Within each response, each chats[].participants item references a participants[].local_ref.",
+        "name": "messages_find_chats",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "exact_participants": {
+              "default": false,
+              "description": "When true, requires participants and matches only chats containing exactly those participants. When false, chats may include additional participants.",
+              "type": "boolean"
+            },
+            "from": {
+              "description": "Include messages at or after this ISO-8601 date-time.",
+              "format": "date-time",
+              "type": "string"
+            },
+            "limit": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "name": {
+              "description": "Exact or partial chat name, such as a named group chat.",
+              "type": "string"
+            },
+            "participants": {
+              "description": "Names, phone numbers, or email addresses that must all participate in the chat. Names are resolved using macOS Contacts.",
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 20,
+              "type": "array"
+            },
+            "to": {
+              "description": "Include messages before this ISO-8601 date-time.",
+              "format": "date-time",
+              "type": "string"
+            },
+            "unread_only": {
+              "default": false,
+              "description": "When true, return only chats with unread messages.",
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "messages",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:413942297ebaabea33de243c8d813a0c13522dc8c8880f5926a96206e9806441",
+        "tool_ref": "messages_read_image@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "read",
+        "collapse_kind": "default",
+        "group": "messages",
+        "interaction_kind": "none",
+        "result_kind": "text",
+        "result_surface": "work",
+        "user_facing_name": "Read image"
+      },
+      "evidence": {
+        "default_summary": "Messages source",
+        "extractors": [
+          "messages_evidence"
+        ],
+        "source_override": "document"
+      },
+      "is_native": false,
+      "name": "messages_read_image",
+      "permission": {
+        "decision": "deny",
+        "reason": "messages_desktop_required",
+        "rule_id": "messages_desktop_required"
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "full",
+        "never_persist": false,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Read an image attachment returned by read_messages or search_messages. Returns the image, which may be resized or compressed to limit transfer size.",
+        "name": "messages_read_image",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "description": "The id from an attachment object returned by read_messages or search_messages.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "messages",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:532d5b5b897ddad1cf3e9e55a7d492a0fb04431221861e63e5b8b951bc57c384",
+        "tool_ref": "messages_read_messages@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "read",
+        "collapse_kind": "default",
+        "group": "messages",
+        "interaction_kind": "none",
+        "result_kind": "text",
+        "result_surface": "work",
+        "user_facing_name": "Read messages"
+      },
+      "evidence": {
+        "default_summary": "Messages source",
+        "extractors": [
+          "messages_evidence"
+        ],
+        "source_override": "document"
+      },
+      "is_native": false,
+      "name": "messages_read_messages",
+      "permission": {
+        "decision": "deny",
+        "reason": "messages_desktop_required",
+        "rule_id": "messages_desktop_required"
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "full",
+        "never_persist": false,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Read messages from one exact chat, newest first. If the intended chat's chat_guid is already available, use it directly. This tool returns one page of messages at a time. When more messages are available, the response includes next_cursor; pass that value as cursor in the next read_messages call. Within each response, each messages[].chat references a chats[].local_ref, and each messages[].sender references a senders[].local_ref or is me (the current user) or unknown; do not reuse local_ref mappings across responses. Messages may include attachment metadata, but not attachment contents. Unread messages include is_unread: true.",
+        "name": "messages_read_messages",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "chat_guid": {
+              "description": "The stable chat_guid of the chat.",
+              "type": "string"
+            },
+            "cursor": {
+              "description": "The next_cursor returned by the preceding read_messages response. Use it unchanged to read the next page, with the same chat_guid, from, to, and unread_only values.",
+              "minLength": 1,
+              "type": "string"
+            },
+            "from": {
+              "description": "Include messages at or after this ISO-8601 date-time.",
+              "format": "date-time",
+              "type": "string"
+            },
+            "limit": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "to": {
+              "description": "Include messages before this ISO-8601 date-time.",
+              "format": "date-time",
+              "type": "string"
+            },
+            "unread_only": {
+              "default": false,
+              "description": "When true, return only unread messages.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "chat_guid"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "messages",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:e707418dac17d77cb3b3b6d62b3296432d9018148d8e68dd6be2ae88cfa5d259",
+        "tool_ref": "messages_search_messages@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "search",
+        "collapse_kind": "default",
+        "group": "messages",
+        "interaction_kind": "none",
+        "result_kind": "text",
+        "result_surface": "work",
+        "user_facing_name": "Search messages"
+      },
+      "evidence": {
+        "default_summary": "Messages source",
+        "extractors": [
+          "messages_evidence"
+        ],
+        "source_override": "document"
+      },
+      "is_native": false,
+      "name": "messages_search_messages",
+      "permission": {
+        "decision": "deny",
+        "reason": "messages_desktop_required",
+        "rule_id": "messages_desktop_required"
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "full",
+        "never_persist": false,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Search message-body text, newest first. Narrow large histories with chat_guids, participants, or ISO-8601 date filters. This tool returns one page of messages at a time. When more messages are available, the response includes next_cursor; pass that value as cursor in the next search_messages call. Each response's chats[] items include a stable chat_guid for reuse with read_messages and send_message. Within each response, each messages[].chat references a chats[].local_ref, and each messages[].sender references a senders[].local_ref or is me (the current user) or unknown; do not reuse local_ref mappings across responses. Messages may include attachment metadata, but not attachment contents. Unread messages include is_unread: true.",
+        "name": "messages_search_messages",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "chat_guids": {
+              "description": "Optional stable chat_guid values for existing chats. When provided, searches only those chats.",
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 20,
+              "type": "array"
+            },
+            "cursor": {
+              "description": "The next_cursor returned by the preceding search_messages response. Use it unchanged to retrieve the next page, with the same text, chat_guids, participants, exact_participants, from, and to values.",
+              "minLength": 1,
+              "type": "string"
+            },
+            "exact_participants": {
+              "default": false,
+              "description": "When true, requires participants and matches only chats containing exactly those participants. When false, chats may include additional participants.",
+              "type": "boolean"
+            },
+            "from": {
+              "description": "Include messages at or after this ISO-8601 date-time.",
+              "format": "date-time",
+              "type": "string"
+            },
+            "limit": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "participants": {
+              "description": "Optional names, phone numbers, or email addresses that must all participate in matched chats. Names are resolved using macOS Contacts.",
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 20,
+              "type": "array"
+            },
+            "text": {
+              "description": "Case-insensitive text to find in message bodies.",
+              "minLength": 1,
+              "type": "string"
+            },
+            "to": {
+              "description": "Include messages before this ISO-8601 date-time.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "messages",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:52b2741aef67feaaf14f5f835774d63159c19d37e829774847ec3d221049d6f0",
+        "tool_ref": "messages_send_message@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
+        "collapse_kind": "default",
+        "group": "messages",
+        "interaction_kind": "none",
+        "result_kind": "text",
+        "result_surface": "work",
+        "user_facing_name": "Send message"
+      },
+      "evidence": {
+        "default_summary": "Messages source",
+        "extractors": [
+          "messages_evidence"
+        ],
+        "source_override": "document"
+      },
+      "is_native": false,
+      "name": "messages_send_message",
+      "permission": {
+        "decision": "deny",
+        "reason": "messages_desktop_required",
+        "rule_id": "messages_desktop_required"
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "full",
+        "never_persist": false,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Send text, local file attachments, or both. Provide exactly one of chat_guid or recipients. The user may edit the message before approving, indicated by user_edited. Reactions, edits, and unsends are unsupported; use the Computer Use plugin for those UI operations.",
+        "name": "messages_send_message",
+        "parameters": {
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "text"
+              ]
+            },
+            {
+              "required": [
+                "attachments"
+              ]
+            }
+          ],
+          "oneOf": [
+            {
+              "required": [
+                "chat_guid"
+              ]
+            },
+            {
+              "required": [
+                "recipients"
+              ]
+            }
+          ],
+          "properties": {
+            "attachments": {
+              "description": "Optional absolute paths to local files to attach. Directories are unsupported.",
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 10,
+              "minItems": 1,
+              "type": "array"
+            },
+            "chat_guid": {
+              "description": "The stable chat_guid of an existing direct or group chat.",
+              "type": "string"
+            },
+            "recipients": {
+              "description": "One or more names, phone numbers, or email addresses. One recipient targets a direct chat; multiple recipients target an existing chat with exactly those participants or a new group chat.",
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "type": "array"
+            },
+            "text": {
+              "description": "Optional plain-text message to send.",
+              "maxLength": 10000,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
         "exposure": "direct",
         "namespace": "documents",
         "permission_class": "read",
@@ -3863,7 +4465,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:2e5870ffd67cece7563457bf1cd8b6faa07e2249e348827f968a725d62061b35",
+        "schema_digest": "sha256:baad15334d9048e6cd6c587e0a48322a6b85c17a67be3f49038da9862edc7294",
         "tool_ref": "vql_propose@1"
       },
       "display": {
@@ -5957,6 +6559,11 @@
               "title": "GoalPriority",
               "type": "string"
             },
+            "Identifier": {
+              "description": "Local expression identifier: start with a letter or underscore; continue with letters, digits or underscores.",
+              "pattern": "^[^\\W\\d]\\w*$",
+              "type": "string"
+            },
             "InstallmentAmountBasis": {
               "description": "Meaning of the user-supplied installment amount.",
               "enum": [
@@ -5979,6 +6586,10 @@
               "type": "string"
             },
             "JsonValue": {},
+            "SourceAddress": {
+              "type": "string",
+              "x-python-type": "str | vestry.vql.sdk.ledger_client.references.SourceReference"
+            },
             "SubscriptionCreateChange": {
               "additionalProperties": false,
               "properties": {
@@ -6878,17 +7489,6 @@
           },
           "anyOf": [
             {
-              "$defs": {
-                "Identifier": {
-                  "description": "Local expression identifier: start with a letter or underscore; continue with letters, digits or underscores.",
-                  "pattern": "^[^\\W\\d]\\w*$",
-                  "type": "string"
-                },
-                "SourceAddress": {
-                  "type": "string",
-                  "x-python-type": "str | vestry.vql.sdk.ledger_client.references.SourceReference"
-                }
-              },
               "additionalProperties": false,
               "description": "Record one or many journal transactions with booking-time category history.",
               "properties": {
@@ -6940,17 +7540,6 @@
               "type": "object"
             },
             {
-              "$defs": {
-                "Identifier": {
-                  "description": "Local expression identifier: start with a letter or underscore; continue with letters, digits or underscores.",
-                  "pattern": "^[^\\W\\d]\\w*$",
-                  "type": "string"
-                },
-                "SourceAddress": {
-                  "type": "string",
-                  "x-python-type": "str | vestry.vql.sdk.ledger_client.references.SourceReference"
-                }
-              },
               "additionalProperties": false,
               "description": "Revise an identified posted transaction against its journal revision.",
               "properties": {
@@ -7009,17 +7598,6 @@
               "type": "object"
             },
             {
-              "$defs": {
-                "Identifier": {
-                  "description": "Local expression identifier: start with a letter or underscore; continue with letters, digits or underscores.",
-                  "pattern": "^[^\\W\\d]\\w*$",
-                  "type": "string"
-                },
-                "SourceAddress": {
-                  "type": "string",
-                  "x-python-type": "str | vestry.vql.sdk.ledger_client.references.SourceReference"
-                }
-              },
               "additionalProperties": false,
               "description": "Manage account metadata and lifecycle. Opening balance is distinct from current balance.",
               "properties": {
@@ -7075,17 +7653,6 @@
               "type": "object"
             },
             {
-              "$defs": {
-                "Identifier": {
-                  "description": "Local expression identifier: start with a letter or underscore; continue with letters, digits or underscores.",
-                  "pattern": "^[^\\W\\d]\\w*$",
-                  "type": "string"
-                },
-                "SourceAddress": {
-                  "type": "string",
-                  "x-python-type": "str | vestry.vql.sdk.ledger_client.references.SourceReference"
-                }
-              },
               "additionalProperties": false,
               "description": "Reconcile current native account balances to dated targets.",
               "properties": {
@@ -7142,17 +7709,6 @@
               "type": "object"
             },
             {
-              "$defs": {
-                "Identifier": {
-                  "description": "Local expression identifier: start with a letter or underscore; continue with letters, digits or underscores.",
-                  "pattern": "^[^\\W\\d]\\w*$",
-                  "type": "string"
-                },
-                "SourceAddress": {
-                  "type": "string",
-                  "x-python-type": "str | vestry.vql.sdk.ledger_client.references.SourceReference"
-                }
-              },
               "additionalProperties": false,
               "description": "Apply the immutable history reconstruction preview while preserving current balances.",
               "properties": {
@@ -7201,17 +7757,6 @@
               "type": "object"
             },
             {
-              "$defs": {
-                "Identifier": {
-                  "description": "Local expression identifier: start with a letter or underscore; continue with letters, digits or underscores.",
-                  "pattern": "^[^\\W\\d]\\w*$",
-                  "type": "string"
-                },
-                "SourceAddress": {
-                  "type": "string",
-                  "x-python-type": "str | vestry.vql.sdk.ledger_client.references.SourceReference"
-                }
-              },
               "additionalProperties": false,
               "description": "Manage category definitions and lifecycle and preserve historical category ancestry.",
               "properties": {
@@ -7281,17 +7826,6 @@
               "type": "object"
             },
             {
-              "$defs": {
-                "Identifier": {
-                  "description": "Local expression identifier: start with a letter or underscore; continue with letters, digits or underscores.",
-                  "pattern": "^[^\\W\\d]\\w*$",
-                  "type": "string"
-                },
-                "SourceAddress": {
-                  "type": "string",
-                  "x-python-type": "str | vestry.vql.sdk.ledger_client.references.SourceReference"
-                }
-              },
               "additionalProperties": false,
               "description": "Pay an identified card statement from an asset funding account.",
               "properties": {
@@ -7415,17 +7949,6 @@
               "type": "object"
             },
             {
-              "$defs": {
-                "Identifier": {
-                  "description": "Local expression identifier: start with a letter or underscore; continue with letters, digits or underscores.",
-                  "pattern": "^[^\\W\\d]\\w*$",
-                  "type": "string"
-                },
-                "SourceAddress": {
-                  "type": "string",
-                  "x-python-type": "str | vestry.vql.sdk.ledger_client.references.SourceReference"
-                }
-              },
               "additionalProperties": false,
               "description": "Close, reopen or change carry-forward treatment of a card statement.",
               "properties": {
@@ -7501,17 +8024,6 @@
               "type": "object"
             },
             {
-              "$defs": {
-                "Identifier": {
-                  "description": "Local expression identifier: start with a letter or underscore; continue with letters, digits or underscores.",
-                  "pattern": "^[^\\W\\d]\\w*$",
-                  "type": "string"
-                },
-                "SourceAddress": {
-                  "type": "string",
-                  "x-python-type": "str | vestry.vql.sdk.ledger_client.references.SourceReference"
-                }
-              },
               "additionalProperties": false,
               "description": "Replace a complete monthly budget snapshot.",
               "properties": {
@@ -7597,17 +8109,6 @@
               "type": "object"
             },
             {
-              "$defs": {
-                "Identifier": {
-                  "description": "Local expression identifier: start with a letter or underscore; continue with letters, digits or underscores.",
-                  "pattern": "^[^\\W\\d]\\w*$",
-                  "type": "string"
-                },
-                "SourceAddress": {
-                  "type": "string",
-                  "x-python-type": "str | vestry.vql.sdk.ledger_client.references.SourceReference"
-                }
-              },
               "additionalProperties": false,
               "description": "Create, update or delete subscriptions. One update combines metadata, schedule and active state.",
               "properties": {
@@ -7683,17 +8184,6 @@
               "type": "object"
             },
             {
-              "$defs": {
-                "Identifier": {
-                  "description": "Local expression identifier: start with a letter or underscore; continue with letters, digits or underscores.",
-                  "pattern": "^[^\\W\\d]\\w*$",
-                  "type": "string"
-                },
-                "SourceAddress": {
-                  "type": "string",
-                  "x-python-type": "str | vestry.vql.sdk.ledger_client.references.SourceReference"
-                }
-              },
               "additionalProperties": false,
               "description": "Create contractual installment terms with explicit amount and fee bases.",
               "properties": {
@@ -7924,17 +8414,6 @@
               "type": "object"
             },
             {
-              "$defs": {
-                "Identifier": {
-                  "description": "Local expression identifier: start with a letter or underscore; continue with letters, digits or underscores.",
-                  "pattern": "^[^\\W\\d]\\w*$",
-                  "type": "string"
-                },
-                "SourceAddress": {
-                  "type": "string",
-                  "x-python-type": "str | vestry.vql.sdk.ledger_client.references.SourceReference"
-                }
-              },
               "additionalProperties": false,
               "description": "Create or revise a factor-based goal definition; funding is optional and separate.",
               "properties": {
@@ -7987,17 +8466,6 @@
               "type": "object"
             },
             {
-              "$defs": {
-                "Identifier": {
-                  "description": "Local expression identifier: start with a letter or underscore; continue with letters, digits or underscores.",
-                  "pattern": "^[^\\W\\d]\\w*$",
-                  "type": "string"
-                },
-                "SourceAddress": {
-                  "type": "string",
-                  "x-python-type": "str | vestry.vql.sdk.ledger_client.references.SourceReference"
-                }
-              },
               "additionalProperties": false,
               "description": "Transition a goal lifecycle against its current operational state.",
               "properties": {
@@ -8084,17 +8552,6 @@
               "type": "object"
             },
             {
-              "$defs": {
-                "Identifier": {
-                  "description": "Local expression identifier: start with a letter or underscore; continue with letters, digits or underscores.",
-                  "pattern": "^[^\\W\\d]\\w*$",
-                  "type": "string"
-                },
-                "SourceAddress": {
-                  "type": "string",
-                  "x-python-type": "str | vestry.vql.sdk.ledger_client.references.SourceReference"
-                }
-              },
               "additionalProperties": false,
               "description": "Bind, rebind or unbind a goal funding plan.",
               "properties": {
@@ -8149,17 +8606,6 @@
               "type": "object"
             },
             {
-              "$defs": {
-                "Identifier": {
-                  "description": "Local expression identifier: start with a letter or underscore; continue with letters, digits or underscores.",
-                  "pattern": "^[^\\W\\d]\\w*$",
-                  "type": "string"
-                },
-                "SourceAddress": {
-                  "type": "string",
-                  "x-python-type": "str | vestry.vql.sdk.ledger_client.references.SourceReference"
-                }
-              },
               "additionalProperties": false,
               "description": "Contribute or release goal funds with explicit settlement terms.",
               "properties": {
@@ -8211,17 +8657,6 @@
               "type": "object"
             },
             {
-              "$defs": {
-                "Identifier": {
-                  "description": "Local expression identifier: start with a letter or underscore; continue with letters, digits or underscores.",
-                  "pattern": "^[^\\W\\d]\\w*$",
-                  "type": "string"
-                },
-                "SourceAddress": {
-                  "type": "string",
-                  "x-python-type": "str | vestry.vql.sdk.ledger_client.references.SourceReference"
-                }
-              },
               "additionalProperties": false,
               "description": "Archive a goal and return its funded balances through the domain action.",
               "properties": {

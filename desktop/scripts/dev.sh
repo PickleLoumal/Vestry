@@ -8,7 +8,7 @@ REPO_ROOT="$(cd "$DESKTOP_DIR/.." && pwd)"
 API_PORT="${VESTRY_DESKTOP_API_PORT:-8642}"
 DATA_HOME="${HOME}/Library/Application Support/Vestry-Dev"
 RENDERER_HOST="${VESTRY_DESKTOP_RENDERER_HOST:-localhost}"
-REQUESTED_RENDERER_PORT="${VESTRY_DESKTOP_RENDERER_PORT:-5173}"
+RENDERER_PORT="${VESTRY_DESKTOP_RENDERER_PORT:-5173}"
 RENDERER_PATH="${VESTRY_DESKTOP_RENDERER_PATH:-/quant}"
 DESKTOP_STARTUP_TOKEN_FILE="${HOME}/Library/Application Support/Vestry-Dev/desktop_startup_token"
 if [[ "$RENDERER_PATH" != /* ]]; then
@@ -25,6 +25,15 @@ if [[ "${VESTRY_DESKTOP_DEV_RUNTIME_LOCKED:-}" != "1" ]]; then
     "$SCRIPT_DIR/dev.sh" \
     "$@"
 fi
+
+# Keep the renderer origin stable: Supabase and onboarding state are scoped to
+# this origin. An occupied port must not silently select another login store.
+if lsof -nP -iTCP:"${RENDERER_PORT}" -sTCP:LISTEN -t >/dev/null 2>&1; then
+  echo "Renderer port ${RENDERER_PORT} is already in use. Stop its existing server before restarting Vestry; the renderer port will not be changed automatically." >&2
+  exit 1
+fi
+
+bash "$SCRIPT_DIR/prepare-messages-access.sh"
 
 vite_pid=""
 
@@ -69,34 +78,18 @@ renderer_ready() {
   curl -fsS --max-time 2 "${RENDERER_ORIGIN}/" >/dev/null 2>&1
 }
 
-pick_renderer_port() {
-  local candidate
-  for candidate in $(seq "$REQUESTED_RENDERER_PORT" $((REQUESTED_RENDERER_PORT + 20))); do
-    local origin="http://${RENDERER_HOST}:${candidate}"
-    if ! curl -fsS --max-time 1 "${origin}/" >/dev/null 2>&1; then
-      echo "$candidate"
-      return 0
-    fi
-  done
-  return 1
-}
-
-RENDERER_PORT="$(pick_renderer_port)"
 RENDERER_ORIGIN="http://${RENDERER_HOST}:${RENDERER_PORT}"
 RENDERER_URL="${RENDERER_ORIGIN}${RENDERER_PATH}"
-
-if [[ "$RENDERER_PORT" != "$REQUESTED_RENDERER_PORT" ]]; then
-  echo "Renderer port ${REQUESTED_RENDERER_PORT} is already in use; using ${RENDERER_PORT}"
-fi
 
 echo "Starting Vite renderer at ${RENDERER_ORIGIN}"
 (
   cd "$REPO_ROOT/frontend"
+  exec env \
     VITE_VESTRY_RUNTIME_MODE=local_app \
     VITE_LOCAL_API_URL="http://127.0.0.1:${API_PORT}" \
     VESTRY_ADMIN_PROXY_TARGET="http://127.0.0.1:${API_PORT}" \
     VESTRY_DESKTOP_STARTUP_TOKEN_FILE="$DESKTOP_STARTUP_TOKEN_FILE" \
-    npm run dev -- --host "$RENDERER_HOST" --port "$RENDERER_PORT" --strictPort
+    node "$REPO_ROOT/frontend/node_modules/vite/bin/vite.js" --host "$RENDERER_HOST" --port "$RENDERER_PORT" --strictPort
 ) &
 vite_pid="$!"
 
@@ -121,4 +114,4 @@ cd "$DESKTOP_DIR"
 VESTRY_DESKTOP_DEV=1 \
   VESTRY_DESKTOP_API_PORT="$API_PORT" \
   VESTRY_DESKTOP_RENDERER_URL="$RENDERER_URL" \
-  npx tsup --watch src --onSuccess "electron ."
+  npx tsup --watch src --onSuccess "node scripts/launch-dev-electron.cjs"

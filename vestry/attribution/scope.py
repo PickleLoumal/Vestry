@@ -7,6 +7,8 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from sqlalchemy.util import immutabledict
+
 from vestry.attribution.contracts import QUANTITY_SEMANTIC_ROLES
 
 _UNSCOPED_PARAMETER_ROLES = frozenset(
@@ -60,6 +62,75 @@ def _scope_json(scope: Mapping[str, Any]) -> bytes:
 def canonical_scope_payload(scope: Mapping[str, Any]) -> dict[str, Any]:
     """Return the exact JSON object whose identity is fingerprinted."""
     return json.loads(_scope_json(scope))
+
+
+class _ScopeList(list):
+    """Read-only JSON array; preserve list equality and serializer behavior."""
+
+    def _immutable(self, *_args, **_kwargs):
+        raise TypeError("analysis scope is immutable")
+
+    __setitem__ = __delitem__ = __iadd__ = __imul__ = _immutable
+    append = clear = extend = insert = pop = remove = reverse = sort = _immutable
+
+    def __deepcopy__(self, memo):
+        return self
+
+
+class FrozenScope(immutabledict):
+    """Marker for scopes deeply frozen by ScopePool, including nested arrays."""
+
+
+class ScopePool:
+    """Own equal, deeply immutable scopes for one materialization batch.
+
+    Full canonical bytes are the key, not an unverified supplied fingerprint.
+    The pool ends with the batch; it cannot retain data across ledger queries.
+    JSON serializers emit ordinary objects/arrays from these containers.
+    """
+
+    def __init__(self):
+        self._values: dict[bytes, dict[str, Any]] = {}
+        self._normalized: dict[int, tuple[FrozenScope, dict[str, Any]]] = {}
+
+    def intern(self, scope: Mapping[str, Any]) -> dict[str, Any]:
+        if isinstance(scope, FrozenScope):
+            return scope
+        # Wrap the value so a fingerprint *inside* a supplied scope remains
+        # authenticated source data. Only canonical() strips that field.
+        encoded = _scope_json({"value": scope})
+        if encoded not in self._values:
+            self._values[encoded] = self._freeze(json.loads(encoded)["value"])
+        return self._values[encoded]
+
+    def canonical(self, scope: Mapping[str, Any]) -> dict[str, Any]:
+        if "scope_fingerprint" not in scope:
+            return self.intern(scope)
+        return self.intern(
+            {
+                key: value
+                for key, value in scope.items()
+                if str(key) != "scope_fingerprint"
+            }
+        )
+
+    def normalize(self, scope: FrozenScope, normalizer) -> dict[str, Any]:
+        """Convert a shared immutable scope once at the tool JSON boundary."""
+        identity = id(scope)
+        if identity not in self._normalized:
+            self._normalized[identity] = (
+                scope,
+                self.intern(normalizer(dict(scope))),
+            )
+        return self._normalized[identity][1]
+
+    @classmethod
+    def _freeze(cls, value):
+        if isinstance(value, dict):
+            return FrozenScope({key: cls._freeze(item) for key, item in value.items()})
+        if isinstance(value, list):
+            return _ScopeList(cls._freeze(item) for item in value)
+        return value
 
 
 def scope_fingerprint(
@@ -123,7 +194,7 @@ def formula_scope_payload(
     emitted by this module are flattened, so repeated calculations cannot grow
     a duplicate dependency tree. Quantity/domain contracts own comparability.
     """
-    sources: dict[str, dict[str, Any]] = {}
+    sources: dict[bytes, dict[str, Any]] = {}
     ledger_ids: set[str] = set()
     authorities: set[str] = set()
     parameters: set[str] = set()
@@ -133,7 +204,7 @@ def formula_scope_payload(
         if ledger_id:
             ledger_ids.add(ledger_id)
         if payload.get("scope_kind") != "formula_composition":
-            sources.setdefault(scope_fingerprint(payload), payload)
+            sources.setdefault(_scope_json(payload), payload)
             return
         # Compose explicit scope fields; fingerprints are cache identities.
         children = payload.get("input_scopes")
@@ -191,7 +262,14 @@ def formula_scope_payload(
         {
             "scope_kind": "formula_composition",
             **({"ledger_id": next(iter(ledger_ids))} if ledger_ids else {}),
-            "input_scopes": [sources[key] for key in sorted(sources)],
+            # Historical compositions order distinct scopes by their digest.
+            # Hash each unique scope once, not every repeated formula operand.
+            "input_scopes": [
+                sources[key]
+                for key in sorted(
+                    sources, key=lambda key: hashlib.sha256(key).hexdigest()
+                )
+            ],
             **({"unscoped_authorities": sorted(authorities)} if authorities else {}),
             **({"unscoped_parameters": sorted(parameters)} if parameters else {}),
         }

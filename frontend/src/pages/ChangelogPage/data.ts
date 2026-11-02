@@ -7322,4 +7322,47 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.5.2',
+    'November 2, 2026',
+    ['Messages', 'Chat', 'Memory', 'Performance'],
+    'Messages on your Mac, connected to Chat',
+    'Find bank alerts and conversations in Messages, read image attachments, and review outgoing messages directly in Chat. This release also removes repeated work from message searches and financial analysis, and restores links from Memory to their original conversations.',
+    [
+      group('Highlights', [
+        item(
+          'Read and search Messages',
+          'Connect Messages from Plugins to find conversations, search iMessage, SMS and RCS history synced to this Mac, and count message activity. Results show the sender, conversation, date and message text. You can allow reading per conversation, remember a decision, or choose access for all chats.'
+        ),
+        item(
+          'Review messages before sending',
+          'Review and edit recipients, text and attachments before approving a send. Remembered sending permissions and per-tool approval settings remain under your control. Declined or cancelled requests discard their pending drafts, and uncertain send outcomes are not automatically retried.'
+        ),
+        item(
+          'Read message images in the same conversation',
+          'Image attachments, including iPhone HEIC photos, can be opened for analysis and previewed in Chat. Saved conversations retain their image references, while image orientation, transparency and proportions are preserved during preparation.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Less repeated work during analysis',
+          'Message searches with reading access already granted no longer run a duplicate permission search. Contact lookups are reused within each query. Financial analysis also avoids repeated evidence serialization and materializes the fields required by the requested calculations and results.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Memory links to original conversations',
+          'Original-conversation links in Memory topics, revisions and previews now open the matching Chat session instead of navigating to a source-file path.'
+        ),
+        item(
+          'Development login and Messages access',
+          'The development launcher keeps a stable renderer address and starts Electron with its own macOS permission identity. An occupied port now produces an explicit startup error instead of silently switching to another login store.'
+        ),
+        item(
+          'Automation ownership during user setup',
+          'User setup now finds automation records in their actual database schema, keeping saved automations, runs and attempts assigned to the intended user.'
+        ),
+      ]),
+    ]
+  ),
 ]

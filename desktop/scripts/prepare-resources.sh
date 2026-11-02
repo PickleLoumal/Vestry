@@ -53,6 +53,7 @@ done
 mkdir -p "$RESOURCES"
 
 bash "$SCRIPT_DIR/prepare-sparkle.sh"
+bash "$SCRIPT_DIR/prepare-messages-access.sh"
 
 # ---------------------------------------------------------------------------
 # 1. Backend source tree (vestry/, alembic/, migrations, metadata)

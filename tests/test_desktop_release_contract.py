@@ -107,6 +107,7 @@ def test_cached_runtime_assembly_removes_bytecode_without_rebuilding(
     # The production assembler invokes separate composer and native UI builders.
     (scripts / "prepare-genui-resources.sh").write_text("#!/bin/bash\nexit 0\n")
     (scripts / "prepare-sparkle.sh").write_text("#!/bin/bash\nexit 0\n")
+    (scripts / "prepare-messages-access.sh").write_text("#!/bin/bash\nexit 0\n")
     for directory in ("vestry", "alembic", "supabase/migrations"):
         (repo / directory).mkdir(parents=True)
     (repo / "alembic.ini").write_text("[alembic]\n")

@@ -5,6 +5,6 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { ToolPreference } from './toolPreference'
+import type { VestryPluginsMessagesPolicyToolPreference } from './vestryPluginsMessagesPolicyToolPreference'
 
-export type GmailPreferencesTools = { [key: string]: ToolPreference }
+export type GmailPreferencesTools = { [key: string]: VestryPluginsMessagesPolicyToolPreference }

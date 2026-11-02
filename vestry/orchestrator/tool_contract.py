@@ -420,10 +420,30 @@ class ToolRuntimeSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class ToolApprovalResolutionContext:
+    """Trusted identity of the user decision for one pending tool invocation."""
+
+    actor_id: str
+    session_id: str
+    call_id: str
+    tool_name: str
+
+
+type ToolApprovalResolver = Callable[
+    [ToolArgs, dict[str, str], ToolApprovalResolutionContext], ToolArgs
+]
+type ToolApprovalDiscarder = Callable[
+    [ToolArgs, ToolApprovalResolutionContext], None
+]
+
+
+@dataclass(frozen=True, slots=True)
 class ToolPermissionSpec:
     validate_input: InputValidator | None = None
     check_permissions: PermissionChecker | None = None
     prepare_permission_matcher: PermissionMatcherFactory | None = None
+    resolve_approval: ToolApprovalResolver | None = None
+    discard_approval: ToolApprovalDiscarder | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -659,6 +679,12 @@ class ToolDef:
                 ),
                 "permission_matcher": callable_contract_digest(
                     self.permissions.prepare_permission_matcher
+                ),
+                "approval_resolver": callable_contract_digest(
+                    self.permissions.resolve_approval
+                ),
+                "approval_discarder": callable_contract_digest(
+                    self.permissions.discard_approval
                 ),
             },
             "results": {

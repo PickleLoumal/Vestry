@@ -20400,6 +20400,488 @@
         }
       }
     },
+    "/plugins/messages": {
+      "get": {
+        "tags": [
+          "Messages Connection"
+        ],
+        "summary": "Status",
+        "operationId": "status_plugins_messages_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagesConnectionStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/plugins/messages/settings": {
+      "get": {
+        "tags": [
+          "Messages Connection"
+        ],
+        "summary": "Settings",
+        "operationId": "settings_plugins_messages_settings_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagesSettingsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Messages Connection"
+        ],
+        "summary": "Update Settings",
+        "operationId": "update_settings_plugins_messages_settings_put",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessagesPreferences"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagesPreferences"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/plugins/messages/chats": {
+      "get": {
+        "tags": [
+          "Messages Connection"
+        ],
+        "summary": "Chats",
+        "operationId": "chats_plugins_messages_chats_get",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Query"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagesChatsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/plugins/messages/approvals/{call_id}": {
+      "get": {
+        "tags": [
+          "Messages Connection"
+        ],
+        "summary": "Approval",
+        "operationId": "approval_plugins_messages_approvals__call_id__get",
+        "parameters": [
+          {
+            "name": "call_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Call Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagesApprovalPreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/plugins/messages/permissions": {
+      "get": {
+        "tags": [
+          "Messages Connection"
+        ],
+        "summary": "Permission Status",
+        "operationId": "permission_status_plugins_messages_permissions_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagesPermissionStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/plugins/messages/permissions/contacts": {
+      "post": {
+        "tags": [
+          "Messages Connection"
+        ],
+        "summary": "Request Contacts Permission",
+        "operationId": "request_contacts_permission_plugins_messages_permissions_contacts_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagesContactsPermissionStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/imports/csv": {
       "post": {
         "tags": [
@@ -39676,7 +40158,7 @@
           },
           "tools": {
             "additionalProperties": {
-              "$ref": "#/components/schemas/ToolPreference"
+              "$ref": "#/components/schemas/vestry__plugins__messages__policy__ToolPreference"
             },
             "type": "object",
             "title": "Tools"
@@ -48057,7 +48539,7 @@
             "title": "Auto Post"
           },
           "schedule": {
-            "$ref": "#/components/schemas/vestry__presentation__schemas__subscriptions__SubscriptionScheduleRevisionResponse"
+            "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"
           },
           "source_url": {
             "anyOf": [
@@ -48231,11 +48713,11 @@
             "title": "Currency"
           },
           "schedule": {
-            "$ref": "#/components/schemas/vestry__presentation__schemas__subscriptions__SubscriptionScheduleRevisionResponse"
+            "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"
           },
           "schedule_revisions": {
             "items": {
-              "$ref": "#/components/schemas/vestry__presentation__schemas__subscriptions__SubscriptionScheduleRevisionResponse"
+              "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"
             },
             "type": "array",
             "title": "Schedule Revisions"
@@ -48286,7 +48768,7 @@
           },
           "pause_intervals": {
             "items": {
-              "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionPauseIntervalResponse"
+              "$ref": "#/components/schemas/vestry__presentation__schemas__subscriptions__SubscriptionPauseIntervalResponse"
             },
             "type": "array",
             "title": "Pause Intervals"
@@ -49413,6 +49895,263 @@
           "message"
         ],
         "title": "MemoryTopicRevision"
+      },
+      "MessagesApprovalPreview": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "title": "Operation"
+          },
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "call_id": {
+            "type": "string",
+            "title": "Call Id"
+          },
+          "chats": {
+            "items": {
+              "$ref": "#/components/schemas/MessagesChatSummary"
+            },
+            "type": "array",
+            "title": "Chats"
+          },
+          "arguments": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Arguments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "operation",
+          "session_id",
+          "call_id",
+          "chats",
+          "arguments"
+        ],
+        "title": "MessagesApprovalPreview"
+      },
+      "MessagesChatSummary": {
+        "properties": {
+          "chat_guid": {
+            "type": "string",
+            "title": "Chat Guid"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chat_guid",
+          "display_name"
+        ],
+        "title": "MessagesChatSummary"
+      },
+      "MessagesChatsResponse": {
+        "properties": {
+          "chats": {
+            "items": {
+              "$ref": "#/components/schemas/MessagesChatSummary"
+            },
+            "type": "array",
+            "title": "Chats"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chats"
+        ],
+        "title": "MessagesChatsResponse"
+      },
+      "MessagesConnectionStatus": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "not_installed",
+              "permission_required",
+              "unsupported",
+              "unavailable"
+            ],
+            "title": "Status"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "available",
+          "status"
+        ],
+        "title": "MessagesConnectionStatus"
+      },
+      "MessagesContactsPermissionStatus": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "granted",
+              "denied",
+              "restricted",
+              "unavailable"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "MessagesContactsPermissionStatus"
+      },
+      "MessagesPermissionStatus": {
+        "properties": {
+          "full_disk_access": {
+            "type": "boolean",
+            "title": "Full Disk Access"
+          },
+          "contacts": {
+            "type": "string",
+            "enum": [
+              "granted",
+              "denied",
+              "restricted",
+              "unavailable"
+            ],
+            "title": "Contacts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "full_disk_access",
+          "contacts"
+        ],
+        "title": "MessagesPermissionStatus"
+      },
+      "MessagesPreferences": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          },
+          "default_tools_approval_mode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "prompt",
+              "writes",
+              "approve"
+            ],
+            "title": "Default Tools Approval Mode",
+            "default": "auto"
+          },
+          "tools": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/vestry__plugins__messages__policy__ToolPreference"
+            },
+            "type": "object",
+            "title": "Tools"
+          },
+          "read_access_policy": {
+            "type": "string",
+            "enum": [
+              "askPerChat",
+              "allowUnconfiguredChats",
+              "allowAllChats"
+            ],
+            "title": "Read Access Policy",
+            "default": "askPerChat"
+          },
+          "read_decisions": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "alwaysAllow",
+                "ask",
+                "alwaysDeny"
+              ]
+            },
+            "type": "object",
+            "title": "Read Decisions"
+          },
+          "send_allow_all_chats": {
+            "type": "boolean",
+            "title": "Send Allow All Chats",
+            "default": false
+          },
+          "send_approved_chats": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Send Approved Chats"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "MessagesPreferences"
+      },
+      "MessagesSettingsResponse": {
+        "properties": {
+          "preferences": {
+            "$ref": "#/components/schemas/MessagesPreferences"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/MessagesToolSummary"
+            },
+            "type": "array",
+            "title": "Tools"
+          }
+        },
+        "type": "object",
+        "required": [
+          "preferences",
+          "tools"
+        ],
+        "title": "MessagesSettingsResponse"
+      },
+      "MessagesToolSummary": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "read_only": {
+            "type": "boolean",
+            "title": "Read Only"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "read_only"
+        ],
+        "title": "MessagesToolSummary"
       },
       "MetricAvailability": {
         "type": "string",
@@ -55434,11 +56173,11 @@
             "title": "Currency"
           },
           "schedule": {
-            "$ref": "#/components/schemas/vestry__presentation__schemas__subscriptions__SubscriptionScheduleRevisionResponse"
+            "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"
           },
           "schedule_revisions": {
             "items": {
-              "$ref": "#/components/schemas/vestry__presentation__schemas__subscriptions__SubscriptionScheduleRevisionResponse"
+              "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"
             },
             "type": "array",
             "title": "Schedule Revisions"
@@ -55489,7 +56228,7 @@
           },
           "pause_intervals": {
             "items": {
-              "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionPauseIntervalResponse"
+              "$ref": "#/components/schemas/vestry__presentation__schemas__subscriptions__SubscriptionPauseIntervalResponse"
             },
             "type": "array",
             "title": "Pause Intervals"
@@ -56190,35 +56929,6 @@
         ],
         "title": "ToolExecuteResponse",
         "description": "Read-only tool playground execution response."
-      },
-      "ToolPreference": {
-        "properties": {
-          "enabled": {
-            "type": "boolean",
-            "title": "Enabled",
-            "default": true
-          },
-          "approval_mode": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "auto",
-                  "prompt",
-                  "writes",
-                  "approve"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Approval Mode"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "ToolPreference"
       },
       "ToolProofStatus": {
         "properties": {
@@ -59538,52 +60248,36 @@
         ],
         "title": "WikiWrite"
       },
-      "vestry__presentation__schemas__financial_wire__SubscriptionPauseIntervalResponse": {
+      "vestry__plugins__messages__policy__ToolPreference": {
         "properties": {
-          "paused_from": {
-            "type": "string",
-            "format": "date",
-            "title": "Paused From"
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
           },
-          "resumed_on": {
+          "approval_mode": {
             "anyOf": [
               {
                 "type": "string",
-                "format": "date"
+                "enum": [
+                  "auto",
+                  "prompt",
+                  "writes",
+                  "approve"
+                ]
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Resumed On"
+            "title": "Approval Mode"
           }
         },
+        "additionalProperties": false,
         "type": "object",
-        "required": [
-          "paused_from",
-          "resumed_on"
-        ],
-        "title": "SubscriptionPauseIntervalResponse"
+        "title": "ToolPreference"
       },
-      "vestry__presentation__schemas__subscriptions__SubscriptionOccurrenceBindingResponse": {
-        "properties": {
-          "occurrence_key": {
-            "type": "string",
-            "title": "Occurrence Key"
-          },
-          "transaction_id": {
-            "type": "string",
-            "title": "Transaction Id"
-          }
-        },
-        "type": "object",
-        "required": [
-          "occurrence_key",
-          "transaction_id"
-        ],
-        "title": "SubscriptionOccurrenceBindingResponse"
-      },
-      "vestry__presentation__schemas__subscriptions__SubscriptionScheduleRevisionResponse": {
+      "vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse": {
         "properties": {
           "revision_id": {
             "type": "string",
@@ -59636,6 +60330,51 @@
           "subscription_date"
         ],
         "title": "SubscriptionScheduleRevisionResponse"
+      },
+      "vestry__presentation__schemas__subscriptions__SubscriptionOccurrenceBindingResponse": {
+        "properties": {
+          "occurrence_key": {
+            "type": "string",
+            "title": "Occurrence Key"
+          },
+          "transaction_id": {
+            "type": "string",
+            "title": "Transaction Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "occurrence_key",
+          "transaction_id"
+        ],
+        "title": "SubscriptionOccurrenceBindingResponse"
+      },
+      "vestry__presentation__schemas__subscriptions__SubscriptionPauseIntervalResponse": {
+        "properties": {
+          "paused_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Paused From"
+          },
+          "resumed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resumed On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "paused_from",
+          "resumed_on"
+        ],
+        "title": "SubscriptionPauseIntervalResponse"
       }
     }
   }

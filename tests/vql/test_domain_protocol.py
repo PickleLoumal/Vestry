@@ -14,7 +14,6 @@ from tests.support.vql_projection import (
 from vestry.attribution.anchors import result_anchor
 from vestry.attribution.contracts import (
     AttributionRunSnapshot,
-    EvidenceDraft,
     TableBlock,
 )
 from vestry.attribution.references import ModelEvidenceReferenceIndex
@@ -267,8 +266,7 @@ async def test_catalog_discovery_is_selected_metadata_without_financial_reads():
     catalog = build_catalog(None)
     index = describe_catalog(catalog, ())
     assert {
-        (entry["domain"], entry["view"])
-        for entry in index["relations"].values()
+        (entry["domain"], entry["view"]) for entry in index["relations"].values()
     } == {(row["domain"], row["view"]) for row in catalog.describe()}
     detail = describe_catalog(catalog, (), domain="goal", view="funding")
     assert (
@@ -611,16 +609,13 @@ async def test_repeated_native_results_share_captured_source_and_rendering():
         )
     run = AttributionRun.open(run_id="vql-test", session_id="vql-session")
     for call_id, bundle in (("first", first), ("second", second)):
-        enriched = materialize_tool_evidence(
+        captured = materialize_tool_evidence(
             "vql", bundle, ToolEvidenceSpec(extractors=(result_observations,))
-        ).payload
+        )
         run.ingest_tool_result(
             call_id=call_id,
             tool_name="vql",
-            drafts=tuple(
-                EvidenceDraft.model_validate(d, strict=False)
-                for d in enriched["evidence"]
-            ),
+            drafts=captured.drafts,
         )
     snapshot = run.freeze()
     roots = [e for e in snapshot.evidence if e.metadata.get("vql_result")]
