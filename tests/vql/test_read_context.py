@@ -8,11 +8,63 @@ from uuid import uuid4
 
 import pytest
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.services import vql_context
+from vestry.application.services.vql import build_domain_engine
 from vestry.ledger.reporting_context import load_reporting_currency
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.tenancy import get_resolved_ledger, ledger_owner_scope
 from vestry.query_session import QuerySession, query_session_scope, writing_scope
+from vestry.vql.contracts import Program
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "view", ["health", "health_factors", "health_rules", "health_inputs"]
+)
+async def test_goal_history_can_persist_but_plain_reads_stay_readonly(
+    monkeypatch, view
+):
+    engine = build_domain_engine(CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER)
+    row = SimpleNamespace(id=uuid4(), reporting_currency="HKD")
+    monkeypatch.setattr(
+        LedgerRepositoryBase, "_find_existing_ledger", AsyncMock(return_value=row)
+    )
+    opened = []
+
+    @asynccontextmanager
+    async def session():
+        yield object()
+
+    @asynccontextmanager
+    async def snapshot(**options):
+        opened.append(options)
+        yield SimpleNamespace(
+            execute=AsyncMock(return_value=SimpleNamespace(one=lambda: ("HKD", 1)))
+        )
+
+    monkeypatch.setattr(vql_context, "session_scope", session)
+    monkeypatch.setattr(vql_context, "ledger_read_snapshot_scope", snapshot)
+    for query, readonly in [
+        (
+            {
+                "name": "history",
+                "domain": "goal",
+                "view": view,
+                "parameters": {
+                    "goal_ids": [str(uuid4())],
+                    "start_date": "2026-09-01",
+                    "end_date": "2026-10-31",
+                },
+            },
+            False,
+        ),
+        ({"name": "categories", "domain": "category"}, True),
+    ]:
+        prepared = engine.prepare(Program.model_validate({"queries": [query]}))
+        with ledger_owner_scope("synthetic-owner"):
+            async with vql_context.ledger_read_context(prepared.plan.reads):
+                assert opened[-1] == {"reuse_existing": True, "readonly": readonly}
 
 
 @pytest.mark.asyncio
