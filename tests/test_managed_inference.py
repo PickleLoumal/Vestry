@@ -46,6 +46,70 @@ def managed(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("refresh_during_request", [False, True])
+async def test_gateway_auth_rejection_waits_for_new_token(refresh_during_request):
+    old, new = token(generation=1), token(generation=2)
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        if len(requests) == 1:
+            if refresh_during_request:
+                bind_online_session(OWNER, new)
+            return httpx.Response(
+                401,
+                json={
+                    "error": {
+                        "type": "vestry_gateway",
+                        "code": "sign_in_required",
+                    }
+                },
+            )
+        return httpx.Response(200, json={"ok": True})
+
+    with ledger_owner_scope(OWNER):
+        bind_online_session(OWNER, old)
+        async with inference_http_client(
+            "deepseek", transport=httpx.MockTransport(handler)
+        ) as client:
+            with pytest.raises(RuntimeError, match="online AI session"):
+                await client.post("https://api.deepseek.com/responses", json={})
+            if not refresh_during_request:
+                # Renderer heartbeat with the same rejected credential is not a refresh.
+                bind_online_session(OWNER, old)
+                with pytest.raises(RuntimeError, match="online AI session"):
+                    await client.post("https://api.deepseek.com/responses", json={})
+                assert len(requests) == 1
+                bind_online_session(OWNER, new)
+            assert online_token() == new
+            assert (
+                await client.post("https://api.deepseek.com/responses", json={})
+            ).status_code == 200
+            assert requests[-1].headers["authorization"] == f"Bearer {new}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"error": {"type": "provider_error", "code": "sign_in_required"}},
+        {"error": {"type": "vestry_gateway", "code": "account_not_enabled"}},
+        {"detail": "Unauthorized"},
+    ],
+)
+async def test_other_http_errors_do_not_invalidate_the_online_session(payload):
+    with ledger_owner_scope(OWNER):
+        before = online_token()
+        async with inference_http_client(
+            "deepseek",
+            transport=httpx.MockTransport(lambda _: httpx.Response(401, json=payload)),
+        ) as client:
+            response = await client.post("https://api.deepseek.com/responses", json={})
+        assert response.status_code == 401
+        assert online_token() == before
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "provider,path,operation",
     [
@@ -443,14 +507,14 @@ def test_saved_subscription_preferences_use_managed_api_without_new_key(
 
     prefs = UserModelPreferences(
         overrides={
-            ModelSlot.SKILL_DISCOVERY: SlotOverride(
+            ModelSlot.SESSION_TITLE: SlotOverride(
                 provider="chatgpt",
                 model="gpt-6.1-sol",
                 mode=f"chatgpt:gpt-6.1-sol:effort:{effort}",
             )
         }
     )
-    binding = resolve(ModelSlot.SKILL_DISCOVERY, prefs=prefs)
+    binding = resolve(ModelSlot.SESSION_TITLE, prefs=prefs)
     assert binding.provider == "openai"
     assert binding.mode == f"openai:gpt-6.1-sol:effort:{expected}"
     assert "API key" not in binding.label

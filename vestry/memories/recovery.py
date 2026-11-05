@@ -3,10 +3,12 @@
 from contextlib import aclosing
 from pathlib import Path
 
+from vestry.config import settings
 from vestry.infrastructure.ai_pricing import estimate_ai_cost_usd_ticks
 from vestry.infrastructure.ai_usage import normalize_ai_usage
 from vestry.infrastructure.clients.responses_types import ResponseCompleted
 from vestry.infrastructure.credit_costs import provider_request_guard
+from vestry.runtime.online_session import require_online_token
 
 from .publication import checkout, materialize
 from .store import PHASE2
@@ -82,6 +84,10 @@ class MemoryClient:
         )
 
     async def create(self, **kwargs):
+        # Admission must happen after login readiness, so waiting for the
+        # renderer's token refresh cannot consume the job's request budget.
+        if settings.inference_mode == "managed" and settings.inference_gateway_url:
+            require_online_token()
         kwargs["max_output_tokens"] = min(
             kwargs.get("max_output_tokens") or self.config.max_request_output_tokens,
             self.config.max_request_output_tokens,

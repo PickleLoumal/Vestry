@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -141,10 +142,18 @@ def test_whole_draft_replace_is_versioned_and_recoverable() -> None:
     assert client.get("/onboarding/state").json()["draft"] == draft
 
 
-def test_api_key_step_is_recoverable_without_credentials_in_draft() -> None:
+@pytest.mark.parametrize(
+    ("source", "expected_step"),
+    [(None, "manual-account"), ("manual", "manual-account"), ("csv", "upload")],
+)
+def test_legacy_api_key_step_resumes_at_account_setup(
+    source: str | None, expected_step: str
+) -> None:
     client = _client()
     client.post("/onboarding/start")
     draft = {"preferred_name": "Ada"}
+    if source is not None:
+        draft["source"] = source
     response = client.put(
         "/onboarding/draft",
         json={
@@ -155,19 +164,22 @@ def test_api_key_step_is_recoverable_without_credentials_in_draft() -> None:
     )
     assert response.status_code == 200
     state = client.get("/onboarding/state").json()
-    assert state["current_step"] == "api-keys"
+    assert response.json() == state
+    assert state["current_step"] == expected_step
+    assert state["version"] == 1
     assert state["draft"] == draft
-    assert (
-        client.put(
-            "/onboarding/draft",
-            json={
-                "current_step": "source",
-                "expected_version": state["version"],
-                "draft": draft,
-            },
-        ).status_code
-        == 200
+    resumed = client.put(
+        "/onboarding/draft",
+        json={
+            "current_step": expected_step,
+            "expected_version": state["version"],
+            "draft": draft,
+        },
     )
+    assert resumed.status_code == 200
+    assert resumed.json()["current_step"] == expected_step
+    assert resumed.json()["version"] == 2
+    assert resumed.json()["draft"] == draft
 
 
 def test_stale_draft_write_returns_the_latest_server_state() -> None:

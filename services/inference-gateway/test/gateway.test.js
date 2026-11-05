@@ -80,6 +80,28 @@ test('validates real signatures, issuer, expiry and non-anonymous Supabase ident
   }
 })
 
+test('JWKS outages do not masquerade as a user sign-in failure', async () => {
+  const { privateKey } = await generateKeyPair('ES256')
+  const jwt = await new SignJWT({ role: 'authenticated' })
+    .setProtectedHeader({ alg: 'ES256', kid: 'test' })
+    .setSubject(user).setAudience('authenticated')
+    .setIssuer('https://auth.example/auth/v1').setIssuedAt()
+    .setExpirationTime('1h').sign(privateKey)
+  for (const fetchJwks of [
+    async () => { throw new TypeError('fetch failed') },
+    async () => new Response('unavailable', { status: 503 }),
+    async () => new Response('invalid JSON'),
+    async () => Response.json({ keys: 'invalid key set' }),
+  ]) {
+    const app = createGateway({ authenticate: createAuthenticator(fetchJwks) })
+    const response = await app.fetch(new Request('https://inference.example/v1/models', {
+      headers: { authorization: `Bearer ${jwt}` },
+    }), environment())
+    assert.equal(response.status, 503)
+    assert.equal((await response.json()).error.code, 'service_unavailable')
+  }
+})
+
 test('preserves Responses payload and streaming; strips client credentials and spoofed metadata', async () => {
   let captured, streamController
   const stream = new ReadableStream({

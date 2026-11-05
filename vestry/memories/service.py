@@ -39,6 +39,7 @@ from vestry.orchestrator.runtime_context import set_runtime_identity
 from vestry.runtime.loop_state import LOOP_STATE_SCHEMA_VERSION
 from vestry.runtime.model_routing.catalog import ModelSlot
 from vestry.runtime.model_routing.clients import resolve_provider_client
+from vestry.runtime.online_session import OnlineSessionRequired
 from vestry.runtime.provider_credentials import (
     load_actor_provider_credentials,
     provider_credentials_scope,
@@ -588,10 +589,17 @@ class Memories:
             except asyncio.CancelledError:
                 store.release_job(STAGE1, thread_id, token)
                 raise
-            except (httpx.TransportError, ConnectionError, TimeoutError):
+            except (
+                httpx.TransportError,
+                ConnectionError,
+                TimeoutError,
+                OnlineSessionRequired,
+            ) as exc:
                 store.release_job(STAGE1, thread_id, token)
                 logger.info(
-                    "memory_extraction_waiting_for_connection",
+                    "memory_extraction_waiting_for_session"
+                    if isinstance(exc, OnlineSessionRequired)
+                    else "memory_extraction_waiting_for_connection",
                     user_id=user_id,
                     thread_id=thread_id,
                 )
@@ -1279,14 +1287,26 @@ class Memories:
                     )
                     organization.updated_at = time.time()
                 raise
-            except (httpx.TransportError, ConnectionError, TimeoutError):
+            except (
+                httpx.TransportError,
+                ConnectionError,
+                TimeoutError,
+                OnlineSessionRequired,
+            ) as exc:
                 store.release_job(PHASE2, "global", token)
                 if organization:
                     organization.stage = "queued"
-                    organization.detail = "Waiting for the connection to return"
+                    organization.detail = (
+                        "Waiting for your online sign-in to refresh"
+                        if isinstance(exc, OnlineSessionRequired)
+                        else "Waiting for the connection to return"
+                    )
                     organization.updated_at = time.time()
                 logger.info(
-                    "memory_consolidation_waiting_for_connection", user_id=user_id
+                    "memory_consolidation_waiting_for_session"
+                    if isinstance(exc, OnlineSessionRequired)
+                    else "memory_consolidation_waiting_for_connection",
+                    user_id=user_id,
                 )
                 return "pending"
             except Exception as exc:
