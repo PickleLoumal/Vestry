@@ -7414,4 +7414,28 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.5.23',
+    'November 5, 2026',
+    ['Chat', 'DeepSeek', 'Insights', 'Memory', 'Plugins'],
+    'Quicker bookkeeping and reliable proposal cards',
+    'Record a simple expense with your selected card through a shorter conversation. Proposal cards remain available across approval modes, recovered DeepSeek responses clear temporary errors, and financial insights use richer context in your language.',
+    [
+      group('Highlights', [
+        item('A shorter path from expense to proposal', 'Simple entries reuse your selected account, the current business date and relevant transaction history. Vestry resolves missing details together and returns the proposal without starting an unrelated budget review.'),
+        item('Proposal cards in both approval modes', 'Transaction proposals render alongside the answer in Ask for approval and Approve for me, including restored conversations. The card reflects the actual pending or approved state.'),
+      ]),
+      group('Fixed', [
+        item('DeepSeek answers and interrupted streams', 'Structured answers use the provider’s tool-call format consistently. Recovered streams retain successful tool results without repeating completed writes, and temporary stream errors disappear when the run completes. Invalid control text is rejected before final publication.'),
+        item('Subscription change previews', 'Changing a schedule, pausing or resuming a subscription now uses the same preview when the proposal is first created and when it is edited.'),
+        item('Gmail and Messages input handling', 'Invalid inputs are identified before external requests, date-filtered Messages queries receive clearer timezone guidance, and macOS contact-name lookup uses the correct native representation.'),
+        item('Memory resumes after sign-in returns', 'Memory extraction and organization wait for a refreshed online session without spending their recovery allowance. Service connection failures are distinguished from expired credentials.'),
+        item('Long conversations keep their context', 'Context compression uses the current evidence contract, preserving selected sources, the active question and available tools for the next turn.'),
+      ]),
+      group('Changed', [
+        item('More useful daily and budget insights', 'Daily insights compare individual days and relevant transactions. Budget insights distinguish posted spending, pending commitments and forecast assumptions, using your language preferences and the figures that explain the decision.'),
+        item('Less work during table scrolling', 'Pinned table headers follow the scroll timeline while layout measurements update when the table changes.'),
+      ]),
+    ]
+  ),
 ]
