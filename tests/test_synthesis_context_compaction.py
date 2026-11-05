@@ -374,11 +374,8 @@ async def test_compaction_uses_the_same_rebound_history_as_the_provider(monkeypa
         )
     )
     assert tool_output["evidence"][0]["ref"] == "v2"
-    from vestry.attribution.anchors import value_anchor
-
-    assert tool_output["evidence"][0]["value_marker"] == value_anchor(
-        "v2", origin.evidence[0].display_value
-    )
+    assert tool_output["evidence"][0]["value"] == origin.evidence[0].display_value
+    assert "value_marker" not in tool_output["evidence"][0]
     assert (
         plan.fixed_prefill_tokens
         == estimate_provider_input_budget(
@@ -661,7 +658,6 @@ async def test_agent_executor_compacts_rollout_history_before_provider_input(
         execution,
         "get_settings",
         lambda: SimpleNamespace(
-            skill_discovery_enabled=False,
             financial_missions_enabled=False,
             context_compaction_enabled=True,
         ),
@@ -1116,7 +1112,8 @@ async def test_intent_frontier_rebuild_installs_one_clean_replacement_history(
     assert "LATEST_EVIDENCE_SENTINEL" not in serialized
     assert "Last 90 days merchant spend" in serialized
     assert serialized.count("Last 90 days merchant spend") == 1
-    assert "](value:v1)" in serialized
+    assert "ref=v1; value=" in serialized
+    assert attribution_run.freeze().evidence[0].display_value in serialized
     assert attribution_run.freeze().evidence[0].source_revision == "ledger-revision-1"
     assert len(serialized) < 10_000
     assert [item.get("role") for item in result.next_input] == [
@@ -1355,7 +1352,11 @@ async def test_intent_frontier_compaction_reinjects_canonical_discovered_tool(
     rendered = str(result.next_input)
     assert rendered.count("Evidence delta.") == 1
     assert "market_fx_rates@1" in rendered
-    assert "base_currency" in rendered
+    assert "base_currency" not in rendered
+    exposed = response_registry.provider_tools(
+        tuple(runtime_state.discovered_capabilities)
+    )
+    assert exposed[0]["parameters"] == tool_def.input_schema
     assert tool_def.schema_digest in rendered
     assert "do NOT run tool_search" not in rendered
     assert "runtime-authoritative" not in rendered
@@ -1383,7 +1384,11 @@ async def test_intent_frontier_compaction_drops_previous_catalog_discovery_grant
 
     old_tool = ToolDef(
         name="quant_get_expenses",
-        input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+        input_schema={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
         handler=_handler,
         description_builder="Read expense comparison.",
         catalog=ToolCatalogSpec(exposure="searchable", contract_version="1"),

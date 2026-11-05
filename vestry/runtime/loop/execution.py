@@ -3797,7 +3797,7 @@ class AgentTurnExecutor:
             return None
 
         replacement_history = list(result.checkpoint.replacement_history)
-        evidence_snapshot = attribution_run.freeze(validate=True)
+        evidence_snapshot = attribution_run.freeze()
         evidence_ids = evidence_ids_referenced_by_provider_input(
             evidence_snapshot,
             [
