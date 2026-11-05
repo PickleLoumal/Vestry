@@ -478,27 +478,6 @@ def extract_bookkeeping_defaults_evidence(
                 ),
                 raw_fields=top_account,
             )
-        if _coerce_decimal(top_account.get("count")) is not None:
-            _add_scalar_evidence(
-                rows,
-                label=f"Matched rows using {account_name or account_id}",
-                value=top_account.get("count"),
-                display_value=str(top_account.get("count")),
-                unit="count",
-                locator="top_account.count",
-                api_endpoint="vql:transaction.defaults",
-                calculation_method="Matched transaction vote count for the top account",
-                group="bookkeeping_ranked_defaults",
-                metadata=_clean_metadata(
-                    {
-                        **scope_metadata,
-                        "account_id": account_id,
-                        "source_record_keys": frontier,
-                    }
-                ),
-                entity_scope=f"account:{account_id}" if account_id else "account",
-                measure="transaction_count",
-            )
 
     top_category = payload.get("top_category")
     if isinstance(top_category, dict):
@@ -534,29 +513,70 @@ def extract_bookkeeping_defaults_evidence(
                 ),
                 raw_fields=top_category,
             )
-        if _coerce_decimal(top_category.get("count")) is not None:
+
+    # The singleton default and candidate lists are different source coordinates.
+    # Publish every advertised numeric field at its own coordinate; otherwise
+    # VQL correctly treats an unbound number as missing during projection.
+    ranked = [
+        ("top_account", "account", top_account),
+        ("top_category", "category", top_category),
+        *(
+            (f"top_accounts.{i}", "account", item)
+            for i, item in enumerate(payload.get("top_accounts") or [])
+        ),
+        *(
+            (f"top_categories.{i}", "category", item)
+            for i, item in enumerate(payload.get("top_categories") or [])
+        ),
+    ]
+    for path, entity, candidate in ranked:
+        if not isinstance(candidate, dict):
+            continue
+        entity_id = str(candidate.get("id") or "")
+        label = candidate.get("path") or candidate.get("name") or entity_id
+        for field in ("count", "score"):
+            value = candidate.get(field)
             _add_scalar_evidence(
                 rows,
-                label=f"Matched rows using {category_path or category_id}",
-                value=top_category.get("count"),
-                display_value=str(top_category.get("count")),
-                unit="count",
-                locator="top_category.count",
+                label=f"{label} {field}",
+                value=value,
+                display_value=str(value),
+                unit="count" if field == "count" else None,
+                locator=f"{path}.{field}",
                 api_endpoint="vql:transaction.defaults",
                 calculation_method=(
-                    "Matched transaction vote count for the top category"
+                    "Matched transaction vote count"
+                    if field == "count"
+                    else "History-derived ranking score"
                 ),
                 group="bookkeeping_ranked_defaults",
                 metadata=_clean_metadata(
                     {
                         **scope_metadata,
-                        "category_id": category_id,
+                        f"{entity}_id": entity_id,
                         "source_record_keys": frontier,
                     }
                 ),
-                entity_scope=(f"category:{category_id}" if category_id else "category"),
-                measure="transaction_count",
+                entity_scope=f"{entity}:{entity_id}",
+                measure="transaction_count" if field == "count" else "ranking_score",
             )
+    for field in ("overall_score", "top_account_score", "top_category_score"):
+        value = payload.get(field)
+        _add_scalar_evidence(
+            rows,
+            label=field,
+            value=value,
+            display_value=str(value),
+            unit=None,
+            locator=field,
+            api_endpoint="vql:transaction.defaults",
+            calculation_method="History-derived ranking score",
+            group="bookkeeping_ranked_defaults",
+            metadata=_clean_metadata(
+                {**scope_metadata, "source_record_keys": frontier}
+            ),
+            measure="ranking_score",
+        )
 
     for index, item in enumerate(payload.get("recent_matches") or []):
         if not isinstance(item, dict):

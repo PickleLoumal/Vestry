@@ -4459,14 +4459,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:baad15334d9048e6cd6c587e0a48322a6b85c17a67be3f49038da9862edc7294",
-        "tool_ref": "vql_propose@1"
+        "tool_ref": "vql_propose@2"
       },
       "display": {
         "activity_surface": "work",

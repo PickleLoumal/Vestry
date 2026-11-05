@@ -7,9 +7,9 @@ parses out of model/tool answer text:
   ``[value:<alias>]`` renders a value and ``[cite:<alias>[,<alias>...]]`` a citation.
 - result anchors: ``[Result](result:<reference>)`` embed a table as a standalone block
   or cite that result when used inline.
-- block anchors:  ``[artifact:<artifact_id>]`` and ``[proposal:<group_id>]``,
-  which must be the only content of their Markdown block and compile into
-  ``ArtifactRefBlock`` / ``ProposalRefBlock``.
+- block anchors: ``[artifact:<artifact_id>]`` and ``[proposal:<group_id>]``
+  compile into ``ArtifactRefBlock`` / ``ProposalRefBlock`` at their authored
+  position, separating any surrounding paragraph text.
 
 Every producer of an anchor (proposal tools, artifact tools, server-owned
 answer construction) must author it through these helpers. No other module
@@ -39,15 +39,12 @@ REFERENCE_LINK_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Block anchors are standalone Markdown paragraphs. Producers that emit more
-# than one anchor must separate them with a blank line so each parses as its
-# own block.
+# Server-authored blocks use normal Markdown paragraph spacing.
 BLOCK_ANCHOR_SEPARATOR = "\n\n"
 
 BLOCK_ANCHOR_RENDER_CONTRACT = (
-    "Place answer_token exactly once in the final answer, on its own line "
-    "with a blank line before and after it, at the semantic position where "
-    "the card belongs. Text before the token renders above the card and text "
+    "Place answer_token once at the position where the card belongs in the "
+    "final answer. Text before the token renders above the card and text "
     "after it renders below; keep any relative wording consistent with that "
     "position."
 )
