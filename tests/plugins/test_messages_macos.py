@@ -82,6 +82,38 @@ def test_system_foundation_reports_a_malformed_archive_without_guessing_text():
     assert error.value.code == "messages_body_decode_failed"
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="Contacts is a macOS framework")
+def test_contact_fetch_keys_preserve_native_descriptors(tmp_path):
+    source = Path("vestry/plugins/messages/native.js").read_text()
+    script = tmp_path / "contact-keys.js"
+    script.write_text(
+        source
+        + """
+function run() {
+  const keys = $.NSArray.arrayWithArray(contactKeysToFetch());
+  const descriptor = keys.objectAtIndex(Number(keys.count) - 1);
+  return JSON.stringify({
+    count: Number(keys.count),
+    className: ObjC.unwrap(descriptor.className),
+    isKeyDescriptor: Boolean(descriptor.conformsToProtocol(
+      $.NSProtocolFromString('CNKeyDescriptor')))
+  });
+}
+"""
+    )
+    result = subprocess.run(
+        ["/usr/bin/osascript", "-l", "JavaScript", str(script)],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
+    )
+    actual = json.loads(result.stdout)
+    assert actual["count"] == 7
+    assert actual["isKeyDescriptor"]
+    assert "Dictionary" not in actual["className"]
+
+
 def test_non_macos_rejects_before_starting_any_process():
     def runner(*_args, **_kwargs):
         pytest.fail("The native bridge must not run on unsupported platforms")

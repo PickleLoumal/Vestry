@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 import time
+from dataclasses import replace
 from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
@@ -31,6 +32,70 @@ from vestry.plugins.gmail.service import (
     mime,
     normalized,
 )
+
+
+@pytest.mark.asyncio
+async def test_native_gmail_validates_once_and_rejects_before_network(
+    tmp_path, monkeypatch
+):
+    from vestry.attribution.run import AttributionRun
+    from vestry.orchestrator.tool_contract import ToolEvidenceSpec, ToolResultSpec
+    from vestry.orchestrator.tool_invocation import validate_tool_arguments
+    from vestry.orchestrator.tool_outcome import ToolOutcomeKind
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+    from vestry.plugins.gmail.contracts import Search
+
+    requests = []
+    validations = []
+
+    def google(request):
+        requests.append(request)
+        return httpx.Response(200, json={"messages": []})
+
+    auth = auth_fixture(tmp_path, google)
+    monkeypatch.setattr("vestry.orchestrator.tools.gmail.get_gmail_auth", lambda: auth)
+    validate = Search.model_validate
+
+    def counted(_cls, arguments, **kwargs):
+        validations.append(arguments)
+        return validate(arguments, **kwargs)
+
+    monkeypatch.setattr(Search, "model_validate", classmethod(counted))
+    tool = next(t for t in make_gmail_tools(None) if t.name == "gmail_search_emails")
+    # Retain the real producer, preparation and input owner; publication is
+    # independent of input rejection and does not need a persisted fixture.
+    tool = replace(tool, results=ToolResultSpec(), evidence=ToolEvidenceSpec())
+    handlers = build_runtime_tool_handlers(
+        custom_tool_handlers={tool.name: tool.handler},
+        tool_defs=(tool,),
+        attribution_run=AttributionRun.open(run_id="gmail-test", session_id="chat"),
+        intent_user_id="owner",
+    )
+    for i, arguments in enumerate(
+        [{"max_results": 0}, {"max_results": True}, {"unknown": "field"}]
+    ):
+        outcome = await handlers[tool.name](
+            validate_tool_arguments(tool, arguments), call_id=f"invalid-{i}"
+        )
+        assert outcome.kind is ToolOutcomeKind.INPUT_REJECTED
+        assert len(validations) == i + 1
+        assert requests == []
+    outcome = await handlers[tool.name](
+        validate_tool_arguments(tool, {"query": "synthetic"}), call_id="valid"
+    )
+    assert outcome.kind is ToolOutcomeKind.SUCCEEDED
+    assert len(validations) == 4
+    assert len(requests) == 1
+
+
+@pytest.mark.asyncio
+async def test_external_gmail_rejects_invalid_input_before_client(tmp_path):
+    from pydantic import ValidationError
+
+    auth = auth_fixture(tmp_path)
+    auth.client = lambda: pytest.fail("invalid input must not acquire a network client")
+    with pytest.raises(ValidationError):
+        await GmailService(auth, "owner", "chat", None).execute("read_email", {})
 
 
 def auth_fixture(tmp_path, handler=None):
@@ -281,7 +346,9 @@ async def test_search_page_keeps_all_results_without_transport_headers_or_compac
     definition = next(
         tool for tool in make_gmail_tools(None) if tool.name == "gmail_search_emails"
     )
-    attached = materialize_tool_evidence(definition.name, output, definition.evidence).payload
+    attached = materialize_tool_evidence(
+        definition.name, output, definition.evidence
+    ).payload
     materialized = _materialize_model_evidence(
         tool_name=definition.name, output=attached
     )
@@ -355,7 +422,9 @@ async def test_empty_email_headers_survive_mcp_and_evidence_attachment(
     definition = next(
         tool for tool in make_gmail_tools(None) if tool.name == f"gmail_{name}"
     )
-    attached = materialize_tool_evidence(definition.name, output, definition.evidence).payload
+    attached = materialize_tool_evidence(
+        definition.name, output, definition.evidence
+    ).payload
     messages = attached["messages"] or attached["threads"][0]["messages"]
     assert messages[0]["payload"]["headers"][0]["value"] == ""
     assert attached["evidence"]
@@ -473,8 +542,7 @@ async def test_draft_sparse_patch_preserves_attachments_and_classification(tmp_p
         and updated["From"] is None
     )
     assert (
-        next(updated.iter_attachments()).get_payload(decode=True)
-        == b"binary payload"
+        next(updated.iter_attachments()).get_payload(decode=True) == b"binary payload"
     )
     assert writes[0]["message"]["classificationLabelValues"] == [
         {"labelId": "classification"}

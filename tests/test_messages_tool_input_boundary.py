@@ -39,7 +39,7 @@ DATE_OPERATIONS = (
 )
 
 
-async def run_messages_call(operation, arguments):
+async def run_messages_call(operation, arguments, *, repair_arguments=None):
     tool = next(
         tool for tool in make_messages_tools() if tool.name == f"messages_{operation}"
     )
@@ -75,22 +75,33 @@ async def run_messages_call(operation, arguments):
         results=ToolResultSpec(),
         evidence=ToolEvidenceSpec(),
     )
-    client = _FakeResponsesClient(
-        streams=[
+    streams = [
+        [
+            ResponseToolCall(
+                call_id="messages-call",
+                tool_name=tool.name,
+                arguments=json.dumps(arguments),
+            ),
+            ResponseCompleted(response_id="tool-turn", usage={}),
+        ],
+        [
+            *assistant_message_events("Completed."),
+            ResponseCompleted(response_id="answer", usage={}),
+        ],
+    ]
+    if repair_arguments is not None:
+        streams.insert(
+            1,
             [
                 ResponseToolCall(
-                    call_id="messages-call",
+                    call_id="messages-repair",
                     tool_name=tool.name,
-                    arguments=json.dumps(arguments),
+                    arguments=json.dumps(repair_arguments),
                 ),
-                ResponseCompleted(response_id="tool-turn", usage={}),
+                ResponseCompleted(response_id="repaired-turn", usage={}),
             ],
-            [
-                *assistant_message_events("Completed."),
-                ResponseCompleted(response_id="answer", usage={}),
-            ],
-        ]
-    )
+        )
+    client = _FakeResponsesClient(streams=streams)
     events = [
         event
         async for event in ModelToolLoop(
@@ -98,7 +109,7 @@ async def run_messages_call(operation, arguments):
             tool_registry=_tool_snapshot({tool.name: handler}, tool_defs=(tool,)),
         ).run(model="test", input=[{"role": "user", "content": "Synthetic read."}])
     ]
-    end = next(event for event in events if isinstance(event, RuntimeToolEnd))
+    end = [event for event in events if isinstance(event, RuntimeToolEnd)][-1]
     assert any(isinstance(event, RuntimeCompleted) for event in events)
     output = json.loads(
         next(
@@ -151,6 +162,34 @@ async def test_typed_rejection_is_a_tool_result_before_permission_or_execution(
     assert output["recovery"]["validation_path"] == path
     assert output["recovery"]["validation_keyword"] == keyword
     assert all(value not in json.dumps(output) for value in dates.values())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("operation", "required"), DATE_OPERATIONS)
+@pytest.mark.parametrize("field", ["from", "to"])
+async def test_missing_timezone_can_be_repaired_in_the_same_tool_loop(
+    operation, required, field
+):
+    invalid = {**required, field: "2026-09-01T00:00:00"}
+    repaired = {**required, field: "2026-09-01T00:00:00+08:00"}
+    steps, inputs, outcome, error_output = await run_messages_call(
+        operation, invalid, repair_arguments=repaired
+    )
+    assert steps == ["validate", "validate", "permission", "handler"]
+    assert inputs == [repaired, repaired]
+    assert outcome.kind is ToolOutcomeKind.SUCCEEDED
+    assert error_output["recovery"]["validation_path"] == f"$.{field}"
+    summary = error_output["summary"]
+    assert "explicit timezone" in summary
+    assert "Z for UTC" in summary and "+08:00" in summary
+    assert "Preserve the intended timezone" in summary
+    assert invalid[field] not in summary
+    tool = next(
+        tool for tool in make_messages_tools() if tool.name == f"messages_{operation}"
+    )
+    description = tool.input_schema["properties"][field]["description"]
+    assert "A timezone is required" in description
+    assert "Z for UTC" in description and "+08:00" in description
 
 
 def test_schema_encoded_arrays_still_normalize_before_typed_validation():

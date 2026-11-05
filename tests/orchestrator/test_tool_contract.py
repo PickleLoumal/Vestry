@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
+import pytest
+
 from vestry.orchestrator.tool_contract import (
     ExecutionMode,
     NativeToolAdapter,
+    PreparedToolArguments,
     ToolCatalogSpec,
     ToolDef,
     ToolRuntimeSpec,
@@ -11,6 +16,25 @@ from vestry.orchestrator.tool_contract import (
 
 async def _sample_handler(arguments: dict[str, object]) -> dict[str, object]:
     return {"arguments": arguments}
+
+
+def test_input_owner_is_required_and_part_of_resume_contract():
+    with pytest.raises(ValueError, match="argument preparer"):
+        ToolRuntimeSpec(input_validation="preparation")
+
+    def prepare(arguments, _context):
+        return PreparedToolArguments.passthrough(arguments)
+
+    tool = ToolDef(
+        name="typed_tool",
+        input_schema={"type": "object", "properties": {}},
+        handler=_sample_handler,
+        runtime=ToolRuntimeSpec(prepare_arguments=prepare),
+    )
+    prepared = replace(
+        tool, runtime=replace(tool.runtime, input_validation="preparation")
+    )
+    assert tool.contract_digest != prepared.contract_digest
 
 
 def test_tool_def_renders_function_tool_from_contract() -> None:

@@ -297,10 +297,18 @@ def validate_tool_arguments(
             keyword = error["type"]
             # A custom validator's message can interpolate private arguments.
             # Expose the field and constraint, never the authored input or ctx.
+            reason = (
+                "expected a date-time with an explicit timezone: use Z for UTC "
+                "or an offset such as +08:00, for example "
+                "2026-01-01T00:00:00+08:00. Preserve the intended timezone; "
+                "do not assume UTC for a local date-time"
+                if keyword == "timezone_aware"
+                else f"violates the declared {keyword!r} constraint"
+            )
             raise ToolInvocationResolutionError(
                 "schema_validation_failed",
                 f"Arguments for {tool_def.tool_ref} do not satisfy the declared "
-                f"schema at {path}: violates the declared {keyword!r} constraint. "
+                f"schema at {path}: {reason}. "
                 "Revise that field and retry.",
                 details={
                     "tool_ref": tool_def.tool_ref,
@@ -308,7 +316,7 @@ def validate_tool_arguments(
                     "validation_keyword": keyword,
                 },
             ) from None
-    else:
+    elif tool_def.runtime.input_validation == "schema":
         errors = sorted(
             Draft202012Validator(schema).iter_errors(normalized),
             key=lambda item: list(item.path),

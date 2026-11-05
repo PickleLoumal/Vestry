@@ -16,7 +16,7 @@
           "type": "boolean"
         },
         "from": {
-          "description": "Include messages at or after this ISO-8601 date-time.",
+          "description": "Include messages at or after this ISO-8601 date-time. A timezone is required: use Z for UTC or an explicit offset such as +08:00 (for example 2026-01-01T00:00:00+08:00). Preserve the intended timezone; do not send a bare local date-time or assume UTC.",
           "format": "date-time",
           "type": "string"
         },
@@ -40,7 +40,7 @@
           "type": "array"
         },
         "to": {
-          "description": "Include messages before this ISO-8601 date-time.",
+          "description": "Include messages before this ISO-8601 date-time. A timezone is required: use Z for UTC or an explicit offset such as +08:00 (for example 2026-01-01T00:00:00+08:00). Preserve the intended timezone; do not send a bare local date-time or assume UTC.",
           "format": "date-time",
           "type": "string"
         },
@@ -171,7 +171,7 @@
           "type": "string"
         },
         "from": {
-          "description": "Include messages at or after this ISO-8601 date-time.",
+          "description": "Include messages at or after this ISO-8601 date-time. A timezone is required: use Z for UTC or an explicit offset such as +08:00 (for example 2026-01-01T00:00:00+08:00). Preserve the intended timezone; do not send a bare local date-time or assume UTC.",
           "format": "date-time",
           "type": "string"
         },
@@ -182,7 +182,7 @@
           "type": "integer"
         },
         "to": {
-          "description": "Include messages before this ISO-8601 date-time.",
+          "description": "Include messages before this ISO-8601 date-time. A timezone is required: use Z for UTC or an explicit offset such as +08:00 (for example 2026-01-01T00:00:00+08:00). Preserve the intended timezone; do not send a bare local date-time or assume UTC.",
           "format": "date-time",
           "type": "string"
         },
@@ -363,7 +363,7 @@
           "type": "boolean"
         },
         "from": {
-          "description": "Include messages at or after this ISO-8601 date-time.",
+          "description": "Include messages at or after this ISO-8601 date-time. A timezone is required: use Z for UTC or an explicit offset such as +08:00 (for example 2026-01-01T00:00:00+08:00). Preserve the intended timezone; do not send a bare local date-time or assume UTC.",
           "format": "date-time",
           "type": "string"
         },
@@ -388,7 +388,7 @@
           "type": "string"
         },
         "to": {
-          "description": "Include messages before this ISO-8601 date-time.",
+          "description": "Include messages before this ISO-8601 date-time. A timezone is required: use Z for UTC or an explicit offset such as +08:00 (for example 2026-01-01T00:00:00+08:00). Preserve the intended timezone; do not send a bare local date-time or assume UTC.",
           "format": "date-time",
           "type": "string"
         }
@@ -661,7 +661,7 @@
           "type": "string"
         },
         "from": {
-          "description": "Include activity at or after this ISO-8601 date-time. Omit to begin at the oldest matching activity.",
+          "description": "Include activity at or after this ISO-8601 date-time. Omit to begin at the oldest matching activity. A timezone is required: use Z for UTC or an explicit offset such as +08:00 (for example 2026-01-01T00:00:00+08:00). Preserve the intended timezone; do not send a bare local date-time or assume UTC.",
           "format": "date-time",
           "type": "string"
         },
@@ -687,7 +687,7 @@
           "type": "string"
         },
         "to": {
-          "description": "Include activity before this ISO-8601 date-time. Omit to end at the first request's current time.",
+          "description": "Include activity before this ISO-8601 date-time. Omit to end at the first request's current time. A timezone is required: use Z for UTC or an explicit offset such as +08:00 (for example 2026-01-01T00:00:00+08:00). Preserve the intended timezone; do not send a bare local date-time or assume UTC.",
           "format": "date-time",
           "type": "string"
         }

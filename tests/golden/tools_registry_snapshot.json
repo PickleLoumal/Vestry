@@ -569,14 +569,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "gmail",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:39233ffdb90b79c7c8c7d1148b4c6781c9cc16756d7fca6f1c639a7d12ea979a",
-        "tool_ref": "gmail_apply_labels_to_emails@1"
+        "tool_ref": "gmail_apply_labels_to_emails@2"
       },
       "display": {
         "activity_surface": "work",
@@ -671,14 +671,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "gmail",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:ed843aac7a7b5f1aeaa25e83f2d81e5121dedefebd9b062c8ad47c1db264c5b9",
-        "tool_ref": "gmail_archive_emails@1"
+        "tool_ref": "gmail_archive_emails@2"
       },
       "display": {
         "activity_surface": "work",
@@ -738,14 +738,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "gmail",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:72541594b7a4d853fc5ab362137ce5dcc5bb38450c24e162eaeae849853498a3",
-        "tool_ref": "gmail_batch_modify_email@1"
+        "tool_ref": "gmail_batch_modify_email@2"
       },
       "display": {
         "activity_surface": "work",
@@ -835,14 +835,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "gmail",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:8cd12aa0478b0077975fa98c26ccd3a03ad348881a97e60f094ba6bd1491d1d3",
-        "tool_ref": "gmail_batch_read_email@1"
+        "tool_ref": "gmail_batch_read_email@2"
       },
       "display": {
         "activity_surface": "work",
@@ -902,14 +902,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "gmail",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:5fc22549ddc9038f84910fbc8fd9946a3e425be45085f6bf2c12548ab2351d3e",
-        "tool_ref": "gmail_batch_read_email_threads@1"
+        "tool_ref": "gmail_batch_read_email_threads@2"
       },
       "display": {
         "activity_surface": "work",
@@ -995,14 +995,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "gmail",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:63a52cfef8cab8fce1220f9801e33891d55c473c004ecf59ec764a7e604df6d7",
-        "tool_ref": "gmail_bulk_label_matching_emails@1"
+        "tool_ref": "gmail_bulk_label_matching_emails@2"
       },
       "display": {
         "activity_surface": "work",
@@ -1075,14 +1075,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "gmail",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:33198240ad4e0d3941fc4d5eafda9be2c5eaad1df33942bb2895b1406ef8770c",
-        "tool_ref": "gmail_create_draft@1"
+        "tool_ref": "gmail_create_draft@2"
       },
       "display": {
         "activity_surface": "work",
@@ -1406,14 +1406,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "gmail",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:91e82bb692e78d08794e5daaa1f23cd6a1cd666e00d84b61ee0939c7a597bfe2",
-        "tool_ref": "gmail_create_label@1"
+        "tool_ref": "gmail_create_label@2"
       },
       "display": {
         "activity_surface": "work",
@@ -1490,14 +1490,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "gmail",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:8cd12aa0478b0077975fa98c26ccd3a03ad348881a97e60f094ba6bd1491d1d3",
-        "tool_ref": "gmail_delete_emails@1"
+        "tool_ref": "gmail_delete_emails@2"
       },
       "display": {
         "activity_surface": "work",
@@ -1557,14 +1557,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "gmail",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:3e45fb264bdac1eb80084b1eb18cdf419e391c44eb2f34f03378739d2905b3a2",
-        "tool_ref": "gmail_forward_emails@1"
+        "tool_ref": "gmail_forward_emails@2"
       },
       "display": {
         "activity_surface": "work",
@@ -1799,14 +1799,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "gmail",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:d0f387859c7f3c28a390037e2778be7856bcfc9a7e5605ab3cd14b57d71d7b72",
-        "tool_ref": "gmail_get_profile@1"
+        "tool_ref": "gmail_get_profile@2"
       },
       "display": {
         "activity_surface": "work",
@@ -1855,14 +1855,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "gmail",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:46df1ce190b2c776b39b29b4ab4dee601b9dc615989af76fe9b936aa015dc484",
-        "tool_ref": "gmail_list_drafts@1"
+        "tool_ref": "gmail_list_drafts@2"
       },
       "display": {
         "activity_surface": "work",
@@ -1930,14 +1930,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "gmail",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:cf59d8fbc4e2687c67c8c404c3c243aaff7c484e8da68b23a3306f89f8bee483",
-        "tool_ref": "gmail_list_labels@1"
+        "tool_ref": "gmail_list_labels@2"
       },
       "display": {
         "activity_surface": "work",
@@ -2002,14 +2002,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "gmail",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:464d66932f5207fceb51c55f35cc3240a55e0ffd36b6fd194baecc7ecbbb0968",
-        "tool_ref": "gmail_read_attachment@1"
+        "tool_ref": "gmail_read_attachment@2"
       },
       "display": {
         "activity_surface": "work",
@@ -2090,14 +2090,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "gmail",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:fa7345f6f6e90bfa18cb767825ccdf98919f611a4ddca4fb334c38b476c54bd9",
-        "tool_ref": "gmail_read_email@1"
+        "tool_ref": "gmail_read_email@2"
       },
       "display": {
         "activity_surface": "work",
@@ -2166,14 +2166,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "gmail",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:3d667f13344f610caf63b0f12b7cc6cec6997badfe780315dcfa7a1a51690701",
-        "tool_ref": "gmail_read_email_thread@1"
+        "tool_ref": "gmail_read_email_thread@2"
       },
       "display": {
         "activity_surface": "work",
@@ -2253,14 +2253,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "gmail",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:961ab78170fd3443e39315cf7ef8a2abf7275f9d0f87d64f8e764f978bdb2a04",
-        "tool_ref": "gmail_search_email_ids@1"
+        "tool_ref": "gmail_search_email_ids@2"
       },
       "display": {
         "activity_surface": "work",
@@ -2355,14 +2355,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "gmail",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:961ab78170fd3443e39315cf7ef8a2abf7275f9d0f87d64f8e764f978bdb2a04",
-        "tool_ref": "gmail_search_emails@1"
+        "tool_ref": "gmail_search_emails@2"
       },
       "display": {
         "activity_surface": "work",
@@ -2457,14 +2457,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "gmail",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:25aae8a65936d5b6d606e802294ccd91e397cc7c7237ee669132bcfcd9e2461e",
-        "tool_ref": "gmail_send_draft@1"
+        "tool_ref": "gmail_send_draft@2"
       },
       "display": {
         "activity_surface": "work",
@@ -2521,14 +2521,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "gmail",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:b4e7cfee1e815a5ea3f02fc06935074b7709ec2891d41a60418bfe7c535d52ef",
-        "tool_ref": "gmail_send_email@1"
+        "tool_ref": "gmail_send_email@2"
       },
       "display": {
         "activity_surface": "work",
@@ -2859,14 +2859,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "gmail",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:efbeb9eda7b958ea081494338ac7b2f7038b52a24792064c089dbe5be50c8f2c",
-        "tool_ref": "gmail_update_draft@1"
+        "tool_ref": "gmail_update_draft@2"
       },
       "display": {
         "activity_surface": "work",
@@ -3436,14 +3436,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "searchable",
         "namespace": "messages",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:2a0d2caf061fb2aa712c48fc458aebf761c2c45b6072929d79161ba8e4695001",
-        "tool_ref": "messages_count_message_activity@2"
+        "schema_digest": "sha256:0d185636f49e3f1fd63ce1e018c8a37bcb5e5f487f503ff6937b4504652e11b5",
+        "tool_ref": "messages_count_message_activity@3"
       },
       "display": {
         "activity_surface": "work",
@@ -3521,7 +3521,7 @@
               "type": "string"
             },
             "from": {
-              "description": "Include activity at or after this ISO-8601 date-time. Omit to begin at the oldest matching activity.",
+              "description": "Include activity at or after this ISO-8601 date-time. Omit to begin at the oldest matching activity. A timezone is required: use Z for UTC or an explicit offset such as +08:00 (for example 2026-01-01T00:00:00+08:00). Preserve the intended timezone; do not send a bare local date-time or assume UTC.",
               "format": "date-time",
               "type": "string"
             },
@@ -3547,7 +3547,7 @@
               "type": "string"
             },
             "to": {
-              "description": "Include activity before this ISO-8601 date-time. Omit to end at the first request's current time.",
+              "description": "Include activity before this ISO-8601 date-time. Omit to end at the first request's current time. A timezone is required: use Z for UTC or an explicit offset such as +08:00 (for example 2026-01-01T00:00:00+08:00). Preserve the intended timezone; do not send a bare local date-time or assume UTC.",
               "format": "date-time",
               "type": "string"
             }
@@ -3561,14 +3561,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "searchable",
         "namespace": "messages",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:26d4bbcac57a71c92192135c6dbf7e2d24f4c60f780d6d82f9755dfe0418afdc",
-        "tool_ref": "messages_find_chats@2"
+        "schema_digest": "sha256:c970fa313c4f3b65d7207d4e00885fe0cf5e6e3df25b34ca7a3c79150820a28a",
+        "tool_ref": "messages_find_chats@3"
       },
       "display": {
         "activity_surface": "work",
@@ -3613,7 +3613,7 @@
               "type": "boolean"
             },
             "from": {
-              "description": "Include messages at or after this ISO-8601 date-time.",
+              "description": "Include messages at or after this ISO-8601 date-time. A timezone is required: use Z for UTC or an explicit offset such as +08:00 (for example 2026-01-01T00:00:00+08:00). Preserve the intended timezone; do not send a bare local date-time or assume UTC.",
               "format": "date-time",
               "type": "string"
             },
@@ -3637,7 +3637,7 @@
               "type": "array"
             },
             "to": {
-              "description": "Include messages before this ISO-8601 date-time.",
+              "description": "Include messages before this ISO-8601 date-time. A timezone is required: use Z for UTC or an explicit offset such as +08:00 (for example 2026-01-01T00:00:00+08:00). Preserve the intended timezone; do not send a bare local date-time or assume UTC.",
               "format": "date-time",
               "type": "string"
             },
@@ -3656,14 +3656,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "searchable",
         "namespace": "messages",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:413942297ebaabea33de243c8d813a0c13522dc8c8880f5926a96206e9806441",
-        "tool_ref": "messages_read_image@2"
+        "tool_ref": "messages_read_image@3"
       },
       "display": {
         "activity_surface": "work",
@@ -3719,14 +3719,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "searchable",
         "namespace": "messages",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:532d5b5b897ddad1cf3e9e55a7d492a0fb04431221861e63e5b8b951bc57c384",
-        "tool_ref": "messages_read_messages@2"
+        "schema_digest": "sha256:13610b881bded2d886150d4eeb6877a3535a861f241cb7d0ab71d89eb4eabf0a",
+        "tool_ref": "messages_read_messages@3"
       },
       "display": {
         "activity_surface": "work",
@@ -3775,7 +3775,7 @@
               "type": "string"
             },
             "from": {
-              "description": "Include messages at or after this ISO-8601 date-time.",
+              "description": "Include messages at or after this ISO-8601 date-time. A timezone is required: use Z for UTC or an explicit offset such as +08:00 (for example 2026-01-01T00:00:00+08:00). Preserve the intended timezone; do not send a bare local date-time or assume UTC.",
               "format": "date-time",
               "type": "string"
             },
@@ -3786,7 +3786,7 @@
               "type": "integer"
             },
             "to": {
-              "description": "Include messages before this ISO-8601 date-time.",
+              "description": "Include messages before this ISO-8601 date-time. A timezone is required: use Z for UTC or an explicit offset such as +08:00 (for example 2026-01-01T00:00:00+08:00). Preserve the intended timezone; do not send a bare local date-time or assume UTC.",
               "format": "date-time",
               "type": "string"
             },
@@ -3808,14 +3808,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "searchable",
         "namespace": "messages",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:e707418dac17d77cb3b3b6d62b3296432d9018148d8e68dd6be2ae88cfa5d259",
-        "tool_ref": "messages_search_messages@2"
+        "schema_digest": "sha256:18fffb881d0fd563e826e782adcb40a07f468a30b1837ad51c33145a3fd0eaf3",
+        "tool_ref": "messages_search_messages@3"
       },
       "display": {
         "activity_surface": "work",
@@ -3874,7 +3874,7 @@
               "type": "boolean"
             },
             "from": {
-              "description": "Include messages at or after this ISO-8601 date-time.",
+              "description": "Include messages at or after this ISO-8601 date-time. A timezone is required: use Z for UTC or an explicit offset such as +08:00 (for example 2026-01-01T00:00:00+08:00). Preserve the intended timezone; do not send a bare local date-time or assume UTC.",
               "format": "date-time",
               "type": "string"
             },
@@ -3899,7 +3899,7 @@
               "type": "string"
             },
             "to": {
-              "description": "Include messages before this ISO-8601 date-time.",
+              "description": "Include messages before this ISO-8601 date-time. A timezone is required: use Z for UTC or an explicit offset such as +08:00 (for example 2026-01-01T00:00:00+08:00). Preserve the intended timezone; do not send a bare local date-time or assume UTC.",
               "format": "date-time",
               "type": "string"
             }
@@ -3916,14 +3916,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "searchable",
         "namespace": "messages",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:52b2741aef67feaaf14f5f835774d63159c19d37e829774847ec3d221049d6f0",
-        "tool_ref": "messages_send_message@2"
+        "tool_ref": "messages_send_message@3"
       },
       "display": {
         "activity_surface": "work",

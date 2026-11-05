@@ -417,6 +417,13 @@ class ToolRuntimeSpec:
     execution_mode: ExecutionMode = ExecutionMode.READ
     logical_identity_builder: ToolLogicalIdentityBuilder | None = None
     prepare_arguments: ToolRuntimeArgumentPreparer | None = None
+    # A typed preparer may own validation instead of the generic schema gate.
+    # It must reject invalid input with ToolInputContractError before dispatch.
+    input_validation: Literal["schema", "preparation"] = "schema"
+
+    def __post_init__(self):
+        if self.input_validation == "preparation" and self.prepare_arguments is None:
+            raise ValueError("preparation-owned input requires an argument preparer")
 
 
 @dataclass(frozen=True, slots=True)
@@ -432,9 +439,7 @@ class ToolApprovalResolutionContext:
 type ToolApprovalResolver = Callable[
     [ToolArgs, dict[str, str], ToolApprovalResolutionContext], ToolArgs
 ]
-type ToolApprovalDiscarder = Callable[
-    [ToolArgs, ToolApprovalResolutionContext], None
-]
+type ToolApprovalDiscarder = Callable[[ToolArgs, ToolApprovalResolutionContext], None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -662,6 +667,11 @@ class ToolDef:
                 ),
             },
             "runtime": {
+                **(
+                    {"input_validation": "preparation"}
+                    if self.runtime.input_validation == "preparation"
+                    else {}
+                ),
                 "execution_mode": self.runtime.execution_mode,
                 "logical_identity_builder": callable_contract_digest(
                     self.runtime.logical_identity_builder
