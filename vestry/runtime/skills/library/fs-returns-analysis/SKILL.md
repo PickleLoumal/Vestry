@@ -45,17 +45,3 @@ multiple change, or debt paydown.
 
 If requested, create a new sourced workbook, CSV, or chart
 artifact without overwriting a supplied model.
-
-## Analysis contract
-
-Pass only required current-turn {name, selection, evidence_ref} inputs to
-analysis_exec. Use value for one canonical quantity or literal, record for its
-complete evidence row, or result for the full immutable tool result. Follow the `analysis_exec` tool declaration for named input access; read the selected file's `data` and inspect `anchor` for semantics. Publish every answerable derived cash flow, multiple, MOIC, IRR, and
-sensitivity value through `$VESTRY_RESULTS_PATH` with unit, currency when applicable,
-decimal precision. The runtime binds the complete workspace source
-lineage automatically.
-
-Continue with analysis_write. Set terminate: true on analysis_write only to abandon an execution
-that is still running. Create files only through $VESTRY_OUTPUTS_DIR and expose them
-with `$VESTRY_RESULTS_PATH`. Never install packages, use external
-application, access private storage, or call an external provider from Python.

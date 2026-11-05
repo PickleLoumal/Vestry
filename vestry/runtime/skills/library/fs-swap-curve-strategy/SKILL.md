@@ -44,10 +44,3 @@ forward curve or complete cash-flow and convention inputs; otherwise omit them.
 Separate market observations from analytical scenarios. Do not
 present a trade recommendation as live or executable when the quote frontier is
 partial or stale.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

@@ -43,10 +43,3 @@ sources and assumptions in the workbook, validate formulas and key
 reconciliations in the same execution, then expose it with `$VESTRY_RESULTS_PATH`.
 There is no Office add-in, shell recalculation step, package installation, or
 skill-owned validator.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

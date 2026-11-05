@@ -62,10 +62,3 @@ For a
 requested chart, table, or report file, create it only with `$VESTRY_OUTPUTS_DIR` in
 the analysis workspace, validate its numbers in the same execution, and expose
 it with `$VESTRY_RESULTS_PATH`.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

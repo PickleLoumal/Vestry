@@ -1275,14 +1275,19 @@ describe('ChatTranscriptStore canonical projection', () => {
     })
   })
 
-  it.each(['pending', 'approved'] as const)(
-    'hydrates a %s proposal and refreshes committed writes',
-    (status) => {
+  it.each([
+    ['pending', 'account_reconciliation', 'reconcile_account_balance'],
+    ['approved', 'account_reconciliation', 'reconcile_account_balance'],
+    ['pending', 'transaction_batch', 'create_transaction'],
+    ['approved', 'transaction_batch', 'create_transaction'],
+  ] as const)(
+    'hydrates a %s %s proposal and refreshes committed writes',
+    (status, kind, actionType) => {
       const onDataChanged = vi.fn()
       const localStore = new ChatTranscriptStore({ onDataChanged })
       localStore.reset('thread-1')
       localStore.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
-      localStore.ingestSidecarEnvelope('thread-1', {
+      const envelope: RuntimeEnvelope = {
         globalSeq: 1,
         event: {
           event: 'tool_result',
@@ -1299,7 +1304,7 @@ describe('ChatTranscriptStore canonical projection', () => {
           output: {
             proposal_group: {
               group_id: 'grp-reconcile',
-              kind: 'account_reconciliation',
+              kind,
               status,
               title: 'Account reconciliation ready',
               summary: '',
@@ -1316,7 +1321,7 @@ describe('ChatTranscriptStore canonical projection', () => {
                 {
                   item_id: 'item-reconcile',
                   display_order: 1,
-                  action_type: 'reconcile_account_balance',
+                  action_type: actionType,
                   status,
                   execution_result: status === 'approved' ? { saved: true } : null,
                   current_revision: {
@@ -1334,10 +1339,31 @@ describe('ChatTranscriptStore canonical projection', () => {
           artifacts: [],
           source: 'orchestrator',
         },
-      })
+      }
+    const event = envelope.event
+    if (event.event !== 'tool_result') throw new Error('Expected a tool result')
+    localStore.ingestCanonical('thread-1', {
+      type: 'item/completed',
+      threadId: 'thread-1',
+      turnId: 'turn-1',
+      completedAtMs: 2000,
+      item: {
+        type: 'dynamicToolCall',
+        id: event.call_id,
+        callId: event.call_id,
+        tool: event.tool_name,
+        namespace: null,
+        arguments: {},
+        status: 'completed',
+        success: true,
+        output: event.output,
+        contentItems: null,
+        durationMs: null,
+      },
+    }, 2)
 
     expect(localStore.getSnapshot('thread-1').messages[0]?.proposalGroups).toMatchObject([
-      { group_id: 'grp-reconcile', kind: 'account_reconciliation' },
+      { group_id: 'grp-reconcile', kind },
     ])
     expect(onDataChanged).toHaveBeenCalledTimes(status === 'approved' ? 1 : 0)
     expect(localStore.getSnapshot('thread-1').messages[0]?.proposalGroups?.[0]?.approval_grant?.mode).toBe(status === 'approved' ? 'approve_for_me' : undefined)
@@ -1436,6 +1462,36 @@ describe('ChatTranscriptStore canonical projection', () => {
       expect.objectContaining({ kind: 'thinking', itemId: 'reason-empty' })
     )
   })
+
+  it.each(['completed', 'failed', 'interrupted'] as const)(
+    'settles provider retry alerts from the canonical %s outcome in live and replay', (outcome) => {
+      vi.useFakeTimers()
+      for (const replay of [false, true]) {
+        const subject = new ChatTranscriptStore()
+        if (replay) subject.beginReplay('thread-1')
+        subject.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
+        subject.ingestCanonical('thread-1', {
+          type: 'error', threadId: 'thread-1', turnId: 'turn-1',
+          error: { message: 'Provider stream failed', code: 'PROVIDER_STREAM_ERROR' },
+          willRetry: true,
+        }, 2)
+        if (!replay) {
+          vi.runAllTimers()
+          expect(subject.getSnapshot('thread-1').isProcessing).toBe(true)
+          expect(subject.getSnapshot('thread-1').messages.at(-1)?.runTimeline).toContainEqual(
+            expect.objectContaining({ kind: 'error', retryable: true })
+          )
+        }
+        subject.ingestCanonical('thread-1', canonicalTurn('turn/completed', outcome), 3)
+        if (replay) subject.completeReplay('thread-1', 3)
+        vi.runAllTimers()
+        const alerts = subject.getSnapshot('thread-1').messages.flatMap(
+          message => (message.runTimeline ?? []).filter(item => item.kind === 'error')
+        )
+        expect(alerts).toHaveLength(outcome === 'completed' ? 0 : 1)
+      }
+    }
+  )
 
   it('keeps retryable errors inside the active turn and terminalizes only on turn/completed', () => {
     store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)

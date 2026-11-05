@@ -19,7 +19,7 @@ export function createAuthenticator(fetchJwks = fetch) {
   const jwks = new Map()
   return async function verifyUser(request, env) {
     const bearer = request.headers.get('authorization')
-    if (!bearer?.startsWith('Bearer ')) throw new Error('unauthenticated')
+    if (!bearer?.startsWith('Bearer ')) return null
     const issuer = `${env.SUPABASE_URL.replace(/\/$/, '')}/auth/v1`
     let keys = jwks.get(issuer)
     if (!keys) {
@@ -28,18 +28,31 @@ export function createAuthenticator(fetchJwks = fetch) {
       })
       jwks.set(issuer, keys)
     }
-    const { payload } = await jwtVerify(bearer.slice(7), keys, {
-      issuer,
-      audience: env.SUPABASE_AUDIENCE || 'authenticated',
-      algorithms: ['ES256', 'RS256'],
-      requiredClaims: ['sub', 'exp', 'iat'],
-    })
+    let payload
+    try {
+      const verified = await jwtVerify(bearer.slice(7), keys, {
+        issuer,
+        audience: env.SUPABASE_AUDIENCE || 'authenticated',
+        algorithms: ['ES256', 'RS256'],
+        requiredClaims: ['sub', 'exp', 'iat'],
+      })
+      payload = verified.payload
+    } catch (err) {
+      // Invalid credentials are 401; JWKS/network/configuration failures are
+      // service failures, and must not tell clients to discard a valid login.
+      if ([
+        'ERR_JWT_EXPIRED', 'ERR_JWT_CLAIM_VALIDATION_FAILED', 'ERR_JWT_INVALID',
+        'ERR_JWS_INVALID', 'ERR_JWS_SIGNATURE_VERIFICATION_FAILED',
+        'ERR_JOSE_ALG_NOT_ALLOWED', 'ERR_JWKS_NO_MATCHING_KEY',
+      ].includes(err?.code)) return null
+      throw err
+    }
     if (
       payload.role !== 'authenticated' ||
       payload.is_anonymous === true ||
       !/^[0-9a-f-]{36}$/i.test(payload.sub)
     )
-      throw new Error('unauthenticated')
+      return null
     return payload.sub
   }
 }
@@ -96,12 +109,8 @@ export function createGateway({
   app.use('/v1/*', async (c, next) => {
     const request = c.req.raw,
       env = c.env
-    let userId
-    try {
-      userId = await authenticate(request, env)
-    } catch {
-      return error(401, 'sign_in_required')
-    }
+    const userId = await authenticate(request, env)
+    if (!userId) return error(401, 'sign_in_required')
     if (
       env.ALLOWED_USER_IDS &&
       !env.ALLOWED_USER_IDS.split(',')

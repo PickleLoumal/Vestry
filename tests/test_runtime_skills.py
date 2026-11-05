@@ -182,19 +182,6 @@ def test_skill_runtime_section_ignores_empty_recommendations() -> None:
     assert "Recommended for this turn" not in section
 
 
-def test_always_loaded_evidence_protocol_owns_single_final_authoring() -> None:
-    protocol = SkillRegistry.default().load_body("fact-citation")
-    assert protocol
-    assert "publish_answer" not in protocol
-    assert "one final answer" in protocol
-    normalized = " ".join(protocol.split())
-    assert "There is no later citation-selection pass." in normalized
-    assert "Missing or conflicting evidence remains unsupported." in normalized
-    assert "Ordinary replies need no invented evidence" in normalized
-    section = skill_runtime_section(catalog_markdown="", skill_tool_available=False)
-    assert section.count(protocol) == 1
-
-
 def test_empty_skill_body_has_no_metadata_fallback(
     tmp_path: Path,
 ) -> None:
@@ -451,4 +438,3 @@ def test_runtime_skills_do_not_inject_a_second_answer_contract():
     assert "fact-citation" not in section
     assert "[value:" not in section
     assert "[fact:" not in section
-    assert "`resource` (string, optional)" in section

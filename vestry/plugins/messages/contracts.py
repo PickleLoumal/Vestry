@@ -282,7 +282,8 @@ def validate_result(name: str, value: dict) -> dict:
     )
 
 
-# Captured from initialize/tools/list of the installed Messages 1.0.1001641.
+# Based on initialize/tools/list of the installed Messages 1.0.1001641,
+# with date descriptions clarified to state its explicit-timezone requirement.
 # Interface metadata only; no vendor executable, source or artwork is bundled.
 REFERENCE_TOOLS = {
     tool["name"]: tool

@@ -48,14 +48,9 @@ Theta and rho likewise need explicit time and rate scaling.
 
 ## Structured execution
 
-Pass only current-turn `{name, selection, evidence_ref}` inputs. Choose
-`value` for one canonical quantity or literal, `record` for its complete
-evidence row, or `result` for the full immutable tool result. Run them through
-`analysis_exec` and
-read them with `$VESTRY_DATA_DIR`. Publish price and Greeks through
-`$VESTRY_RESULTS_PATH` with currency, per-contract or per-unit identity, precision,
-rounding, valuation time, expiry, and leg scope. The runtime binds every declared
-input.
+Use `analysis_exec` and the native VQL input/reference contract for prices and
+Greeks. Preserve currency, per-contract or per-unit identity, precision,
+rounding, valuation time, expiry and leg scope in each result.
 
 For American exercise, discrete dividends, barriers, or other path-dependent
 features, do not label the European closed form exact. Use an appropriate

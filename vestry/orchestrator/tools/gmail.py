@@ -3,27 +3,35 @@
 import hashlib
 import json
 
+from pydantic import ValidationError
+
 from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.orchestrator.tool_contract import (
+    PreparedToolArguments,
     ResourceClaim,
     ToolCatalogSpec,
     ToolDef,
     ToolDisplaySpec,
     ToolEvidenceSpec,
+    ToolInputContractError,
     ToolPermissionSpec,
     ToolResultSnapshotPolicy,
     ToolResultSpec,
     ToolRuntimeSpec,
     ToolSemanticsSpec,
 )
-from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.orchestrator.tool_outcome import ToolOutcome
+from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.orchestrator.tool_runtime_context import get_active_tool_invocation_context
 from vestry.plugins.gmail.contracts import CATALOG, Result
 from vestry.plugins.gmail.credentials import GmailError
 from vestry.plugins.gmail.policy import requires_approval
 from vestry.plugins.gmail.runtime import get_gmail_auth
-from vestry.plugins.gmail.service import SUMMARY_HEADERS, AttachmentSelectionError, GmailService
+from vestry.plugins.gmail.service import (
+    SUMMARY_HEADERS,
+    AttachmentSelectionError,
+    GmailService,
+)
 from vestry.runtime.contracts import ExecutionMode
 
 
@@ -122,6 +130,18 @@ def make_gmail_tools(workspace) -> tuple[ToolDef, ...]:
     definitions = []
     for capability in CATALOG:
 
+        def prepare(arguments, _context, _capability=capability):
+            try:
+                request = _capability.input.model_validate(arguments)
+            except ValidationError as exc:
+                raise ToolInputContractError(
+                    f"gmail_{_capability.name}", cause=exc
+                ) from exc
+            return PreparedToolArguments(
+                handler_arguments={"request": request},
+                snapshot_arguments=request.model_dump(mode="json"),
+            )
+
         def permission(context, _capability=capability):
             preferences = get_gmail_auth().preferences(context.actor_id)
             tool = preferences.tools.get(_capability.name)
@@ -148,11 +168,13 @@ def make_gmail_tools(workspace) -> tuple[ToolDef, ...]:
             actor = (context.actor_id or context.user_id) if context else None
             if not actor or not context.session_id:
                 raise GmailError("authenticated_chat_required")
-            service = GmailService(get_gmail_auth(), actor, context.session_id, workspace)
+            service = GmailService(
+                get_gmail_auth(), actor, context.session_id, workspace
+            )
             try:
                 # Native tools already own dispatch and result validation. MCP
                 # remains an external adapter, not an internal transport hop.
-                return await service.execute(_name, arguments)
+                return await service.execute_prepared(_name, arguments["request"])
             except AttachmentSelectionError as exc:
                 if exc.details["available_attachments"]:
                     return ToolOutcome.repairable_handler_failure(
@@ -179,7 +201,7 @@ def make_gmail_tools(workspace) -> tuple[ToolDef, ...]:
                 catalog=ToolCatalogSpec(
                     namespace="gmail",
                     exposure="searchable",
-                    contract_version="1",
+                    contract_version="2",
                     permission_class="write" if capability.write else "read",
                     resource_claims=(
                         ResourceClaim(
@@ -190,9 +212,11 @@ def make_gmail_tools(workspace) -> tuple[ToolDef, ...]:
                     ),
                 ),
                 runtime=ToolRuntimeSpec(
+                    prepare_arguments=prepare,
+                    input_validation="preparation",
                     execution_mode=ExecutionMode.EXTERNAL_WRITE
                     if capability.write
-                    else ExecutionMode.READ
+                    else ExecutionMode.READ,
                 ),
                 semantics=ToolSemanticsSpec(
                     interrupt_behavior="block" if capability.write else "cancel",

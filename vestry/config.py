@@ -511,56 +511,6 @@ class Settings(BaseSettings):
             "replacement history."
         ),
     )
-    # =====================================================
-    # Skill Discovery (Layer 3 — background fast classifier)
-    # =====================================================
-
-    skill_discovery_enabled: bool = Field(
-        default=True,
-        validation_alias=AliasChoices(
-            "skill_discovery_enabled", "SKILL_DISCOVERY_ENABLED"
-        ),
-        description=(
-            "Enable the concurrent fast-model skill discovery pass that runs "
-            "during bootstrap and injects a 'Recommended for this turn' hint "
-            "into the synthesis system prompt. When disabled, skill activation "
-            "falls back to the full catalog + general blocking mandate (Layers "
-            "1 + 2) only."
-        ),
-    )
-    turn_opening_provider: Literal[
-        "gemini", "glm", "deepseek", "qwen", "openai", "chatgpt"
-    ] = Field(
-        default="glm",
-        validation_alias=AliasChoices(
-            "turn_opening_provider",
-            "TURN_OPENING_PROVIDER",
-        ),
-        description="Provider for the admission-route classifier.",
-    )
-    turn_opening_model: str = Field(
-        default="glm-4.7-flash",
-        validation_alias=AliasChoices(
-            "turn_opening_model",
-            "TURN_OPENING_MODEL",
-        ),
-        description="Model for the admission-route classifier.",
-    )
-    skill_discovery_provider: Literal[
-        "gemini", "glm", "deepseek", "qwen", "openai", "chatgpt"
-    ] = Field(
-        default="qwen",
-        validation_alias=AliasChoices(
-            "skill_discovery_provider",
-            "SKILL_DISCOVERY_PROVIDER",
-        ),
-        description="Provider for the skill discovery classifier.",
-    )
-    skill_discovery_model: str = Field(
-        default="Qwen3.6-27B",
-        validation_alias=AliasChoices("skill_discovery_model", "SKILL_DISCOVERY_MODEL"),
-        description="Model id for the skill discovery classifier.",
-    )
     session_title_provider: Literal[
         "gemini", "glm", "deepseek", "qwen", "openai", "chatgpt"
     ] = Field(

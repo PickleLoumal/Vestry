@@ -42,10 +42,3 @@ comparison from missing evidence.
 This Skill prepares analysis; it cannot execute trades or transfer
 assets. If requested, generate a new Markdown, HTML, workbook, or chart artifact
 without controlling an external application.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

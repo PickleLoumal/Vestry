@@ -68,7 +68,7 @@ from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.runtime.contracts import ArtifactPayload
 from vestry.vql.runtime_contract import python_api_reference
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "136"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "137"
 _ANALYSIS_CONTROL_CONTRACT_VERSION = "92"
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
@@ -646,7 +646,7 @@ def make_analysis_tool_defs(
         name="analysis_exec",
         input_schema=_exec_schema(),
         handler=execute,
-        description_builder=(
+        description_builder=lambda request: (
             "Execute code in an isolated workspace. Files persist; each call starts "
             "a fresh shell at workdir (default: $VESTRY_WORKSPACE_DIR).\n"
             "For short Python programs use a heredoc (python - <<'PY'\n...\nPY); "
@@ -660,8 +660,8 @@ def make_analysis_tool_defs(
             "failure, inspect diagnostics and correct the failing step. Completed "
             "queries, committed writes and files survive a later script failure; "
             "do not blindly repeat writes.\n"
-            "Installed ledger_client Python API (write commits in Unlimited):\n"
-            + python_api_reference(writable=True)
+            "Installed ledger_client Python API for this turn:\n"
+            + python_api_reference(writable=request is not None and request.unlimited)
         ),
         semantics=ToolSemanticsSpec(interrupt_behavior="cancel"),
         runtime=ToolRuntimeSpec(

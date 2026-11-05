@@ -29,10 +29,3 @@ Use `analysis_exec` for spread percentages, turnover, average-dollar-volume,
 participation rates, or clearly labeled impact heuristics. State source timestamp,
 market session, currency, observation window, and which dimensions are unavailable.
 Do not present an impact estimate as an executable quote.
-
-## Execution boundary
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

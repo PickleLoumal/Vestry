@@ -27,11 +27,4 @@ the user's options.
 
 Use `analysis_exec` for retirement paths, safe-withdrawal illustrations, debt
 amortization, savings scenarios, allocation comparisons, and sensitivities. Use
-ranges when uncertain inputs materially affect the result. Do not place trades
-or mutate data without the appropriate user-requested proposal tool.
-
-## Execution boundary
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code.
+ranges when uncertain inputs materially affect the result.

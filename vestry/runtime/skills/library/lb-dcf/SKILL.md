@@ -31,10 +31,3 @@ Use `analysis_exec` for historical normalization, FCFF forecasts, WACC, terminal
 value, enterprise-to-equity bridge, per-share value, and sensitivity tables.
 Emit the base case and each scenario separately with its assumptions and currency.
 Do not silently fill missing inputs with sector defaults.
-
-## Execution boundary
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

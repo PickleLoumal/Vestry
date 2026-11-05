@@ -38,10 +38,3 @@ outputs separate. Every change must have a reason and an affected-output bridge.
 
 If requested, create a new versioned workbook or
 report artifact; never overwrite or directly operate the source workbook.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

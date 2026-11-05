@@ -248,44 +248,13 @@ def render_prompt(
     return get_prompt(prompt_id, vars=sections)
 
 
-def get_fallback(prompt_name: str) -> str | None:
-    """Compatibility lookup for legacy callers.
-
-    Unknown ids still return ``None`` for old tests and setup scripts, but
-    runtime assembly uses :func:`get_prompt`, which fails on unregistered ids.
-    """
-
-    try:
-        return get_prompt(prompt_name)
-    except UnknownPromptError:
-        return None
-
-
-def list_prompts() -> list[str]:
-    return [manifest.id for manifest in list_registered_prompts()]
-
-
-def get_prompts_by_category() -> dict[str, list[str]]:
-    categories: dict[str, list[str]] = {}
-    for manifest in list_registered_prompts():
-        category = manifest.id.rsplit("/", 1)[0]
-        categories.setdefault(category, []).append(manifest.id)
-    return categories
-
-
 def clear_prompt_registry_caches() -> None:
     _prompt_manifest_map.cache_clear()
     _skill_manifest_map.cache_clear()
     _read_prompt_source.cache_clear()
 
 
-FALLBACK_REGISTRY: dict[str, str] = {
-    manifest.id: get_prompt(manifest.id) for manifest in list_registered_prompts()
-}
-
-
 __all__ = [
-    "FALLBACK_REGISTRY",
     "PROMPTS_MANIFEST_PATH",
     "PROMPTS_ROOT",
     "SKILLS_INDEX_PATH",
@@ -295,11 +264,8 @@ __all__ = [
     "SkillManifest",
     "UnknownPromptError",
     "clear_prompt_registry_caches",
-    "get_fallback",
     "get_prompt",
     "get_prompt_manifest",
-    "get_prompts_by_category",
-    "list_prompts",
     "list_registered_prompts",
     "list_registered_skills",
     "render_prompt",

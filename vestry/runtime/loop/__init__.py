@@ -6,6 +6,7 @@ from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from .admission import TurnPlan, plan_turn
     from .engine import TurnRun, TurnStreamUpdate, VestryLoop
     from .event_stream import (
         RunEventEmitter,
@@ -26,7 +27,6 @@ if TYPE_CHECKING:
         VerificationRecord,
         VestryLoopServices,
     )
-    from .prefetch import TurnPlan, TurnPrefetch
 
 
 _EXPORTS = {
@@ -50,8 +50,8 @@ _EXPORTS = {
     "VerificationOutcome": (".models", "VerificationOutcome"),
     "VerificationRecord": (".models", "VerificationRecord"),
     "VestryLoopServices": (".models", "VestryLoopServices"),
-    "TurnPlan": (".prefetch", "TurnPlan"),
-    "TurnPrefetch": (".prefetch", "TurnPrefetch"),
+    "TurnPlan": (".admission", "TurnPlan"),
+    "plan_turn": (".admission", "plan_turn"),
 }
 
 
@@ -81,7 +81,6 @@ __all__ = [
     "TurnExecutionContext",
     "TurnOutcome",
     "TurnPlan",
-    "TurnPrefetch",
     "TurnRequest",
     "TurnRoute",
     "TurnRun",
@@ -92,4 +91,5 @@ __all__ = [
     "VestryLoop",
     "VestryLoopServices",
     "build_loop_services",
+    "plan_turn",
 ]

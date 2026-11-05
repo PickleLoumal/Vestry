@@ -200,11 +200,10 @@ def test_metadata_has_one_entry_and_no_financial_program_branch():
     assert "catalog" not in Program.model_json_schema()["properties"]
 
 
-def test_read_only_catalog_does_not_publish_executable_write_contracts(catalog):
-    index = describe_catalog(*catalog, writable=False)
-    assert index["commands"] == {}
-    with pytest.raises(ValueError):
-        describe_catalog(*catalog, domain="account", action="insert", writable=False)
+def test_catalog_discovery_does_not_accept_execution_permission(catalog):
+    assert "account.insert" in describe_catalog(*catalog)["commands"]
+    with pytest.raises(TypeError, match="writable"):
+        describe_catalog(*catalog, writable=False)
 
 
 def test_temporal_contract_is_owned_by_parameter_semantics(catalog):
@@ -374,12 +373,16 @@ def test_compact_schema_preserves_business_title_values_and_validation():
 
 def test_code_tool_exposes_the_installed_types_without_an_extra_schema_call():
     from tests.support.analysis_runtime import CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR
+    from vestry.orchestrator.tool_pool import ToolPoolRequest
     from vestry.orchestrator.tools.analysis_workspace import make_analysis_tool_defs
     from vestry.vql.runtime_contract import python_api_reference
 
     definition = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)[0]
     reference = python_api_reference(writable=True)
-    assert definition.description_builder.count(reference) == 1
+    assert (
+        definition.render_description(ToolPoolRequest(unlimited=True)).count(reference)
+        == 1
+    )
     assert "class Order(TypedDict)" in reference
     assert "descending: NotRequired[bool]" in reference
     assert "class RuntimeValueCell:" in reference

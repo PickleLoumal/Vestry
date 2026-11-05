@@ -1537,6 +1537,7 @@ export class ChatTranscriptStore {
             this.finalizeHistoricalTurn(
               sessionId,
               notification.turn.id,
+              status,
               notification.turn.startedAt,
               notification.turn.durationMs
             )
@@ -1756,6 +1757,7 @@ export class ChatTranscriptStore {
   private finalizeHistoricalTurn(
     sessionId: string,
     turnId: string,
+    outcome: 'completed' | 'failed' | 'interrupted',
     startedAt: number | null,
     durationMs: number | null
   ): void {
@@ -1772,7 +1774,7 @@ export class ChatTranscriptStore {
           typeof durationMs === 'number' && Number.isFinite(durationMs) ? durationMs : null,
       })
     )
-    this.dispatch(sessionId, chatPageActions.markStreamComplete(message.id))
+    this.dispatch(sessionId, chatPageActions.markStreamComplete(message.id, outcome))
   }
 
   private projectCanonicalItem(
@@ -2427,7 +2429,7 @@ export class ChatTranscriptStore {
         )
       }
     }
-    this.dispatchSilent(sessionId, chatPageActions.markStreamComplete(run.loadingMessageId))
+    this.dispatchSilent(sessionId, chatPageActions.markStreamComplete(run.loadingMessageId, outcome))
     if (run.runId) runtime.detachedTurns.delete(run.runId)
     runtime.activeRun = null
     this.patch(sessionId, {

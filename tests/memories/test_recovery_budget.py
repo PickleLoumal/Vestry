@@ -9,6 +9,42 @@ from vestry.memories.store import PHASE2, STAGE1, MemoryBudgetExceeded, MemorySt
 from vestry.memories.workspace import prepare_workspace
 
 
+@pytest.mark.asyncio
+async def test_waiting_for_online_token_does_not_admit_model_requests(
+    tmp_path, monkeypatch
+):
+    from unittest.mock import AsyncMock
+
+    from vestry.config import settings
+    from vestry.ledger.tenancy import ledger_owner_scope
+    from vestry.runtime.online_session import (
+        OnlineSessionRequired,
+        clear_online_session,
+    )
+
+    monkeypatch.setattr(settings, "inference_mode", "managed")
+    monkeypatch.setattr(settings, "inference_gateway_url", "https://inference.example")
+    clear_online_session()
+    store = MemoryStore(tmp_path / "memory.sqlite")
+    claim = store.claim_stage1("thread", "worker", 1, max_running_jobs=2)
+    native = AsyncMock()
+    client = MemoryClient(
+        native,
+        store=store,
+        kind=STAGE1,
+        key="thread",
+        token=claim.ownership_token,
+        config=MemoryConfig(),
+        provider="deepseek",
+    )
+    with ledger_owner_scope("owner"):
+        for _ in range(3):
+            with pytest.raises(OnlineSessionRequired):
+                await client.create(model="test", input="Remember", stream=True)
+    native.create.assert_not_called()
+    assert store.job(STAGE1, "thread")["request_count"] == 0
+
+
 def reserve(store, token, limit=3):
     store.reserve_request(
         PHASE2, "global", token, max_requests=limit, max_tokens=1000, max_cost=1000

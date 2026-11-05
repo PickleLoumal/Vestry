@@ -82,7 +82,7 @@ export type ChatPageAction =
     }
   | { type: 'commit_assistant_error'; messageId: number; errorMessage: string }
   | { type: 'settle_run_timeline_tools'; messageId: number; summary: string }
-  | { type: 'mark_stream_complete'; messageId: number }
+  | { type: 'mark_stream_complete'; messageId: number; outcome?: 'completed' | 'failed' | 'interrupted' }
   | {
       /**
        * Merge the `session_state` sidecar frame (VES-168 a-session-state) into
@@ -337,9 +337,13 @@ export const chatPageActions = {
     messageId,
     summary,
   }),
-  markStreamComplete: (messageId: number): ChatPageAction => ({
+  markStreamComplete: (
+    messageId: number,
+    outcome?: 'completed' | 'failed' | 'interrupted'
+  ): ChatPageAction => ({
     type: 'mark_stream_complete',
     messageId,
+    outcome,
   }),
   mergeSessionState: (input: {
     feedbackVotes: Record<string, ChatMessage['feedback']>
@@ -566,6 +570,11 @@ export const chatPageReducer = (
           streamComplete: true,
           isLoading: false,
           answerRevealOrigin: 'immediate',
+          // Only a successful canonical outcome resolves retry notifications.
+          // Settling an orphan replay tail is not evidence of recovery.
+          runTimeline: action.outcome === 'completed'
+            ? message.runTimeline?.filter(item => item.kind !== 'error' || !item.retryable)
+            : message.runTimeline,
         })
       )
 

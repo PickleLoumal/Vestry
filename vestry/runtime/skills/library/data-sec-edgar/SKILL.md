@@ -32,10 +32,3 @@ Use `analysis_exec` only after the required filing values have current evidence
 refs. It may calculate period changes, margins, ratios, reconciliations, or tables;
 it may not download filings or query EDGAR directly. Cite every filing-derived
 claim and identify missing periods or incomparable accounting scopes.
-
-## Execution boundary
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

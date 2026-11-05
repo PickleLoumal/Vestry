@@ -468,7 +468,7 @@ async def test_parameter_error_returns_locations_and_accepted_names_without_sche
     from vestry.vql.catalog import describe_catalog
 
     contract = describe_catalog(
-        service.catalog, (), **details["errors"][0]["operation"], writable=False
+        service.catalog, (), **details["errors"][0]["operation"]
     )["relations"][f"{domain}.{view}"]["parameters"]
     assert accepted in contract["properties"]
     assert missing not in contract["properties"]

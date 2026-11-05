@@ -29,10 +29,3 @@ Use `analysis_exec` for growth comparisons, guidance ranges, historical beat/mis
 tables, and scenario sensitivities. Separate reported history, management guidance,
 external estimates, and your derived scenarios. Do not invent consensus data when
 only a headline or incomplete snippet is available.
-
-## Execution boundary
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

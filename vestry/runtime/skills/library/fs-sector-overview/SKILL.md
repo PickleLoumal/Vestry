@@ -41,10 +41,3 @@ unknown, market share and aggregate totals are unavailable.
 If
 requested, create a new report, workbook, CSV, or chart artifact from the same
 evidence; do not control an external application.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

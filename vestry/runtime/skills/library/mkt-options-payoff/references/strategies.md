@@ -90,11 +90,8 @@ hide invalid inputs by clipping the final strategy value.
 
 ## Structured input contract
 
-Pass only current-turn `{name, selection, evidence_ref}` inputs. Choose
-`value` for one canonical quantity or literal, `record` for its complete
-evidence row, or `result` for the full immutable tool result. Run them through
-`analysis_exec` and
-read them with `$VESTRY_DATA_DIR`. Validate:
+Use the current tool contract to bind the captured option legs and explicit
+scenario inputs. Validate:
 
 - call or put type and long or short side;
 - positive quantity and multiplier;

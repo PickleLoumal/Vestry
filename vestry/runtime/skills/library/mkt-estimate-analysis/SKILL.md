@@ -29,10 +29,3 @@ Use `analysis_exec` for range midpoints, dispersion, revisions, growth, and
 cross-period comparisons. Never merge estimates with different fiscal periods or
 accounting bases without an explicit normalization. If a complete sourced estimate
 series is unavailable, describe the gap rather than extrapolating one.
-
-## Execution boundary
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

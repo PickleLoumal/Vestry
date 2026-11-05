@@ -125,11 +125,8 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
             "skill_root": str(skill_dir) if skill_dir is not None else None,
             "already_active": True,
             "note": (
-                "This skill was already loaded in this turn; its protocol is "
-                "binding and does not need to be loaded again. Do not re-load "
-                "other already-active skills either. If the protocol text was "
-                "removed from context by compaction and you need to re-read "
-                'it, call Skill again with args="reload".'
+                "Continue with the loaded protocol. To read it again after "
+                'context compaction, call Skill with args="reload".'
             ),
         }
 

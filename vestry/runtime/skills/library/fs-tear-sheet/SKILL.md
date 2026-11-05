@@ -47,10 +47,3 @@ Every factual field needs a dated source. Synthesized implications must be
 labeled as analysis. For a requested file, create a self-contained HTML, CSV,
 image, or spreadsheet through `$VESTRY_OUTPUTS_DIR` and `$VESTRY_RESULTS_PATH`; do not
 promise a Word/Node workflow the runtime does not own.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

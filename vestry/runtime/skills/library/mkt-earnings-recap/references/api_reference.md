@@ -30,9 +30,7 @@ before open, during session, or after close.
 
 ## Structured calculations
 
-Use `analysis_exec` with current-turn
-`{name, selection, evidence_ref}` inputs. Choose `value`, `record`, or
-`result` for the required evidence shape:
+Use `analysis_exec` with source-preserving VQL inputs for these calculations:
 
 ```text
 year_over_year_growth = (reported - prior_comparable) / abs(prior_comparable)

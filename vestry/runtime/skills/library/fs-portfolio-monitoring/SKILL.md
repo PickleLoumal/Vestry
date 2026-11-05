@@ -38,10 +38,3 @@ corresponding conclusion unavailable, not compliant.
 If requested, create a new dashboard table,
 chart, CSV, or workbook artifact; do not control an external application,
 ingest a private portal, or publish board materials externally.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

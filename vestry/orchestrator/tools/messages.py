@@ -234,7 +234,7 @@ def make_messages_tools(workspace=None) -> tuple[ToolDef, ...]:
                 catalog=ToolCatalogSpec(
                     namespace="messages",
                     exposure="searchable",
-                    contract_version="2",
+                    contract_version="3",
                     permission_class="write" if capability.write else "read",
                     resource_claims=(
                         ResourceClaim(

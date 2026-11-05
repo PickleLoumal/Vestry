@@ -282,9 +282,11 @@ def get_analysis_workspace_service() -> AnalysisWorkspaceService:
         )
         return await publish_vql_result(arguments, bundle, current_vql_context())
 
-    def catalog(**selectors):
+    def catalog(*, writable, **selectors):
         return describe_catalog(
-            query_engine.catalog, command_engine.commands.values(), **selectors
+            query_engine.catalog,
+            command_engine.commands.values() if writable else (),
+            **selectors,
         )
 
     workspace = AnalysisWorkspaceService(

@@ -28,10 +28,3 @@ Use `analysis_exec` for cash forecasts, scenario runway, LTV/CAC, contribution
 margin, break-even, dilution, fundraising, and board tables. Do not redefine
 canonical household balances or stable product metrics. Separate actuals, plan,
 assumptions, and scenario outputs. No shell scripts or bundled calculators are part of this workflow.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

@@ -49,10 +49,3 @@ For audit readiness, produce an evidence and
 records checklist—not an audit-risk score. This skill does not file returns or
 establish legal clearance. Requested
 schedules, CSVs, or spreadsheets are sourced analysis artifacts.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

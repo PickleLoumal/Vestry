@@ -106,13 +106,14 @@ def describe(
 ) -> RuntimeCatalog:
     """Return metadata as plain nested dictionaries without executing a query.
 
-    Use describe('transaction')['relations']['transaction.default'] for a read,
-    or describe('account', action='insert')['commands']['account.insert'].
+    Use describe('transaction', 'default')['relations']['transaction.default']
+    for the selected read contract.
     TypedDict results use dictionary keys; catalog['relations'], not catalog.relations.
     Every operation contains its executable parameters, columns and meaning.
+    Relations describe query(); commands describe write().
     Selectors filter this mapping; they do not change an operation's shape.
-    Discover names first; inspect only the selected operations' parameters and
-    columns instead of printing the complete catalog for every analysis.
+    Use documented queries directly. For unfamiliar operations, select a known
+    domain/view to inspect its parameters and columns, or list names to discover it.
     """
     return _request(
         {
@@ -129,10 +130,11 @@ def query(program: Program) -> RuntimeResult:
 
     Queries bind named domain sources. Views select, filter, order and aggregate;
     joins combine relations; metrics derive values. Program.outputs chooses the
-    returned results. Inspect table['columns'] before indexing rows; joins use
-    qualified field names such as 'left.name'. Print only the rows and fields
-    needed for reasoning. The tool already returns each completed table's field
-    names, result_id and answer_token, even if later Python code fails.
+    returned results. The tool publishes result metadata and evidence references;
+    print selected rows or cells to expose their values to the conversation.
+    For Python work, table = result['items'][name], rows = table['rows'],
+    cell = rows[index][field], and cell.value is the native value. The record count
+    is table['row_count'].value. Joins use qualified fields such as 'left.name'.
     Use answer_token to insert the native table, or Program.reuse with result_id
     to continue from that result without repeating its source queries.
     """
@@ -140,7 +142,11 @@ def query(program: Program) -> RuntimeResult:
 
 
 def write(command: WriteRequest) -> RuntimeResult:
-    """Execute a VQL command graph atomically; return its committed result fields."""
+    """Execute a VQL command graph atomically; return its committed result fields.
+
+    Use describe('account', action='insert')['commands']['account.insert']
+    to inspect the selected command's parameters.
+    """
     return _decode_result(_request({"operation": "vql_write", "program": command}))
 
 

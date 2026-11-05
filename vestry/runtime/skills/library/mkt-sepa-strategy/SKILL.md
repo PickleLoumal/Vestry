@@ -29,10 +29,3 @@ Use `analysis_exec` for moving averages, slope, 52-week range position, volatili
 contraction, relative returns, pivot/risk levels, and position-size illustrations.
 List each criterion as pass, fail, or unavailable with its input window. Treat the
 result as a framework assessment, not a buy/sell signal.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

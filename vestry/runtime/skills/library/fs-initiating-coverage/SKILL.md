@@ -55,10 +55,3 @@ artifacts through `$VESTRY_OUTPUTS_DIR`; expose each with `$VESTRY_RESULTS_PATH`
 inline answer remains a complete executive view. Do not require a fixed
 multi-request sequence, 25-chart quota, private provider, shell install, or
 external document runtime.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

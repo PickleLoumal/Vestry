@@ -24,10 +24,8 @@ calculate the named moving averages, slopes over explicit comparison windows,
 price distance from each average, swing structure, and volume characteristics
 when volume evidence exists.
 
-Pass current-turn `{name, selection, evidence_ref}` inputs. Choose `value` for
-one canonical quantity or literal, `record` for its complete evidence row, or
-`result` for the full immutable tool result. Read them with
-`$VESTRY_DATA_DIR`, and publish diagnostics with `$VESTRY_RESULTS_PATH`.
+Retain the captured series references and calculation windows in the published
+VQL diagnostics.
 The stage label must list the criteria that support it and any unavailable
 criteria. If evidence fits more than one stage, report a transition or
 indeterminate state rather than forcing a label.

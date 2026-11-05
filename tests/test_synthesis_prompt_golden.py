@@ -1,38 +1,4 @@
-"""Characterization (golden) baseline for synthesis system-prompt assembly.
-
-This file pins the CURRENT real output contract of
-``build_unified_system_prompt`` so later context-fragment refactors
-(VES-160, Phase 1) can prove they are behavior-neutral.
-
-It is intentionally a *characterization* test: it captures what the code
-does today, not an idealized contract.
-
-loop_input shape baseline (synthesis, non-resume / non-revise path)
--------------------------------------------------------------------
-The current assembly order for a fresh (non-resume, non-revise) synthesis
-call is documented here so Task 7 can regress against it:
-
-    [system]
-      -> (historical user/assistant pairs, ascending by canonical created_at)
-      -> [user: query]
-
-    revise re-entry appends:
-      -> [system: revise_context_block]
-
-system-prompt section order contract (this file's focus)
---------------------------------------------------------
-``build_unified_system_prompt`` assembles sections in this fixed order,
-joined by a blank line ("\\n\\n"), skipping any falsy section:
-
-    1. UNIFIED_AGENT_SYSTEM_PROMPT            (identity, always first — the
-                                                large static block leads so it
-                                                forms a KV-cacheable prefix)
-    2. get_date_header()                      (churns daily; first dynamic section)
-    3. skill_runtime_section                  (if provided)
-
-Memory V2 and canonical conversation history enter through the context
-assembler; the removed RAG summaries are not system-prompt arguments.
-"""
+"""System prompt assembly order and runtime section selection."""
 
 from __future__ import annotations
 
@@ -67,9 +33,6 @@ def test_build_unified_system_prompt_golden_all_sections():
 def test_build_unified_system_prompt_byte_exact_all_sections(
     monkeypatch, genui_enabled
 ):
-    from vestry.orchestrator.prompts.system import (
-        UNIFIED_AGENT_SYSTEM_PROMPT,
-    )
     from vestry.prompts.date_header import get_date_header
     from vestry.prompts.registry import get_prompt
 
@@ -95,7 +58,7 @@ def test_build_unified_system_prompt_byte_exact_all_sections(
     expected = "\n\n".join(
         s
         for s in [
-            UNIFIED_AGENT_SYSTEM_PROMPT,
+            get_prompt("strategist/unified-system-v1"),
             get_date_header(),
             genui,
             "SKILLS",

@@ -319,7 +319,8 @@ class GmailService:
     async def attachment(self, request: c.ReadAttachment) -> c.Attachment:
         message = await self.message(request.message_id)
         attachments = [
-            part for part in parts(message.get("payload", {}))
+            part
+            for part in parts(message.get("payload", {}))
             if part.get("filename") or part.get("body", {}).get("attachmentId")
         ]
         matches = [
@@ -552,16 +553,21 @@ class GmailService:
                 result.messages.append(value)
 
     async def execute(self, name: str, arguments: dict) -> dict:
-        self.byte_count = 0
-        async with self.auth.client() as client:
-            self._client = client
-            return await self._execute(name, arguments)
-
-    async def _execute(self, name: str, arguments: dict) -> dict:
         capability = next((item for item in c.CATALOG if item.name == name), None)
         if capability is None:
             raise GmailError("unknown_gmail_tool")
-        request = capability.input.model_validate(arguments)
+        return await self.execute_prepared(
+            name, capability.input.model_validate(arguments)
+        )
+
+    async def execute_prepared(self, name: str, request: c.Input) -> dict:
+        """Execute the typed request produced by the calling transport."""
+        self.byte_count = 0
+        async with self.auth.client() as client:
+            self._client = client
+            return await self._execute(name, request)
+
+    async def _execute(self, name: str, request: c.Input) -> dict:
         result = c.Result(action=name)
         if name == "get_profile":
             raw = await self.request("GET", "/profile")

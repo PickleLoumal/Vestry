@@ -16,6 +16,7 @@ from vestry.application.services.budget_plan import BudgetPlanService
 from vestry.automation.models import AutomationInsightResult
 from vestry.automation.scheduler import AutomationDispatchRequest
 from vestry.automation.service import AutomationService
+from vestry.domain.entities.transaction import Transaction
 from vestry.domain.financial_metrics import SavingsRate
 from vestry.infrastructure.ai_usage import ai_usage_scope
 from vestry.infrastructure.clients.llm import AsyncLLMClient
@@ -65,6 +66,15 @@ async def read_financial_context(
         "currency": currency,
         "completed_month_cash_flow": {
             "months": [row["period"] for row in flows],
+            "monthly_observations": [
+                {
+                    "month": row["period"],
+                    "income": str(row["income"]),
+                    "expense": str(row["expense"]),
+                    "transaction_count": row["transaction_count"],
+                }
+                for row in flows
+            ],
             "transaction_count": sum(row["transaction_count"] for row in flows),
             "average_monthly_income": str(
                 quantize_currency_amount(parts.average_income, currency)
@@ -92,21 +102,62 @@ async def read_insight_snapshot(
     repo = LedgerAnalyticsRepository(
         owner_user_id=request.user_id, market_data_provider=market_data
     )
-    facts, financial_context, language_memory, recent = await asyncio.gather(
+    facts, financial_context, language_memory = await asyncio.gather(
         read_insight_facts(request, market_data, repo, day),
         read_financial_context(repo, day),
         asyncio.to_thread(memories.language_context, request.user_id),
-        LedgerTransactionRepository(
-            owner_user_id=request.user_id, market_data_provider=market_data
-        ).get_all(limit=40, max_pages=1, as_of=ledger_business_date()),
     )
+    rows = (
+        facts.get("month_transactions", [])
+        if scope["kind"] == "budget"
+        else facts.get("transactions_in_day_totals", [])
+        + facts.get("account_activity_excluded_from_day_totals", [])
+    )
+    descriptions = [
+        row["description"]
+        for row in rows
+        if row.get("date") == day.isoformat() and row.get("description", "").strip()
+    ]
+    language_context: dict[str, Any] = {
+        "day_transaction_descriptions": descriptions,
+        "memory": language_memory,
+    }
+    if not descriptions:
+        language_context["recent_transaction_descriptions"] = [
+            row["description"]
+            for row in (
+                rows or facts.get("prior_seven_days", {}).get("transactions", [])
+            )
+            if row.get("description", "").strip()
+        ]
     return {
         **facts,
         "financial_context": financial_context,
-        "language_context": {
-            "memory": language_memory,
-            "recent_transaction_descriptions": [tx.description for tx in recent],
-        },
+        "language_context": language_context,
+    }
+
+
+def insight_transaction(tx: Transaction) -> dict[str, Any]:
+    """Identity and timing for interpreting canonical totals, in source currency."""
+    return {
+        "id": tx.id,
+        "date": tx.date.isoformat(),
+        "type": tx.transaction_type.value,
+        "amount": str(tx.amount),
+        "currency": tx.currency,
+        "description": tx.description,
+        "notes": tx.notes,
+        "category_id": tx.category_id,
+        "category": tx.category_path or tx.category_name or tx.category,
+        "tags": tx.tags,
+        "entry_kind": tx.entry_kind,
+        "subscription_name": tx.subscription_name,
+        "installment_payment_number": tx.installment_payment_number,
+        "installment_payments_total": tx.installment_payments_total,
+        "source_account_type": tx.source_account_type,
+        "destination_account_type": tx.destination_account_type,
+        "exclude_from_budget": tx.exclude_from_budget,
+        "exclude_from_ei": tx.exclude_from_ei,
     }
 
 
@@ -124,7 +175,7 @@ async def read_insight_facts(
                 market_data_provider=market_data,
             )
         ).get_plan(month=scope["month"], as_of_date=day)
-        return plan.model_dump(
+        facts = plan.model_dump(
             mode="json",
             include={
                 "availability": True,
@@ -136,6 +187,10 @@ async def read_insight_facts(
                 "spent": True,
                 "remaining": True,
                 "remaining_day_count": True,
+                "period_start": True,
+                "period_end": True,
+                "unallocated_amount": True,
+                "progress": {"daily_spend", "observed_day_count"},
                 "pace": {
                     "status",
                     "health",
@@ -144,15 +199,38 @@ async def read_insight_facts(
                     "expected_amount",
                     "projected_month_end_amount",
                     "eta_date",
+                    "projection_method",
+                    "expected_basis",
+                    "projected_remaining_spend",
+                    "historical_sample_count",
                 },
                 "categories": {
                     "__all__": {
+                        "category_id": True,
                         "category_name": True,
+                        "subcategories": True,
+                        "allocation_stats": {
+                            "months",
+                            "mean_amount",
+                            "three_month_average_amount",
+                            "standard_deviation_amount",
+                            "active_months",
+                            "zero_months",
+                        },
                         "allocated_amount": True,
                         "spent": True,
                         "remaining": True,
                         "forecast": {
                             "status",
+                            "method",
+                            "commitments_available",
+                            "commitments",
+                            "fixed_spent_amount",
+                            "daily_spend",
+                            "observed_day_count",
+                            "rate_sample_day_count",
+                            "daily_rate",
+                            "remaining_daily_amount",
                             "projected_month_end_amount",
                             "pending_amount",
                             "committed_amount",
@@ -162,41 +240,43 @@ async def read_insight_facts(
                 },
             },
         )
+        rows = await LedgerTransactionRepository(
+            owner_user_id=request.user_id, market_data_provider=market_data
+        ).get_by_date_range(date.fromisoformat(scope["month"] + "-01"), day)
+        facts["month_transactions"] = [insight_transaction(tx) for tx in rows]
+        return facts
     prior_start = day - timedelta(days=7)
     prior_end = day - timedelta(days=1)
     rows, flows = await asyncio.gather(
         LedgerTransactionRepository(
             owner_user_id=request.user_id, market_data_provider=market_data
-        ).get_by_date_range(day, day),
+        ).get_by_date_range(prior_start, day),
         repo.get_cashflow_period(
             start_date=prior_start,
             end_date=day,
-            buckets=((prior_start, prior_end), (day, day)),
+            buckets=tuple(
+                (prior_start + timedelta(days=i), prior_start + timedelta(days=i))
+                for i in range(8)
+            ),
         ),
     )
-    previous, current = flows["buckets"]
-    daily_average = Decimal(str(previous["expense"])) / 7
-    included, excluded = [], []
+    previous_days, current = flows["buckets"][:-1], flows["buckets"][-1]
+    previous = {
+        key: sum((Decimal(str(row[key])) for row in previous_days), Decimal(0))
+        for key in ("income", "expense")
+    }
+    included, excluded, recent = [], [], []
     for tx in rows:
+        if tx.date < day:
+            recent.append(insight_transaction(tx))
+            continue
         target = (
             included
             if tx.transaction_type.value in {"income", "expense"}
             and not tx.exclude_from_ei
             else excluded
         )
-        target.append(
-            {
-                "type": tx.transaction_type.value,
-                "amount": str(tx.amount),
-                "currency": tx.currency,
-                "description": tx.description,
-                "category": tx.category_path or tx.category_name or tx.category,
-                "tags": tx.tags,
-                "entry_kind": tx.entry_kind,
-                "source_account_type": tx.source_account_type,
-                "destination_account_type": tx.destination_account_type,
-            }
-        )
+        target.append(insight_transaction(tx))
     return {
         "date": day.isoformat(),
         "day_complete": day < ledger_business_date(),
@@ -206,13 +286,19 @@ async def read_insight_facts(
             "expense": str(current["expense"]),
         },
         "prior_seven_days": {
+            "daily_totals": [
+                {
+                    "date": (prior_start + timedelta(days=i)).isoformat(),
+                    "income": str(row["income"]),
+                    "expense": str(row["expense"]),
+                }
+                for i, row in enumerate(previous_days)
+            ],
+            "transactions": recent,
             "start": prior_start.isoformat(),
             "end": prior_end.isoformat(),
             "income": str(previous["income"]),
             "expense": str(previous["expense"]),
-            "average_daily_expense": str(
-                quantize_currency_amount(daily_average, flows["reporting_currency"])
-            ),
         },
         "transactions_in_day_totals": included,
         "account_activity_excluded_from_day_totals": excluded,

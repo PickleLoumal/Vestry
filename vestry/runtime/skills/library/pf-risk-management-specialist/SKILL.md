@@ -29,10 +29,3 @@ Use `analysis_exec` for traceability tables, risk matrices, FMEA RPN arithmetic,
 control coverage, and residual-risk summaries. Preserve the user's probability and
 severity scales rather than silently imposing defaults. Emit calculated values and
 register requested artifacts; leave every unsupported cell explicitly unavailable.
-
-## Execution boundary
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

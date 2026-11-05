@@ -197,3 +197,61 @@ async def test_optional_categories_do_not_block_native_row_proposal(runtime):
     assert payload.get("category_id") is None
     assert payload["tags"] == []
     runtime.writer.assert_not_awaited()
+
+
+@pytest.mark.parametrize("automatic", [False, True])
+async def test_transaction_proposal_survives_event_history_and_protocol(
+    runtime, automatic
+):
+    from tests.test_assistant_publication_lifecycle import _collector
+    from tests.test_chat_protocol_tool_result_projection import _TurnControl
+    from vestry.orchestrator.tool_outcome import ToolOutcome
+    from vestry.orchestrator.tools.vql import make_vql_proposal_tool
+    from vestry.runtime.chat_protocol import ChatProtocolProjector
+    from vestry.runtime.chat_run_events import ChatRunEventRecord, ChatRunEventStore
+    from vestry.runtime.json_types import thaw_json_value
+    from vestry.runtime.loop.model_loop import RuntimeToolEnd
+    from vestry.runtime.turn_coordinator import _proposal_groups_from_events
+
+    if automatic:
+        await runtime.service.set_approval_mode(actor="actor", mode="approve_for_me")
+    result = await runtime.propose({"rows": [row()]}, session_id="chat", actor="actor")
+    group = result["proposal_group"]
+    assert group["status"] == ("approved" if automatic else "pending")
+    assert runtime.writer.await_count == int(automatic)
+    tool = make_vql_proposal_tool(None, runtime.service)
+    context, collector = _collector()
+    collector._tool_end(
+        RuntimeToolEnd(
+            call_id="proposal-call",
+            tool_name=tool.name,
+            is_native=False,
+            summary=result["summary"],
+            output=result,
+            outcome=ToolOutcome.succeeded_result(tool_name=tool.name, output=result),
+            duration_ms=1,
+            tool_def=tool,
+        )
+    )
+    event = next(e for e in context.emitter.events if e.event == "tool_result")
+    assert thaw_json_value(event.output)["proposal_group"] == group
+    assert _proposal_groups_from_events([event]) == [group]
+    control = _TurnControl()
+    await ChatProtocolProjector(control).project(
+        ChatRunEventRecord(
+            global_seq=2,
+            run_id=event.run_id,
+            session_id="chat",
+            user_id="actor",
+            seq=event.sequence,
+            item_kind="emitted_event",
+            event=ChatRunEventStore._event_payload(event),
+        ),
+        user_id="actor",
+        thread_id="chat",
+    )
+    assert len(control.writes) == 1
+    item = control.writes[0].payload["item"]
+    assert item["type"] == "dynamicToolCall" and item["tool"] == "vql_propose"
+    assert item["output"]["proposal_group"] == group
+    assert item["output"]["answer_part"]["group_id"] == group["group_id"]

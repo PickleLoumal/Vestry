@@ -49,6 +49,15 @@ function normalizedHandle(value) {
   return value.indexOf('@') > 0 ? value.toLowerCase() : value.replace(/[ ()+.-]/g, '');
 }
 
+function contactKeysToFetch() {
+  ObjC.import('Contacts');
+  // Explicit bridging preserves CNKeyDescriptor objects. Implicit JS-array
+  // conversion turns the formatter descriptor into an NSDictionary.
+  return $([$.CNContactIdentifierKey, $.CNContactGivenNameKey, $.CNContactFamilyNameKey,
+    $.CNContactOrganizationNameKey, $.CNContactPhoneNumbersKey, $.CNContactEmailAddressesKey,
+    $.CNContactFormatter.descriptorForRequiredKeysForStyle($.CNContactFormatterStyleFullName)]);
+}
+
 function resolveContacts(query) {
   ObjC.import('Contacts');
   const status = Number($.CNContactStore.authorizationStatusForEntityType($.CNEntityTypeContacts));
@@ -64,11 +73,8 @@ function resolveContacts(query) {
   } else {
     predicate = $.CNContact.predicateForContactsMatchingName($(query));
   }
-  const keys = [$.CNContactIdentifierKey, $.CNContactGivenNameKey, $.CNContactFamilyNameKey,
-    $.CNContactOrganizationNameKey, $.CNContactPhoneNumbersKey, $.CNContactEmailAddressesKey,
-    $.CNContactFormatter.descriptorForRequiredKeysForStyle($.CNContactFormatterStyleFullName)];
   const nativeError = Ref();
-  const contacts = store.unifiedContactsMatchingPredicateKeysToFetchError(predicate, keys, nativeError);
+  const contacts = store.unifiedContactsMatchingPredicateKeysToFetchError(predicate, contactKeysToFetch(), nativeError);
   if (isNil(contacts)) {
     const error = new Error('Contacts could not be read.');
     error.messagesCode = 'messages_contacts_unavailable';

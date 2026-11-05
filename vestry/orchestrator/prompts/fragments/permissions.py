@@ -24,22 +24,22 @@ def render_permissions_fragment(inputs: SystemPromptInputs) -> str | None:
             "In manual mode "
             "it prepares an editable card; Approve for me approves and executes new "
             "proposals through the same service. Read proposal_state in the result: "
-            "approved means executed, pending means not executed. Do not request an "
-            "extra confirmation, re-propose completed actions, or describe a pending "
-            "action as completed. Only the user can change approval mode "
+            "approved means executed; pending awaits approval. Continue from that "
+            "returned state. The user changes approval mode "
             "with the chat input control."
         )
         lines.append(
             "For related changes reviewed together, use the tool's "
-            "existing batch input "
+            "batch input "
             "(such as items) and return one proposal group. A single item is valid; "
             "use separate calls when separate explanations or "
             "approval boundaries help. "
-            "For existing category or account-reconciliation groups, consecutive "
+            "For category or account-reconciliation groups, consecutive "
             "proposal blocks render together. "
             "Put explanatory paragraphs between blocks to keep those cards separate "
             "at their "
-            "authored positions. Never regroup across that prose or repeat cards. "
-            "Presentation grouping does not merge existing approval identities."
+            "authored positions. Include each proposal once and retain its "
+            "approval identity."
         )
-    return "\n".join(lines) + "\n\n" + get_prompt("strategist/ledger-workflows-v1")
+        lines.append(get_prompt("strategist/ledger-workflows-v1"))
+    return "\n\n".join(lines)

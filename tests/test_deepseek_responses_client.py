@@ -102,6 +102,422 @@ def _client(handler: Any, **kwargs: Any) -> DeepSeekResponsesClient:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("terminal_only", [False, True])
+@pytest.mark.parametrize("commentary", [False, True])
+async def test_structured_tool_output_is_a_streamed_answer_and_clean_continuation(
+    stream: bool,
+    terminal_only: bool,
+    commentary: bool,
+) -> None:
+    from vestry.runtime.loop.models import ModelAnswer
+
+    answer = json.dumps({"markdown": "晚餐已备好。", "suggested_actions": []})
+    requests = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(await request.aread())
+        requests.append(body)
+        assert "text" not in body
+        assert body["instructions"].count("deliver the final response") == 1
+        output_name = body["tools"][-1]["name"]
+        item = {
+            "type": "function_call",
+            "id": "answer-item",
+            "call_id": "answer-call",
+            "name": output_name,
+            "arguments": answer,
+            "status": "completed",
+        }
+        commentary_item = {
+            "id": "progress",
+            "type": "message",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": "Prepared."}],
+        }
+        response = {
+            "id": "response",
+            "status": "completed",
+            "output": [commentary_item, item] if commentary else [item],
+            "usage": _usage(),
+        }
+        if not stream:
+            return httpx.Response(200, json=response)
+        events = []
+        if commentary:
+            events.append(
+                {
+                    "type": "response.output_item.done",
+                    "output_index": 0,
+                    "item": commentary_item,
+                }
+            )
+        output_index = int(commentary)
+        if not terminal_only:
+            events.append(
+                {
+                    "type": "response.output_item.added",
+                    "output_index": output_index,
+                    "item": {**item, "arguments": "", "status": "in_progress"},
+                }
+            )
+            for delta in [answer[:19], answer[19:]]:
+                events.append(
+                    {
+                        "type": "response.function_call_arguments.delta",
+                        "item_id": "answer-item",
+                        "output_index": output_index,
+                        "delta": delta,
+                    }
+                )
+            events.extend(
+                [
+                    {
+                        "type": "response.function_call_arguments.done",
+                        "item_id": "answer-item",
+                        "arguments": answer,
+                    },
+                    {
+                        "type": "response.output_item.done",
+                        "output_index": output_index,
+                        "item": item,
+                    },
+                ]
+            )
+        events.append({"type": "response.completed", "response": response})
+        return httpx.Response(200, content=_sse(*events))
+
+    client = _client(handler)
+    tools = [
+        {
+            "type": "function",
+            "name": "read",
+            "parameters": {"type": "object", "properties": {}},
+        }
+    ]
+    kwargs = {
+        "model": "deepseek-flash",
+        "tools": tools,
+        "text": ModelAnswer.response_format(),
+        "stream": stream,
+    }
+    result = await client.create(
+        input="晚餐100", instructions="System instructions", **kwargs
+    )
+    if stream:
+        events = [event async for event in result]
+        assert not any(isinstance(event, ResponseToolCall) for event in events)
+        assert (
+            "".join(
+                event.text
+                for event in events
+                if isinstance(event, ResponseAssistantMessageDelta)
+                and event.phase == "final_answer"
+            )
+            == answer
+        )
+        assert [
+            event.text
+            for event in events
+            if isinstance(event, ResponseAssistantMessageDone)
+            and event.phase == "final_answer"
+        ] == [answer]
+        continuation = next(
+            event.continuation_state
+            for event in events
+            if isinstance(event, ResponseCompleted)
+        )
+    else:
+        assert result["output"][-1]["type"] == "message"
+        assert result["output"][-1]["content"][0]["text"] == answer
+        continuation = result["continuation_state"]
+    assert continuation["instructions"] == "System instructions"
+    assert not any(
+        item.get("type") == "function_call" for item in continuation["input"]
+    )
+    result = await client.create(
+        input="谢谢", continuation_state=continuation, **kwargs
+    )
+    if stream:
+        _ = [event async for event in result]
+    assert len(requests) == 2
+    assert tools == [
+        {
+            "type": "function",
+            "name": "read",
+            "parameters": {"type": "object", "properties": {}},
+        }
+    ]
+    await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("structured", [False, True])
+@pytest.mark.parametrize("terminal_only", [False, True])
+async def test_tool_output_transport_completes_native_or_structured_answer_once(
+    structured: bool,
+    terminal_only: bool,
+) -> None:
+    from tests.test_model_tool_loop import _runtime_tool_handler, _tool_snapshot
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        RuntimeCompleted,
+        RuntimeTextDelta,
+    )
+    from vestry.runtime.loop.models import ModelAnswer
+
+    requests = []
+    native = {
+        "id": "native",
+        "type": "message",
+        "role": "assistant",
+        "content": [{"type": "output_text", "text": "Proposal is ready."}],
+    }
+    output = [native]
+    if structured:
+        output.append(
+            {
+                "id": "formatted",
+                "type": "function_call",
+                "call_id": "formatted-call",
+                "name": "vestry_structured_response",
+                "arguments": json.dumps(
+                    {"markdown": "Proposal is ready.", "suggested_actions": []}
+                ),
+            }
+        )
+
+    async def transport(request):
+        requests.append(json.loads(await request.aread()))
+        events = []
+        if not terminal_only:
+            events.extend(
+                [
+                    {
+                        "type": "response.output_item.added",
+                        "output_index": 0,
+                        "item": {**native, "content": []},
+                    },
+                    {
+                        "type": "response.output_text.delta",
+                        "item_id": "native",
+                        "output_index": 0,
+                        "delta": "Proposal is ready.",
+                    },
+                    {
+                        "type": "response.output_item.done",
+                        "output_index": 0,
+                        "item": native,
+                    },
+                ]
+            )
+        events.append(
+            {
+                "type": "response.completed",
+                "response": {
+                    "id": "answer",
+                    "status": "completed",
+                    "output": output,
+                    "usage": _usage(),
+                },
+            }
+        )
+        return httpx.Response(200, content=_sse(*events))
+
+    @_runtime_tool_handler
+    async def read_data(_arguments):
+        pytest.fail("A completed answer must not trigger another business operation")
+
+    client = _client(transport)
+    try:
+        events = [
+            event
+            async for event in ModelToolLoop(
+                client=client,
+                tool_registry=_tool_snapshot({"read_data": read_data}),
+            ).run(
+                model="deepseek-flash",
+                input="Report the pending proposal.",
+                metadata={"provider": "deepseek"},
+                text=ModelAnswer.response_format(),
+            )
+        ]
+    finally:
+        await client.close()
+    assert len(requests) == 1
+    assert [e.text for e in events if isinstance(e, RuntimeTextDelta)] == [
+        "Proposal is ready."
+    ]
+    assert sum(isinstance(e, RuntimeCompleted) for e in events) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("after_tool", [False, True])
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("structured", [False, True])
+@pytest.mark.parametrize("mixed_turn", [False, True])
+async def test_rejected_answer_recovers_from_clean_committed_context(
+    after_tool: bool,
+    restart: bool,
+    structured: bool,
+    mixed_turn: bool,
+    provider_usage_spy: dict[str, list[dict[str, Any]]],
+) -> None:
+    from tests.test_model_tool_loop import _runtime_tool_handler, _tool_snapshot
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        RuntimeCompleted,
+        RuntimeTextDelta,
+    )
+    from vestry.runtime.loop.models import ModelAnswer
+
+    requests = []
+    checkpoints = []
+    handler_calls = 0
+    bad_text = "Draft. <\uff5cDSML\uff5ccalls>uncommitted secret"
+    if structured:
+        # Escaped DSML is invisible in raw JSON; validate the decoded Markdown.
+        bad_text = json.dumps({"markdown": bad_text, "suggested_actions": []})
+    outputs = []
+    if after_tool:
+        outputs.append(
+            {
+                "id": "read",
+                "type": "function_call",
+                "call_id": "read-call",
+                "name": "read_data",
+                "arguments": "{}",
+            }
+        )
+    for item_id, text in (("bad", bad_text), ("clean", "Clean answer.")):
+        if structured and item_id == "clean":
+            outputs.append(
+                {
+                    "id": item_id,
+                    "type": "function_call",
+                    "call_id": "answer-call",
+                    "name": "vestry_structured_response",
+                    "arguments": json.dumps(
+                        {"markdown": text, "suggested_actions": []}
+                    ),
+                }
+            )
+            continue
+        outputs.append(
+            {
+                "id": item_id,
+                "type": "message",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": text}],
+            }
+        )
+
+    async def transport(request):
+        requests.append(json.loads(await request.aread()))
+        output = outputs[len(requests) - 1]
+        response_output = [output]
+        if mixed_turn and output["id"] == "bad":
+            response_output.append(
+                {
+                    "id": "rejected-tool",
+                    "type": "function_call",
+                    "call_id": "rejected-call",
+                    "name": "read_data",
+                    "arguments": "{}",
+                }
+            )
+        return httpx.Response(
+            200,
+            content=_sse(
+                {
+                    "type": "response.completed",
+                    "response": {
+                        "id": output["id"],
+                        "status": "completed",
+                        "output": response_output,
+                        "usage": _usage(),
+                    },
+                }
+            ),
+        )
+
+    @_runtime_tool_handler
+    async def read_data(_arguments):
+        nonlocal handler_calls
+        handler_calls += 1
+        return {"summary": "Accepted evidence"}
+
+    async def checkpoint(state):
+        checkpoints.append(state)
+        if restart and state.loop_state.empty_response_count:
+            raise RuntimeError("simulated crash at recovery frontier")
+
+    client = _client(transport)
+    loop = ModelToolLoop(
+        client=client, tool_registry=_tool_snapshot({"read_data": read_data})
+    )
+    events = []
+    try:
+        try:
+            async for event in loop.run(
+                model="deepseek-flash",
+                input=[
+                    {
+                        "role": "user",
+                        "content": "Summarize without writing transactions.",
+                    }
+                ],
+                instructions="System contract.",
+                metadata={"provider": "deepseek"},
+                frontier_checkpoint_sink=checkpoint,
+                text=ModelAnswer.response_format() if structured else None,
+            ):
+                events.append(event)
+        except RuntimeError as exc:
+            assert restart and str(exc) == "simulated crash at recovery frontier"
+            saved = checkpoints[-1]
+            resumed = ModelToolLoop(
+                client=client, tool_registry=_tool_snapshot({"read_data": read_data})
+            )
+            async for event in resumed.run(
+                model="deepseek-flash",
+                input=saved.next_input,
+                instructions="System contract.",
+                previous_response_id=saved.previous_response_id,
+                continuation_state=saved.continuation_state,
+                resume_state=saved.loop_state.to_payload(),
+                metadata={"provider": "deepseek"},
+                text=ModelAnswer.response_format() if structured else None,
+            ):
+                events.append(event)
+    finally:
+        await client._http.aclose()
+
+    assert len(requests) == (3 if after_tool else 2)
+    assert handler_calls == int(after_tool)
+    assert [e.text for e in events if isinstance(e, RuntimeTextDelta)] == [
+        "Clean answer."
+    ]
+    recovered = requests[-1]
+    assert recovered["instructions"] == (
+        "System contract.\n\n"
+        "Use vestry_structured_response to deliver the final response."
+        if structured
+        else "System contract."
+    )
+    assert recovered["input"][:-1] == requests[-2]["input"]
+    assert "runtime_provider_output_recovery" in json.dumps(recovered["input"][-1])
+    assert "uncommitted secret" not in json.dumps(recovered)
+    saved = checkpoints[-1]
+    assert saved.previous_response_id == ("read" if after_tool else None)
+    assert "uncommitted secret" not in json.dumps(saved.continuation_state)
+    assert "uncommitted secret" not in json.dumps(saved.loop_state.to_payload())
+    completed = next(e for e in events if isinstance(e, RuntimeCompleted))
+    assert completed.usage["output_tokens"] == 7 * len(requests)
+    assert len(provider_usage_spy["recorded"]) == len(requests)
+
+
+@pytest.mark.asyncio
 async def test_program_output_remains_selected_across_provider_continuations():
     from copy import deepcopy
 

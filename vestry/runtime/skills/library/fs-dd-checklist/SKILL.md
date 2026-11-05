@@ -40,10 +40,3 @@ an analyst hypothesis, and a confirmed finding. If requested, generate a new CSV
 do not claim to update an external data room. For a later status cycle, require
 the prior tracker as evidence and produce a new version with an explicit change
 log.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

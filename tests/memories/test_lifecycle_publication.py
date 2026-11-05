@@ -313,7 +313,6 @@ async def test_sandbox_scratch_does_not_enter_evidence_or_publication(
     import platform
 
     from vestry.memories import publication
-    from vestry.memories import service as module
     from vestry.memories.worker import ConsolidationCommands
 
     if platform.system() != "Darwin":
@@ -513,7 +512,6 @@ async def test_background_organization_reports_activity_through_the_catalog(
 async def test_open_online_memory_resumes_after_disconnect_without_failed_state(
     memory, monkeypatch
 ):
-    import vestry.memories.service as module
 
     online = [USER]
     memory._online_user_ids = lambda: tuple(online)
@@ -653,7 +651,6 @@ async def test_source_review_repairs_candidate_before_publication(
 
 @pytest.mark.asyncio
 async def test_lost_lease_cannot_publish_prepared_files(memory, monkeypatch):
-    import vestry.memories.service as module
 
     async def worker(*, root, **_kwargs):
         write_summary(root, "Stale worker")
@@ -669,7 +666,6 @@ async def test_lost_lease_cannot_publish_prepared_files(memory, monkeypatch):
 async def test_sqlite_ack_failure_does_not_roll_back_published_knowledge(
     memory, monkeypatch
 ):
-    import vestry.memories.service as module
 
     calls = []
 
@@ -697,7 +693,6 @@ async def test_sqlite_ack_failure_does_not_roll_back_published_knowledge(
 
 @pytest.mark.asyncio
 async def test_no_new_input_does_not_run_the_generator_again(memory, monkeypatch):
-    import vestry.memories.service as module
 
     calls = 0
 
@@ -967,7 +962,6 @@ async def test_memory_resolves_its_owner_credentials_without_caller_context(
 async def test_memory_with_no_actor_key_does_not_use_caller_or_deployment_key(
     memory, monkeypatch
 ):
-    import vestry.memories.service as module
     from vestry.config import settings
     from vestry.infrastructure.clients.deepseek_responses import DeepSeekResponsesClient
     from vestry.runtime.provider_credentials import provider_credentials_scope
@@ -1078,6 +1072,43 @@ async def test_memory_credential_load_failure_marks_lease_failed(
         "Credential storage unavailable" in (job.get("last_error") or "")
         for job in jobs
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["extraction", "consolidation"])
+async def test_memory_waits_for_online_session_without_failing_lease(
+    memory, monkeypatch, phase
+):
+    import vestry.memories.service as module
+    from vestry.memories.store import PHASE2, STAGE1
+    from vestry.runtime.online_session import OnlineSessionRequired
+
+    async def credentials(_owner):
+        raise OnlineSessionRequired()
+
+    monkeypatch.setattr(module, "load_actor_provider_credentials", credentials)
+    if phase == "extraction":
+        monkeypatch.setattr(
+            memory,
+            "history",
+            lambda _: SimpleNamespace(
+                export=AsyncMock(
+                    return_value=[
+                        {"type": "message", "role": "user", "content": "A fact"}
+                    ]
+                )
+            ),
+        )
+        claim = memory.store(USER).claim_stage1("thread", "test", 1, max_running_jobs=2)
+        await memory._extract(USER, {"thread_id": "thread"}, claim.ownership_token)
+        job = memory.store(USER).job(STAGE1, "thread")
+    else:
+        assert await memory.consolidate(USER, user_requested=True) == "pending"
+        assert memory.organization(USER).stage == "queued"
+        job = memory.store(USER).job(PHASE2, "global")
+    assert job["status"] == "pending"
+    assert job["last_error"] is None
+    assert job["request_count"] == 0
 
 
 @pytest.mark.asyncio

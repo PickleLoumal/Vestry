@@ -18,10 +18,10 @@ from vestry.attribution.compiler import (
 )
 from vestry.attribution.contracts import (
     AnswerDocument,
-    SuggestedAction,
     AttributedAnswer,
     AttributionIssue,
     AttributionRunSnapshot,
+    SuggestedAction,
 )
 from vestry.attribution.history import read_persisted_run_snapshot
 from vestry.attribution.run import AttributionRun
@@ -190,8 +190,8 @@ from vestry.runtime.loop.model_loop import (
     RuntimeReasoningDelta as LoopReasoningDelta,
 )
 from vestry.runtime.loop.models import (
-    ModelAnswer,
     AgentOutcome,
+    ModelAnswer,
     ToolCallRecord,
     ToolResultRecord,
     TurnExecutionContext,
@@ -524,15 +524,17 @@ def _derive_permission_summary(
     *,
     actor_id: str | None = None,
 ) -> PermissionSummary | None:
-    """Coarse per-tool policy snapshot for the system-prompt fragment.
-
-    Evaluates every tool def with empty arguments and the active request policy;
-    this is an intentionally coarse summary (no live call args). Per-tool
-    failures are skipped defensively so prompt assembly never crashes.
-    """
+    """Summarize current and deferred proposals through canonical admission."""
     if tool_registry is None or not tool_registry.tool_defs:
         return None
-    rendered_names = set(_rendered_tool_names(tool_registry.provider_tools()))
+    proposal_refs = (
+        tool.tool_ref
+        for tool in tool_registry.tool_defs
+        if tool.display.interaction_kind == "proposal"
+    )
+    rendered_names = set(
+        _rendered_tool_names(tool_registry.provider_tools(proposal_refs))
+    )
     if not rendered_names:
         return None
     req = tool_registry.request
@@ -546,19 +548,16 @@ def _derive_permission_summary(
     for td in tool_registry.tool_defs:
         if td.name not in rendered_names:
             continue
-        try:
-            decision = engine.evaluate(
-                ToolPermissionContext(
-                    call_id="",
-                    tool_name=td.name,
-                    arguments={},
-                    tool_def=td,
-                    request_ctx=req,
-                    actor_id=actor_id,
-                )
+        decision = engine.evaluate(
+            ToolPermissionContext(
+                call_id="",
+                tool_name=td.name,
+                arguments={},
+                tool_def=td,
+                request_ctx=req,
+                actor_id=actor_id,
             )
-        except Exception:
-            continue
+        )
         if decision.decision == "ask":
             ask.append(td.name)
     return PermissionSummary(
@@ -2836,14 +2835,7 @@ class AgentTurnExecutor:
         recommended_skill_ids = tuple(
             self._filter_visible_skill_ids(
                 turn_context,
-                list(
-                    dict.fromkeys(
-                        (
-                            *turn_context.automation_skill_ids(),
-                            *context.recommended_skill_ids,
-                        )
-                    )
-                ),
+                list(dict.fromkeys(turn_context.automation_skill_ids())),
             )
         )
         if turn_context.extra_metadata.get("ephemeral"):
@@ -3797,7 +3789,7 @@ class AgentTurnExecutor:
             return None
 
         replacement_history = list(result.checkpoint.replacement_history)
-        evidence_snapshot = attribution_run.freeze(validate=True)
+        evidence_snapshot = attribution_run.freeze()
         evidence_ids = evidence_ids_referenced_by_provider_input(
             evidence_snapshot,
             [
@@ -4190,18 +4182,17 @@ class AgentTurnExecutor:
         prompt = _append_prompt_sections(base_prompt, automation_sections)
         if execution_snapshot.request.automation_id is None:
             prompt += (
-                "\n\nWrite the full analysis and recommendations in Markdown. "
-                "Every occurrence of a financial number in prose, headings or tables "
-                "uses the complete Markdown value link returned by its VQL cell, "
+                "\n\nIn the answer's Markdown: "
+                "Financial numbers in prose, headings and tables use their supplied "
+                "value references, including user inputs and tool evidence. "
+                "For VQL results, use the complete Markdown link returned by the cell, "
                 "including repeated figures, assumptions and calculated comparisons. "
                 "The link's label is the displayed number and its value: target is "
                 "the source identity; carry both together into the answer. "
                 "For rounded figures, percentages or scaled amounts, use cell.format() "
                 "to produce the corresponding source-preserving link. "
                 "A table's answer_token inserts the native table as a separate block. "
-                "Develop the interpretation, alternatives and recommendations freely "
-                "in your own prose, keeping each figure's units, period and scenario. "
-                "Return the complete Markdown as your final answer."
+                "Keep each figure's units, period and scenario."
             )
         if (
             get_settings().financial_missions_enabled

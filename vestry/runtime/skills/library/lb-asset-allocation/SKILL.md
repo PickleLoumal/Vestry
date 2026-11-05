@@ -32,10 +32,3 @@ Use `analysis_exec` for weights, return/covariance matrices, diversification,
 risk contributions, efficient-frontier exploration, or scenario comparison.
 Treat outputs as analysis, not an official portfolio metric or trade command.
 State assumptions, estimation window, currency, and constraints beside results.
-
-## Execution boundary
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

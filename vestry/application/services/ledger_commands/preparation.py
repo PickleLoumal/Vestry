@@ -77,9 +77,9 @@ from .support import (
     _settings_reporting_currency,
     _subscription_changed_metadata_patch,
     _subscription_create_details,
+    _subscription_update_details,
     _transaction_change_content,
     _TransactionBatchReferences,
-    _validate_subscription_update_patch_references,
 )
 
 
@@ -658,7 +658,7 @@ class LedgerCommandPreparer:
                 if action == "update"
                 else {}
             )
-            needs_rows = bool(
+            needs_rows = action == "delete" and bool(
                 str(current.get("account_id") or "").strip()
                 or str(current.get("category_id") or "").strip()
                 or "account_id" in patch_dict
@@ -688,11 +688,6 @@ class LedgerCommandPreparer:
                 "subscription_id": subscription_id,
                 "current_subscription": current_summary,
             }
-            if action == "update" and patch_dict:
-                details["before"] = _augment(
-                    {key: current.get(key) for key in patch_dict}
-                )
-                details["after"] = _augment(patch_dict)
             if action == "delete":
                 details["before"] = current_summary
                 details["after"] = {"deleted": True}
@@ -713,9 +708,6 @@ class LedgerCommandPreparer:
                     _patch_accounts,
                     _patch_categories,
                 ) = await _resolve_subscription_references(
-                    normalized_patch, market_data_provider=self.provider
-                )
-                await _validate_subscription_update_patch_references(
                     normalized_patch, market_data_provider=self.provider
                 )
             payload = {
@@ -754,23 +746,9 @@ class LedgerCommandPreparer:
                 payload = await _normalize_update_subscription_payload(
                     payload, market_data_provider=self.provider
                 )
-                if payload.get("schedule_change") is not None:
-                    preview = await LedgerSubscriptionRepository(
-                        market_data_provider=self.provider
-                    ).preview_schedule_change(
-                        subscription_id,
-                        expected_version=int(payload["expected_version"]),
-                        as_of=as_of,
-                        schedule_change=dict(payload["schedule_change"]),
-                    )
-                    details["before_schedule"] = details["current_subscription"].get(
-                        "schedule"
-                    )
-                    details["after_schedule"] = preview["schedule"]
-                    details["before_next_due_date"] = details[
-                        "current_subscription"
-                    ].get("next_due_date")
-                    details["after_next_due_date"] = preview["next_due_date"]
+                details = await _subscription_update_details(
+                    payload, details, market_data_provider=self.provider
+                )
             return {
                 "action_type": f"{action}_subscription",
                 "payload": payload,

@@ -33,10 +33,3 @@ and diluted shares before comparing value to price.
 Use `analysis_exec` for NCAV, working-capital adjustments, valuation ratios,
 coverage, stability tests, and margin-of-safety ranges. Report value-trap risks
 and missing liquidation adjustments; do not treat a screen as a recommendation.
-
-## Execution boundary
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

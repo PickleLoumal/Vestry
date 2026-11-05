@@ -24,10 +24,3 @@ primary source is available.
 Use `analysis_exec` for any arithmetic across the sourced observations. Do not
 call a market-data provider from Python; this skill is a research workflow, not
 a second connector.
-
-## Execution boundary
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

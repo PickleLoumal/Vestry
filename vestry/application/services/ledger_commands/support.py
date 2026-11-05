@@ -1368,24 +1368,33 @@ async def _subscription_update_details(
             active=payload.get("active"),
         )
     before = {key: current.get(key) for key in after}
-    if "account_id" in after or "category_id" in after:
+    if (
+        current.get("account_id")
+        or current.get("category_id")
+        or "account_id" in after
+        or "category_id" in after
+    ):
         repo = LedgerTransactionRepository(market_data_provider=market_data_provider)
-        if "account_id" in after:
+        if current.get("account_id") or "account_id" in after:
             accounts = await repo.get_account_identities()
-            before["account_display"] = _account_display_name(
-                str(before.get("account_id") or ""), accounts
+            current["account_display"] = _account_display_name(
+                str(current.get("account_id") or ""), accounts
             )
-            after["account_display"] = _account_display_name(
-                str(after.get("account_id") or ""), accounts
-            )
-        if "category_id" in after:
+            if "account_id" in after:
+                before["account_display"] = current["account_display"]
+                after["account_display"] = _account_display_name(
+                    str(after.get("account_id") or ""), accounts
+                )
+        if current.get("category_id") or "category_id" in after:
             categories = await repo.get_categories()
-            before["category_display"] = _category_display_name(
-                str(before.get("category_id") or ""), categories
+            current["category_display"] = _category_display_name(
+                str(current.get("category_id") or ""), categories
             )
-            after["category_display"] = _category_display_name(
-                str(after.get("category_id") or ""), categories
-            )
+            if "category_id" in after:
+                before["category_display"] = current["category_display"]
+                after["category_display"] = _category_display_name(
+                    str(after.get("category_id") or ""), categories
+                )
     return {
         "subscription_id": str(payload["subscription_id"]),
         "current_subscription": current,
@@ -1586,7 +1595,8 @@ async def _goal_details_with_snapshot(
                 != payload["definition"]["funding_plan"]["currency"]
             ):
                 raise ValueError(
-                    "Funding account must be available in this ledger and match the plan currency"
+                    "Funding account must be available in this ledger "
+                    "and match the plan currency"
                 )
             preview["selected_account_name"] = accounts[0]["name"]
         else:
@@ -2593,7 +2603,7 @@ _PROPOSAL_GROUP_MEMO_MAX_LEN = 4000
 
 
 def _proposal_group_memo_from_arguments(arguments: dict[str, Any]) -> str:
-    """Group-level memo persisted as proposal `summary`; empty hides Memo in the client."""
+    """Group memo stored as proposal `summary`; empty hides Memo in the client."""
     raw = arguments.get("memo")
     if raw is None:
         return ""

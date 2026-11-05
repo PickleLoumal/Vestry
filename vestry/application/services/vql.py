@@ -463,8 +463,25 @@ def build_catalog(market_data_provider, workspace=None):
             defaults,
             "History-derived account/category candidates and exact contributing "
             "transaction identities. Scores are ranking evidence, not identity "
-            "confirmation or posted financial amounts.",
+            "confirmation or posted financial amounts. Suggested tags are in "
+            "transaction.suggested_tags from the same defaults result.",
         )
+    relation(
+        "transaction",
+        "suggested_tags",
+        "transaction.defaults",
+        p.TransactionDefaults,
+        transaction_defaults,
+        provenance.extract_bookkeeping_defaults_evidence,
+        "suggested_tags",
+        "tag",
+        BookkeepingDefaultsResult,
+        "suggested_tags",
+        "tag",
+        "History-derived tag suggestions from the same result as transaction.defaults; "
+        "tag_confidence in defaults describes this suggestion set.",
+        element="tag",
+    )
     relation(
         "category",
         "default",

@@ -6,7 +6,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from functools import partial
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, create_autospec
 
 import pytest
 from pydantic import ValidationError
@@ -20,6 +20,96 @@ from tests.support.vql_commands import command_harness, patch_command_dependency
 from vestry.application.services.ledger_commands import service as command_service
 from vestry.application.services.ledger_commands import support as command_support
 from vestry.attribution.scope import scope_fingerprint
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    [
+        {
+            "schedule_change": {
+                "frequency": "monthly",
+                "subscription_date": "2026-11-03",
+                "timezone": "Asia/Hong_Kong",
+            }
+        },
+        {"active": False},
+        {
+            "active": True,
+            "patch": {"name": "Updated"},
+            "schedule_change": {
+                "frequency": "yearly",
+                "subscription_date": "2026-11-03",
+                "timezone": "Asia/Hong_Kong",
+            },
+        },
+        {"patch": {"name": "Updated"}},
+    ],
+)
+async def test_subscription_initial_and_edited_proposals_share_target_state(
+    monkeypatch, change
+):
+    from vestry.application.services.ledger_commands.preparation import (
+        LedgerCommandPreparer,
+    )
+    from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
+
+    subscription_id = str(uuid.uuid4())
+    repo = create_autospec(LedgerSubscriptionRepository, instance=True)
+    repo.get_by_id.return_value = {
+        "id": subscription_id,
+        "version": 4,
+        "name": "Current",
+        "active": True,
+        "next_due_date": "2026-11-01",
+        "schedule": {
+            "frequency": "monthly",
+            "subscription_date": "2026-10-01",
+            "timezone": "Asia/Hong_Kong",
+        },
+    }
+
+    async def preview(_id, **kwargs):
+        assert _id == subscription_id
+        assert kwargs["expected_version"] == 4
+        assert kwargs["as_of"] == date(2026, 11, 3)
+        return {
+            **(kwargs["patch"] or {}),
+            "active": kwargs["active"],
+            "schedule": kwargs["schedule_change"],
+            "next_due_date": "2026-12-03",
+        }
+
+    repo.preview_update.side_effect = preview
+    patch_command_dependency(
+        monkeypatch, "LedgerSubscriptionRepository", lambda **_: repo
+    )
+    entry = await LedgerCommandPreparer(
+        CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )._validate_and_build_subscription_change_entry(
+        {"action": "update", "subscription_id": subscription_id, **change},
+        as_of=date(2026, 11, 3),
+    )
+    projects_schedule = "active" in change or "schedule_change" in change
+    assert repo.preview_update.await_count == int(projects_schedule)
+    revised = await command_support._subscription_update_revision_content(
+        entry["payload"],
+        SimpleNamespace(
+            summary=entry["summary"], details=entry["details"], impact_snapshot={}
+        ),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    )
+    assert revised.details == entry["details"]
+    assert set(entry["details"]) == {
+        "subscription_id",
+        "current_subscription",
+        "before",
+        "after",
+        "as_of",
+    }
+    if projects_schedule:
+        assert entry["details"]["after"]["next_due_date"] == "2026-12-03"
+        assert entry["details"]["before"]["next_due_date"] == "2026-11-01"
 
 
 @pytest.mark.asyncio
@@ -2863,8 +2953,8 @@ async def test_propose_subscription_change_update_details_include_display_names(
                 {"id": new_category, "name": "Travel", "full_path": "旅行"},
             ]
 
-    async def _noop(*_args, **_kwargs) -> None:
-        return None
+    account_check = AsyncMock()
+    category_check = AsyncMock()
 
     patch_command_dependency(
         monkeypatch,
@@ -2876,8 +2966,8 @@ async def test_propose_subscription_change_update_details_include_display_names(
         "LedgerTransactionRepository",
         lambda **_kwargs: FakeTransactionRepo(),
     )
-    patch_command_dependency(monkeypatch, "_assert_account_exists", _noop)
-    patch_command_dependency(monkeypatch, "_assert_category_exists", _noop)
+    patch_command_dependency(monkeypatch, "_assert_account_exists", account_check)
+    patch_command_dependency(monkeypatch, "_assert_category_exists", category_check)
     proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
     _tools, handlers = command_harness(
         proposal_service, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
@@ -2911,6 +3001,9 @@ async def test_propose_subscription_change_update_details_include_display_names(
     assert "currency" not in details["after"]
     patch = result["proposal_group"]["items"][0]["current_revision"]["payload"]["patch"]
     assert "currency" not in patch
+
+    account_check.assert_awaited_once()
+    category_check.assert_awaited_once()
 
 
 @pytest.mark.asyncio

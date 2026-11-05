@@ -12,7 +12,12 @@ import httpx
 from vestry.config import settings
 from vestry.infrastructure.ai_usage import current_ai_usage_context
 from vestry.ledger.tenancy import get_ledger_owner_user_id
-from vestry.runtime.online_session import online_token, online_username
+from vestry.runtime.online_session import (
+    OnlineSessionRequired,
+    online_username,
+    reject_online_token,
+    require_online_token,
+)
 
 
 def managed_inference() -> bool:
@@ -27,10 +32,7 @@ def inference_unavailable_message(direct_message: str) -> str:
             "Vestry AI cloud service has not been configured. "
             "Please contact Vestry support."
         )
-    return (
-        "Your online AI session is unavailable. "
-        "Connect to the internet and sign in again."
-    )
+    return str(OnlineSessionRequired())
 
 
 def managed_identity(provider: str) -> str:
@@ -48,9 +50,7 @@ async def route_request(provider: str, request: httpx.Request) -> None:
     origin = httpx.URL(endpoint)
     if origin.scheme != "https" or origin.userinfo or origin.query or origin.fragment:
         raise RuntimeError("Vestry AI service requires a public HTTPS URL")
-    token = online_token()
-    if not token:
-        raise RuntimeError("Sign in to Vestry online to use AI")
+    token = require_online_token()
 
     path = request.url.path.rstrip("/")
     model = None
@@ -108,10 +108,32 @@ async def route_request(provider: str, request: httpx.Request) -> None:
     request.headers["host"] = request.url.netloc.decode()
 
 
+async def check_managed_response(response: httpx.Response) -> None:
+    if not managed_inference() or response.status_code != 401:
+        return
+    await response.aread()
+    try:
+        payload = response.json()
+    except ValueError:
+        return
+    error = payload.get("error") if isinstance(payload, dict) else None
+    if not isinstance(error, dict) or (
+        error.get("type") != "vestry_gateway" or error.get("code") != "sign_in_required"
+    ):
+        return
+    reject_online_token(
+        response.request.headers.get("authorization", "").removeprefix("Bearer ")
+    )
+    raise OnlineSessionRequired()
+
+
 def inference_http_client(provider: str, **kwargs) -> httpx.AsyncClient:
     # SDK redirects must not send a user's access token to another origin.
     if managed_inference():
         kwargs["verify"] = True
     kwargs["follow_redirects"] = False
-    kwargs["event_hooks"] = {"request": [partial(route_request, provider)]}
+    kwargs["event_hooks"] = {
+        "request": [partial(route_request, provider)],
+        "response": [check_managed_response],
+    }
     return httpx.AsyncClient(**kwargs)

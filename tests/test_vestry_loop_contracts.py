@@ -149,7 +149,6 @@ def test_turn_context_and_model_outputs_are_deeply_immutable() -> None:
         request=request,
         provider=_provider(),
         emitter=emitter,
-        recommended_skill_ids=("budget", "budget", "fact-citation"),
         tool_runtime_state={"cursor": {"items": [1, 2]}},
         rollout_response_items=({"type": "message", "content": [{"text": "draft"}]},),
     )
@@ -179,7 +178,6 @@ def test_turn_context_and_model_outputs_are_deeply_immutable() -> None:
         tool_runtime_state={"done": ["call-1"]},
     )
 
-    assert context.recommended_skill_ids == ("budget", "fact-citation")
     assert context.tool_runtime_state["cursor"]["items"] == (1, 2)
     assert context.rollout_response_items[0]["content"][0]["text"] == "draft"
     assert isinstance(outcome.tool_calls, tuple)

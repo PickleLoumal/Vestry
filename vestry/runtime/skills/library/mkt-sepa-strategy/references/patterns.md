@@ -17,10 +17,8 @@ For any candidate pattern, define:
 
 Use `market_quote_history` once for the longest required window. Use
 `analysis_exec` to segment swings, calculate contraction depth, moving-average
-alignment, volatility, and relative volume. Pass current-turn
-`{name, selection, evidence_ref}` inputs and read each series from
-`$VESTRY_DATA_DIR`; emit every diagnostic with its window and pattern
-scope.
+alignment, volatility, and relative volume. Retain source references and publish
+each diagnostic with its window and pattern scope.
 
 ## Pattern definitions
 

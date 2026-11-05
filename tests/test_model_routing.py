@@ -40,8 +40,7 @@ def _install_settings(
 
 def test_catalog_covers_every_product_slot() -> None:
     slots = {definition.slot for definition in SLOT_DEFINITIONS}
-    assert ModelSlot.TURN_OPENING in slots
-    assert ModelSlot.SKILL_DISCOVERY in slots
+    assert ModelSlot.CHAT_SUGGESTIONS in slots
     assert ModelSlot.TRANSACTION_PARSE in slots
     assert ModelSlot.TRANSACTION_DEFAULTS in slots
     assert ModelSlot.ATTRIBUTION_EVALUATOR in slots
@@ -80,7 +79,7 @@ def test_model_preferences_response_omits_attribution_evaluator() -> None:
 
 
 def test_resolve_falls_back_to_settings_defaults() -> None:
-    binding = resolve(ModelSlot.SKILL_DISCOVERY, prefs=UserModelPreferences())
+    binding = resolve(ModelSlot.CHAT_SUGGESTIONS, prefs=UserModelPreferences())
     assert binding.provider == "deepseek"
     assert binding.model == "deepseek-flash"
     assert binding.enabled is True
@@ -93,7 +92,7 @@ def test_product_defaults_match_settings_ui_baseline() -> None:
 
     prefs = UserModelPreferences()
     expected = {
-        ModelSlot.SKILL_DISCOVERY: (
+        ModelSlot.CHAT_SUGGESTIONS: (
             "deepseek",
             "deepseek-flash",
             True,
@@ -140,20 +139,20 @@ def test_product_defaults_match_settings_ui_baseline() -> None:
     response = _model_preferences_response(prefs)
     by_slot = {item.slot: item for item in response.slots}
     assert by_slot["session_title"].mode == "deepseek-flash-effort-low"
-    assert by_slot["skill_discovery"].enabled is True
+    assert by_slot["chat_suggestions"].enabled is True
 
 
 def test_resolve_honors_actor_override() -> None:
     prefs = UserModelPreferences(
         overrides={
-            ModelSlot.SKILL_DISCOVERY: SlotOverride(
+            ModelSlot.CHAT_SUGGESTIONS: SlotOverride(
                 provider="deepseek",
                 model="deepseek-flash",
                 enabled=True,
             )
         }
     )
-    binding = resolve(ModelSlot.SKILL_DISCOVERY, prefs=prefs)
+    binding = resolve(ModelSlot.CHAT_SUGGESTIONS, prefs=prefs)
     assert binding.provider == "deepseek"
     assert binding.model == "deepseek-flash"
     assert binding.enabled is True
@@ -163,7 +162,7 @@ def test_resolve_honors_actor_override() -> None:
 def test_resolve_accepts_deepseek_v4_actor_override() -> None:
     prefs = UserModelPreferences(
         overrides={
-            ModelSlot.SKILL_DISCOVERY: SlotOverride(
+            ModelSlot.CHAT_SUGGESTIONS: SlotOverride(
                 provider="deepseek",
                 model="deepseek-flash",
                 enabled=True,
@@ -172,7 +171,7 @@ def test_resolve_accepts_deepseek_v4_actor_override() -> None:
         }
     )
 
-    binding = resolve(ModelSlot.SKILL_DISCOVERY, prefs=prefs)
+    binding = resolve(ModelSlot.CHAT_SUGGESTIONS, prefs=prefs)
     assert binding.provider == "deepseek"
     assert binding.model == "deepseek-flash"
     assert binding.mode == "deepseek-flash-effort-high"
@@ -192,7 +191,7 @@ def test_open_llm_carries_deepseek_effort_into_the_client(
     monkeypatch.setattr(clients_module, "AsyncLLMClient", RecordingClient)
     prefs = UserModelPreferences(
         overrides={
-            ModelSlot.SKILL_DISCOVERY: SlotOverride(
+            ModelSlot.CHAT_SUGGESTIONS: SlotOverride(
                 provider="deepseek",
                 model="deepseek-flash",
                 enabled=True,
@@ -202,7 +201,7 @@ def test_open_llm_carries_deepseek_effort_into_the_client(
     )
 
     _client, binding = clients_module.open_llm(
-        ModelSlot.SKILL_DISCOVERY,
+        ModelSlot.CHAT_SUGGESTIONS,
         prefs=prefs,
     )
 
@@ -670,7 +669,7 @@ def test_rejects_disallowed_option_in_payload() -> None:
     restored = UserModelPreferences.from_payload(
         {
             "slots": {
-                "skill_discovery": {
+                "chat_suggestions": {
                     "provider": "xai",
                     "model": "not-a-real-model",
                     "enabled": True,
@@ -678,7 +677,7 @@ def test_rejects_disallowed_option_in_payload() -> None:
             }
         }
     )
-    assert restored.override_for(ModelSlot.SKILL_DISCOVERY) is None
+    assert restored.override_for(ModelSlot.CHAT_SUGGESTIONS) is None
 
 
 def test_empty_preferences_response_has_no_override_sources() -> None:
@@ -688,7 +687,7 @@ def test_empty_preferences_response_has_no_override_sources() -> None:
     assert response.slots
     assert all(slot.source != "override" for slot in response.slots)
     assert {slot.slot for slot in response.slots} >= {
-        "skill_discovery",
+        "chat_suggestions",
         "session_title",
         "csv_import",
     }
@@ -807,7 +806,7 @@ def test_retired_saved_provider_preserves_disabled_feature():
     prefs = UserModelPreferences.from_payload(
         {
             "slots": {
-                "skill_discovery": {
+                "chat_suggestions": {
                     "provider": "qwen",
                     "model": "Qwen3.6-27B",
                     "mode": "qwen3.6-27b-thinking",
@@ -816,7 +815,7 @@ def test_retired_saved_provider_preserves_disabled_feature():
             }
         }
     )
-    binding = resolve(ModelSlot.SKILL_DISCOVERY, prefs=prefs)
+    binding = resolve(ModelSlot.CHAT_SUGGESTIONS, prefs=prefs)
     assert binding.provider == "deepseek"
     assert binding.enabled is False
     assert binding.mode == "deepseek-flash-effort-low"
@@ -842,7 +841,6 @@ def test_only_retained_providers_are_exposed_and_used_by_default():
 @pytest.mark.parametrize(
     "slot,values",
     [
-        (ModelSlot.SKILL_DISCOVERY, {"skill_discovery_enabled": False}),
         (
             ModelSlot.SESSION_TITLE,
             {"session_title_provider": "qwen", "session_title_model": "Qwen3.6-27B"},
@@ -864,7 +862,7 @@ def test_retired_deepseek_preferences_keep_effort_and_feature_flag(model, effort
     prefs = UserModelPreferences.from_payload(
         {
             "slots": {
-                "skill_discovery": {
+                "chat_suggestions": {
                     "provider": "deepseek",
                     "model": model,
                     "mode": f"{model}-effort-{effort}",
@@ -873,7 +871,7 @@ def test_retired_deepseek_preferences_keep_effort_and_feature_flag(model, effort
             }
         }
     )
-    binding = resolve(ModelSlot.SKILL_DISCOVERY, prefs=prefs)
+    binding = resolve(ModelSlot.CHAT_SUGGESTIONS, prefs=prefs)
     assert binding.model == "deepseek-flash"
     assert binding.mode == f"deepseek-flash-effort-{effort}"
     assert binding.enabled is False
@@ -896,7 +894,7 @@ def test_gpt6_preferences_preserve_model_effort_and_credential_identity(
     prefs = UserModelPreferences.from_payload(
         {
             "slots": {
-                "skill_discovery": {
+                "chat_suggestions": {
                     "provider": provider,
                     "model": model,
                     "mode": mode,
@@ -905,7 +903,7 @@ def test_gpt6_preferences_preserve_model_effort_and_credential_identity(
             }
         }
     )
-    binding = resolve(ModelSlot.SKILL_DISCOVERY, prefs=prefs)
+    binding = resolve(ModelSlot.CHAT_SUGGESTIONS, prefs=prefs)
     assert binding.provider == provider
     assert binding.model == model
     assert binding.mode == mode
@@ -916,7 +914,7 @@ def test_supported_pro_preference_is_not_migrated():
     prefs = UserModelPreferences.from_payload(
         {
             "slots": {
-                "skill_discovery": {
+                "chat_suggestions": {
                     "provider": "deepseek",
                     "model": "deepseek-v4-pro",
                     "mode": "deepseek-v4-pro-effort-max",
@@ -925,7 +923,7 @@ def test_supported_pro_preference_is_not_migrated():
             }
         }
     )
-    binding = resolve(ModelSlot.SKILL_DISCOVERY, prefs=prefs)
+    binding = resolve(ModelSlot.CHAT_SUGGESTIONS, prefs=prefs)
     assert binding.model == "deepseek-v4-pro"
     assert binding.mode == "deepseek-v4-pro-effort-max"
     assert binding.enabled is False
@@ -961,7 +959,7 @@ def test_subscription_preferences_preserve_models_outside_api_allowlist(model):
     prefs = UserModelPreferences.from_payload(
         {
             "slots": {
-                "skill_discovery": {
+                "chat_suggestions": {
                     "provider": "chatgpt",
                     "model": model,
                     "mode": mode,
@@ -970,6 +968,6 @@ def test_subscription_preferences_preserve_models_outside_api_allowlist(model):
             }
         }
     )
-    binding = resolve(ModelSlot.SKILL_DISCOVERY, prefs=prefs)
+    binding = resolve(ModelSlot.CHAT_SUGGESTIONS, prefs=prefs)
     assert (binding.provider, binding.model, binding.mode) == ("chatgpt", model, mode)
     assert binding.enabled is False

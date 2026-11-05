@@ -22,10 +22,3 @@ Use `analysis_exec` to reconcile scopes, calculate absolute and percentage
 variances, separate price/volume/mix where inputs support it, rank material
 drivers, and build bridges. Commentary must name the observation that supports
 each driver. A variance alone does not identify its operational cause.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

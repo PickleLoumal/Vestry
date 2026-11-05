@@ -43,10 +43,3 @@ open; do not fill them with generic benchmarks or suppress the bear case.
 
 If requested, create a new Markdown, HTML, workbook, or chart artifact; never
 control an external application or overwrite an existing file.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

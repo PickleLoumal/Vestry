@@ -1,6 +1,6 @@
 {
   "name": "@vestry/desktop",
-  "version": "0.5.22",
+  "version": "0.5.23",
   "private": true,
   "description": "Vestry — macOS desktop app (Electron shell + local Python sidecar)",
   "author": "Vestry",

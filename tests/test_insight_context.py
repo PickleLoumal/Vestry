@@ -1,5 +1,5 @@
 import json
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, create_autospec
@@ -8,6 +8,7 @@ import pytest
 
 from vestry.automation import insight_worker
 from vestry.automation.insight_worker import read_financial_context, read_insight_facts
+from vestry.domain.entities.transaction import Transaction, TransactionType
 from vestry.domain.financial_metrics import LiquidityCoverage
 from vestry.ledger.cashflow_windows import CashFlowWindowMode
 
@@ -48,42 +49,47 @@ async def test_insight_serializes_native_liquidity_decimals_without_precision_lo
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["budget", "daily_transactions"])
-@pytest.mark.parametrize(
-    "memory", [[], [{"title": "Language", "text": "Reply in Chinese."}]]
-)
-async def test_both_insights_receive_actor_memory_and_the_same_recent_language_sample(
-    monkeypatch, kind, memory
+@pytest.mark.parametrize("has_today", [True, False])
+async def test_language_uses_scoped_day_descriptions_before_memory(
+    monkeypatch, kind, has_today
 ):
-    today = date(2026, 10, 22)
-    request = SimpleNamespace(
-        user_id="owner", input_scope={"kind": kind, "date": "2026-10-17"}
+    day = "2026-10-17"
+    request = SimpleNamespace(user_id="owner", input_scope={"kind": kind, "date": day})
+    memories = SimpleNamespace(
+        language_context=Mock(return_value=[{"text": "Use English"}])
     )
-    memories = SimpleNamespace(language_context=Mock(return_value=memory))
-    transactions = SimpleNamespace(
-        get_all=AsyncMock(return_value=[SimpleNamespace(description="早餐")])
+    today = [{"date": day, "description": "中医诊金"}] if has_today else []
+    prior = [{"date": "2026-10-16", "description": "Breakfast"}]
+    excluded = [{"date": day, "description": "信用卡还款"}] if has_today else []
+    facts = (
+        {"month_transactions": prior + today + excluded}
+        if kind == "budget"
+        else {
+            "transactions_in_day_totals": today,
+            "account_activity_excluded_from_day_totals": excluded,
+            "prior_seven_days": {"transactions": prior},
+        }
     )
-    monkeypatch.setattr(insight_worker, "ledger_business_date", lambda: today)
+    monkeypatch.setattr(insight_worker, "LedgerAnalyticsRepository", lambda **_: None)
+    transaction_repo = Mock()
+    monkeypatch.setattr(insight_worker, "LedgerTransactionRepository", transaction_repo)
     monkeypatch.setattr(
-        insight_worker, "LedgerAnalyticsRepository", lambda **_kwargs: None
-    )
-    monkeypatch.setattr(
-        insight_worker, "LedgerTransactionRepository", lambda **_kwargs: transactions
-    )
-    monkeypatch.setattr(
-        insight_worker, "read_insight_facts", AsyncMock(return_value={})
+        insight_worker, "read_insight_facts", AsyncMock(return_value=facts)
     )
     monkeypatch.setattr(
         insight_worker, "read_financial_context", AsyncMock(return_value={})
     )
-
     result = await insight_worker.read_insight_snapshot(request, None, memories)
-
-    memories.language_context.assert_called_once_with("owner")
-    transactions.get_all.assert_awaited_once_with(limit=40, max_pages=1, as_of=today)
-    assert result["language_context"] == {
-        "memory": memory,
-        "recent_transaction_descriptions": ["早餐"],
-    }
+    context = result["language_context"]
+    transaction_repo.assert_not_called()
+    if has_today:
+        assert context["day_transaction_descriptions"] == ["中医诊金", "信用卡还款"]
+        assert context["memory"] == [{"text": "Use English"}]
+        memories.language_context.assert_called_once_with("owner")
+    else:
+        assert context["day_transaction_descriptions"] == []
+        assert context["recent_transaction_descriptions"] == ["Breakfast"]
+        memories.language_context.assert_called_once_with("owner")
 
 
 @pytest.mark.asyncio
@@ -156,9 +162,12 @@ async def test_daily_comparison_uses_native_reporting_totals_not_raw_currency_su
         user_id="owner", input_scope={"kind": "daily_transactions"}
     )
     rows = [
-        SimpleNamespace(
-            transaction_type=SimpleNamespace(value="expense"),
-            amount=amount,
+        Transaction(
+            id=description,
+            journal_entry_id=description,
+            date=day,
+            transaction_type=TransactionType.EXPENSE,
+            amount=Decimal(amount),
             currency=currency,
             description=description,
             exclude_from_ei=excluded,
@@ -175,6 +184,18 @@ async def test_daily_comparison_uses_native_reporting_totals_not_raw_currency_su
             ("493.97", "HKD", "Installment", True, "installment_charge"),
         ]
     ]
+    rows.append(
+        Transaction(
+            id="prior",
+            journal_entry_id="prior",
+            date=day - timedelta(days=2),
+            transaction_type=TransactionType.EXPENSE,
+            amount=Decimal("100"),
+            currency="HKD",
+            description="Prior dinner",
+            entry_kind="expense",
+        )
+    )
     transactions = SimpleNamespace(get_by_date_range=AsyncMock(return_value=rows))
     monkeypatch.setattr(
         insight_worker, "LedgerTransactionRepository", lambda **_kwargs: transactions
@@ -184,7 +205,7 @@ async def test_daily_comparison_uses_native_reporting_totals_not_raw_currency_su
             return_value={
                 "reporting_currency": "HKD",
                 "buckets": [
-                    {"income": Decimal("0"), "expense": Decimal("700")},
+                    *[{"income": Decimal("0"), "expense": Decimal("100")}] * 7,
                     {"income": Decimal("0"), "expense": Decimal("118")},
                 ],
             }
@@ -194,11 +215,20 @@ async def test_daily_comparison_uses_native_reporting_totals_not_raw_currency_su
     repo.get_cashflow_period.assert_awaited_once_with(
         start_date=date(2026, 10, 10),
         end_date=day,
-        buckets=((date(2026, 10, 10), date(2026, 10, 16)), (day, day)),
+        buckets=tuple(
+            (
+                date(2026, 10, 10) + timedelta(days=i),
+                date(2026, 10, 10) + timedelta(days=i),
+            )
+            for i in range(8)
+        ),
     )
-    transactions.get_by_date_range.assert_awaited_once_with(day, day)
+    transactions.get_by_date_range.assert_awaited_once_with(date(2026, 10, 10), day)
     assert facts["day_totals"]["expense"] == "118"
-    assert facts["prior_seven_days"]["average_daily_expense"] == "100.00"
+    assert facts["prior_seven_days"]["expense"] == "700"
+    assert len(facts["prior_seven_days"]["daily_totals"]) == 7
+    assert facts["prior_seven_days"]["transactions"][0]["date"] == "2026-10-15"
+    assert facts["transactions_in_day_totals"][0]["currency"] == "USD"
     assert facts["reporting_currency"] == "HKD"
     assert [tx["description"] for tx in facts["transactions_in_day_totals"]] == [
         "Dinner"
@@ -206,3 +236,97 @@ async def test_daily_comparison_uses_native_reporting_totals_not_raw_currency_su
     assert [
         tx["description"] for tx in facts["account_activity_excluded_from_day_totals"]
     ] == ["Installment"]
+
+
+@pytest.mark.asyncio
+async def test_budget_snapshot_retains_paid_events_and_pending_commitments(monkeypatch):
+    from vestry.application.services.budget_plan import (
+        BudgetCategoryCommitment,
+        BudgetCategoryForecast,
+        BudgetPlanAvailable,
+        BudgetPlanCategoryItem,
+    )
+
+    day = date(2026, 11, 5)
+    # Projection fixture: service validation is covered by budget service tests.
+    forecast = BudgetCategoryForecast.model_construct(
+        method="fixed_adjusted_current_rate",
+        fixed_spent_amount=Decimal("8000"),
+        pending_amount=Decimal("200"),
+        committed_amount=Decimal("8200"),
+        commitments_available=True,
+        commitments=[
+            BudgetCategoryCommitment(
+                occurrence_key="utility-nov",
+                due_date="2026-11-20",
+                amount=Decimal("200"),
+                source="subscription",
+            )
+        ],
+        daily_spend=[Decimal("8000"), *[Decimal(0)] * 4],
+        rate_sample_day_count=4,
+    )
+    plan = BudgetPlanAvailable.model_construct(
+        availability="available",
+        month="2026-11",
+        currency="HKD",
+        categories=[
+            BudgetPlanCategoryItem.model_construct(
+                category_id="housing",
+                category_name="Housing",
+                forecast=forecast,
+            )
+        ],
+    )
+    service = SimpleNamespace(get_plan=AsyncMock(return_value=plan))
+    monkeypatch.setattr(insight_worker, "BudgetPlanService", lambda _: service)
+    monkeypatch.setattr(insight_worker, "LedgerBudgetRepository", lambda **_: None)
+    transactions = SimpleNamespace(
+        get_by_date_range=AsyncMock(
+            return_value=[
+                Transaction(
+                    id="rent",
+                    journal_entry_id="rent-entry",
+                    date=date(2026, 11, 1),
+                    transaction_type=TransactionType.EXPENSE,
+                    amount=Decimal("8000"),
+                    currency="HKD",
+                    description="November rent paid",
+                    notes="November rent in full",
+                    entry_kind="subscription_charge",
+                    category_id="housing",
+                    subscription_name="Rent",
+                ),
+                Transaction(
+                    id="repayment",
+                    journal_entry_id="repayment-entry",
+                    date=day,
+                    transaction_type=TransactionType.TRANSFER,
+                    amount=Decimal("500"),
+                    currency="HKD",
+                    description="Card repayment",
+                    entry_kind="transfer",
+                    exclude_from_budget=True,
+                    exclude_from_ei=True,
+                ),
+            ]
+        )
+    )
+    monkeypatch.setattr(
+        insight_worker, "LedgerTransactionRepository", lambda **_: transactions
+    )
+    request = SimpleNamespace(
+        user_id="owner", input_scope={"kind": "budget", "month": "2026-11"}
+    )
+    facts = await read_insight_facts(request, None, None, day)
+    service.get_plan.assert_awaited_once_with(month="2026-11", as_of_date=day)
+    transactions.get_by_date_range.assert_awaited_once_with(date(2026, 11, 1), day)
+    projected = facts["categories"][0]["forecast"]
+    assert projected["fixed_spent_amount"] == "8000"
+    assert projected["pending_amount"] == "200"
+    assert projected["method"] == "fixed_adjusted_current_rate"
+    assert projected["commitments"][0]["due_date"] == "2026-11-20"
+    assert projected["commitments"][0]["amount"] == "200"
+    assert facts["month_transactions"][0]["notes"] == "November rent in full"
+    assert facts["month_transactions"][0]["subscription_name"] == "Rent"
+    assert facts["month_transactions"][1]["exclude_from_budget"] is True

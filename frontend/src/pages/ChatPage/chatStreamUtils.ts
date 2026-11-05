@@ -419,14 +419,7 @@ export function normalizeStoredProposalGroups(value: unknown): ProposalGroupView
   }
   return value.flatMap((entry) => {
     const parsed = parseProposalGroupPayload(entry)
-    if (parsed) {
-      return [proposalGroupPayloadToView(parsed)]
-    }
-    const g = proposalGroupFromToolOutput({
-      proposal_group: entry,
-      summary: '',
-    })
-    return g ? [g] : []
+    return parsed ? [proposalGroupPayloadToView(parsed)] : []
   })
 }
 

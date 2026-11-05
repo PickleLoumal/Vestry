@@ -113,6 +113,8 @@ class _RawInline:
         "citation",
         "result",
         "records",
+        "artifact",
+        "proposal",
     ]
     text: str = ""
     marks: tuple[TextMark, ...] = ()
@@ -453,12 +455,8 @@ class _MarkdownAttributionCompiler:
             if token.type == "paragraph_open":
                 block_id = self.state.next_id("block")
                 inline = _require_inline(tokens, index + 1)
-                special = self._standalone_reference_block(block_id, inline.content)
-                if special is not None:
-                    blocks.append(special)
-                else:
-                    raw = self._parse_inlines(inline.children or [], result_blocks=True)
-                    blocks.extend(self._paragraph_blocks(block_id, raw))
+                raw = self._parse_inlines(inline.children or [], result_blocks=True)
+                blocks.extend(self._paragraph_blocks(block_id, raw))
                 index += 3
                 continue
 
@@ -677,22 +675,6 @@ class _MarkdownAttributionCompiler:
             block_id=block_id, header=tuple(header), rows=tuple(rows)
         ), index + 1
 
-    def _standalone_reference_block(
-        self,
-        block_id: str,
-        content: str,
-    ) -> ArtifactRefBlock | ProposalRefBlock | TableBlock | ParagraphBlock | None:
-        match = _MARKER_RE.fullmatch(content.strip())
-        if match is None:
-            return None
-        kind = match.group("kind").lower()
-        reference_id = match.group("ids").strip()
-        if kind == "artifact":
-            return ArtifactRefBlock(block_id=block_id, artifact_id=reference_id)
-        if kind == "proposal":
-            return ProposalRefBlock(block_id=block_id, group_id=reference_id)
-        return None
-
     def _paragraph_blocks(
         self, block_id: str, raw: list[_RawInline]
     ) -> list[AnswerBlock]:
@@ -711,7 +693,17 @@ class _MarkdownAttributionCompiler:
             segment.clear()
 
         for item in raw:
-            if item.type in {"result", "records"}:
+            if item.type in {"artifact", "proposal"}:
+                flush()
+                if blocks and blocks[-1].block_id == block_id:
+                    block_id = self.state.next_id("block")
+                blocks.append(
+                    ProposalRefBlock(block_id=block_id, group_id=item.text)
+                    if item.type == "proposal"
+                    else ArtifactRefBlock(block_id=block_id, artifact_id=item.text)
+                )
+                block_id = self.state.next_id("block")
+            elif item.type in {"result", "records"}:
                 flush()
                 if blocks and blocks[-1].block_id == block_id:
                     block_id = self.state.next_id("block")
@@ -881,7 +873,11 @@ class _MarkdownAttributionCompiler:
                 if marks:
                     marks.pop()
             elif token.type == "text":
-                result.extend(self._split_text_markers(token.content, tuple(marks)))
+                result.extend(
+                    self._split_text_markers(
+                        token.content, tuple(marks), block_references=result_blocks
+                    )
+                )
             elif token.type == "code_inline":
                 result.append(
                     _RawInline(type="text", text=token.content, marks=(*marks, "code"))
@@ -1005,6 +1001,8 @@ class _MarkdownAttributionCompiler:
         self,
         text: str,
         marks: tuple[TextMark, ...],
+        *,
+        block_references: bool = False,
     ) -> list[_RawInline]:
         result: list[_RawInline] = []
         cursor = 0
@@ -1017,10 +1015,12 @@ class _MarkdownAttributionCompiler:
                 item.strip() for item in match.group("ids").split(",") if item.strip()
             )
             if kind in {"artifact", "proposal"}:
-                raise AttributionContractError(
-                    f"[{kind}:…] must be the only content in its Markdown block"
-                )
-            if kind in {"value", "fact"}:
+                if not block_references:
+                    raise AttributionContractError(
+                        f"[{kind}:…] belongs in a paragraph"
+                    )
+                result.append(_RawInline(type=kind, text=match.group("ids").strip()))
+            elif kind in {"value", "fact"}:
                 evidence = (
                     self.state.evidence_for_reference(raw_ids[0])
                     if len(raw_ids) == 1
