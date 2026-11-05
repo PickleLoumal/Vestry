@@ -23,7 +23,6 @@ from pydantic_core import from_json
 from sentry_sdk.tracing import Span
 
 from vestry.attribution.contracts import AttributionRunSnapshot, SuggestedAction
-from vestry.runtime.loop.models import ModelAnswer
 from vestry.attribution.references import (
     MODEL_EVIDENCE_REFERENCE_RE,
 )
@@ -111,7 +110,7 @@ from vestry.runtime.loop.compaction import estimate_provider_input_budget
 from vestry.runtime.loop.evidence_catalog import (
     evidence_ids_referenced_by_provider_input,
 )
-from vestry.runtime.loop.models import PendingTurnInputSource
+from vestry.runtime.loop.models import ModelAnswer, PendingTurnInputSource
 from vestry.runtime.loop_state import (
     LOOP_USAGE_KEYS,
     CompactionPrefill,
@@ -331,8 +330,7 @@ class _AssistantItemState:
     completed: bool = False
     completion_published: bool = False
     retracted: bool = False
-    control_prefix_status: Literal["pending", "passed", "artifact"] = "pending"
-    control_prefix_buffer: str = ""
+    control_integrity_enabled: bool = False
     structured_answer: bool = False
 
     @property
@@ -365,7 +363,17 @@ class _AssistantItemState:
 
     @property
     def text(self) -> str:
-        return visible_stream_text(self.authored_text, completed=self.completed)
+        visible = visible_stream_text(self.authored_text, completed=self.completed)
+        if self.control_integrity_enabled:
+            return _terminal_candidate_text(visible, final=self.completed)[0]
+        return visible
+
+    @property
+    def control_artifact(self) -> bool:
+        return (
+            self.control_integrity_enabled
+            and _terminal_candidate_text(self.authored_text, final=True)[1]
+        )
 
     @property
     def memory_citation(self) -> MemoryCitation | None:
@@ -379,7 +387,11 @@ def _assistant_preview_retractions(
 
     retractions: list[RuntimeAssistantMessage] = []
     for item in items.values():
-        if not (item.published and not item.retracted and item.phase != "commentary"):
+        if not (
+            item.published
+            and not item.retracted
+            and (item.phase != "commentary" or item.control_artifact)
+        ):
             continue
         item.retracted = True
         retractions.append(
@@ -468,7 +480,27 @@ _PROVIDER_OPTIONS_REASONING_PROVIDERS = frozenset(
 _TERMINAL_CONTROL_PREFIXES = (
     "<|dsml|",
     "<||dsml||",
+    "</|dsml|",
+    "</||dsml||",
+    "<original_code_end>",
+    "<commit_begin>",
 )
+
+
+def _terminal_candidate_text(text: str, *, final: bool) -> tuple[str, bool]:
+    """Validate decoded prose before any runtime projection can publish it."""
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    if any(prefix in normalized for prefix in _TERMINAL_CONTROL_PREFIXES):
+        return "", True
+    if not final:
+        # Keep only a possible marker suffix private across stream chunks.
+        # The original provider text remains intact for completion reconciliation.
+        max_prefix = max(map(len, _TERMINAL_CONTROL_PREFIXES))
+        for start in range(max(0, len(text) - max_prefix), len(text)):
+            suffix = unicodedata.normalize("NFKC", text[start:]).casefold()
+            if any(prefix.startswith(suffix) for prefix in _TERMINAL_CONTROL_PREFIXES):
+                return text[:start], False
+    return text, False
 
 
 def _reasoning_window_efforts(
@@ -1512,6 +1544,7 @@ class ModelToolLoop:
             next_turn_index: int,
             allow_compaction: bool = True,
             accepted_input: Sequence[ModelResponseItem] = (),
+            accept_response: bool = True,
         ) -> tuple[
             list[dict[str, Any]],
             str | None,
@@ -1530,10 +1563,19 @@ class ModelToolLoop:
                 *provider_input_from_response_items(accepted_input),
             ]
             _record_visible_evidence(next_input)
-            previous_response_id: str | None = completed.response_id
+            previous_response_id = (
+                completed.response_id
+                if accept_response
+                else current_previous_response_id
+            )
+            continuation_source = (
+                completed.continuation_state
+                if accept_response
+                else current_continuation_state
+            )
             continuation = (
-                dict(completed.continuation_state)
-                if isinstance(completed.continuation_state, Mapping)
+                dict(continuation_source)
+                if isinstance(continuation_source, Mapping)
                 else None
             )
             raw_reported_prompt_tokens = completed.usage.get("input_tokens")
@@ -1559,7 +1601,7 @@ class ModelToolLoop:
             reported_active_context_tokens = (
                 max(0, server_active_context_tokens)
                 + estimate_provider_input_budget(next_input).estimated_tokens
-                if has_reported_prompt_tokens
+                if has_reported_prompt_tokens and accept_response
                 else None
             )
             if has_reported_prompt_tokens and (
@@ -1575,7 +1617,7 @@ class ModelToolLoop:
             state = IntentFrontierState(
                 frontier_index=next_turn_index,
                 provider_model=active_model,
-                previous_response_id=completed.response_id,
+                previous_response_id=previous_response_id,
                 continuation_state=continuation,
                 next_input=[dict(item) for item in next_input],
                 loop_state=_loop_state_payload(next_turn_index=next_turn_index),
@@ -1632,7 +1674,9 @@ class ModelToolLoop:
                 await frontier_checkpoint_sink(state)
             return next_input, previous_response_id, continuation
 
-        async def _recover_no_provider_output(completed: ResponseCompleted) -> None:
+        async def _recover_no_provider_output(
+            completed: ResponseCompleted, *, reject_response: bool = False
+        ) -> None:
             nonlocal empty_response_count
             nonlocal \
                 current_input, \
@@ -1641,6 +1685,10 @@ class ModelToolLoop:
                 turn_index
             empty_response_count += 1
             next_input = [
+                # A rejected response must not become a continuation checkpoint.
+                # Replay its pending input against the last accepted response;
+                # successful tool results stay inputs, never re-executed calls.
+                *(_provider_input_items(current_input) if reject_response else []),
                 contextual_user_message(
                     source="runtime_provider_output_recovery",
                     content=(
@@ -1650,7 +1698,7 @@ class ModelToolLoop:
                         "Use available tools for unfinished actions; do not claim an "
                         "action completed without its successful tool result."
                     ),
-                )
+                ),
             ]
             steered_input = await _drain_pending_turn_input(
                 provider_turn=turn_index + 1
@@ -1664,6 +1712,10 @@ class ModelToolLoop:
                 completed=completed,
                 next_turn_index=turn_index + 1,
                 accepted_input=steered_input,
+                accept_response=not reject_response,
+                # The retry owns the same pending input as the previous request.
+                # Compact only after it has an accepted response frontier.
+                allow_compaction=not reject_response,
             )
             turn_index += 1
             if empty_response_count >= self._progress_policy.max_empty_responses:
@@ -1898,6 +1950,7 @@ class ModelToolLoop:
                 output_index: int,
                 phase: Literal["commentary", "final_answer"] | None,
                 _items: dict[str, _AssistantItemState] = assistant_items,
+                _integrity_enabled: bool = terminal_control_integrity_enabled,
             ) -> _AssistantItemState:
                 state = _items.get(item_id)
                 if state is None:
@@ -1905,8 +1958,10 @@ class ModelToolLoop:
                         item_id=item_id,
                         output_index=output_index,
                         phase=phase,
+                        control_integrity_enabled=_integrity_enabled,
                         structured_answer=bool(
-                            text and text.get("format", {}).get("name") == "vestry_answer"
+                            text
+                            and text.get("format", {}).get("name") == "vestry_answer"
                         ),
                     )
                     _items[item_id] = state
@@ -1941,15 +1996,10 @@ class ModelToolLoop:
                         "Assistant item cannot be reclassified after its phase "
                         "is resolved"
                     )
-                resolved_delta = None
-                if phase == "commentary" and state.control_prefix_buffer:
-                    buffered_prefix = state.control_prefix_buffer
-                    state.control_prefix_buffer = ""
-                    resolved_delta = _append_assistant_delta(state, buffered_prefix)
                 if phase is None and not state.text:
                     return ()
-                if state.published or state.retracted:
-                    return (resolved_delta,) if resolved_delta is not None else ()
+                if state.published or state.retracted or state.control_artifact:
+                    return ()
                 state.published = True
                 events: list[
                     RuntimeAssistantMessageStart | RuntimeAssistantMessageDelta
@@ -1979,6 +2029,8 @@ class ModelToolLoop:
             def _append_assistant_delta(
                 state: _AssistantItemState,
                 text: str,
+                *,
+                final: bool = False,
             ) -> RuntimeAssistantMessageDelta | None:
                 if state.completed:
                     raise RuntimeError(
@@ -1986,8 +2038,14 @@ class ModelToolLoop:
                     )
                 prior_visible = state.text
                 state.chunks.append(text)
+                state.completed = final
                 text = state.text[len(prior_visible) :]
-                if not state.published or state.retracted or not text:
+                if (
+                    not state.published
+                    or state.retracted
+                    or state.control_artifact
+                    or not text
+                ):
                     return None
                 return RuntimeAssistantMessageDelta(
                     item_id=state.item_id,
@@ -1996,55 +2054,11 @@ class ModelToolLoop:
                     output_index=state.output_index,
                 )
 
-            def _consume_terminal_candidate_text(
-                state: _AssistantItemState,
-                text: str,
-                *,
-                final: bool = False,
-                _integrity_enabled: bool = terminal_control_integrity_enabled,
-            ) -> tuple[str, bool]:
-                """Withhold only a possible control marker suffix, never prose."""
-
-                if state.control_prefix_status == "artifact":
-                    return "", False
-                candidate = f"{state.control_prefix_buffer}{text}"
-                state.control_prefix_buffer = ""
-                if not _integrity_enabled:
-                    state.control_prefix_status = "passed"
-                    return candidate, False
-                normalized = unicodedata.normalize("NFKC", candidate).casefold()
-                if any(prefix in normalized for prefix in _TERMINAL_CONTROL_PREFIXES):
-                    state.control_prefix_status = "artifact"
-                    return "", True
-                if not final:
-                    # A marker can follow ordinary prose or span provider deltas.
-                    # Retain its bounded raw suffix so normalization does not alter
-                    # user text and an incomplete marker never crosses the wire.
-                    max_prefix = max(map(len, _TERMINAL_CONTROL_PREFIXES))
-                    for start in range(
-                        max(0, len(candidate) - max_prefix), len(candidate)
-                    ):
-                        suffix = unicodedata.normalize(
-                            "NFKC", candidate[start:]
-                        ).casefold()
-                        if any(
-                            prefix.startswith(suffix)
-                            for prefix in _TERMINAL_CONTROL_PREFIXES
-                        ):
-                            state.control_prefix_buffer = candidate[start:]
-                            candidate = candidate[:start]
-                            break
-                if candidate:
-                    state.control_prefix_status = "passed"
-                return candidate, False
-
             def _reconcile_assistant_text(
                 state: _AssistantItemState,
                 authoritative_text: str,
             ) -> RuntimeAssistantMessageDelta | None:
                 streamed_text = state.raw_text
-                if authoritative_text == streamed_text:
-                    return None
                 if not authoritative_text.startswith(streamed_text):
                     raise RuntimeError(
                         "Provider assistant-message completion diverged from its "
@@ -2053,6 +2067,7 @@ class ModelToolLoop:
                 return _append_assistant_delta(
                     state,
                     authoritative_text[len(streamed_text) :],
+                    final=True,
                 )
 
             def _complete_commentary_item(
@@ -2391,6 +2406,7 @@ class ModelToolLoop:
                                             provider_span.set_data(target, value)
                             return
                         except BaseException as exc:
+                            error_message = str(exc) or type(exc).__name__
                             if provider_span is not None:
                                 provider_span.set_data("error.type", type(exc).__name__)
                             if attempt_id is not None:
@@ -2433,32 +2449,36 @@ class ModelToolLoop:
                                     attempt = 1
                                     logger.warning(
                                         "responses_provider_model_fallback",
+                                        run_id=latency_run_id_for_turn,
                                         provider=(
                                             request_provider_for_turn or "unknown"
                                         ),
                                         from_model=candidate_model,
                                         to_model=candidate_models[candidate_index],
                                         provider_turn=provider_turn_for_turn,
-                                        error=str(exc),
+                                        error=error_message,
+                                        error_type=type(exc).__name__,
                                     )
                                     continue
                                 await event_queue.put(("provider_failed", exc))
                                 return
                             logger.warning(
                                 "responses_provider_retry",
+                                run_id=latency_run_id_for_turn,
                                 provider=request_provider_for_turn or "unknown",
                                 model=candidate_model,
                                 provider_turn=provider_turn_for_turn,
                                 attempt=attempt,
                                 delay_seconds=delay,
-                                error=str(exc),
+                                error=error_message,
+                                error_type=type(exc).__name__,
                             )
                             await event_queue.put(
                                 (
                                     "provider_retry",
                                     {
                                         "attempt": attempt,
-                                        "error": str(exc),
+                                        "error": error_message,
                                         "delay_seconds": delay,
                                     },
                                 )
@@ -2488,8 +2508,8 @@ class ModelToolLoop:
                         error = (
                             str(queue_payload["error"])
                             if queue_kind == "provider_retry"
-                            else str(queue_payload)
-                        ) or "Provider stream failed"
+                            else str(queue_payload) or type(queue_payload).__name__
+                        )
                         for event in _attempt_failure_cleanup(error=error):
                             yield event
                         if reasoning_window_started:
@@ -2535,7 +2555,7 @@ class ModelToolLoop:
                     if queue_kind == "provider_retry":
                         retry = cast(dict[str, Any], queue_payload)
                         yield RuntimeStreamError(
-                            message=str(retry["error"]) or "Provider stream failed",
+                            message=str(retry["error"]),
                             attempt=int(retry["attempt"]),
                             retry_after_ms=max(
                                 0,
@@ -2650,22 +2670,18 @@ class ModelToolLoop:
                         publish_phase = state.phase or (
                             "final_answer" if unphased_stream_is_final else None
                         )
-                        visible_text = item.text
-                        if state.phase != "commentary":
-                            visible_text, control_artifact = (
-                                _consume_terminal_candidate_text(state, item.text)
-                            )
-                            if control_artifact:
-                                for event in _assistant_preview_retractions(
-                                    assistant_items
-                                ):
-                                    yield event
-                                state.retracted = True
-                                continue
+                        delta = _append_assistant_delta(state, item.text)
+                        if state.control_artifact:
+                            for event in _assistant_preview_retractions(
+                                assistant_items
+                            ):
+                                yield event
+                            state.retracted = True
+                            continue
                         if publish_phase == "final_answer":
                             error = _register_final_candidate(
                                 state,
-                                text=f"{state.text}{visible_text}",
+                                text=state.text,
                             )
                             if error is not None:
                                 for event in _attempt_failure_cleanup(error=error):
@@ -2674,9 +2690,8 @@ class ModelToolLoop:
                         if state.phase == "commentary":
                             ordered_rollout.note_commentary(
                                 provider_turn=turn_index,
-                                text=visible_text,
+                                text=state.text,
                             )
-                        delta = _append_assistant_delta(state, visible_text)
                         if (
                             publish_phase == "commentary"
                             or state.published
@@ -2700,36 +2715,18 @@ class ModelToolLoop:
                         publish_phase = state.phase or (
                             "final_answer" if unphased_stream_is_final else None
                         )
-                        authoritative_text = item.text or (
-                            state.raw_text + state.control_prefix_buffer
+                        if state.control_artifact:
+                            continue
+                        reconciled = _reconcile_assistant_text(
+                            state, item.text or state.raw_text
                         )
-                        reconciled: RuntimeAssistantMessageDelta | None = None
-                        if state.phase != "commentary":
-                            accepted_text = state.raw_text + state.control_prefix_buffer
-                            if state.control_prefix_status != "artifact":
-                                if not authoritative_text.startswith(accepted_text):
-                                    raise RuntimeError(
-                                        "Provider assistant-message completion "
-                                        "diverged from its streamed text"
-                                    )
-                                visible_text, control_artifact = (
-                                    _consume_terminal_candidate_text(
-                                        state,
-                                        authoritative_text[len(accepted_text) :],
-                                        final=True,
-                                    )
-                                )
-                                if control_artifact:
-                                    for event in _assistant_preview_retractions(
-                                        assistant_items
-                                    ):
-                                        yield event
-                                    state.retracted = True
-                                elif visible_text:
-                                    reconciled = _append_assistant_delta(
-                                        state,
-                                        visible_text,
-                                    )
+                        if state.control_artifact:
+                            for event in _assistant_preview_retractions(
+                                assistant_items
+                            ):
+                                yield event
+                            state.retracted = True
+                            continue
                         if publish_phase == "final_answer":
                             error = _register_final_candidate(
                                 state,
@@ -2749,11 +2746,6 @@ class ModelToolLoop:
                                 phase=publish_phase,
                             ):
                                 yield event
-                        if state.phase == "commentary":
-                            reconciled = _reconcile_assistant_text(
-                                state,
-                                authoritative_text,
-                            )
                         if reconciled is not None:
                             yield reconciled
                         state.completed = True
@@ -2945,18 +2937,21 @@ class ModelToolLoop:
                     yield _runtime_web_search(failed_activity)
                 active_web_searches.clear()
 
+            if any(state.control_artifact for state in assistant_items.values()):
+                # Reject the complete provider turn before executing local calls or
+                # committing its raw output. All prior accepted tool results remain
+                # in the recovery input; no effects from this turn need replaying.
+                for event in _assistant_preview_retractions(assistant_items):
+                    yield event
+                await _recover_no_provider_output(last_completed, reject_response=True)
+                continue
+
             for state in assistant_items.values():
-                if state.phase == "commentary" or not state.control_prefix_buffer:
+                if state.phase == "commentary" or state.completed:
                     continue
-                visible_text, _ = _consume_terminal_candidate_text(
-                    state,
-                    "",
-                    final=True,
-                )
-                if visible_text:
-                    delta = _append_assistant_delta(state, visible_text)
-                    if delta is not None:
-                        yield delta
+                delta = _append_assistant_delta(state, "", final=True)
+                if delta is not None:
+                    yield delta
 
             if buffered_tool_calls:
                 for state in assistant_items.values():
@@ -2994,23 +2989,6 @@ class ModelToolLoop:
                             yield completed
             else:
                 for state in assistant_items.values():
-                    if (
-                        terminal_control_integrity_enabled
-                        and state.phase != "commentary"
-                        and any(
-                            prefix
-                            in unicodedata.normalize("NFKC", state.text).casefold()
-                            for prefix in _TERMINAL_CONTROL_PREFIXES
-                        )
-                    ):
-                        # Keep the terminal integrity check as a final guard for
-                        # all candidates, independently of live prefix filtering.
-                        for event in _assistant_preview_retractions(
-                            {state.item_id: state}
-                        ):
-                            yield event
-                        state.retracted = True
-                        continue
                     if (
                         state.phase is None
                         and state.raw_text.strip()

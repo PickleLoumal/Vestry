@@ -23,12 +23,14 @@ from vestry.infrastructure.ai_usage import (
     reported_active_context_tokens,
     resolve_ai_usage_context,
 )
+from vestry.infrastructure.clients.deepseek_output import StructuredResponseTransport
 from vestry.infrastructure.clients.inference_transport import (
     inference_http_client,
     inference_unavailable_message,
 )
 from vestry.infrastructure.clients.provider_retry import ProviderRetryPolicy
 from vestry.infrastructure.clients.responses_types import (
+    AssistantMessagePhase,
     ResponseAssistantMessageDelta,
     ResponseAssistantMessageDone,
     ResponseAssistantMessageStart,
@@ -167,6 +169,7 @@ class _AttemptObservation:
 class _AssistantItem:
     item_id: str
     output_index: int
+    phase: AssistantMessagePhase = None
     text: str = ""
     started: bool = False
     completed: bool = False
@@ -639,6 +642,7 @@ class _DeepSeekStreamAssembler:
     """Assemble one native Responses stream behind a small event interface."""
 
     tool_policy: ProviderToolPolicy
+    structured_response: StructuredResponseTransport | None = None
     assistant_items: dict[str, _AssistantItem] = field(default_factory=dict)
     tool_items: dict[str, _ToolItem] = field(default_factory=dict)
     function_item_ids_by_call_id: dict[str, str] = field(default_factory=dict)
@@ -689,7 +693,13 @@ class _DeepSeekStreamAssembler:
         output_index = _event_output_index(data.get("output_index"))
         item_type = item.get("type")
         if item_type == "message":
-            tracked = _AssistantItem(item_id=item_id, output_index=output_index)
+            tracked = _AssistantItem(
+                item_id=item_id,
+                output_index=output_index,
+                phase=self.structured_response.phase(item_id)
+                if self.structured_response is not None
+                else None,
+            )
             self.assistant_items[item_id] = tracked
             started = _assistant_message_start(tracked)
             return [started] if started is not None else []
@@ -745,6 +755,9 @@ class _DeepSeekStreamAssembler:
             _AssistantItem(
                 item_id=item_id,
                 output_index=_event_output_index(data.get("output_index")),
+                phase=self.structured_response.phase(item_id)
+                if self.structured_response is not None
+                else None,
             ),
         )
         events: list[ResponseStreamEvent] = []
@@ -755,7 +768,7 @@ class _DeepSeekStreamAssembler:
         events.append(
             ResponseAssistantMessageDelta(
                 item_id=tracked.item_id,
-                phase=None,
+                phase=tracked.phase,
                 text=delta,
                 output_index=tracked.output_index,
             )
@@ -907,8 +920,24 @@ class _DeepSeekStreamAssembler:
             _AssistantItem(
                 item_id=item_id,
                 output_index=_event_output_index(data.get("output_index")),
+                phase=self.structured_response.phase(item_id)
+                if self.structured_response is not None
+                else None,
             ),
         )
+        if self.structured_response is not None and tracked.phase is None:
+            # A native message may precede a response-format call. Resolve its
+            # phase from the complete output before completing its lifecycle.
+            events = []
+            started = _assistant_message_start(tracked)
+            if started is not None:
+                events.append(started)
+            delta = _reconcile_message_text(
+                tracked, _message_text(item) or tracked.text
+            )
+            if delta is not None:
+                events.append(delta)
+            return events
         return list(
             _assistant_message_done(tracked, _message_text(item) or tracked.text)
         )
@@ -1060,8 +1089,16 @@ class _DeepSeekStreamAssembler:
     ) -> list[ResponseStreamEvent]:
         tracked = self.assistant_items.setdefault(
             item_id,
-            _AssistantItem(item_id=item_id, output_index=output_index),
+            _AssistantItem(
+                item_id=item_id,
+                output_index=output_index,
+                phase=self.structured_response.phase(item_id)
+                if self.structured_response is not None
+                else None,
+            ),
         )
+        if self.structured_response is not None and tracked.phase is None:
+            tracked.phase = self.structured_response.phase(item_id)
         return list(
             _assistant_message_done(
                 tracked,
@@ -1353,7 +1390,7 @@ def _reconcile_message_text(
     return (
         ResponseAssistantMessageDelta(
             item_id=tracked.item_id,
-            phase=None,
+            phase=tracked.phase,
             text=suffix,
             output_index=tracked.output_index,
         )
@@ -1370,7 +1407,7 @@ def _assistant_message_start(
     tracked.started = True
     return ResponseAssistantMessageStart(
         item_id=tracked.item_id,
-        phase=None,
+        phase=tracked.phase,
         output_index=tracked.output_index,
     )
 
@@ -1406,7 +1443,7 @@ def _assistant_message_done(
         events.append(
             ResponseAssistantMessageDone(
                 item_id=tracked.item_id,
-                phase=None,
+                phase=tracked.phase,
                 text=tracked.text,
                 output_index=tracked.output_index,
             )
@@ -1851,10 +1888,12 @@ class DeepSeekResponsesClient:
         tool_policy: ProviderToolPolicy,
         metadata: dict[str, str] | None,
     ) -> dict[str, Any]:
+        wire_body = copy.deepcopy(body)
+        structured = StructuredResponseTransport.configure(wire_body)
         async with self._get_http().stream(
             "POST",
             self._url(),
-            content=json.dumps(body, ensure_ascii=False),
+            content=json.dumps(wire_body, ensure_ascii=False),
             headers=self._headers(credential.api_key),
         ) as response:
             if response.status_code != 200:
@@ -1874,6 +1913,8 @@ class DeepSeekResponsesClient:
                 raise error
             response_body = await response.aread()
         response_payload = _decode_deepseek_response_json(response_body)
+        if structured is not None:
+            response_payload = structured.response(response_payload)
         raw_usage = response_payload.get("usage")
         if _has_billable_usage(raw_usage):
             observation.provider_usage = normalized_usage_dict(raw_usage)
@@ -2037,7 +2078,11 @@ class DeepSeekResponsesClient:
         tool_policy: ProviderToolPolicy,
         metadata: dict[str, str] | None,
     ) -> AsyncGenerator[ResponseStreamEvent, None]:
-        assembler = _DeepSeekStreamAssembler(tool_policy=tool_policy)
+        wire_body = copy.deepcopy(body)
+        structured = StructuredResponseTransport.configure(wire_body)
+        assembler = _DeepSeekStreamAssembler(
+            tool_policy=tool_policy, structured_response=structured
+        )
         run_id = run_id_from_metadata(metadata)
         logger.info(
             "deepseek_responses_stream_start",
@@ -2049,7 +2094,7 @@ class DeepSeekResponsesClient:
         async with self._get_http().stream(
             "POST",
             self._url(),
-            content=json.dumps(body, ensure_ascii=False),
+            content=json.dumps(wire_body, ensure_ascii=False),
             headers=self._headers(credential.api_key),
         ) as response:
             if run_id is not None:
@@ -2080,6 +2125,8 @@ class DeepSeekResponsesClient:
                 model=model,
                 idle_timeout=self._timeout,
             ):
+                if structured is not None:
+                    data = structured.event(data)
                 _observe_deepseek_response_snapshot(data, observation)
                 for event in assembler.accept(data):
                     yield event

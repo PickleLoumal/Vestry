@@ -353,9 +353,14 @@ def test_model_tool_loop_hard_cut_removes_legacy_module_and_class() -> None:
 
 
 @pytest.mark.asyncio
-async def test_retryable_midstream_disconnect_retracts_partial_item_and_resumes() -> (
-    None
-):
+@pytest.mark.parametrize("failure, expected_message", [
+    (RuntimeError("connection reset by peer"), "connection reset by peer"),
+    (httpx.ReadTimeout(""), "ReadTimeout"),
+    (httpx.RemoteProtocolError(""), "RemoteProtocolError"),
+])
+async def test_retryable_midstream_disconnect_retracts_partial_item_and_resumes(
+    failure, expected_message
+) -> None:
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         ProviderRetryPolicy,
@@ -398,7 +403,7 @@ async def test_retryable_midstream_disconnect_retracts_partial_item_and_resumes(
                         text="partial",
                         output_index=1,
                     )
-                    raise RuntimeError("connection reset by peer")
+                    raise failure
                 yield ResponseAssistantMessageStart(
                     item_id="msg-answer",
                     phase="final_answer",
@@ -467,7 +472,7 @@ async def test_retryable_midstream_disconnect_retracts_partial_item_and_resumes(
     observed_errors = [
         (event.message, event.attempt, event.retry_after_ms) for event in stream_errors
     ]
-    assert observed_errors == [("connection reset by peer", 1, 0)]
+    assert observed_errors == [(expected_message, 1, 0)]
     search_events = [
         event for event in events if isinstance(event, RuntimeWebSearchActivity)
     ]
@@ -6532,29 +6537,47 @@ async def test_provisional_text_reaches_consumer_before_turn_shape_is_known(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("phase", (None, "final_answer"))
+@pytest.mark.parametrize("phase", (None, "final_answer", "commentary"))
+@pytest.mark.parametrize("structured", (False, True))
+@pytest.mark.parametrize(
+    "artifact",
+    (
+        "<\uff5c\uff5cDSML\uff5c\uff5ctool_calls>hidden",
+        "</\uff5cDSML\uff5cparameter></\uff5cDSML\uff5cinvoke></\uff5cDSML\uff5ccalls>",
+        "</\uff5c\uff5cDSML\uff5c\uff5cparameter></\uff5c\uff5cDSML\uff5c\uff5cinvoke></\uff5c\uff5cDSML\uff5c\uff5ccalls>",
+        "<original_code_end> <commit_begin> .\n@@ -1,4 +1,4 @@ "
+        "-You are Vestry Strategist, the user's personal wealth adviser. "
+        "Help them make financial decisions that support the life they want to lead."
+        "\n## Work",
+        "<commit_begin>\n@@ -1,4 +1,4 @@ hidden",
+    ),
+)
 async def test_deepseek_control_marker_after_live_prose_is_not_published(
     phase: str | None,
+    structured: bool,
+    artifact: str,
 ) -> None:
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         RuntimeAssistantMessage,
         RuntimeAssistantMessageDelta,
+        RuntimeAssistantMessageStart,
         RuntimeTextDelta,
     )
+    from vestry.runtime.loop.models import ModelAnswer
 
     @_runtime_tool_handler
     async def unused(_arguments: dict[str, object]) -> dict[str, object]:
         raise AssertionError("text control artifacts must never execute")
 
+    chunks = ("Normal prose. ", *artifact)
+    if structured:
+        chunks = tuple(json.dumps({"markdown": "Normal prose. " + artifact}))
     client = _FakeResponsesClient(
         streams=[
             [
                 *assistant_message_events(
-                    "Normal prose. ",
-                    "<",
-                    "\uff5c\uff5cDS",
-                    "ML\uff5c\uff5ctool_calls>hidden",
+                    *chunks,
                     phase=phase,
                     item_id="bad",
                 ),
@@ -6574,6 +6597,7 @@ async def test_deepseek_control_marker_after_live_prose_is_not_published(
             model="deepseek-v4-pro",
             input=[{"role": "user", "content": "Answer."}],
             metadata={"provider": "deepseek"},
+            text=ModelAnswer.response_format() if structured else None,
         )
     ]
     bad_deltas = [
@@ -6581,12 +6605,17 @@ async def test_deepseek_control_marker_after_live_prose_is_not_published(
         for event in events
         if isinstance(event, RuntimeAssistantMessageDelta) and event.item_id == "bad"
     ]
-    assert bad_deltas == ["Normal prose. "]
+    # Coalescing may deliver the marker and all preceding prose atomically.
+    assert "Normal prose. ".startswith("".join(bad_deltas))
+    started = any(
+        isinstance(event, RuntimeAssistantMessageStart) and event.item_id == "bad"
+        for event in events
+    )
     assert [
         (event.item_id, event.status)
         for event in events
         if isinstance(event, RuntimeAssistantMessage)
-    ] == [("bad", "retracted")]
+    ] == ([("bad", "retracted")] if started else [])
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
         "Clean answer."
     ]
