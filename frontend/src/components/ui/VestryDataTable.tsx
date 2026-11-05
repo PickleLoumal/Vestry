@@ -1,9 +1,9 @@
 import { cn } from '@/lib/utils'
 import { type ComponentPropsWithoutRef, useLayoutEffect, useRef } from 'react'
 
-/** The horizontal shell cannot also be the vertical sticky scroll owner.
- * Move the original header with the outer viewport, retaining column sizing,
- * horizontal scrolling and interactive header contents in one table. */
+/** The shell's view timeline follows the outer vertical scrollport even though
+ * the shell itself owns horizontal overflow. Only layout dimensions belong in
+ * JS: the browser owns every scroll-linked transform, including table exit. */
 function useChatTableStickyHeader(enabled: boolean) {
   const shellRef = useRef<HTMLDivElement>(null)
 
@@ -12,54 +12,37 @@ function useChatTableStickyHeader(enabled: boolean) {
     const table = shell?.querySelector('table')
     if (!enabled || !shell || !table) return
 
-    let viewport = shell.parentElement
-    while (viewport && !/^(auto|scroll|overlay)$/.test(getComputedStyle(viewport).overflowY)) {
-      viewport = viewport.parentElement
-    }
-    const scrollOwner = viewport ?? window
-    let frame: number | undefined
-    let appliedOffset = 0
-    shell.dataset.stickyScrollOwner = 'outer'
-
+    let observedHeader: HTMLTableSectionElement | null = null
     const update = () => {
-      frame = undefined
       const header = table.tHead
+      if (header !== observedHeader) {
+        if (observedHeader) observer.unobserve(observedHeader)
+        if (header) observer.observe(header)
+        observedHeader = header
+      }
       if (!header) return
       const tableRect = table.getBoundingClientRect()
-      const headerRect = header.getBoundingClientRect()
-      const headerTop = headerRect.top - appliedOffset
-      const viewportTop = viewport ? viewport.getBoundingClientRect().top + viewport.clientTop : 0
-      const offset = Math.max(
+      // The positioned table is the header's offset parent. Reading offsetTop
+      // excludes the animation transform, so sizing cannot feed back on itself.
+      const start = tableRect.top - shell.getBoundingClientRect().top + header.offsetTop
+      const travel = Math.max(
         0,
-        Math.min(viewportTop - headerTop, tableRect.bottom - headerTop - headerRect.height)
+        tableRect.height - header.offsetTop - header.getBoundingClientRect().height
       )
-      if (offset !== appliedOffset) {
-        shell.style.setProperty('--vestry-table-header-offset', `${offset}px`)
-        appliedOffset = offset
-      }
+      shell.style.setProperty('--vestry-table-pin-start', `${start}px`)
+      shell.style.setProperty('--vestry-table-pin-end', `${start + travel}px`)
+      shell.style.setProperty('--vestry-table-pin-travel', `${travel}px`)
     }
-    const schedule = () => {
-      if (frame === undefined) frame = requestAnimationFrame(update)
-    }
-    const observer = new ResizeObserver(schedule)
+    const observer = new ResizeObserver(update)
     observer.observe(table)
     observer.observe(shell)
-    if (viewport) {
-      observer.observe(viewport)
-      // Earlier messages/disclosures can move this table without resizing it.
-      if (viewport.firstElementChild) observer.observe(viewport.firstElementChild)
-    }
-    scrollOwner.addEventListener('scroll', schedule, { passive: true })
-    window.addEventListener('resize', schedule)
     update()
 
     return () => {
       observer.disconnect()
-      scrollOwner.removeEventListener('scroll', schedule)
-      window.removeEventListener('resize', schedule)
-      if (frame !== undefined) cancelAnimationFrame(frame)
-      delete shell.dataset.stickyScrollOwner
-      shell.style.removeProperty('--vestry-table-header-offset')
+      shell.style.removeProperty('--vestry-table-pin-start')
+      shell.style.removeProperty('--vestry-table-pin-end')
+      shell.style.removeProperty('--vestry-table-pin-travel')
     }
   }, [enabled])
 

@@ -5,6 +5,7 @@ import { VestryDataTable } from './VestryDataTable'
 let tableTop = 200
 let tableHeight = 500
 let headerHeight = 40
+let headerInset = 0
 let resize: () => void
 const disconnect = vi.fn()
 
@@ -13,6 +14,7 @@ beforeEach(() => {
   tableTop = 200
   tableHeight = 500
   headerHeight = 40
+  headerInset = 0
   disconnect.mockClear()
   vi.stubGlobal(
     'ResizeObserver',
@@ -21,20 +23,21 @@ beforeEach(() => {
         resize = callback
       }
       observe() {}
+      unobserve() {}
       disconnect = disconnect
     }
   )
+  vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (
+    this: HTMLElement
+  ) {
+    return this.tagName === 'THEAD' ? headerInset : 0
+  })
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
     this: HTMLElement
   ) {
-    const offset = Number.parseFloat(
-      this.closest<HTMLElement>('.vestry-data-table-shell')?.style.getPropertyValue(
-        '--vestry-table-header-offset'
-      ) || '0'
-    )
     if (this.tagName === 'TABLE') return new DOMRect(0, tableTop, 800, tableHeight)
-    if (this.tagName === 'THEAD') return new DOMRect(0, tableTop + offset, 800, headerHeight)
-    return new DOMRect(0, 100, 600, 600)
+    if (this.tagName === 'THEAD') return new DOMRect(0, 999, 800, headerHeight)
+    return new DOMRect(0, tableTop - 1, 600, tableHeight + 2)
   })
 })
 
@@ -68,79 +71,62 @@ function mount(stickyChatHeader = true) {
   )
   const shell = view.getByRole('table').parentElement as HTMLDivElement
   const viewport = view.getByTestId('viewport')
-  const scroll = () =>
-    act(() => {
-      fireEvent.scroll(viewport)
-      vi.advanceTimersByTime(20)
-    })
-  const offset = () =>
-    Number.parseFloat(shell.style.getPropertyValue('--vestry-table-header-offset') || '0')
-  return { ...view, shell, viewport, scroll, offset }
+  const bounds = () =>
+    ['start', 'end', 'travel'].map((key) =>
+      Number.parseFloat(shell.style.getPropertyValue(`--vestry-table-pin-${key}`))
+    )
+  return { ...view, shell, viewport, bounds }
 }
 
-it('pins the original header to the outer viewport and releases at the table bottom', () => {
+it('defines a pin range from the natural header origin to the last body row', () => {
   const view = mount()
-  const header = view.getAllByRole('columnheader')[0]
-  expect(view.offset()).toBe(0)
-  tableTop = 60
-  view.scroll()
-  expect(view.offset()).toBe(40)
-  // The previous transform must not feed back into the next measurement.
-  view.scroll()
-  expect(view.offset()).toBe(40)
-  tableTop = -380
-  view.scroll()
-  expect(view.offset()).toBe(460)
-  expect(view.getAllByRole('columnheader')[0]).toBe(header)
-  tableTop = 200
-  view.scroll()
-  expect(view.offset()).toBe(0)
+  expect(view.bounds()).toEqual([1, 461, 460])
+  headerInset = 24
+  act(() => resize())
+  expect(view.bounds()).toEqual([25, 461, 436])
 })
 
-it('retains horizontal scrolling without duplicating header cells', () => {
+it('does no JS measurement or style writes while scrolling either axis', () => {
   const view = mount()
-  tableTop = 40
-  view.scroll()
+  const measure = vi.spyOn(view.getByRole('table'), 'getBoundingClientRect').mockClear()
+  const write = vi.spyOn(view.shell.style, 'setProperty')
+  for (const top of [60, -380, -500, 200]) {
+    tableTop = top
+    fireEvent.scroll(view.viewport)
+    act(() => vi.advanceTimersByTime(20))
+  }
   view.shell.scrollLeft = 120
   fireEvent.scroll(view.shell)
+  expect(measure).not.toHaveBeenCalled()
+  expect(write).not.toHaveBeenCalled()
   expect(view.shell.scrollLeft).toBe(120)
-  expect(view.offset()).toBe(60)
   expect(view.getAllByRole('columnheader')).toHaveLength(2)
 })
 
-it('recomputes bounds after streamed rows or header sizing change', () => {
+it('updates bounds for streamed rows and header wrapping independently of scroll position', () => {
   const view = mount()
   tableTop = -380
-  view.scroll()
-  expect(view.offset()).toBe(460)
   tableHeight = 600
-  act(() => {
-    resize()
-    vi.advanceTimersByTime(20)
-  })
-  expect(view.offset()).toBe(480)
-  tableHeight = 500
+  act(() => resize())
+  expect(view.bounds()).toEqual([1, 561, 560])
   headerHeight = 60
-  act(() => {
-    resize()
-    vi.advanceTimersByTime(20)
-  })
-  expect(view.offset()).toBe(440)
+  act(() => resize())
+  expect(view.bounds()).toEqual([1, 541, 540])
 })
 
-it('disconnects observers and pending scroll work on unmount', () => {
+it('has no header travel for a header-only table', () => {
+  tableHeight = headerHeight
+  expect(mount().bounds()).toEqual([1, 1, 0])
+})
+
+it('disconnects size observation and removes geometry on unmount', () => {
   const view = mount()
-  fireEvent.scroll(view.viewport)
   view.unmount()
   expect(disconnect).toHaveBeenCalledOnce()
-  expect(view.shell).not.toHaveAttribute('data-sticky-scroll-owner')
+  expect(view.shell.style.length).toBe(0)
   expect(vi.getTimerCount()).toBe(0)
 })
 
-it('leaves ordinary non-sticky data tables unmanaged', () => {
-  const view = mount(false)
-  expect(view.shell).not.toHaveAttribute('data-sticky-scroll-owner')
-  tableTop = 0
-  view.scroll()
-  expect(view.offset()).toBe(0)
+it('leaves ordinary tables unmanaged', () => {
+  expect(mount(false).shell.style.length).toBe(0)
 })
