@@ -60,7 +60,7 @@ prompts:
   - id: insights/daily-v1
     managed: true
     langfuse_name: daily-v1
-    purpose: Number-free daily financial insight.
+    purpose: Daily financial insight supported by decision-relevant figures.
     owner: automation
     agent: insights
     source: insights/daily-v1.md
@@ -69,7 +69,7 @@ prompts:
   - id: insights/budget-v1
     managed: true
     langfuse_name: budget-v1
-    purpose: Number-free monthly budget insight.
+    purpose: Monthly budget insight supported by decision-relevant figures.
     owner: automation
     agent: insights
     source: insights/budget-v1.md

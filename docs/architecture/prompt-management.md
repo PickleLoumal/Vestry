@@ -45,10 +45,10 @@ published content remains visible while replacements run. A system-only edit
 does not regenerate insights. Failed owner reconciliation retries independently.
 A stale presence callback must not restore an older instruction over a new one.
 
-Both insight prompts require qualitative analysis, without numbers in title/body,
-and leave the angle, order and length to the evidence. Remote management is not
-an additional model-output validator and does not claim to guarantee semantic
-quality or numeric compliance for every generated response.
+Daily and budget insights use decision-relevant figures alongside scoped
+interpretation. Their bundled prompts define concise lengths and select the
+angle from the financial snapshot. Remote management distributes these instructions;
+model output quality remains a separate acceptance boundary.
 
 ## Distribution and updates
 

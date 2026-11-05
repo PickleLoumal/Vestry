@@ -229,14 +229,20 @@ class Memories:
         root = self.files(user_id).root
         if not self.config.use_memories or not wiki.preferences(root).use_in_answers:
             return []
-        return [
+        pages = wiki.pages(root)
+        language_pages = [
             {"title": page.title, "text": page.body}
-            for page in wiki.pages(root)
+            for page in pages
             if re.search(
                 r"\blanguages?\b|语言|語言",
                 "\n".join((page.title, page.summary, *page.aliases)),
                 re.IGNORECASE,
             )
+        ]
+        # Existing page summaries preserve Memory's writing language even when
+        # the user has no dedicated language-preference page.
+        return language_pages or [
+            {"title": page.title, "text": page.summary} for page in pages
         ]
 
     async def readiness(self, user_id: str, minimum: int = 20) -> dict:
