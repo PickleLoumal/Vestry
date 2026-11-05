@@ -65,10 +65,3 @@ guarantees and explain gap, slippage, liquidity, event, and parameter sensitivit
 For a requested chart or table file, create it only in the analysis workspace
 with `$VESTRY_OUTPUTS_DIR`, validate that plotted values equal emitted values, and
 expose it with `$VESTRY_RESULTS_PATH`.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

@@ -227,7 +227,7 @@ async def test_complete_metadata_survives_default_code_output(tmp_path):
         tmp_path,
         execution_policy=AnalysisExecutionPolicy(),
         domain_query=runtime.query,
-        domain_catalog=lambda **kwargs: describe_catalog(
+        domain_catalog=lambda *, writable, **kwargs: describe_catalog(  # noqa: ARG005
             query_engine.catalog, (), **kwargs
         ),
     )

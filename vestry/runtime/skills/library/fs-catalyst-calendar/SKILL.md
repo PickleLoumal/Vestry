@@ -37,10 +37,3 @@ company/week/type, rank transparent impact factors, calculate intervals, and
 produce the calendar and weekly preview. When requested, generate a CSV, spreadsheet, chart, or `.ics` file in
 the owned analysis workspace. An `.ics` artifact is the portable calendar
 output; the Skill does not perform external calendar writes.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

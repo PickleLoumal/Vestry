@@ -236,6 +236,7 @@ class Command(ResultShape):
         return {
             "domain": self.domain,
             "action": self.action,
+            "execution": "direct_write",
             "parameters": schema_resource(
                 self.parameters.model_json_schema(),
                 f"command/{self.domain}/{self.action}",
@@ -285,11 +286,8 @@ def describe_catalog(
     domain=None,
     view=None,
     action=None,
-    writable=True,
 ):
-    """Filter complete operations without changing their contract shape."""
-    if not writable:
-        commands = ()
+    """Describe contracts independently of permission to execute a command."""
     if (view is not None or action is not None) and domain is None:
         raise ValueError("A view or action requires a domain")
     if view is not None and action is not None:

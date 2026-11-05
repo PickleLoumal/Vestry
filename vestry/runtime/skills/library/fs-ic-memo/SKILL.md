@@ -35,10 +35,3 @@ tax, and timing assumptions. Recommend proceed, pass, or conditional proceed
 only against the user's criteria and state the evidence gaps that could change
 the decision. If requested, create a new Markdown, HTML, workbook, or chart
 artifact; do not control an external application or overwrite an existing file.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

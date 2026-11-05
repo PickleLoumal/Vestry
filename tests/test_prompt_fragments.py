@@ -50,7 +50,7 @@ def test_permissions_fragment_lists_ask_gated_and_propose_hint():
         )
     )
     assert s is not None
-    assert "existing batch input" in s
+    assert "batch input" in s
     assert "separate explanations" in s
     assert "explanatory paragraphs between blocks" in s
     assert "propose_transaction" in s
@@ -59,6 +59,16 @@ def test_permissions_fragment_lists_ask_gated_and_propose_hint():
 
 def test_permissions_fragment_empty_when_no_summary():
     assert render_permissions_fragment(SystemPromptInputs()) is None
+
+
+def test_read_tool_permissions_do_not_advertise_unavailable_proposals():
+    prompt = render_permissions_fragment(
+        SystemPromptInputs(
+            permissions=PermissionSummary(ask_gated_tools=("plugin_read",))
+        )
+    )
+    assert "plugin_read" in prompt
+    assert "vql_propose" not in prompt
 
 
 def test_environment_fragment_renders_present_fields_only():
@@ -100,6 +110,34 @@ def test_unlimited_changes_command_transport_not_financial_identity():
     normal = SystemPromptInputs(permissions=PermissionSummary(has_propose_tools=True))
     unlimited = SystemPromptInputs(permissions=PermissionSummary(unlimited=True))
     assert identity_fragment(normal) == identity_fragment(unlimited)
-    assert "financial-planning skill" in identity_fragment(unlimited)
+    assert "fs-financial-plan" in identity_fragment(unlimited)
     assert "proposal cards" in render_permissions_fragment(unlimited)
     assert "answer_token" not in identity_fragment(unlimited)
+
+
+def test_deferred_proposals_use_canonical_admission_in_permission_summary():
+    from dataclasses import replace
+
+    from tests.test_tools_registry_golden import _build_registry
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.runtime.loop.execution import _derive_permission_summary
+
+    snapshot = _build_registry()
+    assert "vql_propose" not in {tool.name for tool in snapshot.exposed_tool_defs}
+    summary = _derive_permission_summary(snapshot)
+    assert summary.has_propose_tools
+    prompt = render_permissions_fragment(SystemPromptInputs(permissions=summary))
+    assert "transaction.defaults" in prompt
+    assert "Approve for me" in prompt
+
+    for request in (
+        replace(snapshot.request, disabled_tool_names=frozenset({"vql_propose"})),
+        replace(snapshot.request, unlimited=True),
+        replace(
+            snapshot.request,
+            mode="automation",
+            enabled_tool_names=frozenset({"analysis_exec"}),
+        ),
+    ):
+        restricted = compile_tool_execution_snapshot(snapshot.registry, request)
+        assert not _derive_permission_summary(restricted).has_propose_tools

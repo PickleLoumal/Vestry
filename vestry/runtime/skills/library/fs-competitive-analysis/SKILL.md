@@ -73,10 +73,3 @@ analysis workspace via `$VESTRY_OUTPUTS_DIR`; validate formulas, source tables,
 clipping, overlap, contrast, and chart/data equality in the same execution, then
 expose it with `$VESTRY_RESULTS_PATH`. The workflow never depends on an external
 document runtime or writes directly into a user's open desktop application.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

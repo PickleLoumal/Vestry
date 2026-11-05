@@ -33,10 +33,3 @@ Use `analysis_exec` for DCF, trading-comps normalization, SOTP, enterprise-to-
 equity bridges, blended ranges, and sensitivities. Keep each method's inputs,
 currency, period, and assumptions explicit. If a method lacks sufficient inputs,
 omit it and explain the evidence gap instead of manufacturing precision.
-
-## Execution boundary
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

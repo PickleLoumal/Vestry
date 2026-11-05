@@ -46,10 +46,3 @@ Explain that carry can be overwhelmed
 by spot depreciation, volatility, liquidity, policy, and funding-basis changes.
 Do not present a live entry or sizing recommendation from an indicative or
 incomplete quote set.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

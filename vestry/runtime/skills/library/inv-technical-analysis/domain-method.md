@@ -102,7 +102,3 @@
 - Volume profile from aggregated bars, max pain, put/call interpretation, and
   gamma exposure require stronger data than ordinary OHLCV and must be labeled
   unavailable when absent.
-
-## Execution boundary
-
-A technical setup is analysis, not an order.

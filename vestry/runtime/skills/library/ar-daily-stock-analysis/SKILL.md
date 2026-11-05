@@ -31,10 +31,3 @@ or a cross-ticker comparison. Produce a concise table of observed facts, materia
 catalysts, risks, and what changed. Do not produce trading signals, target prices,
 push notifications, or scheduled delivery unless a separate authorized product
 workflow provides those actions.
-
-## Execution boundary
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

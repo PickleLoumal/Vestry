@@ -30,10 +30,3 @@ Use `analysis_exec` for expiry payoff, break-evens, bounded/unbounded max outcom
 Black-Scholes values where appropriate, Greeks, scenario grids, and an optional
 registered chart artifact. Emit each result with its scenario/leg scope. Distinguish
 expiry payoff from pre-expiry model value and disclose model assumptions.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

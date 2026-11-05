@@ -260,7 +260,10 @@ async def test_code_reuses_owned_result_before_tool_receipt_without_another_read
     assert len(calls) == 1
 
 
-async def test_native_catalog_describes_executable_contracts_without_financial_reads():
+@pytest.mark.parametrize("writable", [False, True])
+async def test_native_catalog_describes_executable_contracts_without_financial_reads(
+    writable,
+):
     from vestry.application.services.vql import build_catalog
     from vestry.application.services.vql_commands import build_command_executor
     from vestry.vql.catalog import describe_catalog
@@ -268,11 +271,42 @@ async def test_native_catalog_describes_executable_contracts_without_financial_r
     catalog = build_catalog(None)
     commands = build_command_executor(None).commands.values()
     bridge = LedgerExecutionBridge(
-        domain_write=object(),
-        domain_catalog=lambda **kwargs: describe_catalog(catalog, commands, **kwargs),
+        domain_write=object() if writable else None,
+        domain_catalog=lambda *, writable, **kwargs: describe_catalog(  # noqa: ARG005
+            catalog, commands if writable else (), **kwargs
+        ),
     )
     index = await exchange(bridge, {"operation": "vql_catalog"})
     assert index["protocol"] == "vql/1"
+    if not writable:
+        assert index["commands"] == {}
+        assert index["relations"]
+        for domain, action in [("subscription", "change"), ("transaction", "insert")]:
+            described = await exchange(
+                bridge,
+                {
+                    "operation": "vql_catalog",
+                    "domain": domain,
+                    "action": action,
+                },
+            )
+            assert (
+                described["error"]["message"]
+                == f"Unknown VQL command: {domain}.{action}"
+            )
+            rejected = await exchange(
+                bridge,
+                {
+                    "operation": "vql_write",
+                    "program": {"domain": domain, "action": action},
+                },
+            )
+            assert (
+                rejected["error"]["message"] == "Direct writes require Unlimited mode"
+            )
+        assert bridge.results == []
+
+        return
     assert {
         "account",
         "category",
@@ -289,12 +323,12 @@ async def test_native_catalog_describes_executable_contracts_without_financial_r
     described = await exchange(
         bridge, {"operation": "vql_catalog", "domain": "account"}
     )
-    assert {entry["domain"] for entry in described["relations"].values()} == {
-        "account"
-    }
+    assert {entry["domain"] for entry in described["relations"].values()} == {"account"}
     assert "account.default" in described["relations"]
     assert set(described["commands"]) == {
-        "account.insert", "account.reconcile", "account.change"
+        "account.insert",
+        "account.reconcile",
+        "account.change",
     }
     insert = await exchange(
         bridge, {"operation": "vql_catalog", "domain": "account", "action": "insert"}
@@ -408,7 +442,9 @@ async def test_native_catalog_query_is_metadata_not_a_financial_result():
     runtime = NativeRuntime(service)
     bridge = LedgerExecutionBridge(
         domain_query=runtime.query,
-        domain_catalog=lambda **kwargs: describe_catalog(service.catalog, (), **kwargs),
+        domain_catalog=lambda *, writable, **kwargs: describe_catalog(  # noqa: ARG005
+            service.catalog, (), **kwargs
+        ),
     )
     result = await exchange(bridge, {"operation": "vql_catalog"})
     assert result["relations"]

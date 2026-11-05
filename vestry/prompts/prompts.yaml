@@ -13,41 +13,6 @@ prompts:
     source: agents/strategist/ledger-workflows-v1.md
     runtime_entrypoint: vestry.orchestrator.prompts.fragments.permissions.render_permissions_fragment
     status: active
-  - id: shared/persona/vestry-core-v1
-    purpose: Core Vestry CFO persona shared by user-facing agents.
-    owner: shared
-    agent: shared
-    source: shared/persona/vestry-core-v1.md
-    runtime_entrypoint: vestry.prompts.shared.persona.VESTRY_CORE_V1
-    status: active
-  - id: shared/persona/skeptic-auditor-v1
-    purpose: Skeptical auditor persona for verification and critique paths.
-    owner: shared
-    agent: guardian
-    source: shared/persona/skeptic-auditor-v1.md
-    runtime_entrypoint: vestry.prompts.shared.persona.SKEPTIC_AUDITOR_V1
-    status: active
-  - id: shared/rules/json-output-strict
-    purpose: Shared JSON-only output rules for structured LLM calls.
-    owner: shared
-    agent: shared
-    source: shared/rules/json-output-strict.md
-    runtime_entrypoint: vestry.prompts.shared.rules.JSON_OUTPUT_STRICT
-    status: active
-  - id: shared/rules/safety-rails-v1
-    purpose: User-facing safety and precision guardrails.
-    owner: shared
-    agent: shared
-    source: shared/rules/safety-rails-v1.md
-    runtime_entrypoint: vestry.prompts.shared.rules.SAFETY_RAILS_V1
-    status: active
-  - id: strategist/system-v10
-    purpose: Legacy role-only Strategist identity prompt.
-    owner: strategist
-    agent: strategist
-    source: agents/strategist/system-v10.md
-    runtime_entrypoint: vestry.prompts.strategist.system.STRATEGIST_IDENTITY
-    status: active
   - id: strategist/unified-system-v1
     managed: true
     langfuse_name: unified-system-v1
@@ -81,13 +46,6 @@ prompts:
     agent: strategist
     source: agents/strategist/genui-v1.md
     runtime_entrypoint: vestry.orchestrator.prompts.fragments.sections.genui_fragment
-    status: active
-  - id: orchestrator/system-v1
-    purpose: Legacy orchestrator data-collection prompt.
-    owner: orchestrator
-    agent: orchestrator
-    source: orchestrator/system-v1.md
-    runtime_entrypoint: vestry.prompts.orchestrator.system.ORCHESTRATOR_SYSTEM_PROMPT
     status: active
   - id: attribution/semantic-checker-v1
     purpose: Asynchronous claim-to-evidence semantic checking prompt.

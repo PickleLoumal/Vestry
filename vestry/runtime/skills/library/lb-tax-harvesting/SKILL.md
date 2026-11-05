@@ -30,10 +30,3 @@ for current official tax guidance because tax rules are time-sensitive.
 Use `analysis_exec` for lot gains/losses, candidate ranking, wash-sale date
 windows, and exposure comparisons. Show assumptions and unresolved legal/tax
 facts. This workflow must not place or propose trades.
-
-## Execution boundary
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

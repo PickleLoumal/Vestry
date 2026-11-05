@@ -32,8 +32,6 @@ class ModelSlot(StrEnum):
     """
 
     CHAT_DEFAULT = "chat_default"  # legacy — not in SLOT_DEFINITIONS / settings UI
-    TURN_OPENING = "turn_opening"
-    SKILL_DISCOVERY = "skill_discovery"
     TRANSACTION_PARSE = "transaction_parse"
     TRANSACTION_DEFAULTS = "transaction_defaults"
     GENUI = "genui"
@@ -164,34 +162,6 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             allowed_keys=_SETTINGS_MODEL_KEYS,
             default_mode=DEFAULT_VISION_MODE,
             has_enable_flag=True,
-        ),
-        # Chat turn model is owned by ChatInput — not a settings slot.
-        SlotDefinition(
-            slot=ModelSlot.TURN_OPENING,
-            group="Chat",
-            title="Opening turn policy",
-            description=(
-                "Classifies direct versus agentic opening text routing without "
-                "changing the selected chat model profile."
-            ),
-            default_provider="deepseek",
-            default_model=_DEEPSEEK_FLASH_MODEL,
-            allowed_keys=_SETTINGS_MODEL_KEYS,
-            user_configurable=False,
-        ),
-        SlotDefinition(
-            slot=ModelSlot.SKILL_DISCOVERY,
-            group="Chat",
-            title="Skill matching",
-            description=(
-                "Finds the best skills for the current request before the main reply."
-            ),
-            default_provider="deepseek",
-            default_model=_DEEPSEEK_FLASH_MODEL,
-            allowed_keys=_SETTINGS_MODEL_KEYS,
-            has_enable_flag=True,
-            default_enabled=True,
-            default_mode=DEFAULT_VISION_MODE,
         ),
         SlotDefinition(
             slot=ModelSlot.SESSION_TITLE,
@@ -417,35 +387,7 @@ def defaults_from_settings(
     for definition in SLOT_DEFINITIONS:
         if slot is not None and definition.slot is not slot:
             continue
-        if definition.slot is ModelSlot.TURN_OPENING:
-            provider_explicit = _is_explicit("turn_opening_provider")
-            model_explicit = _is_explicit("turn_opening_model")
-            provider, model, source = _pick(
-                settings.turn_opening_provider,
-                settings.turn_opening_model,
-                definition=definition,
-                configured=provider_explicit or model_explicit,
-                provider_explicit=provider_explicit,
-                model_explicit=model_explicit,
-            )
-            enabled = True
-        elif definition.slot is ModelSlot.SKILL_DISCOVERY:
-            provider_explicit = _is_explicit("skill_discovery_provider")
-            model_explicit = _is_explicit("skill_discovery_model")
-            provider, model, source = _pick(
-                settings.skill_discovery_provider,
-                getattr(settings, "skill_discovery_model", None),
-                definition=definition,
-                configured=(
-                    provider_explicit
-                    or model_explicit
-                    or _is_explicit("skill_discovery_enabled")
-                ),
-                provider_explicit=provider_explicit,
-                model_explicit=model_explicit,
-            )
-            enabled = bool(getattr(settings, "skill_discovery_enabled", False))
-        elif definition.slot in {
+        if definition.slot in {
             ModelSlot.MEMORY_EXTRACTION,
             ModelSlot.MEMORY_CONSOLIDATION,
         }:

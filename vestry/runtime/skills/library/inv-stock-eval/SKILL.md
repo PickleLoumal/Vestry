@@ -50,10 +50,3 @@ cannot replace the underlying evidence.
 Assess the business model, moat evidence, industry structure, segment and
 customer concentration, capital allocation, guidance accuracy, governance,
 catalysts, and thesis-breaking risks. A requested chart, table, CSV, or spreadsheet is a sourced analysis artifact.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

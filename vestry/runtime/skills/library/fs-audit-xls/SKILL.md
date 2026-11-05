@@ -44,10 +44,3 @@ separate findings workbook or CSV, create a new artifact and preserve the source
 coordinates. If the user explicitly requests repairs and the complete affected
 formula frontier is evidenced, create a corrected copy as a new artifact and
 rerun the same checks; never overwrite the source.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

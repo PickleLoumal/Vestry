@@ -410,9 +410,12 @@ async def test_failed_code_retains_completed_vql_result_references(count):
     assert "columns" not in receipt
     assert published.result["items"]["tx"]["columns"] == table["columns"]
     assert Decimal(receipt["row_count"]["value"]) == table["row_count"]
-    assert references.evidence_for_reference(
-        receipt["row_count"]["ref"]
-    ).quantity.decimal_value == count
+    assert (
+        references.evidence_for_reference(
+            receipt["row_count"]["ref"]
+        ).quantity.decimal_value
+        == count
+    )
     assert receipt["scope"] == table["scope"]
     assert receipt["meaning"] == table["meaning"]
     assert projected["status"] == "failed"
@@ -444,3 +447,16 @@ def test_structured_results_preserve_the_programs_selected_stdout():
     assert source == original
     source["status"] = "failed"
     assert projector(source)["diagnostics"]["stdout"] == source["stdout"]
+
+
+def test_analysis_reference_uses_the_same_write_mode_as_execution():
+    from vestry.orchestrator.tool_pool import ToolPoolRequest
+
+    tool = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)[0]
+    manual = tool.render_description(ToolPoolRequest(unlimited=False))
+    unlimited = tool.render_description(ToolPoolRequest(unlimited=True))
+    assert "def query(" in manual
+    assert "def write(" not in manual
+    assert "class MutationProgram" not in manual
+    assert "def write(" in unlimited
+    assert "class MutationProgram" in unlimited

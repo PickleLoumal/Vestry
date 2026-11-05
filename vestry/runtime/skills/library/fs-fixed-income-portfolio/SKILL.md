@@ -45,10 +45,3 @@ calculated outputs, and model-selected illustrative shocks distinct.
 
 Do not issue a buy/sell conclusion from partial
 pricing, unmatched dates, or an incomplete holding frontier.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

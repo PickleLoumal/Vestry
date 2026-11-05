@@ -29,10 +29,3 @@ Use `analysis_exec` for premium/discount, change decomposition, and scenario
 tables. Treat explanations involving authorized participants, hedging, liquidity,
 or market structure as hypotheses unless current evidence directly supports them.
 If no comparable NAV observation exists, the premium is unavailable.
-
-## Execution boundary
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

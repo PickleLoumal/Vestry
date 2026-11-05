@@ -50,6 +50,7 @@ from vestry.runtime.contracts import (
 )
 from vestry.runtime.durable_intent import DurableIntentLeaseLost
 from vestry.runtime.json_types import thaw_json_object, thaw_json_value
+from vestry.runtime.loop.admission import plan_turn
 from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.models import (
@@ -62,7 +63,6 @@ from vestry.runtime.loop.models import (
     VerificationOutcome,
     VestryLoopServices,
 )
-from vestry.runtime.loop.prefetch import TurnPrefetch
 from vestry.runtime.providers.base import ProviderRegistry
 from vestry.runtime.providers.contracts import ResolvedProvider
 from vestry.runtime.run_usage import run_usage_registry
@@ -251,7 +251,6 @@ class VestryLoop:
 
         started_at = time.perf_counter()
         provider: ResolvedProvider | None = None
-        prefetch: TurnPrefetch | None = None
         stage = "provider_resolution"
         checking_started_at: float | None = None
         checking_finished = False
@@ -324,14 +323,7 @@ class VestryLoop:
                 status="started",
             )
             tool_pool_request = await self._services.tool_pool(request, provider)
-            prefetch = TurnPrefetch.start(
-                request=request,
-                provider_registry=self._provider_registry,
-                allowed_skill_ids=turn_snapshot.allowed_skill_ids_for_turn(),
-                unlimited=tool_pool_request.unlimited,
-            )
-            with sentry_sdk.start_span(op="runtime.admission", name="admission"):
-                plan = await prefetch.collect()
+            plan = plan_turn(request)
             admitted_metadata = thaw_json_object(request.metadata)
             admitted_metadata["turn_execution_kind"] = plan.execution_kind.value
             request = replace(request, metadata=admitted_metadata)
@@ -341,18 +333,10 @@ class VestryLoop:
                 node="admission",
                 item_id=activity_id,
                 activity_key="matching_capabilities",
-                status="failed" if plan.classifier_error else "completed",
-                duration_ms=plan.classifier_latency_ms,
+                status="completed",
                 metadata={
-                    "match_count": (
-                        None
-                        if plan.classifier_error
-                        else len(plan.recommended_skill_ids)
-                    ),
                     "route": plan.route.value,
                     "execution_kind": plan.execution_kind.value,
-                    "classifier_used": plan.classifier_used,
-                    "classifier_error": plan.classifier_error,
                 },
             )
 
@@ -363,7 +347,6 @@ class VestryLoop:
                 tool_pool_request=tool_pool_request,
                 route=plan.route,
                 execution_kind=plan.execution_kind,
-                recommended_skill_ids=plan.recommended_skill_ids,
                 tool_runtime_state=turn_snapshot.tool_runtime_state,
                 pending_input_source=pending_input_source,
             )
@@ -497,8 +480,6 @@ class VestryLoop:
             )
         finally:
             usage_scope.close()
-            if prefetch is not None:
-                await prefetch.close()
             if not emitter.closed:
                 await emitter.close()
 

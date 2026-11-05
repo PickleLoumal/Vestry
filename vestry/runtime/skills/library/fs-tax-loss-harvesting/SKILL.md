@@ -41,10 +41,3 @@ fees, spread, and future basis effects separate.
 This Skill
 does not execute trades or determine legal tax treatment. If requested, create
 a new CSV or workbook artifact for review.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

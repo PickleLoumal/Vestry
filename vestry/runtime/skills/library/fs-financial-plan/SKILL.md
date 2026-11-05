@@ -2,7 +2,7 @@
 name: fs-financial-plan
 display_name: Financial plan
 domain: finance
-version: "5"
+version: "6"
 priority: 80
 description: "Build an evidence-backed household financial plan from canonical ledger, budget, goal, and market reads with transparent Python projections."
 when_to_use: "Use for comprehensive planning, retirement or education funding, cash-flow projections, goal trade-offs, insurance gaps, and plan reviews."
@@ -19,10 +19,10 @@ allowed_tools:
 Establish one household scope: actor and ledger, as-of date, timezone,
 reporting currency, planning horizon, included people and accounts, tax
 jurisdiction, goals, and transaction exclusions. Use canonical Ledger, Quant,
-Budget, and Goal reads for recorded facts. Resolve searchable reads by exact
-name with `tool_search` and invoke them through `use_tool`. Never turn a missing
-account, benefit estimate, insurance policy, tax rule, or estate document into
-zero or assume the ledger is the complete household balance sheet.
+Budget, and Goal reads for recorded facts. Load missing searchable tools by exact
+name with `tool_search`, then call their native schemas directly. Establish which
+household assets and obligations the ledger covers. Keep missing accounts, benefit
+estimates, policies, tax rules and estate documents explicitly unavailable.
 
 Use `web_search` for current laws, tax limits, benefit rules, and public market
 assumptions when required, preferring official sources and recording their
@@ -35,16 +35,9 @@ distribution schedules, goal-funding paths, debt and benefit schedules,
 deterministic sensitivities, and—only with fully stated distributions and
 methodology—probabilistic simulations. Reconcile starting balances and the
 first projected period to canonical reads. Keep nominal versus real, pre-tax
-versus after-tax, and current versus future currency values distinct. No
-probability of success, sustainable spending claim, or recommendation is valid
-without its assumptions and calculation basis.
+versus after-tax, and current versus future currency values distinct. State the
+assumptions and calculation basis for probabilities of success, sustainable
+spending estimates and recommendations.
 
 If requested, generate a sourced Markdown, HTML, table, or chart
-artifact without controlling an external application.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.
+artifact in the analysis workspace.

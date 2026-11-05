@@ -42,10 +42,3 @@ Python libraries through `$VESTRY_OUTPUTS_DIR` and exposed via `$VESTRY_RESULTS_
 
 Correlation
 with rates or narrative changes is not causal proof.
-
-## Analysis contract
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

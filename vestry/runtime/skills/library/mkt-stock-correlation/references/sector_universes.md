@@ -47,9 +47,7 @@ unavailable.
 
 ## Structured analysis
 
-Use `analysis_exec` with current-turn
-`{name, selection, evidence_ref}` inputs. Choose `value`, `record`, or
-`result` for the required evidence shape, then:
+Use `analysis_exec` with the captured price series and their source references:
 
 - compute simple or log returns from adjusted or unadjusted prices, as declared;
 - produce Pearson and/or Spearman coefficients;

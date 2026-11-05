@@ -46,7 +46,6 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseTextDelta,
 )
 from vestry.orchestrator.prompts.system import (
-    UNIFIED_AGENT_SYSTEM_PROMPT,
     build_unified_system_prompt,
 )
 from vestry.orchestrator.tool_pool import (
@@ -55,6 +54,7 @@ from vestry.orchestrator.tool_pool import (
 )
 from vestry.orchestrator.tools import create_tool_registry
 from vestry.presentation.dependencies.providers import get_tool_definition_registry
+from vestry.prompts.registry import get_prompt
 from vestry.runtime.skills.catalog_formatter import (
     format_skill_catalog_markdown,
     skill_runtime_section,
@@ -409,7 +409,9 @@ def _prompt_measurements() -> dict[str, Any]:
             "or user instructions."
         ),
         "chars_are_provider_tokens": False,
-        "identity_static_prompt": _text_metrics(UNIFIED_AGENT_SYSTEM_PROMPT),
+        "identity_static_prompt": _text_metrics(
+            get_prompt("strategist/unified-system-v1")
+        ),
         "skill_catalog": {
             **_text_metrics(catalog),
             "visible_skill_count": len(visible),

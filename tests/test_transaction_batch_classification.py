@@ -16,11 +16,6 @@ from vestry.application.services.transaction_batch_classification import classif
 from vestry.infrastructure.choice_batch import fits, pack_choices
 from vestry.infrastructure.clients.typesafe import ChoiceQuestion, TypeSafeError
 from vestry.orchestrator.tool_result_store import FileToolResultStore
-from vestry.orchestrator.tool_runtime_context import (
-    ToolInvocationContext,
-    reset_active_tool_invocation_context,
-    set_active_tool_invocation_context,
-)
 
 CATEGORIES = [
     {
@@ -433,7 +428,6 @@ async def test_disabled_binding_does_not_pass_live_client(handler_setup, monkeyp
 async def test_native_classification_uses_request_context(handler_setup, monkeypatch):
     from vestry.application.services import vql_artifacts
     from vestry.application.services.ledger_commands.context import (
-        CommandRequestContext,
         command_request_scope,
     )
     from vestry.application.services.vql import build_catalog
@@ -637,6 +631,61 @@ async def test_user_answers_reuse_same_artifact_and_do_not_repay_resolved_rows(
     assert rows[0]["sources"][0] == item()["sources"][0]
     assert (await td(confirmed, actor="actor", session_id="chat"))["reused"]
     assert len(jev.calls) == 1
+
+
+async def test_cumulative_resolutions_survive_durable_replay(
+    handler_setup, monkeypatch
+):
+    from vestry.application.services.transaction_artifact import apply_classification
+
+    workspace, store, _call = handler_setup
+    original = item(category_id="original", tags=["Travel", "Daily Expenses"])
+    content = json.dumps({"items": [original]}).encode()
+    workspace.resolve_artifact = lambda **_: (
+        SimpleNamespace(
+            mime_type="application/json",
+            byte_length=len(content),
+            sha256=hashlib.sha256(content).hexdigest(),
+        ),
+        io.BytesIO(content),
+    )
+    jev = JevFixture()
+    monkeypatch.setattr(tools, "TypeSafeClient", lambda **_kw: jev)
+    monkeypatch.setattr(tools, "classify_batch", classify_batch)
+    args = {
+        "items_artifact": {"workspace_id": "w", "execution_id": "e", "artifact_id": "a"}
+    }
+    classify = tools.build_batch_classifier(workspace, None, store=store)
+    first = await classify(args, actor="actor", session_id="chat")
+    category_fixed = await classify(
+        {
+            **args,
+            "classification_ref": first["classification_ref"],
+            "resolutions": [{"rows": [1], "category_id": "food"}],
+        },
+        actor="actor",
+        session_id="chat",
+    )
+    # The import workflow requires cumulative answers against the original artifact.
+    restarted = tools.build_batch_classifier(workspace, None, store=store)
+    for tag in ("Fixed Expenses", "Daily Expenses"):
+        updated = await restarted(
+            {
+                **args,
+                "classification_ref": category_fixed["classification_ref"],
+                "resolutions": [{"rows": [1], "category_id": "food", "tags": [tag]}],
+            },
+            actor="actor",
+            session_id="chat",
+        )
+        saved = store.fetch(
+            session_id="chat", reference_id=updated["classification_ref"], view="full"
+        )["value"]
+        assert apply_classification([original], saved) == [
+            {**original, "category_id": "food", "tags": ["Travel", tag]}
+        ]
+        category_fixed = updated
+    assert jev.calls == []
 
 
 def test_resolutions_cannot_modify_source_fields_or_address_other_rows():

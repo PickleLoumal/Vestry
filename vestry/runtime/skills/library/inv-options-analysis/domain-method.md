@@ -111,7 +111,3 @@
   cannot be inferred from the underlying series.
 - Wide spreads, stale chains, missing dividends/borrow, or incomplete contract
   specs require an incomplete result, not fabricated strikes or Greeks.
-
-## Execution boundary
-
-Hypothetical structures are not executable quotes or orders.

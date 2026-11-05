@@ -1,4 +1,5 @@
-"""Prompt templates for the tool-driven orchestrator."""
-from .system import ORCHESTRATOR_SYSTEM_PROMPT, build_orchestrator_system_prompt
+"""System prompt assembly for the tool-driven agent."""
 
-__all__ = ["ORCHESTRATOR_SYSTEM_PROMPT", "build_orchestrator_system_prompt"]
+from .system import build_unified_system_prompt
+
+__all__ = ["build_unified_system_prompt"]

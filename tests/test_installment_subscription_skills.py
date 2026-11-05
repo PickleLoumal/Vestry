@@ -1,100 +1,54 @@
-"""Runtime skills that own installment / subscription intake contracts."""
+"""Specialized write skills load with native tools and their domain contracts."""
 
 from __future__ import annotations
+
+import pytest
 
 from vestry.runtime.skills.registry import SkillRegistry
 
 
-def test_installment_plans_skill_owns_intake_contract() -> None:
+@pytest.mark.parametrize(
+    "skill_id", ["installment-plans", "subscription-editor", "goal-builder"]
+)
+def test_write_skill_uses_available_native_tools(skill_id: str) -> None:
     from tests.test_tools_registry_golden import _build_registry
 
     skills = SkillRegistry.default()
-    manifest = skills.get("installment-plans")
+    manifest = skills.get(skill_id)
     assert manifest is not None
     assert manifest.priority >= 90
-
     tool_names = {tool.name for tool in _build_registry().tool_defs}
     assert set(manifest.allowed_tools) <= tool_names
-    assert {
-        "Skill",
-        "ask_user_question",
-        "propose_installment",
-    } <= set(manifest.allowed_tools)
+    assert {"Skill", "ask_user_question", "vql_propose"} <= set(manifest.allowed_tools)
+    assert skills.load_body(skill_id)
 
-    body = skills.load_body("installment-plans")
+
+def test_installment_skill_exposes_amount_and_fee_contract() -> None:
+    body = SkillRegistry.default().load_body("installment-plans")
     assert body is not None
-    assert "statement-level conversion" in body
-    assert "`exclude_from_budget=true`" in body
-    assert "`exclude_from_ei=true`" in body
-    assert "3 / 6 / 12 / 24" in body
-    assert "manual plan creation" in body
-    assert "conversion_context" not in body
-    assert "every missing installment intake field" in body
-    assert "For `name`, offer 2-4 sensible title suggestions" in body
-    assert "Never ask any missing installment field in a plain-text chat reply" in body
-    assert "including a supposedly free-form `name`" in body
-    assert "carry forward every previously confirmed installment field" in body
-    assert "Do not ask the user to reconfirm account/category/frequency" in body
-    assert "`amount_basis`" in body
-    assert "`repayment_total`" in body
-    assert "`principal_total`" in body
-    assert "`principal_per_period`" in body
-    assert "`fee_basis` chooses exactly one fee source of truth" in body
-    assert "installments_total" in body
-    assert "`regular_payment_amount` is optional" in body
-    assert "Do not ask the user for `next_due_date`" in body
-    assert "`exclude_from_budget=true`" in body
-    assert "recurring background posting lifecycle" in body
-    assert (
-        "Never default `currency`, `frequency`, `start_date`, `category_id`, or `tags`"
-        in body
-    )
-    assert "do not summarize or restate the plan in chat first" in body
-    assert "Never claim the installment was prepared or recorded unless" in body
+    for field in (
+        "amount_basis",
+        "repayment_total",
+        "repayment_per_period",
+        "principal_total",
+        "principal_per_period",
+        "fee_basis",
+        "regular_payment_amount",
+        "exclude_from_budget=true",
+        "exclude_from_ei=true",
+        "first_payment_date",
+    ):
+        assert f"`{field}`" in body
 
 
-def test_subscription_editor_skill_owns_editor_contract() -> None:
-    from tests.test_tools_registry_golden import _build_registry
-
-    skills = SkillRegistry.default()
-    manifest = skills.get("subscription-editor")
-    assert manifest is not None
-    assert manifest.priority >= 90
-
-    tool_names = {tool.name for tool in _build_registry().tool_defs}
-    assert set(manifest.allowed_tools) <= tool_names
-    assert {
-        "Skill",
-        "ask_user_question",
-        "subscription_search",
-        "propose_subscription_change",
-    } <= set(manifest.allowed_tools)
-
-    body = skills.load_body("subscription-editor")
+def test_subscription_skill_exposes_schedule_and_identity_contract() -> None:
+    body = SkillRegistry.default().load_body("subscription-editor")
     assert body is not None
-    assert "search existing subscriptions by name/source_url" in body
-    assert "A unique plausible search result" in body
-    assert "multiple plausible targets" in body
-    assert (
-        "Missing required subscription fields for create/update/pause/resume/delete"
-        in body
-    )
-    assert "Prefer pause over delete" in body
-    assert "delete only removes the subscription plan, not history" in body
-    assert (
-        "Create requires explicit `name`, `amount`, `currency`, typed `schedule`, "
-        "`account_id`, `category_id`, `tags`, and `auto_post`"
-    ) in body
-    assert "no agent-side defaulting" in body
-    assert "Update uses `subscription_id` plus metadata `patch`" in body
-    assert "SAME subscription in ONE `update` item" in body
-    assert "until proposal approval succeeds" in body
-    assert "Resume skips all earlier unposted dates" in body
-
-
-def test_goal_builder_skill_owns_archive_and_funded_contract() -> None:
-    body = SkillRegistry.default().load_body("goal-builder")
-    assert body is not None
-    assert "Never invent a score, `on_track`, `blocked`, or `completed` state" in body
-    assert "Use exactly one terminal proposal" in body
-    assert "atomic archive" in body
+    for field in (
+        "subscription_id",
+        "as_of",
+        "active_only=false",
+        "schedule_change",
+        "subscription_date",
+    ):
+        assert f"`{field}`" in body

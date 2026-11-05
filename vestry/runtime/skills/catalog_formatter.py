@@ -101,7 +101,7 @@ def _recommended_block(recommended_ids: list[str] | tuple[str, ...] | None) -> s
     ids_csv = ", ".join(f"`{sid}`" for sid in seen)
     return (
         "\n### Recommended for this turn\n"
-        "A fast pre-classifier matched these skills to the current request: "
+        "Relevant skill candidates: "
         f"{ids_csv}.\n"
         "Use these candidates as starting points for selecting the method "
         "that best serves the requested outcome.\n"
@@ -116,14 +116,13 @@ def skill_runtime_section(
 ) -> str:
     """Skill usage protocol and discovery catalog.
 
-    ``recommended_ids`` (optional) carries the output of the Layer 3 background
-    skill-discovery classifier. When present, a "Recommended for this turn"
-    hint block is appended after the usage protocol.
+    ``recommended_ids`` carries explicit workflow skill assignments. When present,
+    a "Recommended for this turn" block follows the discovery catalog.
     """
     if not skill_tool_available:
         return ""
     recommended_block = _recommended_block(recommended_ids)
-    return f"""## Runtime skills (Claude Code protocol)
+    return f"""## Runtime skills
 
 Load a user-requested skill with **`Skill`**. Otherwise select the method whose
 scope helps the requested outcome. Read its protocol before applying it to
@@ -135,13 +134,4 @@ user's objective.
 {catalog_markdown}
 
 {recommended_block}
-### Skill tool parameters
-
-- `skill` (string, required): copy the exact skill id from the list above;
-  do not reconstruct it from the display name. If Skill reports an unknown id,
-  check its suggested IDs against the intended method and retry with the exact id.
-- `args` (string, optional): free-form args for future use; pass empty if unknown.
-- `resource` (string, optional): relative companion Markdown path advertised by
-  the initial Skill result. Load the Skill entrypoint first, then request only
-  the companion resources that its protocol requires.
 """

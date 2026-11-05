@@ -29,10 +29,3 @@ Use `analysis_exec` for growth, margins, surprise calculations, guidance midpoin
 comparisons, and event-window returns. Attribute price movement as an observation;
 describe causal explanations only when supported by dated sources. Call out
 accounting-scope changes and missing consensus fields.
-
-## Execution boundary
-
-Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
-changes, private-storage access, package installation, or calls to external
-providers from analysis code. Missing observations remain unavailable; keep
-assumptions explicit rather than substituting them for source facts.

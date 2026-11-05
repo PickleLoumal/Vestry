@@ -239,18 +239,12 @@ class TurnExecutionContext:
     tool_pool_request: ToolPoolRequest
     route: TurnRoute = TurnRoute.AGENTIC
     execution_kind: TurnExecutionKind = TurnExecutionKind.CHAT
-    recommended_skill_ids: tuple[str, ...] = ()
     tool_runtime_state: Mapping[str, JsonValue] | None = None
     rollout_response_items: tuple[Mapping[str, JsonValue], ...] = ()
     final_response_identity: FinalResponseIdentity | None = None
     pending_input_source: PendingTurnInputSource | None = None
 
     def __post_init__(self) -> None:
-        object.__setattr__(
-            self,
-            "recommended_skill_ids",
-            tuple(dict.fromkeys(self.recommended_skill_ids)),
-        )
         if self.tool_runtime_state is not None:
             object.__setattr__(
                 self,
@@ -274,7 +268,7 @@ class TurnExecutionContext:
 
 
 class FollowUpQuestion(SuggestedAction):
-    """New answers offer questions; persisted legacy tasks remain readable."""
+    """An optional question the user can select as their next message."""
 
     kind: Literal["question"]
 
@@ -285,34 +279,19 @@ class ModelAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid")
     markdown: str = Field(
         description=(
-            "Write this field first, before suggested_actions. The complete "
-            "user-facing answer in Markdown, including ordinary "
-            "evidence references and any memory citation metadata. Keep clickable "
-            "follow-up suggestions in suggested_actions, outside this field."
+            "Complete user-facing Markdown answer, with evidence links, card "
+            "references and memory citations. Compose this field first."
         )
     )
     suggested_actions: list[FollowUpQuestion] = Field(
         max_length=3,
         description=(
-            "Compose this field last, after completing markdown. Select only "
-            "follow-up QUESTIONS grounded in something genuinely worth exploring "
-            "in that specific answer: an unresolved finding, a consequential "
-            "uncertainty, a meaningful implication or a decision whose alternatives "
-            "remain unexplored. A candidate is useful only if answering it adds "
-            "understanding or changes a decision beyond the current answer. Do not "
-            "turn every mentioned topic into a question or manufacture an issue "
-            "just to suggest one. The maximum is a ceiling, never a target; return "
-            "one question if only one is worthwhile, or an empty array if none is. "
-            "Rank by value and remove overlapping or already answered questions. "
-            "Use the user's language and perspective. The visible label must convey "
-            "the actual question and enough context to understand why it matters. "
-            "There is no length target: do not merely expand a short generic "
-            "question with extra words. Prompt must express the same question, "
-            "adding only necessary context for submission as the next message. "
-            "Do not presume an unproven cause, user preference or unavailable data; "
-            "do not offer task launchers, reports or dashboards. These are optional "
-            "continuations, not authorization to execute. Do not call a tool to "
-            "generate or execute them."
+            "Optional next-message questions about material unresolved findings "
+            "in the answer, ordered by value. Use [] when the request is resolved. "
+            "Write each label as a concrete question in the user's language and "
+            "perspective; prompt expresses that same question with context needed "
+            "for a future turn. These remain suggestions until the user selects one. "
+            "Compose this field after markdown."
         ),
     )
 

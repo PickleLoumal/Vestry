@@ -40,9 +40,7 @@ not a numeric input.
 
 ## Structured comparisons
 
-Run calculations in `analysis_exec` from current-turn
-`{name, selection, evidence_ref}` inputs, choosing `value`, `record`, or
-`result` for the required evidence shape:
+Run calculations in `analysis_exec` using source-preserving VQL inputs:
 
 ```text
 year_over_year_growth = (current - prior_comparable) / abs(prior_comparable)

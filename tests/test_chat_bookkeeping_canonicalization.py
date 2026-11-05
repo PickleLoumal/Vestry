@@ -1,19 +1,22 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
 import pytest
 
 from tests.support.analysis_runtime import (
-    CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
     CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
-    CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
 )
 from tests.support.vql_commands import patch_command_dependency
 
 
 def _final_identity(response_id: str) -> dict[str, object]:
-    return {'response_id': response_id, 'item_id': f'{response_id}:message', 'output_index': 0, 'provider_turn': 0, 'phase': 'final_answer'}
+    return {
+        "response_id": response_id,
+        "item_id": f"{response_id}:message",
+        "output_index": 0,
+        "provider_turn": 0,
+        "phase": "final_answer",
+    }
+
 
 def _resolved_provider():
     from vestry.runtime.providers.contracts import (
@@ -21,166 +24,150 @@ def _resolved_provider():
         ProviderName,
         ResolvedProvider,
     )
-    return ResolvedProvider(name=ProviderName.XAI, model='grok-test', client=object(), capabilities=ProviderCapabilities(supports_request_metadata=False, supports_reasoning_encryption=True, supports_non_streaming=True, supports_tool_resumption=True))
+
+    return ResolvedProvider(
+        name=ProviderName.XAI,
+        model="grok-test",
+        client=object(),
+        capabilities=ProviderCapabilities(
+            supports_request_metadata=False,
+            supports_reasoning_encryption=True,
+            supports_non_streaming=True,
+            supports_tool_resumption=True,
+        ),
+    )
+
 
 def _turn_context():
     from vestry.runtime.loop.context import TurnContextSnapshot
     from vestry.runtime.loop.event_stream import RunEventEmitter
     from vestry.runtime.loop.models import TurnExecutionContext, TurnRequest
     from vestry.runtime.providers.contracts import ProviderName
-    request = TurnRequest(run_id='run_bookkeeping_schema', query='帮我记一笔账: 四月二号 Golflab', provider=ProviderName.XAI, session_id='session-bookkeeping-schema', metadata={'actor': 'user-1', 'user_id': 'user-1'})
-    return TurnExecutionContext(tool_pool_request=TurnContextSnapshot.from_turn_request(request).tool_pool_request(), request=request, provider=_resolved_provider(), emitter=RunEventEmitter(run_id=request.run_id))
+
+    request = TurnRequest(
+        run_id="run_bookkeeping_schema",
+        query="帮我记一笔账: 四月二号 Golflab",
+        provider=ProviderName.XAI,
+        session_id="session-bookkeeping-schema",
+        metadata={"actor": "user-1", "user_id": "user-1"},
+    )
+    return TurnExecutionContext(
+        tool_pool_request=TurnContextSnapshot.from_turn_request(
+            request
+        ).tool_pool_request(),
+        request=request,
+        provider=_resolved_provider(),
+        emitter=RunEventEmitter(run_id=request.run_id),
+    )
+
 
 @pytest.mark.asyncio
-async def test_agent_turn_executor_has_no_ledger_inventory_prompt_dependency(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_agent_turn_executor_has_no_ledger_inventory_prompt_dependency(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from vestry.orchestrator.tool_pool import (
         ToolRegistry,
         compile_tool_execution_snapshot,
     )
     from vestry.runtime.loop.execution import AgentTurnExecutor
     from vestry.runtime.loop.model_loop import RuntimeCompleted, RuntimeTextDelta
+
     captured_prompt_kwargs: dict[str, object] = {}
 
     class _FakeModelToolLoop:
-
         def __init__(self, *, client, tool_registry=None, **kwargs):
             del client, tool_registry, kwargs
 
         async def run(self, **kwargs):
             del kwargs
-            yield RuntimeTextDelta(text='Ready.')
-            yield RuntimeCompleted(response_id='resp_bookkeeping_schema_1', usage={'input_tokens': 1, 'output_tokens': 1, 'reasoning_tokens': 0}, final_response_identity=_final_identity('resp_bookkeeping_schema_1'))
+            yield RuntimeTextDelta(text="Ready.")
+            yield RuntimeCompleted(
+                response_id="resp_bookkeeping_schema_1",
+                usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
+                final_response_identity=_final_identity("resp_bookkeeping_schema_1"),
+            )
 
     def _prompt_builder(**kwargs):
         captured_prompt_kwargs.update(kwargs)
-        return 'Prompt.'
-    monkeypatch.setattr('vestry.runtime.loop.execution.ModelToolLoop', _FakeModelToolLoop)
-    service = AgentTurnExecutor(tool_registry=compile_tool_execution_snapshot(ToolRegistry(())), system_prompt_builder=_prompt_builder)
+        return "Prompt."
+
+    monkeypatch.setattr(
+        "vestry.runtime.loop.execution.ModelToolLoop", _FakeModelToolLoop
+    )
+    service = AgentTurnExecutor(
+        tool_registry=compile_tool_execution_snapshot(ToolRegistry(())),
+        system_prompt_builder=_prompt_builder,
+    )
     await service(_turn_context())
-    assert 'account_schema' not in captured_prompt_kwargs
+    assert "account_schema" not in captured_prompt_kwargs
 
-def test_unified_prompt_instructs_bookkeeping_suggest_before_propose() -> None:
-    from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'bookkeeping_suggest_defaults' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'current session **`Date` as `as_of`**' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'transaction.insert' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'ask_user_question' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'top_account_confidence' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'top_category_confidence' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'match_basis = amount_only_fallback' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'must include exactly one budget tag' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'instead of creating a tagless transaction proposal' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'contains multiple independent transactions' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'ask separate clarification questions for each transaction' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'one question = one decision' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'Never combine account + category' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'one question = one transaction' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'never bundle multiple user-mentioned spends' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'once per candidate line' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'recent_matches[].category_path' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'all lines can use 餐饮' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'Budget tags are not categories' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'never use Fixed Expenses / Daily Expenses / Unexpected Expenses as category options' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'preserve every current category allocation except the explicitly named source and target categories' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'Never classify a category as fixed from its name' in UNIFIED_AGENT_SYSTEM_PROMPT
-
-def test_unified_prompt_requires_summarized_transaction_descriptions() -> None:
-    from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'For `propose_transaction` / `propose_transactions`, always set `description`' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'short summarized line-item title' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'who/occasion context' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'never bare `午餐`' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'never put dates, times, amounts, currencies' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert '三月三十一号工资' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert '今天买牙膏78' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert '和朋友吃 Feather & Bone 午餐 438.9' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert '和朋友吃午餐' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert '早餐麦当劳37.5' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert '洗衣服36' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert '早餐吃了麦当劳花了60' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert '`三月工资`' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert '`牙膏`' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert '`和朋友 Feather & Bone 午餐`' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert '`和朋友午餐`' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert '`早餐麦当劳`' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert '`洗衣`' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert '`早餐吃了麦当劳`' in UNIFIED_AGENT_SYSTEM_PROMPT
-
-def test_unified_prompt_requires_cross_currency_transfer_received_amount() -> None:
-    from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'actual amount received in the destination account' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'market_fx_rates' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'ask_user_question' in UNIFIED_AGENT_SYSTEM_PROMPT
-
-def test_unified_prompt_triggers_installment_plans_skill() -> None:
-    from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'installment-plans' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'installment.create' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'installation' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'load the **`installment-plans`** skill via `Skill`' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'Never claim the installment was prepared or recorded unless `propose_installment` actually ran' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'conversion_context' not in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert '3 / 6 / 12 / 24' not in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'Never default `currency`, `frequency`, `start_date`, `category_id`, or `tags`' not in UNIFIED_AGENT_SYSTEM_PROMPT
-
-def test_unified_prompt_triggers_subscription_editor_skill() -> None:
-    from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'subscription-editor' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'subscription_search' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'subscription.change' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert '`propose_subscription`' not in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'load the **`subscription-editor`** skill via `Skill`' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'billing_anchor_date' not in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'only a unique strong match' not in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'Prefer pause over delete' not in UNIFIED_AGENT_SYSTEM_PROMPT
-
-def test_unified_prompt_triggers_goal_builder_skill_for_goals() -> None:
-    from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'goal-builder' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'funding binding holds real ledger money' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'Goal reads' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'matching dedicated Goal proposal tool' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'generic transaction tools' in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'propose_goal_change' not in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'health_score' not in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert 'executed_fx_rate' not in UNIFIED_AGENT_SYSTEM_PROMPT
 
 @pytest.mark.asyncio
-async def test_propose_transaction_resolves_labels_to_canonical_ids_before_store(monkeypatch: pytest.MonkeyPatch) -> None:
-    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
-    from vestry.orchestrator.tools.registry import create_tool_registry
-
-    class _ProposalService:
-
-        def __init__(self) -> None:
-            self.calls: list[dict[str, object]] = []
-
-        async def create_group_transaction_batch(self, *, session_id: str, actor: str, title: str, summary: str, entries: list[dict[str, object]], now: datetime | None=None):
-            from vestry.application.services.proposal_models import (
-                build_transaction_batch_document,
-            )
-            for entry in entries:
-                self.calls.append({'payload': dict(entry['payload'])})
-            created = now or datetime.now(UTC)
-            return build_transaction_batch_document(session_id=session_id, actor=actor, title=title, summary=summary, created_at=created, expires_at=None, entries=entries)
-
+async def test_propose_transaction_resolves_labels_to_canonical_ids_before_store(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     class _Repo:
-
-        async def get_all_accounts(self) -> list[dict[str, object]]:
-            return [{'id': '8a6d7f20-8f58-4fbd-9af8-46f6cf5ff111', 'name': '汇丰One(3197)'}]
+        async def get_account_identities(self) -> list[dict[str, object]]:
+            return [
+                {"id": "8a6d7f20-8f58-4fbd-9af8-46f6cf5ff111", "name": "汇丰One(3197)"}
+            ]
 
         async def get_categories(self) -> list[dict[str, object]]:
-            return [{'id': '0bd4fc37-16ae-4d37-b7d9-d54cd86cb222', 'name': '运动与健身', 'full_path': '身体 / 运动与健身', 'type': 'expense'}]
-    proposal_service = _ProposalService()
+            return [
+                {
+                    "id": "0bd4fc37-16ae-4d37-b7d9-d54cd86cb222",
+                    "name": "运动与健身",
+                    "full_path": "身体 / 运动与健身",
+                    "type": "expense",
+                }
+            ]
 
     async def _noop(*_args, **_kwargs) -> None:
         return None
-    patch_command_dependency(monkeypatch, '_assert_account_exists', _noop)
-    patch_command_dependency(monkeypatch, '_assert_category_exists', _noop)
-    patch_command_dependency(monkeypatch, 'LedgerTransactionRepository', lambda *, market_data_provider: _Repo(), raising=False)
-    registry = compile_tool_execution_snapshot(create_tool_registry(proposal_service=proposal_service, analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR, web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER))
-    await registry.handlers['transaction.insert']({'rows': [{'type': 'expense', 'amount': 1900.0, 'currency': 'HKD', 'description': 'Golflab 高尔夫', 'date': '2026-04-01', 'source_account_id': '汇丰One(3197)', 'category_id': '身体 / 运动与健身'}]}, session_id='sess-1', actor='dev-token')
-    payload = proposal_service.calls[0]['payload']
-    idempotency_key = payload.pop('idempotency_key')
-    assert idempotency_key.startswith('proposal:transaction:')
-    assert payload == {'type': 'expense', 'amount': 1900.0, 'currency': 'HKD', 'description': 'Golflab 高尔夫', 'date': '2026-04-01', 'source_account_id': '8a6d7f20-8f58-4fbd-9af8-46f6cf5ff111', 'category_id': '0bd4fc37-16ae-4d37-b7d9-d54cd86cb222'}
+
+    patch_command_dependency(monkeypatch, "_assert_account_exists", _noop)
+    patch_command_dependency(monkeypatch, "_assert_category_exists", _noop)
+    patch_command_dependency(
+        monkeypatch,
+        "LedgerTransactionRepository",
+        lambda **_kwargs: _Repo(),
+    )
+    from vestry.application.services.ledger_commands.context import (
+        CommandRequestContext,
+    )
+    from vestry.application.services.ledger_commands.service import LedgerCommandService
+
+    prepared = await LedgerCommandService(
+        CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    ).prepare(
+        {
+            "domain": "transaction",
+            "action": "insert",
+            "parameters": {
+                "rows": [
+                    {
+                        "type": "expense",
+                        "amount": 1900.0,
+                        "currency": "HKD",
+                        "description": "Golflab 高尔夫",
+                        "date": "2026-04-01",
+                        "source_account_id": "汇丰One(3197)",
+                        "category_id": "身体 / 运动与健身",
+                    }
+                ]
+            },
+        },
+        context=CommandRequestContext("sess-1", "dev-token"),
+    )
+    payload = dict(prepared.entries[0]["payload"])
+    idempotency_key = payload.pop("idempotency_key")
+    assert idempotency_key.startswith("proposal:transaction:")
+    assert payload == {
+        "type": "expense",
+        "amount": "1900",
+        "currency": "HKD",
+        "description": "Golflab 高尔夫",
+        "date": "2026-04-01",
+        "source_account_id": "8a6d7f20-8f58-4fbd-9af8-46f6cf5ff111",
+        "category_id": "0bd4fc37-16ae-4d37-b7d9-d54cd86cb222",
+    }
