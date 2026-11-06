@@ -41,7 +41,8 @@ def test_native_catalog_owns_executable_parameters_without_approval_overrides():
     assert payment.parameters is PaymentWrite
     assert "scope_fingerprint" not in payment.parameters.model_fields
     proposal = resolve_proposal_command("payment", "pay_statement")
-    assert "scope_fingerprint" in proposal.parameters.model_fields
+    assert "source_result_id" in proposal.parameters.model_fields
+    assert "scope_fingerprint" not in proposal.parameters.model_fields
     assert proposal.meaning == payment.meaning
 
 
@@ -385,7 +386,7 @@ async def test_proposal_and_direct_write_resolve_the_same_native_operands(monkey
         lambda ref: write_reference_value(ref, runtime.context),
     )
     tool = make_vql_proposal_tool(None, None)
-    prepared = tool.runtime.prepare_arguments(arguments, runtime.context)
+    prepared = await tool.runtime.prepare_arguments(arguments, runtime.context)
     proposal = prepared.handler_arguments["parameters"]
     assert proposal.rows == direct.rows
     assert str(proposal.rows[0].amount) == "1"

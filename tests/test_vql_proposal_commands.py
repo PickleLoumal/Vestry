@@ -20,6 +20,7 @@ from tests.support.vql_commands import command_harness, patch_command_dependency
 from vestry.application.services.ledger_commands import service as command_service
 from vestry.application.services.ledger_commands import support as command_support
 from vestry.attribution.scope import scope_fingerprint
+from vestry.orchestrator.tool_contract import ToolInputContractError
 
 
 @pytest.mark.asyncio
@@ -317,17 +318,28 @@ def _compile_test_tool_registry(proposal_service: object):
     )
 
 
-async def _propose(registry, domain, action, parameters, *, session_id, actor):
-    from vestry.application.services.ledger_commands.context import (
-        command_request_scope,
-    )
+async def _budget_proposal_source(repo, *, month, as_of):
+    source = {
+        **_available_budget_plan_payload(month=month),
+        **await repo.get_plan(month=month, as_of_date=date.fromisoformat(as_of)),
+    }
+    source["query_scope"] = {**source["query_scope"], "as_of": as_of}
+    return source
 
-    with command_request_scope(session_id=session_id, actor=actor):
-        tool = next(tool for tool in registry.tool_defs if tool.name == "vql_propose")
-        prepared = tool.runtime.prepare_arguments(
-            {"domain": domain, "action": action, "parameters": parameters}, None
-        )
-        return await registry.handlers["vql_propose"](prepared.handler_arguments)
+
+async def _propose(
+    registry, domain, action, parameters, *, session_id, actor, source=None
+):
+    from tests.support.vql_commands import invoke_proposal
+
+    tool = next(tool for tool in registry.tool_defs if tool.name == "vql_propose")
+    return await invoke_proposal(
+        tool,
+        {"domain": domain, "action": action, "parameters": parameters},
+        session_id=session_id,
+        actor=actor,
+        source=source,
+    )
 
 
 def test_subscription_command_contract() -> None:
@@ -386,8 +398,7 @@ def test_credit_card_payment_proposal_contract_requires_authoritative_ids() -> N
     assert {
         "account_id",
         "statement_id",
-        "as_of",
-        "scope_fingerprint",
+        "source_result_id",
         "mode",
         "funding_account_id",
         "payment_date",
@@ -424,8 +435,10 @@ def test_account_reconciliation_proposal_contract_uses_server_owned_snapshot() -
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("target", ["100.123", "0"])
 async def test_account_reconciliation_proposal_freezes_exact_server_snapshot(
     monkeypatch: pytest.MonkeyPatch,
+    target,
 ) -> None:
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
@@ -467,7 +480,7 @@ async def test_account_reconciliation_proposal_freezes_exact_server_snapshot(
             "items": [
                 {
                     "account_id": "account-1",
-                    "target_balance": "100.123",
+                    "target_balance": target,
                     "date": "2026-08-09",
                     "notes": "Bank statement balance",
                 }
@@ -484,7 +497,7 @@ async def test_account_reconciliation_proposal_freezes_exact_server_snapshot(
     assert item["action_type"] == "reconcile_account_balance"
     assert payload == {
         "account_id": "account-1",
-        "target_balance": "100.123",
+        "target_balance": format(Decimal(target).quantize(Decimal("0.001")), "f"),
         "currency": "KWD",
         "expected_current_balance": "90.123",
         "expected_source_revision": "a" * 64,
@@ -706,19 +719,12 @@ async def test_account_reconciliation_approval_reuses_proposal_uow_and_actor(
 
 
 @pytest.mark.asyncio
-async def test_credit_card_payment_proposal_freezes_idempotent_approval_payload(
-    monkeypatch,
-) -> None:
+async def test_credit_card_payment_proposal_freezes_idempotent_approval_payload() -> (
+    None
+):
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
 
-    class _Reads:
-        async def credit_card_payment_options(self, **_kwargs):
-            return _payment_options_result()
-
-    patch_command_dependency(
-        monkeypatch, "LedgerReadService", lambda **_kwargs: _Reads()
-    )
     service = ProposalService(store=InMemoryProposalStore(), executors={})
     _tools, handlers = command_harness(
         service, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
@@ -727,14 +733,13 @@ async def test_credit_card_payment_proposal_freezes_idempotent_approval_payload(
         {
             "account_id": "card-1",
             "statement_id": "statement-1",
-            "as_of": "2026-06-10",
-            "scope_fingerprint": _payment_options_scope()["scope_fingerprint"],
             "mode": "full",
             "funding_account_id": "cash-1",
             "payment_date": "2026-06-10",
         },
         session_id="session-card-payment",
         actor="dev-token",
+        source=_payment_options_result(),
     )
     item = result["proposal_group"]["items"][0]
     revision = item["current_revision"]
@@ -765,22 +770,11 @@ async def test_credit_card_payment_proposal_freezes_idempotent_approval_payload(
     [("minimum", None, "under"), ("custom", "1200", "over")],
 )
 async def test_credit_card_proposal_accepts_partial_payment_without_extra_policy(
-    monkeypatch, mode, custom_amount, payment_kind
+    mode, custom_amount, payment_kind
 ) -> None:
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
 
-    class _Reads:
-        async def credit_card_payment_options(self, **_kwargs):
-            return _payment_options_result(
-                remaining_due="1000.00",
-                paid_amount="0.00",
-                snapshot_fingerprint="b" * 64,
-            )
-
-    patch_command_dependency(
-        monkeypatch, "LedgerReadService", lambda **_kwargs: _Reads()
-    )
     _tools, handlers = command_harness(
         ProposalService(store=InMemoryProposalStore(), executors={}),
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
@@ -789,8 +783,6 @@ async def test_credit_card_proposal_accepts_partial_payment_without_extra_policy
         {
             "account_id": "card-1",
             "statement_id": "statement-1",
-            "as_of": "2026-06-10",
-            "scope_fingerprint": _payment_options_scope()["scope_fingerprint"],
             "mode": mode,
             "custom_amount": custom_amount,
             "funding_account_id": "cash-1",
@@ -798,6 +790,9 @@ async def test_credit_card_proposal_accepts_partial_payment_without_extra_policy
         },
         session_id="session-card-payment",
         actor="dev-token",
+        source=_payment_options_result(
+            remaining_due="1000.00", paid_amount="0.00", snapshot_fingerprint="b" * 64
+        ),
     )
     from tests.support.tool_evidence import materialize_configured_evidence
     from vestry.attribution.references import model_evidence_cell
@@ -966,10 +961,18 @@ async def test_transaction_proposals_cannot_impersonate_goal_workflow() -> None:
         "source_id": "00000000-0000-0000-0000-000000000003",
     }
     arguments = {"rows": [transaction]}
-    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+    with pytest.raises(ToolInputContractError) as rejected:
         await handlers["transaction.insert"](
             arguments, session_id="sess-goal-bypass", actor="dev-token"
         )
+    assert isinstance(rejected.value.cause, ValidationError)
+    assert {error["type"] for error in rejected.value.cause.errors()} == {
+        "extra_forbidden"
+    }
+    assert {error["loc"][-1] for error in rejected.value.cause.errors()} == {
+        "source_type",
+        "source_id",
+    }
 
 
 @pytest.mark.asyncio
@@ -1005,7 +1008,7 @@ async def test_subscription_change_update_rejects_empty_category_id(
         ProposalService(store=InMemoryProposalStore(), executors={}),
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
-    with pytest.raises(ValidationError) as rejected:
+    with pytest.raises(ToolInputContractError) as rejected:
         await handlers["subscription.change"](
             {
                 "as_of": "2026-08-02",
@@ -1020,7 +1023,7 @@ async def test_subscription_change_update_rejects_empty_category_id(
             session_id="sess-1",
             actor="dev-token",
         )
-    assert rejected.value.errors()[0]["loc"] == (
+    assert rejected.value.cause.errors()[0]["loc"] == (
         "changes",
         0,
         "update",
@@ -1517,9 +1520,6 @@ async def test_vql_budget_reads_effective_plan(monkeypatch: pytest.MonkeyPatch) 
     from vestry.application.services import vql as domain_queries
 
     class FakeBudgetRepo:
-        async def get_recent_allocation_averages(self, **_kwargs):
-            return {"months": [], "category_allocations": [], "tag_allocations": []}
-
         async def get_recent_allocation_stats(self, **_kwargs):
             return {"months": [], "category_allocations": [], "tag_allocations": []}
 
@@ -1588,24 +1588,6 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
                 ],
             }
 
-        async def get_recent_allocation_averages(
-            self, *, month: str, months: int = 3
-        ) -> dict[str, object]:
-            assert month == "2026-05"
-            assert months == 3
-            return {
-                "months": ["2026-02", "2026-03", "2026-04"],
-                "currency": "HKD",
-                "category_allocations": [
-                    {"category_id": "cat-food", "amount": 6500.0},
-                    {"category_id": "cat-rent", "amount": 9000.0},
-                ],
-                "tag_allocations": [
-                    {"tag": "日常开支", "amount": 7600.0},
-                    {"tag": "固定支出", "amount": 9000.0},
-                ],
-            }
-
         async def get_recent_allocation_stats(
             self, *, month: str, months: int = 6
         ) -> dict[str, object]:
@@ -1626,6 +1608,7 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
                         "category_id": "cat-food",
                         "amount": 6200.0,
                         "mean_amount": 6200.0,
+                        "three_month_average_amount": 6500.0,
                         "standard_deviation_amount": 800.0,
                         "coefficient_of_variation": 0.129,
                         "p75_amount": 6600.0,
@@ -1638,6 +1621,7 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
                         "category_id": "cat-rent",
                         "amount": 9000.0,
                         "mean_amount": 9000.0,
+                        "three_month_average_amount": 9000.0,
                         "standard_deviation_amount": 0.0,
                         "coefficient_of_variation": 0.0,
                         "p75_amount": 9000.0,
@@ -1652,6 +1636,7 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
                         "tag": "日常开支",
                         "amount": 7600.0,
                         "mean_amount": 7600.0,
+                        "three_month_average_amount": 7600.0,
                         "standard_deviation_amount": 1200.0,
                         "coefficient_of_variation": 0.158,
                         "p75_amount": 8400.0,
@@ -1664,6 +1649,7 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
                         "tag": "固定支出",
                         "amount": 9000.0,
                         "mean_amount": 9000.0,
+                        "three_month_average_amount": 9000.0,
                         "standard_deviation_amount": 0.0,
                         "coefficient_of_variation": 0.0,
                         "p75_amount": 9000.0,
@@ -1694,10 +1680,6 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
             "budget",
             "plan",
             {
-                "month": "2026-05",
-                "as_of": "2026-05-15",
-                "base_source_revision": "revision-1",
-                "scope_fingerprint": "scope-1",
                 "memo": (
                     "Dining needs a higher cap. Review the trade-off before posting."
                 ),
@@ -1738,6 +1720,9 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
             },
             session_id="sess-1",
             actor="dev-token",
+            source=await _budget_proposal_source(
+                FakeBudgetRepo(), month="2026-05", as_of="2026-05-15"
+            ),
         )
     finally:
         monkeypatch.undo()
@@ -1790,6 +1775,7 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
         "category_id": "cat-food",
         "amount": 6200.0,
         "mean_amount": 6200.0,
+        "three_month_average_amount": 6500.0,
         "standard_deviation_amount": 800.0,
         "coefficient_of_variation": 0.129,
         "p75_amount": 6600.0,
@@ -1802,6 +1788,7 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
         "tag": "日常开支",
         "amount": 7600.0,
         "mean_amount": 7600.0,
+        "three_month_average_amount": 7600.0,
         "standard_deviation_amount": 1200.0,
         "coefficient_of_variation": 0.158,
         "p75_amount": 8400.0,
@@ -1822,9 +1809,6 @@ async def test_propose_budget_plan_accepts_complete_replacement_snapshot(
     from vestry.orchestrator.tools.registry import create_tool_registry
 
     class FakeBudgetRepo:
-        async def get_recent_allocation_averages(self, **_kwargs):
-            return {"months": [], "category_allocations": [], "tag_allocations": []}
-
         async def get_recent_allocation_stats(self, **_kwargs):
             return {"months": [], "category_allocations": [], "tag_allocations": []}
 
@@ -1869,10 +1853,6 @@ async def test_propose_budget_plan_accepts_complete_replacement_snapshot(
         "budget",
         "plan",
         {
-            "month": "2026-05",
-            "as_of": "2026-05-15",
-            "base_source_revision": "revision-1",
-            "scope_fingerprint": "scope-1",
             "scenarios": [
                 {
                     "title": "Travel reallocation",
@@ -1893,6 +1873,9 @@ async def test_propose_budget_plan_accepts_complete_replacement_snapshot(
         },
         session_id="sess-1",
         actor="dev-token",
+        source=await _budget_proposal_source(
+            FakeBudgetRepo(), month="2026-05", as_of="2026-05-15"
+        ),
     )
     item = result["proposal_group"]["items"][0]
     payload = item["current_revision"]["payload"]
@@ -1920,9 +1903,6 @@ async def test_propose_budget_plan_can_create_the_first_plan(
     from vestry.orchestrator.tools.registry import create_tool_registry
 
     class FakeBudgetRepo:
-        async def get_recent_allocation_averages(self, **_kwargs):
-            return {"months": [], "category_allocations": [], "tag_allocations": []}
-
         async def get_recent_allocation_stats(self, **_kwargs):
             return {"months": [], "category_allocations": [], "tag_allocations": []}
 
@@ -1955,9 +1935,6 @@ async def test_propose_budget_plan_can_create_the_first_plan(
         "budget",
         "plan",
         {
-            "month": "2026-08",
-            "as_of": "2026-07-29",
-            "scope_fingerprint": "scope-empty",
             "scenarios": [
                 {
                     "title": "August budget",
@@ -1970,6 +1947,9 @@ async def test_propose_budget_plan_can_create_the_first_plan(
         },
         session_id="sess-1",
         actor="dev-token",
+        source=await _budget_proposal_source(
+            FakeBudgetRepo(), month="2026-08", as_of="2026-07-29"
+        ),
     )
     payload = result["proposal_group"]["items"][0]["current_revision"]["payload"]
     assert payload["_base_source_revision"] == "no-effective-budget-plan"
@@ -2064,15 +2044,12 @@ async def test_propose_budget_plan_rejects_allocations_over_total() -> None:
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
-    with pytest.raises(ValueError, match="category allocations cannot exceed"):
+    with pytest.raises(ToolInputContractError) as category_error:
         await _propose(
             registry,
             "budget",
             "plan",
             {
-                "month": "2026-05",
-                "as_of": "2026-05-15",
-                "scope_fingerprint": "scope-1",
                 "scenarios": [
                     {
                         "title": "Invalid category cap",
@@ -2084,16 +2061,15 @@ async def test_propose_budget_plan_rejects_allocations_over_total() -> None:
             },
             session_id="sess-1",
             actor="dev-token",
+            source=_available_budget_plan_payload(month="2026-05"),
         )
-    with pytest.raises(ValueError, match="tag allocations cannot exceed"):
+    assert "category allocations cannot exceed" in str(category_error.value.cause)
+    with pytest.raises(ToolInputContractError) as tag_error:
         await _propose(
             registry,
             "budget",
             "plan",
             {
-                "month": "2026-05",
-                "as_of": "2026-05-15",
-                "scope_fingerprint": "scope-1",
                 "scenarios": [
                     {
                         "title": "Invalid tag cap",
@@ -2105,7 +2081,10 @@ async def test_propose_budget_plan_rejects_allocations_over_total() -> None:
             },
             session_id="sess-1",
             actor="dev-token",
+            source=_available_budget_plan_payload(month="2026-05"),
         )
+
+    assert "tag allocations cannot exceed" in str(tag_error.value.cause)
 
 
 @pytest.mark.asyncio
@@ -2115,9 +2094,6 @@ async def test_budget_plan_executor_saves_snapshot_not_legacy_upsert(
     calls: list[dict[str, object]] = []
 
     class FakeBudgetRepo:
-        async def get_recent_allocation_averages(self, **_kwargs):
-            return {"months": [], "category_allocations": [], "tag_allocations": []}
-
         async def get_recent_allocation_stats(self, **_kwargs):
             return {"months": [], "category_allocations": [], "tag_allocations": []}
 
@@ -2543,7 +2519,7 @@ async def test_installment_normalizer_treats_start_date_as_first_due_anchor(
         payload, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
     )
     assert normalized["next_due_date"] == "2026-01-31"
-    with pytest.raises(ValueError, match="derived from start_date"):
+    with pytest.raises(ValueError, match="immutable installment schedule"):
         await command_support._normalize_installment_payload(
             {**payload, "next_due_date": "2026-02-28"},
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,

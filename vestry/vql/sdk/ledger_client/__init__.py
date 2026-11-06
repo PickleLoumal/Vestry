@@ -109,8 +109,9 @@ def describe(
     Use describe('transaction', 'default')['relations']['transaction.default']
     for the selected read contract.
     TypedDict results use dictionary keys; catalog['relations'], not catalog.relations.
-    Every operation contains its executable parameters, columns and meaning.
-    Relations describe query(); commands describe write().
+    Every operation contains its executable parameters and meaning.
+    Relations describe query(). Commands with execution='proposal' are submitted
+    through the vql_propose tool; execution='direct_write' describes write().
     Selectors filter this mapping; they do not change an operation's shape.
     Use documented queries directly. For unfamiliar operations, select a known
     domain/view to inspect its parameters and columns, or list names to discover it.

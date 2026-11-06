@@ -537,6 +537,7 @@ def build_runtime_tool_handlers(
     snapshot_ledger_id: str | None = None,
     tool_snapshot_id: str | None = None,
     unlimited: bool = False,
+    auto_approval_grant: str | None = None,
 ) -> dict[str, RuntimeToolHandler]:
     """Bind raw tool handlers to one run's canonical evidence ledger.
 
@@ -723,6 +724,7 @@ def build_runtime_tool_handlers(
                 tool_snapshot_id=tool_snapshot_id,
                 ledger_id=snapshot_ledger_id,
                 unlimited=unlimited,
+                auto_approval_grant=auto_approval_grant,
             )
 
             def result_context():

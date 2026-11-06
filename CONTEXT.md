@@ -81,6 +81,16 @@ loaded skills retain their domain methods, required inputs and validation.
 Command results refresh
 live data, including partial writes before failure. Manual modes keep their existing
 proposal and analysis contracts.
+The command catalog remains discoverable in every mode and describes the actual
+transport and parameters: proposal commands in manual/automatic modes, direct
+commands in Unlimited. Each admitted turn retains its mode and delegation grant
+through tool permission and checkpoint resumes. A mode change applies to the
+next message; disabling automatic approval revokes unspent delegation immediately.
+Pending proposals remain manually actionable, and committed changes remain committed.
+Budget and payment proposals bind an owned VQL result_id to the original private
+read snapshot. The service owns revision checks; the model supplies business intent.
+Budget writes return the same typed definition and allocation tables as budget
+reads; execution forecasts and progress charts are not flattened into mutation receipts.
 Unlimited retains the shared fact-citation protocol, typed read evidence and
 deterministic answer verification; removing proposal workflows does not remove evidence.
 

@@ -19,7 +19,7 @@ Confirm the as-of date, reporting currency, included household/entity scope,
 and whether jointly owned or off-ledger items belong in the statement. Use
 `vql` relation `financial.balance` with account breakdown as the canonical ledger source for
 net worth, assets, liabilities, and liquid assets. Use `vql` relation `account.default`
-to identify ledger coverage and `vql` relation `account.snapshot` only for a specific
+to identify ledger coverage and filter its `id` column for a specific
 account the user asks to inspect. Never reconstruct current balances from
 transaction activity.
 

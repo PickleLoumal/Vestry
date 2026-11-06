@@ -153,6 +153,8 @@ export const buildInstallmentDisplayRows = (
           ?.full_path ||
         ledger?.categoryOptions.find((category) => category.id === payload.category_id)?.name ||
         payload.category_id
+    } else if (field.key === 'next_due_date') {
+      value = details.next_due_date
     } else if (field.key === 'tags') {
       value =
         (typeof details.tags_display === 'string' && details.tags_display.trim()) ||

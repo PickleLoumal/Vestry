@@ -51,7 +51,6 @@ from .models import CommandHandlers
 from .support import (
     PROPOSAL_EDITABLE_FIELDS,
     _account_change_request,
-    _assert_goal_lifecycle_proposal_fresh,
     _budget_plan_revision_content,
     _goal_command_execution_result,
     _goal_exact_json_value,
@@ -90,8 +89,6 @@ from .support import (
     _transaction_change_content,
     _transaction_revision_content,
     _validate_goal_definition_catalog,
-    _validate_subscription_update_patch,
-    _validate_subscription_update_patch_references,
 )
 
 
@@ -244,24 +241,13 @@ def build_command_handlers(
             as_of=date.fromisoformat(str(payload["as_of"])),
         )
 
-    async def _subscription_update_patch(payload: dict[str, Any]) -> dict[str, Any]:
-        if payload.get("patch") is None:
-            return {}
-        patch = _validate_subscription_update_patch(payload.get("patch"))
-        await _validate_subscription_update_patch_references(
-            patch, market_data_provider=market_data_provider
-        )
-        if "amount" in patch:
-            patch["amount"] = Decimal(str(patch["amount"]))
-        return patch
-
     async def _update_subscription(payload: dict[str, Any]) -> dict[str, Any]:
         subscription_id = str(payload["subscription_id"])
         repo = LedgerSubscriptionRepository(market_data_provider=market_data_provider)
-        patch = await _subscription_update_patch(payload)
+        patch = dict(payload.get("patch") or {})
         as_of = date.fromisoformat(str(payload["as_of"]))
         if "name" in patch or "source_url" in patch:
-            existing = await repo.get_by_id(subscription_id, as_of=as_of)
+            existing = (await repo.metadata_for([subscription_id])).get(subscription_id)
             if existing is None:
                 raise ValueError("Subscription not found")
             icon_identity = await resolve_subscription_icon(
@@ -345,9 +331,6 @@ def build_command_handlers(
         return _goal_command_execution_result(result)
 
     async def _transition_goal_lifecycle(payload: dict[str, Any]) -> dict[str, Any]:
-        await _assert_goal_lifecycle_proposal_fresh(
-            payload, market_data_provider=market_data_provider
-        )
         normalized = payload
         result = await LedgerGoalRepository(
             market_data_provider=market_data_provider
@@ -528,10 +511,7 @@ def build_command_handlers(
             "revise_goal_definition": partial(
                 _goal_revision_content, market_data_provider=market_data_provider
             ),
-            "transition_goal_lifecycle": partial(
-                _goal_lifecycle_revision_content,
-                market_data_provider=market_data_provider,
-            ),
+            "transition_goal_lifecycle": _goal_lifecycle_revision_content,
             "bind_goal_funding": partial(
                 _goal_funding_binding_revision_content,
                 market_data_provider=market_data_provider,

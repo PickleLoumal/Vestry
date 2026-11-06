@@ -24,7 +24,6 @@ from vestry.application.services.goal_funding_actions import GoalFundingActionSe
 from vestry.application.services.ledger_read_contract import (
     LedgerCreditCardPaymentOptionsReadResponse,
 )
-from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.application.services.reconciliation import AccountReconciliationService
 from vestry.ledger.currencies import (
     quantize_currency_amount,
@@ -44,7 +43,6 @@ from .context import CommandRequestContext
 from .models import PreparedCommand
 from .support import (
     _FORBIDDEN_USER_TRANSACTION_FIELDS,
-    _account_change_request,
     _account_display_name,
     _budget_plan_baseline_from_plan,
     _budget_plan_display_content,
@@ -84,10 +82,18 @@ from .support import (
 
 
 class LedgerCommandPreparer:
-    def __init__(self, provider, workspace=None, context: CommandRequestContext = None):
+    def __init__(
+        self,
+        provider,
+        workspace=None,
+        context: CommandRequestContext = None,
+        *,
+        source=None,
+    ):
         self.provider = provider
         self.workspace = workspace
         self.context = context
+        self.source = source
 
     async def _validate_and_build_transaction_entry(
         self,
@@ -139,38 +145,16 @@ class LedgerCommandPreparer:
         )
 
     async def payment_pay_statement(self, arguments) -> PreparedCommand:
-        arguments = arguments.model_dump(mode="json", by_alias=True, exclude_unset=True)
-        account_id = str(arguments.get("account_id") or "").strip()
-        statement_id = str(arguments.get("statement_id") or "").strip()
-        funding_account_id = str(arguments.get("funding_account_id") or "").strip()
-        if not account_id or not statement_id or (not funding_account_id):
-            raise ValueError(
-                "account_id, statement_id, and funding_account_id are required"
-            )
-        payment_date = date.fromisoformat(str(arguments.get("payment_date") or ""))
-        as_of = date.fromisoformat(str(arguments.get("as_of") or ""))
-        provided_scope_fingerprint = str(
-            arguments.get("scope_fingerprint") or ""
-        ).strip()
-        if not provided_scope_fingerprint:
-            raise ValueError("scope_fingerprint is required")
-        mode = str(arguments.get("mode") or "").strip().lower()
-        if mode not in {"minimum", "full", "custom"}:
-            raise ValueError("mode must be minimum, full, or custom")
-        custom_amount = arguments.get("custom_amount")
-        if mode == "custom" and custom_amount is None:
-            raise ValueError("custom_amount is required when mode='custom'")
-        if mode != "custom" and custom_amount is not None:
-            raise ValueError("custom_amount is only valid when mode='custom'")
+        account_id = arguments.account_id
+        statement_id = arguments.statement_id
+        funding_account_id = arguments.funding_account_id
+        payment_date = arguments.payment_date
+        mode = arguments.mode
+        custom_amount = arguments.custom_amount
         options = LedgerCreditCardPaymentOptionsReadResponse.model_validate(
-            await LedgerReadService(
-                market_data_provider=self.provider
-            ).credit_card_payment_options(account_id=account_id, as_of=as_of)
+            self.source
         ).model_dump(mode="json")
-        if str(options.get("scope_fingerprint") or "") != provided_scope_fingerprint:
-            raise ValueError(
-                "Payment-options scope changed; read payment options again"
-            )
+        arguments = arguments.model_dump(mode="json", by_alias=True, exclude_unset=True)
         card = next(
             (
                 row
@@ -324,8 +308,6 @@ class LedgerCommandPreparer:
         entries: list[dict[str, Any]] = []
         batch = _TransactionBatchReferences()
         for row_number, it in enumerate(raw_items, 1):
-            if not isinstance(it, dict):
-                raise ValueError(f"Row {row_number}: each item must be an object")
             try:
                 entries.append(
                     await self._validate_and_build_transaction_entry(it, batch=batch)
@@ -339,25 +321,18 @@ class LedgerCommandPreparer:
         )
 
     async def account_change(self, arguments) -> PreparedCommand:
-        arguments = arguments.model_dump(mode="json", by_alias=True, exclude_unset=True)
+        change = arguments.root
         if not self.context.actor:
             raise ValueError("Account changes require an authenticated actor")
-        if arguments.keys() - {"action", "account_id", "fields"}:
-            raise ValueError("Unsupported account change arguments")
-        action = arguments.get("action")
-        if action not in {"create", "update", "delete"}:
-            raise ValueError("action must be create, update or delete")
-        account_id = str(arguments.get("account_id") or "").strip()
-        fields = arguments.get("fields", {})
-        if not isinstance(fields, dict):
-            raise ValueError("fields must be an object")
+        action = change.action
+        account_id = "" if action == "create" else change.account_id
+        fields = (
+            {}
+            if action == "delete"
+            else change.fields.model_dump(mode="json", exclude_unset=True)
+        )
         current = None
-        if action == "create":
-            if account_id:
-                raise ValueError("Creating an account does not accept account_id")
-        else:
-            if not account_id:
-                raise ValueError("account_id is required")
+        if action != "create":
             current = await LedgerAccountRepository(
                 market_data_provider=self.provider, owner_user_id=self.context.actor
             ).get_account_by_id(account_id)
@@ -365,15 +340,6 @@ class LedgerCommandPreparer:
                 raise ValueError("Account not found")
             if current.get("is_system"):
                 raise ValueError("System accounts are managed by their owning feature")
-        if action == "delete":
-            if fields:
-                raise ValueError("Deleting an account does not accept fields")
-        else:
-            if action == "update" and (not fields):
-                raise ValueError("Choose at least one account field to update")
-            fields = _account_change_request(action, fields).model_dump(
-                mode="json", exclude_unset=True
-            )
         name = str(fields.get("name") or (current or {}).get("name") or account_id)
         summary = f"{action.capitalize()} account {name}"
         return PreparedCommand.single(
@@ -398,51 +364,35 @@ class LedgerCommandPreparer:
         )
 
     async def ledger_repair_history(self, arguments) -> PreparedCommand:
-        arguments = arguments.model_dump(mode="json", by_alias=True, exclude_unset=True)
         from vestry.application.services.ledger_history_action import (
-            LedgerHistoryPreviewReference,
             prepare_ledger_history,
         )
 
         return await prepare_ledger_history(
-            LedgerHistoryPreviewReference.model_validate(arguments),
+            arguments,
             owner=self.context.actor,
             session_id=self.context.session_id,
         )
 
     async def account_reconcile(self, arguments) -> PreparedCommand:
-        arguments = arguments.model_dump(mode="json", by_alias=True, exclude_unset=True)
-        items = arguments["items"]
-        account_ids: set[str] = set()
-        for item in items:
-            if not isinstance(item, dict):
-                raise ValueError("Each reconciliation item must be an object")
-            account_id = str(item.get("account_id") or "").strip()
-            if account_id in account_ids:
-                raise ValueError(
-                    "Each account may appear only once per reconciliation batch"
-                )
-            account_ids.add(account_id)
         reconciliation = AccountReconciliationService(
             market_data_provider=self.provider, owner_user_id=self.context.actor
         )
         entries = []
-        for item in items:
-            account_id = str(item.get("account_id") or "").strip()
-            if not account_id:
-                raise ValueError("account_id is required")
-            transaction_date = date.fromisoformat(str(item.get("date") or ""))
+        for item in arguments.items:
+            account_id = item.account_id
+            transaction_date = item.date
             snapshot = await reconciliation.get_target_balance_snapshot(
                 account_id=account_id, as_of=transaction_date
             )
             currency = snapshot.currency
             try:
-                target_balance = Decimal(str(item.get("target_balance") or "").strip())
+                target_balance = item.target_balance
                 validate_currency_amount_precision(target_balance, currency)
                 target_balance = quantize_currency_amount(target_balance, currency)
             except (InvalidOperation, ValueError) as exc:
                 raise ValueError(f"target_balance: {exc}") from exc
-            notes = str(item.get("notes") or "").strip() or None
+            notes = (item.notes or "").strip() or None
             payload = {
                 "account_id": snapshot.account_id,
                 "target_balance": format(target_balance, "f"),
@@ -492,37 +442,35 @@ class LedgerCommandPreparer:
             title="Account reconciliation ready"
             if len(entries) == 1
             else f"{len(entries)} account reconciliations ready",
-            summary=_proposal_group_memo_from_arguments(arguments),
+            summary=_proposal_group_memo_from_arguments({"memo": arguments.memo}),
             entries=entries,
         )
 
     async def budget_plan(self, arguments) -> PreparedCommand:
-        arguments = arguments.model_dump(mode="json", by_alias=True, exclude_unset=True)
-        month = str(arguments.get("month") or "").strip()
-        raw_scenarios = arguments.get("scenarios")
-        if not isinstance(raw_scenarios, list) or not raw_scenarios:
-            raise ValueError("scenarios must be a non-empty array")
-        scenarios: list[dict[str, Any]] = []
-        for raw in raw_scenarios:
-            if not isinstance(raw, dict):
-                raise ValueError("each scenario must be an object")
-            scenarios.append(
-                _normalize_budget_plan_snapshot(
-                    {**raw, "month": month}, allow_missing_currency=True
-                )
+        current_plan = self.source
+        month = current_plan["query_scope"]["month"]
+        as_of = date.fromisoformat(current_plan["query_scope"]["as_of"])
+        reporting_currency = (
+            await _settings_reporting_currency()
+            if any(scenario.currency is None for scenario in arguments.scenarios)
+            else None
+        )
+        scenarios = [
+            _normalize_budget_plan_snapshot(
+                {
+                    **scenario.model_dump(mode="json"),
+                    "month": month,
+                    "currency": scenario.currency or reporting_currency,
+                }
             )
-        raw_as_of = str(arguments.get("as_of") or "").strip()
-        if not raw_as_of:
-            raise ValueError("as_of is required and must use YYYY-MM-DD")
-        as_of = date.fromisoformat(raw_as_of)
-        if any(not scenario["currency"] for scenario in scenarios):
-            reporting_currency = await _settings_reporting_currency()
+            for scenario in arguments.scenarios
+        ]
+        if arguments.scope is not None:
             for scenario in scenarios:
-                if not scenario["currency"]:
-                    scenario["currency"] = reporting_currency
+                scenario["scope"] = arguments.scope
+        arguments = arguments.model_dump(mode="json", by_alias=True, exclude_unset=True)
         entries: list[dict[str, Any]] = []
         repo = LedgerBudgetRepository(market_data_provider=self.provider)
-        current_plan = await repo.get_plan(month=month, as_of_date=as_of)
         availability = current_plan.get("availability")
         if availability not in {"available", "unavailable"}:
             raise ValueError(
@@ -540,26 +488,6 @@ class LedgerCommandPreparer:
                 "budget plan provenance is incomplete; read the VQL budget "
                 "definition again"
             )
-        provided_revision = str(arguments.get("base_source_revision") or "").strip()
-        provided_scope = str(arguments.get("scope_fingerprint") or "").strip()
-        if is_initial_plan and provided_revision not in {
-            "",
-            repo.NO_EFFECTIVE_PLAN_REVISION,
-        }:
-            raise ValueError(
-                "budget plan source revision does not match the empty "
-                "plan; read the VQL budget definition again"
-            )
-        if not is_initial_plan and provided_revision != expected_revision:
-            raise ValueError(
-                "budget plan source revision is stale; read the VQL budget "
-                "definition again"
-            )
-        if provided_scope != expected_scope:
-            raise ValueError(
-                "budget plan scope fingerprint does not match; read the "
-                "VQL budget definition again"
-            )
         baseline = (
             {
                 "total_amount": 0.0,
@@ -576,10 +504,20 @@ class LedgerCommandPreparer:
         required_tags = {
             str(row.get("tag") or "").strip() for row in baseline["tag_allocations"]
         }
-        recent_averages = await repo.get_recent_allocation_averages(
-            month=month, months=3
-        )
         recent_stats = await repo.get_recent_allocation_stats(month=month, months=6)
+        recent_averages = {
+            "months": recent_stats["months"][-3:],
+            **{
+                collection: [
+                    {key: row[key], "amount": row["three_month_average_amount"]}
+                    for row in recent_stats[collection]
+                ]
+                for collection, key in (
+                    ("category_allocations", "category_id"),
+                    ("tag_allocations", "tag"),
+                )
+            },
+        }
         for scenario in scenarios:
             scenario_category_ids = {
                 str(row.get("category_id") or "").strip()
@@ -981,6 +919,11 @@ class LedgerCommandPreparer:
 
     async def goal_transition(self, arguments) -> PreparedCommand:
         arguments = arguments.model_dump(mode="json", exclude_none=True)
+        goal = await LedgerGoalRepository(market_data_provider=self.provider).get_by_id(
+            arguments["goal_id"]
+        )
+        if goal is None:
+            raise ValueError("Goal not found")
         payload = await _normalize_goal_lifecycle_payload(
             {
                 "goal_id": arguments.get("goal_id"),
@@ -992,12 +935,8 @@ class LedgerCommandPreparer:
             },
             market_data_provider=self.provider,
             freeze_expected_state=True,
+            current_goal=goal,
         )
-        goal = await LedgerGoalRepository(market_data_provider=self.provider).get_by_id(
-            payload["goal_id"]
-        )
-        if goal is None:
-            raise ValueError("Goal not found")
         details = {
             "goal_id": goal["id"],
             "title": goal["definition"]["title"],

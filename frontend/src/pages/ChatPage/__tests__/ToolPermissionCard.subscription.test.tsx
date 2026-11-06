@@ -69,7 +69,7 @@ describe('ToolPermissionCard.subscription', () => {
     )
     fireEvent.click(screen.getByRole('tab', { name: 'Netflix' }))
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Approve all' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Approve all: Apply 2 subscription changes · Create Disney+ · Update Netflix' }))
     })
     expect(onApprove).toHaveBeenCalledWith(42, group.group_id, group.version)
     expect(onApproveItem).not.toHaveBeenCalled()
@@ -392,7 +392,7 @@ describe('ToolPermissionCard.subscription', () => {
     expect(normalizedText).toContain('信用卡')
     expect(normalizedText).toContain('•••• 4821')
     expect(normalizedText).toContain('旅行')
-    expect(container.querySelector('[data-card-network="visa"]')).not.toBeNull()
+    expect(container.querySelector('[data-card-thumbnail] img')).not.toBeNull()
     expect(normalizedText).not.toContain('aaaaaaaa-1111-1111-1111-111111111111')
     expect(normalizedText).not.toContain('aaaaaaaa-2222-2222-2222-222222222222')
     expect(normalizedText).not.toContain('cccccccc-1111-1111-1111-111111111111')

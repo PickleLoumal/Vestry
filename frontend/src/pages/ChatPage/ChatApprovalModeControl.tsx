@@ -96,6 +96,9 @@ export function ChatApprovalModeControl() {
           aria-busy={save.isPending}
         >
           <div className="codex-approval-title">How should Vestry make changes?</div>
+          <p className="px-2 pb-2 text-xs text-muted-foreground">
+            Applies to your next message. Turning off automatic approval stops further automatic approvals.
+          </p>
           {modes.map(({ mode, label, description }) => (
             <DropdownMenu.Item
               key={mode}

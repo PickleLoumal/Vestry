@@ -283,9 +283,13 @@ def get_analysis_workspace_service() -> AnalysisWorkspaceService:
         return await publish_vql_result(arguments, bundle, current_vql_context())
 
     def catalog(*, writable, **selectors):
+        from vestry.application.services.ledger_commands.approval_catalog import (
+            PROPOSAL_COMMANDS,
+        )
+
         return describe_catalog(
             query_engine.catalog,
-            command_engine.commands.values() if writable else (),
+            command_engine.commands.values() if writable else PROPOSAL_COMMANDS,
             **selectors,
         )
 

@@ -27,7 +27,7 @@ def build_proposal_service(*, market_data_provider):
     )
 
 
-async def submit_proposal(prepared, *, proposal_service, context):
+async def submit_proposal(prepared, *, proposal_service, context, approval_grant_id):
     document = await proposal_service.create_group(
         session_id=context.session_id,
         actor=context.actor,
@@ -35,6 +35,7 @@ async def submit_proposal(prepared, *, proposal_service, context):
         title=prepared.title,
         summary=prepared.summary,
         entries=prepared.entries,
+        approval_grant_id=approval_grant_id,
     )
     return grouped_tool_result(document=document, summary=prepared.title)
 
@@ -54,9 +55,13 @@ class LedgerCommandService:
         command, parameters = self.parse(request)
         return await self.prepare_validated(command, parameters, context=context)
 
-    async def prepare_validated(self, command, parameters, *, context=None):
+    async def prepare_validated(
+        self, command, parameters, *, context=None, source=None
+    ):
         context = context or current_command_request()
-        preparer = LedgerCommandPreparer(self.provider, self.workspace, context)
+        preparer = LedgerCommandPreparer(
+            self.provider, self.workspace, context, source=source
+        )
         return await getattr(preparer, command.prepare_method)(
             parameters,
         )
@@ -69,7 +74,15 @@ class LedgerCommandService:
             if session_id is not None and actor is not None
             else current_command_request()
         )
+        preferences = await proposal_service.get_approval_preferences(
+            actor=context.actor
+        )
         prepared = await self.prepare(arguments, context=context)
         return await submit_proposal(
-            prepared, proposal_service=proposal_service, context=context
+            prepared,
+            proposal_service=proposal_service,
+            context=context,
+            approval_grant_id=preferences.grant_id
+            if preferences.mode == "approve_for_me"
+            else None,
         )

@@ -109,7 +109,7 @@ async def test_turn_admission_uses_saved_mode_and_restores_proposals_when_disabl
         assert {"database_sql", "vql", "vql_write"}.isdisjoint(names)
         assert "analysis_exec" in names
         if mode == "unlimited":
-            assert "proposal" not in admitted.system_prompt.lower()
+            assert "without proposal cards or approval steps" in admitted.system_prompt
             assert not any(
                 t.display.interaction_kind == "proposal"
                 for t in admitted.tool_registry.exposed_tool_defs
@@ -206,15 +206,15 @@ async def test_migration_and_postgres_preference_roundtrip(isolated_sql):
         await engine.dispose()
 
 
-def test_unlimited_prompt_has_no_conflicting_bookkeeping_or_skill_workflows():
+def test_unlimited_prompt_preserves_skills_and_overrides_mutation_transport():
     from vestry.orchestrator.prompts.fragments.base import PermissionSummary
 
     prompt = build_unified_system_prompt(
         permissions=PermissionSummary(unlimited=True),
         skill_runtime_section="SENTINEL_PROPOSAL_SKILL",
     )
-    assert "SENTINEL_PROPOSAL_SKILL" not in prompt
-    assert "## Evidence authoring contract" not in prompt
+    assert "SENTINEL_PROPOSAL_SKILL" in prompt
+    assert "without proposal cards or approval steps" in prompt
     assert "For expense proposals" not in prompt
     assert "Do not reimplement ledger semantics" not in prompt
     assert "ledger_client" in prompt

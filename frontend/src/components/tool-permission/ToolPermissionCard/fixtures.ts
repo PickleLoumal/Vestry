@@ -1,3 +1,4 @@
+import installmentPreview from './fixtures.installmentPreview.json'
 import type { TransactionAccounts, CategoryOption } from '@/components/transactions/types'
 import type { BusinessTagsPayload } from '@/shared/businessTags'
 import type { ProposalGroupView } from '../proposals/types'
@@ -235,6 +236,8 @@ export function buildInstallmentProposalGroup(): ProposalGroupView {
           supersedes_revision_id: null,
           summary: 'Sony Camera Installment',
           details: {
+            ...installmentPreview.summary,
+            schedule: installmentPreview.schedule,
             account_display: '花呗',
             category_display: '购物 / 学习',
             tags_display: '固定支出',

@@ -222,7 +222,7 @@ async def test_bind_reason_is_repairable_through_native_transport():
         command_request_scope(actor="actor", session_id="session"),
         pytest.raises(ToolInputContractError) as raised,
     ):
-        tool.runtime.prepare_arguments(
+        await tool.runtime.prepare_arguments(
             {
                 "domain": "goal",
                 "action": "funding",
@@ -589,7 +589,7 @@ async def test_creation_keeps_review_snapshot_without_hashing_live_observations(
 
     calls = []
 
-    async def snapshot(payload, **kwargs):
+    async def snapshot(payload, **_kwargs):
         calls.append(payload)
         return {"health": "healthy", "factors": [], "captured_at": "2026-10-06"}
 

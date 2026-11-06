@@ -287,6 +287,7 @@ const budgetText = (nodeId: string, text: string, marks: BudgetTextMark[] = []):
 
 const buildBudgetClaimInlines = ({
   blockId,
+  containerId = blockId,
   claimKey,
   claimType,
   verifiability,
@@ -294,6 +295,7 @@ const buildBudgetClaimInlines = ({
   segments,
 }: {
   blockId: string
+  containerId?: string
   claimKey: string
   claimType: AttributionGraphSnapshot['claims'][number]['claim_type']
   verifiability: AttributionGraphSnapshot['claims'][number]['verifiability']
@@ -354,14 +356,14 @@ const buildBudgetClaimInlines = ({
     claim_id: claimId,
     start: {
       block_id: blockId,
-      container_id: blockId,
+      container_id: containerId,
       leaf_id: firstInline.node_id,
       utf8_offset: 0,
       affinity: 'before',
     },
     end: {
       block_id: blockId,
-      container_id: blockId,
+      container_id: containerId,
       leaf_id: lastInline.node_id,
       utf8_offset: new TextEncoder().encode(inlineText(lastInline)).length,
       affinity: 'after',
@@ -459,6 +461,7 @@ const budgetPlanAnalysisBlocks: AnswerBlock[] = [
         cell_id: `budget-analysis-${rowIndex}-${metric.key}-cell`,
         inlines: buildBudgetClaimInlines({
           blockId: budgetPlanTableBlockId,
+          containerId: `budget-analysis-${rowIndex}-${metric.key}-cell`,
           claimKey: `budget-analysis-table-${rowIndex}-${metric.key}`,
           claimType: 'numeric',
           verifiability: 'verifiable',

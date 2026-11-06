@@ -26,7 +26,7 @@ reconciliation, optimization limits, and evidence.
 Confirm the valuation date, holdings and cash, quantities or weights, cost
 basis and cash flows when relevant, account tax status, reporting currency,
 benchmark, target allocation, risk tolerance, horizon, liquidity needs, and
-constraints. Use `vql` relation `account.snapshot` only for a specifically selected
+constraints. Filter the `id` column of `vql` relation `account.default` for a selected
 account's balance and metadata; it is not a holdings feed. Use
 `vql` relation `financial.balance` and `vql` relation `goal.default` only when overall balance-sheet or
 goal context is requested. If holdings, lots, fees, or cash flows are absent,

@@ -33,9 +33,6 @@ from vestry.application.services.goal_funding_contract import (
 from vestry.application.services.installment_policy import (
     InstallmentAmountBasis,
     InstallmentFeeBasis,
-    normalize_installment_terms,
-    scheduled_due_date,
-    validate_installment_tenor,
 )
 from vestry.application.services.installments import (
     InstallmentCommand,
@@ -76,6 +73,7 @@ from vestry.presentation.schemas.accounts import (
     CreditCardProfileInput,
     CreditCardSeedStatementInput,
 )
+from vestry.presentation.schemas.budgets import BudgetPlanAmounts
 from vestry.presentation.schemas.goals import (
     GoalArchiveRequest,
     GoalCommandReceiptResponse,
@@ -92,7 +90,6 @@ from vestry.presentation.schemas.goals import (
 )
 from vestry.presentation.schemas.subscriptions import (
     SubscriptionCreateRequest,
-    SubscriptionMetadataPatch,
     SubscriptionUpdateRequest,
 )
 from vestry.presentation.schemas.transactions import (
@@ -889,96 +886,31 @@ PROPOSAL_EDITABLE_FIELDS: dict[str, tuple[str, ...]] = {
 }
 
 
-def _budget_plan_amount(value: object, *, field: str) -> float:
-    try:
-        amount = float(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"{field} must be a number") from exc
-    if amount < 0:
-        raise ValueError(f"{field} must be non-negative")
-    return round(amount, 2)
-
-
-def _normalize_budget_plan_allocations(
-    raw: object,
-    *,
-    key_field: str,
-    label: str,
-) -> list[dict[str, Any]]:
-    if raw is None:
-        return []
-    if not isinstance(raw, list):
-        raise ValueError(f"{label} must be an array")
-    out: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for row in raw:
-        if not isinstance(row, dict):
-            raise ValueError(f"{label} entries must be objects")
-        key = str(row.get(key_field) or "").strip()
-        if not key:
-            raise ValueError(f"{label} {key_field} is required")
-        if key in seen:
-            raise ValueError(f"{label} contains duplicate {key_field}: {key}")
-        seen.add(key)
-        out.append(
-            {
-                key_field: key,
-                "amount": _budget_plan_amount(
-                    row.get("amount"), field=f"{label}.amount"
-                ),
-            }
-        )
-    return out
-
-
 def _normalize_budget_plan_snapshot(
     payload: dict[str, Any],
-    *,
-    allow_missing_currency: bool = False,
 ) -> dict[str, Any]:
     month = str(payload.get("month") or "").strip()
-    if not re.fullmatch(r"\d{4}-\d{2}", month):
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
         raise ValueError("month must use YYYY-MM")
     date.fromisoformat(f"{month}-01")
-    total_amount = _budget_plan_amount(
-        payload.get("total_amount"), field="total_amount"
-    )
-    currency = str(payload.get("currency") or "").strip().upper()
-    # The propose path validates structure first and fills a missing currency
-    # from the ledger reporting currency afterwards, so structural errors
-    # surface without any database access.
-    if (currency or not allow_missing_currency) and not re.fullmatch(
-        r"[A-Z]{3}", currency
-    ):
-        raise ValueError("currency must be a 3-letter code")
-
-    allocations = _normalize_budget_plan_allocations(
-        payload.get("allocations"),
-        key_field="category_id",
-        label="allocations",
-    )
-    tag_allocations = _normalize_budget_plan_allocations(
-        payload.get("tag_allocations"),
-        key_field="tag",
-        label="tag_allocations",
-    )
-    category_total = sum(float(row["amount"]) for row in allocations)
-    if category_total > total_amount:
-        raise ValueError("category allocations cannot exceed total_amount")
-    tag_total = sum(float(row["amount"]) for row in tag_allocations)
-    if tag_total > total_amount:
-        raise ValueError("tag allocations cannot exceed total_amount")
-
-    normalized: dict[str, Any] = {
+    amounts = BudgetPlanAmounts.model_validate(payload)
+    if amounts.currency is None:
+        raise ValueError("currency is required")
+    return {
         "month": month,
         "title": str(payload.get("title") or "Budget plan").strip() or "Budget plan",
         "rationale": str(payload.get("rationale") or "").strip(),
-        "total_amount": total_amount,
-        "currency": currency,
-        "allocations": allocations,
-        "tag_allocations": tag_allocations,
+        "currency": amounts.currency,
+        "total_amount": float(amounts.total_amount),
+        "allocations": [
+            {"category_id": row.category_id, "amount": float(row.amount)}
+            for row in amounts.allocations
+        ],
+        "tag_allocations": [
+            {"tag": row.tag, "amount": float(row.amount)}
+            for row in amounts.tag_allocations
+        ],
     }
-    return normalized
 
 
 def _budget_plan_baseline_from_plan(plan: dict[str, Any]) -> dict[str, Any]:
@@ -987,18 +919,12 @@ def _budget_plan_baseline_from_plan(plan: dict[str, Any]) -> dict[str, Any]:
     )
     tags = plan.get("tags") if isinstance(plan.get("tags"), list) else []
     return {
-        "total_amount": _budget_plan_amount(
-            plan.get("total_amount", 0),
-            field="current_plan.total_amount",
-        ),
+        "total_amount": float(plan.get("total_amount", 0)),
         "currency": str(plan.get("currency") or ""),
         "allocations": [
             {
                 "category_id": str(row.get("category_id") or ""),
-                "amount": _budget_plan_amount(
-                    row.get("allocated_amount", 0),
-                    field="current_plan.categories.allocated_amount",
-                ),
+                "amount": float(row.get("allocated_amount", 0)),
             }
             for row in categories
             if isinstance(row, dict) and str(row.get("category_id") or "").strip()
@@ -1006,10 +932,7 @@ def _budget_plan_baseline_from_plan(plan: dict[str, Any]) -> dict[str, Any]:
         "tag_allocations": [
             {
                 "tag": str(row.get("tag") or ""),
-                "amount": _budget_plan_amount(
-                    row.get("allocated_amount", 0),
-                    field="current_plan.tags.allocated_amount",
-                ),
+                "amount": float(row.get("allocated_amount", 0)),
             }
             for row in tags
             if isinstance(row, dict) and str(row.get("tag") or "").strip()
@@ -1024,7 +947,7 @@ def _budget_plan_display_content(
     recent_averages: dict[str, Any] | None = None,
     recent_stats: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    total_amount = float(payload.get("total_amount") or 0)
+    total_amount = Decimal(str(payload.get("total_amount") or 0))
     category_allocations = list(payload.get("allocations") or [])
     tag_allocations = list(payload.get("tag_allocations") or [])
     baseline = baseline or {}
@@ -1033,24 +956,20 @@ def _budget_plan_display_content(
     recent_averages = recent_averages or {}
     recent_stats = recent_stats or {}
     category_total = sum(
-        float(row.get("amount") or 0)
-        for row in category_allocations
-        if isinstance(row, dict)
+        (Decimal(str(row["amount"])) for row in category_allocations), Decimal(0)
     )
     tag_total = sum(
-        float(row.get("amount") or 0)
-        for row in tag_allocations
-        if isinstance(row, dict)
+        (Decimal(str(row["amount"])) for row in tag_allocations), Decimal(0)
     )
     details = {
         "month": str(payload.get("month") or ""),
         "currency": str(payload.get("currency") or ""),
         "rationale": str(payload.get("rationale") or ""),
-        "total_amount": round(total_amount, 2),
-        "category_allocated_amount": round(category_total, 2),
-        "tag_allocated_amount": round(tag_total, 2),
-        "category_buffer": round(total_amount - category_total, 2),
-        "tag_buffer": round(total_amount - tag_total, 2),
+        "total_amount": float(total_amount),
+        "category_allocated_amount": float(category_total),
+        "tag_allocated_amount": float(tag_total),
+        "category_buffer": float(total_amount - category_total),
+        "tag_buffer": float(total_amount - tag_total),
         "allocation_count": len(category_allocations),
         "tag_allocation_count": len(tag_allocations),
         "previous_total_amount": baseline.get("total_amount"),
@@ -1070,9 +989,9 @@ def _budget_plan_display_content(
         "tag_allocation_stats": list(recent_stats.get("tag_allocations") or []),
     }
     impact = {
-        "total_amount": round(total_amount, 2),
-        "category_allocated_amount": round(category_total, 2),
-        "tag_allocated_amount": round(tag_total, 2),
+        "total_amount": float(total_amount),
+        "category_allocated_amount": float(category_total),
+        "tag_allocated_amount": float(tag_total),
     }
     return details, impact
 
@@ -1430,22 +1349,7 @@ def _build_installment_display_details(
     account_id = str(payload.get("account_id") or "")
     category_id = str(payload.get("category_id") or "")
     return {
-        "name": str(payload.get("name") or ""),
-        "currency": str(payload.get("currency") or ""),
-        "frequency": str(payload.get("frequency") or "monthly"),
-        "repayment_total": payload.get("total_amount"),
-        "principal_total": payload.get("original_amount"),
-        "installments_total": payload.get("installments_total"),
-        "installments_paid": payload.get("installments_paid"),
-        "regular_payment_amount": payload.get("installment_amount"),
-        "fee_total": payload.get("fee_total"),
-        "fee_per_period": payload.get("fee_per_period"),
-        "start_date": str(payload.get("start_date") or ""),
-        "next_due_date": str(payload.get("next_due_date") or ""),
-        "first_payment_date": str(payload.get("first_payment_date") or ""),
-        "account_id": account_id,
         "account_display": _account_display_name(account_id, accounts),
-        "category_id": category_id,
         "category_display": _category_display_name(category_id, categories),
         "tags_display": _format_tags_line(payload.get("tags")),
     }
@@ -1572,14 +1476,8 @@ async def _goal_details_with_snapshot(
 ) -> dict[str, Any]:
     """Build approval details with a required generation-time metric snapshot."""
     details = _goal_display_details(payload)
-    goal_id = str(payload.get("goal_id") or "").strip()
-    if goal_id:
-        current = await LedgerGoalRepository(
-            market_data_provider=market_data_provider
-        ).get_by_id(goal_id)
-        if current is None:
-            raise ValueError("Goal not found")
-        details["lifecycle_state"] = str(current["lifecycle_state"])
+    if payload.get("goal_id"):
+        details["lifecycle_state"] = payload["expected_state"]["lifecycle_state"]
     binding = payload.get("funding_binding")
     if isinstance(binding, dict):
         preview = dict(binding)
@@ -1621,17 +1519,6 @@ def _validate_goal_definition_catalog(payload: dict[str, Any]) -> None:
         raise ValueError("Goal factor catalog changed; create a fresh proposal")
 
 
-async def _assert_goal_lifecycle_proposal_fresh(
-    payload: dict[str, Any],
-    *,
-    market_data_provider: MarketDataProvider,
-) -> None:
-    await _assert_goal_operational_state_fresh(
-        payload,
-        market_data_provider=market_data_provider,
-    )
-
-
 async def _goal_revision_content(
     payload: dict[str, Any],
     previous_revision,
@@ -1661,29 +1548,20 @@ async def _goal_revision_content(
 async def _goal_lifecycle_revision_content(
     payload: dict[str, Any],
     previous_revision,
-    *,
-    market_data_provider: MarketDataProvider,
 ) -> ProposalRevisionContent:
-    goal = await LedgerGoalRepository(
-        market_data_provider=market_data_provider
-    ).get_by_id(str(payload.get("goal_id") or ""))
-    if goal is None:
-        raise ValueError("Goal not found")
-    title = str(goal["definition"]["title"])
-    to_state = str(payload.get("to_state") or "")
+    title = previous_revision.details["title"]
+    to_state = payload["to_state"]
+    from_state = payload["expected_state"]["lifecycle_state"]
     return ProposalRevisionContent(
-        summary=previous_revision.summary or f"{title} → {to_state}",
+        summary=f"{title} → {to_state}",
         details={
-            "goal_id": goal["id"],
+            "goal_id": payload["goal_id"],
             "title": title,
-            "from_state": goal["lifecycle_state"],
+            "from_state": from_state,
             "to_state": to_state,
             "reason": payload.get("reason"),
         },
-        impact_snapshot={
-            "from_state": goal["lifecycle_state"],
-            "to_state": to_state,
-        },
+        impact_snapshot={"from_state": from_state, "to_state": to_state},
     )
 
 
@@ -1702,24 +1580,6 @@ def _goal_operational_state(goal: dict[str, Any]) -> dict[str, Any]:
         }
     )
     return state.model_dump(mode="json")
-
-
-async def _assert_goal_operational_state_fresh(
-    payload: dict[str, Any],
-    *,
-    market_data_provider: MarketDataProvider,
-) -> dict[str, Any]:
-    goal = await LedgerGoalRepository(
-        market_data_provider=market_data_provider
-    ).get_by_id(str(payload.get("goal_id") or ""))
-    if goal is None:
-        raise ValueError("Goal not found")
-    expected = GoalExpectedOperationalState.model_validate(
-        payload.get("expected_state")
-    ).model_dump(mode="json")
-    if _goal_operational_state(goal) != expected:
-        raise ValueError("Goal operational state changed; create a fresh proposal")
-    return goal
 
 
 async def _goal_funding_binding_actionability(
@@ -2016,17 +1876,6 @@ async def _normalize_update_subscription_payload(
     return to_jsonable_python({"subscription_id": subscription_id, **command})
 
 
-def _validate_subscription_update_patch(raw_patch: Any) -> dict[str, Any]:
-    if not isinstance(raw_patch, dict):
-        raise ValueError("patch is required")
-    patch = SubscriptionMetadataPatch.model_validate(raw_patch).model_dump(
-        exclude_unset=True
-    )
-    if not patch:
-        raise ValueError("patch must be non-empty")
-    return patch
-
-
 def _subscription_metadata_value_changed(
     key: str,
     current: Any,
@@ -2081,7 +1930,6 @@ async def _validate_subscription_update_patch_references(
 def _normalize_installment_amounts(payload: dict[str, Any]) -> dict[str, Any]:
     """Resolve one explicit source amount into the persisted cash contract."""
 
-    installments_total = validate_installment_tenor(int(payload["installments_total"]))
     if payload.get("amount_basis") is not None:
         amount_basis = InstallmentAmountBasis(str(payload["amount_basis"]))
         if payload.get("amount") is None:
@@ -2112,19 +1960,17 @@ def _normalize_installment_amounts(payload: dict[str, Any]) -> dict[str, Any]:
         fee_basis = InstallmentFeeBasis.NONE
         fee_amount = None
 
-    contract = normalize_installment_terms(
-        amount_basis=amount_basis,
-        amount=amount,
-        installments_total=installments_total,
-        fee_basis=fee_basis,
-        fee_amount=(Decimal(str(fee_amount)) if fee_amount is not None else None),
-        currency=str(payload["currency"]),
-        regular_payment_amount=(
-            Decimal(str(asserted_regular_payment))
-            if asserted_regular_payment is not None
-            else None
-        ),
+    command = InstallmentCommand.from_mapping(
+        {
+            **payload,
+            "amount_basis": amount_basis.value,
+            "amount": amount,
+            "fee_basis": fee_basis.value,
+            "fee_amount": fee_amount,
+            "regular_payment_amount": asserted_regular_payment,
+        }
     )
+    contract = command.contract
     if (
         payload.get("total_amount") is not None
         and Decimal(str(payload["total_amount"])) != contract.total_amount
@@ -2133,16 +1979,17 @@ def _normalize_installment_amounts(payload: dict[str, Any]) -> dict[str, Any]:
     return {
         **payload,
         "amount_basis": amount_basis.value,
-        "amount": float(Decimal(str(amount))),
+        "amount": float(command.amount),
         "fee_basis": fee_basis.value,
         "fee_amount": (
-            float(Decimal(str(fee_amount))) if fee_amount is not None else None
+            float(command.fee_amount) if command.fee_amount is not None else None
         ),
         "total_amount": float(contract.total_amount),
         "original_amount": float(contract.original_amount),
         "installment_amount": float(contract.installment_amount),
         "fee_total": float(contract.fee_total),
         "fee_per_period": float(contract.fee_per_period),
+        "next_due_date": command.next_due_date.isoformat(),
     }
 
 
@@ -2174,8 +2021,7 @@ async def _normalize_installment_payload(
             market_data_provider=market_data_provider,
             expected_type="expense",
         )
-    date.fromisoformat(str(payload["start_date"]))
-    normalized = _normalize_installment_amounts(payload)
+    normalized = dict(payload)
     normalized.update(
         {
             "tags": (
@@ -2191,24 +2037,7 @@ async def _normalize_installment_payload(
             ),
         }
     )
-    first_due_date = date.fromisoformat(str(normalized["start_date"]))
-    payment_number = int(normalized.get("installments_paid") or 0) + 1
-    derived_next_due_date = scheduled_due_date(
-        anchor_date=first_due_date,
-        frequency=str(normalized["frequency"]),
-        payment_number=payment_number,
-    )
-    if (
-        normalized.get("next_due_date")
-        and date.fromisoformat(str(normalized["next_due_date"]))
-        != derived_next_due_date
-    ):
-        raise ValueError(
-            "next_due_date is derived from start_date and installments_paid"
-        )
-    normalized["next_due_date"] = derived_next_due_date.isoformat()
-    InstallmentCommand.from_mapping(normalized)
-    return normalized
+    return _normalize_installment_amounts(normalized)
 
 
 async def _normalize_installment_patched_payload(
@@ -2249,12 +2078,10 @@ async def _normalize_create_goal_payload(payload: dict[str, Any]) -> dict[str, A
         normalized["funding_binding"] = GoalCreationFundingBinding.model_validate(
             payload["funding_binding"]
         ).model_dump(mode="json", exclude_none=True)
-    for key in (
-        "_base_factor_catalog_version",
-        "_base_factor_actionability_fingerprint",
-    ):
-        if key in payload:
-            normalized[key] = payload[key]
+    if "_base_factor_catalog_version" in payload:
+        normalized["_base_factor_catalog_version"] = payload[
+            "_base_factor_catalog_version"
+        ]
     return normalized
 
 
@@ -2267,11 +2094,13 @@ async def _normalize_goal_definition_revision_payload(
     goal_id = str(payload.get("goal_id") or "").strip()
     if not goal_id:
         raise ValueError("goal_id is required")
-    goal = await LedgerGoalRepository(
-        market_data_provider=market_data_provider
-    ).get_by_id(goal_id)
-    if goal is None:
-        raise ValueError("Goal not found")
+    goal = None
+    if freeze_expected_state:
+        goal = await LedgerGoalRepository(
+            market_data_provider=market_data_provider
+        ).get_by_id(goal_id)
+        if goal is None:
+            raise ValueError("Goal not found")
     request = GoalDefinitionRevisionRequest.model_validate(
         {
             "idempotency_key": payload.get("idempotency_key"),
@@ -2284,7 +2113,7 @@ async def _normalize_goal_definition_revision_payload(
         }
     )
     definition = request.definition.model_dump(mode="json")
-    if isinstance(goal.get("funding"), dict):
+    if goal is not None and isinstance(goal.get("funding"), dict):
         current_plan = goal.get("definition", {}).get("funding_plan")
         revised_plan = definition.get("funding_plan")
         current_currency = (
@@ -2312,15 +2141,6 @@ async def _normalize_goal_definition_revision_payload(
             if payload.get("_base_factor_catalog_version")
             else {}
         ),
-        **(
-            {
-                "_base_factor_actionability_fingerprint": payload[
-                    "_base_factor_actionability_fingerprint"
-                ]
-            }
-            if payload.get("_base_factor_actionability_fingerprint")
-            else {}
-        ),
     }
 
 
@@ -2329,15 +2149,20 @@ async def _normalize_goal_lifecycle_payload(
     *,
     market_data_provider: MarketDataProvider,
     freeze_expected_state: bool = False,
+    current_goal: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     goal_id = str(payload.get("goal_id") or "").strip()
     if not goal_id:
         raise ValueError("goal_id is required")
-    goal = await LedgerGoalRepository(
-        market_data_provider=market_data_provider
-    ).get_by_id(goal_id)
-    if goal is None:
-        raise ValueError("Goal not found")
+    goal = None
+    if freeze_expected_state:
+        goal = current_goal
+        if goal is None:
+            goal = await LedgerGoalRepository(
+                market_data_provider=market_data_provider
+            ).get_by_id(goal_id)
+        if goal is None:
+            raise ValueError("Goal not found")
     transition = GoalLifecycleTransitionRequest.model_validate(
         {
             "to_state": payload.get("to_state"),
@@ -2350,21 +2175,22 @@ async def _normalize_goal_lifecycle_payload(
             ),
         }
     )
-    current_state = str(goal["lifecycle_state"])
-    to_state = transition.to_state.value
-    raw_targets = goal.get("allowed_lifecycle_targets")
-    if not isinstance(raw_targets, list):
-        raise ValueError("Goal lifecycle actionability is unavailable")
-    targets = tuple(str(target) for target in raw_targets)
-    if to_state not in targets:
-        if to_state == "archived" and goal.get("funding"):
+    if goal is not None:
+        current_state = str(goal["lifecycle_state"])
+        to_state = transition.to_state.value
+        raw_targets = goal.get("allowed_lifecycle_targets")
+        if not isinstance(raw_targets, list):
+            raise ValueError("Goal lifecycle actionability is unavailable")
+        targets = tuple(str(target) for target in raw_targets)
+        if to_state not in targets:
+            if to_state == "archived" and goal.get("funding"):
+                raise ValueError(
+                    "Funded Goals must use goal.archive so funds and lifecycle "
+                    "are settled atomically"
+                )
             raise ValueError(
-                "Funded Goals must use goal.archive so funds and lifecycle "
-                "are settled atomically"
+                f"Invalid Goal lifecycle transition: {current_state} -> {to_state}"
             )
-        raise ValueError(
-            f"Invalid Goal lifecycle transition: {current_state} -> {to_state}"
-        )
     return {
         "goal_id": goal_id,
         **transition.model_dump(mode="json"),
@@ -2384,13 +2210,12 @@ async def _normalize_goal_funding_binding_payload(
         raise ValueError("goal_id is required")
     if action not in {"bind", "rebind", "unbind"}:
         raise ValueError("action must be bind, rebind, or unbind")
-    actionability = actionability or await _goal_funding_binding_actionability(
-        payload,
-        action=action,
-        market_data_provider=market_data_provider,
-    )
-    if actionability.action != action or actionability.goal_id != goal_id:
-        raise ValueError("Goal funding actionability identity mismatch")
+    if freeze_expected_state:
+        actionability = actionability or await _goal_funding_binding_actionability(
+            payload, action=action, market_data_provider=market_data_provider
+        )
+        if actionability.action != action or actionability.goal_id != goal_id:
+            raise ValueError("Goal funding actionability identity mismatch")
 
     request_payload = {
         key: value
@@ -2421,10 +2246,6 @@ async def _normalize_goal_funding_binding_payload(
         request = GoalFundingRebindRequest.model_validate(request_payload)
     else:
         request = GoalFundingUnbindRequest.model_validate(request_payload)
-    expected_state = actionability.expected_state.model_dump(mode="json")
-    if request.expected_state.model_dump(mode="json") != expected_state:
-        raise ValueError("Goal operational state changed; create a fresh proposal")
-
     normalized = {
         "action": action,
         "goal_id": goal_id,

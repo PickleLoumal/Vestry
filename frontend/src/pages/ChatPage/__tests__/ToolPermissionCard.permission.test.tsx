@@ -125,7 +125,7 @@ describe('ToolPermissionCard.permission', () => {
     render(<ToolPermissionCard permission={permission} onDecision={onDecision} />)
 
     expect(screen.getByText('Vestry would like to create an automation.')).toBeInTheDocument()
-    expect(screen.getByText('Morning brief')).toHaveClass('text-zinc-400')
+    expect(screen.getByText('Morning brief')).toHaveClass('text-subtle')
     expect(screen.queryByText('Cron 0 9 * * 1-5 · Asia/Hong_Kong')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Authorize' }))

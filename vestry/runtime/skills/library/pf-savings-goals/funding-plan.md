@@ -1,7 +1,7 @@
 # Goal funding from the personal ledger
 
-Use `vql` relation `goal.definition` for an existing Goal. Read `vql` relation `goal.default` when
-comparing Goals or assessing shared funding commitments. Read other sources for
+Use `vql` relation `goal.definitions` for a Goal's definition. Read `vql` relation `goal.default` for
+current bindings, comparisons or shared funding commitments. Read other sources for
 missing inputs needed by the decision, and preserve their as-of dates.
 
 Explain three separate results:

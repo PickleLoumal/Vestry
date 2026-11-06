@@ -2,7 +2,7 @@
 
 from datetime import date
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 from uuid import UUID
 
 from pydantic import (
@@ -22,6 +22,7 @@ from vestry.presentation.schemas.accounts import (
     AccountCreateRequest,
     AccountUpdateRequest,
 )
+from vestry.presentation.schemas.budgets import BudgetPlanAmounts, BudgetPlanSaveRequest
 from vestry.presentation.schemas.categories import CategoryCreateRequest
 from vestry.presentation.schemas.transactions import (
     TransactionCreateRequest,
@@ -123,6 +124,14 @@ class AccountReconcile(CommandParameters):
     items: list[AccountBalanceTarget] = Field(min_length=1)
     memo: str = ""
 
+    @model_validator(mode="after")
+    def unique_accounts(self):
+        if len({item.account_id for item in self.items}) != len(self.items):
+            raise ValueError(
+                "Each account may appear only once per reconciliation batch"
+            )
+        return self
+
 
 class PaymentWrite(CommandParameters):
     account_id: str
@@ -141,9 +150,21 @@ class PaymentWrite(CommandParameters):
         return self
 
 
-class PaymentStatement(PaymentWrite):
-    as_of: date
-    scope_fingerprint: str
+class SourceBoundCommand(CommandParameters):
+    source_relation: ClassVar[tuple[str, str]]
+    source_result_id: str = Field(
+        min_length=1,
+        description=(
+            "result_id of the required VQL read; "
+            "the server binds its original snapshot."
+        ),
+    )
+
+
+class PaymentStatement(PaymentWrite, SourceBoundCommand):
+    """Read account.payment_options and pass its result_id as source_result_id."""
+
+    source_relation = ("account", "payment_options")
 
 
 class CategoryAllocation(CommandParameters):
@@ -156,29 +177,29 @@ class TagAllocation(CommandParameters):
     amount: Decimal = Field(ge=0)
 
 
-class BudgetScenario(CommandParameters):
+class BudgetScenario(BudgetPlanAmounts, CommandParameters):
     title: str
     rationale: str = ""
-    total_amount: Decimal = Field(ge=0)
-    currency: str | None = None
     allocations: list[CategoryAllocation]
     tag_allocations: list[TagAllocation]
 
 
-class BudgetPlan(CommandParameters):
-    month: str = Field(pattern=r"^\d{4}-\d{2}$")
-    as_of: date
-    base_source_revision: str | None = None
-    scope_fingerprint: str
+class BudgetPlan(SourceBoundCommand):
+    """Read budget.definition and pass its result_id as source_result_id."""
+
+    source_relation = ("budget", "definition")
+    scope: Literal["this_month", "from_month"] | None = Field(
+        default=None,
+        description=(
+            "The user's chosen effective period. When omitted, the card asks "
+            "the user to choose before execution."
+        ),
+    )
     memo: str = ""
     scenarios: list[BudgetScenario] = Field(min_length=1)
 
 
-class BudgetCommit(CommandParameters):
-    scope: Literal["this_month", "from_month"]
-    month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
-    currency: str
-    total_amount: Decimal = Field(ge=0)
+class BudgetCommit(BudgetPlanSaveRequest, CommandParameters):
     allocations: list[CategoryAllocation] = Field(default_factory=list)
     tag_allocations: list[TagAllocation] = Field(default_factory=list)
 

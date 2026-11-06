@@ -65,6 +65,8 @@ _validation_cache: ContextVar[dict[str, Any] | None] = ContextVar(
     "proposal_validation_cache", default=None
 )
 
+_ADMIT_CURRENT_MODE = object()
+
 
 def proposal_validation_cache() -> dict[str, Any] | None:
     return _validation_cache.get()
@@ -159,8 +161,14 @@ class ProposalService:
         summary: str,
         entries: list[dict[str, Any]],
         now: datetime | None = None,
+        approval_grant_id: str | None | object = _ADMIT_CURRENT_MODE,
     ) -> ProposalGroupDocument:
-        preferences = await self._store.get_approval_preferences(actor)
+        # A standalone request admits here; Chat supplies its already admitted grant.
+        if approval_grant_id is _ADMIT_CURRENT_MODE:
+            preferences = await self._store.get_approval_preferences(actor)
+            approval_grant_id = (
+                preferences.grant_id if preferences.mode == "approve_for_me" else None
+            )
         ts = self._timestamp(now=now)
         doc = build_proposal_group_document(
             session_id=session_id,
@@ -173,7 +181,7 @@ class ProposalService:
         )
         doc = self._bind_transaction_idempotency(doc)
         await self._persist_group(doc)
-        if preferences.mode != "approve_for_me":
+        if approval_grant_id is None:
             return doc
         try:
             return await self._approve(
@@ -181,7 +189,7 @@ class ProposalService:
                 actor=actor,
                 expected_version=doc.version,
                 now=now,
-                approval_grant_id=preferences.grant_id,
+                approval_grant_id=approval_grant_id,
             )
         except Exception as exc:
             # The approval UoW rolls back before this recovery transaction. Keep

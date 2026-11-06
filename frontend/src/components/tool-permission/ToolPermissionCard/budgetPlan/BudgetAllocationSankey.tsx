@@ -2,7 +2,8 @@ import { useId } from 'react'
 import { Layer, Rectangle, ResponsiveContainer, Sankey } from 'recharts'
 
 import { splitMoneyDisplayValue } from '@/components/common/MoneyParts'
-import { formatCellValue } from '../shared/formatters'
+import { formatCurrency } from '@/lib/utils'
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import type { BudgetPlanAllocationRow } from './index'
 
 type BudgetAllocationSankeyProps = {
@@ -64,7 +65,7 @@ const MAX_TARGETS = 6
 const MIN_TARGET_LABEL_HEIGHT = 16
 
 const renderSankeyMoneyTspans = (amount: number, currency: string, firstDx?: number) => {
-  const display = `${formatCellValue('amount', amount)} ${currency}`
+  const display = formatCurrency(amount, currency, currencyMoneyOptions(currency))
   const parts = splitMoneyDisplayValue(display)
   if (!parts) return display
 

@@ -665,6 +665,7 @@ def compile_tool_snapshot_for_turn(
         automation_user_id=base_ctx.automation_user_id,
         automation_grants=base_ctx.automation_grants,
         unlimited=base_ctx.unlimited,
+        auto_approval_grant=base_ctx.auto_approval_grant,
     )
     return compile_tool_execution_snapshot(
         registry.registry,
@@ -2714,10 +2715,12 @@ class AgentTurnExecutor:
             turn_context=turn_context,
             persisted=resume.persisted_tool_pool_request,
         )
-        # Resolve the saved user mode for this turn, including resumed turns.
-        # Background jobs keep their own capability contract.
+        if resume.is_resume:
+            return request_tool_pool
+        # New messages admit one execution mode. Resumes retain that contract.
         actor = turn_context.user_id or turn_context.actor
         unlimited = False
+        auto_approval_grant = None
         if (
             self._proposal_service is not None
             and actor
@@ -2728,7 +2731,13 @@ class AgentTurnExecutor:
                 actor=actor
             )
             unlimited = preferences.mode == "unlimited"
-        return replace(request_tool_pool, unlimited=unlimited)
+            if preferences.mode == "approve_for_me":
+                auto_approval_grant = preferences.grant_id
+        return replace(
+            request_tool_pool,
+            unlimited=unlimited,
+            auto_approval_grant=auto_approval_grant,
+        )
 
     async def _prepare_admitted_turn(
         self,
@@ -3393,6 +3402,7 @@ class AgentTurnExecutor:
             snapshot_ledger_id=turn_context.active_ledger_id,
             tool_snapshot_id=tool_registry.snapshot_id,
             unlimited=tool_registry.request.unlimited,
+            auto_approval_grant=tool_registry.request.auto_approval_grant,
         )
         raw_tool_runtime_state = (
             thaw_json_object(context.tool_runtime_state)

@@ -80,8 +80,15 @@ class ToolPoolRequest:
     automation_user_id: str | None = None
     automation_grants: tuple[Mapping[str, Any], ...] = ()
     unlimited: bool = False
+    auto_approval_grant: str | None = None
 
     def __post_init__(self) -> None:
+        if self.auto_approval_grant is not None and (
+            self.unlimited
+            or not isinstance(self.auto_approval_grant, str)
+            or not self.auto_approval_grant.strip()
+        ):
+            raise ValueError("Automatic approval requires a grant in proposal mode")
         frozen_grants: list[Mapping[str, Any]] = []
         for grant in self.automation_grants:
             frozen = freeze_json_value(grant)
@@ -111,6 +118,7 @@ class ToolPoolRequest:
                 self.automation_user_id,
                 grants,
                 self.unlimited,
+                self.auto_approval_grant,
             )
         )
 
@@ -669,6 +677,11 @@ def _validate_execution_contract(tool_def: ToolDef) -> None:
 def _request_manifest(request: ToolPoolRequest) -> dict[str, Any]:
     return {
         **({"unlimited": True} if request.unlimited else {}),
+        **(
+            {"auto_approval_grant": request.auto_approval_grant}
+            if request.auto_approval_grant
+            else {}
+        ),
         "provider": request.provider,
         "model": request.model,
         "provider_tool_variant": request.provider_tool_variant,
@@ -705,7 +718,7 @@ def tool_pool_request_from_payload(payload: Mapping[str, Any]) -> ToolPoolReques
             "automation_grants",
         }
     )
-    if frozenset(payload) - {"unlimited"} != required_keys:
+    if frozenset(payload) - {"unlimited", "auto_approval_grant"} != required_keys:
         raise ValueError("tool-pool request payload has an invalid field set")
     if not isinstance(payload.get("unlimited", False), bool):
         raise ValueError("tool-pool request unlimited must be boolean")
@@ -744,6 +757,7 @@ def tool_pool_request_from_payload(payload: Mapping[str, Any]) -> ToolPoolReques
         automation_user_id=_optional_string("automation_user_id"),
         automation_grants=tuple(raw_grants),
         unlimited=payload.get("unlimited", False),
+        auto_approval_grant=payload.get("auto_approval_grant"),
     )
 
 

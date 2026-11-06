@@ -8,19 +8,10 @@ import {
   formatBudgetPlanMonthLabel,
 } from '../ToolPermissionCard/budgetPlan'
 import { buildBudgetAllocationSankeyData } from '../ToolPermissionCard/budgetPlan/BudgetAllocationSankey'
-import { formatBudgetPlanDelta } from '../ToolPermissionCard/budgetPlan/helpers'
-import { finalInstallmentDueDate } from '../ToolPermissionCard/installment/helpers'
 import { buildEditPatch, initialDraftValueForField } from '../ToolPermissionCard/shared/drafts'
 import type { ProposalFieldConfig } from '../ToolPermissionCard/shared/types'
 import { buildSubscriptionDisplayModel } from '../ToolPermissionCard/subscription/displayModel'
 import type { ProposalItemView } from '../proposals/types'
-
-const localDateKey = (date: Date | null | undefined): string | null =>
-  date
-    ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
-        date.getDate()
-      ).padStart(2, '0')}`
-    : null
 
 const subscriptionUpdateItem = (): ProposalItemView => ({
   item_id: 'itm_update_subscription',
@@ -163,10 +154,6 @@ describe('ToolPermissionCard.helpers', () => {
     ])
   })
 
-  it('calculates installment due dates with month-end clamping', () => {
-    expect(localDateKey(finalInstallmentDueDate('2026-01-31', 'monthly', 2))).toBe('2026-02-28')
-  })
-
   it('formats budget allocations and deltas', () => {
     const rows = budgetPlanAllocationRows(
       [{ category_id: 'cat_food', amount: 7000 }],
@@ -185,8 +172,6 @@ describe('ToolPermissionCard.helpers', () => {
         allocationStats: null,
       },
     ])
-    expect(formatBudgetPlanDelta(1000, 'HKD')).toBe('+1,000 HKD')
-    expect(formatBudgetPlanDelta(null, 'HKD')).toBe('—')
   })
 
   it('formats budget plan months as readable labels', () => {

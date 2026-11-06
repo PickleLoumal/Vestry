@@ -1,11 +1,13 @@
 """Native VQL commands backed by the canonical ledger unit of work."""
 
 from contextlib import asynccontextmanager
+from dataclasses import fields as dataclass_fields
 from decimal import Decimal
 from functools import partial
 
 from pydantic_core import to_jsonable_python
 
+from vestry.application.services.budget_plan import BudgetPlanService
 from vestry.application.services.ledger_commands.catalog import (
     COMMAND_DEFINITIONS,
     resolve_command,
@@ -27,6 +29,7 @@ from vestry.application.services.ledger_evidence import (
     extract_accounts_read_evidence,
     extract_categories_read_evidence,
 )
+from vestry.application.services.ledger_read_contract import LedgerStatementHistoryItem
 from vestry.application.services.reconciliation_contract import ReconciliationRecord
 from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.attribution.tool_evidence import EvidenceObservation
@@ -40,7 +43,10 @@ from vestry.ledger.db import (
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.category import LedgerCategoryRepository
 from vestry.ledger.transaction_sources import TransactionSourceRecord, source_record
-from vestry.presentation.schemas.accounts import AccountResponse
+from vestry.presentation.schemas.accounts import (
+    AccountResponse,
+    CreditCardStatementResponse,
+)
 from vestry.presentation.schemas.categories import CategoryResponse
 from vestry.vql.catalog import Command, ParentColumn, ResultShape
 from vestry.vql.commands import CommandExecutor
@@ -318,9 +324,11 @@ def build_command_executor(market_data_provider):
                     market_data_provider, context=context, session=session
                 )
                 result = await getattr(executor, f"{domain}_{action}")(parameters)
+                receipt = result_data(result)
                 yield {
-                    **result_data(result),
+                    **receipt,
                     "query_scope": {
+                        **receipt.get("query_scope", {}),
                         "operation": f"{domain}.{action}",
                         "actor": context.actor,
                         "as_of": ledger_business_date().isoformat(),
@@ -367,10 +375,37 @@ def build_command_executor(market_data_provider):
     from vestry.application.services.vql import build_catalog
 
     record_relations = build_catalog(market_data_provider)
+    budget_definition = record_relations.resolve("budget", "definition")
+    budget_command = resolve_command("budget", "plan")
+    commands.append(
+        Command(
+            **{
+                field.name: getattr(budget_definition, field.name)
+                for field in dataclass_fields(ResultShape)
+                if field.name not in {"producer", "meaning"}
+            },
+            producer="budget.plan",
+            meaning=budget_command.meaning,
+            action=budget_command.action,
+            parameters=budget_command.parameters,
+            execute=execute(
+                "budget",
+                "plan",
+                lambda result: BudgetPlanService.validate(result).model_dump(
+                    mode="python"
+                ),
+            ),
+            results={
+                suffix: record_relations.resolve("budget", f"definition_{suffix}")
+                for suffix in ("categories", "tags", "leaves")
+            },
+        )
+    )
     definitions = [
         d
         for d in COMMAND_DEFINITIONS
-        if d.action != "insert" and (d.domain, d.action) != ("account", "reconcile")
+        if d.action != "insert"
+        and (d.domain, d.action) not in {("account", "reconcile"), ("budget", "plan")}
     ]
     for definition in definitions:
         domain, action = definition.domain, definition.action
@@ -380,7 +415,11 @@ def build_command_executor(market_data_provider):
             if definition.result_view is not None
             else None
         )
-        result_rows = "results.*.result.items" if record else "fields"
+        result_rows = (
+            ".".join(filter(None, ("results.*.result", definition.result_path)))
+            if record
+            else "fields"
+        )
         column_paths = (
             {"frequency": "schedule.frequency"} if domain == "subscription" else {}
         )
@@ -393,10 +432,49 @@ def build_command_executor(market_data_provider):
             if record
             else {"field": {"type": "string"}, "value": {"type": "scalar"}}
         )
+        receipt_rows = result_rows if record else None
+        receipt_columns = columns
+        if domain == "payment":
+            # A write confirms the affected bill and payment. Per-transaction
+            # statement activity belongs to a later analysis query, not to the
+            # command receipt's evidence graph.
+            statement_columns = {
+                **columns_for_model(LedgerStatementHistoryItem),
+                **{
+                    name: shape
+                    for name, shape in columns_for_model(
+                        CreditCardStatementResponse
+                    ).items()
+                    if name.startswith(("manual_close_", "carry_forward_"))
+                },
+            }
+            receipt_rows = "results.*.result"
+            receipt_columns = (
+                {
+                    **{
+                        "statement." + name: shape
+                        for name, shape in statement_columns.items()
+                    },
+                    "transaction": {"type": "object"},
+                }
+                if action == "pay_statement"
+                else statement_columns
+            )
 
-        def fields(result, operation=f"{domain}.{action}"):
+        def fields(
+            result,
+            operation=f"{domain}.{action}",
+            rows=receipt_rows,
+            columns=receipt_columns,
+            column_paths=column_paths,
+        ):
             results = [{"action": operation, "result": result}]
-            return {"results": results, "fields": receipt_fields(results)}
+            return {
+                "results": results,
+                "fields": receipt_fields(
+                    results, rows=rows, columns=columns, column_paths=column_paths
+                ),
+            }
 
         commands.append(
             Command(

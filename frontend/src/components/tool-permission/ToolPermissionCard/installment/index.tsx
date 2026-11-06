@@ -1,5 +1,8 @@
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
-import { InstallmentTimeline } from '@/components/installments/InstallmentTimeline'
+import {
+  InstallmentTimeline,
+  type InstallmentTimelineEntry,
+} from '@/components/installments/InstallmentTimeline'
 import { Pencil } from '@/components/icons/AppIcons'
 
 import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
@@ -25,7 +28,71 @@ import {
   itemPrimarySummary,
 } from '../shared/formatters'
 import type { DraftValue, ProposalFieldConfig, ProposalFieldRow } from '../shared/types'
-import { finalInstallmentDueDate } from './helpers'
+type InstallmentScheduleRow = {
+  sequence: number
+  due_date: string
+  total: number | string
+  fee: number | string
+  progress: 'historical_reported' | 'record_on_create' | 'scheduled'
+}
+
+function installmentTimelineEntries(
+  schedule: InstallmentScheduleRow[],
+  currency: string,
+  approved: boolean
+): InstallmentTimelineEntry[] {
+  const groups =
+    schedule.length > 2
+      ? [schedule.slice(0, 1), schedule.slice(1, -1), schedule.slice(-1)]
+      : schedule.map((row) => [row])
+  return groups.map((rows, index) => {
+    const row = rows[0]
+    const last = rows[rows.length - 1]
+    const complete = rows.every(
+      (entry) =>
+        entry.progress === 'historical_reported' ||
+        (approved && entry.progress === 'record_on_create')
+    )
+    return {
+      key: String(row.sequence),
+      label:
+        rows.length === 1
+          ? `Period #${row.sequence}`
+          : `Period #${row.sequence} to #${last.sequence}`,
+      tone: complete ? 'complete' : index === 0 ? 'current' : 'future',
+      connector: complete ? 'solid' : 'dashed',
+      amount: (
+        <MoneyParts
+          amount={row.total}
+          currency={currency}
+          options={currencyMoneyOptions(currency)}
+        />
+      ),
+      fee:
+        Number(row.fee) > 0 ? (
+          <>
+            Includes{' '}
+            <MoneyParts
+              amount={row.fee}
+              currency={currency}
+              options={currencyMoneyOptions(currency)}
+            />{' '}
+            fee
+          </>
+        ) : undefined,
+      date:
+        rows.length === 1 ? (
+          <time dateTime={row.due_date}>
+            {new Date(row.due_date).toLocaleDateString(undefined, {
+              dateStyle: 'medium',
+              timeZone: 'UTC',
+            })}
+          </time>
+        ) : undefined,
+      dateFirst: index === groups.length - 1 && groups.length > 1,
+    }
+  })
+}
 
 function renderPromotedInstallmentAccountCard({
   item,
@@ -187,10 +254,7 @@ export const renderInstallmentCard = (
   const installmentsTotal =
     typeof payload.installments_total === 'number' ? payload.installments_total : null
   const frequency = typeof payload.frequency === 'string' ? payload.frequency : 'monthly'
-  const installmentAmount = amountNumber(payload.installment_amount)
-  const feePerPeriod = amountNumber(payload.fee_per_period)
-  const startDate = typeof payload.start_date === 'string' ? payload.start_date : null
-  const lastPeriodDue = finalInstallmentDueDate(startDate, frequency, installmentsTotal)
+  const schedule = item.current_revision.details.schedule as InstallmentScheduleRow[]
 
   const policyFields = [
     { key: 'auto_post', label: 'Auto Post', tooltip: 'Future due charges post automatically' },
@@ -360,108 +424,7 @@ export const renderInstallmentCard = (
       {!isEditing && (
         <InstallmentTimeline
           account={promotedAccountCard}
-          entries={[
-            {
-              key: 'first',
-              label: 'Period #1',
-              tone: 'current',
-              connector: 'mixed',
-              amount:
-                installmentAmount !== null ? (
-                  <MoneyParts
-                    amount={payload.installment_amount as number | string}
-                    currency={currency}
-                    options={currencyMoneyOptions(currency)}
-                  />
-                ) : (
-                  '—'
-                ),
-              fee:
-                feePerPeriod && feePerPeriod > 0 ? (
-                  <>
-                    Includes{' '}
-                    <MoneyParts
-                      amount={payload.fee_per_period as number | string}
-                      currency={currency}
-                      options={currencyMoneyOptions(currency)}
-                    />{' '}
-                    fee
-                  </>
-                ) : null,
-              date: startDate
-                ? new Date(startDate).toLocaleDateString(undefined, { dateStyle: 'medium' })
-                : '—',
-            },
-            ...(installmentsTotal && installmentsTotal > 2
-              ? [
-                  {
-                    key: 'middle',
-                    label: `Period #2 to #${installmentsTotal - 1}`,
-                    tone: 'current' as const,
-                    connector: 'dashed' as const,
-                    amount:
-                      installmentAmount !== null ? (
-                        <MoneyParts
-                          amount={payload.installment_amount as number | string}
-                          currency={currency}
-                          options={currencyMoneyOptions(currency)}
-                        />
-                      ) : (
-                        '—'
-                      ),
-                    fee:
-                      feePerPeriod && feePerPeriod > 0 ? (
-                        <>
-                          Includes{' '}
-                          <MoneyParts
-                            amount={payload.fee_per_period as number | string}
-                            currency={currency}
-                            options={currencyMoneyOptions(currency)}
-                          />{' '}
-                          fee
-                        </>
-                      ) : null,
-                    description: `Regular ${frequency ? frequency.replace('ly', '') : 'monthly'} payments`,
-                  },
-                ]
-              : []),
-            ...(installmentsTotal && installmentsTotal >= 2
-              ? [
-                  {
-                    key: 'last',
-                    label: `Period #${installmentsTotal}`,
-                    tone: installmentsTotal === 2 ? ('current' as const) : ('future' as const),
-                    dateFirst: true,
-                    date: lastPeriodDue
-                      ? lastPeriodDue.toLocaleDateString(undefined, { dateStyle: 'medium' })
-                      : '—',
-                    amount:
-                      installmentAmount !== null ? (
-                        <MoneyParts
-                          amount={payload.installment_amount as number | string}
-                          currency={currency}
-                          options={currencyMoneyOptions(currency)}
-                        />
-                      ) : (
-                        '—'
-                      ),
-                    fee:
-                      feePerPeriod && feePerPeriod > 0 ? (
-                        <>
-                          Includes{' '}
-                          <MoneyParts
-                            amount={payload.fee_per_period as number | string}
-                            currency={currency}
-                            options={currencyMoneyOptions(currency)}
-                          />{' '}
-                          fee
-                        </>
-                      ) : null,
-                    description: 'Pending',
-                  },
-                ]
-              : []),
-          ]}
+          entries={installmentTimelineEntries(schedule, currency, item.status === 'approved')}
         />
       )}
 
