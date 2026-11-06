@@ -1,6 +1,6 @@
 # Documentation coverage
 
-The site contains **92 Docs guides** and **20 Learn lessons**. Docs and Learn have separate navigation. Docs search and Markdown/LLM exports index the Docs collection.
+The site contains **93 Docs guides** and **22 Learn lessons**. Docs and Learn have separate navigation. Docs search and Markdown/LLM exports index the Docs collection.
 
 ## Content ownership
 
@@ -9,7 +9,7 @@ The site contains **92 Docs guides** and **20 Learn lessons**. Docs and Learn ha
 | Setup and navigation | `frontend/src/App.tsx`, `features/onboarding/CsvOnboardingFlow.tsx`, `components/layout/AppLayout.tsx` | Mounted routes, setup, account identity, settings |
 | Managed AI | `vestry/infrastructure/clients/inference_transport.py`, `vestry/presentation/routers/provider_credentials.py`, `services/inference-gateway/src/index.js` | Sign-in, model availability, service errors, processing flow |
 | Models and usage | `pages/AiModelsPage.tsx`, `components/settings/ChatModelSettings.tsx`, `pages/PlanUsagePage.tsx` | Defaults, saved feature settings, usage versus billing |
-| Plugins and Gmail | `pages/PluginsPage/`, `vestry/plugins/gmail/`, `pages/ChatPage/GmailSourceDetail.tsx` | Catalog, connection, tool permissions, preview, attachments, disconnect |
+| Plugins, Gmail and Messages | `pages/PluginsPage/`, `vestry/plugins/gmail/`, `vestry/plugins/messages/`, `pages/ChatPage/GmailSourceDetail.tsx` | Catalog, connection, tool permissions, preview, attachments, macOS access, reading and sending policies, disconnect |
 | PDF | `vestry/orchestrator/tools/pdf.py`, `vestry/runtime/skills/library/pdf/`, `components/chat-workspace/PdfPreview.tsx` | Page coverage, OCR, tables, creation, forms, viewer, publication |
 | Spreadsheets | `vestry/orchestrator/tools/spreadsheets.py`, `vestry/runtime/skills/library/spreadsheets/`, `vestry/analysis_runtime/spreadsheets.py` | Cells, formulas versus cached values, recalculation, compatibility, exports |
 | Chat and Evidence | `pages/ChatPage/AnswerFollowUps.tsx`, `StructuredStrategistRow.tsx`, `ThinkingBlock.tsx`, `vestry/attribution/` | Suggestions, activity, verification, saved results, partial execution |

@@ -1,0 +1,65 @@
+---
+title: Messages on Mac
+description: Find bank alerts and conversations, read images, and control access and outgoing messages on your Mac.
+lastUpdated: 2026-11-05
+---
+
+Open **Plugins → Messages** to work with iMessage, SMS, and RCS conversations available in Messages on this Mac. Select **Try now**, or type **@** in Chat and choose Messages.
+
+## Set up access
+
+1. Select **Install plugin**, then open **Permissions** or **Set up Messages**.
+2. Use **Full Disk Access → Allow** to open the macOS permission controls and allow Vestry to read the local Messages database. Follow any macOS restart instruction, then reopen Vestry.
+3. Use **Contacts → Allow** to resolve contact names. Existing conversations can remain readable using phone numbers or original identifiers when contact names are unavailable.
+4. Review **Reading behavior** and **Send access** before starting a task.
+
+The plugin requires macOS and the Messages history available on this device. A conversation absent from the Mac's Messages app may also be absent from a Vestry search. Sending uses Messages and can require macOS permission for Vestry to control it under **Privacy & Security → Automation**.
+
+## Choose reading permissions
+
+| Reading behavior | Effect |
+| --- | --- |
+| Ask by default | Requests access to conversations without a saved decision |
+| Allow by default | Allows conversations without a saved decision; individual decisions still apply |
+| Allow all chats | Allows reading every chat, including chats with a saved Never allow decision |
+
+Under the first two policies, add a conversation and choose **Always allow**, **Always ask**, or **Never allow**. The approval shown in Chat identifies the conversations requested by that operation. A search returns content only from allowed conversations; reviewing one page does not grant access to every later result.
+
+Reading access and sending access are independent. Choosing a financial approval mode does not change these Messages settings.
+
+## Find and read a conversation
+
+Include a contact or phone number, a date range, and the information you need:
+
+> @Messages Find bank purchase alerts from November 1–5. Read the relevant messages and list the merchant, date, amount and currency. Compare them with my card transactions and identify any missing entries.
+
+Vestry can find conversations, search or read messages, and count activity. State the timezone when a date boundary matters. Results can include sender, conversation, time, text, and available attachments. Continue through remaining pages when the request requires complete coverage.
+
+Use a definite phone number, address, or existing conversation when a contact name is ambiguous. A contact-name lookup problem does not by itself mean that the message history is unavailable.
+
+## Read attached images
+
+Ask Vestry to open an image attached to an allowed conversation. Supported images, including HEIC photos, can be prepared for the selected vision model and previewed in Chat. Reading message text and reading its image are separate steps. Check [Images in Chat](/docs/vestry-intelligence/images) for model requirements.
+
+An alert or receipt is source information. Compare it with existing ledger records before creating a transaction. Financial changes use your [approval mode](/docs/vestry-intelligence/approval-modes); reading Messages does not post them automatically.
+
+## Review and send
+
+Ask for a message with explicit recipients and text or attachments. When approval is required, review and edit the recipients, message, and attachment list in the permission card before sending. Declining or cancelling discards the pending send draft.
+
+Saved sending decisions and **Send access → Allow all chats** can permit later sends without a new per-conversation prompt. Remove remembered send permissions from the plugin's Permissions panel when you want to review them again.
+
+If the send result is uncertain, inspect the conversation in Messages before trying again. Vestry does not automatically repeat an uncertain send, because the first message may already have been delivered.
+
+## Troubleshoot and disable access
+
+| Symptom | Next step |
+| --- | --- |
+| Full Disk Access is required | Check Vestry's macOS permission and reopen the app if macOS requests it |
+| Names are missing | Check Contacts access; use the visible phone number or conversation identity |
+| No matching messages | Check this Mac's history, date range, timezone, and reading decisions |
+| A date range is rejected | Supply valid start and end dates, with the start before the end and an explicit timezone where needed |
+| Sending cannot start | Check the recipient, send permission, and macOS Automation permission |
+| Access preparation fails | Read the reported error and retry after resolving it; a preparation error is distinct from your declining access |
+
+Use **Disable plugin** to stop Messages tools in Vestry. macOS permissions are managed separately in System Settings. Disabling access does not delete saved Chat excerpts, prepared images, or messages already sent. See [Messages data handling](/docs/privacy/privacy-policy#messages-on-mac).

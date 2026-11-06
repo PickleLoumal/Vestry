@@ -1,7 +1,7 @@
 ---
 title: Approval modes
 description: Choose manual review, automatic proposal approval, or direct execution, and inspect what actually changed.
-lastUpdated: 2026-10-17
+lastUpdated: 2026-11-05
 ---
 
 Open the approval-mode control beside **+** at the bottom of the Chat composer. Its current label is **Ask for approval**, **Approve for me**, or **Unlimited**. The preference is saved with your account and applies across your Chats; it is separate from the model and reasoning-effort selectors.
@@ -14,7 +14,7 @@ Open the approval-mode control beside **+** at the bottom of the Chat composer. 
 | Approve for me | New supported proposals are shown and automatically approved under the existing validation rules | Inspect the proposal card, automatic approval record, and each item's execution status |
 | Unlimited · BETA | Analysis can apply database changes directly without preview proposal cards | Inspect Working and the completed result, then refresh the affected financial pages |
 
-Manual review is the default. Select a mode and wait for it to save. A loading or save error does not establish that the preference changed. Reopen the control to confirm it.
+Manual review is the default. Choose and save the mode before sending the request. An active turn keeps the execution permissions with which it started. A loading or save error does not establish that the preference changed. Reopen the control to confirm it.
 
 ## Ask for approval
 
@@ -27,6 +27,12 @@ Review amounts, native currencies, dates, account identities, categories, and li
 This mode preserves the proposal workflow while delegating approval of new proposals. It does not automatically accept older pending proposals. Missing inputs, incompatible options, validation errors, or a failed execution can still leave work requiring attention.
 
 Read item-level outcomes: a mixed group can contain applied, rejected, and failed items. A group heading alone does not prove that every change succeeded. Turning this mode off controls future work; an operation already executing can finish before the setting change completes.
+
+## Read a proposal card
+
+Both **Ask for approval** and **Approve for me** display supported transaction proposals in the conversation. The card contains the prepared fields and each item’s current state. Manual mode leaves a valid proposal pending for your decision; automatic approval can complete it while the answer is still finishing.
+
+Reopening the conversation reads the proposal’s saved state. If a stream is interrupted after the proposal is created, inspect that card and the ledger before repeating the request. Use the card’s result to distinguish pending review, an applied change, and a failure.
 
 ## Unlimited
 

@@ -871,6 +871,80 @@ export const learnChapters: LearnChapter[] = [
           },
         ],
       },
+      {
+        number: "21",
+        title: "Turn a bank alert into a checked entry",
+        description:
+          "Read a message on your Mac, compare it with the ledger, and record a missing purchase.",
+        slug: "review-a-messages-bank-alert",
+        docsHref: "/docs/vestry-intelligence/messages",
+        docsTitle: "Messages on Mac",
+        introduction: [
+          "A bank alert is useful evidence of a card event. First establish what it describes and whether that event is already in your ledger.",
+        ],
+        sections: [
+          {
+            title: "Choose the conversation and period",
+            paragraphs: [
+              "Open Plugins → Messages and set up macOS access. Choose your reading policy and review the conversation identities in any access request.",
+              "Ask for alerts from a named bank or conversation during a specific period. Include a timezone when a midnight boundary matters. Continue through additional pages when you need the whole period.",
+            ],
+          },
+          {
+            title: "Match the event to its account",
+            paragraphs: [
+              "Read the merchant, amount, currency, date, and card reference. Open an attached receipt image when it contains details missing from the message text.",
+              "Compare the alert with existing transactions. A purchase, refund, repayment, and temporary authorization can describe different events; resolve an ambiguous alert before recording it.",
+            ],
+          },
+          {
+            title: "Review the financial change",
+            paragraphs: [
+              "For a missing purchase, select the account with @ and ask Vestry to prepare the entry. In Ask for approval, review the proposal card and approve it. In Approve for me, inspect the applied or failed result.",
+              "Open Transactions to confirm the saved record. Messages reading permissions and financial approvals are separate. Recording an expense does not require sending a message.",
+            ],
+            takeaway:
+              "Keep the source alert, your approval, and the saved ledger record connected.",
+          },
+        ],
+      },
+      {
+        number: "22",
+        title: "Record an everyday expense",
+        description:
+          "Give Vestry the amount and account, review the proposal, and confirm the saved result.",
+        slug: "record-an-everyday-expense",
+        docsHref: "/docs/ledger/transactions/vestry-intelligence",
+        docsTitle: "Transactions in Chat",
+        introduction: [
+          "A short expense request can be enough when its account and context are clear. You can ask for a budget assessment separately when you want one.",
+        ],
+        sections: [
+          {
+            title: "Specify the purchase",
+            paragraphs: [
+              "Choose your approval mode before sending. Type “Dinner 100”, use @ to select the card or account, and include a currency or transaction date when they differ from the intended defaults.",
+              "The selected account identifies where the expense belongs. Answer any question about unresolved fields, such as a choice between accounts or categories.",
+            ],
+          },
+          {
+            title: "Follow your approval mode",
+            paragraphs: [
+              "Ask for approval presents a proposal card for review. Check the amount, date, account, currency, and category, make any needed edits, and approve the entry.",
+              "Approve for me can apply new valid proposals automatically. The card shows the outcome; changing modes does not approve a proposal that was already waiting. Unlimited allows direct writes without an ordinary proposal card.",
+            ],
+          },
+          {
+            title: "Check the saved outcome",
+            paragraphs: [
+              "Open Transactions and inspect the entry. The saved transaction establishes that the change was applied.",
+              "If the connection fails, reopen the same Chat and inspect the proposal and ledger before sending the request again. A stream interruption does not undo an expense already recorded.",
+            ],
+            takeaway:
+              "A clear account mention and a checked saved result keep routine bookkeeping brief.",
+          },
+        ],
+      },
     ],
   },
 ];

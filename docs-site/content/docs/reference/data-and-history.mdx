@@ -1,7 +1,7 @@
 ---
 title: Data and history lifecycles
 description: Understand which records are preserved, hidden, changed, or deleted by archive, reset, forgetting, and backup actions.
-lastUpdated: 2026-11-01
+lastUpdated: 2026-11-05
 ---
 
 Vestry stores financial records, conversations, files, Memory, Automation definitions, notifications, and preferences with different lifecycles. An action on one surface is not a general Undo or erasure command for the entire workspace.
@@ -65,6 +65,8 @@ Marking a notification or result read changes attention state. It does not appro
 An encrypted backup is a portable snapshot of the configured local database and files. Important analysis output may require a separate download. Restore replaces current local data after its warning and safety-snapshot checks; it is not a merge of two independent workspaces. Local `.vestrysnapshot` safety archives are permission-restricted but not encrypted like portable `.vestrybackup` exports. Keep their storage protected. A failed replacement triggers a recovery attempt, not a guarantee that rollback and service restart succeeded.
 
 Disconnect Gmail from its plugin controls when you want to end mailbox access. Complete revocation in Google if Vestry cannot confirm it. Disconnection does not remove saved mail excerpts, downloaded attachments, or requests already processed by an AI service. Local deletion, diagnostics controls, feedback, and exported backups have separate effects. See the [Privacy policy](/docs/privacy/privacy-policy) and [Data controls](/docs/account-and-app/privacy-and-backups).
+
+Messages access is controlled separately in its plugin and macOS settings. Disabling the plugin stops its tools; it does not erase saved excerpts or unsend messages. See [Messages on Mac](/docs/vestry-intelligence/messages).
 
 **Reset Vestry data** clears the signed-in account's local workspace and returns it to onboarding. It is different from resetting the pseudonymous installation ID, deleting the account identity, or deleting independent provider and backup copies. Resetting that ID does not unlink signed-in crash reports from the account or remove previously sent reports. Read the reset warning and save needed data first.
 

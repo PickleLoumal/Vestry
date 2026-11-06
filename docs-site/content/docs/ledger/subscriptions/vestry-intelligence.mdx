@@ -1,7 +1,7 @@
 ---
 title: Subscriptions with Vestry Intelligence
 description: Audit recurring commitments, inspect upcoming charges, and prepare controlled subscription changes for approval.
-lastUpdated: 2026-11-01
+lastUpdated: 2026-11-05
 ---
 
 For execution permissions and review controls, see [Approval modes](/docs/vestry-intelligence/approval-modes).
@@ -109,7 +109,7 @@ Before update, pause, resume, or delete, Vestry searches subscriptions by name o
 - no edit match does not silently become a create action;
 - pause is preferred when deletion was not explicitly requested.
 
-Update cannot hide a lifecycle change inside the general patch. Active-state changes use the dedicated pause or resume action.
+Specify whether you want to change the schedule, pause the subscription, or resume it, including the effective date. Review the resulting active state and future charge dates before applying the change.
 
 ## Prepare changes in a batch
 
@@ -129,6 +129,8 @@ The proposal card is the approval surface. For an existing record, it can show:
 - human-readable account and category names;
 - pause or resume state transition;
 - deletion guardrail.
+
+Schedule and active-state changes include a preview of the affected billing schedule. Editing those fields in the proposal updates that preview. A metadata-only change, such as a description or category, shows its field changes without a schedule preview.
 
 For deletion, approval removes only the subscription definition. Historical transactions and journal entries remain.
 

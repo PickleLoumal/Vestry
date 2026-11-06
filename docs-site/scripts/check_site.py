@@ -148,6 +148,7 @@ def http_check(docs, base, compare):
     queries = {
         "AI access and sign-in": "/docs/models-and-usage/ai-access",
         "Gmail": "/docs/vestry-intelligence/gmail",
+        "Messages on Mac": "/docs/vestry-intelligence/messages",
         "PDF documents": "/docs/vestry-intelligence/pdf",
         "Spreadsheets": "/docs/vestry-intelligence/spreadsheets",
         "Approval modes": "/docs/vestry-intelligence/approval-modes",

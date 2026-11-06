@@ -1,7 +1,7 @@
 ---
 title: Memory
 description: Read, edit, and organize current knowledge with traceable sources and independent learning preferences.
-lastUpdated: 2026-10-17
+lastUpdated: 2026-11-05
 ---
 
 Memory retains useful preferences, decisions, and personal context across conversations. Its main view contains current knowledge topics, grouped by subject, with a short summary and supporting sources. Current balances and financial status still come from the ledger.
@@ -47,11 +47,17 @@ Default Memory lookup reads current knowledge topics. Original conversation reco
 
 When remembered material informs an answer, inspect **Sources**. Memory, historical conversations, files, and web sources can appear there. Open a Memory source to read its full topic in a source tab and follow its references. A historical source remains historical evidence; it is not a new ledger read.
 
+## Memory activity in Chat
+
+Ask Chat to find a preference, review a source conversation, or organize your Memory. Search and read entries show the relevant conversation or topic; expand an edit to inspect its saved additions and removals. A queued organization request remains pending until the background job publishes its result.
+
+Select **Original conversation** from a topic, revision, or source preview to open the corresponding Chat. The link identifies the source conversation; the excerpt belongs to the revision you are reading.
+
 ## Deletion and backups
 
 Deleting a Chat removes its conversation and associated extraction records, but does not automatically delete every published knowledge topic or independent edit derived from it. Forget the relevant topics separately. Exported backups retain their own lifecycle.
 
-The current user interface manages Memory topics. A retained internal financial profile is separate from these topics; removing its navigation does not prove historical profile data was deleted. Use [Data controls](/docs/account-and-app/privacy-and-backups) for the documented reset and backup boundaries.
+Use [Data controls](/docs/account-and-app/privacy-and-backups) to review workspace reset and backup scope. Deleting a topic, deleting its source conversation, and deleting an exported backup are separate actions.
 
 ## Organization history
 
@@ -64,6 +70,8 @@ Selecting **Organize memory** keeps earlier entries in place while the new run u
 ## Interrupted organization and topic history
 
 Organization retains durable progress so eligible work can recover after an interruption. Request and cost budgets belong to the logical job and survive automatic retries. If a job explicitly stops because its allowance is exhausted, use its supported **Continue** action to grant a fresh allowance; repeated automatic retries do not reset it. Keep Vestry available, inspect the saved job state, and resolve a reported failure before launching duplicate organization work.
+
+When the online AI session expires, organization waits for sign-in to recover. Sign in again and keep Vestry available so the existing job can resume. Waiting for renewed access does not use up that job’s recovery allowance. A provider or gateway outage is reported separately; restore service access before retrying.
 
 Only accepted, published revisions become current knowledge. Failed intermediate edits do not become published topic changes. Topic history reads the corresponding saved version; compare it with the current topic rather than assuming an old revision is today's content.
 

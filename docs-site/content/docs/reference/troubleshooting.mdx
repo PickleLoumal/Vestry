@@ -1,7 +1,7 @@
 ---
 title: Troubleshooting
 description: Diagnose common ledger, chat, approval, import, automation, AI, desktop, and backup problems from the owning layer.
-lastUpdated: 2026-11-01
+lastUpdated: 2026-11-05
 ---
 
 ## Start with the owning record
@@ -114,18 +114,13 @@ Open its run and linked chat. Check instruction, schedule, tools, skills, access
 
 ## An AI feature cannot run
 
-1. confirm the feature is enabled when it has an enable switch;
-2. confirm the model and reasoning mode remain available on that surface;
-3. save the changed settings;
-4. try one small request using a mode shown in the current picker;
-5. inspect **AI usage** for a successful request;
-6. confirm the matching TypeSafe/Jev or DeepSeek key is saved.
+1. Check your internet connection and signed-in Vestry account.
+2. Confirm the feature is enabled and its model and reasoning mode are available.
+3. Save changed supporting-feature settings before retrying.
+4. Restore sign-in if the online session has expired; report a service-configuration error to support.
+5. Try a small read-only request, then inspect its recorded activity in **Analytics**.
 
-Save each credential only in its matching provider field. A deployment fallback used outside an authenticated actor scope does not replace the missing user key for local desktop work.
-
-If the problem began after resetting a feature model, reopen the setting and confirm the resolved provider, model, and reasoning mode. Reset removes the user override and returns the feature to the current catalog default; it should not leave the feature with a blank or incompatible mode. Future supporting requests use their resolved configuration. Internal Memory extraction and consolidation are not user-configurable model rows.
-
-See [AI settings](/docs/models-and-usage/ai-settings) for supporting features. New-chat defaults are in AI models, while the conversation composer selects the next turn’s model. Automation model selection belongs to that Automation.
+Use [AI access](/docs/models-and-usage/ai-access) for session and service errors and [AI troubleshooting](/docs/models-and-usage/troubleshooting) for interrupted requests. New-chat defaults, an existing Chat, supporting features, and Automations each have their own model settings.
 
 ## Backup export or restore fails
 

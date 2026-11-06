@@ -1,7 +1,7 @@
 ---
 title: Troubleshoot transactions
 description: Diagnose missing activity, incorrect totals, transfer problems, and protected records.
-lastUpdated: 2026-10-17
+lastUpdated: 2026-11-05
 ---
 
 Start with the transaction's type, accounts, date, and ownership. These explain most differences between a row, an account balance, and a period summary.
@@ -75,6 +75,12 @@ Use a positive amount and the decimal precision supported by the currency. Do no
 ## Edit or delete is refused
 
 Check row ownership and current version. Subscription charges allow metadata edits and deletion while protecting accounting fields; reconciliation allows deletion but not editing. Card payments, Goal movements, installment-generated rows, and installment source evidence retain their own protections. See [managed transaction permissions](/docs/ledger/transactions/correct-and-protect).
+
+## A Chat answer appears without the expected proposal
+
+Confirm the request’s approval mode. **Ask for approval** and **Approve for me** use proposal cards; **Unlimited** applies supported writes directly. Reopen the same conversation to read its saved result, then check Transactions for the selected account and date.
+
+If the request stopped before proposal creation, continue with the missing information. If the ledger already contains the entry, keep that result and report the missing card with the session and time. A missing card alone does not establish that the transaction failed.
 
 ## A proposal failed during Approve all
 

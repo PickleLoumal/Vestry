@@ -1,10 +1,10 @@
 ---
 title: Privacy policy
 description: How Vestry handles personal data, sensitive financial information, connected services, diagnostics, support, and privacy rights for invited users.
-lastUpdated: 2026-11-01
+lastUpdated: 2026-11-05
 ---
 
-Last updated: **1 November 2026**
+Last updated: **5 November 2026**
 
 This Privacy Policy explains how Vestry handles your personal data and the rights available to you. It applies to the invited-access version of Vestry Desktop, including its features, account verification, connected services, software updates, and user support.
 
@@ -21,7 +21,7 @@ Vestry Desktop distinguishes between two categories of data based on where and h
 Your core ledger and deterministic processing run locally on your Mac. Connected AI, external research, icon loading, feedback, and optional diagnostics have the separate network flows described below. The following information is stored on your device by default:
 
 - **Financial and asset records:** accounts, balances, transactions, transfers, categories, tags, budgets, goals, subscriptions, installments, and credit-card statements.
-- **Files and interaction records:** imported CSV statements, uploaded supporting documents, conversation history, tool-call records, pending Proposals, Evidence chains, verification records, and workflow memory, including Memory and retained internal profile records.
+- **Files and interaction records:** imported CSV statements, uploaded supporting documents, conversation history, tool-call records, pending Proposals, Evidence chains, verification records, and saved personal context and workflow memory.
 - **Configuration and backups:** profile information, timezone, reporting currency, runtime logs, encrypted connected-service credentials, and exported local backup files.
 
 **Financial-institution credentials:** Vestry does not access, obtain, or store your bank or financial-institution login ID, login password, one-time verification code, or transaction password. You create local accounts and records yourself or import them from files.
@@ -50,7 +50,7 @@ Connected AI features send their assembled request context to the selected servi
 When you use AI conversation, financial analysis, transaction classification, or scenario modeling, Vestry sends your instruction, the relevant context from the current conversation, selected ledger excerpts, tool results, and file excerpts to the selected model provider.
 
 - Signed-in Desktop uses Vestry-managed inference. Relevant request context travels from your device through the Vestry service on Cloudflare to its configured model provider. The service authenticates your Vestry account and controls available models and operations. Ledger storage and tool execution remain local, while the assembled AI request is processed remotely.
-- Managed requests can contain your message, selected conversation history, retrieved ledger values, Memory, document text or page images, email content, and tool results needed for the task. Provider access credentials are held by the managed service rather than entered into the current desktop interface.
+- Managed requests can contain your message, selected conversation history, retrieved ledger values, Memory, document text or page images, email and Messages content, and tool results needed for the task. Provider access credentials are held by the managed service rather than entered into the current desktop interface.
 - The configured Cloudflare AI Gateway path records operational metadata including the authenticated account ID, provider, operation, usage, and cost information. Vestry requests that gateway payload logging and gateway response caching be disabled. Those settings do not establish zero retention by every upstream provider.
 - The models and configurations available to you are those shown in the current in-app catalog.
 - Review the selected provider's terms for retention and training restrictions. Deleting a local Chat does not erase a request already received by the service or provider.
@@ -94,6 +94,14 @@ Email previews block remote images until you choose **Load Remote Content**. Loa
 
 Disconnecting removes the local connection and attempts remote token revocation. If revocation is not confirmed, remove Vestry access through **Manage Google access**. Disconnecting does not erase saved conversations, downloaded attachments, or provider records, and it does not undo messages already sent. See [Gmail](/docs/vestry-intelligence/gmail).
 
+## Messages on Mac
+
+Messages is an optional local plugin. With Full Disk Access, Vestry reads the Messages database on your Mac. Contacts permission supports contact-name lookup; sending uses the macOS Messages application and can require Automation permission. Conversation reading decisions and sending permissions are stored locally for the signed-in Vestry user.
+
+Selected message text, sender and conversation identifiers, dates, and images can enter saved Chat/tool records and AI requests when used for a task. Prepared images can remain with the saved conversation. Sending transfers the reviewed recipients, text and attachments to Messages for delivery through its configured service.
+
+Disable the plugin to stop its tools, manage conversation decisions in **Plugins → Messages → Permissions**, and revoke macOS access in System Settings. These controls do not erase saved Chat content or messages already sent. Delete saved conversations and independent copies separately. See [Messages on Mac](/docs/vestry-intelligence/messages).
+
 ## Documents and generated files
 
 PDF reading can extract text and tables locally and use local OCR. Page images and extracted content can be sent to the selected AI service when the task needs them. Spreadsheet processing can read sheet and cell values, write workbooks, recalculate supported formulas locally, and create PDF previews. Relevant cell data and rendered previews can also enter AI context.
@@ -123,8 +131,8 @@ If enabled, Vestry sends de-identified events to Sentry, hosted in the European 
 
 If enabled, Vestry sends technical diagnostic information to Sentry in Germany when the software experiences an error. Diagnostic content is not guaranteed to exclude financial or personal information.
 
-- **Information collected:** account ID and username, original exceptions and cause chains, API error responses, operation history, request and run identifiers, operating-system version, hardware architecture, runtime stage, file paths, and stack traces with source context. Exception text may include business values involved in the failure.
-- **Content boundary:** The current diagnostic conversion does not comprehensively filter fields or free text. API failures can include request context, error responses, and uploaded file bytes. Do not treat enabled crash reporting as a guarantee that financial values, document content, or other sensitive context have been removed.
+- **Information collected:** account ID and username, original exceptions and cause chains, failed analysis commands with exit status and error output, API error responses, operation history, request and run identifiers, operating-system version, hardware architecture, runtime stage, file paths, and stack traces with source context. Exception text may include business values involved in the failure.
+- **Content boundary:** Structured credential fields are filtered from diagnostic payloads. Free text and business context can still contain personal or financial information. API failures can include request context, error responses, and uploaded file bytes. Do not treat enabled crash reporting as a guarantee that financial values, document content, or other sensitive context have been removed.
 
 ## Support and communications
 
@@ -178,7 +186,7 @@ Vestry retains data only for as long as necessary to fulfill the purpose for whi
 Subject to applicable data-protection law, you may have the following rights in relation to your personal data:
 
 1. **Access, correction, and deletion:** You can view, modify, or delete local financial records, conversation history, workflow memory, and imported documents from the app at any time.
-2. **Permissions and connections:** You can manage or disconnect Gmail from Plugins, pause Automations, reset the device identifier, and change analytics or crash-diagnostic preferences in Settings.
+2. **Permissions and connections:** You can manage Gmail connections and Messages permissions from Plugins, pause Automations, reset the device identifier, and change analytics or crash-diagnostic preferences in Settings.
 3. **Data export:** You can export all financial data as an encrypted backup protected by a passphrase you choose.
 4. **Withdrawal of consent:** You may withdraw a previous consent at any time. Withdrawal does not affect processing that was lawful before the withdrawal.
 5. **Data-subject requests and regulatory complaints:** To request access to, correction of, or deletion of cloud account information, or to exercise another applicable right, submit a privacy rights request through the support channel provided with your invitation. Vestry will verify your identity and respond within seven business days. If you are dissatisfied with the response, you may submit a complaint to the data-protection authority in your jurisdiction.
