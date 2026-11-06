@@ -1,172 +1,379 @@
 import {
-  Activity, type ReactNode, type RefCallback, memo, useCallback,
-  useLayoutEffect, useRef, useSyncExternalStore,
+  type ReactNode,
+  type RefCallback,
+  memo,
+  useCallback,
+  useLayoutEffect,
+  useSyncExternalStore,
 } from 'react'
 import { flushSync } from 'react-dom'
 
-type Row = {
-  node: HTMLDivElement
+export type ChatVirtualEntry = {
+  id: number
   turnId: number
-  near: boolean
-  visible: boolean
-  height: number
+  retained?: boolean
+  estimatedHeight?: number
 }
 
-/** One viewport owns row observation, turn retention and navigation geometry. */
+type WindowSnapshot = {
+  entries: readonly ChatVirtualEntry[]
+  indices: readonly number[]
+  offsets: readonly number[]
+  heights: readonly number[]
+  totalHeight: number
+}
+const EMPTY_WINDOW: WindowSnapshot = {
+  entries: [],
+  indices: [],
+  offsets: [],
+  heights: [],
+  totalHeight: 0,
+}
+const OVERSCAN = 2
+
+/** First cell whose bottom is below the viewport's top. */
+export function transcriptRange(
+  offsets: readonly number[],
+  heights: readonly number[],
+  top: number,
+  height: number
+): { start: number; end: number } {
+  let low = 0
+  let high = offsets.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if (offsets[middle] + heights[middle] <= top) low = middle + 1
+    else high = middle
+  }
+  const start = Math.min(low, Math.max(0, offsets.length - 1))
+  low = start
+  high = offsets.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if (offsets[middle] < top + height) low = middle + 1
+    else high = middle
+  }
+  return { start, end: Math.min(offsets.length, Math.max(start + 1, low)) }
+}
+
+/**
+ * Codex's measured-offset window: retain geometry for history, DOM only for
+ * the visible range and explicit interactions. Scroll work visits mounted cells.
+ */
 export class ChatTranscriptViewport {
   private scroll: HTMLDivElement | null = null
-  private rows = new Map<number, Row>()
+  private content: HTMLDivElement | null = null
+  private entries: readonly ChatVirtualEntry[] = []
+  private indexById = new Map<number, number>()
+  private retainedIndices: number[] = []
+  private rows = new Map<number, HTMLDivElement>()
+  private cells = new Map<number, HTMLDivElement>()
+  private measuredHeights = new Map<number, number>()
   private listeners = new Set<() => void>()
-  private rangeObserver: IntersectionObserver | null = null
-  private visibleObserver: IntersectionObserver | null = null
-  private resizeObserver: ResizeObserver | null = null
-  private nearTurns = new Set<number>()
+  private observer: ResizeObserver | null = null
+  private frame: number | null = null
+  private snapshot: WindowSnapshot = EMPTY_WINDOW
   private visibleTurns: ReadonlySet<number> = new Set()
-  private retainedTurns = new Set<number>()
-  private heightChanges = new Map<number, number>()
-  private resizeFrame: number | null = null
-  private anchor: { node: HTMLElement; top: number } | null = null
+  private anchor: { id: number; offset: number } | null = null
+  private revealedId: number | null = null
+  private scrollWidth = 0
+  private contentOffset = 0
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
-    return () => { this.listeners.delete(listener) }
+    return () => {
+      this.listeners.delete(listener)
+    }
   }
-  isNear = (turnId: number) => this.nearTurns.has(turnId) || this.retainedTurns.has(turnId)
+  getWindow = () => this.snapshot
   getVisibleTurns = () => this.visibleTurns
-  private publish() { for (const listener of this.listeners) listener() }
+  private publish() {
+    for (const listener of this.listeners) listener()
+  }
 
   attach = (scroll: HTMLDivElement | null) => {
     if (scroll === this.scroll) return
-    this.rangeObserver?.disconnect()
-    this.visibleObserver?.disconnect()
-    this.resizeObserver?.disconnect()
-    this.scroll?.removeEventListener('focusout', this.releaseFocus)
-    if (this.resizeFrame !== null) cancelAnimationFrame(this.resizeFrame)
-    this.resizeFrame = null
-    this.heightChanges.clear()
+    this.observer?.disconnect()
+    this.scroll?.removeEventListener('scroll', this.onScroll)
+    this.scroll?.removeEventListener('focusout', this.onInteractionChange)
+    document.removeEventListener('selectionchange', this.onInteractionChange)
+    if (this.frame !== null) cancelAnimationFrame(this.frame)
+    this.frame = null
     this.scroll = scroll
     if (!scroll) return
-    this.rangeObserver = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        const row = this.rows.get(Number((entry.target as HTMLElement).dataset.chatMessageId))
-        if (row) row.near = entry.isIntersecting
-      }
-      this.refreshRange()
-    }, { root: scroll, rootMargin: '1000px 0px' })
-    this.visibleObserver = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        const row = this.rows.get(Number((entry.target as HTMLElement).dataset.chatMessageId))
-        if (row) row.visible = entry.isIntersecting
-      }
-      const next = new Set([...this.rows.values()].filter((row) => row.visible).map((row) => row.turnId))
-      if (next.size !== this.visibleTurns.size || [...next].some((id) => !this.visibleTurns.has(id))) {
-        this.visibleTurns = next
-        this.publish()
-      }
-    }, { root: scroll, rootMargin: '-16px 0px 0px' })
-    this.resizeObserver = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const node = entry.target as HTMLElement
-        const id = Number(node.parentElement?.dataset.chatMessageId)
-        const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height
-        if (height > 0) this.heightChanges.set(id, height)
-      }
-      if (this.resizeFrame !== null) return
-      this.resizeFrame = requestAnimationFrame(() => {
-        this.resizeFrame = null
-        for (const [id, height] of this.heightChanges) {
-          const row = this.rows.get(id)
-          if (row) row.height = height
+    this.scrollWidth = scroll.clientWidth
+    this.observer = new ResizeObserver((records) => {
+      let changed = false
+      for (const record of records) {
+        if (record.target === this.scroll) {
+          if (this.scrollWidth !== scroll.clientWidth) {
+            this.scrollWidth = scroll.clientWidth
+            this.measuredHeights.clear()
+            changed = true
+          }
+          continue
         }
-        this.heightChanges.clear()
-      })
+        const id = Number((record.target as HTMLElement).dataset.chatLayoutId)
+        const height = record.borderBoxSize?.[0]?.blockSize ?? record.contentRect.height
+        if (height > 0 && this.measuredHeights.get(id) !== height) {
+          this.measuredHeights.set(id, height)
+          changed = true
+        }
+      }
+      if (changed) {
+        this.captureAnchor()
+        this.rebuildLayout()
+      } else this.refreshWindow()
     })
-    scroll.addEventListener('focusout', this.releaseFocus)
-    for (const row of this.rows.values()) this.observe(row)
+    this.observer.observe(scroll)
+    for (const node of this.cells.values()) this.observer.observe(node)
+    scroll.addEventListener('scroll', this.onScroll, { passive: true })
+    scroll.addEventListener('focusout', this.onInteractionChange)
+    document.addEventListener('selectionchange', this.onInteractionChange)
+    this.refreshWindow()
   }
 
-  private observe(row: Row) {
-    this.rangeObserver?.observe(row.node)
-    this.visibleObserver?.observe(row.node)
-    const body = row.node.firstElementChild
-    if (body) this.resizeObserver?.observe(body)
+  attachContent = (node: HTMLDivElement | null) => {
+    this.content = node
+    this.contentOffset = this.contentTop()
+    this.refreshWindow()
   }
-  register = (id: number, turnId: number, node: HTMLDivElement | null) => {
-    const previous = this.rows.get(id)
-    if (previous) {
-      this.rangeObserver?.unobserve(previous.node)
-      this.visibleObserver?.unobserve(previous.node)
-      if (previous.node.firstElementChild) this.resizeObserver?.unobserve(previous.node.firstElementChild)
+
+  setEntries = (entries: readonly ChatVirtualEntry[]) => {
+    if (entries === this.entries) return
+    this.captureAnchor()
+    this.entries = entries
+    this.indexById = new Map(entries.map((entry, index) => [entry.id, index]))
+    this.retainedIndices = []
+    for (const [index, entry] of entries.entries()) {
+      if (entry.retained) this.retainedIndices.push(index)
     }
-    if (!node) { this.rows.delete(id); return }
-    const row = { node, turnId, near: previous?.near ?? false, visible: previous?.visible ?? false, height: previous?.height ?? 240 }
-    this.rows.set(id, row)
-    this.observe(row)
+    for (const id of this.measuredHeights.keys()) {
+      if (!this.indexById.has(id)) this.measuredHeights.delete(id)
+    }
+    this.rebuildLayout()
   }
-  observeBody = (id: number) => {
-    const row = this.rows.get(id)
-    if (row) this.observe(row)
+
+  private rebuildLayout() {
+    const offsets: number[] = []
+    const heights: number[] = []
+    let totalHeight = 0
+    for (const entry of this.entries) {
+      offsets.push(totalHeight)
+      const height = this.measuredHeights.get(entry.id) ?? entry.estimatedHeight ?? 240
+      heights.push(height)
+      totalHeight += height
+    }
+    this.snapshot = { ...this.snapshot, entries: this.entries, offsets, heights, totalHeight }
+    this.refreshWindow(true)
   }
-  getHeight = (id: number) => this.rows.get(id)?.height ?? 240
-  rememberHeight = (id: number, height: number) => {
-    const row = this.rows.get(id)
-    if (row && height > 0) row.height = height
+
+  private contentTop() {
+    if (!this.scroll || !this.content) return 0
+    return (
+      this.content.getBoundingClientRect().top -
+      this.scroll.getBoundingClientRect().top +
+      this.scroll.scrollTop
+    )
   }
-  retainFocus = (turnId: number) => {
-    this.retainedTurns.add(turnId)
+  private range() {
+    return transcriptRange(
+      this.snapshot.offsets,
+      this.snapshot.heights,
+      Math.max(0, (this.scroll?.scrollTop ?? 0) - this.contentTop()),
+      this.scroll?.clientHeight ?? 800
+    )
   }
-  private releaseFocus = () => {
-    // Focus can move into a portal; an open control still belongs to its turn.
-    queueMicrotask(() => this.refreshRange())
+  private onScroll = () => {
+    // Navigation retention lasts until scrolling reaches the destination.
+    if (this.revealedId !== null) {
+      const index = this.indexById.get(this.revealedId)
+      const range = this.range()
+      if (index === undefined || (index >= range.start && index < range.end)) this.revealedId = null
+    }
+    this.scheduleRefresh()
   }
-  private refreshRange() {
-    const next = new Set([...this.rows.values()].filter((row) => row.near).map((row) => row.turnId))
-    const protectedTurns = new Set<number>()
+  private onInteractionChange = () => {
+    this.scheduleRefresh()
+  }
+  private scheduleRefresh() {
+    if (this.frame !== null) return
+    this.frame = requestAnimationFrame(() => {
+      this.frame = null
+      this.refreshWindow()
+    })
+  }
+  private refreshWindow(force = false) {
+    const { start, end } = this.range()
+    const indices = new Set(this.retainedIndices)
+    for (
+      let index = Math.max(0, start - OVERSCAN);
+      index < Math.min(this.entries.length, end + OVERSCAN);
+      index++
+    ) {
+      indices.add(index)
+    }
     const selection = window.getSelection()
-    const selectionRange = selection && !selection.isCollapsed && selection.rangeCount > 0
-      ? selection.getRangeAt(0) : null
-    for (const row of this.rows.values()) {
-      if (row.node.contains(document.activeElement) || row.node.querySelector('[data-state="open"], [aria-expanded="true"]:focus') || selectionRange?.intersectsNode(row.node)) {
-        next.add(row.turnId)
-        protectedTurns.add(row.turnId)
+    const selectedRange =
+      selection && !selection.isCollapsed && selection.rangeCount > 0
+        ? selection.getRangeAt(0)
+        : null
+    // These are only the currently mounted rows, not the entire transcript.
+    for (const [id, node] of this.rows) {
+      if (
+        node.contains(document.activeElement) ||
+        node.querySelector('[data-state="open"], [aria-expanded="true"]') ||
+        selectedRange?.intersectsNode(node)
+      ) {
+        const index = this.indexById.get(id)
+        if (index !== undefined) indices.add(index)
       }
     }
-    this.retainedTurns = protectedTurns
-    if (next.size === this.nearTurns.size && [...next].every((id) => this.nearTurns.has(id))) return
-    this.captureAnchor()
-    this.nearTurns = next
-    this.publish()
+    if (this.revealedId !== null) {
+      const index = this.indexById.get(this.revealedId)
+      if (index !== undefined) indices.add(index)
+    }
+    const next = [...indices].sort((a, b) => a - b)
+    const visibleTurns = new Set<number>()
+    for (let index = start; index < end; index++) {
+      if (this.entries[index]) visibleTurns.add(this.entries[index].turnId)
+    }
+    const visibilityChanged =
+      visibleTurns.size !== this.visibleTurns.size ||
+      [...visibleTurns].some((id) => !this.visibleTurns.has(id))
+    if (visibilityChanged) this.visibleTurns = visibleTurns
+    if (
+      force ||
+      next.length !== this.snapshot.indices.length ||
+      next.some((index, position) => index !== this.snapshot.indices[position])
+    ) {
+      this.snapshot = { ...this.snapshot, indices: next }
+      this.publish()
+    } else if (visibilityChanged) this.publish()
   }
 
-  private captureAnchor() {
-    if (this.anchor) return
-    const row = [...this.rows.values()].find((row) => row.visible && row.node.firstElementChild?.getBoundingClientRect().height)
-    if (row) this.anchor = { node: row.node, top: row.node.getBoundingClientRect().top }
+  register = (id: number, _turnId: number, node: HTMLDivElement | null) => {
+    if (node) this.rows.set(id, node)
+    else this.rows.delete(id)
+  }
+  registerCell = (id: number, node: HTMLDivElement | null) => {
+    const previous = this.cells.get(id)
+    if (previous) this.observer?.unobserve(previous)
+    if (node) {
+      this.cells.set(id, node)
+      this.observer?.observe(node)
+    } else this.cells.delete(id)
+  }
+
+  /** Preserve the first visible message when loading older history or measuring. */
+  captureAnchor = () => {
+    if (this.anchor || !this.entries.length || !this.scroll) return
+    const { start } = transcriptRange(
+      this.snapshot.offsets,
+      this.snapshot.heights,
+      Math.max(0, this.scroll.scrollTop - this.contentOffset),
+      this.scroll.clientHeight
+    )
+    const entry = this.entries[start]
+    if (entry)
+      this.anchor = {
+        id: entry.id,
+        offset: this.contentOffset + this.snapshot.offsets[start] - this.scroll.scrollTop,
+      }
   }
   restoreAnchor = () => {
     const anchor = this.anchor
     this.anchor = null
-    if (!anchor?.node.isConnected || !this.scroll) return
-    const delta = anchor.node.getBoundingClientRect().top - anchor.top
-    if (Math.abs(delta) > 0.5) this.scroll.scrollTop += delta
+    this.contentOffset = this.contentTop()
+    if (!anchor || !this.scroll) return
+    const index = this.indexById.get(anchor.id)
+    if (index === undefined) return
+    const nextTop = this.contentOffset + this.snapshot.offsets[index] - anchor.offset
+    if (Math.abs(nextTop - this.scroll.scrollTop) > 0.5) this.scroll.scrollTop = nextTop
+    this.refreshWindow()
   }
 
-  /** Materialize the target before the existing smooth/instant navigation runs. */
+  /** Mount a navigation target even when it has never entered the viewport. */
   reveal = (messageId: number) => {
-    const row = this.rows.get(messageId)
-    if (!row) return null
-    if (this.isNear(row.turnId)) return row.node
-    this.captureAnchor()
+    if (!this.indexById.has(messageId)) return null
+    const mounted = this.rows.get(messageId)
+    if (mounted) return mounted
     flushSync(() => {
-      this.nearTurns = new Set([...this.nearTurns, row.turnId])
-      this.publish()
+      this.revealedId = messageId
+      this.refreshWindow()
     })
-    return row.node
+    return this.rows.get(messageId) ?? null
   }
 }
 
+const VirtualCell = memo(function VirtualCell({
+  viewport,
+  id,
+  children,
+}: {
+  viewport: ChatTranscriptViewport
+  id: number
+  children: ReactNode
+}) {
+  const attach = useCallback(
+    (node: HTMLDivElement | null) => viewport.registerCell(id, node),
+    [id, viewport]
+  )
+  // flow-root includes the existing row's top margin in measured cell height.
+  return (
+    <div ref={attach} data-chat-layout-id={id} style={{ display: 'flow-root' }}>
+      {children}
+    </div>
+  )
+})
+
+export function ChatVirtualTranscript({
+  viewport,
+  entries,
+  renderRow,
+}: {
+  viewport: ChatTranscriptViewport
+  entries: readonly ChatVirtualEntry[]
+  renderRow: (entry: ChatVirtualEntry, index: number) => ReactNode
+}) {
+  const snapshot = useSyncExternalStore(viewport.subscribe, viewport.getWindow, viewport.getWindow)
+  useLayoutEffect(() => viewport.setEntries(entries), [entries, viewport])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: compensate only after the new window geometry has committed to DOM.
+  useLayoutEffect(() => viewport.restoreAnchor(), [snapshot, viewport])
+  const children: ReactNode[] = []
+  let previousBottom = 0
+  for (const index of snapshot.indices) {
+    const entry = snapshot.entries[index]
+    if (!entry) continue
+    const top = snapshot.offsets[index]
+    if (top > previousBottom) {
+      children.push(
+        <div key={`gap-${entry.id}`} aria-hidden style={{ height: top - previousBottom }} />
+      )
+    }
+    children.push(
+      <VirtualCell key={entry.id} viewport={viewport} id={entry.id}>
+        {renderRow(entry, index)}
+      </VirtualCell>
+    )
+    previousBottom = top + snapshot.heights[index]
+  }
+  if (snapshot.totalHeight > previousBottom) {
+    children.push(
+      <div key="tail-gap" aria-hidden style={{ height: snapshot.totalHeight - previousBottom }} />
+    )
+  }
+  return <div ref={viewport.attachContent}>{children}</div>
+}
+
 export const ChatViewportRow = memo(function ChatViewportRow({
-  viewport, messageId, turnId, role, className, retained, activeRef, children,
+  viewport,
+  messageId,
+  turnId,
+  role,
+  className,
+  activeRef,
+  children,
 }: {
   viewport: ChatTranscriptViewport
   messageId: number
@@ -177,42 +384,27 @@ export const ChatViewportRow = memo(function ChatViewportRow({
   activeRef?: RefCallback<HTMLDivElement>
   children: ReactNode
 }) {
-  const read = useCallback(() => retained || viewport.isNear(turnId), [retained, turnId, viewport])
-  const visible = useSyncExternalStore(viewport.subscribe, read, read)
-  const body = useRef<HTMLDivElement | null>(null)
-  const visited = useRef(false)
-  const content = useRef(children)
-  if (visible) { visited.current = true; content.current = children }
-  const attach = useCallback((node: HTMLDivElement | null) => {
-    viewport.register(messageId, turnId, node)
-  }, [messageId, turnId, viewport])
-  const attachBody = useCallback((node: HTMLDivElement | null) => {
-    body.current = node
-    activeRef?.(node)
-    viewport.observeBody(messageId)
-  }, [activeRef, messageId, viewport])
-  useLayoutEffect(() => {
-    viewport.restoreAnchor()
-    if (!visible || !body.current) return
-    viewport.rememberHeight(messageId, body.current.getBoundingClientRect().height)
-    viewport.observeBody(messageId)
-    return () => {
-      // ResizeObserver owns live heights; do not measure Activity's hidden DOM.
-      if (body.current && body.current.getBoundingClientRect().height > 0) {
-        viewport.rememberHeight(messageId, body.current.getBoundingClientRect().height)
-      }
-    }
-  }, [messageId, viewport, visible])
+  const attach = useCallback(
+    (node: HTMLDivElement | null) => {
+      viewport.register(messageId, turnId, node)
+    },
+    [messageId, turnId, viewport]
+  )
+  const attachBody = useCallback(
+    (node: HTMLDivElement | null) => {
+      activeRef?.(node)
+    },
+    [activeRef]
+  )
   return (
-    <div ref={attach} data-chat-message-role={role} data-chat-message-id={messageId}
-      data-chat-turn-id={turnId} className={className}
-      style={visible ? undefined : { height: viewport.getHeight(messageId) }}
-      onFocusCapture={() => viewport.retainFocus(turnId)}>
-      {visited.current && (
-        <Activity mode={visible ? 'visible' : 'hidden'}>
-          <div ref={attachBody}>{content.current}</div>
-        </Activity>
-      )}
+    <div
+      ref={attach}
+      data-chat-message-role={role}
+      data-chat-message-id={messageId}
+      data-chat-turn-id={turnId}
+      className={className}
+    >
+      <div ref={attachBody}>{children}</div>
     </div>
   )
 })

@@ -40,8 +40,14 @@ def make_vql_proposal_tool(market_data_provider, proposal_service, workspace=Non
 
     service = LedgerCommandService(market_data_provider, workspace)
 
-    def prepare(arguments, context):
-        from vestry.orchestrator.vql_runtime import write_reference_value
+    async def prepare(arguments, context):
+        from vestry.application.services.ledger_commands.contracts import (
+            SourceBoundCommand,
+        )
+        from vestry.orchestrator.vql_runtime import (
+            resolve_vql_command_source,
+            write_reference_value,
+        )
 
         try:
             command, parameters = service.parse(
@@ -52,18 +58,35 @@ def make_vql_proposal_tool(market_data_provider, proposal_service, workspace=Non
             raise ToolInputContractError(
                 "vql_propose", cause=exc, path_prefix=("parameters",)
             ) from exc
+        source, proof = None, None
+        if isinstance(parameters, SourceBoundCommand):
+            source, proof = await resolve_vql_command_source(
+                parameters.source_result_id, parameters.source_relation, context
+            )
         return PreparedToolArguments(
-            handler_arguments={"command": command, "parameters": parameters},
+            handler_arguments={
+                "command": command,
+                "parameters": parameters,
+                "source": source,
+                "approval_grant_id": context.invocation.auto_approval_grant,
+            },
             snapshot_arguments=arguments,
+            input_proof_refs=(proof.snapshot_id,) if proof is not None else (),
         )
 
     async def propose(arguments):
         context = current_command_request()
         prepared = await service.prepare_validated(
-            arguments["command"], arguments["parameters"], context=context
+            arguments["command"],
+            arguments["parameters"],
+            context=context,
+            source=arguments["source"],
         )
         return await submit_proposal(
-            prepared, proposal_service=proposal_service, context=context
+            prepared,
+            proposal_service=proposal_service,
+            context=context,
+            approval_grant_id=arguments["approval_grant_id"],
         )
 
     return ToolDef(
@@ -91,7 +114,7 @@ def make_vql_proposal_tool(market_data_provider, proposal_service, workspace=Non
             result_kind="approval",
         ),
         catalog=ToolCatalogSpec(
-            contract_version="2",
+            contract_version="3",
             namespace="ledger",
             permission_class="write",
             resource_claims=(ResourceClaim("ledger", access="write"),),

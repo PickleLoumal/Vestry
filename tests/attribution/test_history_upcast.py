@@ -12,13 +12,13 @@ from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import (
     AttributionGraphSnapshot,
     CanonicalQuantity,
-    contextual_claim_text,
-    table_claim_contexts,
     DecimalExpressionDerivationDraft,
     EvidenceDerivationInput,
     EvidenceDraft,
     EvidenceHandle,
     canonical_attribution_graph_hash,
+    contextual_claim_text,
+    table_claim_contexts,
 )
 from vestry.attribution.history import (
     read_persisted_attribution,
@@ -366,8 +366,8 @@ async def test_canonical_context_resolves_stored_frontier_before_runtime_parse()
     from unittest.mock import AsyncMock
 
     from vestry.infrastructure.runtime_store.attribution_records import (
-        snapshot_frontier,
         RECORD_KINDS,
+        snapshot_frontier,
     )
     from vestry.runtime.chat_turn_control import PostgresChatTurnControl
 
@@ -388,17 +388,17 @@ async def test_canonical_context_resolves_stored_frontier_before_runtime_parse()
     )
     snapshot = run.freeze()
     stored = snapshot_frontier(snapshot)
-    row = dict(
-        user_id="user",
-        thread_id="forked-thread",
-        turn_id="stored-run",
-        sequence=1,
-        source_key="rollout:1",
-        source_sequence=1,
-        record_kind="context_marker",
-        context_only=True,
-        created_at=datetime.now(UTC),
-        payload={
+    row = {
+        "user_id": "user",
+        "thread_id": "forked-thread",
+        "turn_id": "stored-run",
+        "sequence": 1,
+        "source_key": "rollout:1",
+        "source_sequence": 1,
+        "record_kind": "context_marker",
+        "context_only": True,
+        "created_at": datetime.now(UTC),
+        "payload": {
             "markerKind": "attribution_frontier",
             "item": {
                 "type": "attribution_frontier",
@@ -406,15 +406,51 @@ async def test_canonical_context_resolves_stored_frontier_before_runtime_parse()
                 "snapshot": stored,
             },
         },
+    }
+
+    from tests.test_context_assembly import _committed_tool_run
+
+    rollout = _committed_tool_run(
+        snapshot.run_id,
+        user="Read cash",
+        answer="Done",
+        call_id="read",
+        output=json.dumps({"ref": snapshot.handles[0].alias}),
     )
+    protocol_rows = [
+        row,
+        *[
+            {
+                **row,
+                "sequence": index + 2,
+                "payload": {"markerKind": record.item_kind, "item": record.event},
+            }
+            for index, record in enumerate(rollout)
+        ],
+    ]
 
     async def fetch(sql, *args):
         if "chat_protocol_records" in sql:
-            return [row]
+            if "record.payload->>'markerKind'" in sql:
+                after, before, kinds = args[3:6]
+                return [
+                    record
+                    for record in protocol_rows
+                    if (after is None or record["sequence"] > after)
+                    and (before is None or record["sequence"] < before)
+                    and (kinds is None or record["payload"]["markerKind"] in kinds)
+                ]
+            return protocol_rows
         assert "rag_attribution_records" in sql
-        assert args[:3] == ("user", "original-session", "stored-run")
+        assert args[0] == "user"
+        assert json.loads(args[1]) == [stored]
         return [
-            {"kind": kind, "ordinal": index, "payload": record.model_dump_json()}
+            {
+                "snapshot_index": 0,
+                "kind": kind,
+                "ordinal": index,
+                "payload": record.model_dump_json(),
+            }
             for kind in RECORD_KINDS
             for index, record in enumerate(getattr(snapshot, kind))
         ]
@@ -431,7 +467,12 @@ async def test_canonical_context_resolves_stored_frontier_before_runtime_parse()
     records = await control.protocol_records(
         user_id="user", thread_id="forked-thread", record_kinds=("context_marker",)
     )
-    restored = AttributionFrontierItem.from_persisted(records[0].payload["item"])
-    assert restored.snapshot == snapshot
-    assert "storage_version" not in records[0].payload["item"]["snapshot"]
+    assert records[0].payload["item"]["snapshot"] == stored
+    from vestry.runtime.loop.context_assembly import CanonicalChatTranscriptStore
+
+    transcript = await CanonicalChatTranscriptStore.from_turn_control(
+        control, "forked-thread", user_id="user"
+    )
+    assert transcript.attribution_frontiers == (snapshot,)
+    assert transcript.attribution_frontiers[0].session_id == "original-session"
     assert row["payload"]["item"]["snapshot"] == stored

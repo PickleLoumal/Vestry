@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import inspect
-import json
 import time
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextvars import ContextVar
@@ -31,6 +31,7 @@ from vestry.orchestrator.tool_outcome import (
     ToolRuntimeFatalError,
     function_call_output,
     permission_payload,
+    serialize_model_output,
 )
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.orchestrator.tool_result_store import (
@@ -203,6 +204,9 @@ class ScheduledTurnResult:
     turn_result_chars: int
 
 
+_UNMATERIALIZED = object()
+
+
 @dataclass(frozen=True, slots=True)
 class _RawToolExecution:
     call: BufferedToolCall
@@ -211,6 +215,25 @@ class _RawToolExecution:
     execution_group: SchedulerExecutionGroup | None = None
     exception: Exception | None = field(default=None, repr=False, compare=False)
     diagnostic_span: Span | None = field(default=None, repr=False, compare=False)
+    _public_output: Any = field(default=_UNMATERIALIZED, repr=False, compare=False)
+    _model_projection: tuple[Any, str] | None = field(
+        default=None, repr=False, compare=False
+    )
+
+    @property
+    def public_output(self) -> Any:
+        if self._public_output is _UNMATERIALIZED:
+            object.__setattr__(self, "_public_output", self.outcome.public_payload())
+        return self._public_output
+
+    @property
+    def model_projection(self) -> tuple[Any, str]:
+        if self._model_projection is None:
+            output = project_tool_model_output(self.public_output, self.call.tool_def)
+            object.__setattr__(
+                self, "_model_projection", (output, serialize_model_output(output))
+            )
+        return self._model_projection
 
 
 class ToolSchedulerV2:
@@ -231,6 +254,46 @@ class ToolSchedulerV2:
         self._max_concurrency = max(1, max_concurrency)
         self._record_discovery_grants = record_discovery_grants
 
+    @staticmethod
+    def can_start_early_read(call: BufferedToolCall) -> bool:
+        # Business read permission alone is insufficient: physical effects are
+        # classified independently, and proposals retain their batch/ask gate.
+        return bool(
+            call.tool_def is not None
+            and call.tool_def.execution_mode is ExecutionMode.READ
+            and call.permission is not None
+            and call.permission.decision in {"allow", "passthrough"}
+            and not _is_proposal_call(call)
+            and all(claim.access != "write" for claim in call.resource_claims)
+        )
+
+    def start_early_read(
+        self,
+        call: BufferedToolCall,
+        *,
+        semaphore: asyncio.Semaphore,
+        preceding: tuple[tuple[BufferedToolCall, asyncio.Task[_RawToolExecution]], ...],
+    ) -> asyncio.Task[_RawToolExecution]:
+        if not self.can_start_early_read(call):
+            raise ValueError(
+                "Only admitted physical reads may start before response completion"
+            )
+
+        async def execute() -> _RawToolExecution:
+            # Preserve resource ordering even while complete calls arrive one
+            # at a time. No result/discovery/budget state is committed here.
+            for prior_call, task in preceding:
+                if _claims_conflict(prior_call, call):
+                    await asyncio.shield(task)
+            async with semaphore:
+                token = set_active_tool_runtime_state(self._tool_runtime_state)
+                try:
+                    return await self._execute_call(call, cancel_on_interrupt=False)
+                finally:
+                    reset_active_tool_runtime_state(token)
+
+        return asyncio.create_task(execute())
+
     async def execute_turn(
         self,
         calls: tuple[BufferedToolCall, ...],
@@ -238,6 +301,7 @@ class ToolSchedulerV2:
         session_id: str | None,
         event_sink: SchedulerEventSink | None = None,
         max_concurrency: int | None = None,
+        early_reads: Mapping[str, asyncio.Task[_RawToolExecution]] | None = None,
     ) -> ScheduledTurnResult:
         cv_token = set_active_tool_runtime_state(self._tool_runtime_state)
         try:
@@ -245,6 +309,7 @@ class ToolSchedulerV2:
                 calls,
                 session_id=session_id,
                 event_sink=event_sink,
+                early_reads=early_reads or {},
                 max_concurrency=(
                     self._max_concurrency
                     if max_concurrency is None
@@ -261,6 +326,7 @@ class ToolSchedulerV2:
         session_id: str | None,
         event_sink: SchedulerEventSink | None,
         max_concurrency: int,
+        early_reads: Mapping[str, asyncio.Task[_RawToolExecution]],
     ) -> ScheduledTurnResult:
         pending_output_map: dict[str, dict[str, Any]] = {}
         pending_permission_requests: list[dict[str, Any]] = []
@@ -466,6 +532,7 @@ class ToolSchedulerV2:
                 session_id=session_id,
                 current_turn_chars=turn_result_chars,
                 has_permission_interrupt=has_upcoming_ask,
+                early_reads=early_reads,
                 event_sink=event_sink,
                 max_concurrency=max_concurrency,
             )
@@ -495,6 +562,7 @@ class ToolSchedulerV2:
         has_permission_interrupt: bool,
         event_sink: SchedulerEventSink | None,
         max_concurrency: int,
+        early_reads: Mapping[str, asyncio.Task[_RawToolExecution]],
     ) -> tuple[list[SchedulerEvent], dict[str, dict[str, Any]], int]:
         ordered_events: list[SchedulerEvent] = []
         output_map: dict[str, dict[str, Any]] = {}
@@ -525,6 +593,7 @@ class ToolSchedulerV2:
             async for raw_result in self._stream_parallel_group(
                 group,
                 has_permission_interrupt=has_permission_interrupt,
+                early_reads=early_reads,
                 execution_groups=execution_groups,
                 ordered_events=ordered_events,
                 session_id=session_id,
@@ -584,6 +653,7 @@ class ToolSchedulerV2:
                     has_permission_interrupt and _interrupt_behavior(call) == "cancel"
                 ),
                 execution_group=execution_groups[call.call_id],
+                early_read=early_reads.get(call.call_id),
             )
             current_turn_chars = self._record_raw_result(
                 raw_result,
@@ -630,7 +700,7 @@ class ToolSchedulerV2:
         outcome = raw_result.outcome
         # One diagnostic per invocation, including handled failures that let the
         # model continue. Keep live exceptions here, outside durable tool data.
-        public_output = outcome.public_payload()
+        public_output = copy.deepcopy(raw_result.public_output)
         canonical_output = public_output if outcome.has_canonical_output else None
         failure_details = {}
         if outcome.kind is not ToolOutcomeKind.SUCCEEDED and isinstance(
@@ -723,18 +793,7 @@ class ToolSchedulerV2:
         if (
             persist_above_chars is not None
             and self._tool_result_store is not None
-            and len(
-                json.dumps(
-                    project_tool_model_output(
-                        public_output,
-                        raw_result.call.tool_def,
-                    ),
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                    default=str,
-                )
-            )
-            > persist_above_chars
+            and len(raw_result.model_projection[1]) > persist_above_chars
         ):
             live_prepared = prepare_tool_result(
                 call_id=raw_result.call.call_id,
@@ -747,6 +806,8 @@ class ToolSchedulerV2:
                 current_turn_chars=0,
                 aggregate_budget_chars=None,
                 summary=summary,
+                model_projection=raw_result.model_projection,
+                original_char_count=len(outcome.serialized_public_payload()),
             )
             event_output = live_prepared.event_output
         result_event = SchedulerToolResult(
@@ -780,7 +841,7 @@ class ToolSchedulerV2:
         prepared_output = prepare_tool_result(
             call_id=raw_result.call.call_id,
             tool_name=raw_result.call.effective_tool_name,
-            output=outcome.public_payload(),
+            output=raw_result.public_output,
             tool_def=raw_result.call.tool_def,
             tool_result_store=self._tool_result_store,
             tool_runtime_state=self._tool_runtime_state,
@@ -788,12 +849,15 @@ class ToolSchedulerV2:
             current_turn_chars=current_turn_chars,
             aggregate_budget_chars=self._aggregate_result_budget_chars,
             summary=summary,
+            model_projection=raw_result.model_projection,
+            original_char_count=len(outcome.serialized_public_payload()),
         )
         next_turn_chars = current_turn_chars + prepared_output.model_char_count
-        output_map[raw_result.call.call_id] = function_call_output(
-            call_id=raw_result.call.call_id,
-            output=prepared_output.model_output,
-        )
+        output_map[raw_result.call.call_id] = {
+            "type": "function_call_output",
+            "call_id": raw_result.call.call_id,
+            "output": prepared_output.serialized_model_output,
+        }
         return next_turn_chars
 
     async def _stream_parallel_group(
@@ -806,6 +870,7 @@ class ToolSchedulerV2:
         session_id: str | None,
         event_sink: SchedulerEventSink | None,
         max_concurrency: int,
+        early_reads: Mapping[str, asyncio.Task[_RawToolExecution]],
     ) -> AsyncIterator[_RawToolExecution]:
         semaphore = asyncio.Semaphore(max_concurrency)
 
@@ -832,6 +897,7 @@ class ToolSchedulerV2:
                         and _interrupt_behavior(call) == "cancel"
                     ),
                     execution_group=execution_groups[call.call_id],
+                    early_read=early_reads.get(call.call_id),
                 )
                 # Publish completion before releasing the execution slot. This
                 # keeps ``tool_start`` truthful and prevents a queued tool from
@@ -861,7 +927,22 @@ class ToolSchedulerV2:
         *,
         cancel_on_interrupt: bool,
         execution_group: SchedulerExecutionGroup | None = None,
+        early_read: asyncio.Task[_RawToolExecution] | None = None,
     ) -> _RawToolExecution:
+        if early_read is not None:
+            if cancel_on_interrupt and not early_read.done():
+                early_read.cancel()
+                await asyncio.gather(early_read, return_exceptions=True)
+                return _RawToolExecution(
+                    call=call,
+                    outcome=ToolOutcome.cancelled(
+                        tool_name=call.effective_tool_name,
+                        execution_mode=ExecutionMode.READ,
+                    ),
+                    duration_ms=0,
+                    execution_group=execution_group,
+                )
+            return replace(await early_read, execution_group=execution_group)
         token = _active_provider_turn.set(call.provider_turn)
         try:
             with (

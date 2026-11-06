@@ -710,7 +710,7 @@ async def test_parallel_display_group_includes_skill_members() -> None:
 
 
 @pytest.mark.asyncio
-async def test_parallel_display_group_preserves_indices_for_skill_members() -> (  # noqa: E501
+async def test_parallel_display_group_preserves_indices_for_skill_members() -> (
     None
 ):
     from vestry.orchestrator.tool_scheduler import (
@@ -1357,3 +1357,39 @@ async def test_tool_scheduler_emits_serial_start_and_result_in_execution_order()
     assert result.events[1].call_id == "call_serial_1"
     assert isinstance(result.events[2], SchedulerToolStart)
     assert result.events[2].call_id == "call_serial_2"
+
+
+@pytest.mark.asyncio
+async def test_result_payload_decodes_once_and_event_mutation_cannot_change_model(
+    monkeypatch,
+):
+    from vestry.orchestrator.tool_outcome import ToolOutcome
+    from vestry.orchestrator.tool_scheduler import SchedulerToolResult, ToolSchedulerV2
+
+    decodes = 0
+    original = ToolOutcome.public_payload
+
+    def counted(self):
+        nonlocal decodes
+        decodes += 1
+        return original(self)
+
+    monkeypatch.setattr(ToolOutcome, "public_payload", counted)
+
+    async def handler(_arguments, *, call_id):
+        assert call_id == "one"
+        return {"rows": [{"amount": 42}], "summary": "read"}
+
+    def mutate_event(event):
+        if isinstance(event, SchedulerToolResult):
+            event.event_output["rows"][0]["amount"] = 999
+
+    result = await ToolSchedulerV2(tool_runtime_state=ToolRuntimeState()).execute_turn(
+        (_buffered_call(index=0, call_id="one", tool_name="read", handler=handler),),
+        session_id="s",
+        event_sink=mutate_event,
+    )
+    assert decodes == 1
+    assert (
+        json.loads(result.pending_tool_outputs[0]["output"])["rows"][0]["amount"] == 42
+    )

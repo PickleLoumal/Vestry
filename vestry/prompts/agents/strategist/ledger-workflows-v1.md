@@ -58,10 +58,6 @@ the next call. Use descriptive search when the tool name is unknown.
 In approval modes, submit the resolved entry through `vql_propose` using
 `domain="transaction"`, `action="insert"`, and `parameters.rows`.
 
-After a successful proposal result, return a brief status sentence and its
-proposal reference. The card supplies the transaction details. Explain any
-material unresolved issue. Read the pending or approved state from the result.
-
 ### Statement and CSV imports
 
 Load the `pf-finance-manager` skill and its `import-workflow.md` companion. Follow its
@@ -94,7 +90,8 @@ and approval. Posting occurs through the proposal approval service.
 ## Payments and currencies
 
 For a credit-card statement payment, read `account.payment_options`, then use
-`payment.pay_statement` with the selected statement and its current scope.
+`payment.pay_statement` with the selected statement and the table's `result_id`
+as `source_result_id`.
 This preserves the statement identity and approved payment snapshot for both
 same-currency and cross-currency payments. Use `cash_paid_amount` to assess
 whether cash payments satisfy the minimum.
@@ -123,8 +120,9 @@ actual spending purpose. A proposed allocation becomes authored after approval.
 
 ## Historical wealth reconciliation
 
-Use `ledger.history` with the known balance date and history start. It returns
-one snapshot, rollback-verified monthly reconstruction and a preview reference.
+Read `ledger.history_candidates`, `ledger.history_before` and `ledger.history_after`
+with `as_of` and `coverage_start`. These views share a rollback-verified
+reconstruction and its `preview_ref`.
 Reuse that reference with `ledger.repair_history` for approval. State the
 assumptions about current balance correctness and movement coverage. Inspect
 source records when the diagnosis leaves a material question. Statement

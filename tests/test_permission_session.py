@@ -390,11 +390,7 @@ async def test_permission_store_isolates_same_call_id_by_actor() -> None:
 @pytest.mark.asyncio
 async def test_permission_session_rejects_pre_continuation_metadata_records() -> None:
     store = InMemoryToolPermissionStore()
-    memory = SimpleNamespace(
-        retrieve_session_history=AsyncMock(
-            return_value=[]
-        )
-    )
+    memory = SimpleNamespace(retrieve_session_history=AsyncMock(return_value=[]))
     session = PermissionSession(store=store, memory_service=memory)
 
     with pytest.raises(KeyError, match="call-perm-1"):
@@ -413,7 +409,7 @@ async def test_permission_session_rejects_pre_continuation_metadata_records() ->
 async def test_private_continuation_persists_decision_and_claims_after_restart() -> (
     None
 ):
-    pending = _pending()
+    pending = _pending(run_id="run-perm-1")
     snapshot = PermissionSession.serialize_pending(pending)
     persisted_snapshot = {
         **snapshot,
@@ -455,7 +451,12 @@ async def test_private_continuation_persists_decision_and_claims_after_restart()
 
     assert resolution.status == "continuation_required"
     first_memory.persist_tool_continuation.assert_awaited_once_with(
-        snapshot=snapshot,
+        snapshot=PermissionSession.serialize_pending(pending, include_history=False),
+        response_histories={
+            "canonical": pending.loop_state.response_items,
+            "initial": pending.loop_state.compaction_initial_input,
+            "native": (),
+        },
         session_id=pending.session_id,
         call_id=pending.call_id,
         user_id="tenant-1",
@@ -828,11 +829,14 @@ async def test_warm_permission_claim_reuses_the_active_intent_lease() -> None:
     assert memory.claim_tool_continuation.await_args.kwargs["lease_id"] == (
         intent_lease_id
     )
-    assert session.claimed_lease_id(
-        session_id=pending.session_id,
-        call_id=pending.call_id,
-        actor=pending.actor,
-    ) == intent_lease_id
+    assert (
+        session.claimed_lease_id(
+            session_id=pending.session_id,
+            call_id=pending.call_id,
+            actor=pending.actor,
+        )
+        == intent_lease_id
+    )
 
 
 @pytest.mark.asyncio
@@ -940,11 +944,14 @@ async def test_failed_durable_completion_retains_the_claim_for_fenced_retry() ->
             user_id="tenant-1",
         )
 
-    assert session.claimed_lease_id(
-        session_id=pending.session_id,
-        call_id=pending.call_id,
-        actor=pending.actor,
-    ) == claim.lease_id
+    assert (
+        session.claimed_lease_id(
+            session_id=pending.session_id,
+            call_id=pending.call_id,
+            actor=pending.actor,
+        )
+        == claim.lease_id
+    )
     await session.complete_pending(
         session_id=pending.session_id,
         call_id=pending.call_id,
@@ -993,7 +1000,5 @@ async def test_claim_failure_propagates_and_discards_local_lease() -> None:
     )
     assert claim is not None
     first_lease = memory.claim_tool_continuation.await_args_list[0].kwargs["lease_id"]
-    second_lease = memory.claim_tool_continuation.await_args_list[1].kwargs[
-        "lease_id"
-    ]
+    second_lease = memory.claim_tool_continuation.await_args_list[1].kwargs["lease_id"]
     assert first_lease != second_lease == claim.lease_id

@@ -1,7 +1,7 @@
 ---
 title: Transactions with Vestry Intelligence
 description: Analyze recent spending and prepare reviewable transaction proposals without bypassing ledger controls.
-lastUpdated: 2026-11-01
+lastUpdated: 2026-11-05
 ---
 
 For execution permissions and review controls, see [Approval modes](/docs/vestry-intelligence/approval-modes).
@@ -43,9 +43,13 @@ Ask Vestry Intelligence to prepare a transaction when:
 
 Include the type, amount, currency, date, description, account, and category when known. For a transfer, include both accounts and the actual received amount when the currencies differ.
 
-If account or category information is missing, Vestry Intelligence can use the same constrained matching foundation as Quick suggestions. The result remains a proposed field for you to review.
+For a simple expense, enter a description and amount and select the paying account with **@**. For example: “Dinner 100” with your card selected. Specify a different date or purchase currency when needed. Vestry uses the selected account, current financial date and relevant transaction history to resolve missing fields together. Ambiguous accounts or categories require a choice.
+
+The proposal shows the resulting amount, currency, account, date, category and tags. Check those fields rather than treating a historical suggestion as a confirmed fact. Ordinary bookkeeping does not require a separate budget analysis; ask for that comparison when you want it.
 
 ## Review the proposal
+
+The card appears in both **Ask for approval** and **Approve for me**. Manual review leaves the item pending; automatic approval can show an applied result. Reopening the conversation reads the same proposal and its saved outcome.
 
 Before approval, inspect:
 

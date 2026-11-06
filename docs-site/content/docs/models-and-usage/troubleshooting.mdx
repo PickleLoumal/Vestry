@@ -1,7 +1,7 @@
 ---
 title: Troubleshoot AI features
 description: Trace a failed AI task to online access, model settings, permissions, usage, or saved results.
-lastUpdated: 2026-11-01
+lastUpdated: 2026-11-05
 ---
 
 Start with the feature that produced the request. Chat, Quick suggestions, Suggested prompts, Memory organization, and Automations can use different models and settings.
@@ -17,6 +17,7 @@ Record the feature, selected model, time, displayed error, and whether the failu
 | Chat works but a supporting task does not | That feature's enable switch and saved model | [Supporting features](/docs/models-and-usage/ai-settings#change-a-supporting-feature) |
 | Suggested prompts remain old | Its own schedule, sources, last result, and failure state | [Suggested prompts](/docs/vestry-intelligence/suggested-prompts) |
 | Gmail cannot read or write | Connection, enabled tools, and Gmail approval settings | [Gmail](/docs/vestry-intelligence/gmail) |
+| Messages cannot read or send | Plugin enabled, macOS access, conversation permissions, and exact recipient | [Messages on Mac](/docs/vestry-intelligence/messages) |
 | A document cannot be read | Source file, supported format, page or cell range, and extraction error | [PDF](/docs/vestry-intelligence/pdf), [Spreadsheets](/docs/vestry-intelligence/spreadsheets) |
 | An Automation fails | Saved model, capabilities, Run, and Attempt | [Automation recovery](/docs/automations/manage-and-troubleshoot) |
 | A tool waits for permission | Requested capability and pending operation | [Permission requests](/docs/vestry-intelligence/chat-history-and-sessions#continue-after-a-permission-request) |
@@ -25,9 +26,15 @@ Record the feature, selected model, time, displayed error, and whether the failu
 
 ## Online access and service failures
 
-For an unavailable online session, restore connectivity and sign in again. An account-access or service-configuration error requires checking the invited account or contacting support. A local model preference cannot enable a service that is unavailable to your account.
+For an unavailable online session, restore connectivity and sign in again. Memory tasks waiting for renewed access can continue from their saved progress. An account-access or service-configuration error requires checking the invited account or contacting support. A local model preference cannot enable a service that is unavailable to your account.
 
 Rate limits, provider outages, and network failures can be temporary. Follow any indicated retry interval. For an oversized request, narrow the page range, source period, or expected output. Keep completed results and avoid repeating writes.
+
+## A stream was interrupted
+
+A recoverable provider interruption can resume within the same turn using completed tool results. When that turn completes, the final answer and proposal state replace the temporary failure display.
+
+If the turn remains failed, inspect completed tool actions and the affected ledger or connected app. Continue only unfinished work. For a persistent **Provider stream failed** message, include the selected model, time and session in a support report so the saved run can be matched to diagnostics.
 
 ## A setting saved but the request looks unchanged
 
@@ -50,7 +57,7 @@ Local **Spend Limit** preferences do not enforce a provider cap. The managed ser
 
 ## A task stopped after doing some work
 
-Check the owning record before retrying: proposal items, transactions, account balances, Gmail drafts or sent messages, published files, Memory revisions, or Automation results. A later failure does not roll back earlier committed work.
+Check the owning record before retrying: proposal items, transactions, account balances, Gmail drafts, sent Messages, published files, Memory revisions, or Automation results. A later failure does not roll back earlier committed work.
 
 For a proposal conflict, inspect the current group and item outcomes. For Unlimited, inspect the execution result and ledger page. For a document job, distinguish a saved file from a successful recalculation or visual check.
 

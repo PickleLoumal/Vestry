@@ -44,6 +44,7 @@ class CommandDefinition:
     parameters: type[BaseModel]
     meaning: str
     result_view: str | None = field(default=None, kw_only=True)
+    result_path: str = field(default="items", kw_only=True)
 
 
 COMMAND_DEFINITIONS = (
@@ -115,6 +116,8 @@ COMMAND_DEFINITIONS = (
         "create",
         InstallmentTermsRequest,
         "Create contractual installment terms with explicit amount and fee bases.",
+        result_view="default",
+        result_path="",
     ),
     CommandDefinition(
         "goal",

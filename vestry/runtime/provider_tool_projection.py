@@ -6,8 +6,9 @@ hashed before a request is exactly the shape later serialized on the wire.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+import json
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from vestry.runtime.json_types import freeze_json_value, thaw_json_value
@@ -28,6 +29,40 @@ class ProviderToolProjection:
                 raise TypeError("provider tool declaration must be a JSON object")
             declarations.append(thawed)
         return declarations
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedProviderTools(Sequence[Mapping[str, Any]]):
+    """One immutable advertised tool set and its already compiled wire view."""
+
+    provider: str | None
+    declarations: tuple[Mapping[str, Any], ...]
+    projection: ProviderToolProjection
+    gemini_vertex: bool = False
+    schema_bytes: int = field(init=False)
+    function_count: int = field(init=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "schema_bytes",
+            len(
+                json.dumps(
+                    self.projection.mutable_declarations(),
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ),
+        )
+        object.__setattr__(
+            self, "function_count", len(_projected_function_names(self.projection))
+        )
+
+    def __len__(self) -> int:
+        return len(self.declarations)
+
+    def __getitem__(self, index: Any) -> Any:
+        return self.declarations[index]
 
 
 @dataclass(frozen=True, slots=True)
@@ -297,6 +332,13 @@ def project_provider_tools(
 ) -> ProviderToolProjection:
     """Return the exact provider request declarations for one tool snapshot."""
 
+    if (
+        isinstance(tools, PreparedProviderTools)
+        and tools.provider == provider
+        and tools.gemini_vertex == gemini_vertex
+    ):
+        return tools.projection
+
     materialized = tuple(tools)
     if provider in {"openai", "chatgpt"}:
         wire_format = "responses"
@@ -451,7 +493,9 @@ def resolve_provider_tool_policy(
 ) -> ProviderToolPolicy:
     """Resolve canonical none/auto/required/specific-function semantics."""
 
-    materialized_tools = tuple(tools)
+    materialized_tools = (
+        tools if isinstance(tools, PreparedProviderTools) else tuple(tools)
+    )
     normalized_choice = _normalize_tool_choice(tool_choice)
 
     if normalized_choice == "none":
@@ -516,6 +560,7 @@ def resolve_provider_tool_policy(
 
 
 __all__ = [
+    "PreparedProviderTools",
     "ProviderToolPolicy",
     "ProviderToolProjection",
     "project_provider_tools",

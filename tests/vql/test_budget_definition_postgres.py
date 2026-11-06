@@ -188,3 +188,73 @@ async def test_budget_period_amount_has_an_owned_duration_for_rate_comparison(
     assert rate.per_unit == "month"
     assert not rate.scenario_id
     assert_proof(result, "rate")
+
+
+async def test_committed_budget_uses_definition_receipts_without_execution_metrics(
+    card_case,
+):
+    from tests.support.vql_projection import inspect_publication
+    from tests.support.vql_publication import NativeRuntime
+    from vestry.application.services.ledger_commands.context import (
+        command_request_scope,
+    )
+    from vestry.application.services.vql_commands import build_command_executor
+    from vestry.attribution.compiler import AnswerAttributor
+    from vestry.attribution.posthoc_verification import verify_answer_snapshot
+
+    provider = card_case["transactions"]._market_data_provider
+    with command_request_scope(session_id="budget-receipt", actor=card_case["owner"]):
+        result = await build_command_executor(provider).execute(
+            {
+                "domain": "budget",
+                "action": "plan",
+                "parameters": {
+                    "scope": "this_month",
+                    "month": TODAY.strftime("%Y-%m"),
+                    "currency": "HKD",
+                    "total_amount": "27000",
+                },
+            }
+        )
+    assert result["committed"] is True
+    assert set(result["items"]) == {
+        "written",
+        "written_categories",
+        "written_tags",
+        "written_leaves",
+    }
+    assert Decimal(
+        scalar_datasets(result)["written"]["rows"][0]["total_amount"]
+    ) == Decimal("27000")
+    assert "fields" not in result["sources"][0]["data"]
+    assert result["sources"][0]["data"]["query_scope"]["ledger_id"] == str(
+        card_case["ledger"]
+    )
+    runtime = NativeRuntime()
+    publication = await runtime.publish(result)
+    snapshot = runtime.run.freeze()
+    assert all(
+        not any(
+            part in item.locator
+            for part in (".progress", ".pace", ".forecast", ".allocation_stats")
+        )
+        for item in snapshot.evidence
+    )
+    items = inspect_publication(publication)["items"]
+    answer = AnswerAttributor.compile_results(
+        references=tuple(item["ref"] for item in items.values()),
+        evidence=snapshot,
+    )
+    assert (
+        verify_answer_snapshot(
+            answer,
+            interaction_id=runtime.run.run_id,
+            source_snapshots=tuple(runtime.proofs),
+        ).status
+        == "passed"
+    )
+    plan = await LedgerBudgetRepository(market_data_provider=provider).get_definition(
+        month=TODAY.strftime("%Y-%m"),
+        as_of_date=TODAY,
+    )
+    assert Decimal(plan["total_amount"]) == Decimal("27000")

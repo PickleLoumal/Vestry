@@ -11,6 +11,38 @@ import {
 describe('ToolPermissionCard.installment', () => {
   beforeEach(setupToolPermissionCardMocks)
 
+  it('renders final date and rounding remainder from the approved schedule', () => {
+    const group = buildInstallmentProposalGroup()
+    Object.assign(group.items[0].current_revision.payload, {
+      currency: 'HKD',
+      amount: 100,
+      total_amount: 100,
+      installment_amount: 33.33,
+      installments_total: 3,
+      start_date: '2026-01-31',
+      frequency: 'monthly',
+    })
+    group.items[0].current_revision.details.schedule = [
+      { sequence: 1, due_date: '2026-01-31', total: '33.33', fee: '0', progress: 'scheduled' },
+      { sequence: 2, due_date: '2026-02-28', total: '33.33', fee: '0', progress: 'scheduled' },
+      { sequence: 3, due_date: '2026-03-31', total: '33.34', fee: '0', progress: 'scheduled' },
+    ]
+    render(<ToolPermissionCard proposalGroup={group} messageId={42} canAct />)
+    const lastPeriod = screen.getByText('Period #3').closest('li') as HTMLElement
+    expect(within(lastPeriod).getByLabelText('33.34 HKD')).toBeInTheDocument()
+    expect(lastPeriod.querySelector('time[datetime="2026-03-31"]')).toBeInTheDocument()
+  })
+
+  it('shows the canonical next due date after recording the first payment', () => {
+    const group = buildInstallmentProposalGroup()
+    group.items[0].current_revision.payload.next_due_date = '2026-09-21'
+    group.items[0].current_revision.payload.first_payment_date = '2026-09-21'
+    group.items[0].current_revision.details.next_due_date = '2026-10-21'
+    const { container } = render(<ToolPermissionCard proposalGroup={group} messageId={42} canAct />)
+    expect(container.querySelector('time[datetime="2026-10-21"]')).toBeInTheDocument()
+    expect(container.querySelector('time[datetime="2026-09-21"]')).not.toBeInTheDocument()
+  })
+
   it('renders installment proposals with display names and without source transaction fields', () => {
     render(
       <ToolPermissionCard
@@ -177,7 +209,7 @@ describe('ToolPermissionCard.installment', () => {
     ).toBeTruthy()
   })
 
-  it('renders ledger card network without masked digits in the installment account row', () => {
+  it('renders the ledger card thumbnail without masked digits in the installment account row', () => {
     const group = buildInstallmentProposalGroup()
     group.items[0].current_revision.details.account_display = 'Pluse HKD'
     group.items[0].current_revision.payload.account_id = 'acct_unionpay'
@@ -197,7 +229,7 @@ describe('ToolPermissionCard.installment', () => {
     expect(screen.getByRole('group', { name: 'Account: Pluse HKD' })).toHaveTextContent('Pluse HKD')
     expect(screen.queryByText('3197')).not.toBeInTheDocument()
     expect(screen.queryByText('••••')).not.toBeInTheDocument()
-    expect(container.querySelector('[data-card-network="unionpay"]')).not.toBeNull()
+    expect(container.querySelector('[data-card-thumbnail] img')).not.toBeNull()
     expect(screen.queryByText(/[*]{4}/)).not.toBeInTheDocument()
   })
 

@@ -18,7 +18,11 @@ def test_file_tool_result_store_persists_preview_and_fetches_views(
             "avg_burn": 12_500,
         },
         "rows": [
-            {"month": "2026-01", "net_cash_flow": -18_200},
+            {
+                "month": "2026-01",
+                "net_cash_flow": -18_200,
+                "literal": '晚餐🍜 "quoted" \\ path\nnext',
+            },
             {"month": "2026-02", "net_cash_flow": -17_950},
         ],
     }
@@ -34,6 +38,7 @@ def test_file_tool_result_store_persists_preview_and_fetches_views(
     )
 
     reference_payload = reference.to_payload()
+    assert "content_hash" not in reference_payload
     assert reference_payload["kind"] == "tool_result_reference"
     assert reference_payload["reference_id"] == reference.reference_id
     assert reference_payload["tool_name"] == "quant_deep_scan"
@@ -215,4 +220,46 @@ def test_runtime_repair_bypasses_success_projection_and_omits_internal_diagnosti
     )
     assert "InternalPrivateType" not in str(
         project_tool_model_output(failure.public_payload(), definition)
+    )
+
+
+def test_default_model_result_budget_preserves_full_financial_rows(tmp_path):
+    import json
+
+    from vestry.orchestrator.tool_result_store import (
+        DEFAULT_MODEL_TOOL_RESULT_CHARS,
+        FileToolResultStore,
+        prepare_tool_result,
+    )
+    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+
+    store = FileToolResultStore(base_dir=tmp_path)
+    output = {"rows": [{"amount": i, "memo": "x" * 100} for i in range(500)]}
+    prepared = prepare_tool_result(
+        call_id="large",
+        tool_name="read",
+        output=output,
+        tool_def=None,
+        tool_result_store=store,
+        tool_runtime_state=ToolRuntimeState(),
+        session_id="s",
+        aggregate_budget_chars=DEFAULT_MODEL_TOOL_RESULT_CHARS,
+        summary="500 real rows",
+    )
+    assert prepared.reference is not None
+    assert prepared.event_output == output
+    assert prepared.model_output["kind"] == "tool_result_reference"
+    artifact = json.loads(Path(prepared.reference.path).read_text())
+    assert artifact["output"] == output
+    assert json.loads(prepared.serialized_model_output) == prepared.model_output
+    identifier = prepared.reference.reference_id
+    assert (
+        store.fetch(session_id="s", reference_id=identifier, view="full")["kind"]
+        == "tool_result_fetch_limit_exceeded"
+    )
+    assert (
+        store.fetch(
+            session_id="s", reference_id=identifier, view="full", select_path="rows.499"
+        )["value"]
+        == output["rows"][499]
     )

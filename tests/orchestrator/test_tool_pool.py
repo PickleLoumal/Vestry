@@ -77,6 +77,51 @@ def test_schema_reuse_preserves_request_selection_and_contract_identity(
         compile_tool_execution_snapshot(ToolRegistry((invalid_permission,)))
 
 
+@pytest.mark.parametrize("provider", ["deepseek", "openai", "chatgpt"])
+def test_prepared_provider_tools_reuse_wire_contract_and_refresh_discovery(
+    provider, monkeypatch
+):
+    from vestry.orchestrator import tool_pool
+    from vestry.runtime.provider_tool_projection import (
+        project_provider_tools,
+        resolve_provider_tool_policy,
+    )
+
+    direct = ToolDef(
+        name="balance_read",
+        input_schema=_closed_input_schema(),
+        handler=_balance_handler,
+        display=_display(),
+    )
+    deferred = replace(
+        direct, name="history_read", catalog=ToolCatalogSpec(exposure="searchable")
+    )
+    snapshot = compile_tool_execution_snapshot(
+        ToolRegistry((direct, deferred)),
+        ToolPoolRequest(provider=provider, mode="chat"),
+    )
+    projection = Mock(wraps=tool_pool.project_provider_tools)
+    monkeypatch.setattr(tool_pool, "project_provider_tools", projection)
+    prepared = snapshot.prepared_provider_tools()
+    assert prepared.projection.declarations is snapshot.wire_tools
+    assert projection.call_count == 0
+    assert project_provider_tools(provider, prepared) is prepared.projection
+    assert (
+        resolve_provider_tool_policy(provider, prepared, "auto").projection
+        is prepared.projection
+    )
+    expanded = snapshot.prepared_provider_tools((deferred.tool_ref,))
+    assert projection.call_count == 1
+    assert {item["name"] for item in expanded} == {"balance_read", "history_read"}
+    assert {item["name"] for item in prepared} == {"balance_read"}
+    assert expanded.schema_bytes > prepared.schema_bytes
+    assert expanded.function_count == 2
+    # A mutable wire request is independent of the compiled execution contract.
+    wire = expanded.projection.mutable_declarations()
+    wire.clear()
+    assert expanded.projection.declarations
+
+
 @pytest.mark.parametrize("slot", ["input", "output"])
 def test_schema_reuse_revalidates_changed_content_and_never_caches_failure(
     slot,

@@ -1,6 +1,7 @@
 # Goal funding operations
 
-Read authoritative state with `vql` relation `goal.definition`. The selected account must
+Read current bindings and funding state with `vql` relation `goal.default`. Read
+`goal.definitions` for definition changes. The selected account must
 belong to this ledger and match the funding-plan currency.
 
 - Creation may include the chosen funding binding in the same proposal. A later

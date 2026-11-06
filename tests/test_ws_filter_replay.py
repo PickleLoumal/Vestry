@@ -646,16 +646,20 @@ async def test_session_state_bootstrap_failure_rejects_subscription() -> None:
             self.closed.append(code)
 
     class _ActorHandle:
-        async def replay_snapshot(self, *, user_id: str):
-            del user_id
+        async def replay_snapshot(self, *, user_id: str, limit: int):
+            del user_id, limit
             return ChatReplaySnapshot(0, ("i1",), None)
 
         async def fetch_replay_pages(
-            self, *, after_seq: int, user_id: str, through_sequence: int
+            self, *, after_seq: int, user_id: str, through_sequence: int,
+            turn_ids: tuple[str, ...] | None,
         ):
-            del after_seq, user_id, through_sequence
+            del after_seq, user_id, through_sequence, turn_ids
             for page in []:
                 yield page
+
+        def transient_notifications(self):
+            return ()
 
         async def active_tip_turn_id(self, *, user_id: str) -> str | None:
             del user_id
@@ -742,7 +746,7 @@ async def test_socket_owner_retrieves_sender_disconnect_before_detaching(monkeyp
             await sender_started.wait()
             raise WebSocketDisconnect(code=1001)
 
-    subscriber = SimpleNamespace(queue=asyncio.Queue())
+    subscriber = SimpleNamespace(queue=asyncio.Queue(), responses=asyncio.Queue())
     actor = SimpleNamespace(attach=Mock(return_value=subscriber), detach=Mock())
     monkeypatch.setattr(
         agents_module, "_accepted_ws_subprotocol", lambda _ws: "vestry.v2"
@@ -807,7 +811,7 @@ async def test_failed_bootstrap_does_not_admit_buffered_mutation(monkeypatch):
         async def close(self, *, code):
             self.closed.append(code)
 
-    subscriber = SimpleNamespace(queue=asyncio.Queue())
+    subscriber = SimpleNamespace(queue=asyncio.Queue(), responses=asyncio.Queue())
     actor = SimpleNamespace(
         attach=Mock(return_value=subscriber),
         detach=Mock(),
@@ -931,7 +935,7 @@ async def test_paged_bootstrap_orders_boundary_before_buffered_live_and_deduplic
     third = record(
         3, "turn_started", {"turn": {"id": "turn-2", "status": "inProgress"}}
     )
-    subscriber = SimpleNamespace(queue=asyncio.Queue())
+    subscriber = SimpleNamespace(queue=asyncio.Queue(), responses=asyncio.Queue())
     visible = AsyncMock(return_value=("turn-1", "turn-2"))
 
     async def pages(**_kwargs):
@@ -951,6 +955,7 @@ async def test_paged_bootstrap_orders_boundary_before_buffered_live_and_deduplic
             return_value=ChatReplaySnapshot(2, ("turn-1",), None)
         ),
         fetch_replay_pages=pages,
+        transient_notifications=lambda: (),
         visible_turn_ids=visible,
         active_turn_id=AsyncMock(return_value="turn-2"),
     )
@@ -1036,7 +1041,7 @@ async def test_bootstrap_lifecycle_stays_at_canonical_watermark(
     control._active[("owner", "thread")] = "next" if next_turn else None
     snapshot = await control.replay_snapshot(user_id="owner", thread_id="thread")
     assert snapshot == ChatReplaySnapshot(1, ("turn",), "turn")
-    subscriber = SimpleNamespace(queue=asyncio.Queue())
+    subscriber = SimpleNamespace(queue=asyncio.Queue(), responses=asyncio.Queue())
     tail = [terminal, admitted] if next_turn else [terminal]
 
     async def pages(**kwargs):
@@ -1070,6 +1075,7 @@ async def test_bootstrap_lifecycle_stays_at_canonical_watermark(
     handle = SimpleNamespace(
         replay_snapshot=AsyncMock(return_value=snapshot),
         fetch_replay_pages=pages,
+        transient_notifications=lambda: (),
         active_turn_id=AsyncMock(side_effect=AssertionError("raw state is ahead")),
         visible_turn_ids=AsyncMock(
             side_effect=AssertionError("raw admission is ahead")

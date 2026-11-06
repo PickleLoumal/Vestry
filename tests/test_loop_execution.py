@@ -335,15 +335,21 @@ async def test_available_skill_catalog_reaches_the_executor_in_each_approval_mod
         return {}
 
     snapshot = compile_tool_execution_snapshot(
-        ToolRegistry(tool_defs=(ToolDef(
-            name="Skill",
-            handler=load,
-            input_schema={
-                "type": "object", "properties": {}, "additionalProperties": False
-            },
-            description_builder="Load a runtime skill.",
-            display=ToolDisplaySpec(capability_kind="query"),
-        ),)),
+        ToolRegistry(
+            tool_defs=(
+                ToolDef(
+                    name="Skill",
+                    handler=load,
+                    input_schema={
+                        "type": "object",
+                        "properties": {},
+                        "additionalProperties": False,
+                    },
+                    description_builder="Load a runtime skill.",
+                    display=ToolDisplaySpec(capability_kind="query"),
+                ),
+            )
+        ),
         request=ToolPoolRequest(unlimited=unlimited),
     )
     captured = {}
@@ -440,7 +446,7 @@ async def test_direct_route_skips_dynamic_context_and_full_tool_schema(
 
 
 @pytest.mark.asyncio
-async def test_preloaded_protocol_is_active_before_first_tool_call(monkeypatch):
+async def test_restored_protocol_is_active_before_first_tool_call(monkeypatch):
     from vestry.orchestrator.tool_runtime_context import (
         reset_active_tool_runtime_state,
         set_active_tool_runtime_state,
@@ -460,10 +466,12 @@ async def test_preloaded_protocol_is_active_before_first_tool_call(monkeypatch):
             token = set_active_tool_runtime_state(self.state)
             try:
                 with skill_invocation_scope(actor="test-actor"):
-                    results.append(await skill_tool_handler({"skill": "fact-citation"}))
+                    results.append(
+                        await skill_tool_handler({"skill": "pf-savings-goals"})
+                    )
                     results.append(
                         await skill_tool_handler(
-                            {"skill": "fact-citation", "args": "reload"}
+                            {"skill": "pf-savings-goals", "args": "reload"}
                         )
                     )
             finally:
@@ -480,7 +488,13 @@ async def test_preloaded_protocol_is_active_before_first_tool_call(monkeypatch):
         tool_registry=_empty_tool_snapshot(),
         system_prompt_builder=lambda **_: "system",
     )
-    await executor(_execution_context())
+    from dataclasses import replace
+
+    context = replace(
+        _execution_context(),
+        tool_runtime_state={"active_skills": ["pf-savings-goals"]},
+    )
+    await executor(context)
     assert results[0]["already_active"] is True
     assert "protocol_markdown" not in results[0]
     assert results[1]["protocol_markdown"]

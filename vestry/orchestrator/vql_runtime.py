@@ -183,6 +183,20 @@ async def resolve_vql_result(result_id, context):
     return (proof.canonical_payload, root.locator.split(".")[1]), bindings, proof
 
 
+async def resolve_vql_command_source(result_id, relation, context):
+    """Bind a proposal to its owned original read, including private control data."""
+    (bundle, name), _bindings, proof = await resolve_vql_result(result_id, context)
+    item = bundle["items"][name]
+    expected = {"domain": relation[0], "view": relation[1]}
+    paths = item.get("source_paths", ())
+    if item.get("relation") != expected or len(paths) != 1:
+        raise ToolInputRepairError(
+            f"Read {relation[0]}.{relation[1]} and use that table's result_id"
+        )
+    source = bundle["sources"][int(paths[0].split(".")[1])]
+    return source["data"], proof
+
+
 def _validation_error(error, *, plan=None, catalog=None):
     errors = error.errors(include_input=False, include_url=False, include_context=False)
     for item in errors:

@@ -29,7 +29,16 @@ import { useGetAiSessionTokenTotalsAiUsageSessionsSessionIdTokensGet } from '@/s
 import type { ChatSuggestion } from '@/shared/api/generated/model'
 import { ACTIVE_CSV_IMPORT_STORAGE_KEY } from '@/shared/userStorage'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { type ComponentProps, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  type ComponentProps,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { useOutletContext } from 'react-router'
 import { toast } from 'sonner'
 import { FollowUpContext } from './AnswerFollowUps'
@@ -39,7 +48,12 @@ import { ChatCsvPreviewProvider } from './ChatCsvPreview'
 import { ChatInput } from './ChatInput'
 import { ChatNavigationRail } from './ChatNavigationRail'
 import { ChatScrollLayoutProvider } from './ChatScrollLayoutContext'
-import { ChatTranscriptViewport, ChatViewportRow } from './ChatTranscriptViewport'
+import {
+  ChatTranscriptViewport,
+  ChatViewportRow,
+  type ChatVirtualEntry,
+  ChatVirtualTranscript,
+} from './ChatTranscriptViewport'
 import { StructuredStrategistRow, mergeProposalGroupsForDisplay } from './StructuredStrategistRow'
 import { SuggestedPrompts, consumeSuggestedPrompt } from './SuggestedPrompts'
 import { ToolPermissionCard } from './ToolPermissionCard'
@@ -47,6 +61,7 @@ import { TranscriptRow } from './TranscriptRow'
 import { useMessageProjection } from './chatMessageProjection'
 import { collectChatSources } from './chatSources'
 import { getStorageItem, resolveTimelineToolPermission, setStorageItem } from './chatStreamUtils'
+import type { ChatTranscriptStore } from './chatTranscriptStore'
 import { type ProposalSource, proposalSource } from './chatWorkspaceFiles'
 import type { ToolPermissionState } from './types'
 import { useChatPageController } from './useChatPageController'
@@ -56,9 +71,16 @@ const PERMISSION_FIELDS = ['role', 'toolPermissions'] as const
 const PROPOSAL_FIELDS = ['id', 'role', 'runTimeline', 'proposalGroups', 'streamComplete'] as const
 const TURN_FIELDS = ['id', 'role'] as const
 
-type MessageRowProps = Omit<ComponentProps<typeof StructuredStrategistRow>, 'showLogo' | 'proposalDecisionSources'> & {
-  proposalDecisionSources: NonNullable<ComponentProps<typeof StructuredStrategistRow>['proposalDecisionSources']>
-  sessionId: string | null
+type MessageRowProps = Omit<
+  ComponentProps<typeof StructuredStrategistRow>,
+  'showLogo' | 'proposalDecisionSources' | 'msg'
+> & {
+  proposalDecisionSources: NonNullable<
+    ComponentProps<typeof StructuredStrategistRow>['proposalDecisionSources']
+  >
+  sessionId: string
+  messageId: number
+  store: ChatTranscriptStore
   transcriptViewport: ChatTranscriptViewport
   index: number
   turnId: number
@@ -68,53 +90,82 @@ type MessageRowProps = Omit<ComponentProps<typeof StructuredStrategistRow>, 'sho
   onEditMessage: ComponentProps<typeof TranscriptRow>['onEditMessage']
 }
 const MessageRow = memo(function MessageRow({
-  msg, sessionId, transcriptViewport, index, turnId, previousRole,
-  latestTurnAnchorIndex, handleActiveMessageRef, dockedToolPermissionCallId,
-  proposalDecisionContainer, proposalDecisionSources, onEditMessage,
-  onApproveProposalGroup, onApproveProposalGroupItem, onRejectProposalGroup, onRejectProposalGroupItem, onEditProposalGroupItem, onFeedback, onToolPermissionDecision, onRegenerate,
+  messageId,
+  store,
+  sessionId,
+  transcriptViewport,
+  index,
+  turnId,
+  previousRole,
+  latestTurnAnchorIndex,
+  handleActiveMessageRef,
+  dockedToolPermissionCallId,
+  proposalDecisionContainer,
+  proposalDecisionSources,
+  onEditMessage,
+  onApproveProposalGroup,
+  onApproveProposalGroupItem,
+  onRejectProposalGroup,
+  onRejectProposalGroupItem,
+  onEditProposalGroupItem,
+  onFeedback,
+  onToolPermissionDecision,
+  onRegenerate,
 }: MessageRowProps) {
+  const subscribe = useCallback(
+    (listener: () => void) => store.subscribeMessage(sessionId, messageId, listener),
+    [store, sessionId, messageId]
+  )
+  const read = useCallback(
+    () => store.getMessage(sessionId, messageId),
+    [store, sessionId, messageId]
+  )
+  const msg = useSyncExternalStore(subscribe, read)
+  if (!msg) return null
   return (
-        <ChatViewportRow
-          key={`${sessionId}:${msg.id}`}
-          viewport={transcriptViewport}
-          messageId={msg.id}
-          role={msg.role}
-          turnId={turnId}
-          retained={index >= (latestTurnAnchorIndex ?? 0) ||
-            msg.toolPermissions?.some((permission) => permission.status === 'pending') === true ||
-            mergeProposalGroupsForDisplay(msg.runTimeline, msg.proposalGroups).some((group) =>
-              proposalDecisionSources.get(group.group_id)?.messageId === msg.id &&
-              group.items.some((item) => item.status === 'pending'))}
-          activeRef={index === latestTurnAnchorIndex ? handleActiveMessageRef : undefined}
-          className={cn(
-            index > 0 &&
-              (msg.role === 'strategist' && previousRole === 'user'
-                ? 'mt-8 md:mt-10'
-                : 'mt-16 md:mt-24')
-          )}
-        >
-            {msg.role === 'strategist' ? (
-              <StructuredStrategistRow
-                msg={msg}
-                dockedToolPermissionCallId={
-                  dockedToolPermissionCallId
-                }
-                proposalDecisionContainer={proposalDecisionContainer}
-                proposalDecisionSources={proposalDecisionSources}
-                onApproveProposalGroup={onApproveProposalGroup}
-                onApproveProposalGroupItem={onApproveProposalGroupItem}
-                onRejectProposalGroup={onRejectProposalGroup}
-                onRejectProposalGroupItem={onRejectProposalGroupItem}
-                onEditProposalGroupItem={onEditProposalGroupItem}
-                onFeedback={onFeedback}
-                onToolPermissionDecision={onToolPermissionDecision}
-                onRegenerate={onRegenerate}
-                showLogo={false}
-              />
-            ) : (
-              <TranscriptRow msg={msg} onEditMessage={onEditMessage} />
-            )}
-        </ChatViewportRow>
+    <ChatViewportRow
+      key={`${sessionId}:${msg.id}`}
+      viewport={transcriptViewport}
+      messageId={msg.id}
+      role={msg.role}
+      turnId={turnId}
+      retained={
+        (latestTurnAnchorIndex !== null && index >= latestTurnAnchorIndex) ||
+        msg.toolPermissions?.some((permission) => permission.status === 'pending') === true ||
+        mergeProposalGroupsForDisplay(msg.runTimeline, msg.proposalGroups).some(
+          (group) =>
+            proposalDecisionSources.get(group.group_id)?.messageId === msg.id &&
+            group.items.some((item) => item.status === 'pending')
+        )
+      }
+      activeRef={index === latestTurnAnchorIndex ? handleActiveMessageRef : undefined}
+      className={cn(
+        index > 0 &&
+          (msg.role === 'strategist' && previousRole === 'user'
+            ? 'mt-8 md:mt-10'
+            : 'mt-16 md:mt-24')
+      )}
+    >
+      {msg.role === 'strategist' ? (
+        <StructuredStrategistRow
+          msg={msg}
+          dockedToolPermissionCallId={dockedToolPermissionCallId}
+          proposalDecisionContainer={proposalDecisionContainer}
+          proposalDecisionSources={proposalDecisionSources}
+          onApproveProposalGroup={onApproveProposalGroup}
+          onApproveProposalGroupItem={onApproveProposalGroupItem}
+          onRejectProposalGroup={onRejectProposalGroup}
+          onRejectProposalGroupItem={onRejectProposalGroupItem}
+          onEditProposalGroupItem={onEditProposalGroupItem}
+          onFeedback={onFeedback}
+          onToolPermissionDecision={onToolPermissionDecision}
+          onRegenerate={onRegenerate}
+          showLogo={false}
+        />
+      ) : (
+        <TranscriptRow msg={msg} onEditMessage={onEditMessage} />
+      )}
+    </ChatViewportRow>
   )
 })
 
@@ -283,6 +334,9 @@ export default function ChatPage({
   }, [csvActionPending, csvImportSession, rememberCsvImportSession])
 
   const {
+    transcriptStore,
+    historyPagination,
+    loadOlderHistory,
     input,
     setInput,
     mentions,
@@ -479,21 +533,25 @@ export default function ChatPage({
 
   const { data: workspaceArtifacts } = useListChatArtifactsAgentsSessionsSessionIdArtifactsGet(
     sessionId ?? '',
-    { query: {
-      queryKey: ['chat-artifacts', me?.id, sessionId],
-      enabled: !!sessionId && !workspaceRunning,
-      networkMode: 'always',
-    } },
+    {
+      query: {
+        queryKey: ['chat-artifacts', me?.id, sessionId],
+        enabled: !!sessionId && !workspaceRunning,
+        networkMode: 'always',
+      },
+    }
   )
 
   const { data: sessionUsage } = useGetAiSessionTokenTotalsAiUsageSessionsSessionIdTokensGet(
     sessionId ?? '',
-    { query: {
-      queryKey: ['chat-session-tokens', me?.id, sessionId],
-      enabled: !!sessionId && !workspaceRunning,
-      staleTime: 0,
-      networkMode: 'always',
-    } },
+    {
+      query: {
+        queryKey: ['chat-session-tokens', me?.id, sessionId],
+        enabled: !!sessionId && !workspaceRunning,
+        staleTime: 0,
+        networkMode: 'always',
+      },
+    }
   )
 
   const pendingQuestion = useMemo(() => {
@@ -599,11 +657,16 @@ export default function ChatPage({
   const [proposalDecisionContainer, setProposalDecisionContainer] = useState<HTMLDivElement | null>(
     null
   )
-  const proposalSourcesRef = useRef(new Map<string, {
-    messageId: number
-    canAct: boolean
-    proposalGroup: ReturnType<typeof mergeProposalGroupsForDisplay>[number]
-  }>())
+  const proposalSourcesRef = useRef(
+    new Map<
+      string,
+      {
+        messageId: number
+        canAct: boolean
+        proposalGroup: ReturnType<typeof mergeProposalGroupsForDisplay>[number]
+      }
+    >()
+  )
   const proposalDecisionSources = useMemo(() => {
     const sources = new Map<
       string,
@@ -630,47 +693,56 @@ export default function ChatPage({
       }
     }
     const previous = proposalSourcesRef.current
-    if (sources.size === previous.size && [...sources].every(([id, source]) => {
-      const before = previous.get(id)
-      return before?.messageId === source.messageId && before.canAct === source.canAct &&
-        before.proposalGroup === source.proposalGroup
-    })) return previous
+    if (
+      sources.size === previous.size &&
+      [...sources].every(([id, source]) => {
+        const before = previous.get(id)
+        return (
+          before?.messageId === source.messageId &&
+          before.canAct === source.canAct &&
+          before.proposalGroup === source.proposalGroup
+        )
+      })
+    )
+      return previous
     proposalSourcesRef.current = sources
     return sources
   }, [proposalMessages])
   const proposalFilesRef = useRef(new Map<number, ProposalSource>())
-  const workspaceFiles = useMemo(
-    () => {
-      const retained = new Map<number, ProposalSource>()
-      const result = [
+  const workspaceFiles = useMemo(() => {
+    const retained = new Map<number, ProposalSource>()
+    const result = [
       ...(workspaceArtifacts ?? []),
       ...proposalMessages.flatMap((message) => {
         if (message.role !== 'strategist') return []
         const candidates = mergeProposalGroupsForDisplay(
-            message.runTimeline,
-            message.proposalGroups
-          ).map((group) => ({
-            ...proposalDecisionSources.get(group.group_id)!,
-            onEditProposalGroupItem: handleEditProposalGroupItem,
-          }))
+          message.runTimeline,
+          message.proposalGroups
+        ).map((group) => ({
+          ...proposalDecisionSources.get(group.group_id)!,
+          onEditProposalGroupItem: handleEditProposalGroupItem,
+        }))
         const before = proposalFilesRef.current.get(message.id)
-        const unchanged = before && before.proposals.length === candidates.length &&
+        const unchanged =
+          before &&
+          before.proposals.length === candidates.length &&
           candidates.every((proposal, index) => {
             const previous = before.proposals[index]
-            return previous.proposalGroup === proposal.proposalGroup &&
-              previous.messageId === proposal.messageId && previous.canAct === proposal.canAct &&
+            return (
+              previous.proposalGroup === proposal.proposalGroup &&
+              previous.messageId === proposal.messageId &&
+              previous.canAct === proposal.canAct &&
               previous.onEditProposalGroupItem === proposal.onEditProposalGroupItem
+            )
           })
         const source = unchanged ? before : proposalSource(message.id, candidates)
         if (source) retained.set(message.id, source)
         return source ? [source] : []
       }),
-      ]
-      proposalFilesRef.current = retained
-      return result
-    },
-    [workspaceArtifacts, proposalMessages, proposalDecisionSources, handleEditProposalGroupItem]
-  )
+    ]
+    proposalFilesRef.current = retained
+    return result
+  }, [workspaceArtifacts, proposalMessages, proposalDecisionSources, handleEditProposalGroupItem])
   const hasPendingQuestion = pendingQuestion !== null
 
   useEffect(() => {
@@ -737,7 +809,12 @@ export default function ChatPage({
   )
 
   const submitToolPermissionDecision = useCallback(
-    async (messageId: number, permission: ToolPermissionState, approved: boolean, answers?: Record<string, string>) => {
+    async (
+      messageId: number,
+      permission: ToolPermissionState,
+      approved: boolean,
+      answers?: Record<string, string>
+    ) => {
       try {
         await handleToolPermissionDecision(messageId, permission, approved, answers)
       } catch (error) {
@@ -780,43 +857,70 @@ export default function ChatPage({
     })
   }, [turnMessages])
   const transcriptViewport = useMemo(() => new ChatTranscriptViewport(), [sessionId])
-  const attachTranscriptViewport = useCallback((node: HTMLDivElement | null) => {
-    scrollContainerRef.current = node
-    transcriptViewport.attach(node)
-  }, [scrollContainerRef, transcriptViewport])
+  const attachTranscriptViewport = useCallback(
+    (node: HTMLDivElement | null) => {
+      scrollContainerRef.current = node
+      transcriptViewport.attach(node)
+    },
+    [scrollContainerRef, transcriptViewport]
+  )
   useEffect(() => {
     transcriptViewport.attach(scrollContainerRef.current)
     return () => transcriptViewport.attach(null)
   }, [scrollContainerRef, transcriptViewport])
 
-  const transcriptRows = useMemo(
+  const transcriptEntries = useMemo<ChatVirtualEntry[]>(
     () =>
-      chatHistory.map((msg, index) => (
-        <MessageRow key={`${sessionId}:${msg.id}`} msg={msg}
-          sessionId={sessionId} transcriptViewport={transcriptViewport}
-          index={index} turnId={messageTurnIds[index] ?? msg.id}
-          previousRole={chatHistory[index - 1]?.role}
-          latestTurnAnchorIndex={latestTurnAnchorIndex}
-          handleActiveMessageRef={handleActiveMessageRef}
-          dockedToolPermissionCallId={pendingQuestion?.permission.callId ?? pendingToolPermission?.permission.callId}
-          proposalDecisionContainer={proposalDecisionContainer}
-          proposalDecisionSources={proposalDecisionSources}
-          onApproveProposalGroup={handleApproveProposalGroup}
-          onApproveProposalGroupItem={handleApproveProposalGroupItem}
-          onRejectProposalGroup={handleRejectProposalGroup}
-          onRejectProposalGroupItem={handleRejectProposalGroupItem}
-          onEditProposalGroupItem={handleEditProposalGroupItem}
-          onFeedback={handleMessageFeedback}
-          onToolPermissionDecision={handleToolPermissionDecision}
-          onRegenerate={handleRegenerate} onEditMessage={handleEditMessage}
-        />
-      )),
+      chatHistory.map((msg, index) => ({
+        id: msg.id,
+        turnId: messageTurnIds[index] ?? msg.id,
+        retained:
+          (latestTurnAnchorIndex !== null && index >= latestTurnAnchorIndex) ||
+          msg.toolPermissions?.some((permission) => permission.status === 'pending') === true ||
+          mergeProposalGroupsForDisplay(msg.runTimeline, msg.proposalGroups).some(
+            (group) =>
+              proposalDecisionSources.get(group.group_id)?.messageId === msg.id &&
+              group.items.some((item) => item.status === 'pending')
+          ),
+      })),
+    [chatHistory, messageTurnIds, latestTurnAnchorIndex, proposalDecisionSources]
+  )
+
+  const renderTranscriptRow = useCallback(
+    (entry: ChatVirtualEntry, index: number) => (
+      <MessageRow
+        key={`${sessionId}:${entry.id}`}
+        messageId={entry.id}
+        store={transcriptStore}
+        sessionId={sessionId}
+        transcriptViewport={transcriptViewport}
+        index={index}
+        turnId={entry.turnId}
+        previousRole={chatHistory[index - 1]?.role}
+        latestTurnAnchorIndex={latestTurnAnchorIndex}
+        handleActiveMessageRef={handleActiveMessageRef}
+        dockedToolPermissionCallId={
+          pendingQuestion?.permission.callId ?? pendingToolPermission?.permission.callId
+        }
+        proposalDecisionContainer={proposalDecisionContainer}
+        proposalDecisionSources={proposalDecisionSources}
+        onApproveProposalGroup={handleApproveProposalGroup}
+        onApproveProposalGroupItem={handleApproveProposalGroupItem}
+        onRejectProposalGroup={handleRejectProposalGroup}
+        onRejectProposalGroupItem={handleRejectProposalGroupItem}
+        onEditProposalGroupItem={handleEditProposalGroupItem}
+        onFeedback={handleMessageFeedback}
+        onToolPermissionDecision={handleToolPermissionDecision}
+        onRegenerate={handleRegenerate}
+        onEditMessage={handleEditMessage}
+      />
+    ),
     [
       chatHistory,
       sessionId,
+      transcriptStore,
       transcriptViewport,
       latestTurnAnchorIndex,
-      messageTurnIds,
       handleActiveMessageRef,
       pendingQuestion?.permission.callId,
       pendingToolPermission?.permission.callId,
@@ -832,6 +936,23 @@ export default function ChatPage({
       handleRegenerate,
       handleEditMessage,
     ]
+  )
+
+  const loadPreviousPage = useCallback(() => {
+    if (!historyPagination.hasMore || historyPagination.isLoading) return
+    void loadOlderHistory(sessionId)
+  }, [
+    historyPagination.hasMore,
+    historyPagination.isLoading,
+    loadOlderHistory,
+    sessionId,
+  ])
+  const handleTranscriptScroll = useCallback(
+    (event: React.UIEvent<HTMLDivElement>) => {
+      handleScroll(event)
+      if (event.currentTarget.scrollTop < 240 && !historyPagination.error) loadPreviousPage()
+    },
+    [handleScroll, loadPreviousPage, historyPagination.error]
   )
 
   const renderComposerStack = ({
@@ -954,7 +1075,9 @@ export default function ChatPage({
                     scale: prefersReducedMotion ? 1 : 0.98,
                   }}
                   animate={{ opacity: 1, scale: 1 }}
-                  exit={prefersReducedMotion ? { opacity: 0, scale: 1 } : { opacity: 0, scale: 0.98 }}
+                  exit={
+                    prefersReducedMotion ? { opacity: 0, scale: 1 } : { opacity: 0, scale: 0.98 }
+                  }
                   transition={{
                     duration: prefersReducedMotion ? 0.12 : 0.2,
                     ease: 'easeInOut',
@@ -1000,9 +1123,7 @@ export default function ChatPage({
             model={modelPreference}
             onModelChange={setModelPreference}
             missionArmed={missionsEnabled && missionArmed}
-            onMissionArmedChange={
-              missionsEnabled ? handleMissionArmedChange : undefined
-            }
+            onMissionArmedChange={missionsEnabled ? handleMissionArmedChange : undefined}
             dropUp
             composerPlaceholderVariant={composerPlaceholderVariant}
             financialMission={activeTurnMission}
@@ -1020,180 +1141,208 @@ export default function ChatPage({
 
   return (
     <FollowUpContext.Provider value={followUpContext}>
-    <ChatCsvPreviewProvider
-      sessionId={sessionId}
-      files={workspaceFiles}
-      sessionTokens={sessionId ? sessionUsage?.total_tokens : 0}
-      sourceEntries={sourceEntries}
-    >
-      <div
-        data-testid="chat-page-surface"
-        className="vestry-compact-typography vestry-chat-typography vestry-text-primary flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background [font-family:var(--font-family-sans)] selection:bg-inverse selection:text-inverse-foreground"
+      <ChatCsvPreviewProvider
+        sessionId={sessionId}
+        files={workspaceFiles}
+        sessionTokens={sessionId ? sessionUsage?.total_tokens : 0}
+        sourceEntries={sourceEntries}
       >
-        <div className="flex min-h-0 flex-1 flex-col">
-          <main
-            ref={attachDropOverlayContainer}
-            data-testid="chat-main-surface"
-            className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
-          >
-            {isSessionHistoryLoading && chatHistory.length === 0 ? (
-              <div className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center">
-                <RunningSpinner className="size-4" />
-              </div>
-            ) : null}
-            {sessionHistoryError ? (
-              <div role="alert" className="mx-auto flex items-center gap-3 px-5 py-3 text-sm text-muted-foreground">
-                <span>{sessionHistoryError}</span>
-                <button type="button" className="text-foreground underline underline-offset-4" onClick={retrySessionHistory}>
-                  Try again
-                </button>
-              </div>
-            ) : null}
-            {isEmptySession ? (
-              /* Suggestions sit outside the centered greeting/composer flow. */
-              <div className="relative flex min-h-0 flex-1 flex-col px-5 tracking-normal md:px-10">
-                <motion.div
-                  initial={prefersReducedMotion ? false : { opacity: 0.92 }}
-                  animate={{ opacity: 1 }}
-                  transition={{
-                    duration: prefersReducedMotion ? 0 : 0.16,
-                    ease: [0.23, 1, 0.32, 1],
-                  }}
-                  className="mx-auto flex min-h-0 w-full max-w-[1180px] flex-1 flex-col overflow-y-auto scrollbar-hide"
+        <div
+          data-testid="chat-page-surface"
+          className="vestry-compact-typography vestry-chat-typography vestry-text-primary flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background [font-family:var(--font-family-sans)] selection:bg-inverse selection:text-inverse-foreground"
+        >
+          <div className="flex min-h-0 flex-1 flex-col">
+            <main
+              ref={attachDropOverlayContainer}
+              data-testid="chat-main-surface"
+              className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
+            >
+              {isSessionHistoryLoading && chatHistory.length === 0 ? (
+                <div className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center">
+                  <RunningSpinner className="size-4" />
+                </div>
+              ) : null}
+              {sessionHistoryError ? (
+                <div
+                  role="alert"
+                  className="mx-auto flex items-center gap-3 px-5 py-3 text-sm text-muted-foreground"
                 >
-                  <div className="flex min-h-full flex-col items-center justify-center py-10 md:py-14">
-                    <h1 className="vestry-type-display vestry-text-primary m-0 text-center [font-family:var(--font-family-sans)]">
-                      {emptyStateGreeting}
-                    </h1>
+                  <span>{sessionHistoryError}</span>
+                  <button
+                    type="button"
+                    className="text-foreground underline underline-offset-4"
+                    onClick={retrySessionHistory}
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : null}
+              {isEmptySession ? (
+                /* Suggestions sit outside the centered greeting/composer flow. */
+                <div className="relative flex min-h-0 flex-1 flex-col px-5 tracking-normal md:px-10">
+                  <motion.div
+                    initial={prefersReducedMotion ? false : { opacity: 0.92 }}
+                    animate={{ opacity: 1 }}
+                    transition={{
+                      duration: prefersReducedMotion ? 0 : 0.16,
+                      ease: [0.23, 1, 0.32, 1],
+                    }}
+                    className="mx-auto flex min-h-0 w-full max-w-[1180px] flex-1 flex-col overflow-y-auto scrollbar-hide"
+                  >
+                    <div className="flex min-h-full flex-col items-center justify-center py-10 md:py-14">
+                      <h1 className="vestry-type-display vestry-text-primary m-0 text-center [font-family:var(--font-family-sans)]">
+                        {emptyStateGreeting}
+                      </h1>
 
-                    <div
-                      className="relative z-[1] mt-8 w-full max-w-[760px]"
-                      onPointerDownCapture={(event) => {
-                        if (event.button === 0 && isComposerInputTarget(event.target)) {
-                          setSuggestionsInteraction({ sessionId })
-                        }
-                      }}
-                      onInputCapture={(event) => {
-                        // Composition and paste need no printable keydown.
-                        if (isComposerInputTarget(event.target)) {
-                          setSuggestionsInteraction({ sessionId })
-                        }
-                      }}
-                      onKeyDownCapture={(event) => {
-                        if (
-                          isComposerInputTarget(event.target) &&
-                          !event.metaKey &&
-                          !event.ctrlKey &&
-                          !event.altKey &&
-                          (event.key.length === 1 ||
-                            ['Backspace', 'Delete', 'ArrowDown'].includes(event.key))
-                        ) {
-                          setSuggestionsInteraction({ sessionId })
-                        }
-                      }}
-                      onKeyUpCapture={(event) => {
-                        // Tab may begin outside this composer. Its keyup records
-                        // keyboard entry without treating autofocus as intent.
-                        if (event.key === 'Tab' && isComposerInputTarget(event.target)) {
-                          setSuggestionsInteraction({ sessionId })
-                        }
-                      }}
-                      onBlurCapture={(event) => {
-                        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-                          setSuggestionsInteraction(null)
-                        }
-                      }}
-                    >
-                      {renderComposerStack({ composerPlaceholderVariant: 'welcome' })}
-                      {!hasPendingQuestion ? (
-                        <div className="absolute inset-x-0 top-full px-3 pt-5 sm:px-5">
-                          <SuggestedPrompts
-                            key={sessionId}
-                            onSelect={applySuggestedTask}
-                            visible={Boolean(
-                              suggestionsInteraction && suggestionsInteraction.sessionId === sessionId
-                            )}
-                            paused={Boolean(input.trim())}
-                          />
-                        </div>
-                      ) : null}
-                    </div>
-                  </div>
-                </motion.div>
-              </div>
-            ) : (
-              /* ACTIVE SESSION */
-              <>
-                <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                  <div className="relative min-h-0 flex-1 min-w-0">
-                    <div
-                      aria-hidden="true"
-                      data-app-shell-main-content-top-fade="full-bleed"
-                      className="cw-chat-top-fade"
-                    />
-
-                    <ChatNavigationRail
-                      key={sessionId ?? 'new-session'}
-                      messages={chatHistory}
-                      scrollContainerRef={scrollContainerRef}
-                      onNavigate={handleNavigationJump}
-                      viewport={transcriptViewport}
-                    />
-                    {/* Sources live in the workspace panel; the transcript stays visible. */}
-                    <div
-                      ref={attachTranscriptViewport}
-                      onScroll={handleScroll}
-                      onWheel={handleTranscriptScrollIntent}
-                      onTouchMove={handleTranscriptScrollIntent}
-                      onPointerDown={handleTranscriptScrollIntent}
-                      data-chat-scroll-container
-                      className="absolute inset-0 z-[1] overflow-y-auto scrollbar-hide [overflow-anchor:none]"
-                    >
-                      <ChatScrollLayoutProvider coordinator={scrollLayoutCoordinator}>
-                        <div ref={scrollViewportContentRef} className="px-8 pt-12 md:px-16">
-                          <div
-                            ref={scrollContentRef}
-                            data-chat-navigation-content
-                            className="mx-auto w-full max-w-3xl"
-                            style={{
-                              paddingBottom: `calc(${composerReservePx}px + env(safe-area-inset-bottom))`,
-                            }}
-                          >
-                            <div>{transcriptRows}</div>
-                            <div ref={messagesEndRef} />
+                      <div
+                        className="relative z-[1] mt-8 w-full max-w-[760px]"
+                        onPointerDownCapture={(event) => {
+                          if (event.button === 0 && isComposerInputTarget(event.target)) {
+                            setSuggestionsInteraction({ sessionId })
+                          }
+                        }}
+                        onInputCapture={(event) => {
+                          // Composition and paste need no printable keydown.
+                          if (isComposerInputTarget(event.target)) {
+                            setSuggestionsInteraction({ sessionId })
+                          }
+                        }}
+                        onKeyDownCapture={(event) => {
+                          if (
+                            isComposerInputTarget(event.target) &&
+                            !event.metaKey &&
+                            !event.ctrlKey &&
+                            !event.altKey &&
+                            (event.key.length === 1 ||
+                              ['Backspace', 'Delete', 'ArrowDown'].includes(event.key))
+                          ) {
+                            setSuggestionsInteraction({ sessionId })
+                          }
+                        }}
+                        onKeyUpCapture={(event) => {
+                          // Tab may begin outside this composer. Its keyup records
+                          // keyboard entry without treating autofocus as intent.
+                          if (event.key === 'Tab' && isComposerInputTarget(event.target)) {
+                            setSuggestionsInteraction({ sessionId })
+                          }
+                        }}
+                        onBlurCapture={(event) => {
+                          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                            setSuggestionsInteraction(null)
+                          }
+                        }}
+                      >
+                        {renderComposerStack({ composerPlaceholderVariant: 'welcome' })}
+                        {!hasPendingQuestion ? (
+                          <div className="absolute inset-x-0 top-full px-3 pt-5 sm:px-5">
+                            <SuggestedPrompts
+                              key={sessionId}
+                              onSelect={applySuggestedTask}
+                              visible={Boolean(
+                                suggestionsInteraction &&
+                                  suggestionsInteraction.sessionId === sessionId
+                              )}
+                              paused={Boolean(input.trim())}
+                            />
                           </div>
-                          <div ref={tailSpacerRef} aria-hidden />
-                        </div>
-                      </ChatScrollLayoutProvider>
+                        ) : null}
+                      </div>
+                    </div>
+                  </motion.div>
+                </div>
+              ) : (
+                /* ACTIVE SESSION */
+                <>
+                  <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                    <div className="relative min-h-0 flex-1 min-w-0">
+                      <div
+                        aria-hidden="true"
+                        data-app-shell-main-content-top-fade="full-bleed"
+                        className="cw-chat-top-fade"
+                      />
+
+                      <ChatNavigationRail
+                        key={sessionId ?? 'new-session'}
+                        messages={chatHistory}
+                        scrollContainerRef={scrollContainerRef}
+                        onNavigate={handleNavigationJump}
+                        viewport={transcriptViewport}
+                      />
+                      {/* Sources live in the workspace panel; the transcript stays visible. */}
+                      <div
+                        ref={attachTranscriptViewport}
+                        onScroll={handleTranscriptScroll}
+                        onWheel={handleTranscriptScrollIntent}
+                        onTouchMove={handleTranscriptScrollIntent}
+                        onPointerDown={handleTranscriptScrollIntent}
+                        data-chat-scroll-container
+                        className="absolute inset-0 z-[1] overflow-y-auto scrollbar-hide [overflow-anchor:none]"
+                      >
+                        <ChatScrollLayoutProvider coordinator={scrollLayoutCoordinator}>
+                          <div ref={scrollViewportContentRef} className="px-8 pt-12 md:px-16">
+                            <div
+                              ref={scrollContentRef}
+                              data-chat-navigation-content
+                              className="mx-auto w-full max-w-3xl"
+                              style={{
+                                paddingBottom: `calc(${composerReservePx}px + env(safe-area-inset-bottom))`,
+                              }}
+                            >
+                              <div>
+                                {historyPagination.hasMore && (
+                                  <button
+                                    type="button"
+                                    className="mb-6 text-sm text-muted-foreground"
+                                    disabled={historyPagination.isLoading}
+                                    onClick={loadPreviousPage}
+                                  >
+                                    {historyPagination.isLoading
+                                      ? 'Loading earlier messages…'
+                                      : historyPagination.error
+                                        ? 'Retry loading earlier messages'
+                                        : 'Load earlier messages'}
+                                  </button>
+                                )}
+                                <ChatVirtualTranscript
+                                  viewport={transcriptViewport}
+                                  entries={transcriptEntries}
+                                  renderRow={renderTranscriptRow}
+                                />
+                              </div>
+                              <div ref={messagesEndRef} />
+                            </div>
+                            <div ref={tailSpacerRef} aria-hidden />
+                          </div>
+                        </ChatScrollLayoutProvider>
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-[50] isolate flex flex-col items-center px-8 md:px-16 pb-4 pt-20">
-                  <div
-                    data-testid="chat-composer-background"
-                    className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-background via-background/95 to-transparent"
-                    aria-hidden
-                  />
-                  {renderComposerStack({
-                    reserveRef: handleComposerReserveRef,
-                    showInput: true,
-                  })}
-                </div>
-              </>
-            )}
-          </main>
+                  <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-[50] isolate flex flex-col items-center px-8 md:px-16 pb-4 pt-20">
+                    <div
+                      data-testid="chat-composer-background"
+                      className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-background via-background/95 to-transparent"
+                      aria-hidden
+                    />
+                    {renderComposerStack({
+                      reserveRef: handleComposerReserveRef,
+                      showInput: true,
+                    })}
+                  </div>
+                </>
+              )}
+            </main>
+          </div>
+          {csvImportSession ? (
+            <CsvImportWorkspace
+              open={csvWorkspaceOpen}
+              session={csvImportSession}
+              onOpenChange={setCsvWorkspaceOpen}
+              onSessionChange={rememberCsvImportSession}
+            />
+          ) : null}
         </div>
-        {csvImportSession ? (
-          <CsvImportWorkspace
-            open={csvWorkspaceOpen}
-            session={csvImportSession}
-            onOpenChange={setCsvWorkspaceOpen}
-            onSessionChange={rememberCsvImportSession}
-          />
-        ) : null}
-      </div>
-    </ChatCsvPreviewProvider>
+      </ChatCsvPreviewProvider>
     </FollowUpContext.Provider>
   )
 }

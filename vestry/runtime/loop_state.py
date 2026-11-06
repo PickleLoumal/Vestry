@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_serializer, field_validator
 
 from vestry.runtime.contracts import RuntimeModel
+from vestry.runtime.transcript_items import ModelRolloutItem
 
 LOOP_STATE_SCHEMA_VERSION = 16
 LOOP_USAGE_KEYS = (
@@ -41,9 +42,15 @@ class ResponsesLoopState(RuntimeModel):
     compaction_initial_input: tuple[dict[str, Any], ...]
     compaction_prefill: CompactionPrefill | None
     resolved_max_tool_calls: int | None = Field(ge=0)
-    response_items: tuple[dict[str, Any], ...]
+    response_items: tuple[ModelRolloutItem, ...]
     empty_response_count: int = Field(ge=0)
     visible_evidence_ids: tuple[str, ...]
+
+    @field_serializer("response_items")
+    def _serialize_response_items(
+        self, items: tuple[ModelRolloutItem, ...]
+    ) -> list[dict[str, Any]]:
+        return [item.model_dump(mode="json", exclude_none=True) for item in items]
 
     @field_validator(
         "compaction_initial_input",

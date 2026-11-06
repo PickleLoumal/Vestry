@@ -114,16 +114,17 @@ class RuntimeOperation(TypedDict):
     """JSON Schema: properties maps argument names to schemas; required lists
     mandatory arguments. Local $defs resolve references within this document.
     """
-    columns: dict[str, dict[str, Any]]
+    columns: NotRequired[dict[str, dict[str, Any]]]
     """Maps each result field name directly to its schema and financial meaning."""
-    default_columns: list[str]
-    grain: list[str]
+    default_columns: NotRequired[list[str]]
+    grain: NotRequired[list[str]]
     meaning: str
     view: NotRequired[str]
     action: NotRequired[str]
     effect: NotRequired[str]
     effect_when_present: NotRequired[str]
     execution: NotRequired[str]
+    tool: NotRequired[Literal["vql_propose"]]
     temporal_basis: NotRequired[str]
     relational_fields: NotRequired[list[str]]
     results: NotRequired[dict[str, dict[str, Any]]]

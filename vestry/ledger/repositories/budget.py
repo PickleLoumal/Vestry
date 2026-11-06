@@ -630,27 +630,6 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 as_of_date=as_of_date,
             )
 
-    async def get_recent_allocation_averages(
-        self,
-        *,
-        month: str,
-        months: int = 3,
-    ) -> dict[str, Any]:
-        """Return trailing complete-month spend averages for categories and tags."""
-        stats = await self.get_recent_allocation_stats(month=month, months=months)
-        return {
-            "months": stats["months"],
-            "currency": stats["currency"],
-            "category_allocations": [
-                {"category_id": row["category_id"], "amount": row["amount"]}
-                for row in stats["category_allocations"]
-            ],
-            "tag_allocations": [
-                {"tag": row["tag"], "amount": row["amount"]}
-                for row in stats["tag_allocations"]
-            ],
-        }
-
     async def get_recent_allocation_stats(
         self,
         *,
@@ -838,25 +817,20 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         )
         return rows
 
-    async def _budgetable_root_categories(
-        self, *, session, ledger_id
-    ) -> list[Row]:
+    async def _budgetable_root_categories(self, *, session, ledger_id) -> list[Row]:
         return (
-            (
-                await session.execute(
-                    select(CategoryModel.__table__)
-                    .where(
-                        CategoryModel.ledger_id == ledger_id,
-                        CategoryModel.parent_id.is_(None),
-                        CategoryModel.type == "expense",
-                        CategoryModel.is_budgetable.is_(True),
-                        CategoryModel.archived_at.is_(None),
-                    )
-                    .order_by(CategoryModel.created_at.asc(), CategoryModel.name.asc())
+            await session.execute(
+                select(CategoryModel.__table__)
+                .where(
+                    CategoryModel.ledger_id == ledger_id,
+                    CategoryModel.parent_id.is_(None),
+                    CategoryModel.type == "expense",
+                    CategoryModel.is_budgetable.is_(True),
+                    CategoryModel.archived_at.is_(None),
                 )
+                .order_by(CategoryModel.created_at.asc(), CategoryModel.name.asc())
             )
-            .all()
-        )
+        ).all()
 
     async def _resolve_plan_rows(self, *, session, ledger_id, month: str):
         plans = await self._resolve_plan_rows_for_months(
@@ -1111,9 +1085,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                     (await read_session.execute(category_query)).all()
                 )
         else:
-            all_categories = list(
-                (await session.execute(category_query)).all()
-            )
+            all_categories = list((await session.execute(category_query)).all())
         category_by_id = {row.id: row for row in all_categories}
 
         for row in plan_rows:

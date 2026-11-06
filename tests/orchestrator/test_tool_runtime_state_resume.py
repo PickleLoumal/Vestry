@@ -16,7 +16,6 @@ def _sample_result_ref(*, reference_id: str = "tr_123") -> dict[str, object]:
         "tool_name": "tool_search",
         "call_id": "call_search_1",
         "path": f"/tmp/tool-results/{reference_id}.json",
-        "content_hash": "abc123",
         "size_bytes": 2048,
         "created_at": "2026-03-31T00:00:00+00:00",
         "summary": "Discovered search results",
@@ -248,15 +247,8 @@ async def test_turn_coordinator_merges_tool_state_from_committed_interactions() 
         "automation_finalization": newer_finalization,
     }
     memory = SimpleNamespace(
-        retrieve_session_history=AsyncMock(
-            return_value=[
-                SimpleNamespace(
-                    interaction_metadata={"tool_runtime_state": recent_state}
-                ),
-                SimpleNamespace(
-                    interaction_metadata={"tool_runtime_state": older_state}
-                ),
-            ]
+        retrieve_session_tool_runtime_states=AsyncMock(
+            return_value=[recent_state, older_state]
         ),
     )
     coordinator = TurnCoordinator(

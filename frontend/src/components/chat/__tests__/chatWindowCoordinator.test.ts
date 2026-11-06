@@ -3,6 +3,33 @@ import { describe, expect, it, vi } from 'vitest'
 import { ChatWindowCoordinator } from '../chatWindowCoordinator'
 
 describe('ChatWindowCoordinator', () => {
+  it('does not serialize a permission decision behind an older-history read', async () => {
+    const owner = new ChatWindowCoordinator()
+    const follower = new ChatWindowCoordinator()
+    await owner.bindActor('actor-history-read')
+    await follower.bindActor('actor-history-read')
+    let finishHistory!: () => void
+    let beganHistory!: () => void
+    const began = new Promise<void>((resolve) => { beganHistory = resolve })
+    owner.setIntentHandler(async (_threadId, intent) => {
+      if (intent.kind === 'history-page') {
+        beganHistory()
+        await new Promise<void>((resolve) => { finishHistory = resolve })
+        return 'history'
+      }
+      return 'permission-resolved'
+    })
+    await owner.ensureThreadRole('thread-history-read')
+    await follower.ensureThreadRole('thread-history-read')
+    const history = follower.requestIntent('thread-history-read', { kind: 'history-page', payload: { beforeSequence: 50 } })
+    await began
+    await expect(follower.requestIntent('thread-history-read', { kind: 'tool-permission', payload: {} })).resolves.toBe('permission-resolved')
+    finishHistory()
+    await expect(history).resolves.toBe('history')
+    owner.dispose()
+    follower.dispose()
+  })
+
   it('forwards forced recovery to the elected owner snapshot provider', async () => {
     const owner = new ChatWindowCoordinator()
     const follower = new ChatWindowCoordinator()

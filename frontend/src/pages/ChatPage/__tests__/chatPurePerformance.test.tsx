@@ -1,179 +1,298 @@
-import { readFileSync } from 'node:fs'
-import { runInNewContext } from 'node:vm'
-import { resolve } from 'node:path'
-import ts from 'typescript'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter } from 'react-router'
 import { act, cleanup, render } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createClientTextAnswer } from '@vestry/runtime-contracts'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AttributedAnswerRenderer } from '@/components/widgets/AttributedAnswerRenderer'
+import { createRevealProjection } from '@/components/widgets/answerRevealProjection'
+import type { CanonicalChatNotification, ChatTurnWire } from '@/shared/api/ws'
 import { ChatTranscriptStore } from '../chatTranscriptStore'
 import { mergeRunTimelineItems } from '../chatStreamUtils'
 import { createMessageProjection } from '../chatMessageProjection'
-import { createRevealProjection } from '@/components/widgets/answerRevealProjection'
-import { AttributedAnswerRenderer } from '@/components/widgets/AttributedAnswerRenderer'
-import type { AttributedAnswerSource } from '@/components/widgets/AttributedAnswerRenderer'
 import type { ChatMessage, RunTimelineItem } from '../types'
-import type { CanonicalChatNotification } from '@/shared/api/ws'
-import { ChatTranscriptStore as BeforeStore } from '../../../../../artifacts/chat-pure-performance-20261012/reference/chatTranscriptStore'
-import { mergeRunTimelineItems as beforeMerge } from '../../../../../artifacts/chat-pure-performance-20261012/reference/chatStreamUtils'
-import { AttributedAnswerRenderer as BeforeRenderer } from '../../../../../artifacts/chat-pure-performance-20261012/reference/AttributedAnswerRenderer'
-import { answer } from '../../../../../artifacts/chat-pure-performance-20261012/reference/answerFixture'
-import { flow, canonicalTurn } from '../../../../../artifacts/chat-pure-performance-20261012/reference/streamFixture'
 
-afterEach(() => { cleanup(); vi.useRealTimers() })
-const plain = (value: unknown) => JSON.parse(JSON.stringify(value))
-const observableCheckpoint = (value: unknown) => JSON.parse(JSON.stringify(value, (key, item) => {
-  // Projector ownership/order indexes are additive recovery metadata. The
-  // differential still compares every observable row, cursor and publication.
-  if (['projectionVersion', 'materializationId', 'turnRows', 'detachedTurns', 'itemFirstSequence', 'timelineFirstSequence'].includes(key)) return undefined
-  return item
-}))
+beforeEach(() =>
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+  )
+)
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
 
-describe('pure performance: differential behavior against saved worktree', () => {
-  it.each(['completed', 'interrupted', 'failed'] as const)('preserves every publication/time, checkpoint and replay on %s', (status) => {
-    vi.useFakeTimers()
-    vi.setSystemTime(1_800_000_000_000)
-    const before = new BeforeStore()
-    const after = new ChatTranscriptStore()
-    const published = [[], []] as unknown[][]
-    const stores = [before, after]
-    for (const store of stores) { store.beginReplay('thread-1'); store.completeReplay('thread-1', 0) }
-    stores.forEach((store, index) => store.subscribe(() => published[index].push({ at: Date.now(), state: plain(store.getSnapshot('thread-1')) })))
-    let seq = 0
-    const send = (event: CanonicalChatNotification) => {
-      seq += 1
-      for (const store of stores) store.ingestCanonical('thread-1', event, seq)
-      expect(plain(after.getSnapshot('thread-1'))).toEqual(plain(before.getSnapshot('thread-1')))
+const turn = (status: ChatTurnWire['status']): CanonicalChatNotification => ({
+  type: status === 'inProgress' ? 'turn/started' : 'turn/completed',
+  threadId: 'thread',
+  turn: {
+    id: 'turn',
+    items: [],
+    itemsView: 'full',
+    error: null,
+    status,
+    startedAt: 1,
+    completedAt: status === 'inProgress' ? null : 2,
+    durationMs: status === 'inProgress' ? null : 1000,
+  },
+})
+const start: CanonicalChatNotification[] = [
+  turn('inProgress'),
+  {
+    type: 'item/started',
+    threadId: 'thread',
+    turnId: 'turn',
+    startedAtMs: 1,
+    item: {
+      type: 'userMessage',
+      id: 'user',
+      clientId: null,
+      content: [{ type: 'text', text: 'Question' }],
+    },
+  },
+  {
+    type: 'item/started',
+    threadId: 'thread',
+    turnId: 'turn',
+    startedAtMs: 2,
+    item: {
+      type: 'agentMessage',
+      id: 'answer',
+      text: '',
+      phase: 'final_answer',
+    },
+  },
+]
+const commentary = (index: number, text = `${index}`): RunTimelineItem => ({
+  kind: 'commentary',
+  itemId: `c${index}`,
+  phase: 'commentary',
+  text,
+  completedAtMs: null,
+})
+
+describe('production transcript and render performance contracts', () => {
+  it.each(['completed', 'interrupted', 'failed'] as const)(
+    'keeps canonical live, replay and replica outcomes equivalent on %s',
+    (status) => {
+      vi.useFakeTimers()
+      const live = new ChatTranscriptStore(),
+        replay = new ChatTranscriptStore(),
+        follower = new ChatTranscriptStore()
+      live.reset('thread')
+      const events = [...start]
+      for (let index = 0; index < 180; index++)
+        events.push({
+          type: 'item/agentMessage/delta',
+          threadId: 'thread',
+          turnId: 'turn',
+          itemId: 'answer',
+          delta: `${index} `,
+        })
+      events.push(turn(status))
+      const published = vi.fn()
+      live.subscribeSession('thread', published)
+      events.forEach((event, index) => {
+        live.ingestCanonical('thread', event, index + 1)
+        vi.advanceTimersByTime(1)
+      })
+      vi.runAllTimers()
+      const snapshot = live.getSnapshot('thread')
+      expect(snapshot).toMatchObject({
+        isProcessing: false,
+        activeRunId: null,
+        lastRunOutcome: status,
+      })
+      expect(snapshot.messages.map((row) => row.role)).toEqual(['user', 'strategist'])
+      expect(snapshot.messages[1].content).toBe(
+        Array.from({ length: 180 }, (_, index) => `${index} `).join('')
+      )
+      expect(published.mock.calls.length).toBeLessThan(events.length / 2)
+      replay.beginReplay('thread')
+      events.forEach((event, index) => replay.ingestCanonical('thread', event, index + 1))
+      replay.completeReplay('thread', events.length)
+      expect(replay.getSnapshot('thread')).toEqual(snapshot)
+      follower.importReplica('thread', live.exportReplica('thread'))
+      expect(follower.getSnapshot('thread')).toEqual(snapshot)
+      for (const store of [live, replay, follower]) store.clearAll()
     }
-    flow().slice(0, 6).forEach(send)
-    send({ type: 'item/started', threadId: 'thread-1', turnId: 'turn-1', startedAtMs: 2,
-      item: { type: 'agentMessage', id: 'commentary-perf', phase: 'commentary', text: '', status: 'inProgress' } } as CanonicalChatNotification)
-    for (let index = 0; index < 180; index += 1) {
-      send({ type: 'item/agentMessage/delta', threadId: 'thread-1', turnId: 'turn-1', itemId: 'commentary-perf', delta: ` ${index}` } as CanonicalChatNotification)
-      if (index % 9 === 0) send({ ...flow()[3], delta: ' reasoning' } as CanonicalChatNotification)
-      if (index % 11 === 0) send({ ...flow()[5], delta: ' answer' } as CanonicalChatNotification)
-      if (index % 17 === 0) {
-        expect(observableCheckpoint(after.exportReplica('thread-1'))).toEqual(observableCheckpoint(before.exportReplica('thread-1')))
-      }
-      vi.advanceTimersByTime(index % 5)
-    }
-    send(canonicalTurn('turn/completed', status))
-    vi.runAllTimers()
-    expect(published[1]).toEqual(published[0])
-    const follower = new ChatTranscriptStore()
-    const beforeFollower = new BeforeStore()
-    follower.importReplica('thread-1', after.exportReplica('thread-1'))
-    beforeFollower.importReplica('thread-1', before.exportReplica('thread-1'))
-    expect(plain(follower.getSnapshot('thread-1'))).toEqual(plain(beforeFollower.getSnapshot('thread-1')))
-    expect(follower.getSnapshot('thread-1').messages).not.toHaveLength(0)
-    beforeFollower.clearAll()
-    for (const store of stores) store.clearAll()
-    follower.clearAll()
-  })
+  )
 
-  it('preserves batch folding, removal, work matching, permissions and duplicate key semantics', () => {
-    const item = (index: number): RunTimelineItem => ({ kind: 'commentary', itemId: `c${index}`, phase: 'commentary', text: `${index}`, completedAtMs: null })
-    let before: RunTimelineItem[] = Array.from({ length: 1000 }, (_, i) => item(i))
-    let after = before
+  it('preserves positions, immutable inputs, removal and terminal work state during batch folding', () => {
+    const original = Array.from({ length: 1000 }, (_, index) => commentary(index))
+    let result = original
     const special = [
       { kind: 'thinking', itemId: 't', text: 'visible', completedAtMs: null },
       { kind: 'thinking', itemId: 't', text: '', completedAtMs: 2 },
-      { kind: 'work_activity', itemId: 'start', activityKey: 'analysis', status: 'started', metadata: { a: 1 } },
-      { kind: 'work_activity', itemId: 'finish', activityKey: 'analysis', status: 'completed', metadata: { b: 2 } },
+      {
+        kind: 'work_activity',
+        itemId: 'analysis',
+        activityKey: 'analysis',
+        status: 'started',
+        metadata: { a: 1 },
+      },
+      {
+        kind: 'work_activity',
+        itemId: 'analysis',
+        activityKey: 'analysis',
+        status: 'completed',
+        metadata: { b: 2 },
+      },
       { kind: 'context_compaction', itemId: 'compact', status: 'completed' },
       { kind: 'context_compaction', itemId: 'compact', status: 'started' },
     ] as RunTimelineItem[]
-    for (let round = 0; round < 30; round += 1) {
-      const batch = [...Array.from({ length: 33 }, (_, i) => ({ ...item((i * 53 + round) % 1000), text: `update${round}-${i}` })), ...special]
-      before = beforeMerge(before, batch)
-      after = mergeRunTimelineItems(after, batch)
-      expect(after).toEqual(before)
+    for (let round = 0; round < 30; round++) {
+      const batch = Array.from({ length: 33 }, (_, index) =>
+        commentary((index * 53 + round) % 1000, `update${round}-${index}`)
+      )
+      result = mergeRunTimelineItems(result, [...batch, ...special])
+      expect(result.slice(0, 1000).map((item) => ('itemId' in item ? item.itemId : ''))).toEqual(
+        original.map((item) => ('itemId' in item ? item.itemId : ''))
+      )
+      for (const update of batch)
+        expect(result.find((item) => 'itemId' in item && item.itemId === update.itemId)).toBe(
+          update
+        )
+      expect(result.some((item) => item.kind === 'thinking')).toBe(false)
+      expect(result.find((item) => item.kind === 'work_activity')).toMatchObject({
+        status: 'completed',
+        metadata: { a: 1, b: 2 },
+      })
+      expect(result.find((item) => item.kind === 'context_compaction')).toMatchObject({
+        status: 'completed',
+      })
     }
-    const duplicates = [item(1), item(1), item(2)]
-    expect(mergeRunTimelineItems(duplicates, [item(1)])).toEqual(beforeMerge(duplicates, [item(1)]))
-    expect(duplicates[0].text).toBe('1')
+    expect(original[0]).toEqual(commentary(0))
+    const duplicate = commentary(1)
+    expect(
+      mergeRunTimelineItems([commentary(1), duplicate, commentary(2)], [commentary(1, 'updated')])
+    ).toEqual([commentary(1, 'updated'), duplicate, commentary(2)])
   })
 
-  it('reduces actual timeline key visits without changing the merged result', () => {
-    const measure = (merge: typeof mergeRunTimelineItems) => {
-      let reads = 0
-      const items = Array.from({ length: 1000 }, (_, index) => ({
-        kind: 'commentary', phase: 'commentary', text: 'before', completedAtMs: null,
-        get itemId() { reads += 1; return `item-${index}` },
-      })) as RunTimelineItem[]
-      const updates = Array.from({ length: 33 }, (_, index) => ({
-        kind: 'commentary', phase: 'commentary', itemId: 'item-999', text: `after${index}`, completedAtMs: null,
-      })) as RunTimelineItem[]
-      const result = merge(items, updates)
-      return { reads, result }
-    }
-    const before = measure(beforeMerge)
-    const after = measure(mergeRunTimelineItems)
-    expect(after.result).toEqual(before.result)
-    expect(after.reads).toBeLessThan(before.reads / 10)
-    console.info('timeline-key-visits', JSON.stringify({ before: before.reads, after: after.reads }))
+  it('visits timeline keys once per batch instead of rescanning historical prefixes for each delta', () => {
+    let reads = 0
+    const items = Array.from({ length: 1000 }, (_, index) => ({
+      ...commentary(index),
+      get itemId() {
+        reads++
+        return `c${index}`
+      },
+    })) as RunTimelineItem[]
+    const updates = Array.from({ length: 33 }, (_, index) => commentary(999, `after${index}`))
+    const result = mergeRunTimelineItems(items, updates)
+    expect(result[999]).toEqual(commentary(999, 'after32'))
+    expect(result[0]).toBe(items[0])
+    expect(reads).toBeLessThan(1500)
+    // Negative control: the previous per-event findIndex shape visits 33,000 keys.
+    reads = 0
+    for (const update of updates)
+      items.findIndex((item) => 'itemId' in item && item.itemId === update.itemId)
+    expect(reads).toBe(33000)
   })
 
   it('keeps derivations stable for text-only updates and invalidates actual dependencies', () => {
     const select = createMessageProjection(['id', 'role', 'toolPermissions'] as const)
-    const message = { id: 1, role: 'strategist', content: 'one', toolPermissions: [] } as unknown as ChatMessage
+    const message = {
+      id: 1,
+      role: 'strategist',
+      content: 'one',
+      toolPermissions: [],
+    } as unknown as ChatMessage
     const first = select([message])
     expect(select([{ ...message, content: 'two' }])).toBe(first)
-    const changed = select([{ ...message, toolPermissions: [{}] } as ChatMessage])
-    expect(changed).not.toBe(first)
+    expect(select([{ ...message, toolPermissions: [{}] } as ChatMessage])).not.toBe(first)
     expect(select([])).toEqual([])
     expect(select([message])).toEqual(first)
   })
 
-  it('preserves every clipping cursor including zero-width nodes while avoiding repeated suffix walks', () => {
-    const source = readFileSync(resolve('../artifacts/chat-pure-performance-20261012/baseline/frontend/src/components/widgets/AttributedAnswerRenderer.tsx'), 'utf8')
-    const chunk = source.slice(source.indexOf('const takeVisible ='), source.indexOf('const initialRevealState ='))
-    const context = { LIVE_EVIDENCE_MARKER: /\[(value|cite):([^\]\n]+)\]/gi, evidenceDisplayValue: (value: { display_value?: string } | undefined) => value?.display_value ?? '' }
-    const clip = runInNewContext(ts.transpileModule(`${chunk}\nclipCanonicalBlocksWithBudget`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context)
-    const blocks = [...answer.document.blocks,
-      { type: 'paragraph', inlines: [{ type: 'hard_break' }, { type: 'evidence_value', evidence_id: 'empty' }] },
-      { type: 'table', header: [{ inlines: [{ type: 'text', text: 'head' }] }], rows: [[{ inlines: [{ type: 'soft_break' }, { type: 'text', text: 'body' }] }]] },
+  it('preserves clipping boundaries and zero-width nodes without repeatedly walking unseen suffixes', () => {
+    type Block = { text: string; structural?: boolean }
+    const blocks: Block[] = [
+      { text: 'hello' },
+      { text: '', structural: true },
+      { text: 'world' },
+      { text: '', structural: true },
     ]
-    const evidence = new Map([['empty', { display_value: '' }]])
-    const sizes = new Map([['cg_cash', 1]])
-    const optimized = createRevealProjection(blocks, (block, budget) => clip([block], evidence, sizes, budget)[0] ?? null)
-    for (const cursor of [...Array.from({ length: 200 }, (_, i) => i), 0, 1, 70, 13]) {
-      expect(plain(optimized(cursor))).toEqual(plain(clip(blocks, evidence, sizes, { remaining: cursor })))
+    const clip = (block: Block, budget: { remaining: number }) => {
+      const text = block.text.slice(0, budget.remaining)
+      budget.remaining -= text.length
+      return text || block.structural ? { ...block, text } : null
+    }
+    const optimized = createRevealProjection(blocks, clip)
+    for (const cursor of [0, 1, 5, 6, 10, 100, 0, 7]) {
+      const budget = { remaining: cursor }
+      expect(optimized(cursor)).toEqual(blocks.map((block) => clip(block, budget)).filter(Boolean))
     }
     let visits = 0
-    const many = createRevealProjection(Array.from({ length: 10000 }, () => 'x'.repeat(100)), (value, budget) => {
-      visits += 1
-      const result = value.slice(0, budget.remaining)
-      budget.remaining -= result.length
-      return result || null
-    })
+    const many = createRevealProjection(
+      Array.from({ length: 10000 }, () => 'x'.repeat(100)),
+      (value, budget) => {
+        visits++
+        const result = value.slice(0, budget.remaining)
+        budget.remaining -= result.length
+        return result || null
+      }
+    )
     many(12)
     visits = 0
     expect(many(24)).toEqual(['x'.repeat(24)])
     expect(visits).toBe(1)
   })
 
-  it('preserves rendered structure and styles at the same reveal times and preview/canonical boundary', () => {
-    const capture = (Renderer: typeof AttributedAnswerRenderer) => {
-      vi.useFakeTimers()
-      vi.setSystemTime(1_800_000_000_000)
-      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}><MemoryRouter>{children}</MemoryRouter></QueryClientProvider>
-      const preview = (markdown: string): AttributedAnswerSource => ({ kind: 'preview', itemId: 'same-answer', revealOrigin: 'live', markdown, liveEvidence: [] })
-      const markdown = `## Cash runway\n\nAvailable cash is **HKD 40,000**.\n\n> - Keep six months liquid.\n\n| A | B |\n|---|---|\n| one | two |\n\n${'More text. '.repeat(40)}`
-      const ui = render(<Renderer source={preview(markdown)} />, { wrapper })
-      const snapshots: string[] = []
-      const sample = () => snapshots.push(ui.container.innerHTML.replace(/«[^»]+»/g, 'ID').replace(/radix-[^" ]+/g, 'RADIX'))
-      sample()
-      for (const ms of [16, 16, 32, 64, 128]) { act(() => vi.advanceTimersByTime(ms)); sample() }
-      ui.rerender(<Renderer source={preview(`${markdown}\n\nTail`)} />)
-      act(() => vi.advanceTimersByTime(16)); sample()
-      ui.rerender(<Renderer source={{ kind: 'canonical', itemId: 'same-answer', revealOrigin: 'live', ...answer }} />)
-      sample()
-      for (const ms of [16, 32, 128, 1000]) { act(() => vi.advanceTimersByTime(ms)); sample() }
-      ui.unmount(); client.clear(); vi.clearAllTimers(); vi.useRealTimers()
-      return snapshots
-    }
-    expect(capture(AttributedAnswerRenderer)).toEqual(capture(BeforeRenderer))
+  it('keeps one styled answer surface through preview, full canonical publication and remount', () => {
+    vi.useFakeTimers()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const text = 'Available cash is HKD 40,000. Keep six months liquid.'
+    const answer = createClientTextAnswer({
+      text,
+      documentId: 'answer-doc',
+      runId: 'turn',
+      sessionId: 'thread',
+    })
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    )
+    const ui = render(
+      <AttributedAnswerRenderer
+        source={{
+          kind: 'preview',
+          itemId: 'answer',
+          revealOrigin: 'live',
+          markdown: text,
+          liveEvidence: [],
+        }}
+      />,
+      { wrapper }
+    )
+    const surface = ui.container.querySelector('[data-answer-item="answer"]')!
+    const classes = surface.className
+    for (const ms of [16, 16, 32, 64, 128]) act(() => vi.advanceTimersByTime(ms))
+    ui.rerender(
+      <AttributedAnswerRenderer
+        source={{ kind: 'canonical', itemId: 'answer', revealOrigin: 'live', ...answer }}
+      />
+    )
+    act(() => vi.advanceTimersByTime(5000))
+    expect(ui.container.querySelectorAll('[data-answer-item="answer"]')).toHaveLength(1)
+    expect(ui.container.querySelector('[data-answer-item="answer"]')).toBe(surface)
+    expect(surface).toHaveClass(...classes.split(' ').filter(Boolean))
+    expect(surface).toHaveTextContent(text)
+    ui.unmount()
+    const remount = render(
+      <AttributedAnswerRenderer
+        source={{ kind: 'canonical', itemId: 'answer', revealOrigin: 'immediate', ...answer }}
+      />,
+      { wrapper }
+    )
+    expect(remount.container.querySelector('[data-answer-item="answer"]')).toHaveTextContent(text)
+    client.clear()
   })
 })

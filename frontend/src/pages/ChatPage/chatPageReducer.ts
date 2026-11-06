@@ -1,10 +1,10 @@
-import {
-  type AnswerDocument,
-  type AttributionGraphSnapshot,
-  type MaterializedToolEvidence,
-} from '@vestry/runtime-contracts'
 import type { PostHocVerificationRecord } from '@/shared/api/posthocVerification'
 import type { ArtifactPayload } from '@/shared/api/streaming'
+import type {
+  AnswerDocument,
+  AttributionGraphSnapshot,
+  MaterializedToolEvidence,
+} from '@vestry/runtime-contracts'
 import {
   appendThinkingSteps,
   mergeRunTimelineItems,
@@ -82,7 +82,11 @@ export type ChatPageAction =
     }
   | { type: 'commit_assistant_error'; messageId: number; errorMessage: string }
   | { type: 'settle_run_timeline_tools'; messageId: number; summary: string }
-  | { type: 'mark_stream_complete'; messageId: number; outcome?: 'completed' | 'failed' | 'interrupted' }
+  | {
+      type: 'mark_stream_complete'
+      messageId: number
+      outcome?: 'completed' | 'failed' | 'interrupted'
+    }
   | {
       /**
        * Merge the `session_state` sidecar frame (VES-168 a-session-state) into
@@ -99,14 +103,44 @@ export type ChatPageAction =
       postHocVerifications: Record<string, PostHocVerificationRecord>
     }
 
-const appendMessage = (state: ChatHistoryState, message: ChatMessage): ChatHistoryState => [
-  ...state,
-  message,
-]
+// A replay owns its unpublished array. Reuse the ordinary reducer while building
+// it, then publish one immutable array at the boundary instead of copying every
+// historical prefix once per event.
+const drafts = new WeakSet<ChatHistoryState>()
+export const createChatHistoryDraft = (): ChatHistoryState => {
+  const state: ChatHistoryState = []
+  drafts.add(state)
+  return state
+}
+export const finishChatHistoryDraft = (state: ChatHistoryState): ChatHistoryState => {
+  drafts.delete(state)
+  return state.slice()
+}
+
+export const insertChatHistoryMessage = (
+  state: ChatHistoryState,
+  message: ChatMessage,
+  at = state.length
+): ChatHistoryState => {
+  const next = drafts.has(state) ? state : state.slice()
+  next.splice(at, 0, message)
+  const indexes = messageIndexes.get(state)
+  if (indexes && drafts.has(state)) {
+    for (let position = at; position < next.length; position++)
+      indexes.set(next[position].id, position)
+  }
+  const clients = clientIndexes.get(state)
+  if (clients && drafts.has(state) && message.clientUserMessageId)
+    clients.set(message.clientUserMessageId, message.id)
+  return next
+}
+
+const appendMessage = insertChatHistoryMessage
 
 // Point updates preserve order/IDs, so their immutable arrays share one index.
 // Structural edits fall through to a new index; duplicate IDs retain first-match semantics.
 const messageIndexes = new WeakMap<ChatHistoryState, Map<number, number>>()
+const clientIndexes = new WeakMap<ChatHistoryState, Map<string, number>>()
 const messageIndex = (state: ChatHistoryState) => {
   let index = messageIndexes.get(state)
   if (!index) {
@@ -120,7 +154,28 @@ const messageIndex = (state: ChatHistoryState) => {
   return index
 }
 
-const updateMessageById = (
+export const getChatHistoryClientMessage = (state: ChatHistoryState, clientId: string) => {
+  let clients = clientIndexes.get(state)
+  if (!clients) {
+    clients = new Map()
+    for (const row of state)
+      if (row.clientUserMessageId && !clients.has(row.clientUserMessageId))
+        clients.set(row.clientUserMessageId, row.id)
+    clientIndexes.set(state, clients)
+  }
+  const id = clients.get(clientId)
+  return id === undefined ? undefined : getChatHistoryMessage(state, id)
+}
+
+export const getChatHistoryMessageIndex = (state: ChatHistoryState, messageId: number) =>
+  messageIndex(state).get(messageId)
+
+export const getChatHistoryMessage = (state: ChatHistoryState, messageId: number) => {
+  const index = messageIndex(state).get(messageId)
+  return index === undefined ? undefined : state[index]
+}
+
+export const updateMessageById = (
   state: ChatHistoryState,
   messageId: number,
   updater: (message: ChatMessage) => ChatMessage
@@ -130,9 +185,12 @@ const updateMessageById = (
   if (index < 0) return state
   const nextMessage = updater(state[index])
   if (nextMessage === state[index]) return state
-  const nextState = state.slice()
+  const nextState = drafts.has(state) ? state : state.slice()
   nextState[index] = nextMessage
   if (nextMessage.id === state[index].id) messageIndexes.set(nextState, indexes)
+  const clients = clientIndexes.get(state)
+  if (clients && nextMessage.clientUserMessageId === state[index].clientUserMessageId)
+    clientIndexes.set(nextState, clients)
   return nextState
 }
 
@@ -572,9 +630,10 @@ export const chatPageReducer = (
           answerRevealOrigin: 'immediate',
           // Only a successful canonical outcome resolves retry notifications.
           // Settling an orphan replay tail is not evidence of recovery.
-          runTimeline: action.outcome === 'completed'
-            ? message.runTimeline?.filter(item => item.kind !== 'error' || !item.retryable)
-            : message.runTimeline,
+          runTimeline:
+            action.outcome === 'completed'
+              ? message.runTimeline?.filter((item) => item.kind !== 'error' || !item.retryable)
+              : message.runTimeline,
         })
       )
 

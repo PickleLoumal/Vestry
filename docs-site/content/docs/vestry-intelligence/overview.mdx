@@ -1,7 +1,7 @@
 ---
 title: Vestry Intelligence
 description: Ask questions, work with sources, inspect activity and Evidence, and control financial changes.
-lastUpdated: 2026-11-01
+lastUpdated: 2026-11-05
 ---
 
 Vestry Intelligence connects conversation with your financial records, documents, Memory, and available tools. Ask it to investigate a difference, compare scenarios, prepare a report, or make a clearly scoped change.
@@ -23,11 +23,18 @@ Higher reasoning effort can take longer and use more tokens. It does not grant a
 | [Memory](/docs/vestry-intelligence/memory) | Durable preferences and useful personal context | The topic and its source; read current amounts from the ledger |
 | Files | Statements, receipts, workbooks, and text | The exact file, relevant pages or cells, and unreadable content |
 | [Gmail](/docs/vestry-intelligence/gmail) | Connected messages and attachments | Mailbox, sender, date, and attachment coverage |
+| [Messages](/docs/vestry-intelligence/messages) | Conversations and images available on your Mac | Conversation identity, reading permission, dates, and attachment coverage |
 | [Web research](/docs/vestry-intelligence/web-research) | External information | Publisher, publication date, retrieved text, and assumptions |
 
 Type **@** to select an account or [plugin](/docs/vestry-intelligence/plugins). An account mention identifies a record; a plugin mention focuses the task. Name the intended record when several Goals, budgets, or files could match.
 
 Use **+ → Files and folders** to attach sources. [Statement review](/docs/vestry-intelligence/statement-review) explains how to compare a file with existing records. [PDF](/docs/vestry-intelligence/pdf) and [Spreadsheets](/docs/vestry-intelligence/spreadsheets) cover document reading and creation.
+
+## Record a simple expense
+
+Type the description and amount, then use **@** to select the account or card. For example, enter “Dinner 100” with your card selected. Include the currency or a different transaction date when needed. Vestry uses that account, your financial date and relevant history to prepare the entry, and asks about unresolved fields.
+
+In **Ask for approval**, inspect and approve the proposal card. In **Approve for me**, inspect the card’s applied or failed outcome and confirm the saved record in Transactions. See [transaction proposals](/docs/ledger/transactions/vestry-intelligence#prepare-a-transaction).
 
 ## Suggested questions
 
@@ -59,7 +66,7 @@ Choose the financial execution mode beside the composer's **+** control:
 | Approve for me | New valid proposals can be approved and executed automatically |
 | Unlimited · BETA | Interactive analysis can write directly without ordinary proposal cards |
 
-Use [Approval modes](/docs/vestry-intelligence/approval-modes) for the full scope and recovery behavior. A tool-permission decision and a financial proposal approval are distinct. Typing “approve” in Chat does not replace a pending proposal's explicit approval action. Gmail uses its own [mailbox permissions](/docs/vestry-intelligence/gmail#choose-permissions).
+Use [Approval modes](/docs/vestry-intelligence/approval-modes) for the full scope and recovery behavior. A tool-permission decision and a financial proposal approval are distinct. Typing “approve” in Chat does not replace a pending proposal's explicit approval action. Gmail and Messages use their own [mailbox](/docs/vestry-intelligence/gmail#choose-permissions) and [conversation permissions](/docs/vestry-intelligence/messages#choose-reading-permissions).
 
 After an action, inspect its result in the owning workspace. A failure or Stop does not undo already committed changes. Check the saved state before repeating a write.
 

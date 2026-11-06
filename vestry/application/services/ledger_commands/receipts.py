@@ -10,9 +10,10 @@ from vestry.attribution.source_locator import (
     resolve_source_locator_context,
 )
 from vestry.attribution.tool_evidence import EvidenceObservation
+from vestry.vql.results import records, source_values
 
 
-def receipt_fields(results):
+def receipt_fields(results, *, rows=None, columns=None, column_paths=None):
     """Keep scalar result paths and values without inventing financial semantics."""
     fields = []
 
@@ -37,12 +38,24 @@ def receipt_fields(results):
                 }
             )
 
-    for index, result in enumerate(results):
-        visit(
-            result["result"],
-            path=(),
-            source=("results", str(index), "result"),
-        )
+    if rows is not None:
+        for coordinate, record in records({"results": results}, rows):
+            for name in columns:
+                path = (column_paths or {}).get(name, name)
+                for suffix, value in source_values(record, path):
+                    # The receipt retains its entire source object. Evidence
+                    # follows the public result schema, as it does for reads.
+                    prefix = tuple(coordinate.split("."))
+                    visit(
+                        value, path=(*prefix[3:], *suffix.split(".")), source=prefix[:3]
+                    )
+    else:
+        for index, result in enumerate(results):
+            visit(
+                result["result"],
+                path=(),
+                source=("results", str(index), "result"),
+            )
     return fields
 
 
@@ -50,6 +63,11 @@ def receipt_evidence(payload, *, columns=None, column_paths=None, rows=None):
     """Bind original values once, with the same field semantics as domain reads."""
     public_names = {path: name for name, path in (column_paths or {}).items()}
     root = rows.split(".") if rows else ()
+    row_records = (
+        {tuple(path.split(".")): row for path, row in records(payload, rows)}
+        if rows
+        else {}
+    )
     for field in payload["fields"]:
         resolved = resolve_source_locator_context(payload, field["source_locator"])
         value = resolved.value
@@ -66,10 +84,11 @@ def receipt_evidence(payload, *, columns=None, column_paths=None, rows=None):
                 for token, part in zip(root, resolved.path, strict=False)
             )
         ):
-            record = resolve_source_locator_context(
-                payload, format_source_locator(resolved.path[: len(root) + 1])
-            ).value
-            coordinate = ".".join(resolved.path[len(root) + 1 :])
+            record_path = resolved.path[: len(root)]
+            if record_path not in row_records:
+                record_path = resolved.path[: len(root) + 1]
+            record = row_records[record_path]
+            coordinate = ".".join(resolved.path[len(record_path) :])
             name = public_names.get(coordinate, coordinate)
             shape = (columns or {}).get(name, {})
         # Empty cells remain in the captured receipt; they contain no visible literal.

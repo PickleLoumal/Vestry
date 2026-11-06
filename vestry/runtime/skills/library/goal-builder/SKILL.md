@@ -31,7 +31,7 @@ planning and savings-rate adjustments when the Goal involves accumulating money.
 
 ## Read authoritative state
 
-Read `vql` relation `goal.definition` before changing an existing Goal and
+Read `vql` relation `goal.definitions` before changing an existing Goal and
 `vql` relation `goal.catalog` when selecting or changing factors. Read
 `vql` relation `goal.default` when existing Goals or shared funding affect the decision.
 Choose other reads for missing evidence. Select factors from their catalog

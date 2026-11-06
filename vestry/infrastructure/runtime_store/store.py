@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
-from collections.abc import AsyncGenerator, Mapping
+from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -29,6 +29,7 @@ from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.logging import get_logger
 
 if TYPE_CHECKING:
+    from vestry.attribution.contracts import AttributionRunSnapshot
     from vestry.attribution.evaluation import ShadowEvaluationResult
     from vestry.attribution.observability import (
         AttributionEvaluationAggregate,
@@ -43,6 +44,7 @@ if TYPE_CHECKING:
         ToolResultProofRef,
         ToolResultSnapshot,
     )
+    from vestry.runtime.contracts import ArtifactPayload
 
 logger = get_logger(__name__)
 _AUTOMATION_TITLE_SUFFIX_PATTERN = (
@@ -271,6 +273,12 @@ class RuntimeStore:
                 schema_path = Path(notifications.__file__).with_name("schema.sql")
                 schema = schema_path.read_text()
                 await conn.execute(schema)
+        from vestry.infrastructure.runtime_store.response_history_records import (
+            migrate_response_histories,
+        )
+
+        async with self._connection() as conn, conn.transaction():
+            await migrate_response_histories(conn)
         logger.info("runtime_store_initialized", dsn=self._dsn.split("@")[-1])
 
     async def _create_table_if_needed(self, conn: asyncpg.Connection) -> None:
@@ -733,6 +741,11 @@ class RuntimeStore:
         )
 
         await create_attribution_records(conn)
+        from vestry.infrastructure.runtime_store.response_history_records import (
+            create_response_history_records,
+        )
+
+        await create_response_history_records(conn)
 
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS rag_intent_tool_executions (
@@ -1474,6 +1487,12 @@ class RuntimeStore:
         await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_chat_protocol_records_turn_sequence
             ON chat_protocol_records (user_id, thread_id, turn_id, sequence)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_chat_protocol_context_marker_sequence
+            ON chat_protocol_records
+                (user_id, thread_id, (payload->>'markerKind'), sequence DESC)
+            WHERE record_kind = 'context_marker'
         """)
         await conn.execute("""
             ALTER TABLE chat_run_events
@@ -2462,12 +2481,36 @@ class RuntimeStore:
         call_id: str,
         user_id: str,
         run_id: str | None = None,
+        response_histories: Mapping[str, Sequence[Any]] | None = None,
     ) -> None:
         """Persist a backend-private resumable tool/question checkpoint."""
 
-        payload = json.dumps(dict(snapshot), ensure_ascii=False)
-        async with self._connection() as conn:
-            await conn.execute(
+        from vestry.infrastructure.runtime_store.response_history_records import (
+            append_response_history,
+            history_window,
+            payload_histories,
+            stage_response_history,
+            without_histories,
+        )
+
+        if run_id is None:
+            raise ValueError("Resumable response history requires a run identity")
+        async with self._connection() as conn, conn.transaction():
+            reference, records = await stage_response_history(
+                conn,
+                user_id=user_id,
+                session_id=session_id,
+                run_id=run_id,
+                window_id=history_window(snapshot.get("loop_state")),
+                histories=response_histories
+                if response_histories is not None
+                else payload_histories(snapshot),
+            )
+            payload = json.dumps(
+                {**without_histories(snapshot), "response_history": reference},
+                ensure_ascii=False,
+            )
+            result = await conn.execute(
                 """
                 INSERT INTO rag_tool_continuations (
                     user_id, session_id, call_id, run_id, status, snapshot,
@@ -2494,6 +2537,8 @@ class RuntimeStore:
                 run_id,
                 payload,
             )
+            if result.endswith(" 1"):
+                await append_response_history(conn, records)
 
     async def claim_tool_continuation(
         self,
@@ -2529,7 +2574,7 @@ class RuntimeStore:
                           )
                       )
                   )
-                RETURNING snapshot
+                RETURNING snapshot, run_id
                 """,
                 user_id,
                 session_id,
@@ -2537,10 +2582,22 @@ class RuntimeStore:
                 lease_id,
                 max(30, int(lease_seconds)),
             )
-        if row is None:
-            return None
-        parsed = self._parse_jsonb(row.get("snapshot"))
-        return dict(parsed) if isinstance(parsed, Mapping) else None
+            if row is None:
+                return None
+            parsed = self._parse_jsonb(row.get("snapshot"))
+            if not isinstance(parsed, Mapping):
+                return None
+            from vestry.infrastructure.runtime_store.response_history_records import (
+                hydrate_response_history,
+            )
+
+            return await hydrate_response_history(
+                conn,
+                parsed,
+                user_id=user_id,
+                session_id=session_id,
+                run_id=row["run_id"],
+            )
 
     async def load_tool_continuation(
         self,
@@ -2554,7 +2611,7 @@ class RuntimeStore:
         async with self._connection() as conn:
             row = await conn.fetchrow(
                 """
-                SELECT snapshot
+                SELECT snapshot, run_id
                 FROM rag_tool_continuations
                 WHERE user_id = $1
                   AND session_id = $2
@@ -2565,10 +2622,22 @@ class RuntimeStore:
                 session_id,
                 call_id,
             )
-        if row is None:
-            return None
-        parsed = self._parse_jsonb(row.get("snapshot"))
-        return dict(parsed) if isinstance(parsed, Mapping) else None
+            if row is None:
+                return None
+            parsed = self._parse_jsonb(row.get("snapshot"))
+            if not isinstance(parsed, Mapping):
+                return None
+            from vestry.infrastructure.runtime_store.response_history_records import (
+                hydrate_response_history,
+            )
+
+            return await hydrate_response_history(
+                conn,
+                parsed,
+                user_id=user_id,
+                session_id=session_id,
+                run_id=row["run_id"],
+            )
 
     async def list_tool_continuation_states(
         self,
@@ -3020,6 +3089,145 @@ class RuntimeStore:
             )
         return [dict(row)] if row is not None else []
 
+    async def latest_chat_artifact(
+        self,
+        *,
+        session_id: str,
+        mime: str,
+        user_id: str | None = None,
+        exclude_run_id: str | None = None,
+    ) -> ArtifactPayload | None:
+        """Read one published artifact independently of the active model window."""
+        from vestry.runtime.contracts import ArtifactPayload
+
+        async with self._connection() as conn:
+            payload = await conn.fetchval(
+                """
+                SELECT artifact.payload
+                FROM chat_protocol_records AS record
+                CROSS JOIN LATERAL jsonb_array_elements(
+                    COALESCE(record.payload #> '{item,output,artifacts}', '[]'::jsonb)
+                ) WITH ORDINALITY AS artifact(payload, ordinal)
+                WHERE record.user_id = $1 AND record.thread_id = $2
+                  AND record.record_kind = 'context_marker'
+                  AND record.payload->>'markerKind' = 'emitted_event'
+                  AND record.payload #>> '{item,event}' = 'run_completed'
+                  AND ($4::text IS NULL OR record.turn_id != $4)
+                  AND artifact.payload->>'mime' = $3
+                ORDER BY record.sequence DESC, artifact.ordinal DESC
+                LIMIT 1
+                """,
+                user_id or self._default_user_id,
+                session_id,
+                mime,
+                exclude_run_id,
+            )
+        return (
+            ArtifactPayload.model_validate(self._parse_jsonb(payload))
+            if payload is not None
+            else None
+        )
+
+    async def load_chat_artifact_evidence(
+        self,
+        *,
+        session_id: str,
+        artifact_id: str,
+        user_id: str | None = None,
+    ) -> AttributionRunSnapshot | None:
+        """Load the one published artifact owner's proof frontier on demand."""
+        from vestry.infrastructure.runtime_store.attribution_records import (
+            load_snapshot,
+        )
+
+        owner = user_id or self._default_user_id
+        async with self._connection() as conn:
+            frontier = await conn.fetchval(
+                """
+                WITH artifact_owner AS (
+                    SELECT record.turn_id, record.sequence
+                    FROM chat_protocol_records AS record
+                    WHERE record.user_id = $1 AND record.thread_id = $2
+                      AND record.record_kind = 'context_marker'
+                      AND record.payload->>'markerKind' = 'emitted_event'
+                      AND record.payload #>> '{item,event}' = 'run_completed'
+                      AND EXISTS (
+                        SELECT 1 FROM jsonb_array_elements(
+                            COALESCE(record.payload #> '{item,output,artifacts}',
+                                     '[]'::jsonb)
+                        ) AS artifact
+                        WHERE artifact->>'artifact_id' = $3
+                      )
+                    ORDER BY record.sequence DESC LIMIT 1
+                )
+                SELECT proof.payload #> '{item,snapshot}'
+                FROM artifact_owner AS artifact
+                CROSS JOIN LATERAL (
+                    SELECT record.payload
+                    FROM chat_protocol_records AS record
+                    WHERE record.user_id = $1 AND record.thread_id = $2
+                      AND record.turn_id = artifact.turn_id
+                      AND record.sequence <= artifact.sequence
+                      AND record.record_kind = 'context_marker'
+                      AND record.payload->>'markerKind' = 'attribution_frontier'
+                    ORDER BY record.sequence DESC LIMIT 1
+                ) AS proof
+                """,
+                owner,
+                session_id,
+                artifact_id,
+            )
+            if frontier is None:
+                return None
+            return await load_snapshot(conn, self._parse_jsonb(frontier), user_id=owner)
+
+    async def retrieve_session_tool_runtime_states(
+        self,
+        session_id: str,
+        limit: int = 10,
+        *,
+        user_id: str | None = None,
+    ) -> list[dict[str, Any] | None]:
+        """Read only the state consumed by turn preparation, newest first."""
+        async with self._connection() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT interaction_metadata->'tool_runtime_state' AS tool_runtime_state
+                FROM rag_conversations
+                WHERE session_id = $1 AND user_id = $2
+                ORDER BY created_at DESC
+                LIMIT $3
+                """,
+                session_id,
+                user_id or self._default_user_id,
+                limit,
+            )
+        return [self._parse_jsonb(row["tool_runtime_state"]) for row in rows]
+
+    async def has_completed_interaction(
+        self,
+        *,
+        session_id: str,
+        interaction_id: str,
+        user_id: str | None = None,
+    ) -> bool:
+        """Confirm the publication row without decoding its answer and graph."""
+        async with self._connection() as conn:
+            return bool(
+                await conn.fetchval(
+                    """
+                SELECT EXISTS (
+                    SELECT 1 FROM rag_conversations
+                    WHERE session_id = $1 AND id = $2 AND user_id = $3
+                      AND success AND document IS NOT NULL AND attribution IS NOT NULL
+                )
+                """,
+                    session_id,
+                    interaction_id,
+                    user_id or self._default_user_id,
+                )
+            )
+
     async def retrieve_session_history(
         self,
         session_id: str,
@@ -3428,6 +3636,12 @@ class RuntimeStore:
             # Continuations and durable intent frontiers are private session
             # state. Delete the immutable physical-attempt audit first, then
             # the checkpoint root (which cascades its execution journal).
+            await conn.execute(
+                "DELETE FROM rag_response_history_records "
+                "WHERE session_id=$1 AND user_id=$2",
+                session_id,
+                owner,
+            )
             await conn.execute(
                 "DELETE FROM rag_attribution_records "
                 "WHERE session_id=$1 AND user_id=$2",

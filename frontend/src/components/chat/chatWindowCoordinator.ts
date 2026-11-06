@@ -414,7 +414,9 @@ export class ChatWindowCoordinator {
         this.postIntentResult(message, { error: errorMessage(error) })
       }
     }
-    if (CRITICAL_INTENT_KINDS.has(message.intent.kind)) {
+    // History reads do not mutate the owner queue and must not hold up a
+    // permission decision or other ordinary mutation from another window.
+    if (CRITICAL_INTENT_KINDS.has(message.intent.kind) || message.intent.kind === 'history-page') {
       void execute()
       return
     }

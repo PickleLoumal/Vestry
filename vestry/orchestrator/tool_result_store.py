@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 import re
 import uuid
@@ -16,6 +15,10 @@ from vestry.attribution.references import (
 )
 from vestry.orchestrator.tool_contract import ToolDef
 from vestry.orchestrator.tool_runtime_state import ToolResultRef, ToolRuntimeState
+
+# Character heuristic, not an exact provider token count. Full typed payloads
+# remain in the artifact; producer-owned never_persist projections opt out.
+DEFAULT_MODEL_TOOL_RESULT_CHARS = 40_000
 
 ToolResultFetchView = Literal["preview", "full", "path"]
 
@@ -180,6 +183,7 @@ class PreparedToolResult:
     model_output: Any
     original_char_count: int
     model_char_count: int
+    serialized_model_output: str
     reference: ToolResultRef | None = None
 
 
@@ -188,7 +192,7 @@ class FileToolResultStore:
         self,
         *,
         base_dir: Path | str | None = None,
-        max_fetch_chars: int | None = None,
+        max_fetch_chars: int | None = DEFAULT_MODEL_TOOL_RESULT_CHARS,
     ) -> None:
         self._base_dir = (
             Path(base_dir) if base_dir is not None else Path("data/tool_results")
@@ -206,9 +210,10 @@ class FileToolResultStore:
         reference_kind: Literal["json_ref", "text_ref"],
         fetch_tool_name: str | None,
         reference_id: str | None = None,
+        serialized_output: str | None = None,
     ) -> ToolResultRef:
-        serialized_output = _serialize_json(output)
-        content_hash = hashlib.sha256(serialized_output.encode("utf-8")).hexdigest()
+        if serialized_output is None:
+            serialized_output = _serialize_json(output)
         created_at = datetime.now(UTC).isoformat()
         resolved_reference_id = _validate_reference_id(
             reference_id or f"tr_{uuid.uuid4().hex[:12]}"
@@ -223,7 +228,6 @@ class FileToolResultStore:
             tool_name=tool_name,
             call_id=call_id,
             path=str(path),
-            content_hash=content_hash,
             size_bytes=len(serialized_output.encode("utf-8")),
             created_at=created_at,
             summary=summary,
@@ -231,12 +235,12 @@ class FileToolResultStore:
             reference_kind=reference_kind,
             fetch_tool_name=fetch_tool_name,
         )
-        payload = {
-            "reference": reference.to_dict(),
-            "output": output,
-        }
         path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2, default=str),
+            '{"reference":'
+            + _serialize_json(reference.to_dict())
+            + ',"output":'
+            + serialized_output
+            + "}",
             encoding="utf-8",
         )
         return reference
@@ -288,6 +292,11 @@ class FileToolResultStore:
                     "tool_name": reference.tool_name,
                     "requested_view": view,
                     "max_chars": self._max_fetch_chars,
+                    "summary": (
+                        "Result exceeds the model context budget. Fetch a specific "
+                        "select_path, or use view=path to analyze the "
+                        "complete artifact."
+                    ),
                     "preview": copy.deepcopy(reference.preview),
                 }
 
@@ -382,11 +391,7 @@ def project_model_output(
     if not isinstance(output, dict):
         return output
     if model_view == "interaction_ref":
-        projected = {
-            key: output[key]
-            for key in ("summary",)
-            if key in output
-        }
+        projected = {key: output[key] for key in ("summary",) if key in output}
         group = output.get("proposal_group")
         if isinstance(group, dict):
             from vestry.attribution.anchors import proposal_anchor
@@ -506,6 +511,8 @@ def prepare_tool_result(
     current_turn_chars: int = 0,
     aggregate_budget_chars: int | None = None,
     summary: str,
+    model_projection: tuple[Any, str] | None = None,
+    original_char_count: int | None = None,
 ) -> PreparedToolResult:
     results = tool_def.results if tool_def is not None else None
     existing = (
@@ -528,27 +535,35 @@ def prepare_tool_result(
                     model_output=payload,
                     original_char_count=existing.original_char_count,
                     model_char_count=len(serialized_payload),
+                    serialized_model_output=serialized_payload,
                     reference=reference,
                 )
-        model_output = project_tool_model_output(output, tool_def)
-        serialized_output = _serialize_json(model_output)
+        if model_projection is None:
+            model_output = project_tool_model_output(output, tool_def)
+            serialized_output = _serialize_json(model_output)
+        else:
+            model_output, serialized_output = model_projection
         return PreparedToolResult(
             event_output=output,
             model_output=model_output,
             original_char_count=existing.original_char_count,
             model_char_count=len(serialized_output),
+            serialized_model_output=serialized_output,
         )
 
-    serialized_output = _serialize_json(output)
-    original_char_count = len(serialized_output)
+    if original_char_count is None:
+        original_char_count = len(_serialize_json(output))
     never_persist = results.never_persist if results is not None else False
     persist_above_chars = results.persist_above_chars if results is not None else None
     fetch_tool_name = (
         results.fetch_tool_name if results is not None else "tool_result_fetch"
     )
     reference_kind = results.reference_kind if results is not None else "json_ref"
-    model_facing = project_tool_model_output(output, tool_def)
-    serialized_model = _serialize_json(model_facing)
+    if model_projection is None:
+        model_facing = project_tool_model_output(output, tool_def)
+        serialized_model = _serialize_json(model_facing)
+    else:
+        model_facing, serialized_model = model_projection
     model_size = len(serialized_model)
 
     should_persist = False
@@ -573,9 +588,11 @@ def prepare_tool_result(
             summary=summary,
             reference_kind=reference_kind,
             fetch_tool_name=fetch_tool_name,
+            serialized_output=serialized_model,
         )
         payload = reference.to_payload()
-        model_char_count = len(_serialize_json(payload))
+        serialized_payload = _serialize_json(payload)
+        model_char_count = len(serialized_payload)
         if tool_runtime_state is not None and replacement_reason is not None:
             tool_runtime_state.record_reference(
                 call_id=call_id,
@@ -590,6 +607,7 @@ def prepare_tool_result(
             model_output=payload,
             original_char_count=original_char_count,
             model_char_count=model_char_count,
+            serialized_model_output=serialized_payload,
             reference=reference,
         )
 
@@ -605,6 +623,7 @@ def prepare_tool_result(
         model_output=model_facing,
         original_char_count=original_char_count,
         model_char_count=model_size,
+        serialized_model_output=serialized_model,
     )
 
 

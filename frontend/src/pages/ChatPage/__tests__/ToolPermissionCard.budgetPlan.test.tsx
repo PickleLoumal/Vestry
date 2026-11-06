@@ -45,6 +45,51 @@ function BudgetPlanHandlerProbe({
 describe('ToolPermissionCard.budgetPlan', () => {
   beforeEach(setupToolPermissionCardMocks)
 
+  it('shows a valid three-decimal currency allocation change', () => {
+    const proposalGroup = buildBudgetPlanProposalGroup()
+    proposalGroup.items = proposalGroup.items.slice(0, 1)
+    const revision = proposalGroup.items[0].current_revision
+    Object.assign(revision.payload, {
+      currency: 'KWD',
+      total_amount: 2,
+      allocations: [{ category_id: 'cat_food', amount: 1.001 }],
+      tag_allocations: [],
+    })
+    Object.assign(revision.details, {
+      currency: 'KWD',
+      previous_total_amount: 2,
+      previous_category_allocations: [{ category_id: 'cat_food', amount: 0.999 }],
+      previous_tag_allocations: [],
+    })
+    render(<ToolPermissionCard proposalGroup={proposalGroup} messageId={42} canAct />)
+    expect(screen.getAllByLabelText('+0.002 KWD').length).toBeGreaterThan(0)
+  })
+
+  it.each(['this_month', 'from_month'] as const)(
+    'preserves the proposed %s period in the approval dialog',
+    (scope) => {
+      const proposalGroup = buildBudgetPlanProposalGroup()
+      proposalGroup.items[0].current_revision.payload.scope = scope
+      const approve = vi.fn()
+      render(
+        <ToolPermissionCard
+          proposalGroup={proposalGroup}
+          messageId={42}
+          canAct
+          onApproveProposalGroupItem={approve}
+        />
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+      expect(
+        screen.getByRole('radio', {
+          name: scope === 'this_month' ? 'Only this month' : 'From this month onward',
+        })
+      ).toBeChecked()
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+      expect(approve).toHaveBeenCalledWith(42, 'grp_budget', 'itm_raise', 4, { scope }, true)
+    }
+  )
+
   it('requires a budget plan scope before approving one scenario', () => {
     const onApproveProposalGroupItem = vi.fn()
     render(

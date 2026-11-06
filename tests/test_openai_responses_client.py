@@ -195,6 +195,7 @@ def client(handler, **kwargs):
     return native.OpenAIResponsesClient(
         api_key="key-one",
         timeout=2,
+        websocket_enabled=False,
         **kwargs,
         http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
     )
@@ -566,7 +567,9 @@ async def test_lossless_checkpoint_survives_new_client_and_is_bound_to_actor():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["failed", "incomplete", "disconnect", "duplicate"])
-async def test_no_tool_execution_escapes_bad_terminal_batch(kind, usage):
+async def test_completed_tool_item_is_observed_but_bad_terminal_never_commits(
+    kind, usage
+):
     call = {
         "id": "fc-1",
         "type": "function_call",
@@ -619,7 +622,15 @@ async def test_no_tool_execution_escapes_bad_terminal_batch(kind, usage):
                     emitted.append(event)
             assert "secret" not in str(caught.value)
             assert caught.value.retryable is (kind == "disconnect")
-        assert not any(isinstance(event, ResponseToolCall) for event in emitted)
+        assert (
+            len([event for event in emitted if isinstance(event, ResponseToolCall)])
+            == 1
+        )
+        assert not any(
+            isinstance(event, ResponseCompleted)
+            and event.terminal_status == "completed"
+            for event in emitted
+        )
         assert usage.await_count == (0 if kind == "disconnect" else 1)
     finally:
         await transport_client.close()

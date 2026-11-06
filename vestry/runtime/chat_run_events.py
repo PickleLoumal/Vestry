@@ -15,9 +15,11 @@ rollout (see :data:`CODEX_ROLLOUT_ITEM_KINDS`):
 * ``context_checkpoint`` → Codex ``Compacted``  — token-budget compaction
   markers written by synthesis before a provider call crosses its threshold.
 
-Persist-before-deliver: the session actor calls :meth:`append_batch` before
-fanning an event out to subscribers, mirroring Codex ``send_event_raw`` so a
-reconnecting client can replay from ``after_seq`` without gaps.
+Durable item/lifecycle facts are committed before delivery. As in Codex's
+rollout policy, active text/reasoning deltas are transient notifications;
+the resident actor supplies their current item text on reconnect. Completion
+stores the full item, and interruption stores one partial-text snapshot.
+Durable ``after_seq`` cursors therefore track facts, not animation chunks.
 
 Two read shapes are exposed:
 
@@ -895,16 +897,6 @@ class ChatRunEventStore:
         async with self._memory._connection() as conn:
             rows = await conn.fetch(sql, *params)
             records = [self.record_from_row(row) for row in rows]
-            from vestry.infrastructure.runtime_store.attribution_records import (
-                load_snapshot,
-            )
-
-            for record in records:
-                if record.item_kind == ITEM_KIND_ATTRIBUTION_FRONTIER:
-                    snapshot = await load_snapshot(
-                        conn, record.event["snapshot"], user_id=record.user_id
-                    )
-                    record.event["snapshot"] = snapshot.model_dump(mode="json")
         return records
 
     async def latest_session_seq(
@@ -1038,18 +1030,14 @@ class ChatRunEventStore:
                 {
                     "added": {
                         "__all__": {
-                            "item": {
-                                "metadata": {"scope_payload", "field_origins"}
-                            }
+                            "item": {"metadata": {"scope_payload", "field_origins"}}
                         }
                     }
                 }
                 if getattr(event, "event", None) == "evidence_frontier_updated"
                 else None
             )
-            payload = event.model_dump(
-                mode="json", exclude_none=True, exclude=exclude
-            )
+            payload = event.model_dump(mode="json", exclude_none=True, exclude=exclude)
             if payload.get("event") in {
                 "assistant_message_started",
                 "assistant_message_delta",

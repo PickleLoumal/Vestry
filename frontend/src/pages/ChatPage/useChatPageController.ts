@@ -1,7 +1,7 @@
-import { toastIcons } from '@/components/ui/toast-icons'
 import { useChatStream } from '@/components/chat/ChatStreamProvider'
 import type { ChatTurnSendPayload, ChatTurnSubmission } from '@/components/chat/chatTurnQueue'
 import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
+import { toastIcons } from '@/components/ui/toast-icons'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import { requestBetaFeedback } from '@/lib/betaFeedback'
@@ -15,13 +15,13 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
+import { migrateStoredDeepSeekModelPreference } from './chatModelPreferenceMigration'
 import {
   DEFAULT_CHAT_MODEL_ID,
   chatModelReasoningEffort,
   getModelById,
   isAllowedChatModelId,
 } from './chatModelSelection'
-import { migrateStoredDeepSeekModelPreference } from './chatModelPreferenceMigration'
 import { type ChatPageAction, chatPageActions } from './chatPageReducer'
 import {
   MODEL_STORAGE_KEY,
@@ -168,6 +168,7 @@ export function useChatPageController({
   const { me } = useUserAuth()
   const {
     store,
+    loadOlderHistory,
     turnQueue,
     connect,
     submitTurn,
@@ -203,7 +204,9 @@ export function useChatPageController({
 
   const [modelPreference, setModelPreference] = useState<string>(() => {
     const stored = migrateStoredDeepSeekModelPreference({
-      modelKey: MODEL_STORAGE_KEY, read: getStorageItem, write: setStorageItem,
+      modelKey: MODEL_STORAGE_KEY,
+      read: getStorageItem,
+      write: setStorageItem,
     })
     return stored && isAllowedChatModelId(stored) ? stored : DEFAULT_MODEL
   })
@@ -218,16 +221,18 @@ export function useChatPageController({
   const feedbackDialogSessionRef = useRef<string | null>(sessionId)
   useEffect(() => {
     feedbackDialogSessionRef.current = sessionId
-    return () => { feedbackDialogSessionRef.current = null }
+    return () => {
+      feedbackDialogSessionRef.current = null
+    }
   }, [sessionId])
   const didBindInitialRef = useRef(false)
   const handledSessionLinkRef = useRef<string | null>(null)
   const userIdRef = useRef(userId)
 
   // ── Resident transcript store subscription (single source of truth) ──────
-  const getSnapshot = useCallback(() => store.getSnapshot(sessionId), [store, sessionId])
+  const getSnapshot = useCallback(() => store.getPageSnapshot(sessionId), [store, sessionId])
   const subscribe = useCallback(
-    (listener: () => void) => store.subscribeSession(sessionId, listener),
+    (listener: () => void) => store.subscribePage(sessionId, listener),
     [store, sessionId]
   )
   const snapshot = useVisibleExternalStore(subscribe, getSnapshot)
@@ -813,20 +818,28 @@ export function useChatPageController({
         )
         const vote = response.feedback_vote
         if (vote === 1) {
-          toast.success('Thanks', { icon: toastIcons.thumbsUp, description: 'We saved your helpful vote.' })
+          toast.success('Thanks', {
+            icon: toastIcons.thumbsUp,
+            description: 'We saved your helpful vote.',
+          })
         } else if (vote === -1) {
-          toast.success('Thanks', { icon: toastIcons.thumbsDown, description: 'We saved your feedback.' })
+          toast.success('Thanks', {
+            icon: toastIcons.thumbsDown,
+            description: 'We saved your feedback.',
+          })
           // Save immediately; only the follow-up dialog waits for the local effect.
           if (animationComplete && !(await animationComplete)) return
           if (
             feedbackDialogSessionRef.current !== sessionId ||
             readMessages().find((candidate) => candidate.id === messageId)?.feedback !== 'down'
-          ) return
-          const failedTools = message.runTimeline?.filter(
-            (item) => item.kind === 'tool' && item.details?.status === 'error'
-          ) ?? []
-          const failedTool = failedTools.length === 1 && failedTools[0]?.kind === 'tool'
-            ? failedTools[0] : null
+          )
+            return
+          const failedTools =
+            message.runTimeline?.filter(
+              (item) => item.kind === 'tool' && item.details?.status === 'error'
+            ) ?? []
+          const failedTool =
+            failedTools.length === 1 && failedTools[0]?.kind === 'tool' ? failedTools[0] : null
           requestBetaFeedback('thumbs_down', 'ai_response', {
             sessionId,
             interactionId: message.interactionId,
@@ -1197,7 +1210,9 @@ export function useChatPageController({
           const body = error.body as { proposal_group?: Record<string, unknown> } | undefined
           if (body?.proposal_group) applyProposalGroupFromApi(messageId, body.proposal_group)
           else await tryRefreshProposalGroupFromServer(messageId, groupId)
-          throw new Error('This proposal changed while you were editing. Review the latest values before retrying.')
+          throw new Error(
+            'This proposal changed while you were editing. Review the latest values before retrying.'
+          )
         }
         throw error
       }
@@ -1214,6 +1229,9 @@ export function useChatPageController({
         chatHistory[0].ref?.startsWith('SYS-')))
 
   return {
+    transcriptStore: store,
+    historyPagination: snapshot.historyPagination,
+    loadOlderHistory,
     input,
     setInput,
     mentions,

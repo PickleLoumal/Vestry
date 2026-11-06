@@ -637,6 +637,30 @@ def document_to_proposal_group_api(document: ProposalGroupDocument) -> dict[str,
     items_out: list[dict[str, Any]] = []
     for item in sorted(document.items, key=lambda i: i.display_order):
         rev = document.require_current_revision(item)
+        details = rev.details
+        if item.action_type == "create_installment":
+            from vestry.application.services.installments import (
+                InstallmentCommand,
+                build_installment_preview,
+            )
+
+            preview = build_installment_preview(
+                InstallmentCommand.from_mapping(rev.payload)
+            )
+            details = {
+                **details,
+                **{
+                    key: float(value) if isinstance(value, Decimal) else value
+                    for key, value in preview["summary"].items()
+                },
+                "schedule": [
+                    {
+                        key: float(value) if isinstance(value, Decimal) else value
+                        for key, value in row.items()
+                    }
+                    for row in preview["schedule"]
+                ],
+            }
         items_out.append(
             {
                 "item_id": item.item_id,
@@ -648,7 +672,7 @@ def document_to_proposal_group_api(document: ProposalGroupDocument) -> dict[str,
                     "revision_id": rev.revision_id,
                     "supersedes_revision_id": rev.supersedes_revision_id,
                     "summary": rev.summary,
-                    "details": rev.details,
+                    "details": details,
                     "impact_snapshot": rev.impact_snapshot,
                     "payload": rev.payload,
                     "status": rev.status,

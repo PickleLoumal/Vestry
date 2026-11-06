@@ -177,13 +177,10 @@ function NavigationRail({
     const scroll = scrollContainerRef.current
     if (!scroll) return
     if (viewport) {
-      const turnIds = itemIdsKey.split(',').map(Number)
+      const turnIds = new Set(itemIdsKey.split(',').map(Number))
       const publish = () => {
-        const visibleIds = viewport.getVisibleTurns()
-        const first = turnIds.findIndex((id) => visibleIds.has(id))
-        const last = turnIds.findLastIndex((id) => visibleIds.has(id))
-        if (first < 0) return
-        const next = new Set(turnIds.slice(first, last + 1))
+        const next = new Set([...viewport.getVisibleTurns()].filter((id) => turnIds.has(id)))
+        if (next.size === 0) return
         setActiveIds((previous) =>
           previous.size === next.size && [...previous].every((id) => next.has(id)) ? previous : next
         )

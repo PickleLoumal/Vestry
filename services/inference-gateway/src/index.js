@@ -2,6 +2,7 @@ import { createRemoteJWKSet, jwtVerify, customFetch } from 'jose'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { deepSeekGatewayCost } from './deepseek-cost.js'
+import { bridgeResponsesWebSocket } from './responses-websocket.js'
 
 const MAX_BODY = 8 * 1024 * 1024
 const OPERATIONS = new Set([
@@ -97,11 +98,97 @@ function routesFor(env) {
   return routes
 }
 
+export function prepareInferenceBody(body, { route, provider, operation, userId, allowPreviousResponse = false }) {
+  if (!body || typeof body !== 'object' || Array.isArray(body))
+    return error(400, 'invalid_request_body')
+  const isTool = operation === 'search' || operation === 'fetch'
+  const model = body.model
+  if (!isTool && !route.models.includes(model)) return error(403, 'model_not_enabled')
+  // HTTP requests are stateless; WebSocket IDs belong only to their active
+  // authenticated connection. Neither transport enables stored conversations.
+  if ((!allowPreviousResponse && body.previous_response_id) || body.conversation || body.background === true)
+    return error(400, 'local_history_required')
+  if (operation === 'responses') body.store = false
+  // DeepSeek's native Responses field is `user` (Chat Completions uses
+  // `user_id`). This enables provider-side cache/scheduling isolation.
+  if (provider === 'deepseek' && operation === 'responses') {
+    body.user = userId
+    delete body.user_id
+  }
+  if (!isTool && operation !== 'systemone') {
+    const field = operation === 'responses'
+        ? 'max_output_tokens'
+        : 'max_completion_tokens' in body
+          ? 'max_completion_tokens'
+          : 'max_tokens'
+    const value = body[field] ?? route.maxOutputTokens
+    if (!Number.isSafeInteger(value) || value < 1 || value > route.maxOutputTokens)
+      return error(400, 'output_limit_exceeded')
+    body[field] = value
+    if (
+      body.max_tokens > route.maxOutputTokens ||
+      body.max_completion_tokens > route.maxOutputTokens
+    )
+      return error(400, 'output_limit_exceeded')
+  }
+  return null
+}
+
+function inferenceHeaders({ request, env, route, url, userId, provider, operation, body }) {
+  const isTool = operation === 'search' || operation === 'fetch'
+  const model = body.model
+  const headers = {
+    'content-type': 'application/json',
+    [route.keyHeader]: `${route.keyHeader === 'authorization' ? 'Bearer ' : ''}${env[route.keySecret]}`,
+  }
+  if (url.origin === 'https://gateway.ai.cloudflare.com') {
+    if (!env.CF_AIG_TOKEN) return error(503, 'analytics_gateway_not_configured')
+    // Identity comes only from the verified Supabase JWT. Never forward
+    // client gateway headers: they could change attribution or log payloads.
+    headers['cf-aig-authorization'] = `Bearer ${env.CF_AIG_TOKEN}`
+    // Provider is already a native Gateway dimension; leave a metadata slot
+    // for the product username so DeepSeek still fits the five-entry limit.
+    const metadata = { user_id: userId, operation }
+    // This labels a conversation; it never supplies the authenticated identity.
+    // Older installed clients without the header can still make requests.
+    const sessionId = request.headers.get('x-vestry-session-id')?.trim()
+    if (sessionId) metadata.session_id = sessionId
+    const encodedUsername = request.headers.get('x-vestry-username')
+    if (encodedUsername) {
+      try {
+        metadata.username = decodeURIComponent(encodedUsername)
+      } catch {
+        return error(400, 'invalid_username_encoding')
+      }
+    }
+    headers['cf-aig-collect-log'] = 'true'
+    headers['cf-aig-collect-log-payload'] = 'false'
+    headers['cf-aig-skip-cache'] = 'true'
+    headers['cf-aig-no-wholesale'] = 'true'
+    // The local provider adapter already owns retries.
+    headers['cf-aig-max-attempts'] = '1'
+    if (provider === 'deepseek' && !isTool) {
+      const pricing = deepSeekGatewayCost(model)
+      if (!pricing) return error(503, 'model_pricing_unavailable')
+      headers['cf-aig-custom-cost'] = JSON.stringify(pricing.rates)
+      metadata.pricing_version = pricing.version
+    }
+    headers['cf-aig-metadata'] = JSON.stringify(metadata)
+    if (operation === 'chat-completions' && body.stream === true) {
+      body.stream_options = { ...body.stream_options, include_usage: true }
+    }
+  }
+  return headers
+}
+
+
 // Dependencies are explicit so tests exercise the real policy and streaming
 // boundary without contacting a model or using production credentials.
 export function createGateway({
   authenticate = createAuthenticator(),
   upstreamFetch = fetch,
+  webSocketPair = () => new WebSocketPair(),
+  upgradeResponse = (socket) => new Response(null, { status: 101, webSocket: socket }),
 } = {}) {
   const app = new Hono()
   app.onError(() => error(503, 'service_unavailable'))
@@ -153,6 +240,19 @@ export function createGateway({
     if (!route || !env[route.keySecret]) return error(503, 'model_service_unavailable')
     if (operation === 'health' && ['GET', 'HEAD'].includes(request.method))
       return new Response(null, { status: 204 })
+    if (request.method === 'GET' && request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
+      if (provider !== 'openai' || operation !== 'responses') return error(403, 'operation_not_enabled')
+      const endpoint = route.endpoints?.responses
+      if (!endpoint) return error(403, 'operation_not_enabled')
+      if (!env.USER_RATE_LIMIT) return error(503, 'rate_limit_not_configured')
+      const url = new URL(endpoint, route.baseUrl)
+      const headers = inferenceHeaders({ request, env, route, url, userId, provider, operation, body: {} })
+      if (headers instanceof Response) return headers
+      return bridgeResponsesWebSocket({
+        request, url, headers, route, userId, env, upstreamFetch,
+        webSocketPair, upgradeResponse, prepareInferenceBody,
+      })
+    }
     if (request.method !== 'POST') return error(405, 'method_not_allowed')
     const endpoint = route.endpoints?.[operation]
     if (!endpoint) return error(403, 'operation_not_enabled')
@@ -166,86 +266,15 @@ export function createGateway({
     } catch {
       return error(400, 'invalid_request_body')
     }
-    if (!body || typeof body !== 'object' || Array.isArray(body))
-      return error(400, 'invalid_request_body')
-    const isTool = operation === 'search' || operation === 'fetch'
+    const invalidBody = prepareInferenceBody(body, { route, provider, operation, userId })
+    if (invalidBody) return invalidBody
     const model = body.model
-    if (!isTool && !route.models.includes(model)) return error(403, 'model_not_enabled')
-    // Shared provider accounts only expose stateless inference. Conversation
-    // persistence and tool execution stay on the signed-in user's device.
-    if (body.previous_response_id || body.conversation || body.background === true)
-      return error(400, 'local_history_required')
-    if (operation === 'responses') body.store = false
-    // DeepSeek's native Responses field is `user` (Chat Completions uses
-    // `user_id`). This enables provider-side cache/scheduling isolation.
-    if (provider === 'deepseek' && operation === 'responses') {
-      body.user = userId
-      delete body.user_id
-    }
-    if (!isTool && operation !== 'systemone') {
-      const target = body
-      const field = operation === 'responses'
-          ? 'max_output_tokens'
-          : 'max_completion_tokens' in body
-            ? 'max_completion_tokens'
-            : 'max_tokens'
-      if (typeof target !== 'object' || Array.isArray(target))
-        return error(400, 'invalid_generation_config')
-      const value = target[field] ?? route.maxOutputTokens
-      if (!Number.isSafeInteger(value) || value < 1 || value > route.maxOutputTokens)
-        return error(400, 'output_limit_exceeded')
-      target[field] = value
-      if (
-        body.max_tokens > route.maxOutputTokens ||
-        body.max_completion_tokens > route.maxOutputTokens
-      )
-        return error(400, 'output_limit_exceeded')
-    }
     const url = new URL(
       endpoint.replace('{model}', encodeURIComponent(model || '')),
       route.baseUrl
     )
-    const headers = {
-      'content-type': 'application/json',
-      [route.keyHeader]: `${route.keyHeader === 'authorization' ? 'Bearer ' : ''}${env[route.keySecret]}`,
-    }
-    if (url.origin === 'https://gateway.ai.cloudflare.com') {
-      if (!env.CF_AIG_TOKEN) return error(503, 'analytics_gateway_not_configured')
-      // Identity comes only from the verified Supabase JWT. Never forward
-      // client gateway headers: they could change attribution or log payloads.
-      headers['cf-aig-authorization'] = `Bearer ${env.CF_AIG_TOKEN}`
-      // Provider is already a native Gateway dimension; leave a metadata slot
-      // for the product username so DeepSeek still fits the five-entry limit.
-      const metadata = { user_id: userId, operation }
-      // This labels a conversation; it never supplies the authenticated identity.
-      // Older installed clients without the header can still make requests.
-      const sessionId = request.headers.get('x-vestry-session-id')?.trim()
-      if (sessionId) metadata.session_id = sessionId
-      const encodedUsername = request.headers.get('x-vestry-username')
-      if (encodedUsername) {
-        try {
-          metadata.username = decodeURIComponent(encodedUsername)
-        } catch {
-          return error(400, 'invalid_username_encoding')
-        }
-      }
-      headers['cf-aig-collect-log'] = 'true'
-      headers['cf-aig-collect-log-payload'] = 'false'
-      headers['cf-aig-skip-cache'] = 'true'
-      headers['cf-aig-no-wholesale'] = 'true'
-      // The local provider adapter already owns retries.
-      headers['cf-aig-max-attempts'] = '1'
-      if (provider === 'deepseek' && !isTool) {
-        const pricing = deepSeekGatewayCost(model)
-        if (!pricing) return error(503, 'model_pricing_unavailable')
-        headers['cf-aig-custom-cost'] = JSON.stringify(pricing.rates)
-        metadata.pricing_version = pricing.version
-      }
-      headers['cf-aig-metadata'] = JSON.stringify(metadata)
-      if (operation === 'chat-completions' && body.stream === true) {
-        body.stream_options = { ...body.stream_options, include_usage: true }
-      }
-    }
+    const headers = inferenceHeaders({ request, env, route, url, userId, provider, operation, body })
+    if (headers instanceof Response) return headers
     let upstream
     try {
       upstream = await upstreamFetch(url.toString(), {

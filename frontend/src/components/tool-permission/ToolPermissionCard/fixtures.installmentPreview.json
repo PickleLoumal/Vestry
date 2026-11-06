@@ -1,0 +1,139 @@
+{
+  "summary": {
+    "name": "索尼相机分期",
+    "currency": "CNY",
+    "amount_basis": "principal_total",
+    "amount": "2819.91",
+    "fee_basis": "total",
+    "fee_amount": "248.15",
+    "repayment_total": "3068.06",
+    "principal_total": "2819.91",
+    "fee_total": "248.15",
+    "fee_per_period": "20.67",
+    "regular_payment_amount": "255.67",
+    "final_payment_amount": "255.69",
+    "installments_total": 12,
+    "installments_paid": 1,
+    "frequency": "monthly",
+    "start_date": "2026-04-08",
+    "next_due_date": "2026-05-08",
+    "first_payment_date": null,
+    "account_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+    "category_id": "bbbbbbbb-cccc-dddd-eeee-ffffffffffff",
+    "source_transaction_id": null,
+    "auto_post": false,
+    "exclude_from_budget": false,
+    "exclude_from_ei": false,
+    "notes": null
+  },
+  "schedule": [
+    {
+      "sequence": 1,
+      "due_date": "2026-04-08",
+      "total": "255.67",
+      "principal": "235.00",
+      "fee": "20.67",
+      "currency": "CNY",
+      "progress": "historical_reported"
+    },
+    {
+      "sequence": 2,
+      "due_date": "2026-05-08",
+      "total": "255.67",
+      "principal": "235.00",
+      "fee": "20.67",
+      "currency": "CNY",
+      "progress": "scheduled"
+    },
+    {
+      "sequence": 3,
+      "due_date": "2026-06-08",
+      "total": "255.67",
+      "principal": "235.00",
+      "fee": "20.67",
+      "currency": "CNY",
+      "progress": "scheduled"
+    },
+    {
+      "sequence": 4,
+      "due_date": "2026-07-08",
+      "total": "255.67",
+      "principal": "235.00",
+      "fee": "20.67",
+      "currency": "CNY",
+      "progress": "scheduled"
+    },
+    {
+      "sequence": 5,
+      "due_date": "2026-08-08",
+      "total": "255.67",
+      "principal": "235.00",
+      "fee": "20.67",
+      "currency": "CNY",
+      "progress": "scheduled"
+    },
+    {
+      "sequence": 6,
+      "due_date": "2026-09-08",
+      "total": "255.67",
+      "principal": "235.00",
+      "fee": "20.67",
+      "currency": "CNY",
+      "progress": "scheduled"
+    },
+    {
+      "sequence": 7,
+      "due_date": "2026-10-08",
+      "total": "255.67",
+      "principal": "235.00",
+      "fee": "20.67",
+      "currency": "CNY",
+      "progress": "scheduled"
+    },
+    {
+      "sequence": 8,
+      "due_date": "2026-11-08",
+      "total": "255.67",
+      "principal": "235.00",
+      "fee": "20.67",
+      "currency": "CNY",
+      "progress": "scheduled"
+    },
+    {
+      "sequence": 9,
+      "due_date": "2026-12-08",
+      "total": "255.67",
+      "principal": "235.00",
+      "fee": "20.67",
+      "currency": "CNY",
+      "progress": "scheduled"
+    },
+    {
+      "sequence": 10,
+      "due_date": "2027-01-08",
+      "total": "255.67",
+      "principal": "235.00",
+      "fee": "20.67",
+      "currency": "CNY",
+      "progress": "scheduled"
+    },
+    {
+      "sequence": 11,
+      "due_date": "2027-02-08",
+      "total": "255.67",
+      "principal": "235.00",
+      "fee": "20.67",
+      "currency": "CNY",
+      "progress": "scheduled"
+    },
+    {
+      "sequence": 12,
+      "due_date": "2027-03-08",
+      "total": "255.69",
+      "principal": "234.91",
+      "fee": "20.78",
+      "currency": "CNY",
+      "progress": "scheduled"
+    }
+  ]
+}

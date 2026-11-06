@@ -178,6 +178,7 @@ def test_prepared_output_discovery_grants_require_matching_tool_search_call() ->
                 {
                     "type": "function_call",
                     "call_id": "direct-call",
+                    "arguments": "{}",
                     "wire_tool_name": direct.name,
                     "effective_tool_name": direct.name,
                     "tool_ref": direct.tool_ref,
@@ -531,7 +532,9 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
                     {
                         "type": "function_call",
                         "call_id": "call_remember_1",
-                        "tool_name": "remember",
+                        "wire_tool_name": "remember",
+                        "effective_tool_name": "remember",
+                        "tool_ref": "remember@1",
                         "arguments": '{"memory_type":"financial_state"}',
                         "run_id": "run-original-memory-1",
                         "response_id": "resp_pending_memory",
@@ -542,7 +545,9 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
                     {
                         "type": "function_call",
                         "call_id": "call_second_approval",
-                        "tool_name": "second_approval",
+                        "wire_tool_name": "second_approval",
+                        "effective_tool_name": "second_approval",
+                        "tool_ref": "second_approval@1",
                         "arguments": '{"amount":12.5}',
                         "run_id": "run-original-memory-1",
                         "response_id": "resp_pending_memory",
@@ -553,7 +558,9 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
                     {
                         "type": "function_call",
                         "call_id": "call_read_after_remember",
-                        "tool_name": "read_after_remember",
+                        "wire_tool_name": "read_after_remember",
+                        "effective_tool_name": "read_after_remember",
+                        "tool_ref": "read_after_remember@1",
                         "arguments": '{"scope":"memory"}',
                         "run_id": "run-original-memory-1",
                         "response_id": "resp_pending_memory",
@@ -1017,7 +1024,9 @@ async def test_detached_denial_retires_claim_after_durable_failed_terminal(
                 {
                     "type": "function_call",
                     "call_id": "call-denied-write",
-                    "tool_name": "denied_write",
+                    "wire_tool_name": "denied_write",
+                    "effective_tool_name": "denied_write",
+                    "tool_ref": "denied_write@1",
                     "arguments": '{"amount":99}',
                     "response_id": "resp-denied-write",
                 },
@@ -1200,7 +1209,9 @@ async def test_onboarding_user_answer_starts_a_fresh_tool_call_budget(
                     {
                         "type": "function_call",
                         "call_id": "call-risk-question",
-                        "tool_name": "ask_user_question",
+                        "wire_tool_name": "ask_user_question",
+                        "effective_tool_name": "ask_user_question",
+                        "tool_ref": "ask_user_question@1",
                         "arguments": "{}",
                         "response_id": "resp-risk-question",
                     },

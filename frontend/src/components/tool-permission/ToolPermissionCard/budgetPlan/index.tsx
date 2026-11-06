@@ -2,7 +2,7 @@ import {
   budgetAllocationStatsGroups,
   type BudgetPlanAllocationStats,
 } from '@/components/budgeting/budgetAllocationStats'
-import { currencyMoneyOptions } from '@/shared/currencyMoney'
+import { currencyMoneyOptions, currencyTolerance } from '@/shared/currencyMoney'
 import { Button } from '@/components/ui/Button'
 import {
   Dialog,
@@ -13,7 +13,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
-import { cn } from '@/lib/utils'
+import { cn, formatCurrency } from '@/lib/utils'
 import { useGSAP } from '@gsap/react'
 import { InformationCircleIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -23,7 +23,6 @@ import type { ProposalItemView } from '../../proposals/types'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { VestryDecisionRequest } from '@/components/ui/VestryDecisionBar'
 import { TransactionIcon } from '@hugeicons/core-free-icons'
-import { formatCellValue } from '../shared/formatters'
 import {
   type BudgetAllocationPaletteName,
   BudgetAllocationSankey,
@@ -148,7 +147,10 @@ export const budgetPlanScenarioDisplayTitle = (
   const suffixAmount = Number(match[1].replace(/,/g, ''))
   const suffixCurrency = match[2].toUpperCase()
   const normalizedCurrency = currency.trim().toUpperCase()
-  if (!Number.isFinite(suffixAmount) || Math.abs(suffixAmount - totalAmount) >= 0.005) {
+  if (
+    !Number.isFinite(suffixAmount) ||
+    Math.abs(suffixAmount - totalAmount) >= currencyTolerance(currency)
+  ) {
     return title
   }
   if (normalizedCurrency && suffixCurrency !== normalizedCurrency) return title
@@ -303,10 +305,10 @@ const budgetPlanAllocationStatsByKey = (
   )
 }
 
-const budgetPlanDeltaClassName = (delta: number | null): string =>
+const budgetPlanDeltaClassName = (delta: number | null, currency: string): string =>
   cn(
     'tabular-nums',
-    delta === null || Math.abs(delta) < 0.005
+    delta === null || Math.abs(delta) < currencyTolerance(currency)
       ? 'text-disabled'
       : delta > 0
         ? 'text-emerald-ink'
@@ -350,7 +352,7 @@ const BudgetPlanDeltaMoney = ({
   delta: number | null
   currency: string
 }) => {
-  if (delta === null || Math.abs(delta) < 0.005) {
+  if (delta === null || Math.abs(delta) < currencyTolerance(currency)) {
     return <BudgetPlanEmptyValue />
   }
 
@@ -444,9 +446,7 @@ const BudgetPlanStatsHoverCard = ({
             {groups.map((group) => (
               <section key={group.title} className="py-1.5">
                 <div className="flex items-center gap-2 pb-1">
-                  <p className="shrink-0 font-medium tracking-normal text-subtle">
-                    {group.title}
-                  </p>
+                  <p className="shrink-0 font-medium tracking-normal text-subtle">{group.title}</p>
                   <div className="h-px min-w-0 flex-1 bg-muted" />
                 </div>
                 <dl className="flex flex-col">
@@ -505,14 +505,16 @@ export const BudgetPlanDecision = ({
   const canApprove = canApproveItem && pendingItemId === null
   const canReject = canRejectItem && pendingItemId === null
   const [open, setOpen] = useState(false)
-  const [scope, setScope] = useState<BudgetPlanScope>('')
+  const selected = item.current_revision.payload.scope
+  const proposedScope = selected === 'this_month' || selected === 'from_month' ? selected : ''
+  const [scope, setScope] = useState<BudgetPlanScope>(proposedScope)
   const scopeInputName = `${item.item_id}-budget-plan-scope`
 
   useEffect(() => {
     if (!open) {
-      setScope('')
+      setScope(proposedScope)
     }
-  }, [open])
+  }, [open, proposedScope])
 
   if (item.status !== 'pending') return null
 
@@ -679,7 +681,7 @@ const renderBudgetPlanAllocationTable = (
             <td
               className={cn(
                 'px-3 py-2 text-right align-middle',
-                budgetPlanDeltaClassName(row.delta)
+                budgetPlanDeltaClassName(row.delta, currency)
               )}
             >
               <BudgetPlanDeltaMoney delta={row.delta} currency={currency} />
@@ -721,11 +723,12 @@ type CategoryAllocationBarGeometry = {
 const categoryAllocationBarGeometry = (
   amount: number,
   previousAmount: number | null,
-  maxAmount: number
+  maxAmount: number,
+  currency: string
 ): CategoryAllocationBarGeometry => {
   const delta = previousAmount !== null ? amount - previousAmount : 0
-  const increased = delta > 0.005
-  const decreased = delta < -0.005
+  const increased = delta > currencyTolerance(currency)
+  const decreased = delta < -currencyTolerance(currency)
   const currentWidth = Math.max(amount > 0 ? 2 : 0, (amount / maxAmount) * 100)
   const previousWidth =
     previousAmount !== null
@@ -756,7 +759,12 @@ const CategoryAllocationBarRow = ({
   maxAmount: number
   currency: string
 }) => {
-  const geometry = categoryAllocationBarGeometry(bar.amount, bar.previousAmount, maxAmount)
+  const geometry = categoryAllocationBarGeometry(
+    bar.amount,
+    bar.previousAmount,
+    maxAmount,
+    currency
+  )
   const baseShare =
     geometry.trackWidth > 0 ? Math.max(0, (geometry.baseWidth / geometry.trackWidth) * 100) : 0
   const changeShare =
@@ -784,7 +792,7 @@ const CategoryAllocationBarRow = ({
         <div
           className="relative h-full rounded-full"
           style={{ width: `${geometry.trackWidth}%` }}
-          title={`${bar.label} ${formatCellValue('amount', bar.amount)} ${currency}`}
+          title={`${bar.label} ${formatCurrency(bar.amount, currency, currencyMoneyOptions(currency))}`}
         >
           <div
             className="absolute top-0 left-0 h-full rounded-full"
@@ -802,10 +810,7 @@ const CategoryAllocationBarRow = ({
                 width: `max(0px, calc(${changeShare}% - 1px))`,
                 backgroundColor: changeColor,
               }}
-              title={`${geometry.increased ? 'Added' : 'Removed'} ${formatCellValue(
-                'amount',
-                geometry.changedAmount
-              )} ${currency}`}
+              title={`${geometry.increased ? 'Added' : 'Removed'} ${formatCurrency(geometry.changedAmount, currency, currencyMoneyOptions(currency))}`}
             />
           ) : null}
         </div>
@@ -1095,7 +1100,7 @@ export const renderBudgetPlanScenarioCard = (
   const totalAmountChanged =
     totalAmount !== null &&
     previousTotalAmount !== null &&
-    Math.abs(totalAmount - previousTotalAmount) >= 0.005
+    Math.abs(totalAmount - previousTotalAmount) >= currencyTolerance(currency)
   const displayTitle = budgetPlanScenarioDisplayTitle(title, totalAmount, currency)
 
   return (
@@ -1104,7 +1109,9 @@ export const renderBudgetPlanScenarioCard = (
         <div className="min-w-0 flex-1">
           <h3 className="vestry-type-title truncate text-foreground">{displayTitle}</h3>
           {rationale ? (
-            <p className="vestry-type-small mt-2 leading-relaxed text-muted-foreground">{rationale}</p>
+            <p className="vestry-type-small mt-2 leading-relaxed text-muted-foreground">
+              {rationale}
+            </p>
           ) : null}
         </div>
         {status}

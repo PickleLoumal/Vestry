@@ -23,6 +23,7 @@ class ToolInvocationContext:
     tool_snapshot_id: str | None
     ledger_id: str | None
     unlimited: bool = False
+    auto_approval_grant: str | None = None
 
     def __post_init__(self) -> None:
         for field_name in ("canonical_call_id", "provider_call_id", "tool_ref"):

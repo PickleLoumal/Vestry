@@ -22,8 +22,8 @@ from vestry.attribution.contracts import (
     EvidenceDraft,
 )
 from vestry.attribution.run import AttributionRun
-from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.infrastructure.runtime_store.models import Interaction
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.runtime import (
     AnswerDocumentEvent,
     ArtifactEvent,
@@ -102,12 +102,17 @@ def test_terminal_output_has_one_answer_authority() -> None:
     assert "verified_claims" not in payload
 
 
-def test_terminal_wrapper_still_rejects_mutated_previously_validated_graph():
+def test_terminal_wrapper_links_owned_parts_without_rehashing_publication_metadata():
     answer = _answer()
-    graph = answer.attribution.model_copy(deep=True)
-    graph.evidence[0].metadata["tampered"] = True
-    with pytest.raises(ValidationError, match="hash mismatch"):
-        RunOutput(document=answer.document, attribution=graph)
+    # v4 keeps stored digests as publication metadata. The terminal wrapper
+    # owns cross-document linkage, not another full graph serialization pass.
+    graph = answer.attribution.model_copy(update={"graph_hash": "0" * 64})
+    output = RunOutput(document=answer.document, attribution=graph)
+    assert output.attribution is graph
+    assert output.attribution.graph_hash == "0" * 64
+    mismatched = graph.model_copy(update={"document_id": "another-document"})
+    with pytest.raises(ValidationError, match="document_id differ"):
+        RunOutput(document=answer.document, attribution=mismatched)
 
 
 def test_terminal_output_rejects_legacy_answer_shape() -> None:

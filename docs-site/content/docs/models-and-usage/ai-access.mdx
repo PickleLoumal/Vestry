@@ -1,10 +1,10 @@
 ---
 title: AI access and sign-in
 description: Use Vestry-managed AI, understand model availability, and recover an unavailable online session.
-lastUpdated: 2026-11-01
+lastUpdated: 2026-11-05
 ---
 
-Vestry's current desktop experience provides managed AI through your signed-in account. Complete workspace setup, stay connected to the internet, and choose an available model in Chat or **Settings → AI models**. You do not need to supply personal provider API keys during setup.
+Vestry provides managed AI through your signed-in account. Complete workspace setup, stay connected to the internet, and choose an available model in Chat or **Settings → AI models**.
 
 ## Connect to AI
 
@@ -27,14 +27,14 @@ Read [Privacy policy](/docs/privacy/privacy-policy#model-inference-and-analysis)
 | --- | --- |
 | Online AI session unavailable or sign-in required | Restore connectivity and sign in again |
 | Account not enabled | Check that you used the invited account; contact support if access remains unavailable |
-| AI cloud service not configured or model service unavailable | Report the message to Vestry support; entering a personal key is not a recovery step in this interface |
+| AI cloud service not configured or model service unavailable | Report the displayed service error to Vestry support |
 | Model or operation not enabled | Choose an available model or report which feature requested the unavailable operation |
 | Request limit reached or rate limited | Wait for the indicated retry interval before repeating the request |
 | Request too large or output limit exceeded | Narrow the source range or requested output; preserve successfully completed work |
 | Connection failed or provider unavailable | Check connectivity, then retry after the service recovers |
 
-An interrupted response can follow a committed action. Check the relevant ledger record, Gmail operation, or published file before retrying a write. See [AI troubleshooting](/docs/models-and-usage/troubleshooting).
+An interrupted response can follow a committed action. Check the relevant ledger record, Gmail or Messages operation, or published file before retrying a write. See [AI troubleshooting](/docs/models-and-usage/troubleshooting).
 
 ## Connected apps are separate
 
-Managed AI access does not connect your mailbox. [Gmail](/docs/vestry-intelligence/gmail) has its own Google sign-in, enable switch, and tool permissions. Connecting or disconnecting Gmail does not change the model selected in Chat.
+Managed AI access does not connect your mailbox. [Gmail](/docs/vestry-intelligence/gmail) has its own Google sign-in, enable switch, and tool permissions. [Messages](/docs/vestry-intelligence/messages) uses macOS permissions and its own reading and sending decisions. These connection settings are separate from model selection.

@@ -58,8 +58,7 @@ async def test_structured_answer_request_preserves_markdown_and_follow_ups(
     from vestry.runtime.loop.models import ModelAnswer
 
     markdown = (
-        "## 有本月收据\n\n附件已读取。\n\n"
-        "| 类别 | 状态 |\n|---|---|\n| 收据 | 已读 |"
+        "## 有本月收据\n\n附件已读取。\n\n| 类别 | 状态 |\n|---|---|\n| 收据 | 已读 |"
     )
     actions = [
         {"kind": "question", "label": "哪些费用有变化", "prompt": "哪些费用有变化"}
@@ -170,8 +169,7 @@ async def test_accepted_steer_forces_same_turn_provider_follow_up(plugin_id) -> 
         "content": "补充条件\n\n" + render_plugin_mention_context([plugin_id]),
     }
     assert not any(
-        item.get("role") == "system"
-        for item in client.create_calls[1]["input"]
+        item.get("role") == "system" for item in client.create_calls[1]["input"]
     )
     assert drain_count == 2
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
@@ -353,11 +351,14 @@ def test_model_tool_loop_hard_cut_removes_legacy_module_and_class() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure, expected_message", [
-    (RuntimeError("connection reset by peer"), "connection reset by peer"),
-    (httpx.ReadTimeout(""), "ReadTimeout"),
-    (httpx.RemoteProtocolError(""), "RemoteProtocolError"),
-])
+@pytest.mark.parametrize(
+    "failure, expected_message",
+    [
+        (RuntimeError("connection reset by peer"), "connection reset by peer"),
+        (httpx.ReadTimeout(""), "ReadTimeout"),
+        (httpx.RemoteProtocolError(""), "RemoteProtocolError"),
+    ],
+)
 async def test_retryable_midstream_disconnect_retracts_partial_item_and_resumes(
     failure, expected_message
 ) -> None:
@@ -1395,7 +1396,7 @@ async def test_explicit_final_with_registered_tools_uses_one_canonical_item(
     ]
 
     assert len(client.create_calls) == 1
-    assert client.create_calls[0]["tools"] == registry.provider_tools()
+    assert list(client.create_calls[0]["tools"]) == registry.provider_tools()
     previews = [
         event
         for event in events
@@ -1747,9 +1748,9 @@ async def test_empty_recovery_streams_provisional_text_before_provider_commits()
     await asyncio.wait_for(collecting, timeout=1)
 
     assert len(client.create_calls) == 2
-    assert client.create_calls[0]["tools"] == [_tool_schema("read_data")]
+    assert list(client.create_calls[0]["tools"]) == [_tool_schema("read_data")]
     closeout = client.create_calls[1]
-    assert closeout["tools"] == [_tool_schema("read_data")]
+    assert list(closeout["tools"]) == [_tool_schema("read_data")]
     assert closeout["tool_choice"] is None
     assert closeout["parallel_tool_calls"] is True
     assert closeout["max_tool_calls"] is None
@@ -1925,7 +1926,7 @@ async def test_empty_response_recovery_resumes_with_tools_available() -> None:
     assert len(resumed_client.create_calls) == 2
     assert handler_calls == 1
     resumed_request = resumed_client.create_calls[0]
-    assert resumed_request["tools"] == [_tool_schema("read_data")]
+    assert list(resumed_request["tools"]) == [_tool_schema("read_data")]
     assert resumed_request["tool_choice"] is None
     assert resumed_request["parallel_tool_calls"] is True
     assert resumed_request["max_tool_calls"] is None
@@ -2493,7 +2494,7 @@ async def test_nonretryable_tool_failure_preserves_other_tools_for_recovery() ->
     ]
 
     assert len(client.create_calls) == 3
-    assert client.create_calls[1]["tools"] == [
+    assert list(client.create_calls[1]["tools"]) == [
         _tool_schema("primary_read"),
         _tool_schema("fallback_read"),
     ]
@@ -2802,7 +2803,7 @@ async def test_missing_answer_recovery_is_bounded_when_provider_stays_empty() ->
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("terminal_status", ["incomplete", "completed"])
-async def test_incomplete_tool_turn_never_crosses_execution_commit_boundary(
+async def test_incomplete_tool_turn_discards_provisional_read_before_commit(
     terminal_status,
 ) -> None:
     from vestry.runtime.loop.model_loop import (
@@ -2826,8 +2827,8 @@ async def test_incomplete_tool_turn_never_crosses_execution_commit_boundary(
                     tool_name="read_data",
                     arguments="{}",
                 )
-                # Before the terminal commit boundary this delay was enough for
-                # the online scheduler to run the handler.
+                # Physical reads can overlap the rest of generation; they do
+                # not become committed output until a successful terminal.
                 await asyncio.sleep(0.02)
                 yield ResponseCompleted(
                     response_id="resp-incomplete-tool",
@@ -2844,7 +2845,7 @@ async def test_incomplete_tool_turn_never_crosses_execution_commit_boundary(
     async def _read(_arguments: dict[str, object]) -> dict[str, object]:
         nonlocal handler_calls
         handler_calls += 1
-        return {"summary": "must not run"}
+        return {"summary": "provisional observation"}
 
     client = DelayedIncompleteToolClient()
     events = []
@@ -2862,7 +2863,7 @@ async def test_incomplete_tool_turn_never_crosses_execution_commit_boundary(
         ):
             events.append(event)
 
-    assert handler_calls == 0
+    assert handler_calls == 1
     assert len(client.create_calls) == 1
     assert not any(
         isinstance(event, RuntimeToolStart | RuntimeToolEnd | RuntimeWorkUpdate)
@@ -3047,7 +3048,7 @@ async def test_caller_tool_restriction_survives_empty_response() -> None:
             events.append(event)
 
     assert len(client.create_calls) == 2
-    assert client.create_calls[1]["tools"] == [_tool_schema("read_data")]
+    assert list(client.create_calls[1]["tools"]) == [_tool_schema("read_data")]
     assert client.create_calls[1]["tool_choice"] == "none"
     assert handler_calls == 0
     assert [
@@ -3096,7 +3097,7 @@ async def test_explicit_tool_choice_none_rejects_provider_call_without_execution
         ):
             events.append(event)
 
-    assert client.create_calls[0]["tools"] == [_tool_schema("read_data")]
+    assert list(client.create_calls[0]["tools"]) == [_tool_schema("read_data")]
     assert client.create_calls[0]["tool_choice"] == "none"
     assert handler_calls == 0
     assert [
@@ -3154,7 +3155,7 @@ async def test_terminal_dsml_control_artifact_is_bounded_and_never_executes(
 
     assert handler_calls == 0
     assert len(client.create_calls) == 2
-    assert client.create_calls[1]["tools"] == [_tool_schema("quant_eval_formula")]
+    assert list(client.create_calls[1]["tools"]) == [_tool_schema("quant_eval_formula")]
     assert client.create_calls[1]["tool_choice"] is None
     assert not any(isinstance(event, RuntimeTextDelta) for event in events)
     assert not any(isinstance(event, RuntimeCompleted) for event in events)
@@ -3479,7 +3480,7 @@ async def test_function_only_turn_rejects_unadvertised_native_search() -> None:
             events.append(event)
 
     assert len(client.create_calls) == 1
-    assert client.create_calls[0]["tools"] == [_tool_schema("read_data")]
+    assert list(client.create_calls[0]["tools"]) == [_tool_schema("read_data")]
     assert handler_calls == 0
     assert not any(isinstance(event, RuntimeWebSearchActivity) for event in events)
     assert [
@@ -3531,7 +3532,7 @@ async def test_native_search_only_turn_rejects_unadvertised_function_call() -> N
             events.append(event)
 
     assert len(client.create_calls) == 1
-    assert client.create_calls[0]["tools"] == [{"type": "web_search"}]
+    assert list(client.create_calls[0]["tools"]) == [{"type": "web_search"}]
     activities = [
         event for event in events if isinstance(event, RuntimeWebSearchActivity)
     ]
@@ -3597,7 +3598,7 @@ async def test_caller_tool_restriction_rejects_search_after_empty_response() -> 
             events.append(event)
 
     assert len(client.create_calls) == 2
-    assert client.create_calls[1]["tools"] == [_tool_schema("read_data")]
+    assert list(client.create_calls[1]["tools"]) == [_tool_schema("read_data")]
     assert client.create_calls[1]["tool_choice"] == "none"
     assert handler_calls == 0
     assert not any(isinstance(event, RuntimeWebSearchActivity) for event in events)
@@ -4188,8 +4189,12 @@ async def test_unvalidated_proposal_shaped_output_keeps_tools_available() -> Non
         )
     ]
 
-    assert client.create_calls[0]["tools"] == [_tool_schema("propose_transaction")]
-    assert client.create_calls[1]["tools"] == [_tool_schema("propose_transaction")]
+    assert list(client.create_calls[0]["tools"]) == [
+        _tool_schema("propose_transaction")
+    ]
+    assert list(client.create_calls[1]["tools"]) == [
+        _tool_schema("propose_transaction")
+    ]
     assert client.create_calls[1]["tool_choice"] is None
     assert client.create_calls[1]["parallel_tool_calls"] is True
     assert client.create_calls[0]["extra_body"] == {
@@ -4313,7 +4318,9 @@ async def test_automation_finalize_publishes_one_atomic_server_owned_answer() ->
         )
     ]
 
-    assert client.create_calls[0]["tools"] == [_tool_schema("automation_finalize")]
+    assert list(client.create_calls[0]["tools"]) == [
+        _tool_schema("automation_finalize")
+    ]
     assert len(client.create_calls) == 1
     assert compaction_attempts == 0
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
@@ -5303,7 +5310,7 @@ async def test_permission_request_persists_resume_state() -> None:
         "output_tokens": 12,
         "reasoning_tokens": 3,
     }
-    assert [item["type"] for item in pending.loop_state.response_items] == [
+    assert [item.type for item in pending.loop_state.response_items] == [
         "function_call",
         "function_call",
     ]
@@ -6884,3 +6891,175 @@ async def test_native_tables_cross_repeated_frontiers_without_rewriting_evidence
         if message.get("type") == "function_call_output"
     ]
     assert all("evidence:" not in message["output"] for message in wire)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("finish", ["success", "failure", "cancel"])
+async def test_item_done_read_overlaps_provider_and_has_run_owned_cleanup(finish):
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeToolEnd
+
+    started = asyncio.Event()
+    released = asyncio.Event()
+    stopped = asyncio.Event()
+    calls = 0
+    checkpoints = []
+    events = []
+
+    @_runtime_tool_handler
+    async def read(_arguments):
+        nonlocal calls
+        calls += 1
+        started.set()
+        try:
+            await released.wait()
+            return {"summary": "observation"}
+        finally:
+            stopped.set()
+
+    class Client:
+        requests = 0
+
+        async def create(self, **kwargs):
+            self.requests += 1
+            request = self.requests
+
+            async def stream():
+                if request == 1:
+                    yield ResponseToolCall(
+                        call_id="read", tool_name="read", arguments="{}"
+                    )
+                    # Deadlocks if shared loop still waits for response completion.
+                    await asyncio.wait_for(started.wait(), timeout=1)
+                    if finish == "cancel":
+                        await asyncio.Event().wait()
+                    if finish == "failure":
+                        raise RuntimeError("provider lost after item_done")
+                    released.set()
+                    yield ResponseCompleted(response_id="read-response", usage={})
+                else:
+                    assert (
+                        json.loads(kwargs["input"][0]["output"])["summary"]
+                        == "observation"
+                    )
+                    for event in assistant_message_events("Done"):
+                        yield event
+                    yield ResponseCompleted(response_id="final", usage={})
+
+            return stream()
+
+    async def checkpoint(state):
+        checkpoints.append(state)
+
+    async def consume():
+        async for event in ModelToolLoop(
+            client=Client(), tool_registry=_tool_snapshot({"read": read})
+        ).run(model="test", input="read", frontier_checkpoint_sink=checkpoint):
+            events.append(event)
+
+    task = asyncio.create_task(consume())
+    await asyncio.wait_for(started.wait(), 1)
+    if finish == "cancel":
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    elif finish == "failure":
+        with pytest.raises(RuntimeError, match="provider lost"):
+            await task
+    else:
+        await asyncio.wait_for(task, 1)
+    assert calls == 1
+    assert stopped.is_set()
+    if finish == "success":
+        assert sum(isinstance(event, RuntimeToolEnd) for event in events) == 1
+        assert checkpoints
+    else:
+        assert not any(isinstance(event, RuntimeToolEnd) for event in events)
+        assert checkpoints == []
+
+
+@pytest.mark.asyncio
+async def test_native_items_keep_exact_provider_order_and_final_identity():
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeCompleted
+    from vestry.runtime.loop_state import ResponsesLoopState
+    from vestry.runtime.transcript_items import provider_input_from_response_items
+
+    native = (
+        {"type": "reasoning", "id": "rs", "encrypted_content": "opaque", "summary": []},
+        {
+            "type": "message",
+            "id": "note",
+            "role": "assistant",
+            "status": "completed",
+            "phase": "commentary",
+            "content": [{"type": "output_text", "text": "Checking", "annotations": []}],
+        },
+        {
+            "type": "function_call",
+            "id": "fc",
+            "call_id": "call",
+            "name": "read",
+            "arguments": "{}",
+            "status": "completed",
+        },
+    )
+    final = {
+        "type": "message",
+        "id": "answer",
+        "role": "assistant",
+        "status": "completed",
+        "phase": "final_answer",
+        "content": [{"type": "output_text", "text": "Done", "annotations": []}],
+    }
+
+    @_runtime_tool_handler
+    async def read(_arguments):
+        return {"summary": "read"}
+
+    client = _FakeResponsesClient(
+        [
+            [
+                ResponseAssistantMessageDone("note", "commentary", "Checking", 1),
+                ResponseToolCall(
+                    call_id="call",
+                    tool_name="read",
+                    arguments="{}",
+                    item_id="fc",
+                    output_index=2,
+                ),
+                ResponseCompleted(
+                    response_id="first", usage={}, provider_output=native
+                ),
+            ],
+            [
+                ResponseAssistantMessageDone("answer", "final_answer", "Done", 0),
+                ResponseCompleted(
+                    response_id="last", usage={}, provider_output=(final,)
+                ),
+            ],
+        ]
+    )
+    events = [
+        e
+        async for e in ModelToolLoop(
+            client=client, tool_registry=_tool_snapshot({"read": read})
+        ).run(
+            model="gpt-test",
+            input="Read",
+            metadata={"provider": "openai"},
+        )
+    ]
+    terminal = next(e for e in events if isinstance(e, RuntimeCompleted))
+    state = ResponsesLoopState.create(response_items=terminal.response_items)
+    restored = ResponsesLoopState.from_payload(state.to_payload())
+    projected = provider_input_from_response_items(
+        restored.response_items, provider="openai"
+    )
+    assert projected[:3] == list(native)
+    assert projected[3]["type"] == "function_call_output"
+    assert terminal.final_response_identity["provider_item"] == final
+    assert terminal.final_response_identity["native_provider"] == "openai"
+    switched = provider_input_from_response_items(
+        restored.response_items, provider="deepseek"
+    )
+    assert not any(item["type"] == "reasoning" for item in switched if "type" in item)
+    assert "encrypted_content" not in repr(switched)

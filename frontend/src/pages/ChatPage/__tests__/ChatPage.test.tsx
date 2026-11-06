@@ -257,6 +257,7 @@ vi.mock('../ToolPermissionCard', async (importOriginal) => {
 
 vi.mock('../ThinkingBlock', async () => {
   const actual = await vi.importActual<typeof import('../ThinkingBlock')>('../ThinkingBlock')
+  const { RunActivityTimeline } = await import('../RunActivityTimeline')
   return {
     ...actual,
     ThinkingBlock: ({
@@ -264,31 +265,14 @@ vi.mock('../ThinkingBlock', async () => {
       runTimeline = [],
       renderRunItem,
       isComplete,
-    }: {
-      steps?: unknown[]
-      runTimeline?: Array<{
-        kind: string
-        callId?: string
-        itemId?: string
-        groupId?: string
-        text?: string
-      }>
-      renderRunItem?: (item: never) => ReactNode
-      isComplete: boolean
-    }) => (
+    }: React.ComponentProps<typeof actual.ThinkingBlock>) => (
       <div data-testid="thinking-block">
         {steps.length + runTimeline.length}:{String(isComplete)}
-        {runTimeline.map((item, index) => {
-          const rendered = item.kind === 'commentary' ? item.text : renderRunItem?.(item as never)
-          return rendered == null ? null : (
-            <div
-              key={item.callId ?? item.itemId ?? item.groupId ?? `${item.kind}-${index}`}
-              data-run-timeline-item={item.kind}
-            >
-              {rendered}
-            </div>
-          )
-        })}
+        <RunActivityTimeline
+          items={runTimeline}
+          active={!isComplete}
+          renderItem={renderRunItem ?? (() => null)}
+        />
       </div>
     ),
   }
@@ -389,7 +373,7 @@ const turnStarted = (runId: string, input: string, threadId = 's'): CanonicalCha
 ]
 
 const answerCompleted = (runId: string, text: string): TestChatFrame[] => {
-  const answer = attributedAnswerFixture(text, { runId, sessionId: 's' })
+  const answer = attributedAnswerFixture(text, { runId, sessionId: client()!.connect.mock.calls[0][0] as string })
   const item = {
     type: 'agentMessage' as const,
     id: `${runId}:assistant`,
@@ -600,6 +584,12 @@ describe('ChatPage (event-sourced)', () => {
     seq = 0
     wsMocks.FakeChatWsClient.latest = null
     transcriptStore = null
+    vi.stubGlobal('matchMedia', (media: string) => ({
+      matches: true,
+      media,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     })
@@ -839,7 +829,6 @@ describe('ChatPage (event-sourced)', () => {
         source_revision: 'ledger:42',
         locator: 'savings.gap',
         captured_at: null,
-        fingerprint: 'a'.repeat(64),
         source_span_ids: ['es_gap'],
         metadata: {},
       },
@@ -946,9 +935,10 @@ describe('ChatPage (event-sourced)', () => {
     await waitFor(() =>
       expect(screen.queryByTestId('pending-question-dock')).not.toBeInTheDocument()
     )
-    await waitFor(() =>
-      expect(container.querySelectorAll('[data-run-timeline-item="ask_question"]')).toHaveLength(1)
-    )
+    await waitFor(() => {
+      expect(container.querySelectorAll('[data-run-timeline-item="ask_question"]')).toHaveLength(0)
+      expect(container.querySelectorAll('[data-run-timeline-item="tool"]')).toHaveLength(1)
+    })
     expect(screen.getAllByRole('button', { name: /Asked 1 question/ })).toHaveLength(1)
   })
 
@@ -1289,10 +1279,10 @@ describe('ChatPage (event-sourced)', () => {
     const disclosure = await screen.findByRole('button', { name: /Asked 1 question/ })
     expect(screen.queryByTestId('pending-question-dock')).not.toBeInTheDocument()
     expect(disclosure).toHaveAttribute('aria-expanded', 'false')
-    expect(container.querySelectorAll('[data-run-timeline-item="ask_question"]')).toHaveLength(1)
+    expect(container.querySelectorAll('[data-run-timeline-item="ask_question"]')).toHaveLength(0)
+    expect(container.querySelectorAll('[data-run-timeline-item="tool"]')).toHaveLength(1)
     expect(screen.getAllByRole('button', { name: /Asked 1 question/ })).toHaveLength(1)
-    const persistedQuestion = screen.getByText('How should I classify this account?')
-    expect(persistedQuestion.closest('[aria-hidden="true"]')).toHaveAttribute('inert')
+    expect(screen.queryByText('How should I classify this account?')).not.toBeInTheDocument()
 
     fireEvent.click(disclosure)
 

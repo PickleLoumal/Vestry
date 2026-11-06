@@ -132,6 +132,7 @@ from vestry.runtime.provider_credentials import (
     load_actor_provider_credentials,
     provider_credentials_scope,
 )
+from vestry.runtime.provider_transport import responses_transport_scope
 from vestry.runtime.providers.contracts import ProviderName
 from vestry.runtime.run_usage import run_usage_registry
 
@@ -168,6 +169,13 @@ class _PostTerminalJobPlan:
     job_kind: str
     task_name: str
     operation: Callable[[], Awaitable[None]]
+
+
+@dataclass(slots=True)
+class InteractionPersistenceReceipt:
+    """Run-scoped acknowledgement of the coordinator's completed history write."""
+
+    persisted: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,27 +243,6 @@ def _normalize_provider(provider: str | None) -> ProviderName:
         ) from exc
 
 
-def _tool_runtime_state_from_history(
-    interactions: Iterable[Interaction | object],
-) -> dict[str, Any] | None:
-    raw_states: list[dict[str, Any] | None] = []
-    interaction_list = list(interactions)
-    interaction_list.reverse()
-
-    for interaction in interaction_list:
-        interaction_metadata = getattr(interaction, "interaction_metadata", None)
-        if interaction_metadata is None and isinstance(interaction, Mapping):
-            interaction_metadata = interaction.get("interaction_metadata")
-        if not isinstance(interaction_metadata, dict):
-            continue
-        raw_tool_runtime_state = interaction_metadata.get("tool_runtime_state")
-        raw_states.append(
-            raw_tool_runtime_state if isinstance(raw_tool_runtime_state, dict) else None
-        )
-
-    return merge_tool_runtime_state_payloads(raw_states)
-
-
 def _merge_discovery_grants_from_prepared_outputs(
     tool_runtime_state: ToolRuntimeState,
     prepared_outputs: Iterable[dict[str, Any]],
@@ -269,7 +256,8 @@ def _merge_discovery_grants_from_prepared_outputs(
         return
     response_item_rows = loop_state.response_items
     search_calls: dict[str, tuple[int, dict[str, Any]]] = {}
-    for item in response_item_rows:
+    for response_item in response_item_rows:
+        item = dict(response_item)
         if not (
             isinstance(item, Mapping)
             and item.get("type") == "function_call"
@@ -601,7 +589,11 @@ def _is_reasoning_runtime_event(event: RuntimeStreamEvent) -> bool:
 def _public_runtime_events(
     events: Iterable[RuntimeStreamEvent],
 ) -> tuple[RuntimeStreamEvent, ...]:
-    return tuple(event for event in events if not _is_reasoning_runtime_event(event))
+    return tuple(
+        event for event in events
+        if not _is_reasoning_runtime_event(event)
+        and event.event != "assistant_message_delta"
+    )
 
 
 def _admission_route_from_events(
@@ -726,6 +718,7 @@ class TurnCoordinator:
         _business_date: str | None = None,
         _sequence_start: int = 0,
         _pending_input_source: PendingTurnInputSource | None = None,
+        _persistence_receipt: InteractionPersistenceReceipt | None = None,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
         if self._execution_ready is not None:
             await self._execution_ready()
@@ -801,6 +794,7 @@ class TurnCoordinator:
                 producer_state.provider_credentials = provider_credentials
                 if _sequence_start == 0 and _intent_resume is None:
                     with (
+                        responses_transport_scope(None),
                         preferences_scope(model_preferences),
                         provider_credentials_scope(provider_credentials),
                     ):
@@ -936,7 +930,10 @@ class TurnCoordinator:
         completed_event: RunCompletedEvent | None = None
         try:
             async for event in emitter.stream():
-                if _is_reasoning_runtime_event(event):
+                if (
+                    _is_reasoning_runtime_event(event)
+                    or event.event == "assistant_message_delta"
+                ):
                     yield event
                     continue
                 public_events.append(event)
@@ -974,12 +971,17 @@ class TurnCoordinator:
             turn_context = producer_state.context
             if request is None or turn_context is None:
                 raise RuntimeError("Turn producer ended without canonical context")
-            stream_events = _public_runtime_events(public_events)
+            stream_events = tuple(public_events)
             interaction_persistence = await self._persist_interaction(
                 request,
                 final_result,
                 events=stream_events,
             )
+            if _persistence_receipt is not None:
+                _persistence_receipt.persisted = (
+                    final_result.status is TurnStatus.COMPLETED
+                    and interaction_persistence.persisted
+                )
             if final_result.status is TurnStatus.COMPLETED:
                 await self._permission_session.complete_resolved_for_events(
                     stream_events,
@@ -1000,17 +1002,17 @@ class TurnCoordinator:
             if (
                 final_result.status is TurnStatus.COMPLETED
                 and interaction_persistence.persisted
+                and self._loop.has_shadow_evaluation(final_result)
             ):
-                if self._loop.has_shadow_evaluation(final_result):
-                    post_terminal_jobs.append(
-                        _PostTerminalJobPlan(
-                            job_kind="shadow_evaluator",
-                            task_name=f"shadow-evaluator-{request.run_id}",
-                            operation=lambda: self._loop.run_shadow_evaluation(
-                                final_result
-                            ),
-                        )
+                post_terminal_jobs.append(
+                    _PostTerminalJobPlan(
+                        job_kind="shadow_evaluator",
+                        task_name=f"shadow-evaluator-{request.run_id}",
+                        operation=lambda: self._loop.run_shadow_evaluation(
+                            final_result
+                        ),
                     )
+                )
 
             if post_terminal_jobs:
                 model_preferences = producer_state.model_preferences
@@ -1068,14 +1070,15 @@ class TurnCoordinator:
         _intent_lease_id: str,
         _sequence_start: int = 0,
         _resolution_already_published: bool = False,
+        _persistence_receipt: InteractionPersistenceReceipt | None = None,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
         if self._execution_ready is not None:
             await self._execution_ready()
         if not _intent_lease_id.strip():
             raise ValueError("Detached tool continuation requires an intent lease")
         # Bind actor model preferences for the entire resumed turn: the
-        # approved tool handler, the loop resume,
-        # and the post-turn memory-extraction task all resolve model slots.
+        # approved tool handler, loop resume, and post-terminal evaluation
+        # all resolve the same model preference snapshot.
         model_preferences = await self._load_model_preferences(actor)
         provider_credentials = await load_actor_provider_credentials(actor)
         with (
@@ -1094,6 +1097,7 @@ class TurnCoordinator:
                 _intent_lease_id=_intent_lease_id,
                 _sequence_start=_sequence_start,
                 _resolution_already_published=_resolution_already_published,
+                _persistence_receipt=_persistence_receipt,
             ):
                 yield event
 
@@ -1111,6 +1115,7 @@ class TurnCoordinator:
         _intent_lease_id: str,
         _sequence_start: int,
         _resolution_already_published: bool,
+        _persistence_receipt: InteractionPersistenceReceipt | None,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
         if self._tool_permission_store is None:
             raise RuntimeError("Tool permission resolution is not configured")
@@ -1577,6 +1582,11 @@ class TurnCoordinator:
                 final_result,
                 events=stream_events,
             )
+            if _persistence_receipt is not None:
+                _persistence_receipt.persisted = (
+                    final_result.status is TurnStatus.COMPLETED
+                    and interaction_persistence.persisted
+                )
             await self._permission_session.complete_pending(
                 session_id=session_id,
                 call_id=pending.call_id,
@@ -1589,17 +1599,17 @@ class TurnCoordinator:
             if (
                 final_result.status is TurnStatus.COMPLETED
                 and interaction_persistence.persisted
+                and self._loop.has_shadow_evaluation(final_result)
             ):
-                if self._loop.has_shadow_evaluation(final_result):
-                    post_terminal_jobs.append(
-                        _PostTerminalJobPlan(
-                            job_kind="shadow_evaluator",
-                            task_name=f"shadow-evaluator-{request.run_id}",
-                            operation=lambda: self._loop.run_shadow_evaluation(
-                                final_result
-                            ),
-                        )
+                post_terminal_jobs.append(
+                    _PostTerminalJobPlan(
+                        job_kind="shadow_evaluator",
+                        task_name=f"shadow-evaluator-{request.run_id}",
+                        operation=lambda: self._loop.run_shadow_evaluation(
+                            final_result
+                        ),
                     )
+                )
             with (
                 preferences_scope(model_preferences),
                 provider_credentials_scope(provider_credentials),
@@ -2080,7 +2090,8 @@ class TurnCoordinator:
         accounting_job: AccountingJob,
     ) -> None:
         try:
-            await accounting_job.execute(plan.operation)
+            with responses_transport_scope(None):
+                await accounting_job.execute(plan.operation)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -2100,15 +2111,8 @@ class TurnCoordinator:
     ) -> dict[str, Any] | None:
         if self._memory_service is None:
             return None
-        retrieve_session_history = getattr(
-            self._memory_service,
-            "retrieve_session_history",
-            None,
-        )
-        if not callable(retrieve_session_history):
-            return None
         try:
-            interactions = await retrieve_session_history(
+            states = await self._memory_service.retrieve_session_tool_runtime_states(
                 session_id=session_id,
                 limit=10,
                 user_id=user_id,
@@ -2119,8 +2123,8 @@ class TurnCoordinator:
                 error=str(exc),
                 session_id=session_id,
             )
-            interactions = []
-        return _tool_runtime_state_from_history(interactions)
+            return None
+        return merge_tool_runtime_state_payloads(reversed(states))
 
     async def _persist_pending_interaction(
         self,
@@ -2152,7 +2156,6 @@ class TurnCoordinator:
         if self._memory_service is None:
             return _InteractionPersistenceResult(persisted=True)
 
-        events = _public_runtime_events(events)
         success = result.status is TurnStatus.COMPLETED
         if success and result.output is None:
             raise RuntimeError("Completed turn result is missing its attributed output")
@@ -2199,8 +2202,13 @@ class TurnCoordinator:
             thinking_steps=[
                 event.model_dump(mode="json", exclude_none=True)
                 for event in events
-                # The event archive owns this evidence, not the activity history.
-                if event.event != "evidence_frontier_updated"
+                # Activity history keeps completed facts, not streaming frames.
+                if event.event not in {
+                    "evidence_frontier_updated",
+                    "assistant_message_delta",
+                    "reasoning_delta",
+                }
+                and not _is_reasoning_runtime_event(event)
             ],
             thinking_start_ms=None,
             reasoning_text=_reasoning_text_from_events(events),
@@ -2240,19 +2248,12 @@ class TurnCoordinator:
         if memory is None:
             return True
         try:
-            interaction = await memory.get_interaction(
+            if await memory.has_completed_interaction(
                 session_id=session_id,
                 interaction_id=interaction_id,
                 user_id=user_id,
-            )
-            if (
-                interaction.success
-                and interaction.document is not None
-                and interaction.attribution is not None
             ):
                 return True
-        except KeyError:
-            pass
         except Exception as exc:
             logger.warning(
                 "turn_interaction_confirmation_failed",

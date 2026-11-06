@@ -210,6 +210,39 @@ def test_context_budget_sums_codex_style_item_estimates() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "items",
+    [
+        [],
+        [{"role": "user", "content": "晚餐100 🍜"}],
+        [
+            {"role": "system", "content": "SYS"},
+            {"role": "user", "content": "a"},
+            {"role": "user", "content": "二"},
+        ],
+    ],
+)
+def test_context_capture_serializes_each_item_once_with_exact_sizes(monkeypatch, items):
+    from vestry.runtime.loop import context_assembly as module
+
+    encode = module._canonical_json
+    calls = []
+
+    def counted(value):
+        calls.append(value)
+        return encode(value)
+
+    monkeypatch.setattr(module, "_canonical_json", counted)
+    snapshot = module.ContextSnapshot.capture(items)
+    assert calls == items
+    assert snapshot.input_json == encode(items)
+    assert snapshot.budget.characters == len(snapshot.input_json)
+    assert snapshot.budget.utf8_bytes == len(snapshot.input_json.encode())
+    assert snapshot.budget.estimated_tokens == sum(
+        approximate_token_count(encode(item)) for item in items
+    )
+
+
 def _rec(run_id, item_kind, event):
     return SimpleNamespace(run_id=run_id, item_kind=item_kind, event=event)
 
@@ -347,13 +380,20 @@ def test_transcript_decodes_completed_output_once_per_snapshot(monkeypatch):
     )
     assert calls == ["r1"]
 
-    # A new snapshot must validate again, including malformed persisted data.
+    # The persisted-answer upcast rebuilds derived plain_text from canonical
+    # blocks; changing that cache is repaired, not a corrupt source document.
     records[-1].event["output"]["document"]["plain_text"] = "tampered"
     changed = CanonicalChatTranscriptStore(records=records)
-    assert _conversation_messages(changed) == []
+    assert _conversation_messages(changed)[-1]["content"] == "a1"
     changed.verification_context_for_replay()
     changed.latest_artifact("text/markdown")
     assert calls == ["r1", "r1"]
+
+    # Ownership is an independent boundary and must still reject a bad snapshot.
+    records[-1].event["output"]["attribution"]["run_id"] = "wrong-owner"
+    invalid = CanonicalChatTranscriptStore(records=records)
+    assert _conversation_messages(invalid) == []
+    assert calls == ["r1", "r1", "r1"]
 
 
 def test_context_assembler_replays_structured_only_completed_turn() -> None:
@@ -1063,18 +1103,20 @@ class _FakeTurnControl:
         self._records = records
         self.calls: list[dict] = []
 
-    async def protocol_records(
+    async def model_context_records(
         self,
         *,
         user_id,
         thread_id,
         after_sequence=0,
+        exclude_turn_id=None,
     ):
         self.calls.append(
             {
                 "user_id": user_id,
                 "thread_id": thread_id,
                 "after_sequence": after_sequence,
+                "exclude_turn_id": exclude_turn_id,
             }
         )
         protocol_records = []
@@ -1117,6 +1159,11 @@ class _FakeTurnControl:
                 )
         return protocol_records
 
+    async def attribution_snapshots(self, *, user_id, frontiers):  # noqa: ARG002
+        from vestry.attribution.history import read_persisted_run_snapshot
+
+        return tuple(read_persisted_run_snapshot(frontier) for frontier in frontiers)
+
 
 @pytest.mark.asyncio
 async def test_from_canonical_records_excludes_in_flight_run():
@@ -1138,6 +1185,7 @@ async def test_from_canonical_records_excludes_in_flight_run():
             "user_id": "user-1",
             "thread_id": "sess-1",
             "after_sequence": 0,
+            "exclude_turn_id": "current",
         }
     ]
     assert _conversation_messages(store) == [
@@ -1218,6 +1266,7 @@ async def test_from_canonical_records_preserves_tool_pair_order():
             "user_id": "user-1",
             "thread_id": "sess-1",
             "after_sequence": 0,
+            "exclude_turn_id": None,
         }
     ]
     assert loop_input == [

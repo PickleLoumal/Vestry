@@ -14,6 +14,7 @@ from vestry.infrastructure.runtime_store.attribution_records import (
     append_snapshot,
     create_attribution_records,
     load_snapshot,
+    load_snapshots,
     snapshot_frontier,
 )
 
@@ -49,6 +50,15 @@ async def test_bulk_snapshot_roundtrip_reuse_and_transaction_rollback():
         )
         restored = await load_snapshot(conn, frontier, user_id="owner")
         assert restored == snapshot
+        next_snapshot = snapshot.model_copy(update={"run_id": "next-run"})
+        async with conn.transaction():
+            await append_snapshot(conn, next_snapshot, user_id="owner")
+        restored_batch = await load_snapshots(
+            conn, (frontier, snapshot_frontier(next_snapshot)), user_id="owner"
+        )
+        assert restored_batch == (snapshot, next_snapshot)
+        assert restored_batch[0].evidence[0] is restored_batch[1].evidence[0]
+        assert await load_snapshots(conn, (), user_id="owner") == ()
         with pytest.raises(ValueError, match="missing records"):
             await load_snapshot(conn, frontier, user_id="other-owner")
         with pytest.raises(RuntimeError, match="roll back"):
@@ -152,7 +162,7 @@ async def test_checkpoint_and_terminal_share_lossless_records():
             user_id="owner",
             item_kind="attribution_frontier",
         )
-        assert restored_events[0].event["snapshot"] == snapshot.model_dump(mode="json")
+        assert restored_events[0].event["snapshot"] == snapshot_frontier(snapshot)
         stored = json.loads(
             await conn.fetchval(
                 "SELECT event FROM chat_run_events "

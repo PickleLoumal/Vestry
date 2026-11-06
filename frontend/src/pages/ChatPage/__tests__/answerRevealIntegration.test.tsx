@@ -3,10 +3,35 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import type { AttributedAnswer, MaterializedToolEvidence } from '@vestry/runtime-contracts'
 import { useSyncExternalStore } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StructuredStrategistRow } from '../StructuredStrategistRow'
 import { ChatTranscriptStore } from '../chatTranscriptStore'
 import type { ChatMessage } from '../types'
+
+vi.mock('@/contexts/UserAuthContext', () => ({
+  useUserAuth: () => ({
+    me: {
+      id: 'reveal-user',
+      timezone: 'Asia/Hong_Kong',
+      capabilities: { financialMissions: false },
+    },
+  }),
+}))
+beforeEach(() => {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+  )
+})
 
 const SESSION_ID = 'reveal-batch-session'
 const RUN_ID = 'reveal-batch-run'
@@ -396,26 +421,51 @@ describe('live answer reveal integration', () => {
     const store = new ChatTranscriptStore()
     const text = 'Already streaming before the provider has finished. '.repeat(30)
     const answer = attributedAnswerFixture(text, { runId: RUN_ID, sessionId: SESSION_ID })
-    store.ingestCanonical(SESSION_ID, {
-      type: 'turn/started', threadId: SESSION_ID,
-      turn: { ...completedTurn.turn, status: 'inProgress', completedAt: null, durationMs: null },
-    }, 1)
+    store.ingestCanonical(
+      SESSION_ID,
+      {
+        type: 'turn/started',
+        threadId: SESSION_ID,
+        turn: { ...completedTurn.turn, status: 'inProgress', completedAt: null, durationMs: null },
+      },
+      1
+    )
     const getSnapshot = () => store.getSnapshot(SESSION_ID)
     const Surface = () => {
       const snapshot = useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot)
       const message = snapshot.messages.find((candidate) => candidate.role === 'strategist')
-      return message ? <StructuredStrategistRow msg={message} onToolPermissionDecision={vi.fn()} /> : null
+      return message ? (
+        <StructuredStrategistRow msg={message} onToolPermissionDecision={vi.fn()} />
+      ) : null
     }
-    const { container } = render(<QueryClientProvider client={new QueryClient()}><Surface /></QueryClientProvider>)
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Surface />
+      </QueryClientProvider>
+    )
     act(() => {
-      store.ingestCanonical(SESSION_ID, {
-        type: 'item/started', threadId: SESSION_ID, turnId: RUN_ID, startedAtMs: 2,
-        item: { type: 'agentMessage', id: ANSWER_ITEM_ID, text: '', phase: null },
-      }, 2)
-      store.ingestCanonical(SESSION_ID, {
-        type: 'item/agentMessage/delta', threadId: SESSION_ID, turnId: RUN_ID,
-        itemId: ANSWER_ITEM_ID, delta: text.slice(0, 80),
-      }, 3)
+      store.ingestCanonical(
+        SESSION_ID,
+        {
+          type: 'item/started',
+          threadId: SESSION_ID,
+          turnId: RUN_ID,
+          startedAtMs: 2,
+          item: { type: 'agentMessage', id: ANSWER_ITEM_ID, text: '', phase: null },
+        },
+        2
+      )
+      store.ingestCanonical(
+        SESSION_ID,
+        {
+          type: 'item/agentMessage/delta',
+          threadId: SESSION_ID,
+          turnId: RUN_ID,
+          itemId: ANSWER_ITEM_ID,
+          delta: text.slice(0, 80),
+        },
+        3
+      )
     })
     await act(async () => vi.advanceTimersByTime(100))
     const article = container.querySelector(`article[data-answer-item="${ANSWER_ITEM_ID}"]`)
@@ -423,19 +473,44 @@ describe('live answer reveal integration', () => {
     expect(article?.textContent?.length).toBeGreaterThan(0)
     const before = article?.textContent ?? ''
     act(() => {
-      store.ingestCanonical(SESSION_ID, {
-        type: 'item/agentMessage/delta', threadId: SESSION_ID, turnId: RUN_ID,
-        itemId: ANSWER_ITEM_ID, delta: text.slice(80),
-      }, 4)
-      store.ingestCanonical(SESSION_ID, {
-        type: 'item/completed', threadId: SESSION_ID, turnId: RUN_ID, completedAtMs: 5,
-        item: { type: 'agentMessage', id: ANSWER_ITEM_ID, text, phase: 'final_answer' },
-      }, 5)
+      store.ingestCanonical(
+        SESSION_ID,
+        {
+          type: 'item/agentMessage/delta',
+          threadId: SESSION_ID,
+          turnId: RUN_ID,
+          itemId: ANSWER_ITEM_ID,
+          delta: text.slice(80),
+        },
+        4
+      )
+      store.ingestCanonical(
+        SESSION_ID,
+        {
+          type: 'item/completed',
+          threadId: SESSION_ID,
+          turnId: RUN_ID,
+          completedAtMs: 5,
+          item: { type: 'agentMessage', id: ANSWER_ITEM_ID, text, phase: 'final_answer' },
+        },
+        5
+      )
       store.ingestSidecarEnvelope(SESSION_ID, {
-        globalSeq: 6, event: {
-          event: 'answer_document', run_id: RUN_ID, sequence: 1, node: null,
-          document: answer.document, attribution: answer.attribution,
-          final_response_identity: { response_id: null, item_id: ANSWER_ITEM_ID, output_index: 0, provider_turn: 0, phase: 'final_answer' },
+        globalSeq: 6,
+        event: {
+          event: 'answer_document',
+          run_id: RUN_ID,
+          sequence: 1,
+          node: null,
+          document: answer.document,
+          attribution: answer.attribution,
+          final_response_identity: {
+            response_id: null,
+            item_id: ANSWER_ITEM_ID,
+            output_index: 0,
+            provider_turn: 0,
+            phase: 'final_answer',
+          },
         },
       })
       store.ingestCanonical(SESSION_ID, completedTurn, 7)

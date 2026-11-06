@@ -40,7 +40,7 @@ def answer(text="Done."):
 
 
 @pytest.mark.asyncio
-async def test_incomplete_generation_keeps_committed_tools_and_steer_actionable():
+async def test_incomplete_generation_fails_without_replaying_committed_tools_or_steer():
     calls = []
 
     @_runtime_tool_handler
@@ -102,8 +102,10 @@ async def test_incomplete_generation_keeps_committed_tools_and_steer_actionable(
     async def checkpoint(state):
         checkpoints.append(state)
 
-    events = [
-        e
+    events = []
+    # Codex ResponseIncomplete.retry_delay() is None: record usage and fail,
+    # retaining the last accepted frontier instead of replaying generation.
+    with pytest.raises(RuntimeError, match="incomplete: length"):
         async for e in ModelToolLoop(
             client=client,
             tool_registry=_tool_snapshot(
@@ -119,32 +121,29 @@ async def test_incomplete_generation_keeps_committed_tools_and_steer_actionable(
                 "provider_options": {"thinking": True, "reasoning_effort": "high"}
             },
             frontier_checkpoint_sink=checkpoint,
-        )
-    ]
+        ):
+            events.append(e)
 
-    assert calls == [("lookup", {}), ("finish_work", {})]
-    assert client.create_calls[2] == client.create_calls[1]
-    assert client.create_calls[2]["previous_response_id"] == "read-result"
-    assert client.create_calls[2]["continuation_state"] == committed
-    assert all(c.previous_response_id != "truncated" for c in checkpoints)
-    terminal = next(e for e in events if isinstance(e, RuntimeCompleted))
-    assert terminal.usage["output_tokens"] == 7
+    assert calls == [("lookup", {})]
+    assert len(client.create_calls) == 2
+    assert client.create_calls[1]["previous_response_id"] == "read-result"
+    assert client.create_calls[1]["continuation_state"] == committed
+    assert checkpoints and all(
+        c.previous_response_id != "truncated" for c in checkpoints
+    )
+    assert not any(isinstance(e, RuntimeCompleted) for e in events)
     usage = run_usage_registry.get(run_id)
     assert usage is not None
-    assert usage.provider_attempts.started == 4
-    assert usage.provider_attempts.completed == 3
+    assert usage.provider_attempts.started == 2
+    assert usage.provider_attempts.completed == 1
     assert usage.provider_attempts.failed == 1
-    assert usage.provider_attempts.retried == 1
-    assert usage.provider_attempts.unknown_usage_attempts == 0
+    assert usage.provider_attempts.retried == 0
     assert usage.provider_attempts.usage.output_tokens == 7
     run_usage_registry.discard(run_id)
     assert (
-        len(
-            [
-                i
-                for i in terminal.response_items
-                if getattr(i, "client_user_message_id", None) == "steer-1"
-            ]
+        sum(
+            getattr(item, "client_user_message_id", None) == "steer-1"
+            for item in checkpoints[-1].loop_state.response_items
         )
         == 1
     )
@@ -159,7 +158,7 @@ async def test_incomplete_generation_keeps_committed_tools_and_steer_actionable(
 
 
 @pytest.mark.asyncio
-async def test_repeated_incomplete_generation_stops_at_provider_retry_budget():
+async def test_incomplete_generation_is_terminal_even_with_retry_budget():
     client = _FakeResponsesClient(
         [
             [
@@ -189,8 +188,7 @@ async def test_repeated_incomplete_generation_stops_at_provider_retry_budget():
             metadata={"provider": "deepseek"},
         ):
             events.append(e)
-    assert len(client.create_calls) == 2
-    assert client.create_calls[0] == client.create_calls[1]
+    assert len(client.create_calls) == 1
     assert not any(isinstance(e, RuntimeCompleted) for e in events)
     assert (
         len(
@@ -200,7 +198,7 @@ async def test_repeated_incomplete_generation_stops_at_provider_retry_budget():
                 if isinstance(e, RuntimeAssistantMessage) and e.status == "retracted"
             ]
         )
-        == 2
+        == 1
     )
 
 
@@ -230,21 +228,39 @@ async def test_incomplete_call_cannot_execute_or_be_replayed():
             answer(),
         ]
     )
-    events = [
-        e
+    from vestry.orchestrator.tool_contract import (
+        ExecutionMode,
+        ResourceClaim,
+        ToolCatalogSpec,
+        ToolDef,
+        ToolPermissionSpec,
+        ToolRuntimeSpec,
+    )
+
+    write_def = ToolDef(
+        name="mutate",
+        input_schema={"type": "object", "properties": {}},
+        handler=mutate,
+        description_builder="Write external state",
+        catalog=ToolCatalogSpec(
+            permission_class="write",
+            resource_claims=(ResourceClaim("external", "*", "write"),),
+        ),
+        permissions=ToolPermissionSpec(check_permissions=lambda _context: "allow"),
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
+    )
+    events = []
+    with pytest.raises(RuntimeError, match="incomplete: length"):
         async for e in ModelToolLoop(
             client=client,
-            tool_registry=_tool_snapshot({"mutate": mutate}),
+            tool_registry=_tool_snapshot({"mutate": mutate}, tool_defs=(write_def,)),
             provider_retry_policy=retry_policy(),
         ).run(
             model="deepseek-v4-pro",
             input=[{"role": "user", "content": "Work."}],
             metadata={"provider": "deepseek"},
-        )
-    ]
+        ):
+            events.append(e)
     assert calls == []
-    assert len(client.create_calls) == 2
-    assert client.create_calls[0] == client.create_calls[1]
-    terminal = next(e for e in events if isinstance(e, RuntimeCompleted))
-    assert terminal.response_id == "final"
-    assert "uncommitted" not in repr(terminal.response_items)
+    assert len(client.create_calls) == 1
+    assert not any(isinstance(event, RuntimeCompleted) for event in events)

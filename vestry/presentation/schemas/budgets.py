@@ -266,28 +266,43 @@ class BudgetPlanTagAllocation(BaseModel):
     amount: Decimal = Field(ge=0, allow_inf_nan=False)
 
 
-class BudgetPlanSaveRequest(BaseModel):
-    """Save a complete budget plan snapshot."""
+class BudgetPlanAmounts(BaseModel):
+    """Exact money and allocation constraints shared by plan entry points."""
 
     model_config = ConfigDict(strict=False)
 
-    scope: BudgetPlanSaveScope
-    month: str = Field(..., pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
     total_amount: Decimal = Field(gt=0, allow_inf_nan=False)
-    currency: str = Field(..., min_length=3, max_length=3)
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
     allocations: list[BudgetPlanCategoryAllocation] = Field(default_factory=list)
     tag_allocations: list[BudgetPlanTagAllocation] = Field(default_factory=list)
 
     @field_validator("currency")
     @classmethod
-    def validate_currency_code(cls, value: str) -> str:
-        return normalize_currency_code(value)
+    def validate_currency_code(cls, value: str | None) -> str | None:
+        return normalize_currency_code(value) if value is not None else None
 
     @model_validator(mode="after")
-    def validate_money_precision(self) -> BudgetPlanSaveRequest:
-        validate_currency_amount_precision(self.total_amount, self.currency)
-        for allocation in self.allocations:
-            validate_currency_amount_precision(allocation.amount, self.currency)
-        for allocation in self.tag_allocations:
-            validate_currency_amount_precision(allocation.amount, self.currency)
+    def validate_money_precision(self) -> BudgetPlanAmounts:
+        if self.currency is not None:
+            validate_currency_amount_precision(self.total_amount, self.currency)
+        for label, rows, key in (
+            ("category", self.allocations, "category_id"),
+            ("tag", self.tag_allocations, "tag"),
+        ):
+            keys = [getattr(row, key).strip() for row in rows]
+            if any(not value for value in keys) or len(keys) != len(set(keys)):
+                raise ValueError(f"{label} allocations require unique non-empty {key}")
+            for row in rows:
+                if self.currency is not None:
+                    validate_currency_amount_precision(row.amount, self.currency)
+            if sum((row.amount for row in rows), Decimal(0)) > self.total_amount:
+                raise ValueError(f"{label} allocations cannot exceed total_amount")
         return self
+
+
+class BudgetPlanSaveRequest(BudgetPlanAmounts):
+    """Save a complete budget plan snapshot."""
+
+    scope: BudgetPlanSaveScope
+    month: str = Field(..., pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    currency: str = Field(..., min_length=3, max_length=3)

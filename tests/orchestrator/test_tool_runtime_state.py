@@ -10,7 +10,6 @@ def _sample_ref():
         tool_name="quant_deep_scan",
         call_id="call-1",
         path="/tmp/tool-results/tr_123.json",
-        content_hash="abc123",
         size_bytes=1024,
         created_at="2026-03-31T00:00:00+00:00",
         summary="Analyzing financials",

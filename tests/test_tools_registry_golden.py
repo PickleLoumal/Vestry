@@ -271,7 +271,7 @@ def test_card_payment_tools_forbid_advice_from_suppressed_statements():
         "restore_carry_forward",
     }
     assert "control" not in control["properties"]
-    assert {"account_id", "statement_id", "as_of", "scope_fingerprint"} <= set(
+    assert {"account_id", "statement_id", "source_result_id"} <= set(
         commands["pay_statement"].parameters.model_json_schema()["required"]
     )
     proposal = defs_by_name["vql_propose"]

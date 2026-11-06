@@ -1,0 +1,10 @@
+{
+  "formula_id": "constant-budget-total",
+  "output_evidence_id": "budget-total",
+  "input_evidence_ids": [],
+  "kind": "decimal_expression",
+  "expression": "12500 + 5000 + 4000 + 3000",
+  "evaluator_version": "decimal-expression-v1",
+  "precision": 28,
+  "rounding_mode": "ROUND_HALF_EVEN"
+}

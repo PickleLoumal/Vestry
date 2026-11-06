@@ -806,7 +806,7 @@ async def test_interrupt_terminates_orphaned_permission_run() -> None:
 
     await actor._request_interrupt(run_id)
 
-    from vestry.presentation.routers.agents import _ws_send_loop
+    from vestry.presentation.routers.agents import _ws_response_send_loop, _ws_send_loop
 
     class _WireClosed(Exception):
         pass
@@ -814,13 +814,17 @@ async def test_interrupt_terminates_orphaned_permission_run() -> None:
     class _WebSocket:
         def __init__(self) -> None:
             self.sent: list[dict[str, Any]] = []
+            self.limit = 2
 
         async def send_json(self, message: dict[str, Any]) -> None:
             self.sent.append(message)
-            if len(self.sent) == 3:
+            if len(self.sent) == self.limit:
                 raise _WireClosed
 
     websocket = _WebSocket()
+    with pytest.raises(_WireClosed):
+        await _ws_response_send_loop(websocket, subscriber)
+    websocket.limit = 3
     with pytest.raises(_WireClosed):
         await _ws_send_loop(websocket, subscriber, after_seq=-1)  # type: ignore[arg-type]
 
@@ -1505,19 +1509,28 @@ async def test_session_actor_persists_structured_only_turn_for_model_replay() ->
     assert store.response_items[0]["content"] == "消费记账, 打车 66.8"
     assert store.response_items[1]["phase"] == "final_answer"
     assert store.response_items[1]["content"] == "[proposal:grp-bookkeeping]"
-    delivered_methods: list[str] = []
+    notifications = []
     while not subscriber.queue.empty():
         message = subscriber.queue.get_nowait()
         if message.get("type") == "protocol_record":
-            delivered_methods.append(str(message["data"]["method"]))
-    assert "vestry/tool/result" in delivered_methods
-    assert delivered_methods.index("vestry/tool/result") < delivered_methods.index(
-        "vestry/answer/document"
+            notifications.append(message["data"])
+    tool_result_index = next(
+        index for index, notification in enumerate(notifications)
+        if notification["method"] == "item/completed"
+        and notification["params"].get("item", {}).get("type") == "dynamicToolCall"
     )
+    tool_result = notifications[tool_result_index]["params"]["item"]
+    assert tool_result["success"] is True
+    assert tool_result["output"]["proposal_group"]["group_id"] == "grp-bookkeeping"
+    answer_index = next(
+        index for index, notification in enumerate(notifications)
+        if notification["method"] == "vestry/answer/document"
+    )
+    assert tool_result_index < answer_index
 
 
 @pytest.mark.asyncio
-async def test_session_actor_reasoning_is_durable_before_notification() -> None:
+async def test_session_actor_reasoning_streams_without_database_writes() -> None:
     store = _FakeStore()
     actor = SessionActor(
         "session-reasoning-live-first",
@@ -1539,16 +1552,20 @@ async def test_session_actor_reasoning_is_durable_before_notification() -> None:
 
     await actor._enqueue_event(event)
 
-    assert subscriber.queue.empty()
     assert store.batches == []
-
-    await asyncio.sleep(0.06)
-    assert [item.event for item in store.batches[0][2]] == ["reasoning_delta"]
-    durable = subscriber.queue.get_nowait()
-    assert durable["type"] == "protocol_record"
-    assert durable["data"]["method"] == "item/reasoning/textDelta"
-    assert durable["data"]["params"]["delta"] == "smooth"
-    assert durable["data"]["seq"] == durable["seq"]
+    transient = subscriber.queue.get_nowait()
+    assert transient == {
+        "method": "item/reasoning/textDelta",
+        "params": {
+            "threadId": actor.session_id,
+            "turnId": event.run_id,
+            "itemId": event.window_id,
+            "delta": "smooth",
+            "textOffset": 0,
+            "contentIndex": 0,
+        },
+    }
+    assert actor.transient_notifications() == (transient,)
     await actor._enqueue_event(
         StreamErrorEvent(
             run_id=event.run_id,
@@ -1581,7 +1598,7 @@ async def test_session_actor_reasoning_is_durable_before_notification() -> None:
 
 
 @pytest.mark.asyncio
-async def test_session_actor_commits_first_assistant_delta_then_batches_tail() -> None:
+async def test_session_actor_persists_assistant_items_not_token_deltas() -> None:
     store = _FakeStore()
     actor = SessionActor(
         "session-assistant-batching",
@@ -1602,7 +1619,9 @@ async def test_session_actor_commits_first_assistant_delta_then_batches_tail() -
             output_index=0,
         )
     )
-    assert store.batches == []
+    assert [event.event for event in store.batches[0][2]] == [
+        "assistant_message_started"
+    ]
 
     await actor._enqueue_event(
         AssistantMessageDeltaEvent(
@@ -1616,7 +1635,6 @@ async def test_session_actor_commits_first_assistant_delta_then_batches_tail() -
     )
     assert [event.event for event in store.batches[0][2]] == [
         "assistant_message_started",
-        "assistant_message_delta",
     ]
 
     await actor._enqueue_event(
@@ -1640,11 +1658,9 @@ async def test_session_actor_commits_first_assistant_delta_then_batches_tail() -
             text="first tail",
         )
     )
-    assert len(store.batches) == 1
-
-    await asyncio.sleep(0.06)
+    assert len(store.batches) == 2
+    assert actor.transient_notifications() == ()
     assert [event.event for event in store.batches[1][2]] == [
-        "assistant_message_delta",
         "assistant_message",
     ]
     await actor.close()
@@ -2164,6 +2180,9 @@ async def test_session_actor_runs_detached_tool_permission_continuation() -> Non
             "answers": None,
             "_intent_lease_id": coordinator.claim_leases["call_remember_1"],
             "_sequence_start": 1,
+            "_persistence_receipt": coordinator.continuation_calls[0][
+                "_persistence_receipt"
+            ],
             "_resolution_already_published": False,
         }
     ]
@@ -2675,9 +2694,7 @@ async def test_failed_reconciliation_is_retried_on_the_next_start(monkeypatch) -
         coordinator=_FakeCoordinator(),
         event_store=_FakeStore(),
     )
-    pending = AsyncMock(
-        side_effect=[TimeoutError("temporary"), []]
-    )
+    pending = AsyncMock(side_effect=[TimeoutError("temporary"), []])
     monkeypatch.setattr(type(actor._turn_control), "unprojected_events", pending)
     try:
         with pytest.raises(TimeoutError):
@@ -3508,18 +3525,6 @@ async def test_protocol_delta_batch_preserves_replay_and_completion(
     run_id = "batch-protocol-run"
     await _admit_control_turn(actor, run_id=run_id, query="batch")
     subscriber = actor.attach(actor="dev-token")
-    # Production raw appends use ON CONFLICT and return stable source cursors.
-    # The general _FakeStore does not implement that durability contract.
-    raw_append = actor._store.append_batch
-    stored_raw = None
-
-    async def append_raw(**kwargs):
-        nonlocal stored_raw
-        if stored_raw is None:
-            stored_raw = await raw_append(**kwargs)
-        return stored_raw
-
-    monkeypatch.setattr(actor._store, "append_batch", append_raw)
     original = actor._turn_control.append_protocol_records
     sizes = []
     failed = False
@@ -3527,7 +3532,11 @@ async def test_protocol_delta_batch_preserves_replay_and_completion(
     async def append(_self, **kwargs):
         nonlocal failed
         sizes.append(len(kwargs["records"]))
-        if fail_once and not failed and len(kwargs["records"]) == 100:
+        if (
+            fail_once
+            and not failed
+            and kwargs["records"][0].record_kind == "item_completed"
+        ):
             failed = True
             raise RuntimeError("temporary write failure")
         return await original(**kwargs)
@@ -3550,28 +3559,27 @@ async def test_protocol_delta_batch_preserves_replay_and_completion(
                     chunk_seq=i,
                 )
             )
-        await actor._enqueue_event(
-            ReasoningWindowCompletedEvent(
-                run_id=run_id,
-                sequence=101,
-                window_id="window",
-                provider_turn=0,
-                status="completed",
-                duration_ms=100,
-                reasoning_tokens=100,
-            )
+        completion = ReasoningWindowCompletedEvent(
+            run_id=run_id,
+            sequence=101,
+            window_id="window",
+            provider_turn=0,
+            status="completed",
+            duration_ms=100,
+            reasoning_tokens=100,
         )
         if fail_once:
             with pytest.raises(RuntimeError, match="temporary write failure"):
-                await actor._flush(run_id)
-            assert subscriber.queue.empty()
-        await actor._flush(run_id)
-        assert sizes[-3:] == [1, 100, 1]
+                await actor._enqueue_event(completion)
+            await actor._flush(run_id)
+        else:
+            await actor._enqueue_event(completion)
+        assert all(size == 1 for size in sizes)
         records = await actor._turn_control.protocol_records(
             user_id=actor.owner_user_id, thread_id=actor.session_id
         )
         deltas = [r for r in records if r.record_kind == "item_delta"]
-        assert len(deltas) == 100
+        assert deltas == []
         completed = [
             r
             for r in records
@@ -3597,13 +3605,14 @@ async def test_protocol_delta_batch_preserves_replay_and_completion(
         while not subscriber.queue.empty():
             wire.append(subscriber.queue.get_nowait())
         wire_deltas = [
-            m["data"]["params"]["delta"]
+            m["params"]["delta"]
             for m in wire
-            if m.get("data", {}).get("method") == "item/reasoning/textDelta"
+            if m.get("method") == "item/reasoning/textDelta"
         ]
         assert "".join(wire_deltas) == expected
     finally:
         await actor.close()
+
 
 @pytest.mark.asyncio
 async def test_stop_closes_checking_in_the_same_durable_batch_as_interruption() -> None:

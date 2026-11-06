@@ -54,6 +54,72 @@ beforeEach(() => {
 })
 
 describe('QueuedFollowUpsStore', () => {
+  it.each(['completed', 'interrupted', 'failed'] as const)(
+    'does not resurrect a canonically committed start after %s when its RPC settles late',
+    async (outcome) => {
+      const queue = await boundQueue()
+      const first = submission('committed', 'already accepted')
+      queue.route('thread', first)
+      queue.observeTurnStarted('thread', 'turn-1', first.clientUserMessageId)
+      queue.settle('thread', 'turn-1', outcome)
+      queue.resolveStart('thread', first, 'turn-1')
+      expect(queue.snapshot('thread')).toMatchObject({ activeTurnId: null, startPending: false, items: [] })
+      expect(queue.route('thread', submission('next', 'next question')).kind).toBe('start')
+      await queue.withTransportLock('thread', () => undefined)
+      queue.dispose()
+    }
+  )
+
+  it('does not restore a committed input when acknowledgement follows its user item', async () => {
+    const queue = await boundQueue()
+    const first = submission('committed', 'already accepted')
+    queue.route('thread', first)
+    queue.observeTurnStarted('thread', 'turn-1', first.clientUserMessageId)
+    queue.resolveStart('thread', first, 'turn-1')
+    expect(queue.snapshot('thread').startPending).toBe(false)
+    queue.settle('thread', 'turn-1', 'interrupted')
+    expect(queue.snapshot('thread').items).toHaveLength(0)
+    await queue.withTransportLock('thread', () => undefined)
+    queue.dispose()
+  })
+
+  it.each(['completed', 'interrupted', 'failed'] as const)(
+    'does not persist an empty queue while replaying historical %s turns',
+    async (outcome) => {
+      const queue = await boundQueue()
+      const put = vi.spyOn(IDBObjectStore.prototype, 'put')
+      for (let index = 0; index < 100; index++) {
+        queue.observeTurnStarted('thread', `turn-${index}`, null)
+        queue.observeTurnStarted('thread', `turn-${index}`, `user-${index}`)
+        await queue.settleForTransport('thread', `turn-${index}`, outcome)
+      }
+      await queue.withTransportLock('thread', () => undefined)
+      expect(put).not.toHaveBeenCalled()
+      expect(queue.snapshot('thread')).toMatchObject({ activeTurnId: null, startPending: false, items: [] })
+      put.mockRestore()
+      queue.dispose()
+    }
+  )
+
+  it('persists the outstanding input and its commitment, without writing admission runtime state', async () => {
+    const queue = await boundQueue()
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put')
+    const first = submission('pending', 'survive reconnect')
+    queue.route('thread', first)
+    await queue.withTransportLock('thread', () => undefined)
+    expect(put).toHaveBeenCalledTimes(1)
+    queue.resolveStart('thread', first, 'turn-1')
+    await queue.withTransportLock('thread', () => undefined)
+    expect(put).toHaveBeenCalledTimes(1)
+    expect(queue.snapshot('thread')).toMatchObject({ activeTurnId: 'turn-1', startPending: true })
+    queue.observeTurnStarted('thread', 'turn-1', first.clientUserMessageId)
+    await queue.withTransportLock('thread', () => undefined)
+    expect(put).toHaveBeenCalledTimes(2)
+    expect(put.mock.calls.at(-1)?.[0]).toMatchObject({ threads: {} })
+    put.mockRestore()
+    queue.dispose()
+  })
+
   it('hides an accepted steer until the matching canonical user item commits', async () => {
     const queue = await boundQueue()
     queue.setQueueingPreference('thread', 'steer')
