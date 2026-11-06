@@ -4,6 +4,7 @@ import { defineConfig } from 'vite'
 import { getChangelogFeed } from './src/pages/ChangelogPage/feed'
 
 export default defineConfig({
+  publicDir: false,
   plugins: [
     react(),
     {

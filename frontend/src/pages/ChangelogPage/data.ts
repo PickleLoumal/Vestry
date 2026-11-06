@@ -7438,4 +7438,26 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.5.24',
+    'November 6, 2026',
+    ['Chat', 'OpenAI', 'DeepSeek', 'Budgets', 'Proposals'],
+    'Smoother long conversations and consistent financial approvals',
+    'Long conversations load and stream with less repeated work. Reopening Chat preserves completed actions, approval modes remain consistent through interruptions, and financial proposals use the same source data and calculations as the ledger.',
+    [
+      group('Highlights', [
+        item('Keep longer conversations responsive', 'Older messages load in pages while Chat renders the visible conversation. Streaming updates change the affected rows, and reopening a conversation restores its saved progress without rebuilding every previous answer.'),
+        item('Continue with the context that matters', 'Context compression retains the active task, selected sources and known limitations. OpenAI connections can reuse their completed response context; DeepSeek retains the native history needed for each request.'),
+      ]),
+      group('Fixed', [
+        item('Approval modes stay consistent within a turn', 'A mode change applies to your next message. Interrupted turns and tool approvals retain their admitted mode, while disabling automatic approval revokes unused delegation. Existing pending proposals remain available for manual review.'),
+        item('Budgets and payments retain their original sources', 'Proposals stay linked to the ledger result used to prepare them. Budget allocations follow the currency precision used by manual edits, and payment results describe the payment just applied.'),
+        item('Installment previews match the saved plan', 'Proposal cards use the same payment schedule as the ledger, including final-payment adjustments, fees and dates.'),
+        item('Stops, reconnects and constant calculations', 'Late acknowledgements no longer restart a finished turn. Reconnecting fills missing conversation updates, completed writes remain recorded, and valid constant-only financial formulas display correctly.'),
+      ]),
+      group('Changed', [
+        item('More guidance for everyday bookkeeping', 'New guides cover Messages permissions, checking bank alerts against the ledger and recording routine expenses. Approval-mode and privacy guidance now explains the corresponding controls.'),
+      ]),
+    ]
+  ),
 ]
