@@ -363,9 +363,9 @@ async def test_compaction_uses_the_same_rebound_history_as_the_provider(monkeypa
         policy=policy_from_model_info(context.provider.model_info, enabled=True),
     )
     assert plan.provider_input == expected
-    assert plan.compactable_history == expected[3:-2]
+    assert plan.compactable_history == expected[3:-1]
     assert plan.verification_context == store.verification_context_for_replay()
-    assert "answer_verification" not in str(plan.compactable_history)
+    assert "answer_verification" in str(plan.compactable_history)
     tool_output = json.loads(
         next(
             item["output"]
@@ -379,7 +379,7 @@ async def test_compaction_uses_the_same_rebound_history_as_the_provider(monkeypa
     assert (
         plan.fixed_prefill_tokens
         == estimate_provider_input_budget(
-            [*expected[:3], *plan.verification_context, expected[-1]]
+            [*expected[:3], expected[-1]]
         ).estimated_tokens
     )
 
@@ -413,17 +413,16 @@ async def test_compaction_uses_the_same_rebound_history_as_the_provider(monkeypa
         evidence_catalog=catalog,
         developer_context=developer,
         attribution_snapshot=snapshot,
-        evidence_ids=tuple(item.evidence_id for item in snapshot.evidence),
         tool_snapshot_id=_empty_snapshot().snapshot_id,
     )
     summary_input = context.provider.client.requests[0]["input"]
     assert summary_input == [
-        *expected[:-2],
+        *expected[:-1],
         {"role": "user", "content": SUMMARIZATION_PROMPT},
     ]
     assert len(checkpoints) == 1
     assert compacted.history_messages()[-1]["content"].startswith(SUMMARY_PREFIX)
-    assert compacted.verification_context_for_replay() == plan.verification_context
+    assert "unverified context" in str(compacted.verification_context_for_replay())
     assert "answer_verification" not in str(compacted.history_messages())
     assert checkpoints[0].verification_context == compacted.verification_context
     resumed_input = (
@@ -433,7 +432,7 @@ async def test_compaction_uses_the_same_rebound_history_as_the_provider(monkeypa
         .assemble()
         .provider_input()
     )
-    assert resumed_input[-2] == plan.verification_context[0]
+    assert resumed_input[-2] == compacted.verification_context_for_replay()[0]
 
     # Round-trip the durable checkpoint, then rebuild from canonical records.
     from tests.test_evidence_followup_contract import _record
@@ -448,7 +447,10 @@ async def test_compaction_uses_the_same_rebound_history_as_the_provider(monkeypa
             _record("context_checkpoint", checkpoint.model_dump(mode="json"), 20),
         )
     )
-    assert restored.verification_context_for_replay() == plan.verification_context
+    assert (
+        restored.verification_context_for_replay()
+        == compacted.verification_context_for_replay()
+    )
     replay = (
         ContextAssembler(
             system_prompt="System.", query="Continue.", transcript_store=restored
@@ -466,8 +468,11 @@ async def test_compaction_uses_the_same_rebound_history_as_the_provider(monkeypa
         attribution_snapshot=snapshot,
         policy=policy_from_model_info(context.provider.model_info, enabled=True),
     )
-    assert repeated_plan.verification_context == plan.verification_context
-    assert "answer_verification" not in str(repeated_plan.compactable_history)
+    assert (
+        repeated_plan.verification_context
+        == compacted.verification_context_for_replay()
+    )
+    assert "answer_verification" in str(repeated_plan.compactable_history)
 
 
 def _frontier_tool_pool_request() -> dict[str, object]:
@@ -510,6 +515,9 @@ class _FakeProviderClient:
 
 
 class _FakeMemory:
+    async def latest_chat_artifact(self, **_kwargs):
+        return None
+
     async def fetch_user_instructions(self, *, user_id):
         del user_id
         return []
@@ -730,7 +738,6 @@ async def test_transcript_compaction_rejects_an_unshrinkable_fixed_prefix(
             session_id="session-compact",
             system_prompt="fixed-system-prefix " * 2_000,
             attribution_snapshot=_attribution_snapshot(),
-            evidence_ids=(),
             tool_snapshot_id=_empty_snapshot().snapshot_id,
         )
 
@@ -822,7 +829,6 @@ async def test_transcript_compaction_fails_if_checkpoint_cannot_commit(
             session_id="session-compact",
             system_prompt="System prompt.",
             attribution_snapshot=_attribution_snapshot(),
-            evidence_ids=(),
             tool_snapshot_id=_empty_snapshot().snapshot_id,
             publish_compaction_activity=lambda status, window_id, metadata: (
                 activities.append((status, window_id, dict(metadata)))
@@ -1519,3 +1525,288 @@ async def test_compaction_drops_orphan_output_like_codex_prompt_normalization(
     compact_input = context.provider.client.requests[0]["input"]  # type: ignore[attr-defined]
     assert isinstance(compact_input, list)
     assert all(item.get("call_id") != "call-unpaired" for item in compact_input)
+
+
+@pytest.mark.asyncio
+async def test_frontier_under_server_budget_does_not_rebuild_history(monkeypatch):
+    from vestry.runtime.loop import execution
+    from vestry.runtime.transcript_items import response_item_from_message
+
+    monkeypatch.setattr(
+        execution,
+        "get_settings",
+        lambda: SimpleNamespace(context_compaction_enabled=True),
+    )
+    service = execution.AgentTurnExecutor(
+        tool_registry=_empty_snapshot(),
+        memory_service=_FakeMemory(),
+        system_prompt_builder=lambda **_: "System.",
+    )
+    state = IntentFrontierState(
+        frontier_index=50,
+        provider_model="grok-test",
+        previous_response_id="response-50",
+        continuation_state=None,
+        next_input=[],
+        tool_snapshot_id=_empty_snapshot().snapshot_id,
+        tool_pool_request=_frontier_tool_pool_request(),
+        active_context_tokens=2000,
+        loop_state=ResponsesLoopState.create(
+            response_items=tuple(
+                response_item_from_message(
+                    role="assistant", content="historical " * 100
+                )
+                for _ in range(50)
+            ),
+            compaction_prefill=CompactionPrefill(
+                source="server_observed", input_tokens=1000
+            ),
+        ),
+    )
+
+    def unexpected(*_args, **_kwargs):
+        raise AssertionError(
+            "a below-threshold frontier must not project/validate/serialize history"
+        )
+
+    monkeypatch.setattr(execution, "validate_response_item", unexpected)
+    monkeypatch.setattr(execution, "estimate_provider_input_budget", unexpected)
+    assert (
+        await service._compact_intent_frontier_if_needed(
+            context=_context(),
+            state=state,
+            attribution_run=AttributionRun.open(
+                run_id="run-compact", session_id="session-compact"
+            ),
+            system_prompt="System.",
+        )
+        is None
+    )
+
+
+@pytest.mark.asyncio
+async def test_compaction_verification_working_set_stays_bounded_across_cycles(
+    monkeypatch,
+):
+    from tests.test_evidence_followup_contract import _store, _target
+    from vestry.runtime.loop import execution
+
+    store, origin = _store()
+    snapshot = _target(origin)
+    checkpoints = []
+
+    class EventStore:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def append_context_checkpoint(self, **kwargs):
+            checkpoints.append(kwargs["checkpoint"])
+
+    monkeypatch.setattr(execution, "ChatRunEventStore", EventStore)
+    monkeypatch.setattr(
+        execution,
+        "get_settings",
+        lambda: SimpleNamespace(context_compaction_enabled=True),
+    )
+    service = execution.AgentTurnExecutor(
+        tool_registry=_empty_snapshot(),
+        memory_service=_FakeMemory(),
+        system_prompt_builder=lambda **_: "System.",
+    )
+    summary_calls = []
+    limitation = "The reopening date remains unsupported; confirm it with the source."
+
+    async def summarize(**kwargs):
+        summary_calls.append(kwargs["messages"])
+        # Concrete retained constraints travel in the handoff, while obsolete
+        # answer payloads and unrelated evidence need not remain model-visible.
+        if len(summary_calls) == 1:
+            assert "answer_verification" in str(kwargs["messages"])
+        else:
+            assert limitation in str(kwargs["messages"])
+            assert "unverified context" in str(kwargs["messages"])
+        return limitation + " Current balance: [value:v1]."
+
+    monkeypatch.setattr(service, "_summarize_for_compaction", summarize)
+    sizes = []
+    for _ in range(12):
+        store = await service._compact_transcript_if_needed(
+            context=_context(auto_compact_token_limit=1),
+            transcript_store=store,
+            session_id="session-compact",
+            system_prompt="System.",
+            evidence_catalog=execution._format_evidence_catalog(snapshot),
+            attribution_snapshot=snapshot,
+            tool_snapshot_id=_empty_snapshot().snapshot_id,
+        )
+        verification = store.verification_context_for_replay()
+        assert len(verification) == 1
+        assert "unverified context" in verification[0]["content"]
+        assert limitation in str(store.history_messages())
+        sizes.append(len(str(verification)))
+        assert len(store.latest_context_checkpoint().capsule.evidence_ids) == 1
+    assert len(checkpoints) == 12
+    assert len(set(sizes)) == 1
+    assert "Unsupported, contradicted or pending claims" in SUMMARIZATION_PROMPT
+    assert len(snapshot.evidence) == 2  # full proof archive has not been pruned
+
+
+@pytest.mark.asyncio
+async def test_provider_rejection_forces_next_turn_compaction_below_estimate(
+    monkeypatch,
+):
+    from tests.test_context_assembly import _committed, _rec
+    from vestry.runtime.loop import execution
+    from vestry.runtime.loop.context_assembly import CanonicalChatTranscriptStore
+
+    monkeypatch.setattr(
+        execution,
+        "get_settings",
+        lambda: SimpleNamespace(context_compaction_enabled=True),
+    )
+    checkpoints = []
+
+    class EventStore:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def append_context_checkpoint(self, **kwargs):
+            checkpoints.append(kwargs["checkpoint"])
+
+    monkeypatch.setattr(execution, "ChatRunEventStore", EventStore)
+    store = CanonicalChatTranscriptStore(
+        records=(
+            *_committed("older", "Small prompt.", "Short answer."),
+            _rec(
+                "failed",
+                "context_window_exceeded",
+                {"provider": "xai", "model": "grok-test"},
+            ),
+        )
+    )
+    service = execution.AgentTurnExecutor(
+        tool_registry=_empty_snapshot(),
+        memory_service=_FakeMemory(),
+        system_prompt_builder=lambda **_: "System.",
+    )
+    context = _context()
+    result = await service._compact_transcript_if_needed(
+        context=context,
+        transcript_store=store,
+        session_id="session-compact",
+        system_prompt="System.",
+        attribution_snapshot=_attribution_snapshot(),
+        tool_snapshot_id=_empty_snapshot().snapshot_id,
+    )
+    assert len(context.provider.client.requests) == 1
+    assert result is not store
+    assert checkpoints[0].capsule.input_tokens_before < 1000
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_proof", [False, True])
+async def test_chart_edit_reads_archived_artifact_outside_model_checkpoint(
+    monkeypatch, with_proof
+):
+    from tests.test_chat_model_context_window import _checkpoint, _record
+    from tests.test_evidence_followup_contract import _store
+    from tests.test_vestry_loop_lifecycle import _artifact
+    from vestry.genui import composer
+    from vestry.genui.contracts import MIME
+    from vestry.runtime.loop import execution
+    from vestry.runtime.loop.context_assembly import (
+        CanonicalChatTranscriptStore,
+        _rollout_records_from_protocol,
+    )
+    from vestry.runtime.loop.model_loop import RuntimeCompleted, RuntimeTextDelta
+
+    _, archived_snapshot = _store()
+    archived_snapshot = archived_snapshot.model_copy(
+        update={"session_id": "session-compact"}
+    )
+    evidence_ids = (archived_snapshot.evidence[0].evidence_id,) if with_proof else ()
+    archived_chart = _artifact().model_copy(
+        update={"mime": MIME, "evidence_ids": evidence_ids}
+    )
+    store = CanonicalChatTranscriptStore(
+        records=_rollout_records_from_protocol(
+            (_record(1000, "summary", "context_checkpoint", _checkpoint("summary")),)
+        )
+    )
+    assert store.latest_artifact(MIME) is None
+    reads = []
+    composed_with = []
+    proof_reads = []
+
+    class Memory(_FakeMemory):
+        async def latest_chat_artifact(self, **kwargs):
+            reads.append(kwargs)
+            return archived_chart
+
+        async def load_chat_artifact_evidence(self, **kwargs):
+            proof_reads.append(kwargs)
+            return archived_snapshot
+
+    class Loop:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def run(self, **_kwargs):
+            yield RuntimeTextDelta(text="Use a line chart.")
+            yield RuntimeCompleted(
+                response_id="chart-answer",
+                usage={},
+                final_response_identity={
+                    "response_id": "chart-answer",
+                    "item_id": "chart-final",
+                    "output_index": 0,
+                    "provider_turn": 0,
+                    "phase": "final_answer",
+                },
+            )
+
+    async def transcript(**_kwargs):
+        return store
+
+    async def compose(**kwargs):
+        composed_with.append(kwargs["previous_artifact"])
+        assert (
+            tuple(item.evidence_id for item in kwargs["snapshot"].evidence)
+            == evidence_ids
+        )
+        for artifact in ():
+            yield artifact
+
+    monkeypatch.setattr(execution, "_build_transcript_store", transcript)
+    monkeypatch.setattr(execution, "ModelToolLoop", Loop)
+    monkeypatch.setattr(composer, "compose_answer", compose)
+    monkeypatch.setattr(
+        execution,
+        "get_settings",
+        lambda: SimpleNamespace(
+            financial_missions_enabled=False,
+            context_compaction_enabled=True,
+        ),
+    )
+    await execution.AgentTurnExecutor(
+        tool_registry=_empty_snapshot(),
+        memory_service=Memory(),
+        system_prompt_builder=lambda **_: "System.",
+    )(_context(query="Change the previous chart to a line chart."))
+    assert composed_with == [archived_chart]
+    assert reads == [
+        {
+            "session_id": "session-compact",
+            "user_id": "dev-token",
+            "mime": MIME,
+            "exclude_run_id": "run-compact",
+        }
+    ]
+
+    assert len(proof_reads) == int(with_proof)
+    if with_proof:
+        assert proof_reads[0] == {
+            "session_id": "session-compact",
+            "user_id": "dev-token",
+            "artifact_id": archived_chart.artifact_id,
+        }

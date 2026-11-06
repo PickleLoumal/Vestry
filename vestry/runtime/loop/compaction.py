@@ -41,7 +41,11 @@ SUMMARIZATION_PROMPT = (
     "- Any critical data, examples, or references needed to continue\n\n"
     "Be concise, structured, and focused on helping the next LLM seamlessly "
     "continue the work. Preserve exact value and citation references for facts "
-    "needed to continue; the next context restores only those referenced facts.\n"
+    "needed to continue; the next context restores only those referenced facts. "
+    "Preserve specific verification limitations and uncertainty alongside every "
+    "retained claim. Unsupported, contradicted or pending claims must never become "
+    "verified facts in the handoff. Omit obsolete claims and their limitations "
+    "together; this summary is not independent evidence.\n"
 )
 SUMMARY_PREFIX = (
     "Another language model started to solve this problem and produced a summary "
@@ -376,6 +380,30 @@ class ContextCompactor:
         self._policy = policy
         self._summarizer = summarizer
 
+    @staticmethod
+    def needs_compaction(
+        policy: ContextCompactionPolicy,
+        active_context_tokens: int,
+        *,
+        prefill_input_tokens: int | None = None,
+        token_limit_scope: AutoCompactTokenLimitScope = (
+            AutoCompactTokenLimitScope.TOTAL
+        ),
+    ) -> bool:
+        active = max(0, active_context_tokens)
+        scoped = active
+        if token_limit_scope is AutoCompactTokenLimitScope.BODY_AFTER_PREFIX:
+            scoped = max(
+                0,
+                active
+                - (
+                    prefill_input_tokens if prefill_input_tokens is not None else active
+                ),
+            )
+        return policy.enabled and (
+            active >= policy.max_prompt_tokens or scoped >= policy.compact_at_tokens
+        )
+
     async def compact_if_needed(
         self,
         messages: Sequence[Mapping[str, Any]],
@@ -390,11 +418,12 @@ class ContextCompactor:
         run_id: str,
         on_compaction_started: CompactionStarted | None = None,
         summarization_prefix: Sequence[Mapping[str, Any]] = (),
+        input_budget: ContextBudget | None = None,
     ) -> ContextCompactionResult:
         """Compact using Codex's body-after-prefix soft and full-window hard caps."""
 
         history = [dict(message) for message in messages]
-        budget = estimate_provider_input_budget(provider_input)
+        budget = input_budget or estimate_provider_input_budget(provider_input)
         active_context_tokens = (
             max(0, int(reported_active_context_tokens))
             if reported_active_context_tokens is not None
@@ -414,14 +443,11 @@ class ContextCompactor:
                 else active_context_tokens
             )
             auto_compact_scope_tokens = max(0, active_context_tokens - baseline)
-        if not self._policy.enabled:
-            return ContextCompactionResult(messages=history, input_budget=budget)
-
-        full_context_window_limit = max(0, int(self._policy.max_prompt_tokens))
-        auto_compact_scope_limit = max(0, int(self._policy.compact_at_tokens))
-        if (
-            active_context_tokens < full_context_window_limit
-            and auto_compact_scope_tokens < auto_compact_scope_limit
+        if not self.needs_compaction(
+            self._policy,
+            active_context_tokens,
+            prefill_input_tokens=baseline_tokens,
+            token_limit_scope=token_limit_scope,
         ):
             return ContextCompactionResult(messages=history, input_budget=budget)
 
@@ -456,7 +482,6 @@ class ContextCompactor:
                 auto_compact_scope_tokens=auto_compact_scope_tokens,
                 prefill_input_tokens=baseline_tokens,
                 estimated_tokens=budget.estimated_tokens,
-                input_sha256=budget.input_sha256,
                 compaction_request_tokens=projection.input_budget.estimated_tokens,
                 removed_history_groups=projection.removed_history_groups,
                 error=str(exc),

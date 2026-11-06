@@ -119,14 +119,15 @@ async def append_snapshot(conn, snapshot, *, user_id):
 
 
 async def load_snapshot(conn, frontier, *, user_id):
-    # Both checkpoint recovery and transcript replay use this storage boundary.
-    # Embedded historical snapshots already contain the records; indexed
-    # frontiers need their records restored before entering runtime contracts.
-    if "storage_version" not in frontier:
-        from vestry.attribution.history import read_persisted_run_snapshot
+    return (await load_snapshots(conn, (frontier,), user_id=user_id))[0]
 
-        return read_persisted_run_snapshot(frontier)
 
+async def load_snapshots(conn, frontiers, *, user_id):
+    """Decode a read's immutable frontiers once, sharing identical records.
+
+    The caller retains these typed snapshots for the lifetime of its transcript.
+    Protocol/UI reads keep storage references and never expand this graph.
+    """
     from vestry.attribution.contracts import (
         EvidenceHandle,
         EvidenceItem,
@@ -134,37 +135,61 @@ async def load_snapshot(conn, frontier, *, user_id):
         FormulaRecord,
         SourceRecord,
     )
+    from vestry.attribution.history import read_persisted_run_snapshot
 
+    snapshots = [None] * len(frontiers)
+    indexed = []
+    positions = []
+    for position, frontier in enumerate(frontiers):
+        if "storage_version" in frontier:
+            indexed.append(frontier)
+            positions.append(position)
+        else:
+            snapshots[position] = read_persisted_run_snapshot(frontier)
+    if not indexed:
+        return tuple(snapshots)
     models = dict(
         zip(
             RECORD_KINDS,
-            (
-                TypeAdapter(SourceRecord),
-                TypeAdapter(EvidenceItem),
-                TypeAdapter(EvidenceSpan),
-                TypeAdapter(EvidenceHandle),
-                TypeAdapter(FormulaRecord),
+            map(
+                TypeAdapter,
+                (
+                    SourceRecord,
+                    EvidenceItem,
+                    EvidenceSpan,
+                    EvidenceHandle,
+                    FormulaRecord,
+                ),
             ),
             strict=True,
         )
     )
-    records = {kind: [] for kind in RECORD_KINDS}
+    records = [{kind: [] for kind in RECORD_KINDS} for _ in indexed]
     rows = await conn.fetch(
-        "SELECT r.kind, r.ordinal, r.payload FROM rag_attribution_records r "
-        "JOIN jsonb_each_text($4::jsonb) c ON c.key=r.kind "
-        "WHERE r.user_id=$1 AND r.session_id=$2 AND r.run_id=$3 "
-        "AND r.ordinal < c.value::bigint ORDER BY r.kind, r.ordinal",
+        "SELECT f.ordinality - 1 AS snapshot_index, r.kind, r.ordinal, r.payload "
+        "FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY "
+        "AS f(frontier, ordinality) "
+        "CROSS JOIN LATERAL jsonb_each_text(f.frontier->'counts') c "
+        "JOIN rag_attribution_records r ON r.user_id=$1 "
+        "AND r.session_id=f.frontier->>'session_id' "
+        "AND r.run_id=f.frontier->>'run_id' AND r.kind=c.key "
+        "AND r.ordinal < c.value::bigint "
+        "ORDER BY f.ordinality, r.kind, r.ordinal",
         user_id,
-        frontier["session_id"],
-        frontier["run_id"],
-        json.dumps(frontier["counts"]),
+        json.dumps(indexed),
     )
+    decoded = {}
     for row in rows:
-        records[row["kind"]].append(models[row["kind"]].validate_json(row["payload"]))
-    if {kind: len(values) for kind, values in records.items()} != frontier["counts"]:
-        raise ValueError("Attribution frontier has missing records")
-    return AttributionRunSnapshot.from_records(
-        run_id=frontier["run_id"],
-        session_id=frontier["session_id"],
-        **{kind: tuple(values) for kind, values in records.items()},
-    )
+        key = (row["kind"], row["payload"])
+        if key not in decoded:
+            decoded[key] = models[row["kind"]].validate_json(row["payload"])
+        records[row["snapshot_index"]][row["kind"]].append(decoded[key])
+    for position, frontier, values in zip(positions, indexed, records, strict=True):
+        if {kind: len(items) for kind, items in values.items()} != frontier["counts"]:
+            raise ValueError("Attribution frontier has missing records")
+        snapshots[position] = AttributionRunSnapshot.from_records(
+            run_id=frontier["run_id"],
+            session_id=frontier["session_id"],
+            **{kind: tuple(items) for kind, items in values.items()},
+        )
+    return tuple(snapshots)

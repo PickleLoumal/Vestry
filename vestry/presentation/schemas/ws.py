@@ -151,6 +151,13 @@ class ThreadForkParamsModel(BaseModel):
     exclude_turns: bool = Field(default=False, alias="excludeTurns")
 
 
+class ThreadTurnsListParamsModel(BaseModel):
+    model_config = _WIRE_CONFIG
+    thread_id: str = Field(alias="threadId")
+    before_sequence: int | None = Field(default=None, alias="beforeSequence", gt=0)
+    limit: int = Field(default=25, ge=1, le=100)
+
+
 class SubscribeParamsModel(BaseModel):
     """Vestry transport bootstrap; turn/item messages remain Codex-native."""
 
@@ -215,6 +222,13 @@ class ThreadForkRequestModel(BaseModel):
     params: ThreadForkParamsModel
 
 
+class ThreadTurnsListRequestModel(BaseModel):
+    model_config = _WIRE_CONFIG
+    id: RequestId
+    method: Literal["thread/turns/list"] = "thread/turns/list"
+    params: ThreadTurnsListParamsModel
+
+
 class LatencyObservationRequestModel(BaseModel):
     model_config = _WIRE_CONFIG
     id: RequestId
@@ -235,6 +249,7 @@ ClientRequest = Annotated[
     | TurnSteerRequestModel
     | TurnInterruptRequestModel
     | ThreadForkRequestModel
+    | ThreadTurnsListRequestModel
     | LatencyObservationRequestModel
     | ToolPermissionRequestModel,
     Field(discriminator="method"),
@@ -254,6 +269,7 @@ __all__ = [
     "SubscribeRequestModel",
     "TextUserInputModel",
     "ThreadForkRequestModel",
+    "ThreadTurnsListRequestModel",
     "ToolPermissionRequestModel",
     "TurnInterruptRequestModel",
     "TurnStartRequestModel",

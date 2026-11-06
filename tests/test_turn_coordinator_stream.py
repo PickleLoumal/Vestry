@@ -36,7 +36,11 @@ from vestry.runtime.providers.contracts import (
     ProviderName,
     ResolvedProvider,
 )
-from vestry.runtime.turn_coordinator import TurnCoordinator, _artifacts_from_events
+from vestry.runtime.turn_coordinator import (
+    InteractionPersistenceReceipt,
+    TurnCoordinator,
+    _artifacts_from_events,
+)
 
 
 def _agents_app() -> FastAPI:
@@ -368,8 +372,11 @@ async def test_completion_is_persisted_before_consumer_closes_at_terminal() -> N
         memory_service=memory,
     )
     stream = coordinator.stream(
-        query="Record dinner", session_id="sess-terminal-close",
-        provider="xai", provider_model="grok-test", actor="dev-token",
+        query="Record dinner",
+        session_id="sess-terminal-close",
+        provider="xai",
+        provider_model="grok-test",
+        actor="dev-token",
     )
     async for event in stream:
         if isinstance(event, RunCompletedEvent):
@@ -385,13 +392,7 @@ async def test_completion_is_persisted_before_consumer_closes_at_terminal() -> N
 @pytest.mark.asyncio
 async def test_pending_history_row_does_not_count_as_completed_persistence() -> None:
     memory = SimpleNamespace(
-        get_interaction=AsyncMock(
-            return_value=SimpleNamespace(
-                success=False,
-                document=None,
-                attribution=None,
-            )
-        ),
+        has_completed_interaction=AsyncMock(return_value=False),
         recover_completed_interaction_from_events=AsyncMock(),
     )
     coordinator = TurnCoordinator(
@@ -652,3 +653,55 @@ def test_agents_provider_endpoint_keeps_explicit_xai_model_override() -> None:
         "provider_model": "grok-explicit-override",
         "status": "ok",
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("write_succeeds", [True, False])
+async def test_completed_history_receipt_is_available_at_terminal(write_succeeds):
+    memory = SimpleNamespace(
+        register_session=AsyncMock(),
+        retrieve_session_tool_runtime_states=AsyncMock(return_value=[]),
+        store_interaction_history=AsyncMock(
+            side_effect=None if write_succeeds else RuntimeError("write unavailable")
+        ),
+    )
+    coordinator = TurnCoordinator(
+        loop=_FakeLoop(_completed_outcome),
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+        memory_service=memory,
+    )
+    receipt = InteractionPersistenceReceipt()
+    stream = coordinator.stream(
+        query="Record dinner",
+        session_id="sess-receipt",
+        provider="openai",
+        provider_model="test-model",
+        actor="dev-token",
+        _persistence_receipt=receipt,
+    )
+    terminal_seen = False
+    async for event in stream:
+        if isinstance(event, RunCompletedEvent):
+            terminal_seen = True
+            assert receipt.persisted is write_succeeds
+            memory.store_interaction_history.assert_awaited_once()
+    assert terminal_seen
+
+
+@pytest.mark.asyncio
+async def test_completed_history_confirmation_uses_status_projection():
+    memory = SimpleNamespace(
+        has_completed_interaction=AsyncMock(return_value=True),
+        get_interaction=AsyncMock(side_effect=AssertionError("full answer read")),
+        recover_completed_interaction_from_events=AsyncMock(),
+    )
+    coordinator = TurnCoordinator(
+        loop=_FakeLoop(_completed_outcome),
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+        memory_service=memory,
+    )
+    assert await coordinator.ensure_completed_interaction_persisted(
+        session_id="session", interaction_id="turn", user_id="owner"
+    )
+    memory.get_interaction.assert_not_called()
+    memory.recover_completed_interaction_from_events.assert_not_awaited()

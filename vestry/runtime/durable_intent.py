@@ -24,6 +24,12 @@ from vestry.infrastructure.runtime_store.attribution_records import (
     load_snapshot,
     snapshot_frontier,
 )
+from vestry.infrastructure.runtime_store.response_history_records import (
+    append_response_history,
+    history_window,
+    hydrate_response_history,
+    stage_response_history,
+)
 from vestry.runtime.contracts import (
     ExecutionMode,
     FrozenJsonObject,
@@ -32,7 +38,7 @@ from vestry.runtime.contracts import (
     RuntimeModel,
     ToolLogicalIdentity,
 )
-from vestry.runtime.json_types import freeze_json_value
+from vestry.runtime.json_types import freeze_json_value, thaw_json_value
 from vestry.runtime.loop_state import ResponsesLoopState
 from vestry.runtime.transcript_items import ContextCheckpointItem
 
@@ -271,14 +277,22 @@ def is_retryable_intent_failure(exc: BaseException) -> bool:
 
 
 def stable_payload_sha256(value: Any) -> str:
-    encoded = json.dumps(
+    return encode_durable_payload(value)[1]
+
+
+def encode_durable_payload(value: Any) -> tuple[str, str]:
+    """Serialize once for both the database payload and its migration digest."""
+    serialized = json.dumps(
         value,
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
         default=str,
-    ).encode("utf-8")
-    return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
+    )
+    return (
+        serialized,
+        f"sha256:{hashlib.sha256(serialized.encode('utf-8')).hexdigest()}",
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -442,7 +456,28 @@ class DurableIntentCheckpointStore:
 
     @staticmethod
     def _checkpoint_payload(checkpoint):
-        payload = checkpoint.model_dump(mode="json", exclude={"attribution_snapshot"})
+        # Serialize only the small envelope. The append writer owns history
+        # serialization and touches only records beyond the persisted frontier.
+        payload = checkpoint.model_dump(
+            mode="json",
+            exclude={"attribution_snapshot", "loop_state", "continuation_state"},
+        )
+        payload["loop_state"] = (
+            checkpoint.loop_state.model_dump(
+                mode="json", exclude={"response_items", "compaction_initial_input"}
+            )
+            if checkpoint.loop_state is not None
+            else None
+        )
+        payload["continuation_state"] = (
+            {
+                key: thaw_json_value(value)
+                for key, value in checkpoint.continuation_state.items()
+                if key != "input"
+            }
+            if checkpoint.continuation_state is not None
+            else None
+        )
         payload["attribution_snapshot"] = (
             snapshot_frontier(checkpoint.attribution_snapshot)
             if checkpoint.attribution_snapshot is not None
@@ -465,13 +500,7 @@ class DurableIntentCheckpointStore:
         if checkpoint.frontier_index != 0 or checkpoint.phase != "admitted":
             raise ValueError("intent admission requires an admitted frontier zero")
         serialized = self._checkpoint_payload(checkpoint)
-        payload = json.dumps(
-            serialized,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-        checkpoint_hash = stable_payload_sha256(serialized)
+        payload, checkpoint_hash = encode_durable_payload(serialized)
         async with self._memory._connection() as conn, conn.transaction():
             row = await conn.fetchrow(
                 """
@@ -512,14 +541,25 @@ class DurableIntentCheckpointStore:
         """
 
         serialized = self._checkpoint_payload(checkpoint)
-        payload = json.dumps(
-            serialized,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-        checkpoint_hash = stable_payload_sha256(serialized)
         async with self._memory._connection() as conn, conn.transaction():
+            records = []
+            if checkpoint.loop_state is not None:
+                reference, records = await stage_response_history(
+                    conn,
+                    user_id=checkpoint.user_id,
+                    session_id=checkpoint.session_id,
+                    run_id=checkpoint.run_id,
+                    window_id=history_window(checkpoint.loop_state),
+                    histories={
+                        "canonical": checkpoint.loop_state.response_items,
+                        "initial": checkpoint.loop_state.compaction_initial_input,
+                        "native": (checkpoint.continuation_state or {}).get(
+                            "input", ()
+                        ),
+                    },
+                )
+                serialized["response_history"] = reference
+            payload, checkpoint_hash = encode_durable_payload(serialized)
             row = await conn.fetchrow(
                 """
                 UPDATE rag_intent_checkpoints
@@ -546,6 +586,8 @@ class DurableIntentCheckpointStore:
                 self._lease_seconds,
                 checkpoint_hash,
             )
+            if row is not None:
+                await append_response_history(conn, records)
             if row is not None and checkpoint.attribution_snapshot is not None:
                 await append_snapshot(
                     conn, checkpoint.attribution_snapshot, user_id=checkpoint.user_id
@@ -579,13 +621,7 @@ class DurableIntentCheckpointStore:
         ):
             raise ValueError("sealed admission requires a turn contract")
         serialized = self._checkpoint_payload(checkpoint)
-        payload = json.dumps(
-            serialized,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-        checkpoint_hash = stable_payload_sha256(serialized)
+        payload, checkpoint_hash = encode_durable_payload(serialized)
         async with self._memory._connection() as conn, conn.transaction():
             row = await conn.fetchrow(
                 """
@@ -1469,8 +1505,13 @@ class DurableIntentCheckpointStore:
                 "Stored durable intent checkpoint is not a JSON object"
             )
         try:
-            if frontier := raw.get("attribution_snapshot"):
-                async with self._memory._connection() as conn:
+            if stable_payload_sha256(raw) != row.get("checkpoint_hash"):
+                raise ValueError("Stored durable intent checkpoint hash is invalid")
+            async with self._memory._connection() as conn:
+                raw = await hydrate_response_history(
+                    conn, raw, user_id=user_id, session_id=session_id, run_id=run_id
+                )
+                if frontier := raw.get("attribution_snapshot"):
                     raw = {
                         **raw,
                         "attribution_snapshot": await load_snapshot(

@@ -169,6 +169,7 @@ from vestry.presentation.schemas.ws import (
     LatencyObservationRequestModel,
     SubscribeRequestModel,
     ThreadForkRequestModel,
+    ThreadTurnsListRequestModel,
     ToolPermissionRequestModel,
     TurnInterruptRequestModel,
     TurnStartRequestModel,
@@ -428,6 +429,12 @@ async def _ws_send_loop(
         await websocket.send_json(message)
 
 
+async def _ws_response_send_loop(websocket: WebSocket, subscriber) -> None:
+    """RPC correlation is independent of historical transcript publication."""
+    while True:
+        await websocket.send_json(await subscriber.responses.get())
+
+
 async def _build_ws_session_state(
     session_id: str,
     *,
@@ -494,14 +501,20 @@ async def _bootstrap_ws_send_loop(
     try:
         from vestry.runtime.chat_protocol import protocol_record_notification
 
-        snapshot = await actor_handle.replay_snapshot(user_id=actor)
+        snapshot = await actor_handle.replay_snapshot(
+            user_id=actor,
+            limit=25,
+        )
         replay_max = max(after_seq, snapshot.through_sequence)
+        replay_turn_ids: dict[str, None] = {}
         async for page in actor_handle.fetch_replay_pages(
             after_seq=after_seq,
             user_id=actor,
             through_sequence=snapshot.through_sequence,
+            turn_ids=snapshot.visible_turn_ids if after_seq == 0 else None,
         ):
             for record in page:
+                replay_turn_ids[record.turn_id] = None
                 notification = protocol_record_notification(record)
                 if notification is not None:
                     await websocket.send_json(notification)
@@ -516,7 +529,9 @@ async def _bootstrap_ws_send_loop(
             actor=actor,
             active_tip_turn_id=visible_turn_ids[-1] if visible_turn_ids else None,
             active_turn_id=snapshot.active_turn_id,
-            visible_turn_ids=visible_turn_ids,
+            visible_turn_ids=tuple(
+                dict.fromkeys((*replay_turn_ids, *visible_turn_ids))
+            ),
         )
 
         # Live records remain buffered in the subscriber throughout replay.
@@ -526,9 +541,19 @@ async def _bootstrap_ws_send_loop(
         await websocket.send_json(
             {"method": "vestry/session/state", "params": session_state}
         )
+        replay_params: dict[str, Any] = {"seq": replay_max}
+        if after_seq == 0:
+            replay_params.update(
+                beforeSequence=snapshot.before_sequence,
+                hasMore=snapshot.has_more,
+            )
         await websocket.send_json(
-            {"method": "vestry/replay/completed", "params": {"seq": replay_max}}
+            {"method": "vestry/replay/completed", "params": replay_params}
         )
+        # The client commits durable replay before applying these unsequenced
+        # active item snapshots; queued live deltas deduplicate by item offset.
+        for notification in actor_handle.transient_notifications():
+            await websocket.send_json(notification)
         await websocket.send_json({"id": subscribe_request_id, "result": {}})
     except asyncio.CancelledError:
         ready.set()
@@ -615,6 +640,8 @@ async def agents_ws(
     actor_handle = None
     subscriber = None
     send_task: asyncio.Task[None] | None = None
+    response_task: asyncio.Task[None] | None = None
+    history_reads: set[asyncio.Task[None]] = set()
     bootstrap_ready = asyncio.Event()
     first_request = None
     try:
@@ -682,6 +709,10 @@ async def agents_ws(
             owner_user_id=actor,
         )
         subscriber = actor_handle.attach(actor=actor)
+        response_task = asyncio.create_task(
+            _ws_response_send_loop(websocket, subscriber),
+            name=f"ws-responses-{first_params.session_id}",
+        )
         # Attach before materializing the snapshot so no live event can fall
         # through the replay/subscription boundary. Mutating requests wait for
         # that boundary below; interrupt alone may bypass it.
@@ -738,14 +769,23 @@ async def agents_ws(
                     if (error := send_task.exception()) is not None:
                         raise error
                     break
-            await _process_ws_request(
+            operation = _process_ws_request(
                 actor_handle,
                 subscriber,
                 request,
                 actor=actor,
                 thread_id=first_params.session_id,
                 workspace_service=workspace_service,
+                analysis_service=analysis_service,
             )
+            if isinstance(request, ThreadTurnsListRequestModel):
+                # Read-only pages do not hold the serialized mutation receive
+                # lane: Stop remains admissible while storage builds a page.
+                task = asyncio.create_task(operation, name="chat-history-page")
+                history_reads.add(task)
+                task.add_done_callback(history_reads.discard)
+            else:
+                await operation
     except WebSocketDisconnect:
         pass
     except Exception as exc:
@@ -756,12 +796,15 @@ async def agents_ws(
         ):
             await _reject_ws_subscription(websocket, first_request.id, exc)
     finally:
-        if send_task is not None:
-            if not send_task.done():
-                send_task.cancel()
-            # The socket owns this child even if it finished before receive
-            # noticed the disconnect. Join it so its exception is retrieved.
-            await asyncio.gather(send_task, return_exceptions=True)
+        for task in history_reads:
+            task.cancel()
+        await asyncio.gather(*history_reads, return_exceptions=True)
+        for task in (send_task, response_task):
+            if task is not None:
+                task.cancel()
+                # Both delivery lanes belong to this socket, including a lane
+                # that failed before receive observed the disconnect.
+                await asyncio.gather(task, return_exceptions=True)
         if actor_handle is not None and subscriber is not None:
             actor_handle.detach(subscriber)
 
@@ -780,6 +823,7 @@ async def _process_ws_request(
     actor: str,
     thread_id: str,
     workspace_service: AnalysisWorkspaceService,
+    analysis_service: AnalysisService | None = None,
 ) -> None:
     """Admit one request while preserving per-connection wire ordering."""
 
@@ -800,6 +844,7 @@ async def _process_ws_request(
             actor=actor,
             thread_id=thread_id,
             workspace_service=workspace_service,
+            analysis_service=analysis_service,
         )
     except asyncio.CancelledError:
         if interrupt_turn_id is not None:
@@ -1122,6 +1167,7 @@ async def _execute_ws_request(
     actor: str,
     thread_id: str,
     workspace_service: AnalysisWorkspaceService | None = None,
+    analysis_service: AnalysisService | None = None,
 ) -> _WsExecution:
     """Translate one wire method into the Chat Turn Control Interface."""
     from vestry.runtime.chat_turn_control import new_turn_id
@@ -1140,6 +1186,7 @@ async def _execute_ws_request(
             TurnSteerRequestModel,
             TurnInterruptRequestModel,
             ThreadForkRequestModel,
+            ThreadTurnsListRequestModel,
         ),
     ):
         from uuid import UUID
@@ -1173,6 +1220,43 @@ async def _execute_ws_request(
                 "request threadId does not match the subscribed thread",
                 data={"subscribedThreadId": thread_id},
             )
+
+    if isinstance(request, ThreadTurnsListRequestModel):
+        from vestry.runtime.chat_protocol import protocol_record_notification
+
+        snapshot = await actor_handle.replay_snapshot(
+            user_id=actor,
+            limit=request.params.limit,
+            before_sequence=request.params.before_sequence,
+        )
+        notifications = []
+        async for page in actor_handle.fetch_replay_pages(
+            user_id=actor,
+            through_sequence=snapshot.through_sequence,
+            turn_ids=snapshot.visible_turn_ids,
+        ):
+            for record in page:
+                notification = protocol_record_notification(record)
+                if notification is not None:
+                    notifications.append(notification)
+        state = await _build_ws_session_state(
+            thread_id,
+            analysis_service=analysis_service,
+            actor=actor,
+            active_tip_turn_id=(
+                snapshot.visible_turn_ids[-1] if snapshot.visible_turn_ids else None
+            ),
+            active_turn_id=snapshot.active_turn_id,
+            visible_turn_ids=snapshot.visible_turn_ids,
+        )
+        return _WsExecution(
+            result={
+                "notifications": notifications,
+                "sessionState": state,
+                "beforeSequence": snapshot.before_sequence,
+                "hasMore": snapshot.has_more,
+            }
+        )
 
     if isinstance(request, TurnStartRequestModel):
         _validate_codex_user_input_limit(request.params.input)
@@ -1539,7 +1623,11 @@ async def list_chat_artifacts(
     files = [
         ChatAttachmentReferenceModel(
             id=binding.source_id.removeprefix("attachment:"),
-            name=str(binding.metadata.get("name") or binding.metadata.get("filename") or PurePosixPath(binding.relative_path).name),
+            name=str(
+                binding.metadata.get("name")
+                or binding.metadata.get("filename")
+                or PurePosixPath(binding.relative_path).name
+            ),
             mediaType=binding.media_type,
             sourceId=binding.source_id,
             relativePath=binding.relative_path,
@@ -1618,12 +1706,18 @@ async def read_chat_attachment_content(
     opened = await workspace_service.open_session_data_file(
         owner_id=current_user.actor,
         session_id=session_id,
-        source_id=attachment_id if attachment_id.startswith(("gmail-", "messages-image-")) else f"attachment:{attachment_id}",
+        source_id=attachment_id
+        if attachment_id.startswith(("gmail-", "messages-image-"))
+        else f"attachment:{attachment_id}",
     )
     if opened is None:
         raise HTTPException(status_code=404, detail="Chat attachment not found")
     data_file, handle = opened
-    filename = str(data_file.metadata.get("name") or data_file.metadata.get("filename") or attachment_id)
+    filename = str(
+        data_file.metadata.get("name")
+        or data_file.metadata.get("filename")
+        or attachment_id
+    )
     return StreamingResponse(
         _stream_analysis_artifact(handle),
         media_type=data_file.media_type,

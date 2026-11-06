@@ -851,14 +851,25 @@ async def test_durable_frontier_and_context_checkpoint_share_one_transaction(
 
     class _Transaction:
         async def __aenter__(self):
+            order.append("begin")
             return None
 
         async def __aexit__(self, *_args):
+            order.append("commit")
             return None
 
     class _Connection:
         def transaction(self):
             return _Transaction()
+
+        async def fetch(self, query, *_args):
+            assert "rag_response_history_records" in query
+            order.append("history_tail")
+            return []
+
+        async def execute(self, query, *_args):
+            assert "INSERT INTO rag_response_history_records" in query
+            order.append("history_append")
 
         async def fetchrow(self, _query, *_args):
             order.append("durable_frontier")
@@ -897,7 +908,9 @@ async def test_durable_frontier_and_context_checkpoint_share_one_transaction(
             ToolPoolRequest(provider="xai", model="grok-test")
         ),
         frontier_index=1,
-        loop_state=ResponsesLoopState.create(),
+        loop_state=ResponsesLoopState.create(
+            compaction_initial_input=({"role": "user", "content": "continue"},),
+        ),
         next_input=[{"role": "user", "content": "continue"}],
         contract_snapshot=IntentContractSnapshot.create(
             system_prompt="system",
@@ -929,4 +942,11 @@ async def test_durable_frontier_and_context_checkpoint_share_one_transaction(
     )
 
     assert saved is True
-    assert order == ["durable_frontier", "context_checkpoint"]
+    assert order == [
+        "begin",
+        "history_tail",
+        "durable_frontier",
+        "history_append",
+        "context_checkpoint",
+        "commit",
+    ]

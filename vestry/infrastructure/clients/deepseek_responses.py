@@ -12,7 +12,7 @@ from contextlib import aclosing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
-from typing import Any
+from typing import Any, cast
 
 import httpx
 
@@ -50,11 +50,13 @@ from vestry.infrastructure.credit_costs import (
     start_provider_usage_attempt,
 )
 from vestry.logging import get_logger
+from vestry.runtime.json_types import copy_json_value
 from vestry.runtime.provider_credentials import (
     MeteredProviderCredential,
     resolve_metered_provider_credential,
 )
 from vestry.runtime.provider_tool_projection import (
+    PreparedProviderTools,
     ProviderToolPolicy,
     resolve_provider_tool_policy,
 )
@@ -1242,10 +1244,10 @@ def _input_items(value: object) -> list[dict[str, Any]]:
         for item in value:
             if not isinstance(item, Mapping):
                 raise TypeError("DeepSeek Responses input items must be objects")
-            items.append(copy.deepcopy(dict(item)))
+            items.append(cast(dict[str, Any], copy_json_value(item)))
         return items
     if isinstance(value, Mapping):
-        return [copy.deepcopy(dict(value))]
+        return [cast(dict[str, Any], copy_json_value(value))]
     raise TypeError("DeepSeek Responses input must be text or an input-item list")
 
 
@@ -1267,10 +1269,9 @@ def _continuation_state(
     return {
         "schema_version": _CONTINUATION_SCHEMA_VERSION,
         "provider": _CONTINUATION_PROVIDER,
-        "input": [
-            *(copy.deepcopy(dict(item)) for item in request_input),
-            *output_items,
-        ],
+        # The request owns its input tree; only output is shared with the raw
+        # response returned to collecting callers and needs a separate copy.
+        "input": [*request_input, *output_items],
         "instructions": instructions,
     }
 
@@ -1586,6 +1587,7 @@ def _deepseek_completed_event(
         usage_reported=True,
         active_context_tokens=reported_active_context_tokens(raw_usage),
         continuation_state=continuation,
+        provider_output=tuple(terminal_response.get("output") or ()),
         finish_reason=(
             _incomplete_finish_reason(terminal_response)
             if terminal_type == "response.incomplete"
@@ -1693,11 +1695,12 @@ class DeepSeekResponsesClient:
         text: Mapping[str, Any] | None,
         metadata: Mapping[str, Any] | None,
         extra_body: Mapping[str, Any] | None,
+        prepared_tools: PreparedProviderTools | None = None,
     ) -> dict[str, Any]:
         effort = resolve_deepseek_reasoning_effort(extra_body, reasoning=reasoning)
         body: dict[str, Any] = {
             "model": model,
-            "input": [copy.deepcopy(dict(item)) for item in input_payload],
+            "input": input_payload,
             "stream": stream,
             "reasoning": {"effort": effort},
         }
@@ -1705,15 +1708,21 @@ class DeepSeekResponsesClient:
             body["temperature"] = temperature
         declarations = tool_policy.mutable_declarations()
         if declarations:
-            function_count = sum(
-                item.get("type") == "function" for item in declarations
+            function_count = (
+                prepared_tools.function_count
+                if prepared_tools
+                else sum(item.get("type") == "function" for item in declarations)
             )
-            schema_bytes = len(
-                json.dumps(
-                    declarations,
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                ).encode("utf-8")
+            schema_bytes = (
+                prepared_tools.schema_bytes
+                if prepared_tools
+                else len(
+                    json.dumps(
+                        declarations,
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ).encode("utf-8")
+                )
             )
             logger.info(
                 "deepseek_tool_schema_profile",
@@ -1764,7 +1773,9 @@ class DeepSeekResponsesClient:
         # Selection is a native request control, not a locally simulated promise.
         # Unsupported combinations (e.g. required in thinking mode) are reported by
         # the provider; never silently send auto for a caller's required choice.
-        raw_tools = list(tools) if tools is not None else None
+        raw_tools = (
+            tools if isinstance(tools, PreparedProviderTools) else list(tools or ())
+        )
         tool_policy = resolve_provider_tool_policy(
             "deepseek",
             raw_tools or (),
@@ -1788,6 +1799,10 @@ class DeepSeekResponsesClient:
             text=text,
             metadata=metadata,
             extra_body=extra_body,
+            prepared_tools=raw_tools
+            if isinstance(raw_tools, PreparedProviderTools)
+            and tool_policy.projection is raw_tools.projection
+            else None,
         )
         if stream:
             return self._stream_turn(
@@ -1888,7 +1903,9 @@ class DeepSeekResponsesClient:
         tool_policy: ProviderToolPolicy,
         metadata: dict[str, str] | None,
     ) -> dict[str, Any]:
-        wire_body = copy.deepcopy(body)
+        wire_body = dict(body)
+        if "tools" in body:
+            wire_body["tools"] = list(body["tools"])
         structured = StructuredResponseTransport.configure(wire_body)
         async with self._get_http().stream(
             "POST",
@@ -2078,7 +2095,9 @@ class DeepSeekResponsesClient:
         tool_policy: ProviderToolPolicy,
         metadata: dict[str, str] | None,
     ) -> AsyncGenerator[ResponseStreamEvent, None]:
-        wire_body = copy.deepcopy(body)
+        wire_body = dict(body)
+        if "tools" in body:
+            wire_body["tools"] = list(body["tools"])
         structured = StructuredResponseTransport.configure(wire_body)
         assembler = _DeepSeekStreamAssembler(
             tool_policy=tool_policy, structured_response=structured

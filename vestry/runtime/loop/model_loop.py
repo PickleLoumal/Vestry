@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import time
-import unicodedata
 import uuid
 from collections.abc import (
     AsyncGenerator,
@@ -13,13 +13,13 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
-from contextlib import aclosing, suppress
+from contextlib import AsyncExitStack, aclosing, suppress
 from dataclasses import dataclass, field, replace
+from functools import wraps
 from typing import Any, Literal, cast
 
 import sentry_sdk
 from pydantic import BaseModel
-from pydantic_core import from_json
 from sentry_sdk.tracing import Span
 
 from vestry.attribution.contracts import AttributionRunSnapshot, SuggestedAction
@@ -48,8 +48,6 @@ from vestry.infrastructure.clients.responses_types import (
 from vestry.logging import get_logger
 from vestry.memories.citations import (
     MemoryCitation,
-    split_citation,
-    visible_stream_text,
 )
 from vestry.orchestrator.ask_user_question import (
     ASK_USER_QUESTION_TOOL_NAME,
@@ -85,6 +83,7 @@ from vestry.orchestrator.tool_pool import (
     tool_pool_request_payload,
 )
 from vestry.orchestrator.tool_result_store import (
+    DEFAULT_MODEL_TOOL_RESULT_CHARS,
     FileToolResultStore,
     project_tool_model_output,
 )
@@ -106,7 +105,11 @@ from vestry.runtime.durable_intent import (
     IntentFrontierCompaction,
     IntentFrontierState,
 )
-from vestry.runtime.loop.compaction import estimate_provider_input_budget
+from vestry.runtime.loop.assistant_text import AssistantTextProjection
+from vestry.runtime.loop.compaction import (
+    estimate_provider_input_budget,
+    is_context_window_exceeded,
+)
 from vestry.runtime.loop.evidence_catalog import (
     evidence_ids_referenced_by_provider_input,
 )
@@ -117,11 +120,13 @@ from vestry.runtime.loop_state import (
     ResponsesLoopState,
 )
 from vestry.runtime.ordered_rollout import OrderedRollout
+from vestry.runtime.provider_tool_projection import PreparedProviderTools
 from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
 from vestry.runtime.run_usage import run_usage_registry
 from vestry.runtime.transcript_items import (
     ModelFunctionCallItem,
     ModelFunctionCallOutputItem,
+    ModelReasoningItem,
     ModelResponseItem,
     ModelRolloutItem,
     ModelWebSearchCallItem,
@@ -320,64 +325,58 @@ class RuntimeAssistantMessageDelta:
 
 @dataclass(slots=True)
 class _AssistantItemState:
-    """One provider assistant item and both of its runtime projections."""
+    """One assistant item; each append advances its projections exactly once."""
 
     item_id: str
     output_index: int
     phase: Literal["commentary", "final_answer"] | None
-    chunks: list[str] = field(default_factory=list)
     published: bool = False
     completed: bool = False
     completion_published: bool = False
     retracted: bool = False
     control_integrity_enabled: bool = False
     structured_answer: bool = False
+    last_delta: str = ""
+    _projection: AssistantTextProjection = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        self._projection = AssistantTextProjection(
+            structured=self.structured_answer,
+            control_integrity=self.control_integrity_enabled,
+        )
+
+    def append(self, text: str, *, final: bool = False) -> str:
+        self.last_delta = self._projection.append(text, final=final)
+        self.completed = final
+        return self.last_delta
 
     @property
     def raw_text(self) -> str:
-        return "".join(self.chunks)
+        return self._projection.raw_text
 
     @property
     def has_structured_answer(self) -> bool:
-        # Requesting a schema does not guarantee that the provider obeys it.
-        # Use the same format decision for streamed prose and terminal actions.
-        return self.structured_answer and self.raw_text.lstrip().startswith("{")
+        return self._projection.format == "json"
 
     @property
     def authored_text(self) -> str:
-        raw = self.raw_text
-        if not self.structured_answer:
-            return raw
-        # Wait for a format-bearing character before exposing leading whitespace;
-        # JSON formatting must not become part of the streamed Markdown.
-        if not raw.strip():
-            return ""
-        if not self.has_structured_answer:
-            return raw
-        try:
-            partial = from_json(raw, allow_partial="trailing-strings")
-        except ValueError:
-            return ""
-        markdown = partial.get("markdown", "") if isinstance(partial, dict) else ""
-        return markdown if isinstance(markdown, str) else ""
+        return self._projection.authored_text
 
     @property
     def text(self) -> str:
-        visible = visible_stream_text(self.authored_text, completed=self.completed)
-        if self.control_integrity_enabled:
-            return _terminal_candidate_text(visible, final=self.completed)[0]
-        return visible
+        return self._projection.text
+
+    @property
+    def has_visible_content(self) -> bool:
+        return self._projection.has_visible_content and not self.control_artifact
 
     @property
     def control_artifact(self) -> bool:
-        return (
-            self.control_integrity_enabled
-            and _terminal_candidate_text(self.authored_text, final=True)[1]
-        )
+        return self._projection.control_artifact
 
     @property
     def memory_citation(self) -> MemoryCitation | None:
-        return split_citation(self.authored_text)[1]
+        return self._projection.memory_citation
 
 
 def _assistant_preview_retractions(
@@ -477,30 +476,6 @@ _GLM_REASONING_EFFORT_ALIASES = {
 _PROVIDER_OPTIONS_REASONING_PROVIDERS = frozenset(
     {"glm", "deepseek", "qwen", "openai", "chatgpt"}
 )
-_TERMINAL_CONTROL_PREFIXES = (
-    "<|dsml|",
-    "<||dsml||",
-    "</|dsml|",
-    "</||dsml||",
-    "<original_code_end>",
-    "<commit_begin>",
-)
-
-
-def _terminal_candidate_text(text: str, *, final: bool) -> tuple[str, bool]:
-    """Validate decoded prose before any runtime projection can publish it."""
-    normalized = unicodedata.normalize("NFKC", text).casefold()
-    if any(prefix in normalized for prefix in _TERMINAL_CONTROL_PREFIXES):
-        return "", True
-    if not final:
-        # Keep only a possible marker suffix private across stream chunks.
-        # The original provider text remains intact for completion reconciliation.
-        max_prefix = max(map(len, _TERMINAL_CONTROL_PREFIXES))
-        for start in range(max(0, len(text) - max_prefix), len(text)):
-            suffix = unicodedata.normalize("NFKC", text[start:]).casefold()
-            if any(prefix.startswith(suffix) for prefix in _TERMINAL_CONTROL_PREFIXES):
-                return text[:start], False
-    return text, False
 
 
 def _reasoning_window_efforts(
@@ -840,6 +815,33 @@ def _call_with_resolution(
     )
 
 
+def _run_owned_session(method):
+    @wraps(method)
+    async def run(self, *args, **kwargs):
+        from vestry.infrastructure.clients.openai_responses import OpenAIResponsesClient
+
+        owned_reads: set[asyncio.Task[Any]] = set()
+        async with AsyncExitStack() as stack:
+            loop = copy.copy(self)
+            if isinstance(self._client, OpenAIResponsesClient):
+                loop._client = await stack.enter_async_context(
+                    self._client.turn_session()
+                )
+            try:
+                async with aclosing(
+                    method(loop, *args, _owned_read_tasks=owned_reads, **kwargs)
+                ) as events:
+                    async for event in events:
+                        yield event
+            finally:
+                for task in owned_reads:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*owned_reads, return_exceptions=True)
+
+    return run
+
+
 class ModelToolLoop:
     def __init__(
         self,
@@ -850,7 +852,7 @@ class ModelToolLoop:
         tool_permission_store: InMemoryToolPermissionStore | None = None,
         tool_result_store: FileToolResultStore | None = None,
         tool_runtime_state: ToolRuntimeState | None = None,
-        aggregate_result_budget_chars: int | None = None,
+        aggregate_result_budget_chars: int | None = DEFAULT_MODEL_TOOL_RESULT_CHARS,
         scheduler_max_concurrency: int = 4,
         attribution_snapshot_provider: Callable[[], AttributionRunSnapshot]
         | None = None,
@@ -861,9 +863,13 @@ class ModelToolLoop:
         | None = None,
         memory_external_context_recorder: Callable[[], Awaitable[None]] | None = None,
         prompt_usage_recorder: Callable[[], None] | None = None,
+        on_context_window_exceeded: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
         self._client = client
         self._prompt_usage_recorder = prompt_usage_recorder
+        self._on_context_window_exceeded = on_context_window_exceeded
+        self._prepared_tools_key: tuple[object, ...] | None = None
+        self._prepared_tools: PreparedProviderTools | None = None
         self._memory_usage_recorder = memory_usage_recorder
         self._memory_external_context_recorder = memory_external_context_recorder
         self._execution_snapshot = tool_registry or compile_tool_execution_snapshot(
@@ -889,19 +895,20 @@ class ModelToolLoop:
             record_discovery_grants=self._record_discovery_grants,
         )
 
-    def _resolved_tools(
-        self,
-    ) -> list[dict[str, Any]] | None:
+    def _resolved_tools(self) -> PreparedProviderTools | None:
         if not self._execution_snapshot.wire_tools:
             return None
-        resolved_tools = self._execution_snapshot.provider_tools(
-            self._tool_runtime_state.discovered_capabilities
-        )
-        if not resolved_tools:
-            raise RuntimeError(
-                "Tool snapshot has wire declarations without provider request tools"
-            )
-        return resolved_tools or None
+        discovered = tuple(self._tool_runtime_state.discovered_capabilities)
+        key = (id(self._execution_snapshot), *discovered)
+        if key != self._prepared_tools_key:
+            prepared = self._execution_snapshot.prepared_provider_tools(discovered)
+            if not prepared:
+                raise RuntimeError(
+                    "Tool snapshot has wire declarations without provider request tools"
+                )
+            self._prepared_tools = prepared
+            self._prepared_tools_key = key
+        return self._prepared_tools
 
     def _record_discovery_grants(
         self,
@@ -910,14 +917,17 @@ class ModelToolLoop:
     ) -> None:
         registry = self._execution_snapshot.registry
         search_def = registry.get("tool_search")
-        output = outcome.canonical_payload()
         if (
             call.wire_tool_name != "tool_search"
             or call.effective_tool_name != "tool_search"
             or search_def is None
             or call.tool_ref != search_def.tool_ref
             or not outcome.succeeded
-            or not isinstance(output, dict)
+        ):
+            return
+        output = outcome.canonical_payload()
+        if (
+            not isinstance(output, dict)
             or output.get("catalog_revision") != registry.discovery_catalog_revision
         ):
             return
@@ -1235,6 +1245,7 @@ class ModelToolLoop:
         *,
         session_id: str | None,
         max_concurrency: int | None = None,
+        early_reads: Mapping[str, asyncio.Task[Any]] | None = None,
     ) -> AsyncGenerator[SchedulerEvent | _ScheduledTurnCompleted, None]:
         """Yield scheduler lifecycle events while handlers are still running."""
 
@@ -1257,6 +1268,7 @@ class ModelToolLoop:
                     session_id=session_id,
                     event_sink=_publish_live_event,
                     max_concurrency=max_concurrency,
+                    early_reads=early_reads,
                 )
             except BaseException as exc:
                 queue.put_nowait(_ScheduledTurnFailed(error=exc))
@@ -1278,6 +1290,7 @@ class ModelToolLoop:
             with suppress(asyncio.CancelledError):
                 await task
 
+    @_run_owned_session
     async def run(
         self,
         *,
@@ -1311,6 +1324,7 @@ class ModelToolLoop:
         provider_input_projector: (
             Callable[[list[dict[str, Any]]], Awaitable[list[dict[str, Any]]]] | None
         ) = None,
+        _owned_read_tasks: set[asyncio.Task[Any]],
     ) -> AsyncGenerator[RuntimeEvent, None]:
         if block_final_until_planning_complete and planning_gate_binding is None:
             raise ValueError(
@@ -1375,6 +1389,12 @@ class ModelToolLoop:
             item.item_id
             for item in rollout_response_items
             if isinstance(item, ModelWebSearchCallItem)
+        }
+
+        recorded_reasoning_item_ids = {
+            item.item_id
+            for item in rollout_response_items
+            if isinstance(item, ModelReasoningItem)
         }
 
         def record_tool_output_items(
@@ -1502,10 +1522,7 @@ class ModelToolLoop:
                 compaction_initial_input=compaction_initial_input,
                 compaction_prefill=compaction_prefill,
                 resolved_max_tool_calls=resolved_max_tool_calls,
-                response_items=tuple(
-                    item.model_dump(mode="json", exclude_none=True)
-                    for item in rollout_response_items
-                ),
+                response_items=tuple(rollout_response_items),
                 empty_response_count=empty_response_count,
                 visible_evidence_ids=tuple(sorted(visible_evidence_ids)),
             )
@@ -1515,6 +1532,7 @@ class ModelToolLoop:
             recorded_call_ids.clear()
             recorded_output_call_ids.clear()
             recorded_web_search_item_ids.clear()
+            recorded_reasoning_item_ids.clear()
             for item in rollout_response_items:
                 if isinstance(item, ModelResponseItem) and item.item_id is not None:
                     recorded_message_item_ids.add(item.item_id)
@@ -1524,6 +1542,8 @@ class ModelToolLoop:
                     recorded_output_call_ids.add(item.call_id)
                 elif isinstance(item, ModelWebSearchCallItem):
                     recorded_web_search_item_ids.add(item.item_id)
+                elif isinstance(item, ModelReasoningItem):
+                    recorded_reasoning_item_ids.add(item.item_id)
 
         def _record_visible_evidence(provider_input: Collection[object]) -> None:
             if self._attribution_snapshot_provider is not None:
@@ -1560,7 +1580,11 @@ class ModelToolLoop:
             rollout_response_items.extend(accepted_input)
             next_input = [
                 *next_input,
-                *provider_input_from_response_items(accepted_input),
+                *provider_input_from_response_items(
+                    accepted_input,
+                    provider=self._execution_snapshot.request.provider
+                    or (metadata or {}).get("provider"),
+                ),
             ]
             _record_visible_evidence(next_input)
             previous_response_id = (
@@ -1881,16 +1905,8 @@ class ModelToolLoop:
                 create_kwargs["text"] = text
             if current_continuation_state is not None:
                 create_kwargs["continuation_state"] = current_continuation_state
-            wire_tool_schemas = resolved_tools or []
-            tool_schema_count = len(wire_tool_schemas)
-            tool_schema_chars = len(
-                json.dumps(
-                    wire_tool_schemas,
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                    default=str,
-                )
-            )
+            tool_schema_count = len(resolved_tools) if resolved_tools else 0
+            tool_schema_bytes = resolved_tools.schema_bytes if resolved_tools else 0
             reasoning_efforts = _reasoning_window_efforts(
                 provider=request_provider,
                 reasoning=reasoning,
@@ -1929,6 +1945,21 @@ class ModelToolLoop:
             pending_tool_outputs: list[dict[str, Any]] = []
             pending_permission_requests: list[dict[str, Any]] = []
             buffered_tool_calls: list[BufferedToolCall] = []
+            early_reads: dict[str, asyncio.Task[Any]] = {}
+            early_read_prefix_open = True
+            early_read_slots = asyncio.Semaphore(tool_execution_max_concurrency)
+
+            async def discard_early_reads(
+                pending: dict[str, asyncio.Task[Any]] = early_reads,
+            ) -> None:
+                tasks = tuple(pending.values())
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                _owned_read_tasks.difference_update(tasks)
+                pending.clear()
+
             turn_result: ScheduledTurnResult | None = None
             completed_turn_results: list[ScheduledTurnResult] = []
             # One state object owns each provider assistant item. Explicit
@@ -1996,9 +2027,9 @@ class ModelToolLoop:
                         "Assistant item cannot be reclassified after its phase "
                         "is resolved"
                     )
-                if phase is None and not state.text:
-                    return ()
                 if state.published or state.retracted or state.control_artifact:
+                    return ()
+                if phase is None and not state.has_visible_content:
                     return ()
                 state.published = True
                 events: list[
@@ -2036,10 +2067,7 @@ class ModelToolLoop:
                     raise RuntimeError(
                         "Provider emitted assistant text after completing the item"
                     )
-                prior_visible = state.text
-                state.chunks.append(text)
-                state.completed = final
-                text = state.text[len(prior_visible) :]
+                text = state.append(text, final=final)
                 if (
                     not state.published
                     or state.retracted
@@ -2075,7 +2103,8 @@ class ModelToolLoop:
             ) -> RuntimeAssistantMessage | None:
                 if state.completion_published or not state.published or state.retracted:
                     return None
-                state.completed = True
+                if not state.completed:
+                    state.append("", final=True)
                 if state.phase != "commentary":
                     return None
                 state.completion_published = True
@@ -2089,11 +2118,9 @@ class ModelToolLoop:
 
             def _register_final_candidate(
                 state: _AssistantItemState,
-                *,
-                text: str,
             ) -> str | None:
                 nonlocal final_candidate_item_id
-                if not text.strip():
+                if not state.has_visible_content:
                     return None
                 if final_candidate_item_id is None:
                     final_candidate_item_id = state.item_id
@@ -2217,6 +2244,11 @@ class ModelToolLoop:
                                 else "failed"
                             ),
                             action=_web_search_action_payload(activity),
+                            **native_item_fields(
+                                "web_search_call",
+                                item_id=activity.item_id,
+                                output_index=activity.output_index,
+                            ),
                             run_id=rollout_scope,
                             response_id=response_id,
                             output_index=activity.output_index,
@@ -2406,6 +2438,11 @@ class ModelToolLoop:
                                             provider_span.set_data(target, value)
                             return
                         except BaseException as exc:
+                            if (
+                                self._on_context_window_exceeded is not None
+                                and is_context_window_exceeded(exc)
+                            ):
+                                await self._on_context_window_exceeded(candidate_model)
                             error_message = str(exc) or type(exc).__name__
                             if provider_span is not None:
                                 provider_span.set_data("error.type", type(exc).__name__)
@@ -2563,7 +2600,9 @@ class ModelToolLoop:
                             ),
                         )
                         assistant_items.clear()
+                        await discard_early_reads()
                         buffered_tool_calls.clear()
+                        early_read_prefix_open = True
                         active_web_searches.clear()
                         terminal_web_searches.clear()
                         selected_final_item = None
@@ -2681,7 +2720,6 @@ class ModelToolLoop:
                         if publish_phase == "final_answer":
                             error = _register_final_candidate(
                                 state,
-                                text=state.text,
                             )
                             if error is not None:
                                 for event in _attempt_failure_cleanup(error=error):
@@ -2690,12 +2728,12 @@ class ModelToolLoop:
                         if state.phase == "commentary":
                             ordered_rollout.note_commentary(
                                 provider_turn=turn_index,
-                                text=state.text,
+                                text=state.last_delta,
                             )
                         if (
                             publish_phase == "commentary"
                             or state.published
-                            or state.text.strip()
+                            or state.has_visible_content
                         ):
                             for event in _publish_assistant_item(
                                 state,
@@ -2730,7 +2768,6 @@ class ModelToolLoop:
                         if publish_phase == "final_answer":
                             error = _register_final_candidate(
                                 state,
-                                text=state.text,
                             )
                             if error is not None:
                                 for event in _attempt_failure_cleanup(error=error):
@@ -2739,7 +2776,7 @@ class ModelToolLoop:
                         if (
                             publish_phase == "commentary"
                             or state.published
-                            or state.text.strip()
+                            or state.has_visible_content
                         ):
                             for event in _publish_assistant_item(
                                 state,
@@ -2856,6 +2893,43 @@ class ModelToolLoop:
                                     "model": active_model,
                                 },
                             )
+                        if any(
+                            prior.call_id == call.call_id
+                            for prior in buffered_tool_calls
+                        ):
+                            raise RuntimeError(
+                                "Provider emitted duplicate tool call identity"
+                            )
+                        if (
+                            resolved_max_tool_calls is not None
+                            and executed_tool_call_count + len(buffered_tool_calls) + 1
+                            > resolved_max_tool_calls
+                        ):
+                            raise RuntimeError("Tool call limit exceeded")
+                        if (
+                            early_read_prefix_open
+                            and not any(
+                                state.control_artifact
+                                for state in assistant_items.values()
+                            )
+                            and self._tool_scheduler.can_start_early_read(call)
+                        ):
+                            if frontier_guard is not None:
+                                await frontier_guard()
+                            task = self._tool_scheduler.start_early_read(
+                                call,
+                                semaphore=early_read_slots,
+                                preceding=tuple(
+                                    (prior, early_reads[prior.call_id])
+                                    for prior in buffered_tool_calls
+                                ),
+                            )
+                            early_reads[call.call_id] = task
+                            _owned_read_tasks.add(task)
+                        else:
+                            # A permission/write/batch barrier preserves order for
+                            # every later call, even if that later call is a read.
+                            early_read_prefix_open = False
                         buffered_tool_calls.append(call)
                         continue
 
@@ -2938,9 +3012,9 @@ class ModelToolLoop:
                 active_web_searches.clear()
 
             if any(state.control_artifact for state in assistant_items.values()):
-                # Reject the complete provider turn before executing local calls or
-                # committing its raw output. All prior accepted tool results remain
-                # in the recovery input; no effects from this turn need replaying.
+                # Writes remain deferred. Discard provisional physical reads;
+                # only accepted earlier frontiers belong in recovery input.
+                await discard_early_reads()
                 for event in _assistant_preview_retractions(assistant_items):
                     yield event
                 await _recover_no_provider_output(last_completed, reject_response=True)
@@ -2996,7 +3070,6 @@ class ModelToolLoop:
                     ):
                         error = _register_final_candidate(
                             state,
-                            text=state.raw_text,
                         )
                         if error is not None:
                             for event in _attempt_failure_cleanup(error=error):
@@ -3020,7 +3093,6 @@ class ModelToolLoop:
                         if state.text.strip() and not state.retracted:
                             error = _register_final_candidate(
                                 state,
-                                text=state.text,
                             )
                             if error is not None:
                                 for event in _attempt_failure_cleanup(error=error):
@@ -3033,6 +3105,44 @@ class ModelToolLoop:
                 if citation is not None and self._memory_usage_recorder is not None:
                     await self._memory_usage_recorder(citation)
 
+            native_output_by_id = {
+                item["id"]: item
+                for item in last_completed.provider_output
+                if isinstance(item.get("id"), str)
+            }
+            native_output_by_call = {
+                item["call_id"]: item
+                for item in last_completed.provider_output
+                if item.get("type") == "function_call"
+                and isinstance(item.get("call_id"), str)
+            }
+
+            def native_item_fields(
+                item_type: str,
+                *,
+                item_id: str | None = None,
+                call_id: str | None = None,
+                output_index: int | None = None,
+                _by_id=native_output_by_id,
+                _by_call=native_output_by_call,
+                _output=last_completed.provider_output,
+                _provider=request_provider,
+            ) -> dict[str, Any]:
+                native = (
+                    _by_call.get(call_id)
+                    if call_id is not None
+                    else _by_id.get(item_id)
+                )
+                if (
+                    native is None
+                    and output_index is not None
+                    and 0 <= output_index < len(_output)
+                ):
+                    native = _output[output_index]
+                if native is None or native.get("type") != item_type or not _provider:
+                    return {}
+                return {"native_provider": _provider, "provider_item": dict(native)}
+
             if selected_final_item is not None:
                 citation = selected_final_item.memory_citation
                 final_response_identity = {
@@ -3041,6 +3151,11 @@ class ModelToolLoop:
                     "output_index": selected_final_item.output_index,
                     "provider_turn": turn_index,
                     "phase": "final_answer",
+                    **native_item_fields(
+                        "message",
+                        item_id=selected_final_item.item_id,
+                        output_index=selected_final_item.output_index,
+                    ),
                     **(
                         {"memory_citation": citation.model_dump(mode="json")}
                         if citation
@@ -3052,7 +3167,10 @@ class ModelToolLoop:
                 tuple[
                     int,
                     int,
-                    ModelResponseItem | ModelFunctionCallItem | ModelWebSearchCallItem,
+                    ModelResponseItem
+                    | ModelFunctionCallItem
+                    | ModelWebSearchCallItem
+                    | ModelReasoningItem,
                 ]
             ] = []
             for position, state in enumerate(assistant_items.values()):
@@ -3073,6 +3191,11 @@ class ModelToolLoop:
                             run_id=rollout_scope,
                             response_id=last_completed.response_id,
                             phase="commentary",
+                            **native_item_fields(
+                                "message",
+                                item_id=state.item_id,
+                                output_index=state.output_index,
+                            ),
                             item_id=state.item_id,
                             output_index=state.output_index,
                             provider_turn=turn_index,
@@ -3096,6 +3219,11 @@ class ModelToolLoop:
                                 else "failed"
                             ),
                             action=_web_search_action_payload(activity),
+                            **native_item_fields(
+                                "web_search_call",
+                                item_id=activity.item_id,
+                                output_index=activity.output_index,
+                            ),
                             run_id=rollout_scope,
                             response_id=last_completed.response_id,
                             output_index=activity.output_index,
@@ -3115,6 +3243,11 @@ class ModelToolLoop:
                         commentary_count + position,
                         response_item_from_function_call(
                             call_id=call.call_id,
+                            **native_item_fields(
+                                "function_call",
+                                call_id=call.call_id,
+                                output_index=call.output_index,
+                            ),
                             wire_tool_name=call.wire_tool_name,
                             effective_tool_name=call.effective_tool_name,
                             tool_ref=call.tool_ref,
@@ -3135,6 +3268,33 @@ class ModelToolLoop:
                         ),
                     )
                 )
+            if request_provider:
+                for output_index, native_item in enumerate(
+                    last_completed.provider_output
+                ):
+                    if native_item.get("type") != "reasoning":
+                        continue
+                    item_id = (
+                        native_item.get("id")
+                        or f"{last_completed.response_id}:reasoning:{output_index}"
+                    )
+                    if item_id in recorded_reasoning_item_ids:
+                        continue
+                    provider_output_items.append(
+                        (
+                            output_index,
+                            len(provider_output_items),
+                            ModelReasoningItem(
+                                native_provider=request_provider,
+                                provider_item=dict(native_item),
+                                run_id=rollout_scope,
+                                response_id=last_completed.response_id,
+                                item_id=item_id,
+                                output_index=output_index,
+                                provider_turn=turn_index,
+                            ),
+                        )
+                    )
             for _, _, response_item in sorted(
                 provider_output_items,
                 key=lambda candidate: (candidate[0], candidate[1]),
@@ -3145,8 +3305,10 @@ class ModelToolLoop:
                         recorded_message_item_ids.add(response_item.item_id)
                 elif isinstance(response_item, ModelFunctionCallItem):
                     recorded_call_ids.add(response_item.call_id)
-                else:
+                elif isinstance(response_item, ModelWebSearchCallItem):
                     recorded_web_search_item_ids.add(response_item.item_id)
+                elif isinstance(response_item, ModelReasoningItem):
+                    recorded_reasoning_item_ids.add(response_item.item_id)
 
             logger.info(
                 "responses_provider_turn_completed",
@@ -3156,7 +3318,7 @@ class ModelToolLoop:
                 response_id=last_completed.response_id,
                 duration_ms=provider_elapsed_ms,
                 tool_schema_count=tool_schema_count,
-                tool_schema_chars=tool_schema_chars,
+                tool_schema_bytes=tool_schema_bytes,
                 requested_tool_call_count=len(buffered_tool_calls),
                 commentary_present=any(
                     state.phase == "commentary" and state.text.strip()
@@ -3217,6 +3379,7 @@ class ModelToolLoop:
                             committed_calls,
                             session_id=turn_runtime_metadata.get("session_id"),
                             max_concurrency=tool_execution_max_concurrency,
+                            early_reads=early_reads,
                         ):
                             if isinstance(scheduler_event, _ScheduledTurnCompleted):
                                 sealed_result = scheduler_event.result
@@ -3227,6 +3390,8 @@ class ModelToolLoop:
                             raise RuntimeError(
                                 "Tool scheduler stream completed without a result"
                             )
+                        _owned_read_tasks.difference_update(early_reads.values())
+                        early_reads.clear()
                         pending_tool_outputs.extend(sealed_result.pending_tool_outputs)
                         pending_permission_requests.extend(
                             sealed_result.pending_permission_requests

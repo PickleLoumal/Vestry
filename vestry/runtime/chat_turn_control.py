@@ -34,7 +34,7 @@ from vestry.runtime.durable_intent import (
     DurableIntentCheckpointStore,
     DurableIntentLeaseLost,
     IntentFrontierCheckpoint,
-    stable_payload_sha256,
+    encode_durable_payload,
 )
 from vestry.runtime.transcript_items import (
     ModelResponseItem,
@@ -295,6 +295,8 @@ class ChatReplaySnapshot:
     through_sequence: int
     visible_turn_ids: tuple[str, ...]
     active_turn_id: str | None
+    before_sequence: int | None = None
+    has_more: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -437,7 +439,12 @@ class ChatTurnControl(Protocol):
     ) -> tuple[ChatProtocolRecord, ...]: ...
 
     async def replay_snapshot(
-        self, *, user_id: str, thread_id: str
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        limit: int | None = None,
+        before_sequence: int | None = None,
     ) -> ChatReplaySnapshot: ...
 
     def history_record_pages(
@@ -447,6 +454,7 @@ class ChatTurnControl(Protocol):
         thread_id: str,
         after_sequence: int = 0,
         through_sequence: int | None = None,
+        turn_ids: Sequence[str] | None = None,
     ): ...
 
     async def protocol_records(
@@ -460,6 +468,16 @@ class ChatTurnControl(Protocol):
         record_kinds: Sequence[ProtocolRecordKind] | None = None,
         item_id: str | None = None,
     ) -> tuple[ChatProtocolRecord, ...]: ...
+
+    async def model_context_records(
+        self, *, user_id, thread_id, after_sequence=0, exclude_turn_id=None
+    ): ...
+
+    async def append_context_window_exceeded(
+        self, *, user_id, thread_id, turn_id, provider, model
+    ): ...
+
+    async def attribution_snapshots(self, *, user_id, frontiers): ...
 
     async def fork_thread(
         self,
@@ -594,6 +612,98 @@ def _terminal_with_financial_mission(
     return type(terminal).model_validate(values, strict=True)
 
 
+async def _read_model_context_records(
+    control, *, user_id, thread_id, after_sequence=0, exclude_turn_id=None
+):
+    """Read the newest valid replacement window and only its proof owners/tail."""
+    from vestry.attribution.references import model_references_in
+    from vestry.runtime.transcript_items import ContextCheckpointItem
+
+    common = {
+        "user_id": user_id,
+        "thread_id": thread_id,
+        "exclude_turn_id": exclude_turn_id,
+    }
+    before = None
+    proof_records = ()
+    boundary = after_sequence
+    while True:
+        candidates = await control._context_marker_records(
+            **common,
+            after_sequence=after_sequence,
+            before_sequence=before,
+            marker_kinds=("context_checkpoint",),
+            newest_first=True,
+            limit=1,
+        )
+        if not candidates:
+            break
+        candidate = candidates[0]
+        before = candidate.sequence
+        try:
+            checkpoint = ContextCheckpointItem.model_validate(
+                candidate.payload.get("item")
+            )
+        except ValueError:
+            continue
+        if checkpoint.created_for_run_id != candidate.turn_id:
+            continue
+        needs_frontier = bool(
+            (checkpoint.capsule and checkpoint.capsule.evidence_ids)
+            or model_references_in(checkpoint.message)
+        )
+        owners = {
+            item.run_id
+            for item in checkpoint.replacement_history
+            if item.run_id and model_references_in(item.model_dump(mode="json"))
+        }
+        if needs_frontier:
+            owners.add(checkpoint.created_for_run_id)
+        proofs = (
+            await control._context_marker_records(
+                **common, marker_kinds=("attribution_frontier",), turn_ids=tuple(owners)
+            )
+            if owners
+            else ()
+        )
+        if needs_frontier and not any(
+            record.turn_id == checkpoint.created_for_run_id for record in proofs
+        ):
+            continue
+        boundary = max(after_sequence, candidate.sequence - 1)
+        proof_records = proofs
+        break
+    suffix = await control._context_marker_records(**common, after_sequence=boundary)
+    return tuple(
+        sorted(
+            {record.sequence: record for record in (*proof_records, *suffix)}.values(),
+            key=lambda record: record.sequence,
+        )
+    )
+
+
+async def _append_context_window_exceeded(
+    control, *, user_id, thread_id, turn_id, provider, model
+):
+    return await control.append_protocol_records(
+        user_id=user_id,
+        thread_id=thread_id,
+        turn_id=turn_id,
+        records=(
+            ChatProtocolRecordWrite(
+                source_key=f"context_window_exceeded:{turn_id}",
+                source_sequence=0,
+                record_kind="context_marker",
+                context_only=True,
+                payload={
+                    "markerKind": "context_window_exceeded",
+                    "item": {"provider": provider, "model": model},
+                },
+            ),
+        ),
+    )
+
+
 class PostgresChatTurnControl:
     """Postgres adapter for the Chat turn-control Interface."""
 
@@ -622,13 +732,7 @@ class PostgresChatTurnControl:
         if checkpoint.phase != "admitted" or checkpoint.frontier_index != 0:
             raise ValueError("turn admission requires admitted frontier zero")
         serialized = checkpoint.storage_payload()
-        checkpoint_payload = json.dumps(
-            serialized,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-        checkpoint_hash = stable_payload_sha256(serialized)
+        checkpoint_payload, checkpoint_hash = encode_durable_payload(serialized)
         input_payload = json.dumps(
             input_items,
             ensure_ascii=False,
@@ -1135,11 +1239,22 @@ class PostgresChatTurnControl:
         )
 
     async def replay_snapshot(
-        self, *, user_id: str, thread_id: str
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        limit: int | None = None,
+        before_sequence: int | None = None,
     ) -> ChatReplaySnapshot:
         from vestry.runtime.chat_history_projection import replay_snapshot
 
-        return await replay_snapshot(self._memory, user_id, thread_id)
+        return await replay_snapshot(
+            self._memory,
+            user_id,
+            thread_id,
+            limit=limit,
+            before_sequence=before_sequence,
+        )
 
     def history_record_pages(
         self,
@@ -1148,6 +1263,7 @@ class PostgresChatTurnControl:
         thread_id: str,
         after_sequence: int = 0,
         through_sequence: int | None = None,
+        turn_ids: Sequence[str] | None = None,
     ):
         from vestry.runtime.chat_history_projection import history_record_pages
 
@@ -1157,6 +1273,7 @@ class PostgresChatTurnControl:
             thread_id,
             after_sequence=after_sequence,
             through_sequence=through_sequence,
+            turn_ids=turn_ids,
         )
 
     async def protocol_records(
@@ -1198,26 +1315,82 @@ class PostgresChatTurnControl:
                 list(record_kinds) if record_kinds is not None else None,
                 item_id,
             )
-            records = tuple(_protocol_record_from_row(row) for row in rows)
-            from vestry.infrastructure.runtime_store.attribution_records import (
-                load_snapshot,
-            )
+            return tuple(_protocol_record_from_row(row) for row in rows)
 
-            for record in records:
-                if (
-                    record.record_kind != "context_marker"
-                    or record.payload.get("markerKind") != "attribution_frontier"
-                ):
-                    continue
-                item = record.payload["item"]
-                frontier = item["snapshot"]
-                if "storage_version" in frontier:
-                    snapshot = await load_snapshot(conn, frontier, user_id=user_id)
-                    record.payload["item"] = {
-                        **item,
-                        "snapshot": snapshot.model_dump(mode="json"),
-                    }
-            return records
+    async def model_context_records(
+        self, *, user_id, thread_id, after_sequence=0, exclude_turn_id=None
+    ):
+        return await _read_model_context_records(
+            self,
+            user_id=user_id,
+            thread_id=thread_id,
+            after_sequence=after_sequence,
+            exclude_turn_id=exclude_turn_id,
+        )
+
+    async def append_context_window_exceeded(
+        self, *, user_id, thread_id, turn_id, provider, model
+    ):
+        return await _append_context_window_exceeded(
+            self,
+            user_id=user_id,
+            thread_id=thread_id,
+            turn_id=turn_id,
+            provider=provider,
+            model=model,
+        )
+
+    async def _context_marker_records(
+        self,
+        *,
+        user_id,
+        thread_id,
+        exclude_turn_id=None,
+        after_sequence=None,
+        before_sequence=None,
+        marker_kinds=None,
+        turn_ids=None,
+        newest_first=False,
+        limit=None,
+    ):
+        async with self._memory._connection() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT record.* FROM chat_protocol_records AS record
+                JOIN chat_turns AS turn ON turn.user_id = record.user_id
+                 AND turn.session_id = record.thread_id
+                 AND turn.turn_id = record.turn_id
+                WHERE record.user_id = $1 AND record.thread_id = $2
+                  AND record.record_kind = 'context_marker'
+                  AND ($3::text IS NULL OR record.turn_id != $3)
+                  AND ($4::bigint IS NULL OR record.sequence > $4)
+                  AND ($5::bigint IS NULL OR record.sequence < $5)
+                  AND ($6::text[] IS NULL
+                       OR record.payload->>'markerKind' = ANY($6::text[]))
+                  AND ($7::text[] IS NULL OR record.turn_id = ANY($7::text[]))
+                ORDER BY """
+                + ("record.sequence DESC" if newest_first else "record.sequence ASC")
+                + " LIMIT $8",
+                user_id,
+                thread_id,
+                exclude_turn_id,
+                after_sequence,
+                before_sequence,
+                list(marker_kinds) if marker_kinds is not None else None,
+                list(turn_ids) if turn_ids is not None else None,
+                limit,
+            )
+        return tuple(_protocol_record_from_row(row) for row in rows)
+
+    async def attribution_snapshots(self, *, user_id, frontiers):
+        from vestry.infrastructure.runtime_store.attribution_records import (
+            load_snapshots,
+        )
+
+        if not frontiers:
+            return ()
+        async with self._memory._connection() as conn:
+            return await load_snapshots(conn, frontiers, user_id=user_id)
 
     async def unprojected_events(
         self, *, user_id: str, thread_id: str
@@ -2355,27 +2528,42 @@ class InMemoryChatTurnControl:
             )
 
     async def replay_snapshot(
-        self, *, user_id: str, thread_id: str
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        limit: int | None = None,
+        before_sequence: int | None = None,
     ) -> ChatReplaySnapshot:
         async with self._lock:
             records = sorted(
                 self._protocol_records.get((user_id, thread_id), {}).values(),
                 key=lambda record: record.sequence,
             )
-            visible: dict[str, str | None] = {}
+            visible: dict[str, tuple[int, str | None]] = {}
             for record in records:
-                visible.setdefault(record.turn_id, None)
+                first, state = visible.get(record.turn_id, (record.sequence, None))
                 if record.record_kind in {"turn_started", "turn_completed"}:
-                    visible[record.turn_id] = record.record_kind
-            tip = next(reversed(visible), None)
+                    state = record.record_kind
+                visible[record.turn_id] = (first, state)
+            eligible = [
+                turn
+                for turn in visible
+                if before_sequence is None or visible[turn][0] < before_sequence
+            ]
+            has_more = limit is not None and len(eligible) > limit
+            selected = eligible[-limit:] if limit is not None else eligible
+            tip = selected[-1] if selected else None
             return ChatReplaySnapshot(
                 through_sequence=records[-1].sequence if records else 0,
-                visible_turn_ids=tuple(visible),
+                visible_turn_ids=tuple(selected),
                 active_turn_id=(
                     tip
-                    if tip is not None and visible[tip] != "turn_completed"
+                    if tip is not None and visible[tip][1] != "turn_completed"
                     else None
                 ),
+                before_sequence=visible[selected[0]][0] if has_more else None,
+                has_more=has_more,
             )
 
     async def history_record_pages(
@@ -2385,6 +2573,7 @@ class InMemoryChatTurnControl:
         thread_id: str,
         after_sequence: int = 0,
         through_sequence: int | None = None,
+        turn_ids: Sequence[str] | None = None,
     ):
         from vestry.runtime.chat_history_projection import compact_terminal_prefix
 
@@ -2393,6 +2582,7 @@ class InMemoryChatTurnControl:
             thread_id=thread_id,
             after_sequence=after_sequence,
             include_context=False,
+            turn_ids=turn_ids,
         )
         if through_sequence is not None:
             records = tuple(r for r in records if r.sequence <= through_sequence)
@@ -2412,6 +2602,71 @@ class InMemoryChatTurnControl:
             )
         for offset in range(0, len(records), 256):
             yield records[offset : offset + 256]
+
+    async def model_context_records(
+        self, *, user_id, thread_id, after_sequence=0, exclude_turn_id=None
+    ):
+        return await _read_model_context_records(
+            self,
+            user_id=user_id,
+            thread_id=thread_id,
+            after_sequence=after_sequence,
+            exclude_turn_id=exclude_turn_id,
+        )
+
+    async def append_context_window_exceeded(
+        self, *, user_id, thread_id, turn_id, provider, model
+    ):
+        return await _append_context_window_exceeded(
+            self,
+            user_id=user_id,
+            thread_id=thread_id,
+            turn_id=turn_id,
+            provider=provider,
+            model=model,
+        )
+
+    async def _context_marker_records(
+        self,
+        *,
+        user_id,
+        thread_id,
+        exclude_turn_id=None,
+        after_sequence=None,
+        before_sequence=None,
+        marker_kinds=None,
+        turn_ids=None,
+        newest_first=False,
+        limit=None,
+    ):
+        async with self._lock:
+            records = [
+                record
+                for record in self._protocol_records.get(
+                    (user_id, thread_id), {}
+                ).values()
+                if record.record_kind == "context_marker"
+                and record.turn_id != exclude_turn_id
+                and (after_sequence is None or record.sequence > after_sequence)
+                and (before_sequence is None or record.sequence < before_sequence)
+                and (
+                    marker_kinds is None
+                    or record.payload.get("markerKind") in marker_kinds
+                )
+                and (turn_ids is None or record.turn_id in turn_ids)
+            ]
+            records.sort(key=lambda record: record.sequence, reverse=newest_first)
+            if limit is not None:
+                records = records[:limit]
+            return tuple(
+                replace(record, payload=_copy_json_object(record.payload))
+                for record in records
+            )
+
+    async def attribution_snapshots(self, *, user_id, frontiers):  # noqa: ARG002
+        from vestry.attribution.history import read_persisted_run_snapshot
+
+        return tuple(read_persisted_run_snapshot(frontier) for frontier in frontiers)
 
     async def protocol_records(
         self,

@@ -62,7 +62,14 @@ _CODEX_INTERNAL_CONTEXT_SOURCE_END = '">'
 _CODEX_INTERNAL_CONTEXT_END = "</codex_internal_context>"
 
 
-class ModelResponseItem(RuntimeModel):
+class _NativeProviderProjection(RuntimeModel):
+    """Opaque protocol history, separate from verified public answer content."""
+
+    native_provider: str | None = None
+    provider_item: FrozenJsonObject | None = None
+
+
+class ModelResponseItem(_NativeProviderProjection):
     """One model-visible message item in a session rollout."""
 
     type: Literal["message"] = "message"
@@ -112,7 +119,7 @@ class ModelResponseItem(RuntimeModel):
         return self
 
 
-class ModelFunctionCallItem(RuntimeModel):
+class ModelFunctionCallItem(_NativeProviderProjection):
     """One canonical provider-visible function call."""
 
     type: Literal["function_call"] = "function_call"
@@ -141,7 +148,7 @@ class ModelFunctionCallOutputItem(RuntimeModel):
     provider_turn: int | None = Field(default=None, ge=0)
 
 
-class ModelWebSearchCallItem(RuntimeModel):
+class ModelWebSearchCallItem(_NativeProviderProjection):
     """One lossless provider-visible native ``web_search_call`` output item."""
 
     type: Literal["web_search_call"] = "web_search_call"
@@ -154,11 +161,25 @@ class ModelWebSearchCallItem(RuntimeModel):
     provider_turn: int | None = Field(default=None, ge=0)
 
 
+class ModelReasoningItem(RuntimeModel):
+    """Provider-owned reasoning receipt, including encrypted continuation state."""
+
+    type: Literal["reasoning"] = "reasoning"
+    native_provider: str = Field(min_length=1)
+    provider_item: FrozenJsonObject
+    run_id: str | None = Field(default=None, min_length=1)
+    response_id: str | None = Field(default=None, min_length=1)
+    item_id: str | None = Field(default=None, min_length=1)
+    output_index: int | None = Field(default=None, ge=0)
+    provider_turn: int | None = Field(default=None, ge=0)
+
+
 type ModelRolloutItem = Annotated[
     ModelResponseItem
     | ModelFunctionCallItem
     | ModelFunctionCallOutputItem
-    | ModelWebSearchCallItem,
+    | ModelWebSearchCallItem
+    | ModelReasoningItem,
     Field(discriminator="type"),
 ]
 _ROLLOUT_ITEM_ADAPTER = TypeAdapter(ModelRolloutItem)
@@ -274,6 +295,8 @@ def response_item_from_message(
     item_id: str | None = None,
     output_index: int | None = None,
     provider_turn: int | None = None,
+    native_provider: str | None = None,
+    provider_item: Mapping[str, Any] | None = None,
 ) -> ModelResponseItem:
     """Build a strict rollout message from provider-ready role content."""
 
@@ -288,6 +311,8 @@ def response_item_from_message(
         item_id=item_id,
         output_index=output_index,
         provider_turn=provider_turn,
+        native_provider=native_provider,
+        provider_item=provider_item,
     )
 
 
@@ -953,6 +978,8 @@ def response_item_from_function_call(
     item_id: str | None = None,
     output_index: int | None = None,
     provider_turn: int | None = None,
+    native_provider: str | None = None,
+    provider_item: Mapping[str, Any] | None = None,
 ) -> ModelFunctionCallItem:
     """Build a lossless canonical function-call transcript item."""
 
@@ -967,6 +994,8 @@ def response_item_from_function_call(
         item_id=item_id,
         output_index=output_index,
         provider_turn=provider_turn,
+        native_provider=native_provider,
+        provider_item=provider_item,
     )
 
 
@@ -1002,6 +1031,8 @@ def response_item_from_web_search_call(
     response_id: str | None = None,
     output_index: int | None = None,
     provider_turn: int | None = None,
+    native_provider: str | None = None,
+    provider_item: Mapping[str, Any] | None = None,
 ) -> ModelWebSearchCallItem:
     """Build a canonical provider-visible native web-search transcript item."""
 
@@ -1013,6 +1044,8 @@ def response_item_from_web_search_call(
         response_id=response_id,
         output_index=output_index,
         provider_turn=provider_turn,
+        native_provider=native_provider,
+        provider_item=provider_item,
     )
 
 
@@ -1024,11 +1057,24 @@ def validate_response_item(value: object) -> ModelRolloutItem:
 
 def provider_input_from_response_items(
     items: Iterable[ModelRolloutItem],
+    *,
+    provider: str | None = None,
 ) -> list[dict[str, object]]:
     """Project typed rollout items into the canonical Responses input shape."""
 
     provider_input: list[dict[str, object]] = []
     for item in items:
+        if isinstance(item, ModelReasoningItem):
+            if item.native_provider == provider:
+                provider_input.append(thaw_json_value(item.provider_item))
+            continue
+        if isinstance(item, _NativeProviderProjection) and (
+            provider is not None
+            and item.native_provider == provider
+            and item.provider_item is not None
+        ):
+            provider_input.append(thaw_json_value(item.provider_item))
+            continue
         if isinstance(item, ModelResponseItem):
             message: dict[str, object] = {
                 "type": "message",
@@ -1077,6 +1123,7 @@ __all__ = [
     "ModelFunctionCallOutputItem",
     "ModelMessagePhase",
     "ModelMessageRole",
+    "ModelReasoningItem",
     "ModelResponseItem",
     "ModelRolloutItem",
     "ModelWebSearchCallItem",

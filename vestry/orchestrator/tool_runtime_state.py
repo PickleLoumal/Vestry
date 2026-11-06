@@ -106,7 +106,6 @@ class ToolResultRef:
     tool_name: str
     call_id: str
     path: str
-    content_hash: str
     size_bytes: int
     created_at: str
     summary: str
@@ -123,7 +122,6 @@ class ToolResultRef:
             "preview": copy.deepcopy(self.preview),
             "reference_kind": self.reference_kind,
             "size_bytes": self.size_bytes,
-            "content_hash": self.content_hash,
         }
         if self.fetch_tool_name is not None:
             payload["fetch_tool"] = self.fetch_tool_name
@@ -136,7 +134,6 @@ class ToolResultRef:
             "tool_name": self.tool_name,
             "call_id": self.call_id,
             "path": self.path,
-            "content_hash": self.content_hash,
             "size_bytes": self.size_bytes,
             "created_at": self.created_at,
             "summary": self.summary,
@@ -154,7 +151,6 @@ class ToolResultRef:
             tool_name=str(payload["tool_name"]),
             call_id=str(payload["call_id"]),
             path=str(payload["path"]),
-            content_hash=str(payload["content_hash"]),
             size_bytes=int(payload["size_bytes"]),
             created_at=str(payload["created_at"]),
             summary=str(payload.get("summary") or ""),

@@ -19,7 +19,7 @@ from vestry.runtime.contracts import (
     ToolPermissionRequestEvent,
     ToolPermissionResolvedEvent,
 )
-from vestry.runtime.json_types import thaw_json_object
+from vestry.runtime.json_types import thaw_json_object, thaw_json_value
 
 logger = get_logger(__name__)
 
@@ -137,7 +137,9 @@ class PermissionSession:
         )
 
     @staticmethod
-    def serialize_pending(pending: PendingToolPermission) -> dict[str, Any]:
+    def serialize_pending(
+        pending: PendingToolPermission, *, include_history: bool = True
+    ) -> dict[str, Any]:
         if pending.attribution_snapshot is None:
             raise ValueError("Pending tool permission requires an attribution snapshot")
         attribution_snapshot = read_persisted_run_snapshot(pending.attribution_snapshot)
@@ -155,7 +157,11 @@ class PermissionSession:
             "provider": pending.provider,
             "provider_model": pending.provider_model,
             "continuation_state": (
-                thaw_json_object(pending.continuation_state)
+                {
+                    key: thaw_json_value(value)
+                    for key, value in pending.continuation_state.items()
+                    if include_history or key != "input"
+                }
                 if pending.continuation_state is not None
                 else None
             ),
@@ -203,7 +209,12 @@ class PermissionSession:
             payload["run_id"] = pending.run_id
         if pending.runtime_metadata:
             payload["runtime_metadata"] = thaw_json_object(pending.runtime_metadata)
-        payload["loop_state"] = pending.loop_state.to_payload()
+        payload["loop_state"] = pending.loop_state.model_dump(
+            mode="json",
+            exclude=None
+            if include_history
+            else {"response_items", "compaction_initial_input"},
+        )
         return payload
 
     @staticmethod
@@ -621,7 +632,12 @@ class PermissionSession:
         if not callable(persist):
             return
         await persist(
-            snapshot=self.serialize_pending(pending),
+            snapshot=self.serialize_pending(pending, include_history=False),
+            response_histories={
+                "canonical": pending.loop_state.response_items,
+                "initial": pending.loop_state.compaction_initial_input,
+                "native": (pending.continuation_state or {}).get("input", ()),
+            },
             session_id=pending.session_id,
             call_id=pending.call_id,
             user_id=user_id or pending.actor,

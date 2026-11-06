@@ -263,6 +263,12 @@ inferred from adjacent metrics.
 A Model evidence reference is the short, run-local `vN` identity projected to a
 model for selecting canonical evidence. It may appear in a persisted provider
 rollout, but it is never a durable evidence identity or shown to the user.
+Protocol and UI reads retain attribution storage references. The canonical model
+transcript alone loads those frontiers, in one actor-scoped batch, and retains
+validated immutable records through context projection. Checkpoint recovery uses
+the same storage decoder; neither reader serializes typed records merely to decode
+them again. Each frontier still validates record counts and complete graph closure.
+
 History must rebind every such reference through its origin frontier and the
 immutable evidence ID before exposing it in a later run. Every producer-backed quantitative value in an authored answer
 uses a Model evidence reference; the server resolves it to the immutable

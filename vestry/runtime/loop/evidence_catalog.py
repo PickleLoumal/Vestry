@@ -40,22 +40,47 @@ def select_initial_evidence_ids(
         if item.origin_run_id == snapshot.run_id
         or item.evidence_id in historical_evidence_ids
     }
+    return _evidence_dependency_closure(snapshot, selected)
+
+
+def _evidence_dependency_closure(
+    snapshot: AttributionRunSnapshot, selected: set[str]
+) -> frozenset[str]:
+    # A retained calculation remains meaningful only with its canonical inputs.
+    # Keep the transitive proof closure, not every imported historical fact.
+    formulas = {item.output_evidence_id: item for item in snapshot.formulas}
+    pending = list(selected)
+    while pending:
+        formula = formulas.get(pending.pop())
+        if formula is None:
+            continue
+        for evidence_id in formula.input_evidence_ids:
+            if evidence_id not in selected:
+                selected.add(evidence_id)
+                pending.append(evidence_id)
     return frozenset(selected)
 
 
 def evidence_ids_referenced_by_provider_input(
     snapshot: AttributionRunSnapshot,
     provider_input: Collection[object],
+    *,
+    require_resolved: bool = False,
 ) -> frozenset[str]:
     """Resolve only evidence refs already exposed by a bounded model projection."""
 
     references = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
-    selected = {
-        item.evidence_id
-        for reference in model_references_in(provider_input)
-        if (item := references.evidence_for_reference(reference)) is not None
-    }
-    return frozenset(selected)
+    selected = set()
+    for reference in model_references_in(provider_input):
+        item = references.evidence_for_reference(reference)
+        if item is None:
+            if require_resolved:
+                raise ValueError(
+                    f"Compacted summary has unknown evidence ref: {reference}"
+                )
+            continue
+        selected.add(item.evidence_id)
+    return _evidence_dependency_closure(snapshot, selected)
 
 
 def _catalog_line(

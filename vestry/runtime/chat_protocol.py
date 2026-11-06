@@ -98,7 +98,11 @@ def _required_final_response_identity(
             "a complete final response identity",
             data={"event": payload.get("event", "answer_document")},
         ) from exc
-    return identity.model_dump(mode="json")
+    return {
+        key: value
+        for key, value in identity.model_dump(mode="json").items()
+        if key not in {"native_provider", "provider_item"}
+    }
 
 
 def _at_ms(record: ChatRunEventRecord) -> int:
@@ -130,10 +134,13 @@ def _sidecar_write(
     offset: int,
     method: str,
 ) -> ChatProtocolRecordWrite:
-    # A sidecar is the wire projection of the durable runtime event.  Strip
-    # only the event discriminator; event-owned fields such as the final
-    # assistant identity must survive projection unchanged.
+    # Public sidecars retain runtime fields and final identity coordinates.
+    # Native provider history belongs to the durable model transcript only.
     params = {key: value for key, value in record.event.items() if key != "event"}
+    if method == "vestry/answer/document":
+        params["final_response_identity"] = _required_final_response_identity(
+            record.event
+        )
     return _record_write(
         record,
         offset=offset,
@@ -490,24 +497,46 @@ class ChatProtocolProjector:
                         "itemId": item_id,
                         "contentIndex": 0,
                         "delta": delta,
+                        **(
+                            {"textOffset": payload["text_offset"]}
+                            if payload.get("text_offset") is not None
+                            else {}
+                        ),
                     },
                 ),
             )
 
         if event_name == "reasoning_window_completed":
             item_id = payload.get("window_id")
-            # Codex has no cancelled Reasoning item state. An interrupted
-            # partial window keeps its published deltas without a fabricated
-            # completion notification.
-            if not isinstance(item_id, str) or payload.get("status") != "completed":
+            if not isinstance(item_id, str):
                 return ()
-            text = await self._item_text(
-                user_id=user_id,
-                thread_id=thread_id,
-                turn_id=record.run_id,
-                item_id=item_id,
-                delta_method="item/reasoning/textDelta",
-            )
+            text = payload.get("text")
+            if text is None:
+                # Historical rollouts persisted deltas instead of completion
+                # text. New resident streams supply the full item once here.
+                text = await self._item_text(
+                    user_id=user_id,
+                    thread_id=thread_id,
+                    turn_id=record.run_id,
+                    item_id=item_id,
+                    delta_method="item/reasoning/textDelta",
+                )
+            if payload.get("status") != "completed":
+                # Preserve partial text without fabricating item completion.
+                return (
+                    _record_write(
+                        record,
+                        offset=0,
+                        record_kind="item_delta",
+                        payload={
+                            "method": "item/reasoning/textDelta",
+                            "itemId": item_id,
+                            "contentIndex": 0,
+                            "delta": text,
+                            "textOffset": 0,
+                        },
+                    ),
+                )
             return (
                 _record_write(
                     record,
@@ -571,6 +600,11 @@ class ChatProtocolProjector:
                         "method": "item/agentMessage/delta",
                         "itemId": item_id,
                         "delta": delta,
+                        **(
+                            {"textOffset": payload["text_offset"]}
+                            if payload.get("text_offset") is not None
+                            else {}
+                        ),
                     },
                 ),
             )
@@ -792,9 +826,19 @@ class ChatProtocolProjector:
                 return dict(item)
         return None
 
-    async def replay_snapshot(self, *, user_id: str, thread_id: str):
+    async def replay_snapshot(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        limit: int | None = None,
+        before_sequence: int | None = None,
+    ):
         return await self._turn_control.replay_snapshot(
-            user_id=user_id, thread_id=thread_id
+            user_id=user_id,
+            thread_id=thread_id,
+            limit=limit,
+            before_sequence=before_sequence,
         )
 
     def replay_pages(
@@ -804,12 +848,14 @@ class ChatProtocolProjector:
         thread_id: str,
         after_sequence: int = 0,
         through_sequence: int | None = None,
+        turn_ids: Sequence[str] | None = None,
     ):
         return self._turn_control.history_record_pages(
             user_id=user_id,
             thread_id=thread_id,
             after_sequence=after_sequence,
             through_sequence=through_sequence,
+            turn_ids=turn_ids,
         )
 
     async def replay(
@@ -837,9 +883,8 @@ def compact_protocol_records(
     # Cold history needs each item's terminal snapshot, not its token-by-
     # token animation. Keep unfinished items verbatim, including interrupted
     # reasoning, and leave cursor-based reconnects on the live event path.
-    # The UI preserves streamed agent text when an older terminal snapshot
-    # disagrees with it. Those historical lifecycles must remain verbatim.
-    streamed_text: dict[tuple[str, str], list[str]] = {}
+    # A completed item owns authoritative text; transient prefixes do not
+    # override it. Ambiguous legacy lifecycles remain in original order.
     starts: dict[tuple[str, str], dict[str, Any]] = {}
     completions: set[tuple[str, str]] = set()
     unsafe: set[tuple[str, str]] = set()
@@ -862,10 +907,6 @@ def compact_protocol_records(
                 ):
                     unsafe.add(key)
                 starts[key] = item
-            if item.get("type") == "agentMessage" and isinstance(item.get("id"), str):
-                streamed_text[(record.turn_id, item["id"])] = [
-                    str(item.get("text") or "")
-                ]
         elif record.record_kind == "item_completed" and isinstance(item, dict):
             if isinstance(item.get("id"), str):
                 key = (record.turn_id, item["id"])
@@ -883,12 +924,8 @@ def compact_protocol_records(
             and record.payload.get("method") == "item/agentMessage/delta"
         ):
             item_id = record.payload.get("itemId")
-            if isinstance(item_id, str):
-                if (record.turn_id, item_id) not in starts:
-                    unsafe.add((record.turn_id, item_id))
-                streamed_text.setdefault((record.turn_id, item_id), []).append(
-                    str(record.payload.get("delta") or "")
-                )
+            if isinstance(item_id, str) and (record.turn_id, item_id) not in starts:
+                unsafe.add((record.turn_id, item_id))
     completed_items: set[tuple[str, str]] = set()
     replay: list[ChatProtocolRecord] = []
     for record in reversed(records):
@@ -897,7 +934,6 @@ def compact_protocol_records(
             item_id = item.get("id")
             if isinstance(item_id, str):
                 key = (record.turn_id, item_id)
-                text = "".join(streamed_text.get(key, ()))
                 started = starts.get(key)
                 if (
                     started is None
@@ -905,11 +941,7 @@ def compact_protocol_records(
                     or not same_or_resolved_phase(started, item)
                 ):
                     unsafe.add(key)
-                if key not in unsafe and (
-                    item.get("type") != "agentMessage"
-                    or not text
-                    or text == item.get("text")
-                ):
+                if key not in unsafe:
                     completed_items.add(key)
         delta_item_id = record.payload.get("itemId")
         if (
@@ -965,6 +997,15 @@ def protocol_record_notification(record: ChatProtocolRecord) -> dict[str, Any] |
     return {"method": method, "params": params, "seq": record.sequence}
 
 
+def _append_text_delta(previous: str, delta: str, offset: int | None) -> str:
+    if offset is None:
+        return previous + delta
+    covered = len(previous.encode("utf-16-le")) // 2 - offset
+    return previous + delta.encode("utf-16-le")[max(0, covered) * 2 :].decode(
+        "utf-16-le"
+    )
+
+
 def fold_protocol_items(
     records: tuple[ChatProtocolRecord, ...],
 ) -> tuple[dict[str, Any], ...]:
@@ -996,13 +1037,17 @@ def fold_protocol_items(
             continue
         method = payload.get("method")
         if method == "item/agentMessage/delta":
-            item["text"] = str(item.get("text") or "") + delta
+            item["text"] = _append_text_delta(
+                str(item.get("text") or ""), delta, payload.get("textOffset")
+            )
         elif method == "item/reasoning/textDelta":
             content = list(item.get("content") or [])
             content_index = int(payload.get("contentIndex") or 0)
             while len(content) <= content_index:
                 content.append("")
-            content[content_index] += delta
+            content[content_index] = _append_text_delta(
+                content[content_index], delta, payload.get("textOffset")
+            )
             item["content"] = content
         elif method == "item/reasoning/summaryTextDelta":
             summary = list(item.get("summary") or [])

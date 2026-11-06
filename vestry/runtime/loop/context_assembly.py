@@ -8,7 +8,6 @@ are deliberately not alternate transcript sources.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from collections import defaultdict
@@ -43,6 +42,7 @@ from vestry.runtime.transcript_items import (
     ContextCheckpointItem,
     ModelFunctionCallItem,
     ModelFunctionCallOutputItem,
+    ModelReasoningItem,
     ModelResponseItem,
     ModelRolloutItem,
     ModelWebSearchCallItem,
@@ -79,12 +79,6 @@ def _canonical_json(value: object) -> str:
     )
 
 
-def _estimated_provider_item_tokens(items: Sequence[Mapping[str, Any]]) -> int:
-    """Match Codex by estimating each serialized response item separately."""
-
-    return sum(approximate_token_count(_canonical_json(item)) for item in items)
-
-
 @dataclass(frozen=True, slots=True)
 class ContextComponentBudget:
     """Measured size of one non-overlapping semantic input component."""
@@ -103,7 +97,6 @@ class ContextBudget:
     utf8_bytes: int
     estimated_tokens: int
     item_count: int
-    input_sha256: str
     components: tuple[ContextComponentBudget, ...]
 
     @classmethod
@@ -113,6 +106,10 @@ class ContextBudget:
         *,
         component_labels: Sequence[str] | None = None,
     ) -> ContextBudget:
+        return cls._capture(provider_input, component_labels=component_labels)[1]
+
+    @classmethod
+    def _capture(cls, provider_input, *, component_labels=None):
         items = [dict(item) for item in provider_input]
         if component_labels is None:
             labels = tuple(_default_component(item) for item in items)
@@ -123,31 +120,38 @@ class ContextBudget:
                     "component_labels must have exactly one entry per provider item"
                 )
 
-        input_json = _canonical_json(items)
-        grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
-        order: list[str] = []
+        serialized = []
+        grouped: dict[str, list[int]] = {}
+        total_bytes = 0
         for label, item in zip(labels, items, strict=True):
             if not label:
                 raise ValueError("context component labels must be non-empty")
-            if label not in grouped:
-                order.append(label)
-            grouped[label].append(item)
+            encoded = _canonical_json(item)
+            serialized.append(encoded)
+            byte_count = len(encoded.encode("utf-8"))
+            total_bytes += byte_count
+            counts = grouped.setdefault(label, [0, 0, 0])
+            counts[0] += 1
+            counts[1] += len(encoded)
+            counts[2] += (byte_count + 3) // 4
 
         components = tuple(
             ContextComponentBudget(
                 name=label,
-                item_count=len(grouped[label]),
-                characters=len(_canonical_json(grouped[label])),
-                estimated_tokens=_estimated_provider_item_tokens(grouped[label]),
+                item_count=count,
+                characters=characters + count + 1,
+                estimated_tokens=tokens,
             )
-            for label in order
+            for label, (count, characters, tokens) in grouped.items()
         )
-        return cls(
-            characters=len(input_json),
-            utf8_bytes=len(input_json.encode("utf-8")),
-            estimated_tokens=_estimated_provider_item_tokens(items),
+        punctuation = max(len(items) - 1, 0) + 2
+        return serialized, cls(
+            characters=sum(map(len, serialized)) + punctuation,
+            utf8_bytes=total_bytes + punctuation,
+            estimated_tokens=sum(
+                component.estimated_tokens for component in components
+            ),
             item_count=len(items),
-            input_sha256=hashlib.sha256(input_json.encode("utf-8")).hexdigest(),
             components=components,
         )
 
@@ -182,13 +186,11 @@ class ContextSnapshot:
         *,
         component_labels: Sequence[str] | None = None,
     ) -> ContextSnapshot:
-        normalized = [dict(item) for item in provider_input]
-        input_json = _canonical_json(normalized)
-        budget = ContextBudget.capture(
-            normalized,
+        serialized, budget = ContextBudget._capture(
+            provider_input,
             component_labels=component_labels,
         )
-        return cls(input_json=input_json, budget=budget)
+        return cls(input_json="[" + ",".join(serialized) + "]", budget=budget)
 
     def provider_input(self) -> list[dict[str, Any]]:
         value = json.loads(self.input_json)
@@ -217,11 +219,10 @@ class CompactionTranscriptStore(TranscriptStore, Protocol):
 class TranscriptReplayPolicy:
     """Deterministic policy for replaying model-visible provider output.
 
-    The latest committed turn may retain its exact typed provider rollout. Older
-    successful turns default to their canonical user/final-answer envelope,
-    because their observations have already been summarized by the final
-    answer or a context checkpoint. Suspended durable intents can opt in by
-    placing their run id in ``full_rollout_run_ids``.
+    Native provider receipts retain their complete ordered rollout until an
+    explicit context checkpoint replaces it. Legacy turns without native
+    receipts keep the previous user/final envelope policy. Suspended durable
+    intents can opt in through ``full_rollout_run_ids``.
     """
 
     retain_latest_completed_rollout: bool = True
@@ -308,6 +309,7 @@ def _safe_provider_history(
     messages: Sequence[Mapping[str, Any]],
     *,
     include_web_search_calls: bool,
+    preserve_native_items: bool = False,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     normalized: list[dict[str, Any]] = []
     labels: list[str] = []
@@ -315,12 +317,18 @@ def _safe_provider_history(
     for source_index, raw in enumerate(messages):
         message = dict(raw)
         item_type = message.get("type")
+        if item_type == "reasoning" and preserve_native_items:
+            normalized.append(message)
+            labels.append("provider_reasoning")
+            continue
         if item_type in {"function_call", "function_call_output"}:
             if source_index not in safe_tool_source_indexes:
                 continue
             if item_type == "function_call":
                 normalized.append(
-                    {
+                    message
+                    if preserve_native_items
+                    else {
                         "type": "function_call",
                         "call_id": message["call_id"],
                         "name": message["name"],
@@ -353,7 +361,9 @@ def _safe_provider_history(
             ):
                 continue
             normalized.append(
-                {
+                message
+                if preserve_native_items
+                else {
                     "type": "web_search_call",
                     "id": item_id,
                     "status": status,
@@ -377,6 +387,10 @@ def _safe_provider_history(
                 for part in content
             )
         )
+        if preserve_native_items and role == "assistant" and isinstance(content, list):
+            normalized.append(message)
+            labels.append("transcript_messages")
+            continue
         if not (
             (isinstance(content, str) and bool(content)) or structured_user_content
         ):
@@ -405,6 +419,7 @@ class ContextAssembler:
         current_user_message: dict[str, Any] | None = None,
         attribution_snapshot: AttributionRunSnapshot | None = None,
         developer_context: tuple[dict[str, Any], ...] = (),
+        provider: str | None = None,
     ) -> None:
         self._developer_context = developer_context
         self._system_prompt = system_prompt
@@ -413,6 +428,7 @@ class ContextAssembler:
         self._include_web_search_calls = include_web_search_calls
         self._current_user_message = current_user_message
         self._attribution_snapshot = attribution_snapshot
+        self._provider = provider
 
     def assemble(self) -> ContextSnapshot:
         provider_input: list[dict[str, Any]] = [
@@ -423,6 +439,7 @@ class ContextAssembler:
         history, history_labels = _safe_provider_history(
             self._history_messages(),
             include_web_search_calls=self._include_web_search_calls,
+            preserve_native_items=self._provider in {"openai", "chatgpt", "deepseek"},
         )
         provider_input.extend(history)
         component_labels.extend(history_labels)
@@ -445,6 +462,12 @@ class ContextAssembler:
         )
 
     def _history_messages(self) -> list[dict[str, Any]]:
+        if isinstance(self._store, CanonicalChatTranscriptStore):
+            if self._attribution_snapshot is not None:
+                return self._store.history_messages_for_attribution(
+                    self._attribution_snapshot, provider=self._provider
+                )
+            return self._store.history_messages(provider=self._provider)
         project = getattr(self._store, "history_messages_for_attribution", None)
         if self._attribution_snapshot is not None and callable(project):
             return project(self._attribution_snapshot)
@@ -457,6 +480,7 @@ class MessageTranscriptStore:
 
     messages: tuple[dict[str, Any], ...] = ()
     verification_context: tuple[ModelResponseItem, ...] = ()
+    checkpoint: ContextCheckpointItem | None = None
 
     def verification_context_for_replay(self) -> list[dict[str, Any]]:
         return provider_input_from_response_items(self.verification_context)
@@ -465,7 +489,7 @@ class MessageTranscriptStore:
         return [dict(message) for message in self.messages]
 
     def latest_context_checkpoint(self) -> ContextCheckpointItem | None:
-        return None
+        return self.checkpoint
 
     def attribution_snapshots_for_replay(self) -> tuple[AttributionRunSnapshot, ...]:
         return ()
@@ -658,7 +682,9 @@ def _validated_response_items_for_run(
         logger.warning("chat_run_events_tool_rollout_unpaired", run_id=run_id)
 
     has_valid_provider_rollout = has_valid_tool_rollout or any(
-        isinstance(item, ModelWebSearchCallItem) for item in response_items
+        isinstance(item, ModelWebSearchCallItem | ModelReasoningItem)
+        or (isinstance(item, ModelResponseItem) and item.provider_item is not None)
+        for item in response_items
     )
 
     return _CommittedRun(
@@ -717,17 +743,32 @@ def _checkpoint_projection(
 ) -> list[ModelRolloutItem]:
     provider_items = provider_input_from_response_items(items)
     safe_indexes = _provider_safe_tool_item_indexes(provider_items)
+    safe_calls = {provider_items[index].get("call_id") for index in safe_indexes}
+    native_runs = {
+        item.run_id
+        for item in items
+        if isinstance(item, ModelReasoningItem)
+        or (
+            isinstance(
+                item, ModelResponseItem | ModelFunctionCallItem | ModelWebSearchCallItem
+            )
+            and item.provider_item is not None
+        )
+    }
     projected: list[ModelRolloutItem] = []
-    for index, item in enumerate(items):
+    for item in items:
         if isinstance(item, ModelResponseItem):
             projected.append(item)
             continue
-        if item.run_id not in policy.full_rollout_run_ids:
+        if (
+            item.run_id not in policy.full_rollout_run_ids
+            and item.run_id not in native_runs
+        ):
             continue
-        if isinstance(item, ModelWebSearchCallItem):
+        if isinstance(item, ModelWebSearchCallItem | ModelReasoningItem):
             projected.append(item)
             continue
-        if index in safe_indexes:
+        if item.call_id in safe_calls:
             projected.append(item)
     return projected
 
@@ -827,8 +868,22 @@ def _rollout_response_items(
     latest_run_id = committed_runs[-1].run_id if committed_runs else None
     suffix: list[ModelRolloutItem] = []
     for run in committed_runs:
-        wants_provider_rollout = run.run_id in policy.full_rollout_run_ids or (
-            policy.retain_latest_completed_rollout and run.run_id == latest_run_id
+        wants_provider_rollout = (
+            run.run_id in policy.full_rollout_run_ids
+            or (policy.retain_latest_completed_rollout and run.run_id == latest_run_id)
+            or any(
+                isinstance(item, ModelReasoningItem)
+                or (
+                    isinstance(
+                        item,
+                        ModelResponseItem
+                        | ModelFunctionCallItem
+                        | ModelWebSearchCallItem,
+                    )
+                    and item.provider_item is not None
+                )
+                for item in run.items
+            )
         )
         exposes_aliases = any(
             isinstance(item, ModelFunctionCallOutputItem)
@@ -953,55 +1008,55 @@ def _snapshot_from_completed_graph(
     )
 
 
-def _attribution_snapshots_for_replay(
-    records: Sequence[Any],
-    *,
-    policy: TranscriptReplayPolicy,
-    completed_outputs: dict[str, RunOutput | None] | None = None,
-) -> tuple[AttributionRunSnapshot, ...]:
-    """Match every model-visible historical alias to canonical Evidence state."""
-
-    model_visible_items = _rollout_response_items(
+def _replay_evidence_runs(records, *, policy, completed_outputs):
+    """Select proof owners from the same rollout that supplies model context."""
+    items = _rollout_response_items(
         records,
         policy=policy,
         rebind_references=True,
         completed_outputs=completed_outputs,
     )
-    model_visible_run_ids = {
-        item.run_id for item in model_visible_items if item.run_id is not None
-    }
-    model_visible_alias_run_ids = {
+    visible = {item.run_id for item in items if item.run_id is not None}
+    aliases = {
         item.run_id
-        for item in model_visible_items
-        if (
-            item.run_id is not None
-            and (
-                (
-                    isinstance(item, ModelFunctionCallOutputItem)
-                    and _output_exposes_evidence_alias(item.output)
-                )
-                or _item_exposes_run_local_evidence_ref(item)
+        for item in items
+        if item.run_id is not None
+        and (
+            (
+                isinstance(item, ModelFunctionCallOutputItem)
+                and _output_exposes_evidence_alias(item.output)
             )
+            or _item_exposes_run_local_evidence_ref(item)
         )
     }
     checkpoint = _latest_context_checkpoint(records)
-    if checkpoint is not None and checkpoint[1].capsule is not None:
-        model_visible_alias_run_ids.add(checkpoint[1].created_for_run_id)
-    frontiers: dict[str, AttributionRunSnapshot] = {}
-    for record in records:
-        if getattr(record, "item_kind", None) != ITEM_KIND_ATTRIBUTION_FRONTIER:
-            continue
-        record_run_id = str(getattr(record, "run_id", "") or "")
-        if record_run_id not in model_visible_alias_run_ids:
-            continue
-        item = AttributionFrontierItem.from_persisted(getattr(record, "event", {}))
-        if item.run_id != record_run_id:
-            raise ValueError("Attribution frontier run identity mismatch")
-        if item.snapshot.run_id != item.run_id:
-            raise ValueError("Attribution frontier snapshot run identity mismatch")
-        if item.run_id in frontiers:
-            raise ValueError("Attribution frontier is duplicated for one run")
-        frontiers[item.run_id] = item.snapshot
+    if checkpoint is not None and (
+        (checkpoint[1].capsule and checkpoint[1].capsule.evidence_ids)
+        or model_references_in(checkpoint[1].message)
+    ):
+        aliases.add(checkpoint[1].created_for_run_id)
+    return visible, aliases
+
+
+def _attribution_snapshots_for_replay(
+    records: Sequence[Any],
+    *,
+    policy: TranscriptReplayPolicy,
+    completed_outputs: dict[str, RunOutput | None] | None = None,
+    attribution_frontiers: dict[str, AttributionRunSnapshot],
+) -> tuple[AttributionRunSnapshot, ...]:
+    """Match every model-visible historical alias to canonical Evidence state."""
+
+    model_visible_run_ids, model_visible_alias_run_ids = _replay_evidence_runs(
+        records,
+        policy=policy,
+        completed_outputs=completed_outputs,
+    )
+    frontiers = {
+        run_id: snapshot
+        for run_id, snapshot in attribution_frontiers.items()
+        if run_id in model_visible_alias_run_ids
+    }
 
     snapshots: list[AttributionRunSnapshot] = []
     seen_graph_hashes: set[str] = set()
@@ -1084,6 +1139,7 @@ def _rollout_records_from_protocol(
             ITEM_KIND_CONTEXT_CHECKPOINT,
             ITEM_KIND_ATTRIBUTION_FRONTIER,
             ITEM_KIND_EMITTED_EVENT,
+            "context_window_exceeded",
         } or not isinstance(item, dict):
             continue
         rollout.append(
@@ -1107,6 +1163,8 @@ class CanonicalChatTranscriptStore:
         default_factory=TranscriptReplayPolicy
     )
 
+    attribution_frontiers: tuple[AttributionRunSnapshot, ...] | None = None
+
     @classmethod
     async def from_turn_control(
         cls,
@@ -1120,21 +1178,76 @@ class CanonicalChatTranscriptStore:
     ) -> CanonicalChatTranscriptStore:
         if not thread_id or not user_id:
             return cls(replay_policy=replay_policy or TranscriptReplayPolicy())
-        protocol_records = await turn_control.protocol_records(
+        protocol_records = await turn_control.model_context_records(
             user_id=user_id,
             thread_id=thread_id,
             after_sequence=after_sequence,
-            record_kinds=("context_marker",),
+            exclude_turn_id=exclude_run_id,
         )
         records = _rollout_records_from_protocol(protocol_records)
         if exclude_run_id:
             records = tuple(
                 record for record in records if record.run_id != exclude_run_id
             )
-        return cls(
+        store = cls(
             records=records,
             replay_policy=replay_policy or TranscriptReplayPolicy(),
         )
+        _, required_runs = _replay_evidence_runs(
+            records,
+            policy=store.replay_policy,
+            completed_outputs=store._completed_outputs,
+        )
+        selected = tuple(
+            record
+            for record in store._frontier_records
+            if record.run_id in required_runs
+        )
+        frontiers = await turn_control.attribution_snapshots(
+            user_id=user_id,
+            frontiers=tuple(record.event["snapshot"] for record in selected),
+        )
+        for record, snapshot in zip(selected, frontiers, strict=True):
+            if record.run_id != snapshot.run_id:
+                raise ValueError("Attribution frontier run identity mismatch")
+        # Complete the immutable store before exposing it; retain its already
+        # validated terminal cache instead of decoding completed outputs again.
+        object.__setattr__(store, "attribution_frontiers", frontiers)
+        return store
+
+    @cached_property
+    def _frontier_records(self) -> tuple[Any, ...]:
+        records = []
+        seen = set()
+        for record in self.records:
+            if record.item_kind != ITEM_KIND_ATTRIBUTION_FRONTIER:
+                continue
+            if record.event["run_id"] != record.run_id:
+                raise ValueError("Attribution frontier run identity mismatch")
+            if record.run_id in seen:
+                raise ValueError("Attribution frontier is duplicated for one run")
+            seen.add(record.run_id)
+            records.append(record)
+        return tuple(records)
+
+    @cached_property
+    def _frontiers(self) -> dict[str, AttributionRunSnapshot]:
+        records = self._frontier_records
+        snapshots = self.attribution_frontiers
+        if snapshots is None:
+            snapshots = tuple(
+                AttributionFrontierItem.from_persisted(record.event).snapshot
+                for record in records
+            )
+        frontiers = {}
+        record_runs = {record.run_id for record in records}
+        for snapshot in snapshots:
+            if snapshot.run_id not in record_runs:
+                raise ValueError("Attribution frontier run identity mismatch")
+            if snapshot.run_id in frontiers:
+                raise ValueError("Attribution frontier is duplicated for one run")
+            frontiers[snapshot.run_id] = snapshot
+        return frontiers
 
     @cached_property
     def _completed_outputs(self) -> dict[str, RunOutput | None]:
@@ -1156,13 +1269,14 @@ class CanonicalChatTranscriptStore:
                         return artifact
         return None
 
-    def history_messages(self) -> list[dict[str, Any]]:
+    def history_messages(self, *, provider: str | None = None) -> list[dict[str, Any]]:
         return provider_input_from_response_items(
             _rollout_response_items(
                 self.records,
                 policy=self.replay_policy,
                 completed_outputs=self._completed_outputs,
-            )
+            ),
+            provider=provider,
         )
 
     def verification_context_for_replay(self) -> list[dict[str, Any]]:
@@ -1216,7 +1330,7 @@ class CanonicalChatTranscriptStore:
         ]
 
     def history_messages_for_attribution(
-        self, snapshot: AttributionRunSnapshot
+        self, snapshot: AttributionRunSnapshot, *, provider: str | None = None
     ) -> list[dict[str, Any]]:
         """Restore bindings from canonical documents and rebind historical tools.
 
@@ -1224,13 +1338,7 @@ class CanonicalChatTranscriptStore:
         renders references, always through immutable evidence IDs.
         """
         current = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
-        frontiers: dict[str, AttributionRunSnapshot] = {}
-        for record in self.records:
-            if record.item_kind == ITEM_KIND_ATTRIBUTION_FRONTIER:
-                frontier = AttributionFrontierItem.from_persisted(record.event)
-                if frontier.run_id != record.run_id:
-                    raise ValueError("Attribution frontier run identity mismatch")
-                frontiers[record.run_id] = frontier.snapshot
+        frontiers = self._frontiers
         reference_maps = {
             run_id: {
                 old_ref: old_ref
@@ -1247,6 +1355,17 @@ class CanonicalChatTranscriptStore:
         checkpoint = _latest_context_checkpoint(self.records)
         summary = checkpoint[1] if checkpoint is not None else None
         projected: list[ModelRolloutItem] = []
+        changed_responses: set[tuple[str | None, str | None]] = set()
+
+        def update(item, field, value):
+            if getattr(item, field) == value:
+                return item
+            changed_responses.add((item.run_id, item.response_id))
+            changes = {field: value}
+            if isinstance(item, ModelResponseItem | ModelFunctionCallItem):
+                changes.update(native_provider=None, provider_item=None)
+            return item.model_copy(update=changes)
+
         for item in _rollout_response_items(
             self.records,
             policy=self.replay_policy,
@@ -1259,14 +1378,14 @@ class CanonicalChatTranscriptStore:
                 and item.phase == "final_answer"
                 and (output := completed.get(item.run_id or "")) is not None
             ):
-                item = item.model_copy(
-                    update={
-                        "content": model_visible_answer_text(
-                            output.document,
-                            output.attribution,
-                            evidence_references=current.reference_by_evidence_id,
-                        )
-                    }
+                item = update(
+                    item,
+                    "content",
+                    model_visible_answer_text(
+                        output.document,
+                        output.attribution,
+                        evidence_references=current.reference_by_evidence_id,
+                    ),
                 )
             elif isinstance(item, ModelFunctionCallItem):
                 references = reference_maps.get(item.run_id or "", {})
@@ -1283,12 +1402,12 @@ class CanonicalChatTranscriptStore:
                     },
                     **references,
                 }
-                item = item.model_copy(
-                    update={
-                        "arguments": rebind_model_references(
-                            item.arguments, references, field="arguments"
-                        )
-                    }
+                item = update(
+                    item,
+                    "arguments",
+                    rebind_model_references(
+                        item.arguments, references, field="arguments"
+                    ),
                 )
             elif isinstance(item, ModelFunctionCallOutputItem):
                 # Reproject older materialized tool envelopes through the same
@@ -1299,21 +1418,23 @@ class CanonicalChatTranscriptStore:
                     output = json.loads(item.output)
                 except ValueError:
                     output = item.output
+                original_output = output
                 output = rebind_model_references(
                     output,
                     reference_maps.get(item.run_id or "", {}),
                     field="tool_output",
                 )
                 output = project_model_output(output, "full")
-                item = item.model_copy(
-                    update={
-                        "output": (
+                if output != original_output:
+                    item = update(
+                        item,
+                        "output",
+                        (
                             output
                             if isinstance(output, str)
                             else json.dumps(output, ensure_ascii=False)
-                        )
-                    }
-                )
+                        ),
+                    )
             elif isinstance(item, ModelResponseItem) and (
                 item.role != "user"
                 or (
@@ -1322,15 +1443,39 @@ class CanonicalChatTranscriptStore:
                     and item.content == summary.message
                 )
             ):
-                item = item.model_copy(
-                    update={
-                        "content": rebind_model_references(
-                            item.content, reference_maps.get(item.run_id or "", {})
-                        )
-                    }
+                item = update(
+                    item,
+                    "content",
+                    rebind_model_references(
+                        item.content, reference_maps.get(item.run_id or "", {})
+                    ),
                 )
             projected.append(item)
-        return provider_input_from_response_items(projected)
+        return provider_input_from_response_items(
+            (
+                item
+                for item in projected
+                if not (
+                    isinstance(item, ModelReasoningItem)
+                    and (item.run_id, item.response_id) in changed_responses
+                )
+            ),
+            provider=provider,
+        )
+
+    def context_window_exceeded(self, *, provider: str, model: str) -> bool:
+        checkpoint = _latest_context_checkpoint(self.records)
+        records = (
+            self.records[checkpoint[0] + 1 :]
+            if checkpoint is not None
+            else self.records
+        )
+        return any(
+            record.item_kind == "context_window_exceeded"
+            and record.event.get("provider") == provider
+            and record.event.get("model") == model
+            for record in records
+        )
 
     def checkpoint_evidence_ids(self) -> tuple[str, ...]:
         checkpoint = _latest_context_checkpoint(self.records)
@@ -1338,11 +1483,78 @@ class CanonicalChatTranscriptStore:
             return ()
         return checkpoint[1].capsule.evidence_ids
 
+    @cached_property
+    def _evidence_replay_inputs(self) -> dict[str, list[dict[str, Any]]]:
+        grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for item in _rollout_response_items(
+            self.records,
+            policy=self.replay_policy,
+            rebind_references=True,
+            completed_outputs=self._completed_outputs,
+        ):
+            if item.run_id is not None:
+                grouped[item.run_id].append(
+                    item.model_dump(mode="json", exclude_none=True)
+                )
+        return dict(grouped)
+
+    def evidence_ids_for_replay(
+        self, snapshot: AttributionRunSnapshot, *, current_query: str = ""
+    ) -> tuple[str, ...]:
+        """Import only visible facts; the archive remains the retrieval owner."""
+        from vestry.runtime.loop.evidence_catalog import (
+            evidence_ids_referenced_by_provider_input,
+        )
+
+        items = self._evidence_replay_inputs.get(snapshot.run_id, [])
+        # Final answers bind immutable evidence identities in their graph; local
+        # ordinals in old prose must not select a different fact from a frontier.
+        nonfinal = [item for item in items if item.get("phase") != "final_answer"]
+        selected = set(evidence_ids_referenced_by_provider_input(snapshot, nonfinal))
+        aliases = set(_EVIDENCE_ALIAS_RE.findall(_canonical_json(nonfinal)))
+        selected.update(
+            handle.evidence_id for handle in snapshot.handles if handle.alias in aliases
+        )
+        completed = self._completed_outputs.get(snapshot.run_id)
+        if completed is not None and any(
+            item.get("phase") == "final_answer" for item in items
+        ):
+            selected.update(
+                binding.evidence_id
+                for edge in completed.attribution.edges
+                for binding in edge.bindings
+            )
+        checkpoint = self.latest_context_checkpoint()
+        if checkpoint is not None and checkpoint.created_for_run_id == snapshot.run_id:
+            selected.update(
+                checkpoint.capsule.evidence_ids if checkpoint.capsule else ()
+            )
+        # An explicit immutable identity/native coordinate is a valid recovery
+        # request. Ambiguous run-local vN ordinals are not guessed across runs.
+        references = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
+        for reference in model_references_in(current_query):
+            if reference.startswith("vql://results/"):
+                item = references.evidence_for_reference(reference)
+                if item is not None:
+                    selected.add(item.evidence_id)
+        selected.update(
+            item.evidence_id
+            for item in snapshot.evidence
+            if item.evidence_id in current_query
+        )
+        # import_snapshot owns transitive formula/source closure.
+        return tuple(
+            item.evidence_id
+            for item in snapshot.evidence
+            if item.evidence_id in selected
+        )
+
     def attribution_snapshots_for_replay(self) -> tuple[AttributionRunSnapshot, ...]:
         snapshots = _attribution_snapshots_for_replay(
             self.records,
             policy=self.replay_policy,
             completed_outputs=self._completed_outputs,
+            attribution_frontiers=self._frontiers,
         )
         session_ids = {
             record.session_id for record in self.records if record.session_id

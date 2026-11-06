@@ -476,3 +476,71 @@ async def test_bootstrap_snapshot_uses_canonical_lifecycle_not_raw_terminal(
     assert empty.through_sequence == 0
     assert empty.visible_turn_ids == ()
     assert empty.active_turn_id is None
+
+
+async def test_turn_keyset_pages_lazy_materialize_only_selected_history(case):
+    """Cold first paint must not backfill the entire old archive."""
+    control, memory = case
+    async with memory._connection() as conn:
+        await conn.executemany(
+            """INSERT INTO chat_turns
+               (user_id,session_id,turn_id,ordinal,kind,status,completed_at)
+               VALUES ('owner','thread',$1,$2,'regular','completed',now())""",
+            [(f"page-{i:03}", i + 1) for i in range(60)],
+        )
+    for i in range(60):
+        turn_id = f"page-{i:03}"
+        await control.append_protocol_records(
+            user_id="owner",
+            thread_id="thread",
+            turn_id=turn_id,
+            records=(
+                ChatProtocolRecordWrite(
+                    f"start-{turn_id}",
+                    0,
+                    "turn_started",
+                    {
+                        "turn": {"id": turn_id, "status": "inProgress"},
+                    },
+                ),
+                ChatProtocolRecordWrite(
+                    f"end-{turn_id}",
+                    0,
+                    "turn_completed",
+                    {
+                        "turn": {"id": turn_id, "status": "completed"},
+                    },
+                ),
+            ),
+        )
+    async with memory._connection() as conn:
+        await conn.execute("DELETE FROM chat_turn_history")
+    cursor = None
+    seen = []
+    for expected_count in (25, 25, 10):
+        snapshot = await control.replay_snapshot(
+            user_id="owner",
+            thread_id="thread",
+            limit=25,
+            before_sequence=cursor,
+        )
+        assert len(snapshot.visible_turn_ids) == expected_count
+        page = [
+            record
+            async for batch in control.history_record_pages(
+                user_id="owner",
+                thread_id="thread",
+                turn_ids=snapshot.visible_turn_ids,
+                through_sequence=snapshot.through_sequence,
+            )
+            for record in batch
+        ]
+        assert {record.turn_id for record in page} == set(snapshot.visible_turn_ids)
+        seen[0:0] = snapshot.visible_turn_ids
+        async with memory._connection() as conn:
+            materialized = await conn.fetchval("SELECT count(*) FROM chat_turn_history")
+        assert materialized == len(seen)
+        cursor = snapshot.before_sequence
+        assert snapshot.has_more == (len(seen) < 60)
+    assert cursor is None
+    assert seen == [f"page-{i:03}" for i in range(60)]

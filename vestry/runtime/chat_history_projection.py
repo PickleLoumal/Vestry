@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from vestry.runtime.chat_turn_control import ChatProtocolRecord
 
-HISTORY_PROJECTOR_VERSION = 1
+HISTORY_PROJECTOR_VERSION = 2
 
 
 def compact_terminal_prefix(
@@ -110,7 +110,14 @@ async def materialize_turn_history(
     )
 
 
-async def replay_snapshot(memory: Any, user_id: str, thread_id: str):
+async def replay_snapshot(
+    memory: Any,
+    user_id: str,
+    thread_id: str,
+    *,
+    limit: int | None = None,
+    before_sequence: int | None = None,
+):
     """Read the publication boundary and its lifecycle in one SQL snapshot.
 
     Only canonical records participate: even a repeatable-read snapshot of raw
@@ -134,12 +141,28 @@ async def replay_snapshot(memory: Any, user_id: str, thread_id: str):
                    ORDER BY sequence LIMIT 1
                  ) AS first_record
                  WHERE turn.user_id=$1 AND turn.session_id=$2
+                   AND ($4::bigint IS NULL OR turn.ordinal < (
+                     SELECT cursor.ordinal FROM chat_turns AS cursor
+                     JOIN chat_protocol_records AS record
+                       ON record.user_id=cursor.user_id
+                      AND record.thread_id=cursor.session_id
+                      AND record.turn_id=cursor.turn_id
+                     WHERE record.user_id=$1 AND record.thread_id=$2
+                       AND record.sequence=$4
+                   ))
+                 ORDER BY turn.ordinal DESC
+                 LIMIT ($3::integer + 1)
+               ), selected AS (
+                 SELECT * FROM visible ORDER BY first_sequence DESC LIMIT $3
                ), tip AS (
-                 SELECT turn_id FROM visible ORDER BY first_sequence DESC LIMIT 1
+                 SELECT turn_id FROM selected ORDER BY first_sequence DESC LIMIT 1
                )
                SELECT boundary.through_sequence,
-                 ARRAY(SELECT turn_id FROM visible ORDER BY first_sequence)
+                 ARRAY(SELECT turn_id FROM selected ORDER BY first_sequence)
                    AS visible_turn_ids,
+                 ($3::integer IS NOT NULL AND (SELECT count(*) FROM visible) > $3)
+                   AS has_more,
+                 (SELECT MIN(first_sequence) FROM selected) AS before_sequence,
                  (SELECT tip.turn_id FROM tip WHERE COALESCE((
                    SELECT record_kind FROM chat_protocol_records AS record
                    WHERE record.user_id=$1 AND record.thread_id=$2
@@ -151,11 +174,15 @@ async def replay_snapshot(memory: Any, user_id: str, thread_id: str):
                FROM boundary""",
             user_id,
             thread_id,
+            limit,
+            before_sequence,
         )
     return ChatReplaySnapshot(
         through_sequence=row["through_sequence"],
         visible_turn_ids=tuple(row["visible_turn_ids"]),
         active_turn_id=row["active_turn_id"],
+        before_sequence=row["before_sequence"] if row["has_more"] else None,
+        has_more=row["has_more"],
     )
 
 
@@ -167,10 +194,13 @@ async def history_record_pages(
     after_sequence: int = 0,
     page_size: int = 256,
     through_sequence: int | None = None,
+    turn_ids: Sequence[str] | None = None,
 ):
     """Bound payload reads to a stable high-water mark and compact sequence index."""
     from vestry.runtime.chat_turn_control import _protocol_record_from_row
 
+    if turn_ids is not None and not turn_ids:
+        return
     async with memory._connection() as conn:
         through = through_sequence
         if through is None:
@@ -188,6 +218,7 @@ async def history_record_pages(
                      AND history.thread_id=turn.session_id
                      AND history.turn_id=turn.turn_id
                    WHERE turn.user_id=$1 AND turn.session_id=$2
+                     AND ($5::text[] IS NULL OR turn.turn_id=ANY($5))
                      AND (history.turn_id IS NULL OR history.projector_version != $3)
                      AND EXISTS (SELECT 1 FROM chat_protocol_records AS record
                        WHERE record.user_id=turn.user_id
@@ -200,6 +231,7 @@ async def history_record_pages(
                 thread_id,
                 HISTORY_PROJECTOR_VERSION,
                 through,
+                list(turn_ids) if turn_ids is not None else None,
             )
             for row in missing:
                 await materialize_turn_history(
@@ -213,6 +245,7 @@ async def history_record_pages(
                  SELECT unnest(history.replay_sequences) AS sequence
                  FROM chat_turn_history AS history
                  WHERE history.user_id=$1 AND history.thread_id=$2
+                   AND ($7::text[] IS NULL OR history.turn_id=ANY($7))
                    AND history.projector_version=$5 AND history.through_sequence <= $4
                    AND $6::boolean = FALSE
                )
@@ -225,6 +258,7 @@ async def history_record_pages(
                  AND history.turn_id=record.turn_id AND history.projector_version=$5
                  AND history.through_sequence <= $4 AND $6::boolean = FALSE
                WHERE record.user_id=$1 AND record.thread_id=$2
+                 AND ($7::text[] IS NULL OR record.turn_id=ANY($7))
                  AND record.sequence > $3 AND record.sequence <= $4
                  AND NOT record.context_only
                  AND (history.turn_id IS NULL
@@ -236,6 +270,7 @@ async def history_record_pages(
             through,
             HISTORY_PROJECTOR_VERSION,
             bool(after_sequence),
+            list(turn_ids) if turn_ids is not None else None,
         )
     for offset in range(0, len(sequences), page_size):
         selected = [row["sequence"] for row in sequences[offset : offset + page_size]]

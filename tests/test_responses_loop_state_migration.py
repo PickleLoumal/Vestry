@@ -14,6 +14,7 @@ from vestry.infrastructure.runtime_store.responses_loop_state_migration import (
     responses_loop_state_live_check,
     responses_loop_state_v11_hardcut_sql,
 )
+from vestry.runtime.loop_state import LOOP_STATE_SCHEMA_VERSION
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = (
@@ -48,7 +49,9 @@ def _chat_failure_closure_procedure_sql() -> str:
 def test_hardcut_uses_shared_closure_and_covers_every_live_frontier() -> None:
     migration = MIGRATION.read_text(encoding="utf-8")
     core = responses_loop_state_hardcut_sql()
-    memory = (ROOT / "vestry/infrastructure/runtime_store/store.py").read_text(encoding="utf-8")
+    memory = (ROOT / "vestry/infrastructure/runtime_store/store.py").read_text(
+        encoding="utf-8"
+    )
     bootstrap = (ROOT / "supabase/bootstrap/002_memory_schema.sql").read_text(
         encoding="utf-8"
     )
@@ -95,7 +98,9 @@ def test_hardcut_uses_shared_closure_and_covers_every_live_frontier() -> None:
 def test_v11_hardcut_retires_v10_and_fences_current_runtime_schema() -> None:
     migration = V11_MIGRATION.read_text(encoding="utf-8")
     core = responses_loop_state_v11_hardcut_sql()
-    memory = (ROOT / "vestry/infrastructure/runtime_store/store.py").read_text(encoding="utf-8")
+    memory = (ROOT / "vestry/infrastructure/runtime_store/store.py").read_text(
+        encoding="utf-8"
+    )
     bootstrap = (ROOT / "supabase/bootstrap/002_memory_schema.sql").read_text(
         encoding="utf-8"
     )
@@ -123,7 +128,11 @@ def test_v11_hardcut_retires_v10_and_fences_current_runtime_schema() -> None:
         "migrate_responses_loop_state_v11"
     )
     local_schema = memory + responses_loop_state_live_check(column="checkpoint")
-    for source, version in ((core, 11), (local_schema, 15), (bootstrap, 15)):
+    for source, version in (
+        (core, 11),
+        (local_schema, LOOP_STATE_SCHEMA_VERSION),
+        (bootstrap, LOOP_STATE_SCHEMA_VERSION),
+    ):
         lowered = source.lower()
         assert f"rag_intent_checkpoints_loop_state_v{version}_live" in lowered
         assert f"rag_tool_continuations_loop_state_v{version}_live" in lowered

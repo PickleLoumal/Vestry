@@ -20,6 +20,8 @@ from vestry.orchestrator.tool_contract import (
 from vestry.orchestrator.tool_outcome import TOOL_INVOCATION_PIPELINE_REVISION
 from vestry.runtime.json_types import freeze_json_value, thaw_json_value
 from vestry.runtime.provider_tool_projection import (
+    PreparedProviderTools,
+    ProviderToolProjection,
     ProviderToolWireFormat,
     project_provider_tools,
 )
@@ -275,6 +277,15 @@ class ToolExecutionSnapshot:
         tools = [
             cast(dict[str, Any], thaw_json_value(tool)) for tool in self.rendered_tools
         ]
+        tools.extend(
+            tool_def.render_tool(self.request)
+            for tool_def in self._discovered_tool_defs(discovered_refs)
+        )
+        return tools
+
+    def _discovered_tool_defs(
+        self, discovered_refs: Iterable[str]
+    ) -> Iterable[ToolDef]:
         for reference in discovered_refs:
             tool_def = self.registry.resolve_ref(reference)
             if (
@@ -290,8 +301,37 @@ class ToolExecutionSnapshot:
                     ),
                 )
             ):
-                tools.append(tool_def.render_tool(self.request))
-        return tools
+                yield tool_def
+
+    def prepared_provider_tools(
+        self, discovered_refs: Iterable[str] = ()
+    ) -> PreparedProviderTools:
+        discovered = tuple(self._discovered_tool_defs(discovered_refs))
+        tools = self.rendered_tools
+        if discovered:
+            tools = (
+                *tools,
+                *(
+                    cast(
+                        Mapping[str, Any],
+                        freeze_json_value(tool.render_tool(self.request)),
+                    )
+                    for tool in discovered
+                ),
+            )
+            projection = project_provider_tools(
+                self.request.provider,
+                tools,
+                gemini_vertex=self.request.provider_tool_variant == "vertex",
+            )
+        else:
+            projection = ProviderToolProjection(self.wire_format, self.wire_tools)
+        return PreparedProviderTools(
+            self.request.provider,
+            tools,
+            projection,
+            gemini_vertex=self.request.provider_tool_variant == "vertex",
+        )
 
     def with_runtime_handlers(
         self,
@@ -843,20 +883,32 @@ def compile_tool_execution_snapshot(
     # provider request view contains only declarations that survive the
     # canonical wire projection, so request schemas and capability admission
     # cannot disagree.
-    request_tools = [
-        tool
-        for tool in frozen_tools
-        if project_provider_tools(
+    if resolved_request.provider in {"deepseek", "openai", "chatgpt"}:
+        projection = project_provider_tools(resolved_request.provider, frozen_tools)
+        if resolved_request.provider == "deepseek":
+            # This projection preserves input tool types and order, so its
+            # accepted types select the corresponding advertised view directly.
+            accepted_types = {tool["type"] for tool in projection.declarations}
+            request_tools = [
+                tool for tool in frozen_tools if tool.get("type") in accepted_types
+            ]
+        else:
+            request_tools = frozen_tools
+    else:
+        request_tools = [
+            tool
+            for tool in frozen_tools
+            if project_provider_tools(
+                resolved_request.provider,
+                (tool,),
+                gemini_vertex=resolved_request.provider_tool_variant == "vertex",
+            ).declarations
+        ]
+        projection = project_provider_tools(
             resolved_request.provider,
-            (tool,),
+            request_tools,
             gemini_vertex=resolved_request.provider_tool_variant == "vertex",
-        ).declarations
-    ]
-    projection = project_provider_tools(
-        resolved_request.provider,
-        request_tools,
-        gemini_vertex=resolved_request.provider_tool_variant == "vertex",
-    )
+        )
 
     snapshot_manifest = {
         "catalog_revision": registry.catalog_revision,

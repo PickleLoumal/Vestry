@@ -12,20 +12,24 @@ import hashlib
 import json
 import time
 from collections.abc import AsyncGenerator, Iterable, Mapping
-from contextlib import aclosing, suppress
+from contextlib import aclosing, asynccontextmanager, suppress
+from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
 from typing import Any, Literal
 
 import httpx
 from openai import APIConnectionError, APIError, APIStatusError, AsyncOpenAI
+from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from vestry.config import settings
 from vestry.infrastructure.ai_usage import normalized_usage_dict, record_ai_usage
 from vestry.infrastructure.clients.inference_transport import (
+    check_managed_response,
     inference_http_client,
     inference_unavailable_message,
     managed_identity,
     managed_inference,
+    route_request,
 )
 from vestry.infrastructure.clients.provider_retry import ProviderRetryPolicy
 from vestry.infrastructure.clients.responses_types import (
@@ -42,7 +46,7 @@ from vestry.infrastructure.clients.responses_types import (
 from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.logging import get_logger
 from vestry.runtime import chatgpt_auth
-from vestry.runtime.json_types import normalize_json_input, thaw_json_value
+from vestry.runtime.json_types import copy_json_value
 from vestry.runtime.provider_credentials import resolve_provider_api_key
 from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
 
@@ -151,12 +155,12 @@ def _error(
 
 
 def _items(value: Any) -> list[dict[str, Any]]:
-    value = normalize_json_input(value)
+    value = copy_json_value(value)
     if isinstance(value, str):
         return [{"role": "user", "content": value}]
     if not isinstance(value, list) or any(not isinstance(item, dict) for item in value):
         raise ValueError("Responses input must be text or an array of items")
-    return copy.deepcopy(value)
+    return value
 
 
 def _phase(item: Mapping[str, Any]) -> Literal["commentary", "final_answer"] | None:
@@ -174,7 +178,74 @@ def _text(item: Mapping[str, Any]) -> str:
     )
 
 
+def _tool_call(
+    item: Mapping[str, Any], index: int, *, provider: str
+) -> ResponseToolCall:
+    name, call_id, arguments = (
+        item.get("name"),
+        item.get("call_id"),
+        item.get("arguments"),
+    )
+    if (
+        not isinstance(name, str)
+        or not name
+        or not isinstance(call_id, str)
+        or not call_id
+        or not isinstance(arguments, str)
+        or item.get("namespace") not in (None, "vestry")
+    ):
+        raise OpenAIResponseError("invalid_tool_call", provider=provider)
+    # Schema, advertised capability, approval and execution belong to the loop.
+    return ResponseToolCall(call_id, name, arguments, item.get("id"), index)
+
+
 _MAX_RESPONSE_BYTES = 32 * 1024 * 1024
+
+
+@dataclass
+class OpenAIResponsesTransport:
+    """A chat owns one socket and its last completed response prefix."""
+
+    connection: Any = None
+    credential_key: tuple[str, str, str] | None = None
+    last_request: dict[str, Any] | None = None
+    response_id: str | None = None
+    output: list[dict[str, Any]] | None = None
+    http_only: bool = False
+
+    async def close(self) -> None:
+        connection, self.connection = self.connection, None
+        self.last_request = None
+        self.response_id = None
+        self.output = None
+        if connection is not None:
+            await connection.close()
+
+    def request(self, body: dict[str, Any]) -> dict[str, Any]:
+        request = {key: value for key, value in body.items() if key != "stream"}
+        previous = self.last_request
+        if previous is not None and self.response_id is not None:
+            properties = {
+                key: value for key, value in request.items() if key != "input"
+            }
+            previous_properties = {
+                key: value for key, value in previous.items() if key != "input"
+            }
+            baseline = [*previous["input"], *(self.output or ())]
+            incoming = request["input"]
+            if (
+                properties == previous_properties
+                and len(incoming) >= len(baseline)
+                and all(
+                    old == new for old, new in zip(baseline, incoming, strict=False)
+                )
+            ):
+                request = {
+                    **request,
+                    "input": incoming[len(baseline) :],
+                    "previous_response_id": self.response_id,
+                }
+        return {"type": "response.create", **request}
 
 
 class OpenAIResponsesClient:
@@ -186,6 +257,7 @@ class OpenAIResponsesClient:
         base_url: str | None = None,
         timeout: int | None = None,
         http_client: httpx.AsyncClient | None = None,
+        websocket_enabled: bool = True,
     ) -> None:
         self.provider = provider
         self._explicit_api_key = api_key
@@ -196,6 +268,25 @@ class OpenAIResponsesClient:
         ).rstrip("/")
         self._timeout = timeout or settings.openai_request_timeout
         self._http = http_client
+        self._websocket_enabled = websocket_enabled
+        self._websocket_session: OpenAIResponsesTransport | None = None
+
+    @asynccontextmanager
+    async def turn_session(self):
+        """Give one model/tool loop exclusive transport state, sharing HTTP pooling."""
+        from vestry.runtime.provider_transport import current_responses_transport
+
+        client = copy.copy(self)
+        client._http = self._get_http()
+        resident = current_responses_transport()
+        client._websocket_session = (
+            resident or OpenAIResponsesTransport() if self._websocket_enabled else None
+        )
+        try:
+            yield client
+        finally:
+            if resident is None and client._websocket_session is not None:
+                await client._websocket_session.close()
 
     @property
     def enabled(self) -> bool:
@@ -225,6 +316,8 @@ class OpenAIResponsesClient:
         return self._http
 
     async def close(self) -> None:
+        if self._websocket_session is not None:
+            await self._websocket_session.close()
         if self._http:
             await self._http.aclose()
 
@@ -278,7 +371,7 @@ class OpenAIResponsesClient:
         token, identity, profile = await self._credential()
         items = _items(input)
         if continuation_state is not None:
-            state = copy.deepcopy(thaw_json_value(continuation_state))
+            state = continuation_state
             if (
                 state.get("schema_version") != 1
                 or state.get("provider") != self.provider
@@ -312,16 +405,13 @@ class OpenAIResponsesClient:
         if options.get("reasoning_mode"):
             reasoning["mode"] = options["reasoning_mode"]
         reasoning.setdefault("summary", "auto")
-        declarations = copy.deepcopy(normalize_json_input(list(tools or [])))
         # Tool projection belongs to the snapshot owner. Direct/background calls
         # use the same projection, making the wire contract identical.
         from vestry.runtime.provider_tool_projection import project_provider_tools
 
-        declarations = list(
-            thaw_json_value(
-                project_provider_tools(self.provider, declarations).declarations
-            )
-        )
+        declarations = project_provider_tools(
+            self.provider, tools or ()
+        ).mutable_declarations()
         body: dict[str, Any] = {
             "model": model,
             "input": items,
@@ -420,6 +510,148 @@ class OpenAIResponsesClient:
     async def _raw_events(
         self, body: dict[str, Any], token: str, profile: tuple[str, str] | None
     ) -> AsyncGenerator[dict[str, Any], None]:
+        session = self._websocket_session
+        if session is not None and body["stream"]:
+            async with aclosing(self._websocket_events(body, token, profile)) as events:
+                async for event in events:
+                    yield event
+            if not session.http_only:
+                return
+        async with aclosing(self._http_events(body, token, profile)) as events:
+            async for event in events:
+                yield event
+
+    async def _websocket_events(
+        self, body: dict[str, Any], token: str, profile: tuple[str, str] | None
+    ) -> AsyncGenerator[dict[str, Any], None]:
+        session = self._websocket_session
+        assert session is not None
+        for auth_attempt in range(2):
+            request = httpx.Request(
+                "POST",
+                f"{self._base_url}/responses",
+                headers={"authorization": f"Bearer {token}"},
+            )
+            # The same actor-authenticated routing boundary serves HTTP and WS;
+            # a managed socket never sends a local provider credential upstream.
+            await route_request("openai", request)
+            headers = {
+                key: value
+                for key, value in request.headers.items()
+                if key not in {"host", "content-type", "content-length"}
+            }
+            headers["OpenAI-Beta"] = "responses_websockets=2026-02-06"
+            base_url = str(request.url).removesuffix("/responses")
+            credential_key = (
+                self.provider,
+                base_url,
+                hashlib.sha256(headers["authorization"].encode()).hexdigest(),
+            )
+            if session.credential_key != credential_key:
+                await session.close()
+                session.credential_key = credential_key
+                session.http_only = False
+            if session.http_only:
+                return
+            terminal_received = False
+            try:
+                if session.connection is None:
+                    sdk = AsyncOpenAI(
+                        api_key=token,
+                        base_url=self._base_url,
+                        websocket_base_url=base_url,
+                        organization="",
+                        project="",
+                        max_retries=0,
+                        http_client=self._get_http(),
+                    )
+                    session.connection = await sdk.responses.connect(
+                        extra_headers=headers,
+                        max_retries=0,
+                        websocket_connection_options={
+                            "max_size": _MAX_RESPONSE_BYTES,
+                            "open_timeout": min(self._timeout, 15),
+                        },
+                    ).enter()
+                await session.connection.send(session.request(body))
+                while True:
+                    event = await session.connection.recv()
+                    data = event.model_dump(mode="json", exclude_none=True)
+                    kind = data.get("type")
+                    if kind in {
+                        "response.completed",
+                        "response.incomplete",
+                        "response.failed",
+                    }:
+                        terminal_received = True
+                        response = data.get("response") or {}
+                        if (
+                            kind == "response.completed"
+                            and response.get("status") == "completed"
+                        ):
+                            # Unlike Rust's Arc request, caller-facing Python
+                            # continuation is mutable. This one ownership copy
+                            # keeps the server baseline independent of later
+                            # context edits, so prefix matching remains exact.
+                            session.last_request = copy.deepcopy(
+                                {
+                                    key: value
+                                    for key, value in body.items()
+                                    if key != "stream"
+                                }
+                            )
+                            session.response_id = response.get("id")
+                            session.output = copy.deepcopy(response.get("output"))
+                        else:
+                            session.last_request = None
+                            session.response_id = None
+                            session.output = None
+                    yield data
+                    if terminal_received or kind == "error":
+                        return
+            except InvalidStatus as exc:
+                status = exc.response.status_code
+                if status == 426 or (status == 405 and managed_inference()):
+                    # Codex's explicit unsupported-upgrade response selects HTTP
+                    # for this route/credential, before inference is submitted.
+                    # Existing managed gateway deployments return 405 for GET
+                    # on the POST-only Responses route during rollout.
+                    session.http_only = True
+                    return
+                try:
+                    detail = json.loads(exc.response.body)
+                except (ValueError, TypeError):
+                    detail = {}
+                await check_managed_response(
+                    httpx.Response(status, request=request, json=detail)
+                )
+                if (
+                    profile
+                    and not managed_inference()
+                    and auth_attempt == 0
+                    and status == 401
+                ):
+                    token = await chatgpt_auth.access_token(
+                        *profile, rejected_token=token
+                    )
+                    continue
+                raise _error(
+                    detail,
+                    provider=self.provider,
+                    status=status,
+                    headers=exc.response.headers,
+                ) from None
+            except (ConnectionClosed, OSError):
+                raise OpenAIResponseError(
+                    "connection_interrupted", provider=self.provider, retryable=True
+                ) from None
+            finally:
+                if not terminal_received:
+                    await session.close()
+
+    async def _http_events(
+        self, body: dict[str, Any], token: str, profile: tuple[str, str] | None
+    ) -> AsyncGenerator[dict[str, Any], None]:
         for auth_attempt in range(2):
             # One client per credential snapshot. The HTTP pool is shared, but
             # authorization headers are never mutated across actors.
@@ -516,6 +748,7 @@ class OpenAIResponsesClient:
         messages: dict[str, dict[str, Any]] = {}
         done_messages: set[str] = set()
         done_searches: set[str] = set()
+        emitted_calls: dict[str, ResponseToolCall] = {}
         run_id = run_id_from_metadata(metadata)
         first_event = True
         received_bytes = 0
@@ -539,7 +772,12 @@ class OpenAIResponsesClient:
                             attributes={
                                 "provider": self.provider,
                                 "model": body["model"],
-                                "provider_byte_source": "sdk_sse_event",
+                                "provider_byte_source": (
+                                    "sdk_websocket_event"
+                                    if self._websocket_session is not None
+                                    and not self._websocket_session.http_only
+                                    else "sdk_sse_event"
+                                ),
                             },
                         )
                     first_event = False
@@ -585,6 +823,19 @@ class OpenAIResponsesClient:
                             event.get("output_index", 0),
                         )
                     elif (
+                        kind == "response.output_item.done"
+                        and item.get("type") == "function_call"
+                    ):
+                        call = _tool_call(
+                            item, event.get("output_index", 0), provider=self.provider
+                        )
+                        if call.call_id in emitted_calls:
+                            raise OpenAIResponseError(
+                                "invalid_tool_call", provider=self.provider
+                            )
+                        emitted_calls[call.call_id] = call
+                        yield call
+                    elif (
                         kind
                         in {"response.output_item.added", "response.output_item.done"}
                         and item.get("type") == "web_search_call"
@@ -601,7 +852,14 @@ class OpenAIResponsesClient:
                                 done_searches.add(item["id"])
                             yield activity
                     elif kind == "error":
-                        raise _error(event, provider=self.provider)
+                        raise _error(
+                            event,
+                            provider=self.provider,
+                            status=event.get("status"),
+                            headers={"retry-after": str(event["retry_after"])}
+                            if event.get("retry_after") is not None
+                            else None,
+                        )
                     elif kind in {
                         "response.completed",
                         "response.incomplete",
@@ -647,31 +905,18 @@ class OpenAIResponsesClient:
                         seen_calls: set[str] = set()
                         for index, out in enumerate(output):
                             if out.get("type") == "function_call" and completed:
-                                name, call_id, arguments = (
-                                    out.get("name"),
-                                    out.get("call_id"),
-                                    out.get("arguments"),
-                                )
-                                if (
-                                    not isinstance(name, str)
-                                    or not name
-                                    or not isinstance(call_id, str)
-                                    or not call_id
-                                    or call_id in seen_calls
-                                    or not isinstance(arguments, str)
-                                    or out.get("namespace") not in (None, "vestry")
+                                call = _tool_call(out, index, provider=self.provider)
+                                call_id = call.call_id
+                                if call_id in seen_calls or (
+                                    call_id in emitted_calls
+                                    and emitted_calls[call_id] != call
                                 ):
                                     raise OpenAIResponseError(
                                         "invalid_tool_call", provider=self.provider
                                     )
-                                # ModelToolLoop owns schema/name/permission validation
-                                # and feeds correctable errors back to the model.
                                 seen_calls.add(call_id)
-                                calls.append(
-                                    ResponseToolCall(
-                                        call_id, name, arguments, out.get("id"), index
-                                    )
-                                )
+                                if call_id not in emitted_calls:
+                                    calls.append(call)
                             elif out.get("type") in {
                                 "custom_tool_call",
                                 "computer_call",
@@ -681,8 +926,12 @@ class OpenAIResponsesClient:
                                 raise OpenAIResponseError(
                                     "unadvertised_tool_call", provider=self.provider
                                 )
-                        # No executable calls escape until the authoritative
-                        # terminal snapshot validates the entire parallel batch.
+                        if completed and emitted_calls.keys() - seen_calls:
+                            raise OpenAIResponseError(
+                                "invalid_tool_call", provider=self.provider
+                            )
+                        # Complete items may already be running as approved reads;
+                        # terminal validation still owns commitment of the batch.
                         for index, out in enumerate(output):
                             if (
                                 out.get("type") == "message"
@@ -719,7 +968,10 @@ class OpenAIResponsesClient:
                             "model": body["model"],
                             "response_id": payload["id"],
                             "instructions": body.get("instructions"),
-                            "input": copy.deepcopy([*body["input"], *output]),
+                            # Input already belongs to this request. Transfer it
+                            # into continuation; only raw output is also exposed
+                            # in the collected response and needs isolation.
+                            "input": [*body["input"], *copy.deepcopy(output)],
                         }
                         reason = (payload.get("incomplete_details") or {}).get("reason")
                         sink.append(payload)
@@ -732,6 +984,7 @@ class OpenAIResponsesClient:
                             if reason == "max_output_tokens"
                             else reason,
                             terminal_status="completed" if completed else "incomplete",
+                            provider_output=tuple(output),
                         )
                         return
             raise OpenAIResponseError(

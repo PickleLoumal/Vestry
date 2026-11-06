@@ -358,24 +358,20 @@ create table if not exists rag_tool_continuations (
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
     primary key (user_id, session_id, call_id),
-    constraint rag_tool_continuations_loop_state_v15_live check (
-        status not in ('pending', 'resolved', 'claimed')
-        or (
-            jsonb_typeof(snapshot->'loop_state') = 'object'
-            and snapshot #> '{loop_state,schema_version}' = '15'::jsonb
-            and jsonb_typeof(snapshot #> '{loop_state,seen_frontier_fingerprints}') = 'array'
-            and not (snapshot->'loop_state' ? 'last_frontier_fingerprint')
-            and jsonb_typeof(snapshot #> '{loop_state,visible_evidence_ids}') = 'array'
-            and not (snapshot->'loop_state' ?| array[
-                'catalog_seen_evidence_ids', 'catalog_delivered_risk_evidence_ids', 'proposal_text_only_closeout',
-                'force_final_synthesis', 'answer_draft'
-            ])
-            and not (snapshot->'loop_state' ? 'emitted_source_urls')
-            and not (
-                snapshot->'loop_state' ? 'onboarding_text_only_closeout'
-            )
-        ) is true
-    )
+    constraint rag_tool_continuations_loop_state_v16_live CHECK (status NOT IN ('pending', 'resolved', 'claimed') OR ((
+        jsonb_typeof(snapshot->'loop_state') = 'object'
+        AND snapshot #> '{loop_state,schema_version}' = '16'::jsonb
+        AND jsonb_typeof(
+            snapshot #> '{loop_state,visible_evidence_ids}'
+        ) = 'array'
+        AND NOT (snapshot->'loop_state' ?| ARRAY[
+            'catalog_seen_evidence_ids', 'catalog_delivered_risk_evidence_ids',
+            'emitted_source_urls', 'onboarding_text_only_closeout'
+        ])
+        AND NOT (snapshot->'loop_state' ?| ARRAY['proposal_text_only_closeout', 'force_final_synthesis'])
+        AND jsonb_typeof(snapshot #> '{loop_state,empty_response_count}') = 'number' AND NOT (snapshot->'loop_state' ?| ARRAY['last_frontier_fingerprint', 'seen_frontier_fingerprints', 'repeated_frontier_count'])
+        AND NOT (snapshot->'loop_state' ? 'answer_draft')
+    ) IS TRUE))
 );
 
 create index if not exists idx_tool_continuations_pending
@@ -404,35 +400,27 @@ create table if not exists rag_intent_checkpoints (
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
     primary key (user_id, session_id, run_id),
-    constraint rag_intent_checkpoints_loop_state_v15_live check (
-        status not in ('active', 'claimed')
-        or (
+    constraint rag_intent_checkpoints_loop_state_v16_live CHECK (status NOT IN ('active', 'claimed') OR (
             (
-                frontier_index = 0
-                and checkpoint->'phase' = '"admitted"'::jsonb
-                and checkpoint->'frontier_index' = '0'::jsonb
-                and (
-                    not (checkpoint ? 'loop_state')
-                    or jsonb_typeof(checkpoint->'loop_state') = 'null'
-                )
-            ) is true
-            or (
-                jsonb_typeof(checkpoint->'loop_state') = 'object'
-                and checkpoint #> '{loop_state,schema_version}' = '15'::jsonb
-                and jsonb_typeof(checkpoint #> '{loop_state,seen_frontier_fingerprints}') = 'array'
-                and not (checkpoint->'loop_state' ? 'last_frontier_fingerprint')
-            and jsonb_typeof(checkpoint #> '{loop_state,visible_evidence_ids}') = 'array'
-            and not (checkpoint->'loop_state' ?| array[
-                'catalog_seen_evidence_ids', 'catalog_delivered_risk_evidence_ids', 'proposal_text_only_closeout',
-                'force_final_synthesis', 'answer_draft'
-            ])
-                and not (checkpoint->'loop_state' ? 'emitted_source_urls')
-                and not (
-                    checkpoint->'loop_state' ? 'onboarding_text_only_closeout'
-                )
-            ) is true
-        )
-    )
+        jsonb_typeof(checkpoint->'loop_state') = 'object'
+        AND checkpoint #> '{loop_state,schema_version}' = '16'::jsonb
+        AND jsonb_typeof(
+            checkpoint #> '{loop_state,visible_evidence_ids}'
+        ) = 'array'
+        AND NOT (checkpoint->'loop_state' ?| ARRAY[
+            'catalog_seen_evidence_ids', 'catalog_delivered_risk_evidence_ids',
+            'emitted_source_urls', 'onboarding_text_only_closeout'
+        ])
+        AND NOT (checkpoint->'loop_state' ?| ARRAY['proposal_text_only_closeout', 'force_final_synthesis'])
+        AND jsonb_typeof(checkpoint #> '{loop_state,empty_response_count}') = 'number' AND NOT (checkpoint->'loop_state' ?| ARRAY['last_frontier_fingerprint', 'seen_frontier_fingerprints', 'repeated_frontier_count'])
+        AND NOT (checkpoint->'loop_state' ? 'answer_draft')
+    ) IS TRUE OR (
+                frontier_index = 0 AND checkpoint->>'phase' = 'admitted'
+                AND checkpoint->'frontier_index' = '0'::jsonb
+                AND (NOT (checkpoint ? 'loop_state')
+                     OR checkpoint->'loop_state' = 'null'::jsonb)
+            ) IS TRUE
+        ))
 );
 
 create index if not exists idx_intent_checkpoints_recoverable
@@ -443,6 +431,25 @@ create index if not exists idx_intent_checkpoints_recoverable
 create unique index if not exists idx_intent_checkpoints_one_active_session
     on rag_intent_checkpoints (user_id, session_id)
     where status in ('active', 'claimed');
+
+-- Append-only model history. Checkpoints hold exact per-window frontiers.
+create table if not exists rag_response_history_records (
+    user_id text not null,
+    session_id text not null,
+    run_id text not null,
+    window_id text not null,
+    kind text not null check (kind in ('canonical', 'native', 'initial')),
+    ordinal bigint not null check (ordinal >= 0),
+    payload jsonb not null,
+    chain_hash text not null,
+    primary key (user_id, session_id, run_id, window_id, kind, ordinal)
+);
+
+alter table rag_response_history_records enable row level security;
+create policy rag_response_history_records_owner_all on rag_response_history_records
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+grant select, insert, delete on rag_response_history_records to vestry_memory;
 
 -- A tool result is part of the durable frontier. Completed calls are replayed
 -- after recovery; interrupted writes stay uncertain until reconciled instead
@@ -1309,6 +1316,11 @@ create index if not exists idx_chat_turn_inputs_pending
     where state = 'pending';
 create index if not exists idx_chat_protocol_records_turn_sequence
     on chat_protocol_records (user_id, thread_id, turn_id, sequence);
+
+create index if not exists idx_chat_protocol_context_marker_sequence
+    on chat_protocol_records
+        (user_id, thread_id, (payload->>'markerKind'), sequence desc)
+    where record_kind = 'context_marker';
 do $$
 begin
     if exists (

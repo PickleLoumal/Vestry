@@ -1,316 +1,265 @@
-"""Post-turn memory extraction owned by ``TurnCoordinator``.
+"""Turn admission schedules Memory V2 maintenance, independently of the answer.
 
-These tests exercise the coordinator's post-persistence helper boundary:
-
-- ``_remember_called_in_events`` must trip when *either* the
-  ``ToolCallEvent`` or the ``ToolResultEvent`` for the inline
-  ``remember`` tool is in the turn's event tape (mutual exclusion
-  signal for the extractor)
-- ``_collect_turn_messages`` always seeds the transcript with the
-  user's original query and reads the canonical ``AnswerDocumentEvent``
-  (the extractor sees the validated final reply)
-- ``_memory_extraction_job_plan`` returns no job when no extractor is wired
-  and otherwise dispatches to ``extractor.run`` with
-  ``skip_reason="agent_already_remembered"`` when the inline
-  ``remember`` tool fired, and otherwise calls ``run`` with no skip
-  reason
-- ``set_runtime_identity`` propagates user_id / session_id to readers
-  inside the ``with`` block and resets them on exit so identity
-  cannot leak between concurrent requests sharing an asyncio task
+The retired post-turn extractor assembled a synthetic transcript and inspected
+inline ``remember`` events. Memory V2 instead reads durable history in its own
+worker. These tests exercise the current coordinator/service boundary; source
+export and publication contracts live in tests/memories/.
 """
 
 from __future__ import annotations
 
 import asyncio
-from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from tests.support.model_preferences import EMPTY_MODEL_PREFERENCES_REPOSITORY
-from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
+from tests.test_turn_coordinator_stream import (
+    _completed_outcome,
+    _failed_outcome,
+    _FakeLoop,
+)
+from vestry.memories.config import MemoryConfig
+from vestry.memories.service import Memories
 from vestry.orchestrator.runtime_context import (
     get_runtime_session_id,
     get_runtime_user_id,
     set_runtime_identity,
 )
-from vestry.runtime.contracts import (
-    AnswerDocumentEvent,
-    ToolCallEvent,
-    ToolResultEvent,
-)
+from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.turn_coordinator import TurnCoordinator
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
+
+@pytest.fixture(autouse=True)
+def credentials(monkeypatch):
+    monkeypatch.setattr(
+        "vestry.runtime.turn_coordinator.load_actor_provider_credentials",
+        AsyncMock(return_value={}),
+    )
 
 
-def _service(
-    *,
-    extractor: Any | None = None,
-    background_tasks: set[asyncio.Task[Any]] | None = None,
-) -> TurnCoordinator:
-    """A coordinator stripped down to the post-turn helpers under test.
-
-    The Vestry loop is a mock because these unit tests do not execute a turn.
-    """
+def coordinator(memories=None, *, build=_completed_outcome, memory_service=None):
     return TurnCoordinator(
-        loop=MagicMock(),
+        loop=_FakeLoop(build),
         model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
-        memory_service=None,
-        tool_permission_store=None,
-        tool_result_store=None,
-        tool_registry_factory=None,
-        memory_extractor=extractor,
-        background_tasks=background_tasks,
+        memories=memories,
+        memory_service=memory_service,
     )
 
 
-def _tool_event(
-    name: str, *, kind: str = "call", run_id: str = "r-1", seq: int = 0
-) -> Any:
-    """Build a ``ToolCallEvent`` or ``ToolResultEvent`` for the wiring tests."""
-    if kind == "call":
-        return ToolCallEvent(
-            run_id=run_id,
-            sequence=seq,
-            call_id="call-x",
-            tool_name=name,
+async def run_turn(service, **kwargs):
+    options = {
+        "query": "Remember that I prefer concise answers.",
+        "session_id": "thread",
+        "provider": "xai",
+        "provider_model": "grok-test",
+        "actor": "actor",
+        "_actor_timezone": "Asia/Hong_Kong",
+    }
+    options.update(kwargs)
+    return [event async for event in service.stream(**options)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "user_id,owner", [(None, "actor"), ("data-owner", "data-owner")]
+)
+async def test_turn_admission_starts_memory_for_data_owner_before_model(user_id, owner):
+    memories = SimpleNamespace(start=Mock())
+
+    def build(request, emitter):
+        memories.start.assert_called_once_with(
+            owner, "thread", ephemeral=False, is_root=True
         )
-    return ToolResultEvent(
-        run_id=run_id,
-        sequence=seq,
-        call_id="call-x",
-        tool_name=name,
-        status="success",
-        output={"ok": True},
+        assert get_runtime_user_id() == owner
+        assert get_runtime_session_id() == "thread"
+        return _completed_outcome(request, emitter)
+
+    events = await run_turn(coordinator(memories, build=build), user_id=user_id)
+    assert events[-1].event == "run_completed"
+    # Completion does not schedule a second post-turn extraction job.
+    assert memories.start.call_count == 1
+    assert get_runtime_user_id() is None
+    assert get_runtime_session_id() is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "metadata,ephemeral,is_root",
+    [
+        ({}, False, True),
+        ({"ephemeral": True}, True, True),
+        ({"automation_id": "automation"}, False, False),
+    ],
+)
+async def test_coordinator_passes_memory_eligibility_to_service(
+    metadata, ephemeral, is_root
+):
+    memories = SimpleNamespace(start=Mock())
+    events = await run_turn(coordinator(memories), _runtime_metadata=metadata)
+    assert events[-1].event == "run_completed"
+    memories.start.assert_called_once_with(
+        "actor", "thread", ephemeral=ephemeral, is_root=is_root
     )
 
 
-def _answer_document(
-    text: str,
-    *,
-    run_id: str = "r-1",
-    seq: int = 0,
-) -> AnswerDocumentEvent:
-    document = AnswerDocument.create(
-        document_id=f"doc-{run_id}",
-        revision=1,
-        visibility="user",
-        blocks=(),
-        plain_text=text,
+@pytest.mark.asyncio
+@pytest.mark.parametrize("continuation", ["sequence", "intent"])
+async def test_continuation_does_not_restart_memory_maintenance(continuation):
+    memories = SimpleNamespace(start=Mock())
+    options = {"_sequence_start": 7}
+    if continuation == "intent":
+        context = TurnContextSnapshot.from_chat_stream(
+            run_id="run",
+            query="resume",
+            provider="xai",
+            provider_model="grok-test",
+            session_id="thread",
+            actor="actor",
+            user_id="actor",
+            timezone="Asia/Hong_Kong",
+        )
+        options = {
+            "_intent_resume": {"tool_runtime_state": {}},
+            "_runtime_metadata": context.to_resume_snapshot(),
+        }
+    events = await run_turn(coordinator(memories), **options)
+    assert events[-1].event == "run_completed"
+    memories.start.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_missing_memory_service_does_not_prevent_completion():
+    events = await run_turn(coordinator())
+    assert events[-1].event == "run_completed"
+
+
+@pytest.mark.asyncio
+async def test_model_failure_does_not_schedule_post_turn_extraction():
+    memories = SimpleNamespace(start=Mock())
+    events = await run_turn(
+        coordinator(
+            memories,
+            build=lambda request, emitter: _failed_outcome(
+                request, emitter, message="failed"
+            ),
+        )
     )
-    attribution = AttributionGraphSnapshot.create(
-        graph_id=f"graph-{run_id}",
-        run_id=run_id,
-        session_id="session-1",
-        document_id=document.document_id,
-        revision=document.revision,
-        sources=(),
-        evidence=(),
-        evidence_spans=(),
-        claims=(),
-        answer_spans=(),
-        edges=(),
-        assessments=(),
-        formulas=(),
-        issues=(),
-        metrics=(),
+    assert events[-1].event == "run_failed"
+    memories.start.assert_called_once_with(
+        "actor", "thread", ephemeral=False, is_root=True
     )
-    return AnswerDocumentEvent(
-        run_id=run_id,
-        sequence=seq,
-        document=document,
-        attribution=attribution,
-        final_response_identity={
-            "response_id": None,
-            "item_id": f"{run_id}:assistant",
-            "output_index": 0,
-            "provider_turn": 0,
-            "phase": "final_answer",
+
+
+@pytest.mark.asyncio
+async def test_registration_failure_does_not_skip_memory_or_foreground_turn():
+    memories = SimpleNamespace(start=Mock())
+    runtime = SimpleNamespace(
+        register_session=AsyncMock(
+            side_effect=RuntimeError("registration unavailable")
+        ),
+        retrieve_session_tool_runtime_states=AsyncMock(return_value=[]),
+        store_interaction_history=AsyncMock(),
+    )
+    events = await run_turn(coordinator(memories, memory_service=runtime))
+    runtime.register_session.assert_awaited_once_with("thread", user_id="actor")
+    memories.start.assert_called_once()
+    runtime.store_interaction_history.assert_awaited_once()
+    assert events[-1].event == "run_completed"
+
+
+@pytest.fixture
+def memories(tmp_path, monkeypatch):
+    service = Memories(
+        root=tmp_path, runtime=None, control=None, providers=None, config=MemoryConfig()
+    )
+    monkeypatch.setattr(service, "files", lambda _: SimpleNamespace(root=tmp_path))
+    monkeypatch.setattr(
+        "vestry.memories.service.wiki.preferences",
+        lambda _: SimpleNamespace(learn_from_conversations=True),
+    )
+    return service
+
+
+@pytest.mark.asyncio
+async def test_memory_worker_does_not_delay_completion_and_coalesces_same_owner(
+    memories, monkeypatch
+):
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def startup(owner, thread):
+        assert (owner, thread) == ("actor", "thread")
+        entered.set()
+        await release.wait()
+
+    worker = AsyncMock(side_effect=startup)
+    monkeypatch.setattr(memories, "run_startup", worker)
+    service = coordinator(memories)
+    try:
+        first = await asyncio.wait_for(run_turn(service), 2)
+        await asyncio.wait_for(entered.wait(), 2)
+        task = memories._tasks[("actor", "maintenance")]
+        second = await asyncio.wait_for(
+            run_turn(service, session_id="another-thread"), 2
+        )
+        assert first[-1].event == second[-1].event == "run_completed"
+        assert not task.done()
+        assert memories._tasks[("actor", "maintenance")] is task
+        worker.assert_awaited_once_with("actor", "thread")
+    finally:
+        release.set()
+        await asyncio.gather(*memories._tasks.values())
+    assert memories._tasks == {}
+    # Once finished, a future admission may schedule fresh maintenance.
+    memories.start("actor", "thread")
+    await asyncio.gather(*memories._tasks.values())
+    assert worker.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reason", ["ephemeral", "automation", "disabled", "offline", "preference"]
+)
+async def test_memory_service_owns_maintenance_eligibility(
+    memories, monkeypatch, reason
+):
+    worker = AsyncMock()
+    monkeypatch.setattr(memories, "run_startup", worker)
+    if reason == "disabled":
+        memories.config = MemoryConfig(generate_memories=False)
+    elif reason == "offline":
+        memories._online_user_ids = lambda: ()
+    elif reason == "preference":
+        monkeypatch.setattr(
+            "vestry.memories.service.wiki.preferences",
+            lambda _: SimpleNamespace(learn_from_conversations=False),
+        )
+    events = await run_turn(
+        coordinator(memories),
+        _runtime_metadata={
+            "ephemeral": reason == "ephemeral",
+            "automation_id": "automation" if reason == "automation" else None,
         },
     )
-
-
-# ---------------------------------------------------------------------------
-# _remember_called_in_events
-# ---------------------------------------------------------------------------
-
-
-def test_remember_called_returns_false_for_unrelated_tool() -> None:
-    svc = _service()
-    events = [_tool_event("market_quote_history", kind="call", seq=1)]
-    assert svc._remember_called_in_events(events) is False
-
-
-def test_remember_called_true_when_tool_call_event_fires() -> None:
-    svc = _service()
-    events = [
-        _tool_event("market_quote_history", kind="call", seq=1),
-        _tool_event("remember", kind="call", seq=2),
-    ]
-    assert svc._remember_called_in_events(events) is True
-
-
-def test_remember_called_true_when_only_tool_result_event_present() -> None:
-    """If the call event was suppressed but the result envelope made
-    it through, the inline write still happened."""
-    svc = _service()
-    events = [_tool_event("remember", kind="result", seq=1)]
-    assert svc._remember_called_in_events(events) is True
-
-
-# ---------------------------------------------------------------------------
-# _collect_turn_messages
-# ---------------------------------------------------------------------------
-
-
-def test_collect_turn_messages_seeds_with_user_query_only_when_no_assistant() -> None:
-    svc = _service()
-    msgs = svc._collect_turn_messages([], query="hello")
-    assert msgs == [{"role": "user", "content": "hello"}]
-
-
-def test_collect_turn_messages_uses_validated_answer_document() -> None:
-    svc = _service()
-    events = [_answer_document("Hello, world", seq=1)]
-    msgs = svc._collect_turn_messages(events, query="q")
-    assert msgs == [
-        {"role": "user", "content": "q"},
-        {"role": "assistant", "content": "Hello, world"},
-    ]
-
-
-def test_collect_turn_messages_inlines_tool_call_markers() -> None:
-    svc = _service()
-    events = [
-        _tool_event("market_quote_history", kind="call", seq=2),
-        _answer_document("First then more", seq=3),
-    ]
-    msgs = svc._collect_turn_messages(events, query="q")
-    assert msgs[0] == {"role": "user", "content": "q"}
-    # Tool calls collapse to ``[tool: name]`` markers — the extractor
-    # sees what happened without paging through raw arg JSON.
-    assert "[tool: market_quote_history]" in msgs[1]["content"]
-    assert msgs[1]["content"].endswith("First then more")
-
-
-# ---------------------------------------------------------------------------
-# _memory_extraction_job_plan
-# ---------------------------------------------------------------------------
+    assert events[-1].event == "run_completed"
+    assert memories._tasks == {}
+    worker.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_schedule_no_op_when_extractor_missing() -> None:
-    svc = _service(extractor=None)
-    plan = svc._memory_extraction_job_plan(
-        run_id="run-1", user_id="u-1", session_id="s-1", query="q", events=[]
+async def test_memory_history_failure_is_background_only(memories, monkeypatch):
+    history = SimpleNamespace(
+        enabled_threads=AsyncMock(side_effect=RuntimeError("history unavailable"))
     )
-    assert plan is None
-
-
-@pytest.mark.asyncio
-async def test_schedule_calls_extractor_run_when_enabled() -> None:
-    extractor = MagicMock()
-    extractor.run = AsyncMock(
-        return_value=MagicMock(
-            status="no_op",
-            reason=None,
-            ops_applied=0,
-            ops_proposed=0,
-        )
-    )
-    svc = _service(extractor=extractor)
-    plan = svc._memory_extraction_job_plan(
-        run_id="run-1", user_id="u-1", session_id="s-1", query="q", events=[]
-    )
-    assert plan is not None
-    await plan.operation()
-
-    extractor.run.assert_awaited_once()
-    kwargs = extractor.run.await_args.kwargs
-    assert kwargs["user_id"] == "u-1"
-    assert kwargs["session_id"] == "s-1"
-    assert kwargs["skip_reason"] is None
-
-
-@pytest.mark.asyncio
-async def test_schedule_passes_skip_reason_when_remember_called() -> None:
-    extractor = MagicMock()
-    extractor.run = AsyncMock(
-        return_value=MagicMock(
-            status="skipped",
-            reason="agent_already_remembered",
-            ops_applied=0,
-            ops_proposed=0,
-        )
-    )
-    svc = _service(extractor=extractor)
-
-    events = [_tool_event("remember", kind="call", seq=1)]
-    plan = svc._memory_extraction_job_plan(
-        run_id="run-1",
-        user_id="u-1",
-        session_id="s-1",
-        query="q",
-        events=events,
-    )
-    assert plan is not None
-    await plan.operation()
-    extractor.run.assert_awaited_once()
-    assert extractor.run.await_args.kwargs["skip_reason"] == "agent_already_remembered"
-
-
-@pytest.mark.asyncio
-async def test_memory_job_surfaces_failure_to_accounting_wrapper() -> None:
-    extractor = MagicMock()
-    extractor.run = AsyncMock(side_effect=RuntimeError("kaboom"))
-    svc = _service(extractor=extractor)
-
-    plan = svc._memory_extraction_job_plan(
-        run_id="run-1", user_id="u-1", session_id="s-1", query="q", events=[]
-    )
-    assert plan is not None
-    with pytest.raises(RuntimeError, match="kaboom"):
-        await plan.operation()
-
-
-@pytest.mark.asyncio
-async def test_schedule_skips_when_user_id_blank() -> None:
-    extractor = MagicMock()
-    extractor.run = AsyncMock(return_value=None)
-    svc = _service(extractor=extractor)
-
-    plan = svc._memory_extraction_job_plan(
-        run_id="run-1", user_id="", session_id="s-1", query="q", events=[]
-    )
-    assert plan is None
-    extractor.run.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_schedule_skips_global_extraction_for_automation_memory_owner() -> None:
-    extractor = MagicMock()
-    extractor.run = AsyncMock(return_value=None)
-    svc = _service(extractor=extractor)
-
-    plan = svc._memory_extraction_job_plan(
-        run_id="run-1",
-        user_id="u-1",
-        session_id="s-1",
-        query="q",
-        events=[],
-        automation_id="automation-1",
-    )
-
-    assert plan is None
-    extractor.run.assert_not_awaited()
-
-
-# ---------------------------------------------------------------------------
-# ContextVar lifetime around set_runtime_identity
-# ---------------------------------------------------------------------------
+    monkeypatch.setattr(memories, "history", lambda _: history)
+    monkeypatch.setattr(memories, "store", lambda _: Mock())
+    # Keep the real run_startup exception boundary and real task registration.
+    events = await run_turn(coordinator(memories))
+    await asyncio.gather(*memories._tasks.values())
+    history.enabled_threads.assert_awaited_once()
+    assert events[-1].event == "run_completed"
+    assert memories._tasks == {}
 
 
 def test_set_runtime_identity_resets_on_exit_even_after_exception() -> None:

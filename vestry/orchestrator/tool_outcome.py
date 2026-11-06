@@ -702,6 +702,15 @@ class ToolOutcome:
             details=self.details,
         )
 
+    def serialized_public_payload(self) -> str:
+        """Reuse the validated JSON for canonical output; errors own their envelope."""
+        if (
+            self.kind in {ToolOutcomeKind.SUCCEEDED, ToolOutcomeKind.HANDLER_FAILED}
+            and self._output_json is not None
+        ):
+            return self._output_json
+        return serialize_model_output(self.public_payload())
+
     def evidence(self) -> list[dict[str, Any]] | None:
         output = self.canonical_payload()
         if not isinstance(output, Mapping):

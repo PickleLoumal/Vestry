@@ -49,6 +49,15 @@ def normalize_json_input(value: object) -> object:
     return _normalize_json_branch(value)[0]
 
 
+def copy_json_value(value: object) -> object:
+    """Copy mutable or frozen JSON into one caller-owned mutable tree."""
+    if isinstance(value, Mapping):
+        return {key: copy_json_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [copy_json_value(item) for item in value]
+    return value
+
+
 def freeze_json_value(
     value: object,
 ) -> JsonValue | Mapping[str, JsonValue] | tuple[object, ...]:
@@ -100,6 +109,7 @@ def thaw_json_object(value: Mapping[str, object]) -> dict[str, JsonValue]:
 
 
 __all__ = [
+    "copy_json_value",
     "freeze_json_object",
     "freeze_json_value",
     "normalize_json_input",

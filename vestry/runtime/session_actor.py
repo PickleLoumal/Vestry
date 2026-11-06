@@ -6,9 +6,9 @@ that consumes typed ops (``turn/start`` / ``turn/steer`` /
 ``turn/interrupt`` / ``tool_permission``) and runs at-most-one active turn at
 a time. Runtime
 structural events are persisted (``ChatRunEventStore.append_batch``) before
-fan-out. High-frequency reasoning and assistant-message events are persisted on
-a short timer; the first assistant delta is committed immediately, then stable
-item identity makes later batched delivery idempotent.
+fan-out. Text/reasoning deltas are transient, offset-addressed notifications.
+The actor holds open item text for reconnect snapshots; complete items and
+interrupted partial items are persisted once at their lifecycle boundary.
 
 The :class:`SessionManager` keeps actors resident by ``session_id``, lazily
 rebuilds them on cache miss, takes over durable permission continuations via
@@ -63,6 +63,8 @@ from vestry.runtime.contracts import (
     AnswerDocumentEvent,
     AssistantMessageDeltaEvent,
     ProviderAttemptSummary,
+    ReasoningDeltaEvent,
+    ReasoningWindowCompletedEvent,
     RunCompletedEvent,
     RunError,
     RunFailedEvent,
@@ -88,6 +90,7 @@ from vestry.runtime.loop.context import (
 )
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.models import PendingTurnInput
+from vestry.runtime.provider_transport import responses_transport_scope
 from vestry.runtime.run_latency import run_latency_registry
 from vestry.runtime.run_usage import run_usage_registry
 from vestry.runtime.transcript_items import (
@@ -100,24 +103,12 @@ from vestry.runtime.transcript_items import (
 
 if TYPE_CHECKING:
     from vestry.automation.scheduler import AutomationDispatchRequest
-    from vestry.runtime.turn_coordinator import TurnCoordinator
+    from vestry.runtime.turn_coordinator import (
+        InteractionPersistenceReceipt,
+        TurnCoordinator,
+    )
 
 logger = get_logger(__name__)
-
-# Realtime item events are durably batched on a bounded window before canonical
-# notification. The count cap is the memory/backpressure guard for that batch;
-# each assistant item's first delta bypasses the timer to minimize first paint.
-_REALTIME_PERSISTED_EVENT_NAMES = frozenset(
-    {
-        "reasoning_window_started",
-        "reasoning_delta",
-        "reasoning_window_completed",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message",
-    }
-)
-_REALTIME_PERSIST_INTERVAL_SECONDS = 0.02
 
 
 def _codex_turn_start_response(turn_id: str) -> dict[str, Any]:
@@ -135,7 +126,6 @@ def _codex_turn_start_response(turn_id: str) -> dict[str, Any]:
     }
 
 
-_REALTIME_PERSIST_BATCH_LIMIT = 128
 _DEFAULT_GRACE_SECONDS = 30 * 60
 _CLOSE_TASK_DRAIN_TIMEOUT_SECONDS = 5.0
 _CLOSE_FLUSH_TIMEOUT_SECONDS = 5.0
@@ -375,6 +365,29 @@ class _DeferredTurnStart:
     completion: asyncio.Future[SessionSubmissionResult] | None = None
 
 
+@dataclass(slots=True)
+class _TransientText:
+    event: AssistantMessageDeltaEvent | ReasoningDeltaEvent
+    chunks: list[str] = field(default_factory=list)
+    length: int = 0
+
+    def notification(self, thread_id: str, *, text: str, offset: int) -> dict[str, Any]:
+        assistant = isinstance(self.event, AssistantMessageDeltaEvent)
+        return {
+            "method": "item/agentMessage/delta"
+            if assistant
+            else "item/reasoning/textDelta",
+            "params": {
+                "threadId": thread_id,
+                "turnId": self.event.run_id,
+                "itemId": self.event.item_id if assistant else self.event.window_id,
+                "delta": text,
+                "textOffset": offset,
+                **({} if assistant else {"contentIndex": 0}),
+            },
+        }
+
+
 # ---------------------------------------------------------------------------
 # Subscribers
 # ---------------------------------------------------------------------------
@@ -389,13 +402,15 @@ class SessionSubscriber:
     queue: asyncio.Queue[dict[str, Any]] = field(
         default_factory=lambda: asyncio.Queue(maxsize=0)
     )
+    responses: asyncio.Queue[dict[str, Any]] = field(default_factory=asyncio.Queue)
     pending_interrupts: dict[str, list[str | int]] = field(default_factory=dict)
 
     def put(self, message: dict[str, Any]) -> None:
         # Unbounded queue: a slow consumer backpressures memory, not the
         # turn loop. WS send-coroutine drains it; on disconnect the actor
         # drops the subscriber.
-        self.queue.put_nowait(message)
+        target = self.responses if "id" in message else self.queue
+        target.put_nowait(message)
 
     def register_interrupt(self, turn_id: str, request_id: str | int) -> None:
         self.pending_interrupts.setdefault(turn_id, []).append(request_id)
@@ -479,8 +494,12 @@ class SessionActor:
         self._intent_lease_lost_run_id: str | None = None
         self._intent_cancel_requested_run_id: str | None = None
         self._pending: list[RuntimeStreamEvent] = []
-        self._assistant_delta_items_seen: set[tuple[str, str]] = set()
-        self._realtime_flush_task: asyncio.Task[None] | None = None
+        self._transient_text: dict[tuple[str, str], _TransientText] = {}
+        from vestry.infrastructure.clients.openai_responses import (
+            OpenAIResponsesTransport,
+        )
+
+        self._responses_transport = OpenAIResponsesTransport()
         self._flush_lock = asyncio.Lock()
         self._delivery_lock = asyncio.Lock()
         self._pending_delivery: list[ChatRunEventRecord] = []
@@ -578,7 +597,6 @@ class SessionActor:
         tracked = {
             task
             for task in (
-                self._realtime_flush_task,
                 self._active_turn,
                 self._loop_task,
                 self._reconciliation_task,
@@ -652,8 +670,9 @@ class SessionActor:
                 )
             self._op_queue.task_done()
         self._subscribers.clear()
+        self._transient_text.clear()
+        await self._responses_transport.close()
         for attribute in (
-            "_realtime_flush_task",
             "_active_turn",
             "_loop_task",
             "_reconciliation_task",
@@ -700,9 +719,18 @@ class SessionActor:
         if actor != self.owner_user_id:
             raise PermissionError("Session actor owner mismatch")
 
-    async def replay_snapshot(self, *, user_id: str | None = None):
+    async def replay_snapshot(
+        self,
+        *,
+        user_id: str | None = None,
+        limit: int | None = None,
+        before_sequence: int | None = None,
+    ):
         return await self._chat_protocol.replay_snapshot(
-            user_id=user_id or self.owner_user_id, thread_id=self.session_id
+            user_id=user_id or self.owner_user_id,
+            thread_id=self.session_id,
+            limit=limit,
+            before_sequence=before_sequence,
         )
 
     def fetch_replay_pages(
@@ -711,12 +739,14 @@ class SessionActor:
         after_seq: int = 0,
         user_id: str | None = None,
         through_sequence: int | None = None,
+        turn_ids: tuple[str, ...] | None = None,
     ):
         return self._chat_protocol.replay_pages(
             user_id=user_id or self.owner_user_id,
             thread_id=self.session_id,
             after_sequence=after_seq,
             through_sequence=through_sequence,
+            turn_ids=turn_ids,
         )
 
     async def fetch_replay(
@@ -1294,6 +1324,9 @@ class SessionActor:
         ).to_resume_snapshot()
 
     async def _run_turn(self, op: TurnStartOp) -> None:
+        from vestry.runtime.turn_coordinator import InteractionPersistenceReceipt
+
+        persistence_receipt = InteractionPersistenceReceipt()
         run_id: str | None = op.run_id
         raw_intent_lease_id = (op.runtime_metadata or {}).get("intent_lease_id")
         intent_lease_id = (
@@ -1348,6 +1381,7 @@ class SessionActor:
             actor_tz = str(runtime_metadata["timezone"])
             business_date = str(runtime_metadata["business_date"])
             with (
+                responses_transport_scope(self._responses_transport),
                 actor_timezone_scope(actor_tz),
                 command_request_scope(
                     session_id=self.session_id,
@@ -1377,6 +1411,7 @@ class SessionActor:
                     actor_timezone=actor_tz,
                     business_date=business_date,
                     sequence_start=turn_seq,
+                    persistence_receipt=persistence_receipt,
                 ):
                     if run_id is None:
                         run_id = event.run_id
@@ -1447,6 +1482,7 @@ class SessionActor:
                 if terminal_intent_action is not None and run_id is not None:
                     if (
                         terminal_intent_action == "complete"
+                        and not persistence_receipt.persisted
                         and not await self._ensure_completed_interaction_persisted(
                             run_id
                         )
@@ -1629,6 +1665,7 @@ class SessionActor:
         actor_timezone: str | None = None,
         business_date: str | None = None,
         sequence_start: int,
+        persistence_receipt: InteractionPersistenceReceipt,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
         async def _pending_input_source() -> tuple[PendingTurnInput, ...]:
             if op.run_id is None:
@@ -1663,6 +1700,7 @@ class SessionActor:
             "_actor_timezone": actor_timezone,
             "_business_date": business_date,
             "_sequence_start": sequence_start,
+            "_persistence_receipt": persistence_receipt,
             "_pending_input_source": (
                 _pending_input_source
                 if not op.surface.startswith("automation.")
@@ -1739,6 +1777,8 @@ class SessionActor:
                 item_id=identity.item_id,
                 output_index=identity.output_index,
                 provider_turn=identity.provider_turn,
+                native_provider=identity.native_provider,
+                provider_item=identity.provider_item,
             ),
         ]
 
@@ -1753,7 +1793,7 @@ class SessionActor:
         intent_lease_id: str | None = None,
         preceding_events: tuple[WorkActivityEvent | AnswerDocumentEvent, ...] = (),
     ) -> None:
-        await self._flush(run_id)
+        await self._persist_partial_text(run_id)
         if (
             isinstance(terminal, RunInterruptedEvent)
             and self._attachment_workspace is not None
@@ -1777,11 +1817,6 @@ class SessionActor:
                     thread_id=self.session_id,
                     turn_id=run_id,
                 )
-        self._assistant_delta_items_seen = {
-            identity
-            for identity in self._assistant_delta_items_seen
-            if identity[0] != run_id
-        }
         items: list[ModelRolloutItem] = []
         if isinstance(terminal, RunCompletedEvent):
             # The final body becomes public only with its typed model transcript
@@ -2182,6 +2217,9 @@ class SessionActor:
         )
 
     async def _run_tool_permission_continuation(self, op: ToolPermissionOp) -> None:
+        from vestry.runtime.turn_coordinator import InteractionPersistenceReceipt
+
+        persistence_receipt = InteractionPersistenceReceipt()
         run_id: str | None = None
         intent_lease_id: str | None = None
         turn_seq = 0
@@ -2304,6 +2342,7 @@ class SessionActor:
             )
             self._active_run_id = run_id
             with (
+                responses_transport_scope(self._responses_transport),
                 ledger_owner_scope(owner_id),
                 actor_timezone_scope(actor_tz),
                 command_request_scope(
@@ -2320,6 +2359,7 @@ class SessionActor:
                     answers=op.answers,
                     _intent_lease_id=intent_lease_id,
                     _sequence_start=turn_seq,
+                    _persistence_receipt=persistence_receipt,
                     _resolution_already_published=(
                         await self._has_persisted_tool_permission_resolution(op.call_id)
                     ),
@@ -2370,8 +2410,10 @@ class SessionActor:
                 finally:
                     await stream.aclose()
                 await self._flush(run_id)
-            if terminal_intent_action == "complete" and not (
-                await self._ensure_completed_interaction_persisted(run_id)
+            if (
+                terminal_intent_action == "complete"
+                and not persistence_receipt.persisted
+                and not await self._ensure_completed_interaction_persisted(run_id)
             ):
                 raise _InteractionPersistencePending(
                     "Completed interaction persistence is pending"
@@ -2511,71 +2553,70 @@ class SessionActor:
 
     # -- event persistence + fan-out ------------------------------------
 
+    def transient_notifications(self) -> tuple[dict[str, Any], ...]:
+        """Resident active text, captured once after a subscriber's durable replay.
+
+        Offsets let the same subscriber discard buffered deltas covered by this
+        snapshot without moving its durable replay cursor.
+        """
+        return tuple(
+            item.notification(self.session_id, text="".join(item.chunks), offset=0)
+            for item in self._transient_text.values()
+        )
+
     async def _enqueue_event(self, event: RuntimeStreamEvent) -> None:
-        is_realtime_persisted = event.event in _REALTIME_PERSISTED_EVENT_NAMES
-        assistant_identity = (
-            (event.run_id, event.item_id)
-            if isinstance(event, AssistantMessageDeltaEvent)
-            else None
-        )
-        is_first_assistant_delta = (
-            assistant_identity is not None
-            and assistant_identity not in self._assistant_delta_items_seen
-        )
-        if is_first_assistant_delta:
-            assert assistant_identity is not None
-            self._assistant_delta_items_seen.add(assistant_identity)
+        if isinstance(event, (AssistantMessageDeltaEvent, ReasoningDeltaEvent)):
+            item_id = (
+                event.item_id
+                if isinstance(event, AssistantMessageDeltaEvent)
+                else event.window_id
+            )
+            key = (event.run_id, item_id)
+            item = self._transient_text.get(key)
+            if item is None:
+                item = _TransientText(event=event)
+                self._transient_text[key] = item
+            offset = item.length
+            item.event = event
+            item.chunks.append(event.delta)
+            # Browser string offsets count UTF-16 code units, not code points.
+            item.length += len(event.delta.encode("utf-16-le")) // 2
+            self._broadcast(
+                item.notification(self.session_id, text=event.delta, offset=offset)
+            )
+            if isinstance(event, AssistantMessageDeltaEvent):
+                run_latency_registry.mark(event.run_id, "agent_message_broadcast")
+            return
+
+        if isinstance(event, ReasoningWindowCompletedEvent):
+            item = self._transient_text.get((event.run_id, event.window_id))
+            if item is not None:
+                event = event.model_copy(update={"text": "".join(item.chunks)})
         self._pending.append(event)
-        if is_first_assistant_delta:
-            # Persist the already-queued start and first visible bytes as one
-            # atomic batch. Subsequent deltas use the 20 ms window below.
-            await self._flush(event.run_id)
-            return
-        if is_realtime_persisted:
-            if len(self._pending) >= _REALTIME_PERSIST_BATCH_LIMIT:
-                await self._flush(event.run_id)
-            else:
-                self._schedule_realtime_flush(event.run_id)
-            return
-        # Structural state remains persist-before-deliver and also drains any
-        # earlier realtime batch, preserving replay order.
+        # Item/lifecycle facts remain durable before publication. Text deltas
+        # above are resident notifications, never database transactions.
         await self._flush(event.run_id)
 
-    def _schedule_realtime_flush(self, run_id: str) -> None:
-        if self._closed:
-            return
-        task = self._realtime_flush_task
-        if task is not None and not task.done():
-            return
-
-        async def _flush_after_window() -> None:
-            try:
-                await asyncio.sleep(_REALTIME_PERSIST_INTERVAL_SECONDS)
-                if self._realtime_flush_task is asyncio.current_task():
-                    self._realtime_flush_task = None
-                await self._flush(run_id)
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                logger.warning(
-                    "session_actor_realtime_flush_failed",
-                    session_id=self.session_id,
-                    run_id=run_id,
-                    error=str(exc),
-                )
-            finally:
-                if self._realtime_flush_task is asyncio.current_task():
-                    self._realtime_flush_task = None
-
-        self._realtime_flush_task = asyncio.create_task(
-            _flush_after_window(),
-            name=f"session-reasoning-flush-{self.session_id}",
-        )
+    async def _persist_partial_text(self, run_id: str) -> None:
+        """Keep interrupted/unclosed items as one full-text durable snapshot."""
+        keys = [key for key in self._transient_text if key[0] == run_id]
+        snapshots = [
+            self._transient_text[key].event.model_copy(
+                update={
+                    "delta": "".join(self._transient_text[key].chunks),
+                    "text_offset": 0,
+                }
+            )
+            for key in keys
+        ]
+        self._pending.extend(sorted(snapshots, key=lambda event: event.sequence))
+        for key in keys:
+            del self._transient_text[key]
+        await self._flush(run_id)
 
     async def _flush(self, run_id: str | None) -> None:
         if run_id is None:
             return
-        await self._stop_realtime_flush_and_wait()
         async with self._flush_lock:
             if not self._pending:
                 if self._pending_delivery:
@@ -2629,22 +2670,6 @@ class SessionActor:
                 session_id=self.session_id,
                 error=str(cause),
             )
-
-    async def _stop_realtime_flush_and_wait(self) -> None:
-        """Cancel and join the timer before another caller owns its batch."""
-
-        task = self._realtime_flush_task
-        if task is None:
-            return
-        current = asyncio.current_task()
-        if task is current:
-            self._realtime_flush_task = None
-            return
-        self._realtime_flush_task = None
-        if not task.done():
-            task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
 
     async def _deliver_records(self, records: list[ChatRunEventRecord]) -> None:
         observed: list[ChatRunEventRecord] = []
@@ -2716,6 +2741,18 @@ class SessionActor:
                             ):
                                 if not waiter.done():
                                     waiter.set_result(None)
+                    event_name = record.event.get("event")
+                    if event_name == "reasoning_window_completed":
+                        self._transient_text.pop(
+                            (record.run_id, record.event["window_id"]), None
+                        )
+                    elif event_name == "assistant_message" and (
+                        record.event.get("phase") == "commentary"
+                        or record.event.get("status") == "retracted"
+                    ):
+                        self._transient_text.pop(
+                            (record.run_id, record.event["item_id"]), None
+                        )
                     observed.append(record)
                 processed = {record.global_seq for record in records}
                 self._pending_delivery = [
@@ -3919,8 +3956,11 @@ class SessionManager:
             *maintenance,
             return_exceptions=True,
         )
-        failures = [result for result in results[:len(actors)]
-                    if isinstance(result, BaseException)]
+        failures = [
+            result
+            for result in results[: len(actors)]
+            if isinstance(result, BaseException)
+        ]
         if failures:
             raise SessionManagerCloseError(
                 f"{len(failures)} session(s) could not finish shutdown"

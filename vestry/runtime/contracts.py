@@ -1011,6 +1011,7 @@ class ReasoningDeltaEvent(RuntimeEventBase):
     provider_response_id: str | None = Field(default=None, min_length=1)
     chunk_seq: int = Field(ge=0)
     delta: PreservedText
+    text_offset: int | None = Field(default=None, ge=0)
     elapsed_ms: int | None = Field(
         default=None,
         ge=0,
@@ -1029,6 +1030,7 @@ class ReasoningWindowCompletedEvent(RuntimeEventBase):
     reasoning_tokens: int = Field(default=0, ge=0)
     finish_reason: str | None = Field(default=None, min_length=1)
     status: Literal["completed", "truncated", "error", "cancelled"]
+    text: PreservedText | None = None
 
 
 class AssistantMessageStartedEvent(RuntimeEventBase):
@@ -1050,6 +1052,7 @@ class AssistantMessageDeltaEvent(RuntimeEventBase):
     phase: AssistantMessagePhase | None
     output_index: int = Field(ge=0)
     delta: PreservedText
+    text_offset: int | None = Field(default=None, ge=0)
 
 
 class AssistantMessageEvent(RuntimeEventBase):
@@ -1084,6 +1087,8 @@ class FinalResponseIdentity(RuntimeModel):
     output_index: int = Field(ge=0)
     provider_turn: int = Field(ge=0)
     phase: Literal["final_answer"]
+    native_provider: str | None = None
+    provider_item: FrozenJsonObject | None = Field(default=None, repr=False)
 
     @model_serializer(mode="plain")
     def serialize_complete_identity(self) -> dict[str, JsonValue]:
@@ -1098,6 +1103,14 @@ class FinalResponseIdentity(RuntimeModel):
             **(
                 {"memory_citation": self.memory_citation.model_dump(mode="json")}
                 if self.memory_citation
+                else {}
+            ),
+            **(
+                {
+                    "native_provider": self.native_provider,
+                    "provider_item": thaw_json_value(self.provider_item),
+                }
+                if self.provider_item is not None
                 else {}
             ),
         }

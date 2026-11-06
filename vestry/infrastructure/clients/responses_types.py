@@ -304,6 +304,9 @@ class ResponseCompleted:
     # canonical answer or execute tool calls observed in that provider turn.
     # Keep this last so older positional producers retain their field mapping.
     terminal_status: Literal["completed", "incomplete"] = "completed"
+    # Native output is distinct from the verified/public answer projection.
+    # Keep opaque reasoning and provider item metadata for exact next-turn replay.
+    provider_output: tuple[Mapping[str, object], ...] = ()
 
 
 _ERROR_FINISH_REASONS = frozenset(

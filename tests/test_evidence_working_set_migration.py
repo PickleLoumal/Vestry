@@ -63,7 +63,7 @@ def test_upgrade_preserves_tool_execution_and_merges_visible_evidence():
     assert state.executed_tool_call_count == 1
     assert state.empty_response_count == 0
     assert "force_final_synthesis" not in upgraded["loop_state"]
-    assert state.response_items[0]["call_id"] == "write-once"
+    assert state.response_items[0].call_id == "write-once"
     assert upgraded["next_input"] == original["next_input"]
     assert json.dumps(original, sort_keys=True) == before
     assert "catalog_seen_evidence_ids" not in upgraded["loop_state"]
