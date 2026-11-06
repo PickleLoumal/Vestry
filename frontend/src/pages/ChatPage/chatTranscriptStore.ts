@@ -24,10 +24,10 @@ import {
 } from '@/shared/api/posthocVerification'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
 import type {
-  ToolExecutionGroup,
   FinancialMissionUpdatedEvent,
   RuntimeEnvelope,
   RuntimeStreamEvent,
+  ToolExecutionGroup,
 } from '@/shared/api/streaming'
 import type {
   CanonicalChatNotification,
@@ -40,8 +40,19 @@ import {
   materializedEvidenceFromToolOutput,
   parseAttributedAnswer,
 } from '@vestry/runtime-contracts'
-import { TranscriptSequences, type TranscriptSequenceRanges } from './transcriptSequences'
-import { type ChatPageAction, chatPageActions, chatPageReducer } from './chatPageReducer'
+import { projectPageMessage } from './chatMessageProjection'
+import {
+  type ChatPageAction,
+  chatPageActions,
+  chatPageReducer,
+  createChatHistoryDraft,
+  finishChatHistoryDraft,
+  getChatHistoryClientMessage,
+  getChatHistoryMessage,
+  getChatHistoryMessageIndex,
+  insertChatHistoryMessage,
+  updateMessageById,
+} from './chatPageReducer'
 import {
   THROTTLE_INTERVAL_MS,
   buildLoadingMessage,
@@ -55,6 +66,7 @@ import {
 } from './chatStreamUtils'
 import { type ChatMention, chatMentionFromPath } from './mentions/types'
 import type { ProposalGroupView } from './proposals/types'
+import { type TranscriptSequenceRanges, TranscriptSequences } from './transcriptSequences'
 import type {
   AnswerRevealOrigin,
   ChatMessage,
@@ -70,7 +82,15 @@ export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 7
 export type TranscriptHydrationSource = 'pending' | 'events'
 
 /** Immutable, view-facing slice exposed through `useSyncExternalStore`. */
+export interface ChatHistoryPagination {
+  beforeSequence: number | null
+  hasMore: boolean
+  isLoading: boolean
+  error: string | null
+}
+
 export interface ChatSessionSnapshot {
+  historyPagination: ChatHistoryPagination
   messages: ChatMessage[]
   /** Last provider-observed usage for this session's active context window. */
   contextWindowUsage: ContextWindowUsage | null
@@ -89,6 +109,7 @@ export interface ChatSessionSnapshot {
 }
 
 export const EMPTY_SESSION_SNAPSHOT: ChatSessionSnapshot = {
+  historyPagination: { beforeSequence: null, hasMore: false, isLoading: false, error: null },
   messages: [],
   contextWindowUsage: null,
   isProcessing: false,
@@ -330,6 +351,25 @@ export class ChatTranscriptStore {
   readonly projectionVersion = CHAT_TRANSCRIPT_PROJECTION_VERSION
   private readonly materializationEpoch = crypto.randomUUID()
   private materializationSequence = 0
+  private buildingReplay = false
+  private rows = new Map<
+    string,
+    {
+      order: number[]
+      byId: Map<number, ChatMessage>
+      positions: Map<number, number>
+      materialized: ChatMessage[] | null
+    }
+  >()
+  private fullSnapshots = new Map<
+    string,
+    { source: ChatSessionSnapshot; snapshot: ChatSessionSnapshot }
+  >()
+  private pageSnapshots = new Map<
+    string,
+    { source: ChatSessionSnapshot; snapshot: ChatSessionSnapshot }
+  >()
+  private pageChanges = new Map<string, Set<number> | null>()
   private snapshots = new Map<string, ChatSessionSnapshot>()
   private runtimes = new Map<string, SessionRuntime>()
   private listeners = new Set<() => void>()
@@ -385,13 +425,17 @@ export class ChatTranscriptStore {
 
   /** Notify only when this session's immutable snapshot changes. */
   subscribeSession = (sessionId: string, listener: () => void): (() => void) => {
-    let previous = this.getSnapshot(sessionId)
+    let previous = this.getInternalSnapshot(sessionId)
     const publish = () => {
-      const next = this.getSnapshot(sessionId)
+      const next = this.getInternalSnapshot(sessionId)
       if (Object.is(previous, next)) return
       previous = next
       listener()
     }
+    return this.listenSession(sessionId, publish)
+  }
+
+  private listenSession(sessionId: string, publish: () => void): () => void {
     let listeners = this.sessionListeners.get(sessionId)
     if (!listeners) {
       listeners = new Set()
@@ -414,10 +458,81 @@ export class ChatTranscriptStore {
     }
   }
 
-  getSnapshot = (sessionId: string): ChatSessionSnapshot =>
+  private getInternalSnapshot = (sessionId: string): ChatSessionSnapshot =>
     this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
 
+  /** Materialize only for consumers that explicitly need the entire history. */
+  getSnapshot = (sessionId: string): ChatSessionSnapshot => {
+    const source = this.getInternalSnapshot(sessionId)
+    if (source === EMPTY_SESSION_SNAPSHOT) return source
+    const cached = this.fullSnapshots.get(sessionId)
+    if (cached?.source === source) return cached.snapshot
+    const snapshot = { ...source }
+    this.fullSnapshots.set(sessionId, { source, snapshot })
+    return snapshot
+  }
+
+  /** Page metadata excludes streaming row content. Each visible row subscribes separately. */
+  getMessage = (sessionId: string, messageId: number): ChatMessage | undefined =>
+    this.buildingReplay
+      ? getChatHistoryMessage(this.getInternalSnapshot(sessionId).messages, messageId)
+      : this.rows.get(sessionId)?.byId.get(messageId)
+
+  subscribeMessage = (sessionId: string, messageId: number, listener: () => void): (() => void) => {
+    let previous = this.getMessage(sessionId, messageId)
+    return this.listenSession(sessionId, () => {
+      const next = this.getMessage(sessionId, messageId)
+      if (next === previous) return
+      previous = next
+      listener()
+    })
+  }
+
+  getPageSnapshot = (sessionId: string): ChatSessionSnapshot => {
+    const source = this.getInternalSnapshot(sessionId)
+    const cached = this.pageSnapshots.get(sessionId)
+    if (cached?.source === source) return cached.snapshot
+    const changes = this.pageChanges.get(sessionId)
+    const rows = this.rows.get(sessionId)
+    let messages = cached?.snapshot.messages
+    if (!messages || changes == null || messages.length !== (rows?.order.length ?? 0)) {
+      messages = rows ? rows.order.map((id) => projectPageMessage(rows.byId.get(id)!)) : []
+    } else if (changes.size > 0) {
+      for (const id of changes) {
+        const index = rows?.positions.get(id)
+        if (index === undefined) continue
+        const before = messages[index]
+        const next = projectPageMessage(rows!.byId.get(id)!, before)
+        if (next === before) continue
+        if (messages === cached?.snapshot.messages) messages = messages.slice()
+        messages[index] = next
+      }
+    }
+    const before = cached?.snapshot
+    const unchanged =
+      before &&
+      messages === before.messages &&
+      (Object.keys(source) as Array<keyof ChatSessionSnapshot>).every(
+        (key) => key === 'messages' || source[key] === before[key]
+      )
+    const snapshot = unchanged ? before : copySessionSnapshot(source, { messages })
+    this.pageSnapshots.set(sessionId, { source, snapshot })
+    this.pageChanges.set(sessionId, new Set())
+    return snapshot
+  }
+
+  subscribePage = (sessionId: string, listener: () => void): (() => void) => {
+    let previous = this.getPageSnapshot(sessionId)
+    return this.listenSession(sessionId, () => {
+      const next = this.getPageSnapshot(sessionId)
+      if (next === previous) return
+      previous = next
+      listener()
+    })
+  }
+
   private emit(): void {
+    if (this.buildingReplay) return
     const changedSessions = this.pendingSessions
     this.pendingSessions = new Set()
     // Keep the global observation contract (including synchronous checkpoint
@@ -449,9 +564,51 @@ export class ChatTranscriptStore {
     }
   }
 
-  private setSnapshot(sessionId: string, snapshot: ChatSessionSnapshot): void {
-    if (Object.is(this.snapshots.get(sessionId), snapshot)) return
-    this.snapshots.set(sessionId, snapshot)
+  private setSnapshot(
+    sessionId: string,
+    snapshot: ChatSessionSnapshot,
+    changedIds?: number[]
+  ): void {
+    let nextSnapshot = snapshot
+    const previous = this.snapshots.get(sessionId)
+    if (Object.is(previous, snapshot)) return
+    if (!this.buildingReplay) {
+      if (changedIds === undefined) {
+        const messages = snapshot.messages
+        const byId = new Map<number, ChatMessage>()
+        const positions = new Map<number, number>()
+        messages.forEach((row, index) => {
+          if (!byId.has(row.id)) {
+            byId.set(row.id, row)
+            positions.set(row.id, index)
+          }
+        })
+        this.rows.set(sessionId, {
+          order: messages.map((row) => row.id),
+          byId,
+          positions,
+          materialized: messages,
+        })
+        this.pageChanges.set(sessionId, null)
+      } else if (this.pageChanges.get(sessionId) !== null) {
+        const changes = this.pageChanges.get(sessionId) ?? new Set<number>()
+        for (const id of changedIds) changes.add(id)
+        this.pageChanges.set(sessionId, changes)
+      }
+      const rows = this.rows.get(sessionId)!
+      // Internal metadata owns a live view; the public getter copies it before
+      // returning, so already-returned arrays and rows remain immutable.
+      nextSnapshot = copySessionSnapshot(snapshot, {})
+      Object.defineProperty(nextSnapshot, 'messages', {
+        enumerable: true,
+        configurable: true,
+        get: () => {
+          rows.materialized ??= rows.order.map((id) => rows.byId.get(id)!)
+          return rows.materialized
+        },
+      })
+    }
+    this.snapshots.set(sessionId, nextSnapshot)
     const runtime = this.runtimes.get(sessionId)
     if (runtime)
       runtime.materializationId = `${this.materializationEpoch}:${++this.materializationSequence}`
@@ -496,7 +653,11 @@ export class ChatTranscriptStore {
     ) {
       return
     }
-    this.setSnapshot(sessionId, { ...current, ...partial })
+    this.setSnapshot(
+      sessionId,
+      copySessionSnapshot(current, partial),
+      'messages' in partial ? undefined : []
+    )
   }
 
   private touch(sessionId: string): void {
@@ -519,6 +680,10 @@ export class ChatTranscriptStore {
       this.lru = this.lru.filter((id) => id !== candidate)
       this.runtimes.delete(candidate)
       this.snapshots.delete(candidate)
+      this.rows.delete(candidate)
+      this.fullSnapshots.delete(candidate)
+      this.pageSnapshots.delete(candidate)
+      this.pageChanges.delete(candidate)
       this.pendingSessions.add(candidate)
       this.onEvict?.(candidate)
     }
@@ -542,21 +707,37 @@ export class ChatTranscriptStore {
 
   /** Apply a reducer action to a session's transcript (structural-sharing aware). */
   dispatch(sessionId: string, action: ChatPageAction): void {
-    const current = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
-    const nextMessages = chatPageReducer(current.messages, action)
-    if (nextMessages === current.messages) {
-      return
-    }
-    this.patch(sessionId, { messages: nextMessages })
-    this.emit()
+    if (this.reduce(sessionId, action)) this.emit()
   }
 
   private dispatchSilent(sessionId: string, action: ChatPageAction): void {
-    const current = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
-    const nextMessages = chatPageReducer(current.messages, action)
-    if (nextMessages !== current.messages) {
-      this.setSnapshot(sessionId, { ...current, messages: nextMessages })
+    this.reduce(sessionId, action)
+  }
+
+  private reduce(sessionId: string, action: ChatPageAction): boolean {
+    const current = this.getInternalSnapshot(sessionId)
+    const rows = this.rows.get(sessionId)
+    if (
+      !this.buildingReplay &&
+      rows &&
+      'messageId' in action &&
+      action.type !== 'remove_message' &&
+      action.type !== 'remove_loading_message'
+    ) {
+      const previous = rows.byId.get(action.messageId)
+      if (!previous) return false
+      const next = chatPageReducer([previous], action)[0]!
+      if (next === previous) return false
+      rows.byId.set(action.messageId, next)
+      rows.materialized = null
+      this.setSnapshot(sessionId, copySessionSnapshot(current, {}), [action.messageId])
+      return true
     }
+    const messages = current.messages
+    const next = chatPageReducer(messages, action)
+    if (next === messages) return false
+    this.setSnapshot(sessionId, copySessionSnapshot(current, { messages: next }))
+    return true
   }
 
   private makeThrottle(sessionId: string, loadingMessageId: number) {
@@ -870,8 +1051,9 @@ export class ChatTranscriptStore {
           item: Extract<RunTimelineItem, { kind: 'steering_user_message' }>
         }
       | undefined
-    for (let index = current.messages.length - 1; index >= 0 && !steeringMatch; index -= 1) {
-      const candidate = current.messages[index]
+    for (const candidate of activeRun
+      ? [getChatHistoryMessage(current.messages, activeRun.loadingMessageId)]
+      : []) {
       if (candidate?.role !== 'strategist') continue
       for (
         let itemIndex = (candidate.runTimeline?.length ?? 0) - 1;
@@ -910,38 +1092,25 @@ export class ChatTranscriptStore {
       return true
     }
     const clientId = message.item.clientId
-    const localMessageIndex = clientId
-      ? current.messages.findIndex((candidate) => candidate.clientUserMessageId === clientId)
-      : -1
-    if (localMessageIndex >= 0) {
-      const messages = [...current.messages]
-      const localMessage = messages[localMessageIndex]
-      if (localMessage) {
-        messages[localMessageIndex] = {
-          ...localMessage,
-          content: text || mentions.map((mention) => `@${mention.label_snapshot}`).join(' '),
-          mentions: mentions.length > 0 ? mentions : undefined,
-          images: images.length > 0 ? images : undefined,
-          files: files.length > 0 ? files : undefined,
-          interactionId: message.turnId,
-          timestamp,
-        }
-      }
-      if (activeRun?.requestId === item.clientId) {
-        activeRun.runId = message.turnId
-      }
-      this.patch(sessionId, {
-        messages,
-        ...(activeRun ? { activeRunId: message.turnId } : {}),
-      })
+    const localMessage = clientId
+      ? getChatHistoryClientMessage(current.messages, clientId)
+      : undefined
+    if (localMessage) {
+      const messages = updateMessageById(current.messages, localMessage.id, (row) => ({
+        ...row,
+        content: canonicalContent,
+        mentions: mentions.length > 0 ? mentions : undefined,
+        images: images.length > 0 ? images : undefined,
+        files: files.length > 0 ? files : undefined,
+        interactionId: message.turnId,
+        timestamp,
+      }))
+      if (activeRun?.requestId === item.clientId) activeRun.runId = message.turnId
+      this.patch(sessionId, { messages, ...(activeRun ? { activeRunId: message.turnId } : {}) })
       return true
     }
 
-    const isSteeringMessage =
-      activeRun?.userMessageId !== undefined ||
-      current.messages.some(
-        (candidate) => candidate.role === 'user' && candidate.interactionId === message.turnId
-      )
+    const isSteeringMessage = activeRun?.userMessageId !== undefined
     if (isSteeringMessage && activeRun) {
       this.dispatchSilent(
         sessionId,
@@ -975,21 +1144,10 @@ export class ChatTranscriptStore {
       interactionId: message.turnId,
       timestamp,
     }
-    let insertAt = -1
-    for (let index = current.messages.length - 1; index >= 0; index -= 1) {
-      const candidate = current.messages[index]
-      if (
-        candidate?.role === 'strategist' &&
-        (candidate.interactionId === message.turnId ||
-          (candidate.isLoading && candidate.id === runtime.activeRun?.loadingMessageId))
-      ) {
-        insertAt = index
-        break
-      }
-    }
-    const messages = [...current.messages]
-    if (insertAt >= 0) messages.splice(insertAt, 0, committed)
-    else messages.push(committed)
+    const loadingId = runtime.turnRows.get(message.turnId) ?? activeRun?.loadingMessageId
+    const insertAt =
+      loadingId === undefined ? undefined : getChatHistoryMessageIndex(current.messages, loadingId)
+    const messages = insertChatHistoryMessage(current.messages, committed, insertAt)
     if (activeRun) activeRun.userMessageId = messageId
     this.patch(sessionId, { messages })
     return true
@@ -1025,7 +1183,8 @@ export class ChatTranscriptStore {
   }
 
   completeReplay(sessionId: string, seq: number): void {
-    for (const _ of this.replaySteps(sessionId, seq)) {
+    for (const step of this.replaySteps(sessionId, seq)) {
+      void step
       /* synchronous reference path */
     }
   }
@@ -1065,10 +1224,11 @@ export class ChatTranscriptStore {
       pendingSessionState: source.pendingSessionState,
       sessionState: source.sessionState,
     })
-    staging.snapshots.set(sessionId, this.getSnapshot(sessionId))
+    staging.snapshots.set(sessionId, this.getInternalSnapshot(sessionId))
     let count = 0
     let deadline = performance.now() + 8
-    for (const _ of staging.replaySteps(sessionId, seq)) {
+    for (const step of staging.replaySteps(sessionId, seq)) {
+      void step
       if (++count < 200 && performance.now() < deadline) continue
       // A task boundary, rather than a microtask, allows input and painting.
       await new Promise<void>((resolve) => setTimeout(resolve, 0))
@@ -1116,13 +1276,14 @@ export class ChatTranscriptStore {
       // Warm reconnect (no `beginReplay`): any missed events were ingested live
       // onto the existing transcript — there is nothing to rebuild, and we must
       // NOT reset `messages` (that would wipe an optimistic in-flight turn).
-      if (this.getSnapshot(sessionId).historyError) {
+      if (this.getInternalSnapshot(sessionId).historyError) {
         this.patch(sessionId, { historyError: null })
         this.emit()
       }
       return
     }
     runtime.replaying = false
+    this.buildingReplay = true
     const frames = runtime.replayFrames.sort(
       (left, right) => transcriptFrameGlobalSeq(left) - transcriptFrameGlobalSeq(right)
     )
@@ -1139,7 +1300,7 @@ export class ChatTranscriptStore {
     runtime.turnRows.clear()
     runtime.detachedTurns.clear()
     this.patch(sessionId, {
-      messages: [],
+      messages: createChatHistoryDraft(),
       contextWindowUsage: null,
       historyReady: false,
       hydrationSource: 'events',
@@ -1205,6 +1366,9 @@ export class ChatTranscriptStore {
       latestAttentionGlobalSeq: replayAttentionSeq,
     })
     this.applyPendingSessionState(sessionId)
+    const replayMessages = finishChatHistoryDraft(this.getInternalSnapshot(sessionId).messages)
+    this.buildingReplay = false
+    this.patch(sessionId, { messages: replayMessages })
     this.emit()
   }
 
@@ -1246,6 +1410,10 @@ export class ChatTranscriptStore {
     }
     for (const sessionId of this.snapshots.keys()) this.pendingSessions.add(sessionId)
     this.snapshots.clear()
+    this.rows.clear()
+    this.fullSnapshots.clear()
+    this.pageSnapshots.clear()
+    this.pageChanges.clear()
     this.runtimes.clear()
     this.lru = []
     this.protectedSessionId = null
@@ -1351,10 +1519,54 @@ export class ChatTranscriptStore {
         this.patch(sessionId, { latestAttentionGlobalSeq: globalSeq })
       }
     }
-    const before = this.getSnapshot(sessionId)
+    const before = this.getInternalSnapshot(sessionId)
     runtime.currentSequence = globalSeq
     this.applyCanonicalSilent(sessionId, runtime, notification)
-    if (this.getSnapshot(sessionId) !== before) this.emit()
+    if (this.getInternalSnapshot(sessionId) !== before) this.emit()
+  }
+
+  /** Transient text belongs to its canonical item but never advances durable coverage. */
+  ingestTransientCanonical(sessionId: string, notification: ChatItemDeltaMessage): void {
+    const runtime = this.ensure(sessionId)
+    // The transport sends item snapshots first. A completed/missing item has no live sink.
+    if (runtime.replaying || runtime.activeRun?.runId !== notification.turnId) return
+    this.projectCanonicalDelta(sessionId, runtime, notification, 'live')
+  }
+
+  setHistoryPagination(sessionId: string, historyPagination: ChatHistoryPagination): void {
+    this.ensure(sessionId)
+    this.patch(sessionId, { historyPagination })
+    this.emit()
+  }
+
+  /** Fold an older page privately, then prepend without disturbing the live turn. */
+  async prependHistoryPage(
+    sessionId: string,
+    frames: ChatTranscriptFrame[],
+    sessionState: ChatSessionStateMessage
+  ): Promise<void> {
+    const staging = new ChatTranscriptStore()
+    staging.beginReplay(sessionId)
+    const staged = staging.ensure(sessionId)
+    staged.replayFrames = frames
+    staging.applySessionState(sessionId, { ...sessionState, active_turn_id: null })
+    await staging.completeReplayAsync(
+      sessionId,
+      Math.max(0, ...frames.map(transcriptFrameGlobalSeq))
+    )
+    const runtime = this.ensure(sessionId)
+    const snapshot = this.getInternalSnapshot(sessionId)
+    const presentTurns = new Set(snapshot.messages.map((row) => row.interactionId).filter(Boolean))
+    const older = staging
+      .getSnapshot(sessionId)
+      .messages.filter((row) => !row.interactionId || !presentTurns.has(row.interactionId))
+      .map((row) => ({ ...row, id: this.allocateMessageId(sessionId) }))
+    if (!older.length) return
+    for (const row of older)
+      if (row.role === 'strategist' && row.interactionId)
+        runtime.turnRows.set(row.interactionId, row.id)
+    this.patch(sessionId, { messages: [...older, ...snapshot.messages] })
+    this.emit()
   }
 
   exportReplica(sessionId: string): ChatTranscriptReplica {
@@ -1365,9 +1577,9 @@ export class ChatTranscriptStore {
     let activeRun: ChatTranscriptReplica['runtime']['activeRun'] = null
     if (runtime.activeRun) {
       const {
-        thinkingThrottle: _thinking,
-        timelineThrottle: _timeline,
-        answerThrottle: _answer,
+        thinkingThrottle: Thinking,
+        timelineThrottle: Timeline,
+        answerThrottle: Answer,
         ...state
       } = runtime.activeRun
       activeRun = state
@@ -1376,15 +1588,15 @@ export class ChatTranscriptStore {
       [...runtime.detachedTurns].map(([id, turn]) => {
         flushTurnThrottles(turn)
         const {
-          thinkingThrottle: _thinking,
-          timelineThrottle: _timeline,
-          answerThrottle: _answer,
+          thinkingThrottle: Thinking,
+          timelineThrottle: Timeline,
+          answerThrottle: Answer,
           ...state
         } = turn
         return [id, state] as const
       })
     )
-    const snapshot = this.getSnapshot(sessionId)
+    const snapshot = this.getInternalSnapshot(sessionId)
     return structuredClone({
       projectionVersion: this.projectionVersion,
       materializationId: runtime.materializationId,
@@ -1411,7 +1623,7 @@ export class ChatTranscriptStore {
     if (replica.projectionVersion !== this.projectionVersion) return false
     if (!replica.historyReady && !replica.snapshot.historyError) return true
     const runtime = this.ensure(sessionId)
-    const snapshot = this.getSnapshot(sessionId)
+    const snapshot = this.getInternalSnapshot(sessionId)
     if (replica.snapshot.historyError && snapshot.historyReady) {
       this.failReplay(sessionId, replica.snapshot.historyError, !replica.snapshot.isProcessing)
       return true
@@ -1424,18 +1636,6 @@ export class ChatTranscriptStore {
       runtime.activeRun?.runId === null
     )
       return true
-    if (
-      snapshot.messages.some((message) => {
-        if (!message.document) return false
-        const incoming = replica.snapshot.messages.find(
-          (row) => row.interactionId === message.interactionId && row.role === message.role
-        )
-        const revision = message.document.revision
-        const incomingRevision = incoming?.document?.revision ?? 0
-        return incomingRevision < revision
-      })
-    )
-      return true
     const alreadyRepresented = runtime.materializationId === replica.materializationId
     if (snapshot.historyReady && alreadyRepresented) {
       this.patch(sessionId, { historyError: null })
@@ -1444,6 +1644,23 @@ export class ChatTranscriptStore {
       }
       return true
     }
+    const incomingRows = new Map<string, ChatMessage>()
+    for (const row of replica.snapshot.messages) {
+      const key = `${row.interactionId}:${row.role}`
+      if (!incomingRows.has(key)) incomingRows.set(key, row)
+    }
+    if (
+      runtime.materializationId !== replica.materializationId &&
+      snapshot.messages.some((message) => {
+        if (!message.document) return false
+        const incoming = incomingRows.get(`${message.interactionId}:${message.role}`)
+        if (!incoming) return false
+        const revision = message.document.revision
+        const incomingRevision = incoming?.document?.revision ?? 0
+        return incomingRevision < revision
+      })
+    )
+      return true
     flushTurnThrottles(runtime.activeRun)
     const checkpoint = structuredClone(replica)
     try {
@@ -1462,6 +1679,41 @@ export class ChatTranscriptStore {
     } catch {
       return false
     }
+    const incomingTurns = new Set(checkpoint.snapshot.messages.map((row) => row.interactionId))
+    const firstIncomingTurn = snapshot.messages.findIndex((row) =>
+      incomingTurns.has(row.interactionId)
+    )
+    const olderLocal = firstIncomingTurn > 0 ? snapshot.messages.slice(0, firstIncomingTurn) : []
+    if (olderLocal.length) {
+      const localRows = new Map(
+        snapshot.messages.map((row) => [`${row.interactionId}:${row.role}`, row.id])
+      )
+      let nextId = Math.max(runtime.nextMessageId, checkpoint.runtime.nextMessageId)
+      const remapped = new Map<number, number>()
+      checkpoint.snapshot.messages = checkpoint.snapshot.messages.map((row) => {
+        const id = localRows.get(`${row.interactionId}:${row.role}`) ?? nextId++
+        remapped.set(row.id, id)
+        return { ...row, id }
+      })
+      for (const [turnId, id] of checkpoint.runtime.turnRows)
+        checkpoint.runtime.turnRows.set(turnId, remapped.get(id) ?? id)
+      for (const turn of [
+        ...checkpoint.runtime.detachedTurns.values(),
+        checkpoint.runtime.activeRun,
+      ]) {
+        if (!turn) continue
+        turn.loadingMessageId = remapped.get(turn.loadingMessageId) ?? turn.loadingMessageId
+        if (turn.userMessageId !== undefined)
+          turn.userMessageId = remapped.get(turn.userMessageId) ?? turn.userMessageId
+      }
+      checkpoint.runtime.nextMessageId = nextId
+      checkpoint.snapshot.messages = [...olderLocal, ...checkpoint.snapshot.messages]
+      for (const row of olderLocal)
+        if (row.role === 'strategist' && row.interactionId)
+          checkpoint.runtime.turnRows.set(row.interactionId, row.id)
+      checkpoint.snapshot.historyPagination = snapshot.historyPagination
+    }
+    checkpoint.snapshot.historyPagination ??= EMPTY_SESSION_SNAPSHOT.historyPagination
     Object.assign(runtime, checkpoint.runtime, {
       seenFrameKeys: new TranscriptSequences(checkpoint.runtime.seenFrameKeys),
       replaying: false,
@@ -1605,8 +1857,13 @@ export class ChatTranscriptStore {
         }
         run.canonicalItems.set(notification.item.id, cloneThreadItem(notification.item))
         if (notification.item.type !== 'userMessage') {
-          const projectedItem =
+          // The final item seals with document.plain_text; its following typed
+          // answer owns presentation. Keep an existing Markdown preview during
+          // that handoff, while the canonical item above accepts the full seal.
+          // Commentary/reasoning completions repair any missed transient suffix.
+          const presentationItem =
             notification.item.type === 'agentMessage' &&
+            notification.item.phase === 'final_answer' &&
             startedItem?.type === 'agentMessage' &&
             startedItem.text.length > 0
               ? { ...notification.item, text: startedItem.text }
@@ -1614,7 +1871,7 @@ export class ChatTranscriptStore {
           this.projectCanonicalItem(
             sessionId,
             runtime,
-            projectedItem,
+            presentationItem,
             notification.completedAtMs,
             answerRevealOrigin
           )
@@ -1641,8 +1898,8 @@ export class ChatTranscriptStore {
   }
 
   private restoreTimelineItemOrder(sessionId: string, run: ActiveTurn, itemId: string): void {
-    const snapshot = this.getSnapshot(sessionId)
-    const message = snapshot.messages.find((row) => row.id === run.loadingMessageId)
+    const snapshot = this.getInternalSnapshot(sessionId)
+    const message = getChatHistoryMessage(snapshot.messages, run.loadingMessageId)
     const timeline = message?.runTimeline
     const index = timeline?.findIndex((item) => 'itemId' in item && item.itemId === itemId) ?? -1
     const firstSequence = run.itemFirstSequence.get(itemId)
@@ -1657,9 +1914,10 @@ export class ChatTranscriptStore {
     const [item] = reordered.splice(index, 1)
     reordered.splice(earlier, 0, item!)
     this.patch(sessionId, {
-      messages: snapshot.messages.map((row) =>
-        row.id === run.loadingMessageId ? { ...row, runTimeline: reordered } : row
-      ),
+      messages: updateMessageById(snapshot.messages, run.loadingMessageId, (row) => ({
+        ...row,
+        runTimeline: reordered,
+      })),
     })
   }
 
@@ -1685,11 +1943,7 @@ export class ChatTranscriptStore {
       return runtime.activeRun
     }
     flushTurnThrottles(runtime.activeRun)
-    const existingRowId =
-      runtime.turnRows.get(turnId) ??
-      this.getSnapshot(sessionId).messages.find(
-        (row) => row.role === 'strategist' && row.interactionId === turnId
-      )?.id
+    const existingRowId = runtime.turnRows.get(turnId)
     const rows =
       existingRowId === undefined
         ? this.appendRemoteTurnRows(sessionId)
@@ -1732,9 +1986,7 @@ export class ChatTranscriptStore {
     const thinkingStartTime =
       typeof startedAt === 'number' && Number.isFinite(startedAt) ? startedAt * 1000 : null
     if (thinkingStartTime !== null) run.thinkingStartTime = thinkingStartTime
-    const message = this.getSnapshot(sessionId).messages.find(
-      (candidate) => candidate.id === run.loadingMessageId
-    )
+    const message = this.getMessage(sessionId, run.loadingMessageId)
     if (thinkingStartTime !== null && !message?.answerItemId) {
       this.dispatchSilent(
         sessionId,
@@ -1761,9 +2013,8 @@ export class ChatTranscriptStore {
     startedAt: number | null,
     durationMs: number | null
   ): void {
-    const message = (this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT).messages.find(
-      (candidate) => candidate.role === 'strategist' && candidate.interactionId === turnId
-    )
+    const rowId = this.runtimes.get(sessionId)?.turnRows.get(turnId)
+    const message = rowId === undefined ? undefined : this.getMessage(sessionId, rowId)
     if (!message) return
     this.dispatchSilent(
       sessionId,
@@ -2023,7 +2274,11 @@ export class ChatTranscriptStore {
     switch (notification.type) {
       case 'item/agentMessage/delta':
         if (previous.type !== 'agentMessage') return
-        previous.text += notification.delta ?? ''
+        previous.text = appendTextAtOffset(
+          previous.text,
+          notification.delta ?? '',
+          notification.textOffset
+        )
         this.projectCanonicalItem(sessionId, runtime, previous, null, answerRevealOrigin)
         return
       case 'item/reasoning/summaryPartAdded':
@@ -2039,8 +2294,11 @@ export class ChatTranscriptStore {
         return
       case 'item/reasoning/textDelta':
         if (previous.type !== 'reasoning') return
-        previous.content[notification.contentIndex ?? 0] =
-          (previous.content[notification.contentIndex ?? 0] ?? '') + (notification.delta ?? '')
+        previous.content[notification.contentIndex ?? 0] = appendTextAtOffset(
+          previous.content[notification.contentIndex ?? 0] ?? '',
+          notification.delta ?? '',
+          notification.textOffset
+        )
         this.projectCanonicalItem(sessionId, runtime, previous, null, answerRevealOrigin)
         return
       case 'item/commandExecution/outputDelta':
@@ -2338,9 +2596,7 @@ export class ChatTranscriptStore {
         run.answerThrottle.flush()
         const itemId = event.final_response_identity.item_id
         const startedItem = run.canonicalItems.get(itemId)
-        const currentMessage = this.getSnapshot(sessionId).messages.find(
-          (message) => message.id === run.loadingMessageId
-        )
+        const currentMessage = this.getMessage(sessionId, run.loadingMessageId)
         if (
           (startedItem &&
             (startedItem.type !== 'agentMessage' || startedItem.phase !== 'final_answer')) ||
@@ -2429,7 +2685,10 @@ export class ChatTranscriptStore {
         )
       }
     }
-    this.dispatchSilent(sessionId, chatPageActions.markStreamComplete(run.loadingMessageId, outcome))
+    this.dispatchSilent(
+      sessionId,
+      chatPageActions.markStreamComplete(run.loadingMessageId, outcome)
+    )
     if (run.runId) runtime.detachedTurns.delete(run.runId)
     runtime.activeRun = null
     this.patch(sessionId, {
@@ -2439,4 +2698,22 @@ export class ChatTranscriptStore {
     })
     if (emit) this.emit()
   }
+}
+
+/** Offset snapshots can overlap live deltas after reconnect or terminal persistence. */
+function appendTextAtOffset(previous: string, delta: string, offset?: number): string {
+  if (offset === undefined) return previous + delta
+  if (offset > previous.length || offset + delta.length <= previous.length) return previous
+  return previous + delta.slice(previous.length - offset)
+}
+
+/** Copy metadata without evaluating a lazy internal messages property. */
+function copySessionSnapshot(
+  source: ChatSessionSnapshot,
+  partial: Partial<ChatSessionSnapshot>
+): ChatSessionSnapshot {
+  const descriptors = Object.getOwnPropertyDescriptors(source)
+  for (const [key, value] of Object.entries(partial))
+    descriptors[key] = { value, writable: true, enumerable: true, configurable: true }
+  return Object.defineProperties({}, descriptors) as ChatSessionSnapshot
 }

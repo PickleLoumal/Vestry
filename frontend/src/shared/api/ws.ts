@@ -34,6 +34,11 @@ import { VESTRY_WS_SUBPROTOCOL, apiWebSocketUrl } from './websocket'
 export type ChatClientRequest =
   | {
       id: string | number
+      method: 'thread/turns/list'
+      params: { threadId: string; beforeSequence?: number; limit?: number }
+    }
+  | {
+      id: string | number
       method: 'vestry/subscribe'
       params: {
         sessionId: string
@@ -227,6 +232,8 @@ export interface ChatItemDeltaMessage {
   turnId: string
   itemId: string
   delta?: string
+  /** Absolute character offset for non-durable live text deltas. */
+  textOffset?: number
   summaryIndex?: number
   contentIndex?: number
   changes?: Record<string, unknown>[]
@@ -265,7 +272,7 @@ export interface ChatWsHandlers {
   /** Explicit Vestry product sidecar, never a main-transcript lifecycle event. */
   onSidecarEnvelope?: (envelope: RuntimeEnvelope) => void
   /** Highest canonical seq replayed; the live tail follows. */
-  onReplayComplete?: (seq: number) => void | Promise<void>
+  onReplayComplete?: (seq: number, history?: ChatHistoryPagination) => void | Promise<void>
   /** Session-state sidecar (visible Turn tip + mutable answer-state hydration). */
   onSessionState?: (message: SessionStateMessage) => void
   /** Codex item lifecycle notification used to commit pending steer input. */
@@ -276,6 +283,7 @@ export interface ChatWsHandlers {
   onThreadStarted?: (thread: Record<string, unknown>) => void
   /** The sole main-transcript input: one sequenced Codex v2 notification. */
   onCanonicalNotification?: (message: CanonicalChatNotification, globalSeq: number) => void
+  onTransientNotification?: (message: ChatItemDeltaMessage) => void
   onProtocolViolation?: (error: ProtocolViolation, runId: string | null, seq: number) => void
   onBootstrapError?: (error: ChatWsRequestError, retryable: boolean) => void
   onStatusChange?: (status: ChatWsStatus) => void
@@ -290,7 +298,7 @@ export interface SessionStateInteraction {
 }
 
 /**
- * Sidecar frame (VES-168 a-session-state). Sent right after `replay_complete`,
+ * Sidecar frame (VES-168 a-session-state). Sent before `replay_complete`,
  * carrying mutable metadata that does not live in the append-only event log:
  * the newest visible Turn, feedback votes, hydrated proposals, and verification.
  */
@@ -301,6 +309,37 @@ export interface SessionStateMessage {
   feedback_votes: Record<string, 1 | -1>
   interactions: SessionStateInteraction[]
 }
+
+export interface ChatHistoryPagination {
+  beforeSequence: number | null
+  hasMore: boolean
+}
+
+export interface ChatHistoryPage extends ChatHistoryPagination {
+  notifications: unknown[]
+  sessionState: Record<string, unknown>
+}
+
+export type ChatHistoryFrame =
+  | { kind: 'canonical'; notification: CanonicalChatNotification; globalSeq: number }
+  | { kind: 'sidecar'; envelope: RuntimeEnvelope }
+
+type ChatServerEnvelope = {
+  id?: string | number
+  method?: string
+  seq?: unknown
+  params?: unknown
+  result?: unknown
+  error?: unknown
+}
+
+export const parseChatSessionState = (params: Record<string, unknown>): SessionStateMessage => ({
+  session_id: typeof params.sessionId === 'string' ? params.sessionId : '',
+  active_tip_turn_id: typeof params.activeTipTurnId === 'string' ? params.activeTipTurnId : null,
+  active_turn_id: typeof params.activeTurnId === 'string' ? params.activeTurnId : null,
+  feedback_votes: isRecord(params.feedbackVotes) ? params.feedbackVotes as Record<string, 1 | -1> : {},
+  interactions: Array.isArray(params.interactions) ? params.interactions as SessionStateInteraction[] : [],
+})
 
 const MAX_BACKOFF_MS = 15_000
 const MAX_QUEUED_OPS = 512
@@ -539,7 +578,7 @@ export class ChatWsClient {
           this.sendNow(request)
         }
       }
-      const incoming: unknown[] = []
+      const incoming: ChatServerEnvelope[] = []
       let draining = false
       const drain = async () => {
         draining = true
@@ -578,7 +617,15 @@ export class ChatWsClient {
       }
       socket.onmessage = (raw) => {
         if (this.socket !== socket) return
-        incoming.push(raw.data)
+        const message = this.parseMessage(raw.data)
+        if (!message) return
+        // RPC correlation does not depend on transcript hydration. Canonical
+        // notifications retain their ordered publication queue below.
+        if (!message.method && (typeof message.id === 'string' || typeof message.id === 'number')) {
+          this.handleResponse(message)
+          return
+        }
+        incoming.push(message)
         if (!draining) void drain()
       }
       socket.onerror = () => {
@@ -650,36 +697,57 @@ export class ChatWsClient {
     })
   }
 
-  private handleMessage(data: unknown): void | Promise<void> {
+  private parseMessage(data: unknown): ChatServerEnvelope | null {
     if (typeof data !== 'string') {
       this.reportProtocolError(new ProtocolViolation('Non-text WebSocket message'))
-      return
+      return null
     }
-    let message: {
-      id?: string | number
-      method?: string
-      seq?: unknown
-      params?: unknown
-      result?: unknown
-      error?: unknown
-    }
+    let message: ChatServerEnvelope
     try {
       message = JSON.parse(data)
     } catch {
       // Do not attach the raw frame: it can contain conversation or financial data.
       this.reportProtocolError(new ProtocolViolation('Malformed WebSocket JSON'))
-      return
+      return null
     }
     if (!isRecord(message)) {
       this.reportProtocolError(new ProtocolViolation('WebSocket envelope must be an object'))
-      return
+      return null
     }
+    return message
+  }
+
+  private handleMessage(data: unknown): void | Promise<void> {
+    const message = isRecord(data) ? data as ChatServerEnvelope : this.parseMessage(data)
+    if (message) return this.handleEnvelope(message)
+  }
+
+  static parseHistoryNotifications(notifications: unknown[]): ChatHistoryFrame[] {
+    const frames: ChatHistoryFrame[] = []
+    const decoder = new ChatWsClient({
+      onCanonicalNotification: (notification, globalSeq) => frames.push({ kind: 'canonical', notification, globalSeq }),
+      onSidecarEnvelope: (envelope) => frames.push({ kind: 'sidecar', envelope }),
+      onProtocolViolation: (error) => { throw error },
+    })
+    for (const notification of notifications) {
+      if (!isRecord(notification)) throw new ProtocolViolation('Invalid history notification')
+      const previousCount = frames.length
+      decoder.handleMessage(notification)
+      if (frames.length !== previousCount + 1) throw new ProtocolViolation('Invalid history notification')
+    }
+    return frames
+  }
+
+  private handleEnvelope(message: ChatServerEnvelope): void | Promise<void> {
     const params =
       message.params && typeof message.params === 'object' && !Array.isArray(message.params)
         ? (message.params as Record<string, unknown>)
         : null
+    const transient = message.seq === undefined &&
+      (message.method === 'item/agentMessage/delta' || message.method === 'item/reasoning/textDelta') &&
+      Number.isSafeInteger(params?.textOffset) && Number(params?.textOffset) >= 0
     let durableSeq: number | null = null
-    if (message.method && !UNSEQUENCED_CONTROL_NOTIFICATION_METHODS.has(message.method)) {
+    if (message.method && !transient && !UNSEQUENCED_CONTROL_NOTIFICATION_METHODS.has(message.method)) {
       if (!Number.isSafeInteger(message.seq) || Number(message.seq) <= 0) {
         this.reportProtocolError(new ProtocolViolation('Missing or invalid durable sequence'), {
           method: message.method,
@@ -696,10 +764,10 @@ export class ChatWsClient {
         run_id: runId,
         seq: durableSeq,
       })
-      this.handlers.onProtocolViolation?.(
+      if (durableSeq !== null) this.handlers.onProtocolViolation?.(
         error,
         typeof runId === 'string' ? runId : null,
-        durableSeq as number
+        durableSeq
       )
     }
     switch (message.method) {
@@ -757,28 +825,20 @@ export class ChatWsClient {
         if (this.sessionId) {
           this.lastSeqBySession.set(this.sessionId, this.lastSeq)
         }
-        return this.handlers.onReplayComplete?.(this.lastSeq)
+        const history = typeof params?.hasMore === 'boolean' &&
+          (params.beforeSequence === null || (Number.isSafeInteger(params.beforeSequence) && Number(params.beforeSequence) > 0))
+          ? { beforeSequence: params.beforeSequence as number | null, hasMore: params.hasMore }
+          : undefined
+        return history
+          ? this.handlers.onReplayComplete?.(this.lastSeq, history)
+          : this.handlers.onReplayComplete?.(this.lastSeq)
       }
       case 'vestry/session/state':
         if (!params) {
           this.reportProtocolError(new ProtocolViolation(`Invalid ${message.method} contract`))
           return
         }
-        this.handlers.onSessionState?.({
-          session_id: typeof params.sessionId === 'string' ? params.sessionId : '',
-          active_tip_turn_id:
-            typeof params.activeTipTurnId === 'string' ? params.activeTipTurnId : null,
-          active_turn_id: typeof params.activeTurnId === 'string' ? params.activeTurnId : null,
-          feedback_votes:
-            params.feedbackVotes &&
-            typeof params.feedbackVotes === 'object' &&
-            !Array.isArray(params.feedbackVotes)
-              ? (params.feedbackVotes as Record<string, 1 | -1>)
-              : {},
-          interactions: Array.isArray(params.interactions)
-            ? (params.interactions as SessionStateInteraction[])
-            : [],
-        })
+        this.handlers.onSessionState?.(parseChatSessionState(params))
         return
       case 'thread/started': {
         if (!isRecord(params?.thread) || typeof params.thread.id !== 'string') {
@@ -908,20 +968,29 @@ export class ChatWsClient {
           reportCanonicalContractViolation(`Invalid ${message.method} contract`, params.turnId)
           return
         }
+        if (params.textOffset !== undefined &&
+          (!Number.isSafeInteger(params.textOffset) || Number(params.textOffset) < 0)) {
+          reportCanonicalContractViolation(`Invalid ${message.method} text offset`, params.turnId)
+          return
+        }
         const notification: ChatItemDeltaMessage = {
           type: message.method,
           threadId: params.threadId,
           turnId: params.turnId,
           itemId: params.itemId,
           ...(typeof params.delta === 'string' ? { delta: params.delta } : {}),
+          ...(typeof params.textOffset === 'number' ? { textOffset: params.textOffset } : {}),
           ...(typeof params.summaryIndex === 'number' ? { summaryIndex: params.summaryIndex } : {}),
           ...(typeof params.contentIndex === 'number' ? { contentIndex: params.contentIndex } : {}),
           ...(Array.isArray(params.changes)
             ? { changes: params.changes as Record<string, unknown>[] }
             : {}),
         }
-        this.commitDurableSequence(durableSeq as number)
-        this.handlers.onCanonicalNotification?.(notification, durableSeq as number)
+        if (transient) this.handlers.onTransientNotification?.(notification)
+        else {
+          this.commitDurableSequence(durableSeq as number)
+          this.handlers.onCanonicalNotification?.(notification, durableSeq as number)
+        }
         return
       }
       case 'error': {
@@ -947,6 +1016,10 @@ export class ChatWsClient {
       }
     }
 
+    this.handleResponse(message)
+  }
+
+  private handleResponse(message: ChatServerEnvelope): void {
     const requestId =
       typeof message.id === 'string' || typeof message.id === 'number' ? message.id : null
     if (requestId === null) {

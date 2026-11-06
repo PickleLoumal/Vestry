@@ -21,8 +21,37 @@ export function createMessageProjection<K extends keyof ChatMessage>(keys: reado
 }
 
 export function useMessageProjection<K extends keyof ChatMessage>(
-  messages: readonly ChatMessage[], keys: readonly K[]
+  messages: readonly ChatMessage[],
+  keys: readonly K[]
 ) {
   const select = useMemo(() => createMessageProjection(keys), [keys])
   return useMemo(() => select(messages), [select, messages])
+}
+
+/** Fields consumed by page-wide sources, approvals, turn navigation and composer.
+ * Streaming work text is owned by the subscribed message row. */
+export function projectPageMessage(message: ChatMessage, previous?: ChatMessage): ChatMessage {
+  const timeline = message.runTimeline?.filter(
+    (item) => item.kind !== 'thinking' && item.kind !== 'commentary'
+  )
+  const previousTimeline = previous?.runTimeline
+  const stableTimeline =
+    timeline &&
+    previousTimeline &&
+    timeline.length === previousTimeline.length &&
+    timeline.every((item, index) => item === previousTimeline[index])
+      ? previousTimeline
+      : timeline
+  const next: ChatMessage = {
+    ...message,
+    content: message.role === 'user' || message.streamComplete !== false ? message.content : '',
+    reasoningText: undefined,
+    thinkingSteps: undefined,
+    runTimeline: stableTimeline,
+    progress: undefined,
+  }
+  return previous &&
+    (Object.keys(next) as Array<keyof ChatMessage>).every((key) => next[key] === previous[key])
+    ? previous
+    : next
 }

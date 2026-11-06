@@ -139,8 +139,8 @@ const wsMocks = vi.hoisted(() => {
       this.handlers.onCanonicalNotification?.(message, globalSeq)
     }
 
-    replayComplete(seq = 0) {
-      return this.handlers.onReplayComplete?.(seq)
+    replayComplete(seq = 0, history?: { beforeSequence: number | null; hasMore: boolean }) {
+      return this.handlers.onReplayComplete?.(seq, history)
     }
 
     reconnecting() {
@@ -152,7 +152,11 @@ const wsMocks = vi.hoisted(() => {
   return { FakeChatWsClient }
 })
 
-vi.mock('@/shared/api/ws', () => ({
+vi.mock('@/shared/api/ws', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api/ws')>()
+  Object.assign(wsMocks.FakeChatWsClient, { parseHistoryNotifications: actual.ChatWsClient.parseHistoryNotifications })
+  return {
+  ...actual,
   // biome-ignore lint/style/useNamingConvention: mock must match exported class.
   ChatWsClient: wsMocks.FakeChatWsClient,
   // biome-ignore lint/style/useNamingConvention: mock must match exported class.
@@ -164,7 +168,8 @@ vi.mock('@/shared/api/ws', () => ({
       this.code = code
     }
   },
-}))
+  }
+})
 
 vi.mock('@/contexts/UserAuthContext', () => ({
   useUserAuth: () => ({ me: { id: 'user-1' }, status: 'authed' }),
@@ -227,6 +232,36 @@ const runInterrupted = (runId: string): RuntimeStreamEvent =>
   }) as RuntimeStreamEvent
 
 describe('ChatStreamProvider (event-sourced store)', () => {
+  it('loads an older history page through the owner without replaying live lifecycle effects', async () => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+    act(() => result.current.connect('session-1'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest?.connect).toHaveBeenCalled())
+    const client = wsMocks.FakeChatWsClient.latest!
+    await act(async () => { await client.replayComplete(100, { beforeSequence: 50, hasMore: true }) })
+    act(() => client.emitEnvelope(env(runStarted('live-turn'))))
+    const observe = vi.spyOn(result.current.turnQueue, 'observeTurnStarted')
+    const settle = vi.spyOn(result.current.turnQueue, 'settleForTransport')
+    const turn = { id: 'older-turn', items: [], itemsView: 'full', error: null, startedAt: 1, completedAt: 2, durationMs: 1000 }
+    client.request.mockResolvedValueOnce({
+      notifications: [
+        { method: 'turn/started', seq: 1, params: { threadId: 'session-1', turn: { ...turn, status: 'inProgress' } } },
+        { method: 'item/started', seq: 2, params: { threadId: 'session-1', turnId: 'older-turn', startedAtMs: 1,
+          item: { type: 'userMessage', id: 'older-user', clientId: null, content: [{ type: 'text', text: 'Earlier question' }] } } },
+        { method: 'turn/completed', seq: 3, params: { threadId: 'session-1', turn: { ...turn, status: 'completed' } } },
+      ],
+      sessionState: { sessionId: 'session-1', activeTurnId: null, feedbackVotes: {}, interactions: [] },
+      beforeSequence: 1, hasMore: false,
+    })
+    await act(async () => { await result.current.loadOlderHistory('session-1') })
+    expect(client.request).toHaveBeenCalledWith(expect.objectContaining({ method: 'thread/turns/list', params: { threadId: 'session-1', beforeSequence: 50 } }))
+    const snapshot = result.current.store.getSnapshot('session-1')
+    expect(snapshot.messages[0]?.content).toBe('Earlier question')
+    expect(snapshot.activeRunId).toBe('live-turn')
+    expect(snapshot.historyPagination).toEqual({ beforeSequence: 1, hasMore: false, isLoading: false, error: null })
+    expect(observe).not.toHaveBeenCalled()
+    expect(settle).not.toHaveBeenCalled()
+  })
+
   it.each([false, true])('validates a cross-window canonical answer before typed store ingest (malformed: %s)', (malformed) => {
     let receive: ((sessionId: string, frame: unknown) => void) | undefined
     vi.spyOn(ChatWindowCoordinator.prototype, 'subscribeFrames').mockImplementation(listener => {

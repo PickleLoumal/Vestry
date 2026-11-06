@@ -110,6 +110,80 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     vi.unstubAllGlobals()
   })
 
+  it.each(['result', 'error'] as const)('dispatches interrupt RPC %s while history publication is pending', async (kind) => {
+    let finish!: () => void
+    const onSessionState = vi.fn()
+    const client = new ChatWsClient({
+      onReplayComplete: () => new Promise<void>((resolve) => { finish = resolve }),
+      onSessionState,
+    })
+    await client.connect('s1')
+    const socket = lastSocket()!
+    socket.open()
+    socket.receive({ method: 'vestry/replay/completed', params: { seq: 10 } })
+    const request = client.request({ id: 'stop', method: 'turn/interrupt', params: { threadId: 's1', turnId: 'turn-1' } })
+    let settled = false
+    const observed = request.then(
+      () => { settled = true; return 'result' },
+      () => { settled = true; return 'error' }
+    )
+    socket.receive(kind === 'result'
+      ? { id: 'stop', result: {} }
+      : { id: 'stop', error: { code: -32600, message: 'no active turn to interrupt' } })
+    socket.receive({ method: 'vestry/session/state', params: { sessionId: 's1' } })
+    await flush()
+    expect(settled).toBe(true)
+    expect(await observed).toBe(kind)
+    expect(onSessionState).not.toHaveBeenCalled()
+    finish()
+    await flush()
+    expect(onSessionState).toHaveBeenCalledOnce()
+    client.close()
+  })
+
+  it('delivers transient offset deltas without advancing the durable cursor', async () => {
+    const onTransientNotification = vi.fn()
+    const onCanonicalNotification = vi.fn()
+    const client = new ChatWsClient({ onTransientNotification, onCanonicalNotification })
+    await client.connect('s1')
+    const socket = lastSocket()!
+    socket.open()
+    socket.receive({ method: 'vestry/replay/completed', params: { seq: 10 } })
+    socket.receive({ method: 'item/agentMessage/delta', params: { threadId: 's1', turnId: 'turn', itemId: 'answer', delta: 'text', textOffset: 0 } })
+    socket.receive({ method: 'item/reasoning/textDelta', params: { threadId: 's1', turnId: 'turn', itemId: 'reasoning', delta: 'thought', contentIndex: 0, textOffset: 0 } })
+    expect(onTransientNotification).toHaveBeenCalledTimes(2)
+    expect(onCanonicalNotification).not.toHaveBeenCalled()
+    expect(client.getLastSeq()).toBe(10)
+    socket.receive({ method: 'item/agentMessage/delta', seq: 11, params: { threadId: 's1', turnId: 'turn', itemId: 'answer', delta: 'old durable history', textOffset: 4 } })
+    expect(onCanonicalNotification).toHaveBeenCalledOnce()
+    expect(onCanonicalNotification).toHaveBeenLastCalledWith(expect.objectContaining({ textOffset: 4 }), 11)
+    expect(client.getLastSeq()).toBe(11)
+    client.close()
+  })
+
+  it('decodes older history through the canonical boundary without live lifecycle callbacks', () => {
+    const frames = ChatWsClient.parseHistoryNotifications([
+      { method: 'item/started', seq: 1, params: { threadId: 's1', turnId: 'turn', startedAtMs: 1, item: { type: 'userMessage', id: 'user', clientId: null, content: [{ type: 'text', text: 'past question' }] } } },
+      { method: 'item/agentMessage/delta', seq: 2, params: { threadId: 's1', turnId: 'turn', itemId: 'answer', delta: 'past answer' } },
+    ])
+    expect(frames).toHaveLength(2)
+    expect(frames[0]).toMatchObject({ kind: 'canonical', globalSeq: 1, notification: { type: 'item/started' } })
+    expect(() => ChatWsClient.parseHistoryNotifications([{ method: 'item/started', seq: 1, params: {} }])).toThrow()
+  })
+
+  it('passes cold history pagination metadata and leaves warm replay metadata absent', async () => {
+    const onReplayComplete = vi.fn()
+    const client = new ChatWsClient({ onReplayComplete })
+    await client.connect('s1')
+    const socket = lastSocket()!
+    socket.open()
+    socket.receive({ method: 'vestry/replay/completed', params: { seq: 100, beforeSequence: 25, hasMore: true } })
+    expect(onReplayComplete).toHaveBeenLastCalledWith(100, { beforeSequence: 25, hasMore: true })
+    socket.receive({ method: 'vestry/replay/completed', params: { seq: 105 } })
+    expect(onReplayComplete).toHaveBeenLastCalledWith(105)
+    client.close()
+  })
+
   it('orders live notifications behind asynchronous history publication', async () => {
     let finish!: () => void
     const onSessionState = vi.fn()

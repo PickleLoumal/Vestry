@@ -145,6 +145,8 @@ vi.mock('../useChatPageController', async () => {
         sessionId: 'session-a',
         sessionRefreshTrigger: 0,
         chatHistory: [],
+        historyPagination: { hasMore: false, beforeSequence: null, isLoading: false, error: null },
+        loadOlderHistory: vi.fn(),
         isProcessing: false,
         isEmptySession: true,
         isEditingMessage: false,

@@ -9,7 +9,7 @@
  * is mounted, so navigating away or switching sessions mid-turn no longer
  * drops thinking steps or freezes the run.
  *
- * Cold session → full canonical replay (`after_seq=0`). Warm sessions resume
+ * Cold session → bounded canonical history tail (`after_seq=0`). Warm sessions resume
  * from their durable cursor. Owner changes and reconnects cross the same replay
  * barrier before any forwarded mutation or queued follow-up can use transport.
  */
@@ -37,6 +37,9 @@ import { discardChatAttachments } from '@/shared/api/chatAttachments'
 import { safeParseRuntimeStreamEvent } from '@/shared/api/streaming'
 import {
   type ChatClientRequest,
+  type ChatHistoryPage,
+  type ChatItemDeltaMessage,
+  parseChatSessionState,
   type ChatTurnWire,
   ChatWsClient,
   type ChatWsHandlers,
@@ -56,6 +59,7 @@ export { useChatStream, useOptionalChatStream } from './chatStreamContext'
 
 type ChatOwnerIntent =
   | { kind: 'submit'; payload: ChatTurnSubmission }
+  | { kind: 'history-page'; payload: { beforeSequence: number } }
   | { kind: 'fork'; payload: { beforeTurnId?: string } }
   | { kind: 'interrupt'; payload: Record<string, never> }
   | { kind: 'steer-queued'; payload: { clientUserMessageId: string } }
@@ -77,6 +81,7 @@ type ChatThreadFrame =
       message: Parameters<ChatTranscriptStore['ingestCanonical']>[1]
       globalSeq: number
     }
+  | { kind: 'transient'; notification: ChatItemDeltaMessage }
   | { kind: 'sidecar'; envelope: Parameters<ChatTranscriptStore['ingestSidecarEnvelope']>[1] }
   | { kind: 'session-state'; message: Parameters<ChatTranscriptStore['applySessionState']>[1] }
   | { kind: 'replica'; replica: ChatTranscriptReplica }
@@ -193,10 +198,11 @@ export interface ChatStreamContextValue {
   /** The single observable input-queue state shared by transport and composer UI. */
   turnQueue: QueuedFollowUpsStore
   /**
-   * Bind the resident socket to a session. Cold sessions trigger a full replay
+   * Bind the resident socket to a session. Cold sessions load a bounded history tail
    * + rebuild; warm (cached) sessions resume the incremental tail.
    */
   connect: (sessionId: string) => void
+  loadOlderHistory: (sessionId: string) => Promise<void>
   submitTurn: (
     sessionId: string,
     submission: ChatTurnSubmission
@@ -413,6 +419,8 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
         const frame = rawFrame as ChatThreadFrame
         if (frame.kind === 'canonical') {
           store.ingestCanonical(sessionId, frame.message, frame.globalSeq)
+        } else if (frame.kind === 'transient') {
+          store.ingestTransientCanonical(sessionId, frame.notification)
         } else if (frame.kind === 'sidecar') {
           // BroadcastChannel structured clones are another external boundary.
           // WS events are validated by ChatWsClient before its callback below.
@@ -520,7 +528,15 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
           } satisfies ChatThreadFrame)
           if (message.type === 'item/agentMessage/delta') observeFirstAnswerPaint(message.turnId)
         },
-        onReplayComplete: async (seq) => {
+        onTransientNotification: (notification) => {
+          if (!windowCoordinatorRef.current.isOwner(sessionId)) return
+          storeRef.current?.ingestTransientCanonical(sessionId, notification)
+          windowCoordinatorRef.current.publishThreadFrame(sessionId, {
+            kind: 'transient', notification,
+          } satisfies ChatThreadFrame)
+          if (notification.type === 'item/agentMessage/delta') observeFirstAnswerPaint(notification.turnId)
+        },
+        onReplayComplete: async (seq, history) => {
           if (!windowCoordinatorRef.current.isOwner(sessionId)) return
           const activeStore = storeRef.current
           if (!activeStore) return
@@ -545,6 +561,9 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
           if (!replayCompleted) return
           if (storeRef.current !== activeStore || !windowCoordinatorRef.current.isOwner(sessionId))
             return
+          if (history) activeStore.setHistoryPagination(sessionId, {
+            ...history, isLoading: false, error: null,
+          })
           windowCoordinatorRef.current.publishThreadFrame(sessionId, {
             kind: 'replica',
             replica: activeStore.exportReplica(sessionId),
@@ -1295,6 +1314,11 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
       await waitForOwnerReplay(sessionId)
     }
     switch (intent.kind) {
+      case 'history-page':
+        return getOrCreateClient(sessionId).request<ChatHistoryPage>({
+          id: crypto.randomUUID(), method: 'thread/turns/list',
+          params: { threadId: sessionId, beforeSequence: intent.payload.beforeSequence },
+        })
       case 'submit':
         return submitTurnAsOwner(sessionId, intent.payload)
       case 'fork':
@@ -1329,6 +1353,30 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
     },
     []
   )
+
+  const loadOlderHistory = useCallback(async (sessionId: string): Promise<void> => {
+    const history = store.getSnapshot(sessionId).historyPagination
+    if (!history.hasMore || history.isLoading || history.beforeSequence === null) return
+    store.setHistoryPagination(sessionId, { ...history, isLoading: true, error: null })
+    try {
+      const page = await requestOwnerIntent<ChatHistoryPage>(sessionId, {
+        kind: 'history-page', payload: { beforeSequence: history.beforeSequence },
+      })
+      await store.prependHistoryPage(
+        sessionId,
+        ChatWsClient.parseHistoryNotifications(page.notifications),
+        parseChatSessionState(page.sessionState)
+      )
+      store.setHistoryPagination(sessionId, {
+        beforeSequence: page.beforeSequence, hasMore: page.hasMore, isLoading: false, error: null,
+      })
+    } catch (error) {
+      store.setHistoryPagination(sessionId, {
+        ...history, isLoading: false,
+        error: error instanceof Error ? error.message : 'Unable to load earlier messages.',
+      })
+    }
+  }, [requestOwnerIntent, store])
 
   const submitTurn = useCallback(
     (sessionId: string, submission: ChatTurnSubmission) =>
@@ -1462,6 +1510,7 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
       store,
       turnQueue: turnQueueRef.current,
       connect,
+      loadOlderHistory,
       submitTurn,
       forkThread,
       interruptTurn,
@@ -1479,6 +1528,7 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
       status,
       store,
       connect,
+      loadOlderHistory,
       submitTurn,
       forkThread,
       interruptTurn,
