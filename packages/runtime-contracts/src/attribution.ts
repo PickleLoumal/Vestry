@@ -629,7 +629,6 @@ export const DecimalExpressionFormulaRecordSchema = z
   .object({
     ...FormulaBaseShape,
     kind: z.literal('decimal_expression'),
-    input_evidence_ids: z.array(Id).min(1),
     expression: Id,
     evaluator_version: z.literal('decimal-expression-v1'),
     precision: z.number().int().min(1),

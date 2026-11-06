@@ -6,6 +6,7 @@ import openApiContract from '@/shared/api/openapi.json'
 import { RuntimeStreamEventSchema, safeParseRuntimeStreamEvent } from '@/shared/api/streaming'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import literalFrontiers from '@/test/fixtures/literalFrontierEvents.json'
+import constantFormula from '@/test/fixtures/constantFormula.json'
 import {
   AnswerBlockSchema,
   CanonicalLiteralSchema,
@@ -22,6 +23,12 @@ import {
 const digest = (value: string): string => bytesToHex(sha256(new TextEncoder().encode(value)))
 
 describe('typed answer runtime contract', () => {
+  it('accepts a constant decimal expression with the same input cardinality as the server', () => {
+    const formula = constantFormula
+    expect(FormulaRecordSchema.parse(formula)).toEqual(formula)
+    expect(FormulaRecordSchema.safeParse({ ...formula, expression: '' }).success).toBe(false)
+    expect(FormulaRecordSchema.safeParse({ ...formula, input_evidence_ids: [''] }).success).toBe(false)
+  })
   it('keeps identity and exact literal linkage strict when source text is empty', () => {
     const original = literalFrontiers[0].event
     expect(safeParseRuntimeStreamEvent(original).success).toBe(true)
