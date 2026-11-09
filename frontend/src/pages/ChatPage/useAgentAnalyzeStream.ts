@@ -133,7 +133,7 @@ export function useAgentAnalyzeStream({
   // A suggestion is a new intent, independent of any in-progress composer edit.
   const handleFollowUp = useCallback(
     (action: SuggestedAction) =>
-      sendTurn({ query: action.prompt, mentions: [], images: [], files: [] }, true),
+      sendTurn({ query: action.label, mentions: [], images: [], files: [] }, true),
     [sendTurn]
   )
 
