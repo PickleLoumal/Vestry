@@ -6,6 +6,7 @@
 !packages/runtime-contracts/**
 !packages/telemetry
 !packages/telemetry/sentry.ts
+!packages/telemetry/sentry-event-policy.ts
 !vestry
 !vestry/desktop
 !vestry/runtime
