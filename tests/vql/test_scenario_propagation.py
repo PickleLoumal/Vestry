@@ -10,6 +10,7 @@ from tests.vql.test_native_compounding import assumption
 from tests.vql.test_native_sources_postgres import replay
 from tests.vql.test_quantity_derivations import plan, quantities_engine
 from vestry.vql.catalog import Catalog
+from vestry.vql.observation_storage import observation_records
 
 
 @pytest.mark.parametrize(
@@ -113,7 +114,7 @@ async def test_scenario_survives_reduction_and_downstream_metric(expression):
         }
     )
     bundle = runtime.bundles[-1]
-    observations = {o["locator"]: o for o in bundle["observations"]}
+    observations = {o["locator"]: o for o in observation_records(bundle)}
     for item in bundle["items"].values():
         observation = observations[item["rows"][0]["cells"]["value"]]
         assert observation["scenario_id"] == "growth_scenario"
@@ -159,7 +160,7 @@ async def test_unit_conversion_retains_the_source_role_without_inventing_a_scena
     request["outputs"] = ["normalized"]
     await runtime.query(request)
     bundle = runtime.bundles[-1]
-    observations = {o["locator"]: o for o in bundle["observations"]}
+    observations = {o["locator"]: o for o in observation_records(bundle)}
     for row in bundle["items"]["normalized"]["rows"]:
         for field in ("amount", "equivalent", "converted"):
             observation = observations[row["cells"][field]]
@@ -209,7 +210,7 @@ async def test_scenario_survives_period_fx_and_window_composition():
         }
     )
     bundle = runtime.bundles[-1]
-    observations = {o["locator"]: o for o in bundle["observations"]}
+    observations = {o["locator"]: o for o in observation_records(bundle)}
     for row in bundle["items"]["converted"]["rows"]:
         for field in ("monthly", "hkd"):
             observation = observations[row["cells"][field]]

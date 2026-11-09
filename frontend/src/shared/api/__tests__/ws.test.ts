@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const captureError = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/telemetry', () => ({ captureTelemetryError: captureError }))
+vi.mock('@/lib/telemetry', () => ({ captureTelemetryError: captureError, recoverTelemetryFailure: vi.fn() }))
 
 vi.mock('@/lib/supabaseClient', () => ({
   getSupabaseAccessToken: vi.fn(async () => 'tok'),
@@ -77,7 +77,7 @@ describe('ChatWsClient canonical notifications', () => {
     client.close()
   })
 
-  it('reports repeated contract errors without the former development-only dedup gate', async () => {
+  it('forwards contract failures to the shared SDK policy with their frame locations', async () => {
     const client = new ChatWsClient()
     const socket = await drive(client)
     for (let seq = 1; seq <= 52; seq += 1) {
@@ -156,6 +156,49 @@ describe('ChatWsClient canonical notifications', () => {
     expect(captureError).toHaveBeenCalledOnce()
   })
 
+  it.each([false, true])('does not recapture backend bootstrap errors or their closure (retryable=%s)', async (retryable) => {
+    const onBootstrapError = vi.fn()
+    const client = new ChatWsClient({ onBootstrapError })
+    const socket = await drive(client)
+    const subscription = socket.sent[0] as { id: string }
+    socket.emit({
+      id: subscription.id,
+      error: {
+        code: -32603,
+        message: 'Chat session bootstrap failed',
+        data: { code: 'CHAT_BOOTSTRAP_FAILED', retryable },
+      },
+    })
+    await Promise.resolve()
+    await Promise.resolve()
+    socket.onclose?.({ code: 1011, wasClean: true })
+    expect(onBootstrapError).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'CHAT_BOOTSTRAP_FAILED' }), retryable
+    )
+    expect(captureError).not.toHaveBeenCalled()
+    client.close()
+  })
+
+  it('reports the original projection failure once with its cause and frame location', async () => {
+    const cause = new TypeError('Missing evidence record')
+    const error = new Error('Cannot restore answer', { cause })
+    const onBootstrapError = vi.fn()
+    const client = new ChatWsClient({
+      onReplayComplete: async () => { throw error },
+      onBootstrapError,
+    })
+    const socket = await drive(client)
+    socket.emit({ method: 'vestry/replay/completed', params: { seq: 10 } })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(captureError).toHaveBeenCalledExactlyOnceWith(error, 'chat_history_projection_failed', {
+      session_id: 'thread-1', request_id: expect.any(String), last_seq: 10, method: 'vestry/replay/completed', seq: undefined,
+    })
+    expect(onBootstrapError).toHaveBeenCalledWith(error, false)
+    expect(client.getLastSeq()).toBe(0)
+    expect(client.getStatus()).toBe('closed')
+  })
+
   it.each(['request', 'send'] as const)(
     'reports a socket write failure once through %s',
     async (path) => {
@@ -171,9 +214,7 @@ describe('ChatWsClient canonical notifications', () => {
         params: { threadId: 'thread-1', turnId: 'turn-1' },
       }
       if (path === 'request')
-        await expect(client.request(request)).rejects.toMatchObject({
-          code: 'TRANSPORT_SEND_FAILED',
-        })
+        await expect(client.request(request)).rejects.toBe(error)
       else expect(() => client.send(request)).toThrow(error)
       expect(captureError).toHaveBeenCalledExactlyOnceWith(error, 'chat_ws_send_failed', {
         session_id: 'thread-1',

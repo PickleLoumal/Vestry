@@ -6,6 +6,7 @@ on:
       - 'desktop/package-lock.json'
       - 'frontend/package-lock.json'
       - 'packages/runtime-contracts/package-lock.json'
+      - 'packages/telemetry/package-lock.json'
       - 'desktop/scripts/audit-package-lock.mjs'
       - '.github/workflows/dependency-audit.yml'
   schedule:
@@ -26,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [desktop, frontend, packages/runtime-contracts]
+        package: [desktop, frontend, packages/runtime-contracts, packages/telemetry]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6

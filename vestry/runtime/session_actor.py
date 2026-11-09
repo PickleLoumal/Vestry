@@ -54,10 +54,10 @@ from vestry.runtime.chat_turn_control import (
     ChatTurn,
     ChatTurnControl,
     ChatTurnControlError,
+    ChatTurnNeedsContinuation,
     InMemoryChatTurnControl,
     PostgresChatTurnControl,
     new_turn_id,
-    unfinished_turn_response_items,
 )
 from vestry.runtime.contracts import (
     AnswerDocumentEvent,
@@ -89,7 +89,7 @@ from vestry.runtime.loop.context import (
     TurnContextSnapshot,
 )
 from vestry.runtime.loop.event_stream import RunEventEmitter
-from vestry.runtime.loop.models import PendingTurnInput
+from vestry.runtime.loop.models import PendingTurnInput, SignalledPendingTurnInputSource
 from vestry.runtime.provider_transport import responses_transport_scope
 from vestry.runtime.run_latency import run_latency_registry
 from vestry.runtime.run_usage import run_usage_registry
@@ -479,6 +479,7 @@ class SessionActor:
         self._reconciliation_task: asyncio.Task[None] | None = None
         self._active_turn: asyncio.Task[None] | None = None
         self._active_run_id: str | None = None
+        self._pending_input_activity = asyncio.Event()
         self._handling_submission = False
         self._active_turn_finalizing = False
         self._deferred_turns: deque[_DeferredTurnStart] = deque()
@@ -1146,6 +1147,7 @@ class SessionActor:
             except BaseException:
                 await self._rollback_attachments(committed)
                 raise
+            self._pending_input_activity.set()
             return turn_id
         if executor_occupied:
             self._active_turn_finalizing = True
@@ -1239,13 +1241,15 @@ class SessionActor:
         self._assert_actor(op.actor)
         committed = await self._commit_attachments(op.input_items)
         try:
-            return await self._turn_control.steer(
+            turn_id = await self._turn_control.steer(
                 user_id=op.user_id,
                 thread_id=self.session_id,
                 expected_turn_id=op.expected_turn_id,
                 client_user_message_id=op.client_user_message_id,
                 input_items=op.input_items,
             )
+            self._pending_input_activity.set()
+            return turn_id
         except BaseException:
             await self._rollback_attachments(committed)
             raise
@@ -1543,6 +1547,17 @@ class SessionActor:
                 elif not self._closed:
                     self._schedule_continuation_recovery(0.05)
             raise
+        except ChatTurnNeedsContinuation:
+            # The atomic finish decision kept this turn active. Resume its last
+            # accepted frontier; completed tool receipts remain owned by this run.
+            if run_id is not None:
+                await self._flush(run_id)
+                await self._stop_intent_lease_heartbeat_and_wait()
+                await self._release_intent_checkpoint(
+                    run_id=run_id,
+                    lease_id=intent_lease_id,
+                )
+                self._schedule_continuation_recovery(0)
         except Exception as exc:
             logger.exception(
                 "session_actor_turn_failed",
@@ -1702,7 +1717,9 @@ class SessionActor:
             "_sequence_start": sequence_start,
             "_persistence_receipt": persistence_receipt,
             "_pending_input_source": (
-                _pending_input_source
+                SignalledPendingTurnInputSource(
+                    drain=_pending_input_source, activity=self._pending_input_activity
+                )
                 if not op.surface.startswith("automation.")
                 else None
             ),
@@ -1800,7 +1817,7 @@ class SessionActor:
             and self._active_run_id in (None, run_id)
         ):
             # Yielded analysis processes outlive their tool call. The actor's
-            # financial-write fence has released this turn; stop its session's
+            # turn has been cancelled; stop its session's
             # processes before publishing interruption or admitting another turn.
             await self._attachment_workspace.cancel_session(
                 owner_id=self.owner_user_id, session_id=self.session_id
@@ -1842,7 +1859,7 @@ class SessionActor:
                 events=events,
             )
             try:
-                checkpoint = await self._intent_store.read_checkpoint(
+                checkpoint = await self._intent_store.read_terminal_snapshot(
                     user_id=self.owner_user_id,
                     session_id=self.session_id,
                     run_id=run_id,
@@ -1856,26 +1873,32 @@ class SessionActor:
                 checkpoint = None
             internal_items = list(terminal.rollout_response_items)
             frontier = terminal.attribution_frontier
-            if checkpoint is not None and checkpoint.loop_state is not None:
-                internal_items = list(checkpoint.loop_state.response_items)
-                if checkpoint.attribution_snapshot is not None:
-                    frontier = checkpoint.attribution_snapshot
+            if checkpoint is not None:
+                internal_items = list(checkpoint.response_items)
+                if checkpoint.attribution_frontier is not None:
+                    frontier = checkpoint.attribution_frontier
             terminal = terminal.model_copy(update={"attribution_frontier": frontier})
-            items = unfinished_turn_response_items(
-                run_id=run_id,
-                query=provider_visible_query,
-                input_items=input_items,
-                committed_inputs=await self._turn_control.committed_inputs(
-                    user_id=self.owner_user_id,
-                    thread_id=self.session_id,
-                    turn_id=run_id,
-                ),
-                rollout=internal_items,
-                marker=(
-                    TURN_ABORTED_CONTEXT_MARKER
-                    if isinstance(terminal, RunInterruptedEvent)
-                    else TURN_FAILED_CONTEXT_MARKER
-                ),
+            items = [validate_response_item(item) for item in internal_items]
+            content = provider_message_content_from_chat_input(
+                input_items, fallback_text=provider_visible_query
+            )
+            if content:
+                items.insert(
+                    0,
+                    response_item_from_message(
+                        role="user", content=content, run_id=run_id
+                    ),
+                )
+            items.append(
+                response_item_from_message(
+                    role="user",
+                    content=(
+                        TURN_ABORTED_CONTEXT_MARKER
+                        if isinstance(terminal, RunInterruptedEvent)
+                        else TURN_FAILED_CONTEXT_MARKER
+                    ),
+                    run_id=run_id,
+                )
             )
         try:
             records = await self._turn_control.commit_terminal(
@@ -1891,12 +1914,13 @@ class SessionActor:
             if exc.code != "TURN_INTERRUPTED":
                 raise
             # The durable Stop latch won the lifecycle lock before publication.
-            # Reuse the existing cancellation cleanup, including write fences.
+            # Reuse the existing cancellation cleanup, including tool teardown.
             self._intent_cancel_requested_run_id = run_id
             raise asyncio.CancelledError from exc
         if self._active_run_id == run_id:
             self._active_turn_finalizing = True
         try:
+            await self._deliver_records(records)
             discard_approvals = getattr(
                 self._coordinator, "discard_tool_approvals_for_run", None
             )
@@ -1906,7 +1930,6 @@ class SessionActor:
                     run_id=run_id,
                     user_id=self.owner_user_id,
                 )
-            await self._deliver_records(records)
         except BaseException:
             # The terminal/raw rows are already durable. Re-run the one
             # idempotent canonical projector on this resident actor as well as
@@ -1997,24 +2020,15 @@ class SessionActor:
                 and target is not None
                 and not target.done()
             ):
-                # Financial writes own the cancellation safe point. The
-                # heartbeat observes the durable latch and cancels only after
-                # the current write frontier has committed.
-                lease_id = self._active_intent_lease_id
-                if lease_id is not None and await self._intent_store.cancellation_ready(
-                    user_id=self.owner_user_id,
-                    session_id=self.session_id,
-                    run_id=run_id,
-                    lease_id=lease_id,
+                # Submit cancellation immediately, as Codex does. Tool cleanup
+                # is joined before the actor publishes the interrupted terminal.
+                if (
+                    target.cancelling()
+                    or self._intent_cancel_requested_run_id == run_id
                 ):
-                    if (
-                        target.done()
-                        or target.cancelling()
-                        or self._intent_cancel_requested_run_id == run_id
-                    ):
-                        return
-                    self._intent_cancel_requested_run_id = run_id
-                    target.cancel()
+                    return
+                self._intent_cancel_requested_run_id = run_id
+                target.cancel()
             elif await self._intent_store.abandon_unclaimed_cancellation(
                 user_id=self.owner_user_id,
                 session_id=self.session_id,
@@ -3236,7 +3250,7 @@ class SessionActor:
                 while not self._closed:
                     await asyncio.sleep(1.0)
                     try:
-                        if await self._intent_store.cancellation_ready(
+                        if await self._intent_store.cancellation_requested(
                             user_id=self.owner_user_id,
                             session_id=self.session_id,
                             run_id=run_id,

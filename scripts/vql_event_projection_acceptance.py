@@ -8,9 +8,10 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from vestry.attribution.references import model_evidence_cell
 from tests.support.vql_projection import evidence_projection
+from vestry.attribution.references import model_evidence_cell
 from vestry.vql.activity import project_result_activity
+from vestry.vql.observation_storage import observation_records
 
 
 def byte_size(value):
@@ -65,7 +66,7 @@ def measure(path):
                 "model_with_repeated_markers_bytes": byte_size(previous_model),
                 "model_single_reference_bytes": byte_size(model),
                 "retained_source_nodes": len(source["sources"]),
-                "retained_observations": len(source["observations"]),
+                "retained_observations": len(observation_records(source)),
                 "retained_frontier_evidence": len(payload["evidence"]),
             }
         )

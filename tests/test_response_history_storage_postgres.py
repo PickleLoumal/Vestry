@@ -40,7 +40,7 @@ def checkpoint(*, frontier=1, count=1, window=None):
         frontier_index=frontier,
         next_input=[],
         tool_pool_request=tool_pool_request_payload(tools.request),
-        contract_snapshot=IntentContractSnapshot.create(
+        contract_snapshot=IntentContractSnapshot(
             system_prompt="system",
             active_user_request="Continue",
             tool_snapshot_id=tools.snapshot_id,

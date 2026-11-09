@@ -68,10 +68,17 @@ def evidence_ids_referenced_by_provider_input(
     require_resolved: bool = False,
 ) -> frozenset[str]:
     """Resolve only evidence refs already exposed by a bounded model projection."""
+    return evidence_ids_for_references(
+        snapshot, model_references_in(provider_input), require_resolved=require_resolved
+    )
 
-    references = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
+
+def evidence_ids_for_references(
+    snapshot, tokens, *, require_resolved=False, references=None
+) -> frozenset[str]:
+    references = references or ModelEvidenceReferenceIndex.from_snapshot(snapshot)
     selected = set()
-    for reference in model_references_in(provider_input):
+    for reference in tokens:
         item = references.evidence_for_reference(reference)
         if item is None:
             if require_resolved:

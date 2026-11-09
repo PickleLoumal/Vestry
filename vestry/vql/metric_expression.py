@@ -4,6 +4,7 @@ import ast
 import io
 import keyword
 import tokenize
+import unicodedata
 from dataclasses import dataclass
 
 from pydantic import BaseModel
@@ -95,7 +96,8 @@ def bind_expression(expression: str, *, source: str | None = None) -> MetricExpr
         names = {token.string for token in tokens if token.type == tokenize.NAME}
         encoded = {}
         for name in sorted(names):
-            if keyword.iskeyword(name):
+            # Python normalizes names during AST parsing; VQL keeps exact identities.
+            if keyword.iskeyword(name) or unicodedata.normalize("NFKC", name) != name:
                 alias = f"__vql_identifier_{len(encoded)}"
                 while alias in names:
                     alias += "_"

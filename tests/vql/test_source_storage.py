@@ -15,6 +15,7 @@ from vestry.attribution.source_snapshot import ToolResultProofRef, ToolResultSna
 from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.query_session import QuerySession, query_session_scope
 from vestry.vql.contracts import Program
+from vestry.vql.observation_storage import observation_records
 from vestry.vql.source_storage import (
     SOURCE_STORAGE_SCHEMA,
     restore_sources,
@@ -42,7 +43,7 @@ async def test_source_encoding_keeps_coordinates_and_arbitrary_json_lossless():
         {"queries": [{"name": "rows", "domain": "transaction"}]}
     )
     root = next(
-        o for o in bundle["observations"] if o["locator"] == "items.rows.result_id"
+        o for o in observation_records(bundle) if o["locator"] == "items.rows.result_id"
     )
     assert root["metadata"]["vql_result_locator"] == "items.rows"
     assert "vql_result" not in root["metadata"]

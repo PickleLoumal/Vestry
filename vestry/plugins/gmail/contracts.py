@@ -362,7 +362,7 @@ CATALOG = (
         "workspace. Supply its attachment_id or an exact filename from the "
         "message MIME parts. If neither is supplied, read the sole attachment; "
         "if selection is needed, return the available attachment identifiers. Returns "
-        "source_id for pdf_read and path for analysis_exec; does not "
+        "source_id for source references and path for analysis_exec; does not "
         "execute attachment content.",
     ),
     Capability(

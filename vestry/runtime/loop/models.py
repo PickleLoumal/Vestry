@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+import asyncio
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal, Protocol
@@ -224,6 +225,22 @@ class PendingTurnInputSource(Protocol):
     async def __call__(self) -> tuple[PendingTurnInput, ...]: ...
 
 
+@dataclass(slots=True)
+class SignalledPendingTurnInputSource:
+    """Notify sampling from the existing durable queue, independently of Stop."""
+
+    drain: Callable[[], Awaitable[tuple[PendingTurnInput, ...]]]
+    activity: asyncio.Event
+
+    async def __call__(self) -> tuple[PendingTurnInput, ...]:
+        # Clear before reading: arrivals during the read retain their wake-up.
+        self.activity.clear()
+        return await self.drain()
+
+    async def wait_for_input(self) -> None:
+        await self.activity.wait()
+
+
 @dataclass(frozen=True, slots=True)
 class TurnExecutionContext:
     """One immutable model/retrieval step view of the active turn.
@@ -268,9 +285,22 @@ class TurnExecutionContext:
 
 
 class FollowUpQuestion(SuggestedAction):
-    """An optional question the user can select as their next message."""
+    """A suggested next message; the wire kind does not require question syntax."""
 
     kind: Literal["question"]
+    label: str = Field(
+        min_length=1,
+        max_length=240,
+        description="The concise next message shown to the user, in their own voice.",
+    )
+    prompt: str = Field(
+        min_length=1,
+        max_length=4000,
+        description=(
+            "Copy label exactly. The displayed suggestion is the user's next "
+            "message; do not expand or rewrite it."
+        ),
+    )
 
 
 class ModelAnswer(BaseModel):
@@ -286,12 +316,33 @@ class ModelAnswer(BaseModel):
     suggested_actions: list[FollowUpQuestion] = Field(
         max_length=3,
         description=(
-            "Optional next-message questions about material unresolved findings "
-            "in the answer, ordered by value. Use [] when the request is resolved. "
-            "Write each label as a concrete question in the user's language and "
-            "perspective; prompt expresses that same question with context needed "
-            "for a future turn. These remain suggestions until the user selects one. "
-            "Compose this field after markdown."
+            "Compose related follow-ups after the complete markdown answer. "
+            "Their purpose is continued discovery: a satisfactory answer can "
+            "open further questions, not just end the conversation. Suggest up "
+            "to three distinct next messages using the user's request, the "
+            "answer, earlier exchanges and the evidence already available. "
+            "Help the user deepen their understanding, clarify an earlier "
+            "point, develop an idea further or discover a relevant new angle "
+            "they may not have thought to ask about. Follow-ups need not be "
+            "limited to unresolved findings or pending decisions. They can "
+            "build on a completed explanation or result. "
+            "Write each as a concise, natural message from the user to the "
+            "assistant in the user's language and tone, respecting their "
+            "latest corrections and constraints. A question or a direct request "
+            "is appropriate. The next turn continues this conversation, so "
+            "there is no need to repeat the background. "
+            "For example, an explanation of a mathematical problem can lead "
+            "to asking for another solution method, a graph or an exam "
+            "application. An explanation of how an answer engine differs from "
+            "a search engine can lead to comparing their suitability for "
+            "everyday searches. These illustrate related exploration, not "
+            "required categories or templates to insert into other topics. "
+            "Choose distinct, useful continuations rather than re-asking "
+            "answered questions or repeating completed work. Do not invent "
+            "user facts, preferences or answers to clarification questions. "
+            "Order by usefulness, strongest first. Suggestions are displayed "
+            "separately from the answer and only become a new user message "
+            "when selected."
         ),
     )
 

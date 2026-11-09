@@ -102,7 +102,7 @@ def sterile_environment(
 ) -> Mapping[str, str]:
     """Return the complete environment for one generated-command process."""
 
-    from vestry.analysis_runtime.pdf import native_environment, native_root
+    from vestry.analysis_runtime.native_runtime import native_environment, native_root
 
     pdf_root = native_root()
     path_entries = [

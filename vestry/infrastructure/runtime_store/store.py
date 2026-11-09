@@ -279,6 +279,14 @@ class RuntimeStore:
 
         async with self._connection() as conn, conn.transaction():
             await migrate_response_histories(conn)
+        from vestry.infrastructure.runtime_store.vql_observation_migration import (
+            migrate_vql_observations,
+        )
+
+        async with self._connection() as conn:
+            converted = await migrate_vql_observations(conn)
+        if converted:
+            logger.info("vql_observation_migration_completed", snapshot_count=converted)
         logger.info("runtime_store_initialized", dsn=self._dsn.split("@")[-1])
 
     async def _create_table_if_needed(self, conn: asyncpg.Connection) -> None:
@@ -1882,10 +1890,29 @@ class RuntimeStore:
                     }
         interaction_metadata = self._parse_jsonb(row.get("interaction_metadata"))
         raw_attribution = self._parse_jsonb(row.get("attribution"))
-        answer = self._attributed_answer_from_jsonb(
-            document_value=row.get("document"),
-            attribution_value=raw_attribution,
-        )
+        try:
+            answer = self._attributed_answer_from_jsonb(
+                document_value=row.get("document"),
+                attribution_value=raw_attribution,
+            )
+        except Exception as exc:
+            from vestry.infrastructure.failure_diagnostics import annotate_failure
+
+            annotate_failure(
+                exc,
+                operation="history.answer.read",
+                identity={
+                    "table": "rag_conversations",
+                    "record_id": row["id"],
+                    "session_id": row["session_id"],
+                    "user_id": row.get("user_id"),
+                },
+                inputs={
+                    "document_value": self._parse_jsonb(row.get("document")),
+                    "attribution_value": raw_attribution,
+                },
+            )
+            raise
         return Interaction(
             interaction_id=row["id"],
             session_id=row["session_id"],
@@ -2638,6 +2665,34 @@ class RuntimeStore:
                 session_id=session_id,
                 run_id=row["run_id"],
             )
+
+    async def load_tool_approval_cleanup(
+        self, *, session_id: str, run_id: str, user_id: str
+    ) -> list[dict[str, Any]]:
+        """Project discard inputs without restoring an executable continuation."""
+        async with self._connection() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT jsonb_build_object(
+                    'actor', snapshot->'actor',
+                    'call_id', call_id,
+                    'tool_pool_request', snapshot->'tool_pool_request',
+                    'calls', jsonb_build_array(jsonb_build_object(
+                        'call_id', call_id,
+                        'tool_ref', snapshot->'tool_ref',
+                        'effective_tool_name', snapshot->'effective_tool_name',
+                        'arguments', snapshot->'arguments'
+                    )) || COALESCE(snapshot->'deferred_calls', '[]'::jsonb)
+                ) AS cleanup
+                FROM rag_tool_continuations
+                WHERE user_id=$1 AND session_id=$2 AND run_id=$3
+                  AND status IN ('pending', 'resolved', 'claimed')
+                """,
+                user_id,
+                session_id,
+                run_id,
+            )
+        return [self._parse_jsonb(row["cleanup"]) for row in rows]
 
     async def list_tool_continuation_states(
         self,

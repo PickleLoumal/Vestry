@@ -1,9 +1,9 @@
 import * as Sentry from '@sentry/react'
+import { SentryEventPolicy } from '../../../packages/telemetry/sentry-event-policy'
 import {
   type DiagnosticAttachment,
   type DiagnosticUser,
   diagnosticValue,
-  enrichSentryEvent,
   parseDiagnosticUser,
 } from '../../../packages/telemetry/sentry'
 
@@ -11,6 +11,18 @@ const PREFERENCES_KEY = 'vestry_telemetry_preferences_v1'
 const INSTALLATION_ID_KEY = 'vestry_installation_id_v1'
 const PRIVACY_NOTICE_KEY = 'vestry_privacy_notice_v1'
 const MAX_RECENT_EVENTS = 20
+const sentryEventPolicy = new SentryEventPolicy({
+  read: () => localStorage.getItem('vestry_sentry_reported_v1'),
+  write: value => localStorage.setItem('vestry_sentry_reported_v1', value),
+})
+// Windows share localStorage; the native origin lock makes the first claim atomic.
+function withReportLock<T>(action: () => T): T | Promise<T> {
+  return navigator.locks ? navigator.locks.request('vestry-sentry-reports', action) : action()
+}
+
+export function recoverTelemetryFailure(errorCode: string, sessionId?: string): void {
+  void withReportLock(() => sentryEventPolicy.recovered(errorCode, sessionId))
+}
 const TELEMETRY_EVENT_NAMES = [
   'app_started',
   'app_ready',
@@ -251,6 +263,12 @@ function initializeSentry(): void {
     environment: import.meta.env.VITE_SENTRY_ENVIRONMENT || 'beta',
     release: import.meta.env.VITE_SENTRY_RELEASE || undefined,
     sampleRate: 1,
+    transport: options => Sentry.makeBrowserOfflineTransport()({
+      ...options,
+      flushAtStartup: true,
+      shouldStore: () => preferences.crashReports,
+      shouldSend: () => preferences.crashReports,
+    }),
     enableLogs: true,
     beforeSendLog: (log) => (preferences.crashReports ? log : null),
     maxBreadcrumbs: 100,
@@ -264,20 +282,23 @@ function initializeSentry(): void {
     tracesSampleRate: 0,
     beforeSend: (event, hint) => {
       if (!preferences.crashReports) return null
-      return enrichSentryEvent(
+      return withReportLock(() => sentryEventPolicy.beforeSend(
         event as unknown as Record<string, unknown>,
         hint
-      ) as unknown as typeof event
+      ) as unknown as typeof event | null)
     },
     integrations: (integrations) =>
-      // Consecutive failures with the same stack can belong to different
-      // requests. Keep each occurrence; Sentry groups them server-side.
+      // Our release-aware policy handles interleaved failures and recovery.
+      // SDK Dedupe would hide a recovered recurrence before beforeSend runs.
       integrations.filter(
         (integration) =>
           !['BrowserSession', 'Dedupe', 'EventFilters', 'InboundFilters'].includes(integration.name)
       ),
   })
   Sentry.setUser(diagnosticUser ?? { id: getInstallationId() })
+  Sentry.getClient()?.on('afterSendEvent', (event, response) => {
+    void withReportLock(() => sentryEventPolicy.afterSend(event, response))
+  })
   Sentry.setTags(
     Object.fromEntries(
       Object.entries(commonProperties).filter(
@@ -385,13 +406,6 @@ export function captureTelemetryError(
     captureContext: { tags, contexts: { operation: context } },
     ...(attachments.length ? { attachments } : {}),
   })
-  if (preferences.crashReports) {
-    Sentry.logger.error(`${errorCode}: ${error instanceof Error ? error.message : String(error)}`, {
-      ...tags,
-      event_id: eventId,
-      diagnostics: JSON.stringify(diagnosticValue(context)),
-    })
-  }
   return eventId
 }
 

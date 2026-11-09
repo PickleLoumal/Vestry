@@ -10,6 +10,7 @@ import pytest
 from tests.support.vql_database import relational_session
 from tests.support.vql_publication import NativeRuntime
 from vestry.analysis_runtime.ledger_bridge import LedgerExecutionBridge
+from vestry.vql.observation_storage import observation_records
 
 
 async def exchange(bridge, payload):
@@ -202,7 +203,7 @@ async def test_runtime_field_definitions_survive_real_bridge_factoring_and_reuse
         assert context["respect_ei_exclusion"] is True
         assert context["unit"] == ("HKD" if index % 2 == 0 else "USD")
         assert "definition" not in row["description"]
-    assert len(runtime.proofs[0].canonical_payload["observations"]) > 2000
+    assert len(observation_records(runtime.proofs[0].canonical_payload)) > 2000
 
 
 async def test_code_reuses_owned_result_before_tool_receipt_without_another_read():

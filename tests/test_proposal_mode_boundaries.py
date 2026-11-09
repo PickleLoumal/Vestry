@@ -42,7 +42,7 @@ async def test_mode_changes_apply_at_new_admission_and_revoke_old_auto_grants(
     await service.set_approval_mode(actor="user-1", mode=before)
     admitted = await executor.prepare_tool_pool(context.request, context.provider)
     snapshot = compile_tool_execution_snapshot(registry.registry, admitted)
-    contract = IntentContractSnapshot.create(
+    contract = IntentContractSnapshot(
         system_prompt="mode test",
         active_user_request=context.request.query,
         tool_snapshot_id=snapshot.snapshot_id,

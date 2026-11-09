@@ -1152,7 +1152,9 @@ class ArtifactEvent(RuntimeEventBase):
 class _FinancialMissionTerminalEvent(RuntimeEventBase):
     """Terminal event that may atomically carry its final Mission Board."""
 
-    attribution_frontier: SkipJsonSchema[AttributionRunSnapshot | None] = Field(
+    attribution_frontier: SkipJsonSchema[
+        AttributionRunSnapshot | dict[str, JsonValue] | None
+    ] = Field(
         default=None,
         exclude=True,
         repr=False,

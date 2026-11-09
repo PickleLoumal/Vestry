@@ -6382,7 +6382,8 @@ async def test_accepted_steer_after_proposal_can_execute_another_proposal() -> N
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
         "[proposal:grp-2]"
     ]
-    assert len(checkpoints) == 2
+    assert len(checkpoints) == 3
+    assert checkpoints[-1].previous_response_id == "resp-steered-answer"
     for checkpoint in checkpoints:
         assert "proposal_text_only_closeout" not in checkpoint.loop_state.to_payload()
 
@@ -7063,3 +7064,246 @@ async def test_native_items_keep_exact_provider_order_and_final_identity():
     )
     assert not any(item["type"] == "reasoning" for item in switched if "type" in item)
     assert "encrypted_content" not in repr(switched)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stale_notification", [False, True])
+async def test_steer_preempts_waiting_sampling_and_keeps_one_turn(stale_notification):
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        RuntimeCompleted,
+        RuntimeTextDelta,
+    )
+    from vestry.runtime.loop.models import (
+        PendingTurnInput,
+        SignalledPendingTurnInputSource,
+    )
+
+    entered = asyncio.Event()
+    cancelled = asyncio.Event()
+    activity = asyncio.Event()
+    empty_drained = asyncio.Event()
+    if stale_notification:
+        activity.set()
+    pending = []
+    calls = []
+
+    class Client:
+        async def create(self, **kwargs):
+            calls.append(kwargs)
+
+            async def stream():
+                if len(calls) == 1:
+                    entered.set()
+                    try:
+                        await asyncio.Event().wait()
+                    finally:
+                        cancelled.set()
+                for event in assistant_message_events("steered answer"):
+                    yield event
+                yield ResponseCompleted(response_id="after-steer", usage={})
+
+            return stream()
+
+    async def drain():
+        values = tuple(pending)
+        if not values:
+            empty_drained.set()
+        pending.clear()
+        return values
+
+    async def run():
+        return [
+            event
+            async for event in ModelToolLoop(client=Client()).run(
+                model="test",
+                input=[{"role": "user", "content": "original"}],
+                metadata={"run_id": "same-run"},
+                pending_input_source=SignalledPendingTurnInputSource(drain, activity),
+            )
+        ]
+
+    task = asyncio.create_task(run())
+    try:
+        await asyncio.wait_for(entered.wait(), 1)
+        if stale_notification:
+            await asyncio.wait_for(empty_drained.wait(), 1)
+            assert not cancelled.is_set()
+            assert len(calls) == 1
+        pending.append(
+            PendingTurnInput(
+                client_user_message_id="steer-1",
+                input=({"type": "text", "text": "amend"},),
+            )
+        )
+        activity.set()
+        events = await asyncio.wait_for(task, 2)
+        assert cancelled.is_set()
+        assert len(calls) == 2
+        assert calls[1]["input"][-1]["content"] == "amend"
+        assert [
+            event.text for event in events if isinstance(event, RuntimeTextDelta)
+        ] == ["steered answer"]
+        completed = [event for event in events if isinstance(event, RuntimeCompleted)]
+        assert len(completed) == 1
+        assert (
+            sum(
+                getattr(item, "client_user_message_id", None) == "steer-1"
+                for item in completed[0].response_items
+            )
+            == 1
+        )
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_final_frontier_resumes_late_steer_without_reexecuting_tools():
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeTextDelta
+    from vestry.runtime.loop.models import PendingTurnInput
+
+    runs = []
+
+    @_runtime_tool_handler
+    async def lookup(_arguments):
+        runs.append("lookup")
+        return {"ok": True}
+
+    client = _FakeResponsesClient(
+        [
+            [
+                ResponseToolCall(call_id="once", tool_name="lookup", arguments="{}"),
+                ResponseCompleted(response_id="tool-response", usage={}),
+            ],
+            [
+                *assistant_message_events("first answer"),
+                ResponseCompleted(response_id="first-final", usage={}),
+            ],
+            [
+                *assistant_message_events("amended answer"),
+                ResponseCompleted(response_id="second-final", usage={}),
+            ],
+        ]
+    )
+    pending = []
+    checkpoints = []
+
+    async def drain():
+        values = tuple(pending)
+        pending.clear()
+        return values
+
+    async def save(state):
+        checkpoints.append(state)
+
+    snapshot = _tool_snapshot({"lookup": lookup})
+    _ = [
+        event
+        async for event in ModelToolLoop(client=client, tool_registry=snapshot).run(
+            model="test",
+            input=[{"role": "user", "content": "lookup"}],
+            pending_input_source=drain,
+            frontier_checkpoint_sink=save,
+        )
+    ]
+    frontier = checkpoints[-1]
+    assert frontier.previous_response_id == "first-final"
+    pending.append(
+        PendingTurnInput(
+            client_user_message_id="late",
+            input=({"type": "text", "text": "late amendment"},),
+        )
+    )
+    events = [
+        event
+        async for event in ModelToolLoop(client=client, tool_registry=snapshot).run(
+            model="test",
+            input=frontier.next_input,
+            previous_response_id=frontier.previous_response_id,
+            resume_state=frontier.loop_state.to_payload(),
+            pending_input_source=drain,
+            frontier_checkpoint_sink=save,
+        )
+    ]
+    assert runs == ["lookup"]
+    assert client.create_calls[-1]["input"][-1]["content"] == "late amendment"
+    assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
+        "amended answer"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_stream_failure_after_provisional_tool_call_retries_before_write():
+    from vestry.orchestrator.tool_contract import (
+        ResourceClaim,
+        ToolCatalogSpec,
+        ToolDef,
+        ToolPermissionSpec,
+    )
+    from vestry.runtime.loop.model_loop import ModelToolLoop, ProviderRetryPolicy
+
+    runs = []
+
+    @_runtime_tool_handler
+    async def write(_arguments):
+        runs.append("write")
+        return {"ok": True}
+
+    class Client:
+        calls = 0
+
+        async def create(self, **_kwargs):
+            self.calls += 1
+            number = self.calls
+
+            async def stream():
+                if number <= 2:
+                    yield ResponseToolCall(
+                        call_id=f"call-{number}", tool_name="write", arguments="{}"
+                    )
+                    if number == 1:
+                        raise RuntimeError("stream closed")
+                else:
+                    for event in assistant_message_events("done"):
+                        yield event
+                yield ResponseCompleted(response_id=f"response-{number}", usage={})
+
+            return stream()
+
+    client = Client()
+    _ = [
+        event
+        async for event in ModelToolLoop(
+            client=client,
+            tool_registry=_tool_snapshot(
+                {"write": write},
+                tool_defs=(
+                    ToolDef(
+                        name="write",
+                        input_schema={"type": "object", "properties": {}},
+                        handler=write,
+                        description_builder="Write once",
+                        permissions=ToolPermissionSpec(
+                            check_permissions=lambda _context: "allow"
+                        ),
+                        catalog=ToolCatalogSpec(
+                            permission_class="write",
+                            resource_claims=(
+                                ResourceClaim("test", "fixture", "write"),
+                            ),
+                        ),
+                        runtime=ToolRuntimeSpec(
+                            execution_mode=ExecutionMode.EXTERNAL_WRITE
+                        ),
+                    ),
+                ),
+            ),
+            provider_retry_policy=ProviderRetryPolicy(
+                base_delay_seconds=0, max_delay_seconds=0
+            ),
+        ).run(model="test", input=[{"role": "user", "content": "write once"}])
+    ]
+    assert client.calls == 3
+    assert runs == ["write"]

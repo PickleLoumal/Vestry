@@ -18,16 +18,17 @@ from vestry.vql.sdk.ledger_client import query
 
 
 @pytest.mark.parametrize(
-    "text", ["first\nsecond", "first\r\nsecond", "[item] *name* & <data>"]
+    "text",
+    ["first\nsecond", "first\r\nsecond", "[item] *name* & <data>", "店名 | 活动", ""],
 )
 def test_source_display_survives_markdown_without_rewriting_the_value(text):
-    from vestry.attribution.anchors import value_anchor
     from vestry.attribution.contracts import (
         CanonicalLiteral,
         EvidenceDraft,
         LiteralSemanticKey,
     )
     from vestry.attribution.run import AttributionRun
+    from vestry.vql.results import result_cell
 
     run = AttributionRun.open(run_id="display", session_id="display")
     run.ingest_tool_result(
@@ -52,7 +53,14 @@ def test_source_display_survives_markdown_without_rewriting_the_value(text):
         ],
     )
     answer = AnswerAttributor.compile(
-        raw_markdown=value_anchor("v1", text), evidence=run.freeze()
+        raw_markdown=result_cell(
+            {
+                "display_value": text,
+                "literal": {"datatype": "string", "lexical_value": text},
+            },
+            "v1",
+        )["answer_token"],
+        evidence=run.freeze(),
     )
     assert answer.document.plain_text == text
     assert all(edge.bindings for edge in answer.attribution.edges)
@@ -114,13 +122,13 @@ async def test_selected_stdout_keeps_the_code_result_and_its_evidence(
             if cell.answer_token is not None
         ),
     }
-    # Literal names stay plain by contract, but retain their source in the host.
+    # Dates and literal text travel with the same source links as quantities.
     source_index = runtime.run.reference_index()
     for native_row, printed_row in zip(native_item["rows"], item["rows"], strict=True):
         for name, native_cell in native_row.items():
-            if native_cell.answer_token is None:
-                assert printed_row[name] == str(native_cell.value)
-                assert source_index.evidence_for_reference(native_cell.ref)
+            assert native_cell.answer_token is not None
+            assert printed_row[name] == native_cell.answer_token
+            assert source_index.evidence_for_reference(native_cell.ref)
     mapping = {
         ref: "v" + str(10000 + index) for index, ref in enumerate(sorted(references))
     }

@@ -335,6 +335,7 @@ jobs:
           npm ci --no-audit --no-fund --prefix desktop
           if [[ "${{ steps.notarization-resume.outputs.restored }}" != "true" ]]; then
             npm ci --no-audit --no-fund --prefix packages/runtime-contracts
+            npm ci --no-audit --no-fund --prefix packages/telemetry
             npm ci --no-audit --no-fund --legacy-peer-deps --prefix frontend
           else
             echo "Skipping frontend dependency install for restored signed application"
@@ -393,7 +394,7 @@ jobs:
           if [[ "${{ steps.desktop-runtime-cache.outputs.cache-hit }}" == "true" ]]; then
             npm run prepare:resources --prefix desktop -- --skip-python
           else
-            brew install poppler tesseract tesseract-lang
+            brew install micromamba
             npm run prepare:resources --prefix desktop
           fi
 

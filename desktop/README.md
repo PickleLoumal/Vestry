@@ -126,7 +126,7 @@ dev database escape hatch).
 ## Packaging
 
 ```bash
-brew install poppler tesseract tesseract-lang
+brew install micromamba
 npm run prepare:resources   # assembles resources/{backend,python,frontend,pg,.dylibs}
 npm run dist                # electron-builder → release/Vestry-<ver>-<arch>.dmg
 ```
@@ -139,14 +139,19 @@ into that tree, rebuilds the frontend in `local_app` mode, and rsyncs the
 backend source. Unused extensions, including vector, are removed. Everything ships in `Resources/` outside the asar so binaries
 stay executable.
 
-PDF support also ships `Resources/pdf`: Poppler, Tesseract, their relocated
-native libraries, Poppler CMaps, and English/simplified/traditional Chinese OCR
-data. End users do not need Homebrew. `prepare-pdf-runtime.py` records engine
-versions, source hashes and bundled file hashes in `manifest.json`; the normal
-desktop signer signs these native files. Runtime verification exercises text,
-tables, page rendering and scanned-page OCR. The original OpenAI PDF plugin
-skill is bundled under `vestry/runtime/skills/library/pdf/upstream.md` with its
-Vestry host binding in `SKILL.md`.
+PDF support ships `Resources/pdf` using the exact Poppler conda-forge package
+closure from OpenAI primary-runtime 26.1104.22356. `pdf-runtime-osx-arm64.lock`
+records artifact URLs and SHA-256; micromamba installs the explicit lock without
+solving dependencies. Relative wrappers match the upstream native runtime.
+The runtime cache key includes this lock. Host Homebrew PDF libraries are no
+longer copied into releases. The normal desktop signer signs native files;
+runtime verification exercises Python extraction and Poppler rendering,
+including a Chinese CMap page rendered through the existing PDFium CLI.
+The CJK choice is an explicit deviation: upstream Poppler retains its build
+CMap path after relocation. PDFium supplies its own CMaps; no automatic OCR
+or private PDF parser is introduced. The unchanged OpenAI PDF plugin lives in
+`vestry/runtime/skills/library/pdf/upstream.md`; its host binding uses
+`analysis_exec` and `view_image`.
 
 Release builds are signed with Developer ID, hardened-runtime enabled, and
 notarized. The `Desktop Beta` workflow fails closed when its signing,

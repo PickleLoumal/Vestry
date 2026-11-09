@@ -609,15 +609,7 @@ class AttributionRun:
         span_index = {span.span_id: span for span in snapshot.evidence_spans}
         source_index = {source.source_id: source for source in snapshot.sources}
         requested_ids = tuple(dict.fromkeys(evidence_ids))
-        import_ids = list(requested_ids)
-        import_id_set = set(import_ids)
-        index = 0
-        while index < len(import_ids):
-            for input_id in graph.inputs(import_ids[index]):
-                if input_id not in import_id_set:
-                    import_ids.append(input_id)
-                    import_id_set.add(input_id)
-            index += 1
+        import_ids = graph.closure(requested_ids)
 
         for evidence_id in import_ids:
             item = evidence_index.get(evidence_id)

@@ -8,6 +8,7 @@ from vql_acceptance import OUT, configure
 from vql_answer_acceptance import check_native_tables
 
 from vestry.ledger.db import session_scope as relational_session
+from vestry.vql.observation_storage import observation_records
 
 
 async def main():
@@ -124,7 +125,7 @@ async def main():
             "attach_ms": (attached_at - started) * 1000 - read_ms,
             "ingest_ms": (ingested_at - attached_at) * 1000,
             "freeze_ms": (frozen_at - ingested_at) * 1000,
-            "source_observations": len(bundle["observations"]),
+            "source_observations": len(observation_records(bundle)),
             "materialized_evidence": len(snapshot.evidence),
             "compile_ms": compile_ms,
             "total_ms": total_ms,

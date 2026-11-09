@@ -562,11 +562,15 @@ class EvidenceHandle(AttributionModel):
         return f"v{int(self.alias.removeprefix('e_'), 16)}"
 
     @classmethod
+    def alias_for_ordinal(cls, ordinal: int) -> str:
+        return f"e_{ordinal:020x}"
+
+    @classmethod
     def create(
         cls, *, ordinal: int, evidence_id: str, display_value: str
     ) -> EvidenceHandle:
         return cls(
-            alias=f"e_{ordinal:020x}",
+            alias=cls.alias_for_ordinal(ordinal),
             evidence_id=evidence_id,
             display_value=display_value,
         )

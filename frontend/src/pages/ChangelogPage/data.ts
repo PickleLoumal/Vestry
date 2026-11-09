@@ -7460,4 +7460,28 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.5.25',
+    'November 9, 2026',
+    ['Chat', 'Analysis', 'PDF', 'Desktop'],
+    'More responsive conversations and focused, source-linked answers',
+    'Stopping and updating an ongoing conversation requires less repeated work. Longer conversations reuse the sources needed for the next answer, while dates and text from financial analysis retain their source links alongside numbers. PDF work now uses the general analysis workspace and image tools.',
+    [
+      group('Highlights', [
+        item('Stop or refine an ongoing turn', 'Stop cancels the active task promptly, and an additional instruction can interrupt a waiting model response within the same turn. Completed actions stay in history, while unprocessed input is resolved consistently at the end of the turn.'),
+        item('Carry the relevant sources into the next answer', 'Long conversations load the dependencies of visible references and import historical evidence together, reducing repeated reads and copies while preserving source checks.'),
+        item('Keep dates and text connected to their sources', 'Selected analysis cells can retain source links in prose and lists. Focused tables use an explicitly selected result, so their displayed scope matches the underlying data.'),
+      ]),
+      group('Changed', [
+        item('One workspace for PDF analysis and images', 'PDF extraction, rendering and file creation use the general analysis workspace. The image tool displays generated pages and uploaded images, including the bundled rendering path for Chinese documents.'),
+        item('Explore with clearer follow-ups', 'Follow-up suggestions can develop a completed answer or explore a related question. Clicking a suggestion sends the message shown on screen.'),
+        item('Updated Plugins icon', 'The Plugins navigation icon uses the four-module design across light, dark and supported color modes.'),
+      ]),
+      group('Fixed', [
+        item('Preserve precise field names and resumable work', 'VQL expressions retain distinct Unicode field names. Interrupted work keeps its admitted execution contract when unrelated tool catalog entries change.'),
+        item('Diagnose failures without repeated reports', 'Opt-in diagnostics retain the original failure and credential-filtered reproduction inputs. Repeated reports of the same failure are consolidated, with reporting restored after recovery or a failed delivery.'),
+        item('Match the actual macOS requirement', 'Desktop helper build targets follow the bundled Electron version instead of a separate hard-coded minimum.'),
+      ]),
+    ]
+  ),
 ]

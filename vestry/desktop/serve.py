@@ -70,6 +70,10 @@ def _init_sentry() -> None:
     from sentry_sdk.integrations.logging import LoggingIntegration
     from sentry_sdk.scrubber import EventScrubber
 
+    from vestry.infrastructure.sentry_event_policy import (
+        ReportingHttpTransport,
+        before_send,
+    )
     from vestry.infrastructure.sentry_telemetry import (
         authorize_sentry_log,
         sample_runtime_trace,
@@ -77,6 +81,7 @@ def _init_sentry() -> None:
 
     sentry_sdk.init(
         dsn=dsn,
+        transport=ReportingHttpTransport,
         environment=os.environ.get("SENTRY_ENVIRONMENT", "beta"),
         release=os.environ.get("SENTRY_RELEASE") or None,
         # Recovered provider failures and runtime degradations are warnings.
@@ -97,7 +102,7 @@ def _init_sentry() -> None:
         max_request_body_size="always",
         max_breadcrumbs=100,
         max_value_length=16384,
-        before_send=enrich_sentry_event,
+        before_send=before_send,
         before_breadcrumb=structure_sentry_breadcrumb,
         before_send_transaction=enrich_sentry_event,
         before_send_log=authorize_sentry_log,

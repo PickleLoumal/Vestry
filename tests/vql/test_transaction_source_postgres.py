@@ -19,6 +19,7 @@ from tests.vql.test_transaction_batch_postgres import payload, write
 from vestry.application.services.vql import build_domain_engine
 from vestry.ledger.db import initialize_ledger_engine
 from vestry.ledger.repositories.category import LedgerCategoryRepository
+from vestry.vql.observation_storage import observation_records
 
 
 async def test_reconciliation_exposes_contra_identity_without_inferring_from_names(
@@ -59,7 +60,7 @@ async def test_reconciliation_exposes_contra_identity_without_inferring_from_nam
     assert row[f"{contra}_account_linked_account_id"] == card_case["card"]
     amount = next(
         o
-        for o in bundle["observations"]
+        for o in observation_records(bundle)
         if o["locator"].endswith(".amount") and o.get("numeric_value") is not None
     )
     assert amount["metadata"][f"{contra}_account_is_system"] is True

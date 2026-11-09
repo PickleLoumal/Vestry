@@ -206,7 +206,7 @@ async def test_actual_provider_use_records_once_and_snapshot_keeps_old_revision(
 
     p = release(1).prompts[0]
     reference = f"{p.prompt_id}:1:{p.digest}"
-    contract = IntentContractSnapshot.create(
+    contract = IntentContractSnapshot(
         system_prompt=p.text,
         active_user_request="test",
         tool_snapshot_id="sha256:" + "1" * 64,

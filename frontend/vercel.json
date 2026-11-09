@@ -1,6 +1,6 @@
 {
   "framework": "vite",
-  "installCommand": "npm ci --prefix ../packages/runtime-contracts && npm ci --legacy-peer-deps",
+  "installCommand": "npm ci --prefix ../packages/runtime-contracts && npm ci --prefix ../packages/telemetry && npm ci --legacy-peer-deps",
   "buildCommand": "npm run build:public",
   "outputDirectory": "dist",
   "ignoreCommand": "node scripts/ignore-build.mjs",

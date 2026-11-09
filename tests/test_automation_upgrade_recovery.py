@@ -67,13 +67,13 @@ def snapshots(reader):
 
 
 def contract(snapshot):
-    return IntentContractSnapshot.create(
+    return IntentContractSnapshot(
         system_prompt="Original prompt\n",
         active_user_request="Original request\n",
         provider="deepseek",
         provider_model="deepseek-v4-pro",
         tool_snapshot_id=snapshot.snapshot_id,
-        automation_resume_contract_id=snapshot.automation_resume_contract_id,
+        resume_contract_id=snapshot.resume_contract_id,
     )
 
 
@@ -88,14 +88,14 @@ def resume(saved, snapshot, **changes):
         ),
         intent_payload={"contract_snapshot": saved.model_dump(mode="json")},
         tool_snapshot_id=snapshot.snapshot_id,
-        automation_resume_contract_id=snapshot.automation_resume_contract_id,
+        resume_contract_id=snapshot.resume_contract_id,
     )
 
 
 def test_unrelated_catalog_upgrade_preserves_automation_contract():
     old, new = snapshots(Reader())
     assert old.snapshot_id != new.snapshot_id
-    assert old.automation_resume_contract_id == new.automation_resume_contract_id
+    assert old.resume_contract_id == new.resume_contract_id
     saved = contract(old)
     restored = resume(saved, new)
     assert restored.tool_snapshot_id == new.snapshot_id
@@ -158,7 +158,7 @@ def test_compatible_tools_never_override_request_or_provider(change):
 def test_legacy_checkpoint_requires_original_snapshot():
     old, new = snapshots(Reader())
     payload = contract(old).model_dump(mode="json")
-    payload.pop("automation_resume_contract_id")
+    payload.pop("resume_contract_id")
     legacy = IntentContractSnapshot.model_validate(payload)
     assert resume(legacy, old) == legacy
     with pytest.raises(AttributionContractError):
@@ -227,8 +227,8 @@ async def test_committed_tool_frontier_resumes_after_upgrade_without_reexecution
             pass
     saved = store.checkpoint
     assert (
-        saved.contract_snapshot.automation_resume_contract_id
-        == old.automation_resume_contract_id
+        saved.contract_snapshot.resume_contract_id
+        == old.resume_contract_id
     )
     restored = resume(saved.contract_snapshot, new)
     assert restored.tool_snapshot_id == new.snapshot_id
@@ -272,6 +272,6 @@ def test_searchable_admitted_tool_change_is_incompatible_even_without_wire_chang
         request,
     )
     assert before.provider_tools() == after.provider_tools()
-    assert before.automation_resume_contract_id != after.automation_resume_contract_id
+    assert before.resume_contract_id != after.resume_contract_id
     with pytest.raises(AttributionContractError):
         resume(contract(before), after)

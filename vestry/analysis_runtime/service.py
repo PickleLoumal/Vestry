@@ -7,6 +7,7 @@ import contextlib
 import hashlib
 import importlib.metadata
 import importlib.util
+import io
 import os
 import secrets
 import shutil
@@ -35,6 +36,7 @@ from vestry.analysis_runtime.contracts import (
     AnalysisStatus,
     AnalysisStoredArtifact,
     AnalysisWorkspaceFile,
+    AnalysisWorkspaceScope,
     AnalysisWriteRequest,
     analysis_data_manifest_sha256,
     analysis_published_output_sha256,
@@ -79,8 +81,13 @@ class AnalysisWorkspaceExecutor(Protocol):
         self, *, owner_id: str, session_id: str, request: dict
     ) -> dict: ...
 
-    async def read_pdf(
-        self, *, owner_id: str, session_id: str, request: dict
+    async def view_image(
+        self,
+        *,
+        owner_id: str,
+        session_id: str,
+        workspace_scope: AnalysisWorkspaceScope,
+        request: dict,
     ) -> dict: ...
 
     @property
@@ -279,7 +286,7 @@ class AnalysisWorkspaceService:
                     environment["PYTHONPATH"] = os.pathsep.join(
                         map(str, (spreadsheet_sdk, sdk_root, *library_roots))
                     )
-                from vestry.analysis_runtime.pdf import native_root
+                from vestry.analysis_runtime.native_runtime import native_root
 
                 if pdf_root := native_root():
                     read_roots = (*read_roots, pdf_root)
@@ -633,80 +640,103 @@ class AnalysisWorkspaceService:
 
         return await asyncio.to_thread(extract)
 
-    async def read_pdf(self, *, owner_id: str, session_id: str, request: dict) -> dict:
-        from vestry.analysis_runtime.pdf import PdfRequest, read_pdf, run_pdf_work
-
-        selection = PdfRequest.model_validate(request)
-        opened = await self._open_document_source(
-            owner_id=owner_id,
-            session_id=session_id,
-            source_id=selection.source_id,
-        )
-        if opened is None:
-            raise FileNotFoundError("PDF attachment does not exist in this session")
-        binding, handle = opened
-
-        def extract():
-            with handle:
-                content = handle.read()
-            if hashlib.sha256(content).hexdigest() != binding.sha256:
-                raise AnalysisWorkspaceError("PDF source identity changed")
-            return read_pdf(
-                content,
-                str(
-                    binding.metadata.get("name")
-                    or binding.metadata.get("filename")
-                    or Path(binding.relative_path).name
-                ),
-                selection,
-            )
-
-        return await run_pdf_work(extract)
-
-    async def provider_pdf_page_data_url(
+    async def view_image(
         self,
         *,
         owner_id: str,
         session_id: str,
-        view: dict,
-    ) -> str:
-        from vestry.analysis_runtime.pdf import PdfRequest, render_page, run_pdf_work
+        workspace_scope: AnalysisWorkspaceScope,
+        request: dict,
+    ) -> dict:
+        from vestry.analysis_runtime.images import ViewImageRequest, prepare_image
 
-        selection = PdfRequest(
-            source_id=view["source_id"],
-            action="view",
-            start_page=view["page"],
-            dpi=view["dpi"],
-            crop=view.get("crop"),
+        self._require_initialized()
+        selection = ViewImageRequest.model_validate(request)
+        session_scope = analysis_session_scope_id(
+            owner_id=owner_id, session_id=session_id
         )
-        opened = await self._open_document_source(
-            owner_id=owner_id,
-            session_id=session_id,
-            source_id=selection.source_id,
-        )
-        if opened is None:
-            raise FileNotFoundError("PDF attachment does not exist in this session")
-        binding, handle = opened
-        if (
-            binding.sha256 != view["sha256"]
-            or binding.byte_length != view["byte_length"]
-        ):
-            handle.close()
-            raise AnalysisWorkspaceError("PDF page source identity changed")
+        if workspace_scope.session_scope_id != session_scope:
+            raise AnalysisWorkspaceError("Image workspace belongs to another session")
+        metadata: dict[str, JsonValue] = {"kind": "tool_image"}
+        if selection.source_id is not None:
+            opened = await self._open_document_source(
+                owner_id=owner_id, session_id=session_id, source_id=selection.source_id
+            )
+            if opened is None:
+                raise FileNotFoundError("Image source does not exist in this session")
+            binding, handle = opened
+            metadata["origin_source_id"] = binding.source_id
+            metadata["origin_sha256"] = binding.sha256
+        else:
 
-        def render():
+            def open_workspace_image():
+                if (
+                    workspace_scope.workspace_id
+                    not in self.store.workspaces_for_session(session_scope)
+                ):
+                    raise FileNotFoundError(
+                        "Image workspace does not exist in this session"
+                    )
+                root = self.store.root / workspace_scope.workspace_id
+                path = Path(selection.path)
+                candidate = (
+                    path if path.is_absolute() else root / "work" / path
+                ).resolve()
+                if not candidate.is_relative_to(root):
+                    raise AnalysisWorkspaceError("Image path escapes its workspace")
+                metadata["origin_workspace_path"] = str(candidate)
+                return self.store.open_generated_file(
+                    root, str(candidate.relative_to(root))
+                )
+
+            handle = await asyncio.to_thread(open_workspace_image)
+            binding = None
+
+        def prepare():
             with handle:
                 content = handle.read()
-            if hashlib.sha256(content).hexdigest() != view["sha256"]:
-                raise AnalysisWorkspaceError("PDF page source identity changed")
-            return render_page(
-                content,
-                page=selection.start_page,
-                dpi=selection.dpi,
-                crop=selection.crop,
-            )
+            if (
+                binding is not None
+                and hashlib.sha256(content).hexdigest() != binding.sha256
+            ):
+                raise AnalysisWorkspaceError("Image source identity changed")
+            return prepare_image(content)
 
-        return await run_pdf_work(render)
+        content, media_type, width, height = await asyncio.to_thread(prepare)
+        source_id = f"view-image-{uuid.uuid4().hex}"
+        staged = await self.stage_session_data_file(
+            owner_id=owner_id,
+            session_id=session_id,
+            source_id=source_id,
+            relative_path=f"images/{source_id}.{media_type.split('/')[-1]}",
+            media_type=media_type,
+            handle=io.BytesIO(content),
+            metadata=metadata,
+        )
+        try:
+            await self.commit_staged_session_data_files(
+                owner_id=owner_id,
+                session_id=session_id,
+                source_ids=frozenset({source_id}),
+            )
+        except BaseException:
+            await self.discard_staged_session_data_files(
+                owner_id=owner_id,
+                session_id=session_id,
+                source_ids=frozenset({source_id}),
+            )
+            raise
+        return {
+            "image": {
+                "source_id": staged.source_id,
+                "sha256": staged.sha256,
+                "byte_length": staged.byte_length,
+                "media_type": staged.media_type,
+                "width": width,
+                "height": height,
+            },
+            "detail": selection.detail,
+        }
 
     async def cancel_session(self, *, owner_id: str, session_id: str) -> None:
         self._require_initialized()

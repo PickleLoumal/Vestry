@@ -217,7 +217,7 @@ async def test_langfuse_only_requests_allowlist_and_exact_release_label(tmp_path
 
 def test_new_system_turn_uses_update_but_durable_turn_keeps_original():
     original = build_unified_system_prompt()
-    snapshot = IntentContractSnapshot.create(
+    snapshot = IntentContractSnapshot(
         system_prompt=original,
         active_user_request="Review my spending",
         tool_snapshot_id="sha256:" + "a" * 64,

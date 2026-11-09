@@ -17,6 +17,9 @@ from vestry.attribution.contracts import (
     AttributionRunSnapshot,
     EvidenceHandle,
     EvidenceItem,
+    EvidenceSpan,
+    FormulaRecord,
+    SourceRecord,
 )
 from vestry.vql.coordinates import (
     RESULT_REFERENCE_PATTERN,
@@ -402,6 +405,44 @@ class EvidenceRecordIndex:
 
 
 @dataclass(frozen=True, slots=True)
+class AttributionReplayView:
+    """Individually decoded records, before selecting a closed replay graph."""
+
+    run_id: str
+    session_id: str
+    sources: tuple[SourceRecord, ...]
+    evidence: tuple[EvidenceItem, ...]
+    evidence_spans: tuple[EvidenceSpan, ...]
+    handles: tuple[EvidenceHandle, ...]
+    formulas: tuple[FormulaRecord, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ReplayEvidenceRequest:
+    references: frozenset[str]
+    aliases: frozenset[str]
+    evidence_ids: frozenset[str]
+    current_query: str = ""
+
+    @property
+    def query_references(self) -> frozenset[str]:
+        return frozenset(
+            reference
+            for reference in model_references_in(self.current_query)
+            if reference.startswith("vql://results/")
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ReplayEvidenceSelection:
+    requests: dict[str, ReplayEvidenceRequest]
+    select: Callable[[AttributionReplayView | AttributionRunSnapshot], tuple[str, ...]]
+
+    def __call__(self, snapshot):
+        return self.select(snapshot)
+
+
+@dataclass(frozen=True, slots=True)
 class ModelEvidenceReferenceIndex:
     """A derived view over one immutable attribution snapshot.
 
@@ -419,7 +460,7 @@ class ModelEvidenceReferenceIndex:
     @classmethod
     def from_snapshot(
         cls,
-        snapshot: AttributionRunSnapshot,
+        snapshot: AttributionRunSnapshot | AttributionReplayView,
     ) -> ModelEvidenceReferenceIndex:
         return cls.from_records(snapshot.evidence, snapshot.handles)
 
@@ -460,6 +501,18 @@ class ModelEvidenceReferenceIndex:
     def evidence_for_reference(self, reference: str) -> EvidenceItem | None:
         if item := self.evidence_by_reference.get(reference):
             return item
+        target = self.target_for_reference(reference)
+        if target is None:
+            return None
+        evidence_id, locator = target
+        return (
+            self.evidence_by_id.get(evidence_id)
+            if evidence_id is not None
+            else self.evidence_by_locator.get(locator)
+        )
+
+    def target_for_reference(self, reference: str):
+        """Resolve a native coordinate using the published manifest, not row guesses."""
         if not re.fullmatch(RESULT_REFERENCE_PATTERN, reference):
             return None
         root_ref, separator, pointer = reference.partition("#")
@@ -468,12 +521,10 @@ class ModelEvidenceReferenceIndex:
         if not manifest or not separator:
             return None
         if pointer == "/row_count":
-            return self.evidence_by_locator.get(
-                (
-                    root.origin_run_id,
-                    root.origin_call_id,
-                    root.locator.rsplit(".", 1)[0] + ".row_count",
-                )
+            return None, (
+                root.origin_run_id,
+                root.origin_call_id,
+                root.locator.rsplit(".", 1)[0] + ".row_count",
             )
         ordinal, _, encoded = pointer.removeprefix("/rows/").partition("/")
         field = unquote(encoded).replace("~1", "/").replace("~0", "~")
@@ -481,10 +532,10 @@ class ModelEvidenceReferenceIndex:
             locator = manifest["rows"][int(ordinal)]["cells"][field]
         except (IndexError, KeyError):
             return None
-        if evidence_id := manifest.get("evidence_bindings", {}).get(locator):
-            return self.evidence_by_id.get(evidence_id)
-        return self.evidence_by_locator.get(
-            (root.origin_run_id, root.origin_call_id, locator)
+        return manifest.get("evidence_bindings", {}).get(locator), (
+            root.origin_run_id,
+            root.origin_call_id,
+            locator,
         )
 
     def handle_for_reference(self, reference: str) -> EvidenceHandle | None:

@@ -9,6 +9,7 @@ const sentryMock = vi.hoisted(() => ({
   addBreadcrumb: vi.fn(),
   getIsolationScope: vi.fn(() => scopeMock),
   init: vi.fn(),
+  makeBrowserOfflineTransport: vi.fn(() => () => ({})),
   lastEventId: vi.fn(() => 'event-id'),
   metrics: {
     count: vi.fn(),
@@ -41,6 +42,29 @@ describe('desktop telemetry', () => {
     await telemetry.initializeTelemetry()
 
     expect(sentryMock.init).not.toHaveBeenCalled()
+  })
+
+  it('uses the native origin lock for concurrent reporting and persists a single first sample', async () => {
+    let tail = Promise.resolve<unknown>(undefined)
+    const request = vi.fn((_name: string, action: () => unknown) => {
+      const result = tail.then(action)
+      tail = result
+      return result
+    })
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } })
+    try {
+      const telemetry = await import('./telemetry')
+      await telemetry.setTelemetryPreferences({ productAnalytics: false, crashReports: true, includeDiagnosticsByDefault: false })
+      const options = sentryMock.init.mock.calls[0][0] as { beforeSend: (event: unknown, hint: unknown) => unknown }
+      const results = await Promise.all(Array.from({ length: 100 }, (_, index) =>
+        options.beforeSend({ message: 'shared fault', event_id: `event-${index}` }, {})))
+      expect(results.filter(Boolean)).toHaveLength(1)
+      expect(request).toHaveBeenCalledTimes(100)
+      expect(localStorage.getItem('vestry_sentry_reported_v1')).toContain('event-0')
+      expect(localStorage.getItem('vestry_sentry_reported_v1')).not.toContain('shared fault')
+    } finally {
+      Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined })
+    }
   })
 
   it('persists both consent purposes to Electron before initializing Sentry', async () => {
@@ -157,7 +181,7 @@ describe('desktop telemetry', () => {
       status: 429,
       body: 'private account',
     })
-    const result = options.beforeSend(
+    const result = await options.beforeSend(
       { exception: { values: [{ type: 'ApiError', value: originalException.message }] } },
       { originalException }
     )
@@ -268,18 +292,8 @@ describe('desktop telemetry', () => {
         },
       },
     })
-    expect(sentryMock.logger.error).toHaveBeenLastCalledWith(
-      'renderer_tree_failed: Cannot render proposal',
-      {
-        error_code: 'renderer_tree_failed',
-        request_id: 'request-123',
-        event_id: 'event-id',
-        diagnostics: JSON.stringify({
-          componentStack: 'ProposalReviewCard',
-          request_id: 'request-123',
-        }),
-      }
-    )
+    expect(sentryMock.captureException).toHaveBeenCalledTimes(1)
+    expect(sentryMock.logger.error).not.toHaveBeenCalled()
   })
 
   it('makes API endpoint and backend state searchable without dropping diagnostic context', async () => {

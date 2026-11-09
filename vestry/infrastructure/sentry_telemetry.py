@@ -131,6 +131,10 @@ async def runtime_trace(request: TurnRequest) -> AsyncIterator[Span]:
 
 def emit_diagnostic_log(method: str, event: Mapping[str, Any]) -> None:
     """Bridge structlog once, before stdlib turns its dictionary into text."""
+    # LoggingIntegration owns these as error events, with the original exception
+    # and structured context. A second Logs copy bypasses error deduplication.
+    if method in {"warning", "warn", "error", "exception", "critical", "fatal"}:
+        return
     if not sentry_sdk.get_client().options.get("enable_logs"):
         return
     from vestry.orchestrator import runtime_context

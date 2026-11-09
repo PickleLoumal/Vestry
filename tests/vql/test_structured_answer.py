@@ -73,7 +73,20 @@ async def test_native_results_keep_each_programs_map_and_program_stdout():
         == 1
     )
     assert all("names" not in item for item in selected["items"].values())
-    assert "results" not in model
+    # The published reusable-result contract exposes one compact manifest per
+    # program, including earlier results after a later command fails. It must
+    # never copy rows or proof observations into the model projection.
+    assert model["results"] == [receipt["result"] for receipt in receipts]
+    assert len(model["results"]) == 2
+    assert all(
+        "observations" not in manifest and "sources" not in manifest
+        for manifest in model["results"]
+    )
+    assert all(
+        "rows" not in item
+        for manifest in model["results"]
+        for item in manifest["items"].values()
+    )
     assert "return_values" not in model
     assert "resources" not in model
 

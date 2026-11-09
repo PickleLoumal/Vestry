@@ -274,3 +274,133 @@ async def test_publication_and_interrupt_share_one_durable_boundary(case, first)
             if not task.done():
                 task.cancel()
         await asyncio.gather(*tasks.values(), return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_steer_before_terminal_rolls_back_answer_then_continues(case):
+    from vestry.runtime.chat_turn_control import ChatTurnNeedsContinuation
+
+    await case.control.steer(
+        user_id="owner",
+        thread_id="thread",
+        expected_turn_id=case.run_id,
+        client_user_message_id="late-input",
+        input_items=({"type": "text", "text": "include late amendment"},),
+    )
+    with pytest.raises(ChatTurnNeedsContinuation):
+        await case.control.commit_terminal(**final_commit(case))
+    turn = await case.control.get_turn(
+        user_id="owner", thread_id="thread", turn_id=case.run_id
+    )
+    assert turn.status == "inProgress"
+    assert (
+        await case.pool.fetchval(
+            "SELECT count(*) FROM chat_run_events "
+            "WHERE run_id=$1 AND event->>'event'='run_completed'",
+            case.run_id,
+        )
+        == 0
+    )
+    drain = await case.control.drain_pending_inputs(
+        user_id="owner", thread_id="thread", turn_id=case.run_id
+    )
+    assert [item.client_user_message_id for item in drain.inputs] == ["late-input"]
+    await case.control.commit_terminal(**final_commit(case))
+    turn = await case.control.get_turn(
+        user_id="owner", thread_id="thread", turn_id=case.run_id
+    )
+    assert turn.status == "completed"
+
+
+@pytest.mark.asyncio
+async def test_failed_terminal_records_accepted_input_once(case):
+    from vestry.runtime.contracts import RunError, RunFailedEvent
+
+    await case.control.steer(
+        user_id="owner",
+        thread_id="thread",
+        expected_turn_id=case.run_id,
+        client_user_message_id="accepted-input",
+        input_items=({"type": "text", "text": "preserve this input"},),
+    )
+    terminal = RunFailedEvent(
+        run_id=case.run_id,
+        sequence=9,
+        error=RunError(code="PROVIDER_ERROR", message="connection interrupted"),
+    )
+    for _ in range(2):
+        await case.control.commit_terminal(
+            user_id="owner",
+            thread_id="thread",
+            turn_id=case.run_id,
+            intent_lease_id=case.lease_id,
+            items=(),
+            terminal=terminal,
+        )
+    committed = await case.control.committed_inputs(
+        user_id="owner", thread_id="thread", turn_id=case.run_id
+    )
+    assert (
+        sum(item.client_user_message_id == "accepted-input" for item in committed) == 1
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["interrupted", "failed"])
+async def test_terminal_keeps_consumed_input_and_resolves_pending_by_outcome(
+    case, status
+):
+    from vestry.runtime.contracts import RunError, RunFailedEvent
+
+    async def steer(identity):
+        await case.control.steer(
+            user_id="owner",
+            thread_id="thread",
+            expected_turn_id=case.run_id,
+            client_user_message_id=identity,
+            input_items=({"type": "text", "text": identity},),
+        )
+
+    await steer("consumed")
+    await case.control.drain_pending_inputs(
+        user_id="owner", thread_id="thread", turn_id=case.run_id
+    )
+    await steer("not-consumed")
+    terminal = (
+        RunInterruptedEvent(run_id=case.run_id, sequence=0)
+        if status == "interrupted"
+        else RunFailedEvent(
+            run_id=case.run_id,
+            sequence=0,
+            error=RunError(code="TEST", message="test failure"),
+        )
+    )
+    records = await case.control.commit_terminal(
+        user_id="owner",
+        thread_id="thread",
+        turn_id=case.run_id,
+        items=(),
+        terminal=terminal,
+        intent_lease_id=case.lease_id,
+    )
+    async with case.pool.acquire() as conn:
+        states = await conn.fetch(
+            "SELECT client_user_message_id, state FROM chat_turn_inputs "
+            "WHERE turn_id=$1 ORDER BY ordinal",
+            case.run_id,
+        )
+        assert [r["state"] for r in states] == [
+            "committed",
+            "committed",
+            "cancelled" if status == "interrupted" else "committed",
+        ]
+        stored = await conn.fetchval(
+            "SELECT status FROM chat_turns WHERE turn_id=$1", case.run_id
+        )
+        assert stored == status
+    # Failed pending input is recorded exactly once, without inventing execution.
+    serialized = [r.event for r in records if r.item_kind == "response_item"]
+    assert sum("not-consumed" in str(item) for item in serialized) == (
+        status == "failed"
+    )
+    assert not any("function_call" in str(item) for item in serialized)

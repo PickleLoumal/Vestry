@@ -13,6 +13,7 @@ from vestry.application.services.ledger_commands.context import command_request_
 from vestry.application.services.ledger_commands.service import LedgerCommandService
 from vestry.application.services.vql_commands import build_command_executor
 from vestry.ledger.repositories.goal import LedgerGoalRepository
+from vestry.vql.observation_storage import observation_records
 
 card_case = _card_case
 pytestmark = pytest.mark.skipif(
@@ -36,7 +37,7 @@ async def command(card_case, monkeypatch):
                 {"domain": domain, "action": action, "parameters": parameters}
             )
         assert bundle["committed"]
-        assert bundle["observations"]
+        assert observation_records(bundle)
         data = bundle["sources"][0]["data"]
         return data["results"][0]["result"] if "results" in data else data
 
@@ -347,6 +348,7 @@ async def test_native_budget_installment_and_card_payment(
 
 async def test_native_subscription_set_keeps_missing_update_atomic(command, card_case):
     from uuid import uuid4
+
     from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 
     with pytest.raises(ValueError, match="Subscription not found"):

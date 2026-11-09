@@ -178,6 +178,10 @@ cannot replace valid source history.
 
 Failed and interrupted turns retain committed inputs and complete tool pairs
 from the validated durable frontier, without publishing unfinished answer drafts.
+Stop cancels input still pending at the terminal transaction. Ordinary failure
+records pending input in history for retry; this records the request, not successful
+model or tool execution. Input resolution and canonical terminal history share the
+turn lock and transaction.
 Retiring an execution lease preserves this frontier until canonical history can
 consume it. An active thread fork copies the same committed boundary into its
 child while the source continues. Provider context assembly imports the frontier
@@ -264,10 +268,21 @@ A Model evidence reference is the short, run-local `vN` identity projected to a
 model for selecting canonical evidence. It may appear in a persisted provider
 rollout, but it is never a durable evidence identity or shown to the user.
 Protocol and UI reads retain attribution storage references. The canonical model
-transcript alone loads those frontiers, in one actor-scoped batch, and retains
-validated immutable records through context projection. Checkpoint recovery uses
-the same storage decoder; neither reader serializes typed records merely to decode
-them again. Each frontier still validates record counts and complete graph closure.
+transcript loads the dependency closure of its visible references through an
+actor-scoped record index, then hydrates only the selected primary-key ranges or
+ordinal sets. Recursive selection returns coalesced ordinal ranges rather than
+one address per record. Traversal starts from already loaded seed dependencies
+and does not expand source/handle leaf records.
+The index is derived from the existing evidence dependency owner in
+the same checkpoint transaction; it stores no second copy of proof payloads.
+Complete evidence coverage reuses the full frontier ranges without a batch-size
+threshold. The transcript retains validated immutable records through context
+projection. Checkpoint recovery uses the same storage decoder for its full
+frontier; neither reader serializes typed records merely to decode them again.
+Historical frontiers are imported as one run transaction; nested imports reuse
+one rollback snapshot instead of copying the accumulated graph for every run.
+Both reads retain record-count and graph-closure validation. Index migration
+preserves stored ordinals and leaves proof validation at the read boundary.
 
 History must rebind every such reference through its origin frontier and the
 immutable evidence ID before exposing it in a later run. Every producer-backed quantitative value in an authored answer
@@ -281,6 +296,13 @@ surfaces. Fenced and inline code are for executable or literal code only and
 cannot own evidence values. The authoring resolver removes an accidental fence
 around evidence-bearing table content before preview and compilation so a
 formatting mistake cannot create an attribution dead zone.
+
+VQL cells expose the same source-preserving answer links for quantities, dates,
+and literal text. Python selection uses `cell.value`; printing selected cells
+retains their references for an authored synthesis. A result's `answer_token`
+embeds all its rows and default columns. A focused native table is a VQL view
+over the source or `Program.reuse`; Python list filtering leaves the original
+immutable result's scope unchanged.
 
 A Model evidence reference is a claim-local replacement slot, not a terminal
 footnote. In prose and list items it must share an atomic claim with authored
@@ -442,12 +464,17 @@ binding without changing the contract identity. Permission resume verifies the
 contract digests of the pending and deferred calls under the persisted admission
 request. Unrelated catalog changes do not invalidate consent. Historical pending
 records without per-call digests still require their original snapshot identity.
-Automations also persist a versioned resume-compatibility digest over their
+Chat and Automation turns persist the same versioned resume-compatibility digest over their
 immutable admission request, every admitted tool (including searchable targets),
 provider declarations and invocation pipeline. Unrelated catalog changes may
 advance the full snapshot identity only when this saved digest still matches;
 provider, model, original request and execution permissions remain pinned.
 Legacy checkpoints without this proof require the original full snapshot ID.
+Terminal publication reads committed canonical history and retains the stored
+attribution reference; it does not restore provider-native history or executable
+proof graphs. Recovery still validates the complete checkpoint. Approval cleanup
+projects only pending call identities, arguments and admission policy, and runs
+after durable terminal delivery while the actor keeps the next turn queued.
 Direct Python callable behavior is fingerprinted
 in the snapshot; changes in transitive services require an explicit tool
 `contract_version` advance. Durable frontiers persist the normalized tool-pool

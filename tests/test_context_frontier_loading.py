@@ -108,8 +108,11 @@ async def test_context_reuses_typed_snapshot_for_repeated_reference_projection(
         async def model_context_records(self, **_kwargs):
             return (record, *protocol)
 
-        async def attribution_snapshots(self, *, user_id, frontiers):
+        async def attribution_snapshots(
+            self, *, user_id, frontiers, select_evidence=None
+        ):
             assert user_id == "owner"
+            assert callable(select_evidence)
             assert frontiers == (snapshot_frontier(snapshot),)
             calls.append(frontiers)
             return (snapshot,)
@@ -153,8 +156,11 @@ async def test_context_does_not_load_proof_for_non_visible_tool_history():
         async def model_context_records(self, **_kwargs):
             return (record,)
 
-        async def attribution_snapshots(self, *, user_id, frontiers):
+        async def attribution_snapshots(
+            self, *, user_id, frontiers, select_evidence=None
+        ):
             assert user_id == "owner"
+            assert callable(select_evidence)
             assert frontiers == ()
             return ()
 

@@ -177,8 +177,15 @@ export const VestryIcon = memo(forwardRef<SVGSVGElement, VestryIconProps>(functi
   // The pencil needs 1.5x optical sizing; compensate its stroke in every mode,
   // including mask geometry, rather than only the multicolor asset.
   const opticalStrokeScale = opticalVariant === 'navigation' && name === 'pencil' ? 1.2 / 1.5 : 1
-  const strokeScale = opticalStrokeScale * (interfaceIcon ? SYSTEM_ICON_STROKE_SCALE : 1) * weightScale
+  // The four-module drawing fills more of its canvas than neighboring navigation
+  // symbols. Match their painted bounds (~13–14px) without thinning its strokes.
+  const artworkScale = opticalVariant === 'navigation' && name === 'ui_plugins' ? 0.9 : 1
+  const strokeScale = opticalStrokeScale * (interfaceIcon ? SYSTEM_ICON_STROKE_SCALE : 1) * weightScale / artworkScale
   const translation = opticalTranslations[name]
+  const artworkTransform = [
+    translation ? `translate(${translation[0]} ${translation[1]})` : '',
+    artworkScale !== 1 ? `translate(12 12) scale(${artworkScale}) translate(-12 -12)` : '',
+  ].filter(Boolean).join(' ') || undefined
   // Runtime callers and hot reload can briefly reference an unavailable symbol.
   // Keep the page usable while retaining the requested ID in data-vestry-icon.
   const rootIndex = icons[variant] ?? icons[`multicolor/${theme}/other`]
@@ -200,7 +207,7 @@ export const VestryIcon = memo(forwardRef<SVGSVGElement, VestryIconProps>(functi
       // SVG dimensions are defaults; class and container CSS must remain able to size icons.
       style={{ display: 'block', flexShrink: 0, ...style, ...(categoryMonochrome ? { color: monochromeColor } : {}) }}
     >
-      <g transform={translation ? `translate(${translation[0]} ${translation[1]})` : undefined}>
+      <g transform={artworkTransform}>
         {childNodes.map((child, i) =>
           renderNode(
             child,

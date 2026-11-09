@@ -44,7 +44,6 @@ from vestry.logging import get_logger
 if TYPE_CHECKING:
     import asyncpg
 
-    from vestry.attribution.contracts import AttributionRunSnapshot
     from vestry.infrastructure.runtime_store.store import RuntimeStore
     from vestry.runtime.contracts import (
         AnswerDocumentEvent,
@@ -416,7 +415,7 @@ class ChatRunEventStore:
             raise ValueError("terminal events must precede their terminal in sequence")
         preceding_payloads = [self._event_payload(event) for event in preceding_events]
         item_payloads = [self._event_payload(item) for item in items]
-        attribution_frontier: AttributionRunSnapshot | None = getattr(
+        attribution_frontier = getattr(
             terminal,
             "attribution_frontier",
             None,
@@ -424,16 +423,19 @@ class ChatRunEventStore:
         await self._lock_run_lifecycle(conn, run_id=run_id)
         frontier_payload = None
         if attribution_frontier is not None:
+            from vestry.attribution.contracts import AttributionRunSnapshot
             from vestry.infrastructure.runtime_store.attribution_records import (
                 append_snapshot,
                 snapshot_frontier,
             )
 
-            await append_snapshot(conn, attribution_frontier, user_id=user_id)
+            if isinstance(attribution_frontier, AttributionRunSnapshot):
+                await append_snapshot(conn, attribution_frontier, user_id=user_id)
+                attribution_frontier = snapshot_frontier(attribution_frontier)
             frontier_payload = {
                 "type": "attribution_frontier",
                 "run_id": run_id,
-                "snapshot": snapshot_frontier(attribution_frontier),
+                "snapshot": attribution_frontier,
             }
         existing_terminals = await self._terminal_records_on_connection(
             conn,

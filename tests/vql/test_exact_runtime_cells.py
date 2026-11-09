@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from vestry.attribution.anchors import value_anchor
 from vestry.vql.results import result_cells
 from vestry.vql.sdk import ledger_client
 
@@ -82,6 +83,8 @@ def test_exact_cells_cross_the_same_read_and_write_boundary(monkeypatch):
             isinstance(cell, ledger_client.RuntimeValueCell) for cell in row.values()
         )
         assert ledger_client.reference(row["money"]).ref == "v1"
+        for field, (_, _, display) in values.items():
+            assert str(row[field]) == value_anchor(row[field].ref, display)
     assert calls == ["vql", "vql_write"]
 
 

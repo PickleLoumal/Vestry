@@ -1164,6 +1164,10 @@ class CanonicalChatTranscriptStore:
     )
 
     attribution_frontiers: tuple[AttributionRunSnapshot, ...] | None = None
+    _replay_requests: dict = field(default_factory=dict, compare=False, repr=False)
+    _replay_selections: dict[tuple[str, str], tuple[str, ...]] = field(
+        default_factory=dict, compare=False, repr=False
+    )
 
     @classmethod
     async def from_turn_control(
@@ -1175,6 +1179,7 @@ class CanonicalChatTranscriptStore:
         exclude_run_id: str | None = None,
         after_sequence: int = 0,
         replay_policy: TranscriptReplayPolicy | None = None,
+        current_query: str = "",
     ) -> CanonicalChatTranscriptStore:
         if not thread_id or not user_id:
             return cls(replay_policy=replay_policy or TranscriptReplayPolicy())
@@ -1203,9 +1208,26 @@ class CanonicalChatTranscriptStore:
             for record in store._frontier_records
             if record.run_id in required_runs
         )
+
+        def select_evidence(view):
+            selected_ids = store.evidence_ids_for_replay(
+                view, current_query=current_query
+            )
+            store._replay_selections[(view.run_id, current_query)] = selected_ids
+            return selected_ids
+
+        from vestry.attribution.references import ReplayEvidenceSelection
+
         frontiers = await turn_control.attribution_snapshots(
             user_id=user_id,
             frontiers=tuple(record.event["snapshot"] for record in selected),
+            select_evidence=ReplayEvidenceSelection(
+                requests={
+                    record.run_id: store._evidence_request(record.run_id, current_query)
+                    for record in selected
+                },
+                select=select_evidence,
+            ),
         )
         for record, snapshot in zip(selected, frontiers, strict=True):
             if record.run_id != snapshot.run_id:
@@ -1498,24 +1520,16 @@ class CanonicalChatTranscriptStore:
                 )
         return dict(grouped)
 
-    def evidence_ids_for_replay(
-        self, snapshot: AttributionRunSnapshot, *, current_query: str = ""
-    ) -> tuple[str, ...]:
-        """Import only visible facts; the archive remains the retrieval owner."""
-        from vestry.runtime.loop.evidence_catalog import (
-            evidence_ids_referenced_by_provider_input,
-        )
+    def _evidence_request(self, run_id: str, current_query: str):
+        from vestry.attribution.references import ReplayEvidenceRequest
 
-        items = self._evidence_replay_inputs.get(snapshot.run_id, [])
-        # Final answers bind immutable evidence identities in their graph; local
-        # ordinals in old prose must not select a different fact from a frontier.
+        key = (run_id, current_query)
+        if key in self._replay_requests:
+            return self._replay_requests[key]
+        items = self._evidence_replay_inputs.get(run_id, [])
         nonfinal = [item for item in items if item.get("phase") != "final_answer"]
-        selected = set(evidence_ids_referenced_by_provider_input(snapshot, nonfinal))
-        aliases = set(_EVIDENCE_ALIAS_RE.findall(_canonical_json(nonfinal)))
-        selected.update(
-            handle.evidence_id for handle in snapshot.handles if handle.alias in aliases
-        )
-        completed = self._completed_outputs.get(snapshot.run_id)
+        selected = set()
+        completed = self._completed_outputs.get(run_id)
         if completed is not None and any(
             item.get("phase") == "final_answer" for item in items
         ):
@@ -1525,24 +1539,50 @@ class CanonicalChatTranscriptStore:
                 for binding in edge.bindings
             )
         checkpoint = self.latest_context_checkpoint()
-        if checkpoint is not None and checkpoint.created_for_run_id == snapshot.run_id:
+        if checkpoint is not None and checkpoint.created_for_run_id == run_id:
             selected.update(
                 checkpoint.capsule.evidence_ids if checkpoint.capsule else ()
             )
-        # An explicit immutable identity/native coordinate is a valid recovery
-        # request. Ambiguous run-local vN ordinals are not guessed across runs.
+        request = ReplayEvidenceRequest(
+            references=model_references_in(nonfinal),
+            aliases=frozenset(_EVIDENCE_ALIAS_RE.findall(_canonical_json(nonfinal))),
+            evidence_ids=frozenset(selected),
+            current_query=current_query,
+        )
+        self._replay_requests[key] = request
+        return request
+
+    def evidence_ids_for_replay(
+        self, snapshot: AttributionRunSnapshot, *, current_query: str = ""
+    ) -> tuple[str, ...]:
+        """Import only visible facts; the archive remains the retrieval owner."""
+        from vestry.runtime.loop.evidence_catalog import evidence_ids_for_references
+
+        key = (snapshot.run_id, current_query)
+        if key in self._replay_selections:
+            return self._replay_selections[key]
+        request = self._evidence_request(snapshot.run_id, current_query)
         references = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
-        for reference in model_references_in(current_query):
-            if reference.startswith("vql://results/"):
-                item = references.evidence_for_reference(reference)
-                if item is not None:
-                    selected.add(item.evidence_id)
+        selected = set(
+            evidence_ids_for_references(
+                snapshot, request.references, references=references
+            )
+        )
+        selected.update(
+            handle.evidence_id
+            for handle in snapshot.handles
+            if handle.alias in request.aliases
+        )
+        selected.update(request.evidence_ids)
+        for reference in request.query_references:
+            if item := references.evidence_for_reference(reference):
+                selected.add(item.evidence_id)
         selected.update(
             item.evidence_id
             for item in snapshot.evidence
             if item.evidence_id in current_query
         )
-        # import_snapshot owns transitive formula/source closure.
+        # The import owner retains seed order and expands transitive dependencies.
         return tuple(
             item.evidence_id
             for item in snapshot.evidence

@@ -9,6 +9,7 @@ from tests.vql.test_domain_protocol import engine, materialize
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.posthoc_verification import verify_answer_snapshot
 from vestry.attribution.source_snapshot import ToolResultSnapshot
+from vestry.vql.observation_storage import observation_records
 
 
 def assert_proof(bundle, name):
@@ -112,7 +113,7 @@ async def test_union_projects_public_fields_with_their_hidden_currency_coordinat
     )
     assert list(result["items"]["both"]["columns"]) == ["amount"]
     assert len(result["items"]["both"]["rows"]) == 2
-    observations = {o["locator"]: o for o in result["observations"]}
+    observations = {o["locator"]: o for o in observation_records(result)}
     assert {
         observations[row["cells"]["amount"]]["currency"]
         for row in result["items"]["both"]["rows"]
@@ -712,9 +713,9 @@ async def test_cumulative_window_source_graph_scales_linearly(count):
     metrics = {
         "rows": count,
         "query_seconds": perf_counter() - start,
-        "observations": len(result["observations"]),
+        "observations": len(observation_records(result)),
         "bytes": len(json.dumps(result)),
     }
     print(metrics)
-    assert len(result["observations"]) < count * 12
+    assert len(observation_records(result)) < count * 12
     assert_proof(result, "last")

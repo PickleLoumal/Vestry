@@ -11,50 +11,69 @@ from copy import deepcopy
 from typing import Any
 
 from vestry.attribution.contracts import (
+    AnswerDocument,
     AttributionGraphSnapshot,
     AttributionRunSnapshot,
-    AnswerDocument,
     contextual_claim_text,
     table_claim_contexts,
 )
+from vestry.infrastructure.failure_diagnostics import annotate_failure
 
 
 def read_persisted_attribution(
     payload: dict[str, Any], *, document: AnswerDocument | None = None
 ) -> AttributionGraphSnapshot:
-    version = payload.get("schema_version")
-    if version not in (2, 3):
-        return AttributionGraphSnapshot.model_validate_json(json.dumps(payload))
+    try:
+        version = payload.get("schema_version")
+        if version not in (2, 3):
+            return AttributionGraphSnapshot.model_validate_json(json.dumps(payload))
 
-    upgraded = deepcopy(payload)
-    _remove_retired_field_digests(upgraded)
-    _upgrade_legacy_records(upgraded)
-    graph = AttributionGraphSnapshot.model_validate_json(json.dumps(upgraded))
-    if document is None:
-        return graph
-    # Older compilers excluded all bound cells from table row context. Current
-    # compilers exclude only numeric cells. Upgrade that known representation;
-    # leave document spans, evidence IDs and edge bindings untouched.
-    evidence = {item.evidence_id: item for item in graph.evidence}
-    legacy_contexts = table_claim_contexts(
-        document.blocks, evidence, include_bound_literals=False
-    )
-    current_contexts = table_claim_contexts(document.blocks, evidence)
-    claims = {claim.claim_id: claim for claim in graph.claims}
-    for span in graph.answer_spans:
-        claim = claims[span.claim_id]
-        container = span.start.container_id
-        if container in legacy_contexts and claim.claim_text == contextual_claim_text(
-            span.quote, legacy_contexts[container]
-        ):
-            claims[span.claim_id] = claim.model_copy(
-                update={
-                    "claim_text": contextual_claim_text(
-                        span.quote, current_contexts[container]
-                    )
-                }
-            )
-    return graph.model_copy(update={"claims": tuple(claims.values())})
+        upgraded = deepcopy(payload)
+        _remove_retired_field_digests(upgraded)
+        _upgrade_legacy_records(upgraded)
+        graph = AttributionGraphSnapshot.model_validate_json(json.dumps(upgraded))
+        if document is None:
+            return graph
+        # Older compilers excluded all bound cells from table row context. Current
+        # compilers exclude only numeric cells. Upgrade that known representation;
+        # leave document spans, evidence IDs and edge bindings untouched.
+        evidence = {item.evidence_id: item for item in graph.evidence}
+        legacy_contexts = table_claim_contexts(
+            document.blocks, evidence, include_bound_literals=False
+        )
+        current_contexts = table_claim_contexts(document.blocks, evidence)
+        claims = {claim.claim_id: claim for claim in graph.claims}
+        for span in graph.answer_spans:
+            claim = claims[span.claim_id]
+            container = span.start.container_id
+            if (
+                container in legacy_contexts
+                and claim.claim_text
+                == contextual_claim_text(span.quote, legacy_contexts[container])
+            ):
+                claims[span.claim_id] = claim.model_copy(
+                    update={
+                        "claim_text": contextual_claim_text(
+                            span.quote, current_contexts[container]
+                        )
+                    }
+                )
+        return graph.model_copy(update={"claims": tuple(claims.values())})
+    except Exception as exc:
+        identity = payload if isinstance(payload, dict) else {}
+        annotate_failure(
+            exc,
+            operation="attribution.graph.read",
+            identity={
+                key: identity.get(key)
+                for key in ("session_id", "run_id", "schema_version")
+            },
+            inputs={
+                "payload": payload,
+                "document": document.model_dump(mode="json") if document else None,
+            },
+        )
+        raise
 
 
 def _upgrade_legacy_records(payload: dict[str, Any]) -> None:
@@ -93,9 +112,22 @@ def upgrade_persisted_run_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def read_persisted_run_snapshot(payload: dict[str, Any]) -> AttributionRunSnapshot:
-    return AttributionRunSnapshot.model_validate_json(
-        json.dumps(upgrade_persisted_run_snapshot(payload))
-    )
+    try:
+        return AttributionRunSnapshot.model_validate_json(
+            json.dumps(upgrade_persisted_run_snapshot(payload))
+        )
+    except Exception as exc:
+        identity = payload if isinstance(payload, dict) else {}
+        annotate_failure(
+            exc,
+            operation="attribution.snapshot.read",
+            identity={
+                key: identity.get(key)
+                for key in ("session_id", "run_id", "schema_version")
+            },
+            inputs={"payload": payload},
+        )
+        raise
 
 
 def upgrade_persisted_answer_payload(payload: dict[str, Any]) -> dict[str, Any]:

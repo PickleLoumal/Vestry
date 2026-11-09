@@ -7,6 +7,7 @@ from sqlalchemy import Integer, Numeric, String, cast, column, null, select, val
 from tests.support.vql_database import relational_session
 from vestry.vql.contracts import Join, View
 from vestry.vql.native_plan import NativePlan, NativeSource
+from vestry.vql.observation_storage import observation_records
 
 
 async def bind_plan(plan, *, engine, prepared, sources, streams):
@@ -107,18 +108,18 @@ async def test_native_capture_reuses_aliases_and_invalidates_writes():
         assert first["sources"][0]["capture_id"] == renamed["sources"][0]["capture_id"]
         assert {
             o["metadata"]["source_identity"]
-            for o in first["observations"]
+            for o in observation_records(first)
             if o["locator"].startswith("sources.")
         } == {
             o["metadata"]["source_identity"]
-            for o in renamed["observations"]
+            for o in observation_records(renamed)
             if o["locator"].startswith("sources.")
         }
 
         def identities(bundle):
             return {
                 o["locator"]: o["metadata"]["source_identity"]
-                for o in bundle["observations"]
+                for o in observation_records(bundle)
                 if o["locator"].startswith("sources.")
             }
 
@@ -705,7 +706,7 @@ async def test_native_date_bucket_is_computed_in_sql_and_its_proof_replays(
         )
     assert calls == []
     result_name = "filtered" if chained else "dated"
-    observations = {o["locator"]: o for o in bundle["observations"]}
+    observations = {o["locator"]: o for o in observation_records(bundle)}
     for observation in observations.values():
         derivation = observation.get("derivation")
         if derivation and derivation.get("kind") == "date_bucket":

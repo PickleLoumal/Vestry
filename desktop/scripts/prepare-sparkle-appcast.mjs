@@ -22,7 +22,6 @@ export function renderSparkleAppcast({ version, url, length, signature, notes, r
       <pubDate>${xml(new Date(date).toUTCString())}</pubDate>
       <sparkle:version>${xml(version)}</sparkle:version>
       <sparkle:shortVersionString>${xml(version)}</sparkle:shortVersionString>
-      <sparkle:minimumSystemVersion>12.0</sparkle:minimumSystemVersion>
       <vestry:rolloutPercentage>${rollout}</vestry:rolloutPercentage>
       <description sparkle:format="markdown">${xml(notes)}</description>
       <enclosure url="${xml(url)}" length="${length}" type="application/octet-stream" sparkle:edSignature="${xml(signature)}" />

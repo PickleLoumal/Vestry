@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -199,6 +200,92 @@ class _FakeLoop(VestryLoop):
         assert pending_input_source is None
         self.requests.append(request)
         return self._build_outcome(request, emitter)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("work", ["provider", "tool"])
+@pytest.mark.parametrize("stalled_cleanup", [False, True])
+async def test_stop_cancels_work_and_joins_before_consumer_finishes(
+    work, stalled_cleanup
+):
+    from tests.orchestrator.test_tool_scheduler import _buffered_call
+    from vestry.orchestrator.tool_policy import PermissionDecision
+    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+    from vestry.orchestrator.tool_scheduler import ToolSchedulerV2
+
+    started = asyncio.Event()
+    stopped = asyncio.Event()
+    owned_tasks = []
+    cancellations = 0
+
+    async def pending_work(*_args, **_kwargs):
+        nonlocal cancellations
+        owned_tasks.append(asyncio.current_task())
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancellations += 1
+            if stalled_cleanup:
+                try:
+                    await asyncio.Event().wait()
+                except asyncio.CancelledError:
+                    cancellations += 1
+                    raise
+            raise
+        finally:
+            stopped.set()
+
+    class PendingLoop(_FakeLoop):
+        async def execute(self, request, **_kwargs):
+            owned_tasks.append(asyncio.current_task())
+            if work == "provider":
+                await pending_work()
+            else:
+                scheduler = ToolSchedulerV2(tool_runtime_state=ToolRuntimeState())
+                await scheduler.execute_turn(
+                    (
+                        _buffered_call(
+                            index=0,
+                            call_id="pending-tool",
+                            tool_name="pending_read",
+                            handler=pending_work,
+                            permission=PermissionDecision.allow(),
+                        ),
+                    ),
+                    session_id=request.session_id,
+                )
+            raise AssertionError("Stopped work must not complete successfully")
+
+    coordinator = TurnCoordinator(
+        loop=PendingLoop(_completed_outcome),
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+    )
+    observed = []
+
+    async def consume():
+        async for event in coordinator.stream(
+            query="Run pending work",
+            session_id="stop-test",
+            provider="xai",
+            provider_model="grok-test",
+            actor="dev-token",
+        ):
+            observed.append(event)
+
+    consumer = asyncio.create_task(consume())
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+        consumer.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(consumer, 2)
+        assert stopped.is_set()
+        assert all(task.done() for task in owned_tasks)
+        assert cancellations == (2 if stalled_cleanup else 1)
+        assert not any(isinstance(event, RunCompletedEvent) for event in observed)
+    finally:
+        consumer.cancel()
+        await asyncio.gather(consumer, return_exceptions=True)
 
 
 @pytest.fixture(autouse=True)

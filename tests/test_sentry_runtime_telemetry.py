@@ -174,8 +174,14 @@ async def test_runtime_tool_issues_logs_and_spans_keep_concurrent_identity(
         )
         related = [log for log in logs if log["trace_id"] == trace_id]
         assert related
-        assert any(
+        # Failed calls live in the original error event above. Successful
+        # activity remains available as Logs, without copying the errors.
+        assert not any(
             log["attributes"].get("call_id", {}).get("value") == f"{number}-bad"
+            for log in related
+        )
+        assert any(
+            log["attributes"].get("call_id", {}).get("value") == f"{number}-good"
             for log in related
         )
         assert not any(

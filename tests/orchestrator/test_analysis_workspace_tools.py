@@ -460,3 +460,42 @@ def test_analysis_reference_uses_the_same_write_mode_as_execution():
     assert "class MutationProgram" not in manual
     assert "def write(" in unlimited
     assert "class MutationProgram" in unlimited
+
+
+@pytest.mark.parametrize("status", ["running", "succeeded", "failed"])
+@pytest.mark.parametrize("stdout", ["", "HKD 2194.27"])
+def test_command_evidence_distinguishes_file_identity_from_execution_output(
+    status, stdout
+):
+    from vestry.analysis_runtime.contracts import AnalysisLogSnapshot
+    from vestry.orchestrator.tools.analysis_workspace import _analysis_evidence
+
+    file = AnalysisDataFile.from_bytes(
+        source_id="attachment:statement",
+        relative_path="attachments/statement.pdf",
+        content=b"synthetic PDF bytes",
+        media_type="application/pdf",
+        metadata={"kind": "chat_file", "name": "statement.pdf"},
+    )
+    result = _failed_result("command_execution_failed").model_copy(
+        update={
+            "status": status,
+            "data_files": (AnalysisDataBinding.from_data_file(file),),
+            "stdout": AnalysisLogSnapshot(text=stdout, total_bytes=len(stdout)),
+        }
+    )
+    payload = _tool_output(result, chat_session_id="evidence-test")
+    observations = _analysis_evidence(payload)
+    if status == "failed":
+        assert observations == []
+        return
+    assert observations[0].source == "document"
+    assert observations[0].kind == "context"
+    assert observations[0].display_value == file.sha256
+    assert len(observations) == 1 + bool(stdout)
+    if stdout:
+        observation = observations[1]
+        assert observation.source == "calc"
+        assert observation.display_value == stdout
+        assert observation.metadata["semantic_verification"] == "not_asserted"
+        assert observation.metadata["input_bindings"][0]["sha256"] == file.sha256

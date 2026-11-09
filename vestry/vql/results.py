@@ -38,6 +38,7 @@ from vestry.vql.field_context import (
     field_origin,
     observation_context,
 )
+from vestry.vql.observation_storage import observation_records, pack_observations
 
 OBSERVATION_SOURCE_LOCATORS = (
     "count_source_locator",
@@ -47,6 +48,41 @@ OBSERVATION_SOURCE_LOCATORS = (
     "source_currency_locator",
     "vql_result_locator",
 )
+
+
+class ObservationMap(dict):
+    """Materialize literal cells when a consumer actually dereferences them.
+
+    Numeric extractors and contextual evidence remain eager. Deferred cells have
+    no formula/state inputs; iteration exposes materialized evidence only, so
+    sealing an output never expands unrelated group-key or filter literals.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.deferred = {}
+        self.additional_origins = {}
+
+    def __missing__(self, key):
+        factory = self.deferred.pop(key)
+        value = factory()
+        origins = list(value.metadata.get("field_origins", ()))
+        extra = [
+            origin
+            for origin in self.additional_origins.pop(key, ())
+            if origin not in origins
+        ]
+        if extra:
+            value = value.model_copy(
+                update={
+                    "metadata": {**value.metadata, "field_origins": origins + extra}
+                }
+            )
+        self[key] = value
+        return value
+
+    def get(self, key, default=None):
+        return self[key] if key in self or key in self.deferred else default
 
 
 def metadata_source_locators(metadata):
@@ -68,6 +104,8 @@ def dependency_closure(required, inputs):
 
 
 def observation_inputs(observations, path):
+    if isinstance(observations, ObservationMap) and path in observations.deferred:
+        return
     observation = observations[path]
     if observation.derivation:
         for operand in observation.derivation.inputs:
@@ -95,17 +133,17 @@ def contextual_observations(observations):
     }
 
 
-def bind_captured_evidence(bundle, evidence_id_for_source):
+def bind_captured_evidence(bundle, evidence_id_for_source, *, records=None):
     """Reuse captured facts before reconstructing their typed observations."""
     bindings = dict(bundle.get("evidence_bindings", {}))
-    for observation in bundle["observations"]:
+    for observation in observation_records(bundle) if records is None else records:
         identity = (observation.get("metadata") or {}).get("source_identity")
         if identity and (evidence_id := evidence_id_for_source(identity)) is not None:
             bindings[observation["locator"]] = evidence_id
     return {**bundle, "evidence_bindings": bindings} if bindings else bundle
 
 
-def result_observations(bundle):
+def result_observations(bundle, *, records=None):
     """Bind every returned field and its dependency closure.
 
     Intermediate relations are execution data, not additional answer outputs.
@@ -115,7 +153,7 @@ def result_observations(bundle):
     """
     bindings = bundle.get("evidence_bindings", {})
     result = []
-    for value in bundle["observations"]:
+    for value in observation_records(bundle) if records is None else records:
         locator = value["locator"]
         if locator in bindings:
             result.append(
@@ -323,7 +361,8 @@ def reuse_results(output, observations, resolved, bindings=None):
     imported = {}
     for identity, group in selected.items():
         bundle = group["bundle"]
-        by_locator = {value["locator"]: value for value in bundle["observations"]}
+        records = observation_records(bundle)
+        by_locator = {value["locator"]: value for value in records}
         required = {
             path
             for item_name in group["items"]
@@ -377,7 +416,7 @@ def reuse_results(output, observations, resolved, bindings=None):
             root = ".".join(parts[:2]) if parts[0] == "sources" else parts[0]
             return roots[root] + path[len(root) :]
 
-        for raw in bundle["observations"]:
+        for raw in records:
             if raw["locator"] not in required:
                 continue
             observation = EvidenceObservation.model_validate(raw, strict=False)
@@ -499,7 +538,7 @@ class CapturedSource:
             )
             for o in extracted
         }
-        observations = {}
+        observations = ObservationMap()
         for observation in extracted:
 
             def canonical(path):
@@ -593,6 +632,17 @@ class CapturedSource:
                 continue
             relocated = relocate_observation(observation, prefix)
             observations[relocated.locator] = relocated
+        for path in tuple(self.observations.deferred):
+            if path not in required:
+                continue
+
+            def materialize(path=path):
+                return relocate_observation(self.observations[path], prefix)
+
+            if isinstance(observations, ObservationMap):
+                observations.deferred[prefix + path] = materialize
+            else:
+                observations[prefix + path] = materialize()
         return {
             **item,
             "columns": {name: dict(schema) for name, schema in item["columns"].items()},
@@ -700,6 +750,32 @@ def _bind_relation(read, data, scope, scope_hash, revision, identity_at, observa
         # are accepted only from the canonical domain extractor.
         for field, value, owner_path, source_field in fields:
             locator = f"{owner_path}.{source_field}".strip(".")
+            if (
+                isinstance(observations, ObservationMap)
+                and locator in observations.deferred
+            ):
+                origin = field_origin(
+                    {
+                        "relation": {
+                            "domain": read.domain,
+                            "view": getattr(read, "view", ""),
+                        },
+                        "meaning": read.meaning,
+                    },
+                    field,
+                    columns[field],
+                )
+
+                origins = observations.additional_origins.setdefault(locator, [])
+                if origin not in origins:
+                    origins.append(origin)
+                cells[field] = locator
+                columns[field] = {**columns[field], "type": "literal"}
+                include_type(
+                    field,
+                    dict.fromkeys(("unit", "currency", "per_unit", "measure")),
+                )
+                continue
             observation = observations.get(locator)
             shape = columns.get(field, {})
             if (
@@ -774,6 +850,66 @@ def _bind_relation(read, data, scope, scope_hash, revision, identity_at, observa
                     and columns.get(field, {}).get("format") == "date-time"
                 ):
                     lexical = datetime.fromisoformat(value).isoformat()
+                if value is not None and isinstance(observations, ObservationMap):
+
+                    def literal_cell(
+                        locator=locator,
+                        lexical=lexical,
+                        field=field,
+                        source_field=source_field,
+                        owner_path=owner_path,
+                        value=value,
+                        shape=shape,
+                    ):
+                        return EvidenceObservation(
+                            source="ledger",
+                            kind="observation",
+                            label=source_field,
+                            display_value=lexical,
+                            locator=locator,
+                            source_revision=revision,
+                            literal=CanonicalLiteral(
+                                lexical_value=lexical,
+                                datatype="boolean"
+                                if isinstance(value, bool)
+                                else {
+                                    "date": "date",
+                                    "date-time": "datetime",
+                                    "uuid": "identifier",
+                                }.get(shape.get("format"), "string"),
+                                semantic_key=LiteralSemanticKey(
+                                    field_id=source_field,
+                                    entity_id=f"{read.producer}:{revision}:{owner_path}",
+                                ),
+                            ),
+                            metadata={
+                                "scope_payload": scope,
+                                "scope_fingerprint": scope_hash,
+                                "source_identity": identity_at(locator),
+                                "field_origins": [
+                                    field_origin(
+                                        {
+                                            "relation": {
+                                                "domain": read.domain,
+                                                "view": getattr(read, "view", ""),
+                                            },
+                                            "meaning": read.meaning,
+                                        },
+                                        field,
+                                        shape,
+                                    )
+                                ],
+                            },
+                        )
+
+                    observations.deferred[locator] = literal_cell
+                    cells[field] = locator
+                    columns[field] = {**columns.get(field, {}), "type": "literal"}
+                    include_type(
+                        field,
+                        dict.fromkeys(("unit", "currency", "per_unit", "measure")),
+                    )
+                    continue
                 observation = EvidenceObservation(
                     source="ledger",
                     kind="observation",
@@ -985,11 +1121,9 @@ def seal_result(output, observations):
             required.update(row["cells"].values())
 
     dependency_closure(required, lambda path: observation_inputs(observations, path))
-    selected = {
-        path: observation
-        for path, observation in observations.items()
-        if path in required
-    }
+    # Canonical coordinate order is independent of cache hits and the order in
+    # which deferred cells were inspected. Only this closure becomes objects.
+    selected = {path: observations[path] for path in sorted(required)}
     _capture_calculations(output, selected)
     scope_pool = ScopePool()
     output["observations"] = []
@@ -1005,6 +1139,7 @@ def seal_result(output, observations):
             for path, identity in output["evidence_bindings"].items()
             if path in required
         }
+    output["observations"] = pack_observations(output["observations"])
     return output
 
 
@@ -1126,11 +1261,7 @@ def result_cell(observation, reference):
     return {
         "ref": reference,
         "value": to_jsonable_python(scalar_value(observation)),
-        **(
-            {"answer_token": value_anchor(reference, observation["display_value"])}
-            if numeric
-            else {}
-        ),
+        "answer_token": value_anchor(reference, observation["display_value"] or None),
         "datatype": (
             "decimal"
             if numeric
@@ -1200,7 +1331,16 @@ class PublishedResult:
 
 def result_manifest(bundle, references):
     """Return complete typed data and factored context at the program boundary."""
-    observations = {o["locator"]: o for o in bundle["observations"]}
+    required = {f"items.{name}.row_count" for name in bundle["outputs"]}
+    required.update(
+        path
+        for name in bundle["outputs"]
+        for row in bundle["items"][name]["rows"]
+        for path in row["cells"].values()
+    )
+    observations = {
+        o["locator"]: o for o in observation_records(bundle, locators=required)
+    }
     items = {}
     for name in bundle["outputs"]:
         item = bundle["items"][name]

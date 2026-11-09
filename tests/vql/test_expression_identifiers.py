@@ -8,7 +8,9 @@ import pytest
 from tests.support.vql_publication import NativeRuntime, returned_item
 from tests.vql.test_domain_protocol import engine
 from vestry.attribution.compiler import AnswerAttributor
+from vestry.attribution.formula_semantics import evaluate_decimal_expression
 from vestry.attribution.posthoc_verification import verify_answer_snapshot
+from vestry.vql.contracts import Program
 from vestry.vql.metric_expression import Operand, RelationCall, bind_expression
 
 
@@ -63,6 +65,66 @@ def test_identifier_encoding_does_not_capture_existing_names_or_unit_literals():
     assert "'month'" in bound.expression
     converted = bind_expression("period_equivalent(raise, 'month')")
     assert converted.references == (Operand("raise", "value"),)
+
+
+@pytest.mark.parametrize(("name", "ascii_name"), [("\uff21", "A"), ("\u212a", "K")])
+@pytest.mark.parametrize("source", [None, ""])
+@pytest.mark.parametrize("prefix", ["", "rows."])
+def test_unicode_identifier_spelling_preserves_distinct_values(
+    name, ascii_name, source, prefix
+):
+    values = {prefix + name: Decimal(2), prefix + ascii_name: Decimal(7)}
+    bound = bind_expression(" + ".join(values), source=source)
+    inputs = tuple(
+        values[
+            operand.field
+            if source is not None
+            else operand.source
+            if not prefix
+            else f"{operand.source}.{operand.field}"
+        ]
+        for operand in bound.operands.values()
+    )
+    result, used, _ = evaluate_decimal_expression(bound.expression, inputs)
+    assert result == Decimal(9)
+    assert used == {0, 1}
+
+
+def test_unicode_names_survive_nested_conversion_and_alias_collisions():
+    bound = bind_expression(
+        "sum(convert_currency(\uff43\uff4c\uff41\uff53\uff53."
+        "\uff52\uff41\uff49\uff53\uff45, 'HKD', \uff46\uff52\uff4f\uff4d))"
+        " + __vql_identifier_0 + class.raise"
+    )
+    assert bound.references == (
+        Operand("\uff43\uff4c\uff41\uff53\uff53", "\uff52\uff41\uff49\uff53\uff45"),
+        Operand("__vql_identifier_0", "value"),
+        Operand("class", "raise"),
+    )
+    assert bound.rate_relations == ("\uff46\uff52\uff4f\uff4d",)
+
+
+@pytest.mark.parametrize("expression", ["\uff21 * 2", "\uff21 + A"])
+def test_planner_preserves_unicode_metric_dependencies(expression):
+    service, calls = engine()
+    prepared = service.prepare(
+        Program.model_validate(
+            {
+                "metrics": [
+                    {"name": "\uff21", "expression": "2"},
+                    {"name": "A", "expression": "7"},
+                    {"name": "result", "expression": expression},
+                ],
+                "outputs": ["result"],
+            }
+        )
+    )
+    metric = next(op for op in prepared.plan.operators if op.name == "result")
+    expected = (Operand("\uff21", "value"),)
+    if expression == "\uff21 + A":
+        expected += (Operand("A", "value"),)
+    assert metric.bound.references == expected
+    assert calls == []
 
 
 @pytest.mark.asyncio

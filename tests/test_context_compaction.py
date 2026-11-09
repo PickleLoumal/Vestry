@@ -912,7 +912,7 @@ async def test_durable_frontier_and_context_checkpoint_share_one_transaction(
             compaction_initial_input=({"role": "user", "content": "continue"},),
         ),
         next_input=[{"role": "user", "content": "continue"}],
-        contract_snapshot=IntentContractSnapshot.create(
+        contract_snapshot=IntentContractSnapshot(
             system_prompt="system",
             active_user_request="continue",
             tool_snapshot_id="sha256:" + "1" * 64,

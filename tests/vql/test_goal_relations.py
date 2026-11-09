@@ -23,6 +23,7 @@ from vestry.attribution.source_snapshot import ToolResultSnapshot
 from vestry.orchestrator.tool_contract import ToolEvidenceSpec
 from vestry.orchestrator.tool_evidence_runtime import materialize_tool_evidence
 from vestry.vql.engine import DomainQueryEngine
+from vestry.vql.observation_storage import observation_records
 from vestry.vql.results import result_observations
 
 
@@ -77,7 +78,7 @@ async def test_goal_state_retains_threshold_dependencies_through_reuse_and_impor
         for revision, values in expected.items()
     }
     assert thresholds(snapshot.evidence) == expected
-    for item in bundle["observations"]:
+    for item in observation_records(bundle):
         for path in item.get("metadata", {}).get("state_input_locators", ()):
             resolve_source_locator_context(bundle, path)
 
@@ -107,7 +108,7 @@ async def test_goal_state_retains_threshold_dependencies_through_reuse_and_impor
         )
         assert thresholds(snapshot.evidence) == expected
         assert {item.evidence_id for item in snapshot.evidence} == original_ids
-        for item in bundle["observations"]:
+        for item in observation_records(bundle):
             for path in item.get("metadata", {}).get("state_input_locators", ()):
                 resolve_source_locator_context(bundle, path)
 

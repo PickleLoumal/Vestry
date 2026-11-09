@@ -331,6 +331,13 @@ def tool_result_payload_hash(*, tool_name: str, payload: Mapping[str, Any]) -> s
 def canonical_tool_result_hash(*, tool_name: str, payload: dict[str, Any]) -> str:
     """Seal an already normalized source payload without normalizing it again."""
 
+    if payload.get("protocol") == "vql/1":
+        from vestry.vql.observation_storage import observation_records
+
+        # The proof identity covers logical facts, not their physical encoding.
+        # This retains the original JSON digest across the columnar migration
+        # without rewriting historical evidence IDs or answer graph references.
+        payload = {**payload, "observations": observation_records(payload)}
     canonical = json.dumps(
         {
             "tool_name": tool_name,

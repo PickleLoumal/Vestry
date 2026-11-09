@@ -863,7 +863,9 @@ def test_dependency_audits_run_independently_on_changes_and_daily() -> None:
     audit = workflow["jobs"]["audit"]
     assert audit["runs-on"] == "ubuntu-latest"
     assert workflow["permissions"] == {"contents": "read"}
-    for package in ("desktop", "frontend", "packages/runtime-contracts"):
+    for package in (
+        "desktop", "frontend", "packages/runtime-contracts", "packages/telemetry"
+    ):
         assert package in audit["strategy"]["matrix"]["package"]
         assert f"{package}/package-lock.json" in triggers["pull_request"]["paths"]
     commands = [step.get("run", "") for step in audit["steps"]]
@@ -1117,6 +1119,7 @@ def test_javascript_lockfiles_use_only_the_official_npm_registry() -> None:
         "frontend/package-lock.json",
         "packages/cli/package-lock.json",
         "packages/runtime-contracts/package-lock.json",
+        "packages/telemetry/package-lock.json",
     ):
         lock = json.loads((ROOT / relative_path).read_text(encoding="utf-8"))
         for package_path, package in lock.get("packages", {}).items():

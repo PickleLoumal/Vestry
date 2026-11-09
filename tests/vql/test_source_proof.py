@@ -20,6 +20,7 @@ from vestry.orchestrator.tool_evidence_runtime import materialize_tool_evidence
 from vestry.vql.catalog import Catalog
 from vestry.vql.contracts import Program, validate_bundle
 from vestry.vql.engine import DomainQueryEngine
+from vestry.vql.observation_storage import observation_records
 from vestry.vql.results import result_observations
 
 
@@ -203,7 +204,7 @@ async def test_repeated_2000_row_reuse_has_constant_size_and_source_identity(
         assert (
             previous["items"]["records"]["rows"] == original["items"]["records"]["rows"]
         )
-        for observation in previous["observations"]:
+        for observation in observation_records(previous):
             resolve_source_locator_context(previous, observation["locator"])
     assert (
         previous["items"]["records"]["result_id"]
@@ -244,7 +245,7 @@ async def test_reuse_imports_only_selected_source_graph_without_mutating_origina
     assert result["items"]["selected"]["source_paths"] == ["sources.0"]
     assert result["items"]["selected"]["rows"] == original["items"]["keep"]["rows"]
     assert json.dumps(original, sort_keys=True) == original_json
-    for observation in result["observations"]:
+    for observation in observation_records(result):
         resolve_source_locator_context(result, observation["locator"])
     if size:
         snapshot, projected = materialize(result)
@@ -657,14 +658,14 @@ async def test_budget_definition_only_binds_fields_in_its_source_contract():
     bundle = await DomainQueryEngine(
         Catalog([relation, leaves]), session_scope=relational_session
     ).execute(plan)
-    for observation in bundle["observations"]:
+    for observation in observation_records(bundle):
         resolve_source_locator_context(bundle, observation["locator"])
         for operand in (observation.get("derivation") or {}).get("inputs", []):
             if operand.get("locator"):
                 resolve_source_locator_context(bundle, operand["locator"])
     fields = {
         observation["locator"].rsplit(".", 1)[-1]
-        for observation in bundle["observations"]
+        for observation in observation_records(bundle)
     }
     assert {
         "allocated_amount",

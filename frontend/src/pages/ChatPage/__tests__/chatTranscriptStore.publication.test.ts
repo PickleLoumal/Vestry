@@ -65,8 +65,8 @@ describe('complete answer publication boundary', () => {
     const client = new ChatWsClient({
       onSidecarEnvelope: incoming => store.ingestSidecarEnvelope('session', incoming),
     })
-    const receive = (client as unknown as { handleMessage(data: string): void }).handleMessage.bind(client)
-    receive(JSON.stringify({ method: 'vestry/answer/document', seq: 3, params: value.event }))
+    const receive = (client as unknown as { handleEnvelope(data: unknown): void }).handleEnvelope.bind(client)
+    receive({ method: 'vestry/answer/document', seq: 3, params: value.event })
     expect(fullParse).toHaveBeenCalledOnce()
     expect(row(store).document).toEqual(value.event.event === 'answer_document' ? value.event.document : null)
     expect(row(store).content).toBe('The complete verified answer.')

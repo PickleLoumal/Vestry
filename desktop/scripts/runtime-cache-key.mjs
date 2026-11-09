@@ -8,7 +8,7 @@ export function runtimeCacheKey(repo) {
     'desktop/requirements-runtime.lock', 'desktop/requirements-runtime-build.lock',
     'desktop/scripts/prepare-resources.sh', 'desktop/scripts/prepare-genui-resources.sh',
     'desktop/scripts/install-pg-contrib.sh', 'desktop/scripts/prune-runtime-bytecode.sh',
-    'desktop/scripts/prepare-pdf-runtime.py',
+    'desktop/scripts/prepare-pdf-runtime.py', 'desktop/pdf-runtime-osx-arm64.lock',
     'desktop/scripts/prepare-spreadsheet-runtime.py',
   ]
   const hash = crypto.createHash('sha256').update('runtime-layout-2\n')

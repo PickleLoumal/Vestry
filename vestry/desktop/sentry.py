@@ -243,7 +243,12 @@ def enrich_sentry_event(
     chain = exception_tree(exc_info[1] if exc_info else None)
     details = []
     diagnosis: dict[str, Any] = {}
+    failure = None
+    failure_exception = None
     for path, exc in chain:
+        if failure is None and getattr(exc, "vestry_failure", None) is not None:
+            failure = exc.vestry_failure
+            failure_exception = exc
         for key, value in _diagnosis(exc).items():
             diagnosis.setdefault(key, value)
         detail: dict[str, Any] = {
@@ -251,7 +256,13 @@ def enrich_sentry_event(
             "type": type(exc).__name__,
             "message": str(exc),
             "module": type(exc).__module__,
-            "attributes": diagnostic_value(vars(exc)),
+            "attributes": diagnostic_value(
+                {
+                    key: value
+                    for key, value in vars(exc).items()
+                    if key != "vestry_failure"
+                }
+            ),
             "traceback": "".join(traceback.format_exception(exc, chain=False)),
             "suppress_context": exc.__suppress_context__,
         }
@@ -357,6 +368,62 @@ def enrich_sentry_event(
             tags["cause_error_code"] = value
         else:
             tags[key] = value
+    if failure is not None:
+        from sentry_sdk.attachments import Attachment
+
+        reproduction = diagnostic_value(failure)
+        for key in ("request_id", "user_id", "session_id", "run_id"):
+            if reproduction["identity"].get(key) is None and tags.get(key) is not None:
+                reproduction["identity"][key] = tags[key]
+        # Stored record JSON is encoded once inside the diagnostic JSON. Apply
+        # the existing credential scrubber to that known storage field too.
+        inputs = reproduction["inputs"]
+        encoded_values = []
+        if "payload_json" in inputs:
+            encoded_values.append((inputs, "payload_json"))
+        encoded_values.extend((row, "payload") for row in inputs.get("rows", []))
+        redacted = reproduction["inputs"] != failure["inputs"]
+        for container, key in encoded_values:
+            raw_value = container.get(key)
+            if not isinstance(raw_value, str):
+                continue
+            try:
+                decoded = json.loads(raw_value)
+            except ValueError:
+                continue  # Preserve invalid JSON verbatim for decoder replay.
+            scrubbed = diagnostic_value(decoded)
+            if scrubbed != decoded:
+                container[key] = json.dumps(scrubbed, ensure_ascii=False)
+                redacted = True
+        reproduction.update(
+            version=1,
+            release=event.get("release"),
+            build_sha=tags.get("business_source_sha") or tags.get("build_sha"),
+            credentials_redacted=redacted,
+            expected_exception={
+                "type": type(failure_exception).__name__,
+                "message": str(failure_exception),
+            },
+        )
+        raw = json.dumps(reproduction, ensure_ascii=False).encode()
+        filename = "vestry-reproduction.json"
+        hint.setdefault("attachments", []).append(
+            Attachment(bytes=raw, filename=filename, content_type="application/json")
+        )
+        contexts["failure"] = {
+            "operation": failure["operation"],
+            **reproduction["identity"],
+            "reproduction": {
+                "filename": filename,
+                "bytes": len(raw),
+                "sha256": hashlib.sha256(raw).hexdigest(),
+                "credentials_redacted": redacted,
+            },
+        }
+        tags["failure_operation"] = failure["operation"]
+        for key, value in reproduction["identity"].items():
+            if isinstance(value, (str, int)):
+                tags.setdefault(key, value)
     actor = run_context["user_id"] or tags.get("user_id")
     if actor:
         identity = diagnostic_user(actor)

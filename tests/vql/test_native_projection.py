@@ -13,6 +13,7 @@ from vestry.application.services.vql import build_catalog
 from vestry.orchestrator.tool_result_store import project_model_output
 from vestry.vql.catalog import Catalog
 from vestry.vql.engine import DomainQueryEngine
+from vestry.vql.observation_storage import observation_records
 
 
 def test_result_columns_keep_financial_meaning_without_input_validation_rules():
@@ -94,7 +95,7 @@ async def test_row_context_is_not_expanded_again_outside_selected_relations():
     assert inspect_cell(fields["type"]) == "asset"
     assert inspect_cell(fields["current_balance"]) == "100.00 HKD"
     assert model["context"] == []
-    assert any(o["kind"] == "context" for o in bundle["observations"])
+    assert any(o["kind"] == "context" for o in observation_records(bundle))
     assert any(
         e.literal and e.literal.lexical_value == "Cash" for e in snapshot.evidence
     )

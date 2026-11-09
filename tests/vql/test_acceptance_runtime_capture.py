@@ -15,6 +15,7 @@ from vestry.analysis_runtime.ledger_bridge import LedgerExecutionBridge
 from vestry.query_session import QuerySession, query_session_scope
 from vestry.vql.catalog import Catalog
 from vestry.vql.engine import DomainQueryEngine
+from vestry.vql.observation_storage import pack_observations
 from vestry.vql.results import PublishedResult
 
 
@@ -99,7 +100,7 @@ async def test_sql_audit_distinguishes_bound_values_without_recording_them(tmp_p
             ):
                 connection.execute(text("select :value"), {"value": value})
         return PublishedResult(
-            bundle={"items": {}, "outputs": [], "observations": []},
+            bundle={"items": {}, "outputs": [], "observations": pack_observations([])},
             references={},
             proof_refs=(),
         )

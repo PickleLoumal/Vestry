@@ -205,10 +205,13 @@ class PostgresRelations:
 
     async def execute_results(self, session, expressions, *, order_by=None):
         result = {name: [] for name in expressions}
-        async for name, record in self.stream_results(
-            session, expressions, order_by=order_by
-        ):
+        # Only result streams with a declared presentation order need sorting.
+        # Sorting the UNION also sorts every proof payload and can spill to disk.
+        async for name, record in self.stream_results(session, expressions):
             result[name].append(record)
+        for name, column in (order_by or {}).items():
+            if name in result:
+                result[name].sort(key=lambda record: record[column])
         return result
 
     async def stream_results(self, session, expressions, *, order_by=None):

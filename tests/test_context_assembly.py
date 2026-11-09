@@ -1159,7 +1159,7 @@ class _FakeTurnControl:
                 )
         return protocol_records
 
-    async def attribution_snapshots(self, *, user_id, frontiers):  # noqa: ARG002
+    async def attribution_snapshots(self, *, user_id, frontiers, select_evidence=None):  # noqa: ARG002
         from vestry.attribution.history import read_persisted_run_snapshot
 
         return tuple(read_persisted_run_snapshot(frontier) for frontier in frontiers)

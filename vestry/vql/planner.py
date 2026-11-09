@@ -69,6 +69,7 @@ class Plan:
     outputs: tuple[str, ...]
     consumed: frozenset[str]
     fields: dict[str, frozenset[str]]
+    evidence_fields: dict[str, frozenset[str]]
 
 
 @dataclass(frozen=True)
@@ -607,57 +608,67 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
         if pushed:
             reads[read.query.name] = replace(read, where=(*read.where, *pushed))
             selections[index] = read.query.name, pushed
+
     # Propagate field demand through the logical graph before opening a source.
     # Stored-field projections/aggregates do not require domain assessment DTOs.
-    demanded = {name: set(schemas[name]) for name in outputs}
-    for operator in reversed(operators):
-        needed = demanded.get(operator.name, set())
-        if isinstance(operator, SetUnion):
-            for source in operator.sources:
-                demanded.setdefault(source, set()).update(needed)
-        elif isinstance(operator, Analytic):
-            derived = {f.name for f in operator.functions}
-            demanded.setdefault(operator.source, set()).update(
-                (set(needed) - derived)
-                | set(operator.partition_by)
-                | {o.field for o in operator.order_by}
-                | {f.field for f in operator.functions if f.field}
-            )
-        elif isinstance(operator, Metric):
-            for operand in operator.bound.operands.values():
-                demanded.setdefault(operand.source, set()).add(operand.field)
-        elif isinstance(operator, Join):
-            demanded.setdefault(operator.left, set()).update(operator.on)
-            demanded.setdefault(operator.right, set()).update(operator.on.values())
-            for prefix, source in (
-                ("left.", operator.left),
-                ("right.", operator.right),
-            ):
-                demanded.setdefault(source, set()).update(
-                    f.removeprefix(prefix) for f in needed if f.startswith(prefix)
+    def field_demand(*, selection):
+        demanded = {name: set(schemas[name]) for name in outputs}
+        for operator in reversed(operators):
+            needed = demanded.get(operator.name, set())
+            if isinstance(operator, SetUnion):
+                for source in operator.sources:
+                    demanded.setdefault(source, set()).update(needed)
+            elif isinstance(operator, Analytic):
+                derived = {f.name for f in operator.functions}
+                demanded.setdefault(operator.source, set()).update(
+                    (set(needed) - derived)
+                    | set(operator.partition_by)
+                    | {o.field for o in operator.order_by}
+                    | {f.field for f in operator.functions if f.field}
                 )
-        else:
-            fields = (
-                set(operator.group_by)
-                | {a.field for a in operator.aggregates if a.field}
-                if operator.group_by or operator.aggregates
-                else set(needed)
-            )
-            fields.update(f for p in operator.where for f in p.fields)
-            if not (operator.group_by or operator.aggregates):
-                fields.update(o.field for o in operator.order_by)
-            for derive in reversed(operator.derive):
-                fields.discard(derive.name)
-                fields.update(
-                    derive.fields
-                    if isinstance(derive, ColumnExpression)
-                    else (derive.field,)
-                )
-                if isinstance(derive, CurrencyConversion):
-                    demanded.setdefault(derive.rates, set()).update(
-                        ("rate", "base_currency", "quote_currency")
+            elif isinstance(operator, Metric):
+                for operand in operator.bound.operands.values():
+                    demanded.setdefault(operand.source, set()).add(operand.field)
+            elif isinstance(operator, Join):
+                if selection or operator.how in {"semi", "anti"}:
+                    demanded.setdefault(operator.left, set()).update(operator.on)
+                    demanded.setdefault(operator.right, set()).update(
+                        operator.on.values()
                     )
-            demanded.setdefault(operator.source, set()).update(fields)
+                for prefix, source in (
+                    ("left.", operator.left),
+                    ("right.", operator.right),
+                ):
+                    demanded.setdefault(source, set()).update(
+                        f.removeprefix(prefix) for f in needed if f.startswith(prefix)
+                    )
+            else:
+                fields = (
+                    set(operator.group_by)
+                    | {a.field for a in operator.aggregates if a.field}
+                    if operator.group_by or operator.aggregates
+                    else set(needed)
+                )
+                if selection:
+                    fields.update(f for p in operator.where for f in p.fields)
+                if selection and not (operator.group_by or operator.aggregates):
+                    fields.update(o.field for o in operator.order_by)
+                for derive in reversed(operator.derive):
+                    fields.discard(derive.name)
+                    fields.update(
+                        derive.fields
+                        if isinstance(derive, ColumnExpression)
+                        else (derive.field,)
+                    )
+                    if isinstance(derive, CurrencyConversion):
+                        demanded.setdefault(derive.rates, set()).update(
+                            ("rate", "base_currency", "quote_currency")
+                        )
+                demanded.setdefault(operator.source, set()).update(fields)
+        return demanded
+
+    demanded = field_demand(selection=True)
+    evidence_fields = field_demand(selection=False)
     operators = [
         operator.model_copy(
             update={
@@ -676,15 +687,16 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
     ]
     # Captured inputs need the same type coordinates as database reads. Keep
     # this demand separate from the public schema and the immutable result.
-    for name, fields in demanded.items():
-        for field_name in tuple(fields):
-            shape = field(schemas[name], field_name)
-            schemas[name].setdefault(field_name, shape)
-            fields.update(
-                shape[key]
-                for key in ("unit_field", "currency_field", "per_unit_field")
-                if key in shape and shape[key] in schemas[name]
-            )
+    for demand in (demanded, evidence_fields):
+        for name, fields in demand.items():
+            for field_name in tuple(fields):
+                shape = field(schemas[name], field_name)
+                schemas[name].setdefault(field_name, shape)
+                fields.update(
+                    shape[key]
+                    for key in ("unit_field", "currency_field", "per_unit_field")
+                    if key in shape and shape[key] in schemas[name]
+                )
     for name, read in reads.items():
         fields = demanded.get(name, set()) | {f for p in read.where for f in p.fields}
         for field_name in tuple(fields):
@@ -783,4 +795,5 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
             source for operator in operators for source in dependencies[operator.name]
         ),
         {name: frozenset(fields) for name, fields in demanded.items()},
+        {name: frozenset(fields) for name, fields in evidence_fields.items()},
     )

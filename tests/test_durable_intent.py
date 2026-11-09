@@ -13,7 +13,7 @@ from vestry.runtime.loop_state import ResponsesLoopState
 def test_intent_contract_preserves_exact_prompt_across_checkpoint_roundtrip() -> None:
     prompt = "financial system contract\n\n"
     active_user_request = "分析过去 90 天的商户消费排名。\n"
-    contract = IntentContractSnapshot.create(
+    contract = IntentContractSnapshot(
         system_prompt=prompt,
         active_user_request=active_user_request,
         tool_snapshot_id="sha256:" + "1" * 64,
@@ -99,7 +99,7 @@ def test_checkpoint_storage_payload_roundtrips_required_nullable_loop_fields() -
         },
         frontier_index=1,
         loop_state=ResponsesLoopState.create(),
-        contract_snapshot=IntentContractSnapshot.create(
+        contract_snapshot=IntentContractSnapshot(
             system_prompt="system",
             active_user_request="Resume this permission boundary.",
             tool_snapshot_id="sha256:" + "1" * 64,
@@ -154,7 +154,7 @@ def test_intent_frontier_checkpoint_rejects_schema_five() -> None:
 
 
 def test_intent_frontier_checkpoint_rejects_old_nested_loop_schema() -> None:
-    contract = IntentContractSnapshot.create(
+    contract = IntentContractSnapshot(
         system_prompt="system",
         active_user_request="current checkpoint",
         tool_snapshot_id="sha256:" + "1" * 64,

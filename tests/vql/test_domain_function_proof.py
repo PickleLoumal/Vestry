@@ -23,6 +23,7 @@ from vestry.orchestrator.tool_contract import ToolEvidenceSpec
 from vestry.orchestrator.tool_evidence_runtime import materialize_tool_evidence
 from vestry.vql.catalog import Catalog
 from vestry.vql.engine import DomainQueryEngine
+from vestry.vql.observation_storage import observation_records
 from vestry.vql.results import result_observations
 
 
@@ -251,11 +252,13 @@ async def test_budget_projection_replays_one_invocation_after_serialization(
     ]
     # One independent invocation per verification, not one per selected output.
     assert len(calls) == 2
-    assert len({o["locator"] for o in bundle["observations"]}) == len(
-        bundle["observations"]
+    assert len({o["locator"] for o in observation_records(bundle)}) == len(
+        observation_records(bundle)
     )
     assert len(snapshot.formulas) == len(fields)
-    assert sum(o.get("structured") is not None for o in bundle["observations"]) == 1
+    assert (
+        sum(o.get("structured") is not None for o in observation_records(bundle)) == 1
+    )
     assert {len(f.input_evidence_ids) for f in snapshot.formulas} == {1}
 
     if history_count == 6:

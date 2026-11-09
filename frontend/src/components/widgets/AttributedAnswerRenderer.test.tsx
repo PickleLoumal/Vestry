@@ -4,13 +4,13 @@ import { MemoryRouter } from 'react-router'
 import type { ReactElement } from 'react'
 import { act, fireEvent, render as rtlRender, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ZodError } from 'zod'
 
 import type { PostHocVerificationResult } from '@/shared/api/posthocVerification'
 import {
   type AttributedAnswer,
   parseAttributedAnswer,
   type MaterializedToolEvidence,
-  ProtocolViolation,
 } from '@vestry/runtime-contracts'
 
 import { AttributedAnswerRenderer, type AttributedAnswerSource } from './AttributedAnswerRenderer'
@@ -1389,7 +1389,7 @@ describe('AttributedAnswerRenderer', () => {
     value.evidence_id = 'ev_missing'
 
     expect(() => render(<AttributedAnswerRenderer source={canonicalSource(invalid)} />)).toThrow(
-      ProtocolViolation
+      ZodError
     )
   })
 
@@ -1728,22 +1728,35 @@ describe('Gmail source citations', () => {
   }
 
   it('uses one pill for the linked email and its citation, deduplicating fields of the same message', () => {
-    const data = gmailAnswer()
-    const { container } = render(<AttributedAnswerRenderer source={canonicalSource(data)} />)
-    const pill = screen.getByRole('button', { name: 'Inspect 1 plugin sources' })
-    expect(pill).toHaveTextContent('Gmail')
-    expect(container.querySelector('sup')).toBeNull()
-    expect(screen.queryByText('查看邮件')).not.toBeInTheDocument()
-    expect(pill.querySelector('img')?.getAttribute('src')).toContain('gmail.png')
-    fireEvent.click(pill)
-    expect(screen.getByRole('link', { name: /Mailbox update/ })).toHaveAttribute('href', 'https://mail.google.com/mail/u/0/#all/message-1')
-    const preview = screen.getByText('Automatic security patches. Redeploy after credential rotation.')
-    expect(preview).toBeInTheDocument()
-    expect(preview).toHaveClass('line-clamp-3', 'whitespace-normal')
-    expect(preview).not.toHaveClass('max-h-[51px]')
-    expect(screen.queryByText('gmail_batch_read_email')).not.toBeInTheDocument()
-    expect(screen.queryByText('.mail { color: red }')).not.toBeInTheDocument()
-    expect(data.attribution.evidence.every((item) => item.source === 'document')).toBe(true)
+    const images: HTMLImageElement[] = []
+    const imageConstructor = vi.spyOn(window, 'Image').mockImplementation(function () {
+      const image = document.createElement('img')
+      images.push(image)
+      return image
+    })
+    try {
+      const data = gmailAnswer()
+      const { container } = render(<AttributedAnswerRenderer source={canonicalSource(data)} />)
+      act(() => {
+        for (const image of images) image.dispatchEvent(new Event('load'))
+      })
+      const pill = screen.getByRole('button', { name: 'Inspect 1 plugin sources' })
+      expect(pill).toHaveTextContent('Gmail')
+      expect(container.querySelector('sup')).toBeNull()
+      expect(screen.queryByText('查看邮件')).not.toBeInTheDocument()
+      expect(pill.querySelector('img')?.getAttribute('src')).toContain('gmail.png')
+      fireEvent.click(pill)
+      expect(screen.getByRole('link', { name: /Mailbox update/ })).toHaveAttribute('href', 'https://mail.google.com/mail/u/0/#all/message-1')
+      const preview = screen.getByText('Automatic security patches. Redeploy after credential rotation.')
+      expect(preview).toBeInTheDocument()
+      expect(preview).toHaveClass('line-clamp-3', 'whitespace-normal')
+      expect(preview).not.toHaveClass('max-h-[51px]')
+      expect(screen.queryByText('gmail_batch_read_email')).not.toBeInTheDocument()
+      expect(screen.queryByText('.mail { color: red }')).not.toBeInTheDocument()
+      expect(data.attribution.evidence.every((item) => item.source === 'document')).toBe(true)
+    } finally {
+      imageConstructor.mockRestore()
+    }
   })
 
   it('keeps paragraph breaks from creating a separate ellipsis line in the preview', () => {

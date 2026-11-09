@@ -13,6 +13,7 @@ from vestry.attribution.formula_semantics import (
     evaluate_decimal_expression,
     infer_formula_quantity_signature,
 )
+from vestry.vql.observation_storage import observation_records
 
 
 def assumption(name, value, unit="scalar"):
@@ -512,7 +513,9 @@ async def test_goal_duration_uses_native_logarithms_and_retains_all_scenario_inp
         ).ln() / (1 + rate).ln()
     assert Decimal(duration["rows"][0]["value"]) == expected
     locator = bundle["items"]["duration"]["rows"][0]["cells"]["value"]
-    observation = next(o for o in bundle["observations"] if o["locator"] == locator)
+    observation = next(
+        o for o in observation_records(bundle) if o["locator"] == locator
+    )
     assert observation["scenario_id"] == "growth_scenario"
     assert observation["kind"] == "simulation"
     snapshot = native.run.freeze()

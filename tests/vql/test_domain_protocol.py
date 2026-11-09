@@ -26,6 +26,7 @@ from vestry.runtime.loop.execution import _compile_answer_for_delivery
 from vestry.vql.catalog import Catalog, Relation
 from vestry.vql.contracts import Program
 from vestry.vql.engine import DomainQueryEngine
+from vestry.vql.observation_storage import observation_records
 from vestry.vql.parameters import Parameters
 from vestry.vql.results import result_observations
 
@@ -429,10 +430,10 @@ async def test_explicit_result_projection_keeps_source_and_binds_native_table():
             "outputs": ["table"],
         }
     )
-    source_observations = list(result["observations"])
+    source_observations = list(observation_records(result))
     selected = result_observations(result)
     assert len(selected) == 2002  # Fields, result identity and row count.
-    assert result["observations"] == source_observations
+    assert observation_records(result) == source_observations
     assert len(source_observations) == len(selected)
     assert set(result["items"]) == {"table"}
     assert len(result["sources"][0]["data"]["items"]) == 2000
@@ -473,9 +474,13 @@ async def test_default_projection_does_not_restrict_result_evidence():
     before = deepcopy(bundle)
     snapshot, model = materialize(bundle)
     assert len(snapshot.evidence) == 22  # Every returned field, independent of display.
-    assert len(bundle["observations"]) == 22  # Five-column source, identity and count.
+    assert (
+        len(observation_records(bundle)) == 22
+    )  # Five-column source, identity and count.
     assert any(e.locator.endswith(".account_id") for e in snapshot.evidence)
-    assert any(o["locator"].endswith(".account_id") for o in bundle["observations"])
+    assert any(
+        o["locator"].endswith(".account_id") for o in observation_records(bundle)
+    )
     reused = await service.execute_prepared(
         service.prepare(
             Program.model_validate(
@@ -517,7 +522,7 @@ async def test_native_output_selection_preserves_all_field_evidence():
     with query_session_scope(QuerySession(), "ledger"):
         compact = await service.execute(plan)
         detailed = await service.execute({**plan, "outputs": ["tx"]})
-    assert compact["observations"] == detailed["observations"]
+    assert observation_records(compact) == observation_records(detailed)
     snapshot, model = materialize(detailed)
     assert len(model["items"]["tx"]["rows"]) == 4
     assert set(model["items"]["tx"]["rows"][0]) == {
@@ -1241,7 +1246,7 @@ async def test_grouping_quantity_keeps_currency_coordinates_and_all_members():
     assert "HKD" in answer.document.plain_text and "USD" in answer.document.plain_text
     # Both aggregate groups retain the complete membership from the source.
     members = [
-        o for o in payload["observations"] if o.get("locator", "").endswith(".n")
+        o for o in observation_records(payload) if o.get("locator", "").endswith(".n")
     ]
     assert len(members) == 2
     assert all(o["metadata"]["member_count"] == 2 for o in members)
