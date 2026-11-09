@@ -692,41 +692,37 @@ class PermissionSession:
             )
         return tuple(states)
 
-    async def pending_for_run(
+    async def approval_cleanup_for_run(
         self, *, session_id: str, run_id: str, user_id: str
-    ) -> tuple[PendingToolPermission, ...]:
-        """Read the existing local/durable frontiers for terminal cleanup only."""
+    ) -> tuple[dict[str, Any], ...]:
+        """Read discard descriptors, never hydrate provider or proof history."""
         pending_by_identity = {
-            (pending.actor, pending.call_id): pending
+            (pending.actor, pending.call_id): {
+                "actor": pending.actor,
+                "call_id": pending.call_id,
+                "tool_pool_request": pending.tool_pool_request,
+                "calls": tuple(
+                    {
+                        "call_id": call.call_id,
+                        "tool_ref": call.tool_ref,
+                        "effective_tool_name": call.effective_tool_name,
+                        "arguments": call.arguments,
+                    }
+                    for call in (pending, *pending.deferred_calls)
+                ),
+            }
             for pending in (
                 self._store.pending_for_run(session_id=session_id, run_id=run_id)
                 if self._store is not None
                 else ()
             )
         }
-        load = getattr(self._memory_service, "load_tool_continuation", None)
+        load = getattr(self._memory_service, "load_tool_approval_cleanup", None)
         if callable(load):
-            for state in await self.list_durable_states(
-                session_id=session_id, user_id=user_id
+            for pending in await load(
+                session_id=session_id, run_id=run_id, user_id=user_id
             ):
-                if state.run_id != run_id:
-                    continue
-                payload = await load(
-                    session_id=session_id, call_id=state.call_id, user_id=user_id
-                )
-                if not isinstance(payload, Mapping):
-                    continue
-                actor = payload.get("actor")
-                if not isinstance(actor, str) or not actor:
-                    continue
-                pending = self.pending_from_payload(
-                    payload,
-                    session_id=session_id,
-                    call_id=state.call_id,
-                    actor=actor,
-                )
-                if pending is not None and pending.run_id == run_id:
-                    pending_by_identity[(pending.actor, pending.call_id)] = pending
+                pending_by_identity[pending["actor"], pending["call_id"]] = pending
         return tuple(pending_by_identity.values())
 
     async def complete_pending(

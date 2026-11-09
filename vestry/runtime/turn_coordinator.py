@@ -586,11 +586,27 @@ def _is_reasoning_runtime_event(event: RuntimeStreamEvent) -> bool:
     )
 
 
+async def _cancel_and_join_turn_task(task: asyncio.Task[Any]) -> None:
+    """Cancel an owned task, allow Codex's 100ms grace, then interrupt cleanup.
+
+    asyncio has no Tokio hard-abort primitive. A second cancellation interrupts
+    an awaited cleanup; joining still precedes the actor's terminal publication.
+    """
+    if not task.done():
+        task.cancel()
+        _, pending = await asyncio.wait((task,), timeout=0.1)
+        if pending:
+            task.cancel()
+    with suppress(asyncio.CancelledError):
+        await task
+
+
 def _public_runtime_events(
     events: Iterable[RuntimeStreamEvent],
 ) -> tuple[RuntimeStreamEvent, ...]:
     return tuple(
-        event for event in events
+        event
+        for event in events
         if not _is_reasoning_runtime_event(event)
         and event.event != "assistant_message_delta"
     )
@@ -1053,10 +1069,7 @@ class TurnCoordinator:
                     plans=(),
                 )
         finally:
-            if not producer.done():
-                producer.cancel()
-            with suppress(asyncio.CancelledError):
-                await producer
+            await _cancel_and_join_turn_task(producer)
 
     async def resolve_tool_permission_stream(
         self,
@@ -1562,10 +1575,7 @@ class TurnCoordinator:
                         yield event
                     final_result = await loop_task
                 finally:
-                    if not loop_task.done():
-                        loop_task.cancel()
-                    with suppress(asyncio.CancelledError):
-                        await loop_task
+                    await _cancel_and_join_turn_task(loop_task)
 
             stream_events = _public_runtime_events(emitter.events)
             # The loop has already emitted its canonical public terminal. A
@@ -2022,10 +2032,7 @@ class TurnCoordinator:
                         ),
                     )
         finally:
-            if not task.done():
-                task.cancel()
-            with suppress(asyncio.CancelledError):
-                await task
+            await _cancel_and_join_turn_task(task)
 
     # ------------------------------------------------------------------
     # Post-terminal job planning and execution
@@ -2203,7 +2210,8 @@ class TurnCoordinator:
                 event.model_dump(mode="json", exclude_none=True)
                 for event in events
                 # Activity history keeps completed facts, not streaming frames.
-                if event.event not in {
+                if event.event
+                not in {
                     "evidence_frontier_updated",
                     "assistant_message_delta",
                     "reasoning_delta",
@@ -2501,7 +2509,7 @@ class TurnCoordinator:
         self, *, session_id: str, run_id: str, user_id: str
     ) -> None:
         """Discard tool-owned drafts only after the run's terminal is durable."""
-        pending_items = await self._permission_session.pending_for_run(
+        pending_items = await self._permission_session.approval_cleanup_for_run(
             session_id=session_id, run_id=run_id, user_id=user_id
         )
         if not pending_items:
@@ -2510,27 +2518,27 @@ class TurnCoordinator:
             raise RuntimeError("Terminal approval cleanup requires the tool registry")
         discarded: set[tuple[str, str]] = set()
         for pending in pending_items:
-            request = tool_pool_request_from_payload(pending.tool_pool_request)
+            request = tool_pool_request_from_payload(pending["tool_pool_request"])
             registry = self._tool_registry_factory(request)
             snapshot = (
                 compile_tool_execution_snapshot(registry, request)
                 if isinstance(registry, ToolRegistry)
                 else registry
             )
-            for call in (pending, *pending.deferred_calls):
-                identity = (pending.actor, call.call_id)
+            for call in pending["calls"]:
+                identity = (pending["actor"], call["call_id"])
                 if identity in discarded:
                     continue
-                tool_def = snapshot.get_tool_def_by_ref(call.tool_ref)
+                tool_def = snapshot.get_tool_def_by_ref(call["tool_ref"])
                 if tool_def is None or tool_def.permissions.discard_approval is None:
                     continue
                 tool_def.permissions.discard_approval(
-                    dict(call.arguments),
+                    dict(call["arguments"]),
                     ToolApprovalResolutionContext(
-                        actor_id=pending.actor,
+                        actor_id=pending["actor"],
                         session_id=session_id,
-                        call_id=call.call_id,
-                        tool_name=call.effective_tool_name,
+                        call_id=call["call_id"],
+                        tool_name=call["effective_tool_name"],
                     ),
                 )
                 discarded.add(identity)

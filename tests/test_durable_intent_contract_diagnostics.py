@@ -13,7 +13,7 @@ from vestry.runtime.loop.execution import _contract_snapshot_from_resume
 
 
 def _contract():
-    return IntentContractSnapshot.create(
+    return IntentContractSnapshot(
         system_prompt="PRIVATE_SYSTEM_PROMPT",
         active_user_request="PRIVATE_AUTOMATION_INSTRUCTION\n",
         tool_snapshot_id="sha256:" + "1" * 64,

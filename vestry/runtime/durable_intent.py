@@ -15,10 +15,18 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from pydantic import Field, SkipValidation, field_validator, model_validator
+from pydantic import (
+    AliasChoices,
+    Field,
+    SkipValidation,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from vestry.attribution.contracts import AttributionRunSnapshot
 from vestry.attribution.history import read_persisted_run_snapshot
+from vestry.infrastructure.clients.provider_retry import is_retryable_provider_failure
 from vestry.infrastructure.runtime_store.attribution_records import (
     append_snapshot,
     load_snapshot,
@@ -28,6 +36,7 @@ from vestry.infrastructure.runtime_store.response_history_records import (
     append_response_history,
     history_window,
     hydrate_response_history,
+    load_response_history_streams,
     stage_response_history,
 )
 from vestry.runtime.contracts import (
@@ -50,54 +59,37 @@ class IntentContractSnapshot(RuntimeModel):
     # trims strings, which used to make a prompt ending in whitespace disagree
     # with the digest computed immediately before model construction.
     system_prompt: PreservedText = Field(min_length=1)
-    system_prompt_sha256: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    system_prompt_sha256: str = Field(
+        default_factory=lambda data: stable_payload_sha256(data["system_prompt"]),
+        pattern=r"^sha256:[0-9a-f]{64}$",
+    )
     active_user_request: PreservedText = Field(min_length=1)
-    active_user_request_sha256: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    active_user_request_sha256: str = Field(
+        default_factory=lambda data: stable_payload_sha256(data["active_user_request"]),
+        pattern=r"^sha256:[0-9a-f]{64}$",
+    )
     tool_snapshot_id: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
-    automation_resume_contract_id: str | None = Field(
-        default=None, pattern=r"^sha256:[0-9a-f]{64}$"
+    resume_contract_id: str | None = Field(
+        default=None,
+        pattern=r"^sha256:[0-9a-f]{64}$",
+        validation_alias=AliasChoices(
+            "resume_contract_id", "automation_resume_contract_id"
+        ),
     )
     provider: str = Field(min_length=1)
     provider_model: str = Field(min_length=1)
     attribution_contract_version: str = "1"
     managed_prompt_revision: str | None = None
 
+    @field_validator("system_prompt_sha256", "active_user_request_sha256")
     @classmethod
-    def create(
-        cls,
-        *,
-        system_prompt: str,
-        active_user_request: str,
-        tool_snapshot_id: str,
-        provider: str,
-        provider_model: str,
-        automation_resume_contract_id: str | None = None,
-        managed_prompt_revision: str | None = None,
-    ) -> IntentContractSnapshot:
-        """Capture the exact prompt and its digest as one invariant."""
-
-        return cls(
-            system_prompt=system_prompt,
-            system_prompt_sha256=stable_payload_sha256(system_prompt),
-            active_user_request=active_user_request,
-            active_user_request_sha256=stable_payload_sha256(active_user_request),
-            tool_snapshot_id=tool_snapshot_id,
-            automation_resume_contract_id=automation_resume_contract_id,
-            provider=provider,
-            provider_model=provider_model,
-            managed_prompt_revision=managed_prompt_revision,
-        )
-
-    @model_validator(mode="after")
-    def _validate_system_prompt_digest(self) -> IntentContractSnapshot:
-        if stable_payload_sha256(self.system_prompt) != self.system_prompt_sha256:
-            raise ValueError("durable intent system prompt hash is invalid")
-        if (
-            stable_payload_sha256(self.active_user_request)
-            != self.active_user_request_sha256
-        ):
-            raise ValueError("durable intent active user request hash is invalid")
-        return self
+    def _validate_digest(cls, value: str, info: ValidationInfo) -> str:
+        field = info.field_name.removesuffix("_sha256")
+        if stable_payload_sha256(info.data.get(field)) != value:
+            raise ValueError(
+                f"durable intent {field.replace('_', ' ')} hash is invalid"
+            )
+        return value
 
 
 class IntentFrontierCheckpoint(RuntimeModel):
@@ -247,33 +239,7 @@ def is_retryable_intent_failure(exc: BaseException) -> bool:
 
     if isinstance(exc, DurableIntentLeaseLost):
         return True
-    explicit = getattr(exc, "retryable", None)
-    if explicit is not None:
-        return explicit is True
-    status = getattr(exc, "status_code", None)
-    if status is None:
-        status = getattr(getattr(exc, "response", None), "status_code", None)
-    if status in {408, 409, 425, 429, 500, 502, 503, 504}:
-        return True
-    text = str(exc).lower()
-    return any(
-        token in text
-        for token in (
-            "timeout",
-            "timed out",
-            "connection reset",
-            "connection refused",
-            "stream closed",
-            "remote protocol",
-            "temporarily unavailable",
-            "rate limit",
-            "api error 429",
-            "api error 500",
-            "api error 502",
-            "api error 503",
-            "api error 504",
-        )
-    )
+    return is_retryable_provider_failure(exc)
 
 
 def stable_payload_sha256(value: Any) -> str:
@@ -293,6 +259,14 @@ def encode_durable_payload(value: Any) -> tuple[str, str]:
         serialized,
         f"sha256:{hashlib.sha256(serialized.encode('utf-8')).hexdigest()}",
     )
+
+
+@dataclass(frozen=True, slots=True)
+class IntentTerminalSnapshot:
+    """Publication data; this projection cannot resume provider or tool work."""
+
+    response_items: tuple[dict[str, Any], ...]
+    attribution_frontier: dict[str, Any] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -408,7 +382,7 @@ class IntentFrontierState:
     loop_state: ResponsesLoopState
     tool_snapshot_id: str
     tool_pool_request: Mapping[str, Any]
-    automation_resume_contract_id: str | None = None
+    resume_contract_id: str | None = None
     active_context_tokens: int | None = None
     compacted: bool = False
     compaction_checkpoint: ContextCheckpointItem | None = None
@@ -1491,6 +1465,28 @@ class DurableIntentCheckpointStore:
             return False
         return True
 
+    def _validated_checkpoint_payload(
+        self, row: Mapping[str, Any], *, user_id: str, session_id: str, run_id: str
+    ) -> Mapping[str, Any]:
+        raw = self._memory._parse_jsonb(row.get("checkpoint"))
+        if not isinstance(raw, Mapping):
+            raise DurableIntentCorruption(
+                "Stored durable intent checkpoint is not a JSON object"
+            )
+        if stable_payload_sha256(raw) != row.get("checkpoint_hash"):
+            raise DurableIntentCorruption(
+                "Stored durable intent checkpoint hash is invalid"
+            )
+        if (raw.get("user_id"), raw.get("session_id"), raw.get("run_id")) != (
+            user_id,
+            session_id,
+            run_id,
+        ):
+            raise DurableIntentCorruption(
+                "Stored durable intent checkpoint identity does not match its row"
+            )
+        return raw
+
     async def _validate_checkpoint_row(
         self,
         row: Mapping[str, Any],
@@ -1499,14 +1495,10 @@ class DurableIntentCheckpointStore:
         session_id: str,
         run_id: str,
     ) -> IntentFrontierCheckpoint:
-        raw = self._memory._parse_jsonb(row.get("checkpoint"))
-        if not isinstance(raw, Mapping):
-            raise DurableIntentCorruption(
-                "Stored durable intent checkpoint is not a JSON object"
-            )
+        raw = self._validated_checkpoint_payload(
+            row, user_id=user_id, session_id=session_id, run_id=run_id
+        )
         try:
-            if stable_payload_sha256(raw) != row.get("checkpoint_hash"):
-                raise ValueError("Stored durable intent checkpoint hash is invalid")
             async with self._memory._connection() as conn:
                 raw = await hydrate_response_history(
                     conn, raw, user_id=user_id, session_id=session_id, run_id=run_id
@@ -1523,15 +1515,44 @@ class DurableIntentCheckpointStore:
             raise DurableIntentCorruption(
                 "Stored durable intent checkpoint schema is invalid"
             ) from exc
-        if (checkpoint.user_id, checkpoint.session_id, checkpoint.run_id) != (
-            user_id,
-            session_id,
-            run_id,
-        ):
-            raise DurableIntentCorruption(
-                "Stored durable intent checkpoint identity does not match its row"
-            )
         return checkpoint
+
+    async def read_terminal_snapshot(
+        self, *, user_id: str, session_id: str, run_id: str
+    ) -> IntentTerminalSnapshot | None:
+        """Retain committed canonical items and the existing proof reference."""
+        async with self._memory._connection() as conn:
+            row = await conn.fetchrow(
+                "SELECT checkpoint, checkpoint_hash FROM rag_intent_checkpoints "
+                "WHERE user_id=$1 AND session_id=$2 AND run_id=$3",
+                user_id,
+                session_id,
+                run_id,
+            )
+            if row is None:
+                return None
+            raw = self._validated_checkpoint_payload(
+                row, user_id=user_id, session_id=session_id, run_id=run_id
+            )
+            if raw.get("loop_state") is None:
+                return None
+            try:
+                streams = await load_response_history_streams(
+                    conn,
+                    raw["response_history"],
+                    user_id=user_id,
+                    session_id=session_id,
+                    run_id=run_id,
+                    kinds=("canonical",),
+                )
+                return IntentTerminalSnapshot(
+                    response_items=tuple(streams["canonical"]),
+                    attribution_frontier=raw.get("attribution_snapshot"),
+                )
+            except Exception as exc:
+                raise DurableIntentCorruption(
+                    "Stored terminal history is invalid"
+                ) from exc
 
     async def read_checkpoint(
         self,
@@ -1665,7 +1686,7 @@ class DurableIntentCheckpointStore:
                 run_id,
             )
 
-    async def cancellation_ready(
+    async def cancellation_requested(
         self,
         *,
         user_id: str,
@@ -1673,23 +1694,13 @@ class DurableIntentCheckpointStore:
         run_id: str,
         lease_id: str,
     ) -> bool:
-        """Return true only when the owner can cancel at a durable safe point."""
+        """Read the durable cancellation signal for the current lease owner."""
 
         async with self._memory._connection() as conn:
             return bool(
                 await conn.fetchval(
                     """
                     SELECT cancel_requested_at IS NOT NULL
-                       AND NOT EXISTS (
-                           SELECT 1
-                           FROM rag_intent_tool_executions execution
-                           WHERE execution.user_id = checkpoint.user_id
-                             AND execution.session_id = checkpoint.session_id
-                             AND execution.run_id = checkpoint.run_id
-                             AND execution.lease_id = checkpoint.lease_id
-                             AND execution.status = 'executing'
-                             AND execution.interrupt_behavior = 'block'
-                       )
                     FROM rag_intent_checkpoints checkpoint
                     WHERE checkpoint.user_id = $1
                       AND checkpoint.session_id = $2
@@ -1800,6 +1811,11 @@ class DurableIntentCheckpointStore:
 class NullDurableIntentCheckpointStore:
     """Adapter for runtimes/tests without the durable memory database."""
 
+    async def read_terminal_snapshot(
+        self, **_kwargs: Any
+    ) -> IntentTerminalSnapshot | None:
+        return None
+
     async def read_checkpoint(self, **_kwargs: Any) -> IntentFrontierCheckpoint | None:
         return None
 
@@ -1868,7 +1884,7 @@ class NullDurableIntentCheckpointStore:
     async def request_cancellation(self, **_kwargs: Any) -> str | None:
         return "claimed"
 
-    async def cancellation_ready(self, **_kwargs: Any) -> bool:
+    async def cancellation_requested(self, **_kwargs: Any) -> bool:
         return True
 
     async def abandon_unclaimed_cancellation(self, **_kwargs: Any) -> bool:

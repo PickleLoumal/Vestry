@@ -2666,6 +2666,34 @@ class RuntimeStore:
                 run_id=row["run_id"],
             )
 
+    async def load_tool_approval_cleanup(
+        self, *, session_id: str, run_id: str, user_id: str
+    ) -> list[dict[str, Any]]:
+        """Project discard inputs without restoring an executable continuation."""
+        async with self._connection() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT jsonb_build_object(
+                    'actor', snapshot->'actor',
+                    'call_id', call_id,
+                    'tool_pool_request', snapshot->'tool_pool_request',
+                    'calls', jsonb_build_array(jsonb_build_object(
+                        'call_id', call_id,
+                        'tool_ref', snapshot->'tool_ref',
+                        'effective_tool_name', snapshot->'effective_tool_name',
+                        'arguments', snapshot->'arguments'
+                    )) || COALESCE(snapshot->'deferred_calls', '[]'::jsonb)
+                ) AS cleanup
+                FROM rag_tool_continuations
+                WHERE user_id=$1 AND session_id=$2 AND run_id=$3
+                  AND status IN ('pending', 'resolved', 'claimed')
+                """,
+                user_id,
+                session_id,
+                run_id,
+            )
+        return [self._parse_jsonb(row["cleanup"]) for row in rows]
+
     async def list_tool_continuation_states(
         self,
         *,

@@ -2194,7 +2194,7 @@ def _contract_snapshot_from_resume(
     context: TurnExecutionContext,
     intent_payload: Mapping[str, Any] | None,
     tool_snapshot_id: str,
-    automation_resume_contract_id: str | None = None,
+    resume_contract_id: str | None = None,
 ) -> IntentContractSnapshot | None:
     raw_contract = (
         intent_payload.get("contract_snapshot") if intent_payload is not None else None
@@ -2204,8 +2204,8 @@ def _contract_snapshot_from_resume(
     contract = IntentContractSnapshot.model_validate(raw_contract)
     if (
         contract.tool_snapshot_id != tool_snapshot_id
-        and automation_resume_contract_id is not None
-        and contract.automation_resume_contract_id == automation_resume_contract_id
+        and resume_contract_id is not None
+        and contract.resume_contract_id == resume_contract_id
     ):
         # Upgrade only the catalog identity after proving the admitted execution
         # contract is unchanged. Original prompt, request and provider remain
@@ -2369,7 +2369,7 @@ class _DurableFrontierSession:
         frontier_contract = self.contract_snapshot.model_copy(
             update={
                 "tool_snapshot_id": state.tool_snapshot_id,
-                "automation_resume_contract_id": state.automation_resume_contract_id,
+                "resume_contract_id": state.resume_contract_id,
             }
         )
         capsule = (
@@ -2922,8 +2922,8 @@ class AgentTurnExecutor:
             context=context,
             intent_payload=admitted.resume.intent_payload,
             tool_snapshot_id=tool_snapshot_id,
-            automation_resume_contract_id=(
-                admitted.tool_registry.automation_resume_contract_id
+            resume_contract_id=(
+                admitted.tool_registry.resume_contract_id
             ),
         )
         system_prompt = (
@@ -2976,15 +2976,15 @@ class AgentTurnExecutor:
         )
         initial_catalog = projection.text
         visible_evidence_ids = projection.evidence_ids
-        contract_snapshot = contract_snapshot or IntentContractSnapshot.create(
+        contract_snapshot = contract_snapshot or IntentContractSnapshot(
             system_prompt=system_prompt,
             managed_prompt_revision=admitted.managed_prompt_revision,
             active_user_request=context.request.query,
             tool_snapshot_id=tool_snapshot_id,
             provider=context.provider.name.value,
             provider_model=context.provider.model,
-            automation_resume_contract_id=(
-                admitted.tool_registry.automation_resume_contract_id
+            resume_contract_id=(
+                admitted.tool_registry.resume_contract_id
             ),
         )
         return _PreparedAttribution(

@@ -99,7 +99,7 @@ async def test_cancel_after_saved_write_frontier_cold_resume_never_executes_writ
         runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
     )
     snapshot = _tool_snapshot({"write_once": write}, tool_defs=(definition,))
-    contract = IntentContractSnapshot.create(
+    contract = IntentContractSnapshot(
         system_prompt="system",
         active_user_request="Write once",
         tool_snapshot_id=snapshot.snapshot_id,

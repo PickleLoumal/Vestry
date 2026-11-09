@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+import asyncio
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal, Protocol
@@ -222,6 +223,22 @@ class PendingTurnInput:
 
 class PendingTurnInputSource(Protocol):
     async def __call__(self) -> tuple[PendingTurnInput, ...]: ...
+
+
+@dataclass(slots=True)
+class SignalledPendingTurnInputSource:
+    """Notify sampling from the existing durable queue, independently of Stop."""
+
+    drain: Callable[[], Awaitable[tuple[PendingTurnInput, ...]]]
+    activity: asyncio.Event
+
+    async def __call__(self) -> tuple[PendingTurnInput, ...]:
+        # Clear before reading: arrivals during the read retain their wake-up.
+        self.activity.clear()
+        return await self.drain()
+
+    async def wait_for_input(self) -> None:
+        await self.activity.wait()
 
 
 @dataclass(frozen=True, slots=True)

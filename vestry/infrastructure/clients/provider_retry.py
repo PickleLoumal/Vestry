@@ -13,6 +13,44 @@ from dataclasses import dataclass
 import httpx
 
 
+def is_retryable_provider_failure(exc: BaseException) -> bool:
+    if isinstance(exc, asyncio.CancelledError):
+        return False
+    explicit = getattr(exc, "retryable", None)
+    if explicit is False:
+        return False
+    status = getattr(exc, "status_code", None)
+    if status is None:
+        response = getattr(exc, "response", None)
+        status = getattr(response, "status_code", None)
+    retryable_statuses = {408, 409, 425, 429, 500, 502, 503, 504}
+    text = str(exc).lower()
+    retryable_transport = any(
+        token in text
+        for token in (
+            "timeout",
+            "timed out",
+            "connection reset",
+            "connection refused",
+            "stream closed",
+            "temporarily unavailable",
+            "remote protocol",
+            "rate limit",
+            "api error 429",
+            "api error 500",
+            "api error 502",
+            "api error 503",
+            "api error 504",
+        )
+    )
+    return bool(
+        explicit is True
+        or isinstance(exc, httpx.TransportError)
+        or status in retryable_statuses
+        or retryable_transport
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class ProviderRetryPolicy:
     """Retry transport failures until a provider turn is canonically sealed."""
@@ -22,40 +60,7 @@ class ProviderRetryPolicy:
     max_delay_seconds: float = 30.0
 
     def is_retryable(self, exc: BaseException) -> bool:
-        if isinstance(exc, asyncio.CancelledError):
-            return False
-        explicit = getattr(exc, "retryable", None)
-        if explicit is False:
-            return False
-        status = getattr(exc, "status_code", None)
-        if status is None:
-            response = getattr(exc, "response", None)
-            status = getattr(response, "status_code", None)
-        retryable_statuses = {408, 409, 425, 429, 500, 502, 503, 504}
-        text = str(exc).lower()
-        retryable_transport = any(
-            token in text
-            for token in (
-                "timeout",
-                "timed out",
-                "connection reset",
-                "connection refused",
-                "temporarily unavailable",
-                "remote protocol",
-                "rate limit",
-                "api error 429",
-                "api error 500",
-                "api error 502",
-                "api error 503",
-                "api error 504",
-            )
-        )
-        return bool(
-            explicit is True
-            or isinstance(exc, httpx.TransportError)
-            or status in retryable_statuses
-            or retryable_transport
-        )
+        return is_retryable_provider_failure(exc)
 
     def delay_seconds(self, attempt: int, exc: BaseException) -> float | None:
         error_max_attempts = getattr(exc, "max_attempts", self.max_attempts)

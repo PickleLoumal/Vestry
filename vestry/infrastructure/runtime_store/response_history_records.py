@@ -163,6 +163,62 @@ async def append_response_history(
         )
 
 
+async def load_response_history_streams(
+    conn: Any,
+    reference: Mapping[str, Any],
+    *,
+    user_id: str,
+    session_id: str,
+    run_id: str,
+    kinds: Sequence[str] = KINDS,
+) -> dict[str, list[Any]]:
+    """Read and validate the requested streams through one history reader."""
+    if reference.get("storage_version") != 1 or set(
+        reference.get("streams", {})
+    ) != set(KINDS):
+        raise ValueError("Unsupported response history frontier")
+    streams = reference["streams"]
+    counts = [streams[kind]["count"] for kind in kinds]
+    if any(type(count) is not int or count < 0 for count in counts):
+        raise ValueError("Invalid response history count")
+    rows = await conn.fetch(
+        "SELECT r.kind, r.ordinal, r.payload, r.chain_hash FROM "
+        "unnest($5::text[], $6::bigint[]) k(kind, count) "
+        "JOIN rag_response_history_records r ON r.user_id=$1 AND r.session_id=$2 "
+        "AND r.run_id=$3 AND r.window_id=$4 AND r.kind=k.kind AND r.ordinal < k.count "
+        "ORDER BY r.kind, r.ordinal",
+        user_id,
+        session_id,
+        run_id,
+        reference["window_id"],
+        list(kinds),
+        counts,
+    )
+    items: dict[str, list[Any]] = {kind: [] for kind in kinds}
+    digests = dict.fromkeys(kinds, EMPTY_HASH)
+    for row in rows:
+        kind = row["kind"]
+        if row["ordinal"] != len(items[kind]):
+            raise ValueError("Response history has missing records")
+        item = (
+            json.loads(row["payload"])
+            if isinstance(row["payload"], str)
+            else row["payload"]
+        )
+        digest = _chain(digests[kind], _encode(item))
+        if digest != row["chain_hash"]:
+            raise ValueError("Response history record hash is invalid")
+        items[kind].append(item)
+        digests[kind] = digest
+    for kind in kinds:
+        if (
+            len(items[kind]) != streams[kind]["count"]
+            or digests[kind] != streams[kind]["head_hash"]
+        ):
+            raise ValueError("Response history frontier hash or count is invalid")
+    return items
+
+
 async def hydrate_response_history(
     conn: Any,
     payload: Mapping[str, Any],
@@ -179,49 +235,9 @@ async def hydrate_response_history(
         if payload.get("loop_state") is not None:
             raise ValueError("Response history frontier is missing")
         return dict(payload)
-    if reference.get("storage_version") != 1 or set(
-        reference.get("streams", {})
-    ) != set(KINDS):
-        raise ValueError("Unsupported response history frontier")
-    streams = reference["streams"]
-    counts = [streams[kind]["count"] for kind in KINDS]
-    if any(type(count) is not int or count < 0 for count in counts):
-        raise ValueError("Invalid response history count")
-    rows = await conn.fetch(
-        "SELECT r.kind, r.ordinal, r.payload, r.chain_hash FROM "
-        "unnest($5::text[], $6::bigint[]) k(kind, count) "
-        "JOIN rag_response_history_records r ON r.user_id=$1 AND r.session_id=$2 "
-        "AND r.run_id=$3 AND r.window_id=$4 AND r.kind=k.kind AND r.ordinal < k.count "
-        "ORDER BY r.kind, r.ordinal",
-        user_id,
-        session_id,
-        run_id,
-        reference["window_id"],
-        list(KINDS),
-        counts,
+    items = await load_response_history_streams(
+        conn, reference, user_id=user_id, session_id=session_id, run_id=run_id
     )
-    items: dict[str, list[Any]] = {kind: [] for kind in KINDS}
-    digests = dict.fromkeys(KINDS, EMPTY_HASH)
-    for row in rows:
-        kind = row["kind"]
-        if row["ordinal"] != len(items[kind]):
-            raise ValueError("Response history has missing records")
-        item = (
-            json.loads(row["payload"])
-            if isinstance(row["payload"], str)
-            else row["payload"]
-        )
-        digest = _chain(digests[kind], _encode(item))
-        if digest != row["chain_hash"]:
-            raise ValueError("Response history record hash is invalid")
-        items[kind].append(item)
-        digests[kind] = digest
-    for kind in KINDS:
-        if (
-            len(items[kind]) != streams[kind]["count"]
-            or digests[kind] != streams[kind]["head_hash"]
-        ):
-            raise ValueError("Response history frontier hash or count is invalid")
     result = dict(payload)
     del result["response_history"]
     if result.get("loop_state") is not None:

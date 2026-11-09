@@ -190,11 +190,8 @@ async def test_compacted_tool_turn_survives_terminal_commit_and_next_turn(
         pass
 
     async def persist(state):
-        assert (
-            state.automation_resume_contract_id
-            == registry.automation_resume_contract_id
-        )
-        assert (state.automation_resume_contract_id is not None) is automation
+        assert state.resume_contract_id == registry.resume_contract_id
+        assert state.resume_contract_id is not None
         states.append(state)
         if resume_after_compaction:
             raise StopAfterCommit
@@ -284,8 +281,20 @@ async def test_compacted_tool_turn_survives_terminal_commit_and_next_turn(
     assert (
         sum(isinstance(c, str) and c.startswith(SUMMARY_PREFIX) for c in contents) == 1
     )
-    assert states[-1].previous_response_id is None
-    assert states[-1].continuation_state is None
+    # Compaction and final-response persistence are distinct frontiers.
+    # Inspect the compaction transition itself, then verify the later final
+    # checkpoint retains the response needed for a late steer continuation.
+    assert states[0].compacted
+    assert states[0].previous_response_id is None
+    assert states[0].continuation_state is None
+    assert len(states) == (1 if resume_after_compaction else 2)
+    if not resume_after_compaction:
+        assert not states[1].compacted
+        assert states[1].previous_response_id == "final"
+        assert states[1].continuation_state is None
+        assert states[1].loop_state.current_compaction_window_id == (
+            states[0].loop_state.current_compaction_window_id
+        )
     assert client.create_calls[-1]["previous_response_id"] is None
     assert tool_calls == ["read-once"]
     assert contents.index("Earlier constraint.") < contents.index("Active question.")

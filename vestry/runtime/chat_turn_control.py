@@ -80,8 +80,8 @@ def unfinished_turn_response_items(
     query: str,
     input_items: tuple[dict[str, Any], ...],
     committed_inputs: Sequence[ChatTurnInput],
-    rollout: Sequence[dict[str, Any]],
-    marker: str,
+    rollout: Sequence[dict[str, Any] | ModelRolloutItem],
+    marker: str | None,
 ) -> list[ModelRolloutItem]:
     """Preserve an unfinished turn without publishing its unaccepted draft."""
     items: list[ModelRolloutItem] = []
@@ -93,7 +93,9 @@ def unfinished_turn_response_items(
     unlabelled_users: Counter[str] = Counter()
     for raw in rollout:
         item = validate_response_item(raw)
-        if isinstance(item, ModelResponseItem) and item.phase == "final_answer":
+        if isinstance(item, ModelResponseItem) and (
+            item.phase == "final_answer" or item.content == marker
+        ):
             continue
         items.append(item)
         if (
@@ -127,7 +129,10 @@ def unfinished_turn_response_items(
                     client_user_message_id=committed.client_user_message_id,
                 )
             )
-    items.append(response_item_from_message(role="user", content=marker, run_id=run_id))
+    if marker is not None:
+        items.append(
+            response_item_from_message(role="user", content=marker, run_id=run_id)
+        )
     return items
 
 
@@ -333,6 +338,13 @@ class ChatTurnControlError(RuntimeError):
         super().__init__(message)
         self.code = code
         self.data = data
+
+
+class ChatTurnNeedsContinuation(ChatTurnControlError):
+    """Atomic finish outcome: accepted input keeps the same turn running."""
+
+    def __init__(self) -> None:
+        super().__init__("PENDING_STEER_INPUT", "accepted input continues this turn")
 
 
 class ChatTerminalCommitParticipant(Protocol):
@@ -932,13 +944,20 @@ class PostgresChatTurnControl:
         turn_id: str,
     ) -> tuple[ChatTurnInput, ...]:
         async with self._memory._connection() as conn:
-            rows = await conn.fetch(
-                "SELECT * FROM chat_turn_inputs WHERE user_id = $1 AND session_id = $2 "
-                "AND turn_id = $3 AND state = 'committed' ORDER BY ordinal",
-                user_id,
-                thread_id,
-                turn_id,
+            return await self._committed_inputs_on_connection(
+                conn, user_id=user_id, thread_id=thread_id, turn_id=turn_id
             )
+
+    async def _committed_inputs_on_connection(
+        self, conn: Any, *, user_id: str, thread_id: str, turn_id: str
+    ) -> tuple[ChatTurnInput, ...]:
+        rows = await conn.fetch(
+            "SELECT * FROM chat_turn_inputs WHERE user_id = $1 AND session_id = $2 "
+            "AND turn_id = $3 AND state = 'committed' ORDER BY ordinal",
+            user_id,
+            thread_id,
+            turn_id,
+        )
         return tuple(
             ChatTurnInput(
                 turn_id=turn_id,
@@ -1715,7 +1734,7 @@ class PostgresChatTurnControl:
                         str(source_active),
                     )
                     checkpoint = (
-                        DurableIntentCheckpointStore(
+                        await DurableIntentCheckpointStore(
                             memory=self._memory
                         )._validate_checkpoint_row(
                             checkpoint_row,
@@ -1873,69 +1892,84 @@ class PostgresChatTurnControl:
         turn_id: str,
     ) -> ChatTurnInputDrain:
         async with self._memory._connection() as conn, conn.transaction():
-            await self._event_store.lock_run_lifecycle_on_connection(
+            return await self._drain_pending_inputs_on_connection(
                 conn,
-                run_id=turn_id,
+                user_id=user_id,
+                thread_id=thread_id,
+                turn_id=turn_id,
             )
-            active = await conn.fetchrow(
-                """
-                SELECT * FROM chat_turns
-                WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
-                  AND status = 'inProgress'
-                FOR UPDATE
-                """,
-                user_id,
-                thread_id,
-                turn_id,
+
+    async def _drain_pending_inputs_on_connection(
+        self,
+        conn: Any,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+    ) -> ChatTurnInputDrain:
+        await self._event_store.lock_run_lifecycle_on_connection(
+            conn,
+            run_id=turn_id,
+        )
+        active = await conn.fetchrow(
+            """
+            SELECT * FROM chat_turns
+            WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
+              AND status = 'inProgress'
+            FOR UPDATE
+            """,
+            user_id,
+            thread_id,
+            turn_id,
+        )
+        if active is None:
+            raise ChatTurnControlError(
+                "NO_ACTIVE_TURN",
+                "no active turn to drain",
             )
-            if active is None:
-                raise ChatTurnControlError(
-                    "NO_ACTIVE_TURN",
-                    "no active turn to drain",
-                )
-            rows = await conn.fetch(
+        rows = await conn.fetch(
+            """
+            SELECT turn_id, ordinal, client_user_message_id, input, state
+            FROM chat_turn_inputs
+            WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
+              AND state = 'pending'
+            ORDER BY ordinal
+            FOR UPDATE
+            """,
+            user_id,
+            thread_id,
+            turn_id,
+        )
+        if rows:
+            await conn.execute(
                 """
-                SELECT turn_id, ordinal, client_user_message_id, input, state
-                FROM chat_turn_inputs
+                UPDATE chat_turn_inputs
+                SET state = 'committed', committed_at = NOW()
                 WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
                   AND state = 'pending'
-                ORDER BY ordinal
-                FOR UPDATE
                 """,
                 user_id,
                 thread_id,
                 turn_id,
             )
-            if rows:
-                await conn.execute(
-                    """
-                    UPDATE chat_turn_inputs
-                    SET state = 'committed', committed_at = NOW()
-                    WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
-                      AND state = 'pending'
-                    """,
-                    user_id,
-                    thread_id,
-                    turn_id,
-                )
-                records = await self._event_store.append_thread_items_on_connection(
-                    conn,
-                    run_id=turn_id,
-                    session_id=thread_id,
-                    user_id=user_id,
-                    items=[
-                        {
-                            "type": "userMessage",
-                            "id": f"{turn_id}:user:{int(row['ordinal'])}",
-                            "clientId": row["client_user_message_id"],
-                            "content": list(_json_object_array(row["input"])),
-                        }
-                        for row in rows
-                    ],
-                    seqs=[int(row["ordinal"]) for row in rows],
-                )
-            else:
-                records = []
+            records = await self._event_store.append_thread_items_on_connection(
+                conn,
+                run_id=turn_id,
+                session_id=thread_id,
+                user_id=user_id,
+                items=[
+                    {
+                        "type": "userMessage",
+                        "id": f"{turn_id}:user:{int(row['ordinal'])}",
+                        "clientId": row["client_user_message_id"],
+                        "content": list(_json_object_array(row["input"])),
+                    }
+                    for row in rows
+                ],
+                seqs=[int(row["ordinal"]) for row in rows],
+            )
+        else:
+            records = []
         return ChatTurnInputDrain(
             inputs=tuple(
                 ChatTurnInput(
@@ -2087,6 +2121,35 @@ class PostgresChatTurnControl:
                 terminal,
                 financial_mission=financial_mission,
             )
+            pending_records = ()
+            if status == "failed" and existing_terminal is None:
+                drained = await self._drain_pending_inputs_on_connection(
+                    conn,
+                    user_id=user_id,
+                    thread_id=thread_id,
+                    turn_id=turn_id,
+                )
+                pending_records = drained.records
+            if status != "completed":
+                items = unfinished_turn_response_items(
+                    run_id=turn_id,
+                    query="",
+                    input_items=(),
+                    committed_inputs=await self._committed_inputs_on_connection(
+                        conn, user_id=user_id, thread_id=thread_id, turn_id=turn_id
+                    ),
+                    rollout=items,
+                    marker=next(
+                        (
+                            item.content
+                            for item in items
+                            if isinstance(item, ModelResponseItem)
+                            and item.content
+                            in (TURN_FAILED_CONTEXT_MARKER, TURN_ABORTED_CONTEXT_MARKER)
+                        ),
+                        None,
+                    ),
+                )
             records = await self._event_store.commit_terminal_on_connection(
                 conn,
                 run_id=turn_id,
@@ -2104,7 +2167,7 @@ class PostgresChatTurnControl:
                 status=status,
                 error=error,
             )
-        return records
+        return [*pending_records, *records]
 
     async def _finish_on_connection(
         self,
@@ -2155,22 +2218,7 @@ class PostgresChatTurnControl:
                 turn_id,
             )
             if pending:
-                raise ChatTurnControlError(
-                    "PENDING_STEER_INPUT",
-                    "turn cannot complete before accepted steer input is committed",
-                )
-        else:
-            await conn.execute(
-                """
-                UPDATE chat_turn_inputs
-                SET state = 'cancelled'
-                WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
-                  AND state = 'pending'
-                """,
-                user_id,
-                thread_id,
-                turn_id,
-            )
+                raise ChatTurnNeedsContinuation()
         row = await conn.fetchrow(
             """
             UPDATE chat_turns
@@ -2211,6 +2259,15 @@ class PostgresChatTurnControl:
             WHERE user_id = $1 AND session_id = $2
               AND active_turn_id = $3
             """,
+            user_id,
+            thread_id,
+            turn_id,
+        )
+        # Stop cancels unconsumed input. Failures have already recorded their
+        # remaining input for retry; successful completion cannot have pending input.
+        await conn.execute(
+            "UPDATE chat_turn_inputs SET state='cancelled' "
+            "WHERE user_id=$1 AND session_id=$2 AND turn_id=$3 AND state='pending'",
             user_id,
             thread_id,
             turn_id,
@@ -2946,50 +3003,63 @@ class InMemoryChatTurnControl:
         turn_id: str,
     ) -> ChatTurnInputDrain:
         async with self._lock:
-            key = (user_id, thread_id, turn_id)
-            drained = tuple(
-                item for item in self._inputs.get(key, ()) if item.state == "pending"
+            return await self._drain_pending_inputs_locked(
+                user_id=user_id,
+                thread_id=thread_id,
+                turn_id=turn_id,
             )
-            if drained:
-                self._inputs[key] = [
-                    ChatTurnInput(
-                        turn_id=item.turn_id,
-                        ordinal=item.ordinal,
-                        client_user_message_id=item.client_user_message_id,
-                        input=item.input,
-                        state="committed" if item.state == "pending" else item.state,
-                    )
-                    for item in self._inputs[key]
-                ]
-            committed = tuple(
+
+    async def _drain_pending_inputs_locked(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+    ) -> ChatTurnInputDrain:
+        key = (user_id, thread_id, turn_id)
+        drained = tuple(
+            item for item in self._inputs.get(key, ()) if item.state == "pending"
+        )
+        if drained:
+            self._inputs[key] = [
                 ChatTurnInput(
                     turn_id=item.turn_id,
                     ordinal=item.ordinal,
                     client_user_message_id=item.client_user_message_id,
                     input=item.input,
-                    state="committed",
+                    state="committed" if item.state == "pending" else item.state,
                 )
-                for item in drained
+                for item in self._inputs[key]
+            ]
+        committed = tuple(
+            ChatTurnInput(
+                turn_id=item.turn_id,
+                ordinal=item.ordinal,
+                client_user_message_id=item.client_user_message_id,
+                input=item.input,
+                state="committed",
             )
-            records = await self.event_store.append_thread_items(
-                run_id=turn_id,
-                session_id=thread_id,
-                user_id=user_id,
-                items=tuple(
-                    {
-                        "type": "userMessage",
-                        "id": f"{turn_id}:user:{item.ordinal}",
-                        "clientId": item.client_user_message_id,
-                        "content": [dict(value) for value in item.input],
-                    }
-                    for item in committed
-                ),
-                seqs=tuple(item.ordinal for item in committed),
-            )
-            return ChatTurnInputDrain(
-                inputs=committed,
-                records=tuple(records),
-            )
+            for item in drained
+        )
+        records = await self.event_store.append_thread_items(
+            run_id=turn_id,
+            session_id=thread_id,
+            user_id=user_id,
+            items=tuple(
+                {
+                    "type": "userMessage",
+                    "id": f"{turn_id}:user:{item.ordinal}",
+                    "clientId": item.client_user_message_id,
+                    "content": [dict(value) for value in item.input],
+                }
+                for item in committed
+            ),
+            seqs=tuple(item.ordinal for item in committed),
+        )
+        return ChatTurnInputDrain(
+            inputs=committed,
+            records=tuple(records),
+        )
 
     async def request_interrupt(
         self,
@@ -3064,10 +3134,7 @@ class InMemoryChatTurnControl:
             if status == "completed" and any(
                 item.state == "pending" for item in self._inputs.get(key, ())
             ):
-                raise ChatTurnControlError(
-                    "PENDING_STEER_INPUT",
-                    "turn cannot complete before accepted steer input is committed",
-                )
+                raise ChatTurnNeedsContinuation()
             if (
                 intent_lease_id is not None
                 and turn.status
@@ -3086,6 +3153,36 @@ class InMemoryChatTurnControl:
                 raise DurableIntentLeaseLost(
                     "Terminal publisher no longer owns the intent lease"
                 )
+            pending_records = ()
+            if status == "failed" and turn.status == ChatTurnStatus.IN_PROGRESS:
+                drained = await self._drain_pending_inputs_locked(
+                    user_id=user_id,
+                    thread_id=thread_id,
+                    turn_id=turn_id,
+                )
+                pending_records = drained.records
+            if status != "completed":
+                items = unfinished_turn_response_items(
+                    run_id=turn_id,
+                    query="",
+                    input_items=(),
+                    committed_inputs=tuple(
+                        item
+                        for item in self._inputs.get(key, ())
+                        if item.state == "committed"
+                    ),
+                    rollout=items,
+                    marker=next(
+                        (
+                            item.content
+                            for item in items
+                            if isinstance(item, ModelResponseItem)
+                            and item.content
+                            in (TURN_FAILED_CONTEXT_MARKER, TURN_ABORTED_CONTEXT_MARKER)
+                        ),
+                        None,
+                    ),
+                )
             # Hold the admission lock through journal commit and lifecycle finish.
             # Otherwise steer can be accepted after the pending-input check.
             records = await self.event_store.commit_terminal(
@@ -3096,17 +3193,6 @@ class InMemoryChatTurnControl:
                 terminal=terminal,
                 **({"preceding_events": preceding_events} if preceding_events else {}),
             )
-            if status != "completed":
-                self._inputs[key] = [
-                    ChatTurnInput(
-                        turn_id=item.turn_id,
-                        ordinal=item.ordinal,
-                        client_user_message_id=item.client_user_message_id,
-                        input=item.input,
-                        state="cancelled" if item.state == "pending" else item.state,
-                    )
-                    for item in self._inputs.get(key, ())
-                ]
             finished = ChatTurn(
                 id=turn.id,
                 thread_id=turn.thread_id,
@@ -3119,8 +3205,12 @@ class InMemoryChatTurnControl:
                 interrupt_requested=turn.interrupt_requested,
             )
             self._turns[key] = finished
+            self._inputs[key] = [
+                replace(item, state="cancelled") if item.state == "pending" else item
+                for item in self._inputs.get(key, ())
+            ]
             self._active.pop((user_id, thread_id), None)
-        return records
+        return [*pending_records, *records]
 
 
 __all__ = [

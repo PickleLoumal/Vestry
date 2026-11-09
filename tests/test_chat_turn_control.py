@@ -616,7 +616,7 @@ async def test_fork_boundaries_and_nested_fork_use_owned_child_turns() -> None:
 
 
 @pytest.mark.asyncio
-async def test_failed_turn_cancels_pending_input_and_remains_in_thread_history() -> (
+async def test_failed_turn_records_pending_input_in_thread_history() -> (
     None
 ):
     control = _control()
@@ -648,7 +648,7 @@ async def test_failed_turn_cancels_pending_input_and_remains_in_thread_history()
     ]
     assert stored_states == [
         "committed",
-        "cancelled",
+        "committed",
     ]
 
 

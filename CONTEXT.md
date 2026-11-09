@@ -178,6 +178,10 @@ cannot replace valid source history.
 
 Failed and interrupted turns retain committed inputs and complete tool pairs
 from the validated durable frontier, without publishing unfinished answer drafts.
+Stop cancels input still pending at the terminal transaction. Ordinary failure
+records pending input in history for retry; this records the request, not successful
+model or tool execution. Input resolution and canonical terminal history share the
+turn lock and transaction.
 Retiring an execution lease preserves this frontier until canonical history can
 consume it. An active thread fork copies the same committed boundary into its
 child while the source continues. Provider context assembly imports the frontier
@@ -460,12 +464,17 @@ binding without changing the contract identity. Permission resume verifies the
 contract digests of the pending and deferred calls under the persisted admission
 request. Unrelated catalog changes do not invalidate consent. Historical pending
 records without per-call digests still require their original snapshot identity.
-Automations also persist a versioned resume-compatibility digest over their
+Chat and Automation turns persist the same versioned resume-compatibility digest over their
 immutable admission request, every admitted tool (including searchable targets),
 provider declarations and invocation pipeline. Unrelated catalog changes may
 advance the full snapshot identity only when this saved digest still matches;
 provider, model, original request and execution permissions remain pinned.
 Legacy checkpoints without this proof require the original full snapshot ID.
+Terminal publication reads committed canonical history and retains the stored
+attribution reference; it does not restore provider-native history or executable
+proof graphs. Recovery still validates the complete checkpoint. Approval cleanup
+projects only pending call identities, arguments and admission policy, and runs
+after durable terminal delivery while the actor keeps the next turn queued.
 Direct Python callable behavior is fingerprinted
 in the snapshot; changes in transitive services require an explicit tool
 `contract_version` advance. Durable frontiers persist the normalized tool-pool

@@ -259,9 +259,14 @@ async def test_postgres_audit_distinguishes_logical_dedupe_replay_and_physical()
         assert outcome.side_effect_state.value == "none"
         assert started == 0
 
-        # Stop respects the admitted tool contract while the handler is still
-        # running. Workspace analysis is cancelable; a blocking operation is not.
-        for behavior in ("cancel", "block"):
+        # Stop is observable while work is running, including default-block
+        # reads. Execution receipts retain ownership of side-effect outcomes.
+        for mode, behavior in (
+            (ExecutionMode.READ, "block"),
+            (ExecutionMode.EXTERNAL_WRITE, "block"),
+            (ExecutionMode.WORKSPACE_WRITE, "cancel"),
+            (ExecutionMode.WORKSPACE_WRITE, "block"),
+        ):
             entered = asyncio.Event()
             released = asyncio.Event()
 
@@ -271,10 +276,10 @@ async def test_postgres_audit_distinguishes_logical_dedupe_replay_and_physical()
                 return {"finished": True}
 
             pending_def = ToolDef(
-                name=f"pending_{behavior}",
+                name=f"pending_{mode.value}_{behavior}",
                 input_schema={"type": "object", "properties": {}},
                 handler=pending_operation,
-                runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.WORKSPACE_WRITE),
+                runtime=ToolRuntimeSpec(execution_mode=mode),
                 semantics=ToolSemanticsSpec(interrupt_behavior=behavior),
             )
             pending_handler = build_runtime_tool_handlers(
@@ -290,22 +295,23 @@ async def test_postgres_audit_distinguishes_logical_dedupe_replay_and_physical()
                 intent_lease_id=lease_id,
             )[pending_def.name]
             task = asyncio.create_task(
-                pending_handler({}, call_id=f"pending-{behavior}")
+                pending_handler({}, call_id=f"pending-{mode.value}-{behavior}")
             )
             try:
                 await asyncio.wait_for(entered.wait(), 5)
                 await store.request_cancellation(
                     user_id=user_id, session_id=session_id, run_id=run_id
                 )
-                assert await store.cancellation_ready(
+                assert await store.cancellation_requested(
                     user_id=user_id,
                     session_id=session_id,
                     run_id=run_id,
                     lease_id=lease_id,
-                ) is (behavior == "cancel")
+                )
+                assert not task.done()
                 released.set()
                 await asyncio.wait_for(task, 5)
-                assert await store.cancellation_ready(
+                assert await store.cancellation_requested(
                     user_id=user_id,
                     session_id=session_id,
                     run_id=run_id,

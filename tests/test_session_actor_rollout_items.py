@@ -713,7 +713,7 @@ class _FakeContinuationIntentStore(NullDurableIntentCheckpointStore):
     async def request_cancellation(self, **_kwargs: Any) -> str:
         return "active"
 
-    async def cancellation_ready(self, **_kwargs: Any) -> bool:
+    async def cancellation_requested(self, **_kwargs: Any) -> bool:
         return True
 
     async def abandon_unclaimed_cancellation(
@@ -2809,7 +2809,7 @@ async def test_reconcile_resumes_a_committed_intent_frontier(
             }
         ],
         attribution_snapshot={"run_id": run_id, "session_id": session_id},
-        contract_snapshot=IntentContractSnapshot.create(
+        contract_snapshot=IntentContractSnapshot(
             system_prompt="system",
             active_user_request="继续完成本月异常支出分析",
             tool_snapshot_id="sha256:" + "1" * 64,
@@ -3364,7 +3364,7 @@ async def test_cancelled_fork_waits_for_attachment_copy_before_cleanup():
 
 
 @pytest.mark.asyncio
-async def test_interrupt_stops_yielded_analysis_before_terminal_after_write_fence(
+async def test_interrupt_stops_yielded_analysis_before_terminal_without_write_gate(
     tmp_path,
 ):
     from vestry.analysis_runtime import (
@@ -3376,13 +3376,11 @@ async def test_interrupt_stops_yielded_analysis_before_terminal_after_write_fenc
     from vestry.orchestrator.tools.analysis_workspace import analysis_workspace_scope
 
     class _ClaimedFence(_FakeContinuationIntentStore):
-        ready = False
-
         async def request_cancellation(self, **_kwargs: Any) -> str:
             return "claimed"
 
-        async def cancellation_ready(self, **_kwargs: Any) -> bool:
-            return self.ready
+        async def cancellation_requested(self, **_kwargs: Any) -> bool:
+            raise AssertionError("Local Stop must not wait for another database read")
 
     service = AnalysisWorkspaceService(
         tmp_path / "workspace",
@@ -3447,12 +3445,6 @@ async def test_interrupt_stops_yielded_analysis_before_terminal_after_write_fenc
         task = asyncio.create_task(active_turn())
         actor._active_turn = task
         await started.wait()
-        await actor._request_interrupt(run_id)
-        await asyncio.sleep(0)
-        assert not task.done()
-        assert not execution.done.is_set()
-        assert not observed_at_terminal
-
         cleanup_started = asyncio.Event()
         allow_cleanup = asyncio.Event()
         cancel_session = service.cancel_session
@@ -3463,7 +3455,6 @@ async def test_interrupt_stops_yielded_analysis_before_terminal_after_write_fenc
             await cancel_session(owner_id=owner_id, session_id=session_id)
 
         service.cancel_session = pause_cleanup
-        fence.ready = True
         await actor._request_interrupt(run_id)
         await asyncio.wait_for(cleanup_started.wait(), 1)
         await actor._request_interrupt(run_id)
@@ -3880,7 +3871,7 @@ async def test_permission_final_is_deferred_until_atomic_seal(stop):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("late_status", ["claimed", None, "delayed-ready"])
+@pytest.mark.parametrize("late_status", ["claimed", None])
 async def test_stop_finishing_intent_latch_does_not_cancel_terminal_cleanup(
     late_status,
 ):
@@ -3894,14 +3885,8 @@ async def test_stop_finishing_intent_latch_does_not_cancel_terminal_cleanup(
 
         async def request_cancellation(self, **_kwargs):
             self.cancellation_entered.set()
-            if late_status != "delayed-ready":
-                await self.release_cancellation.wait()
-            return "claimed" if late_status == "delayed-ready" else late_status
-
-        async def cancellation_ready(self, **_kwargs):
-            if late_status == "delayed-ready":
-                await self.release_cancellation.wait()
-            return True
+            await self.release_cancellation.wait()
+            return late_status
 
         async def abandon(self, **kwargs):
             self.abandon_entered.set()
@@ -4030,4 +4015,49 @@ async def test_heartbeat_terminal_read_does_not_cancel_seal_rejection_cleanup(
         coordinator.release.set()
         release_terminal_read.set()
         fence.release_abandon.set()
+        await actor.close()
+
+
+@pytest.mark.asyncio
+async def test_late_steer_at_atomic_finish_keeps_turn_active(monkeypatch):
+    from vestry.runtime.chat_turn_control import ChatTurnStatus
+
+    class LateSteer(_FakeCoordinator):
+        actor = None
+        async def stream(self, **kwargs):
+            async for event in super().stream(**kwargs):
+                if isinstance(event, RunCompletedEvent):
+                    assert await kwargs["_pending_input_source"]() == ()
+                    await self.actor._turn_control.steer(
+                        user_id="dev-token", thread_id=self.actor.session_id,
+                        expected_turn_id=event.run_id, client_user_message_id="late",
+                        input_items=({"type": "text", "text": "late amendment"},),
+                    )
+                yield event
+
+    store = _FakeStore()
+    coordinator = LateSteer()
+    actor = SessionActor("late-steer", owner_user_id="dev-token",
+        coordinator=coordinator, event_store=store)
+    coordinator.actor = actor
+    recoveries = []
+    monkeypatch.setattr(actor, "_schedule_continuation_recovery", recoveries.append)
+    monkeypatch.setattr("vestry.application.services.profiles.ProfileService.get_timezone",
+                        AsyncMock(return_value="UTC"))
+    run_id = str(uuid4())
+    try:
+        await _run_admitted_turn(actor, TurnStartOp(
+            kind="turn/start", query="audit", actor="dev-token", user_id="dev-token",
+            provider="glm", provider_model="glm-5.2", run_id=run_id,
+        ))
+        turn = await actor._turn_control.get_turn(
+            user_id="dev-token", thread_id=actor.session_id, turn_id=run_id)
+        assert turn.status == ChatTurnStatus.IN_PROGRESS
+        assert recoveries == [0]
+        assert not any(event.event in {"run_failed", "run_completed"}
+                       for _, _, batch in store.batches for event in batch)
+        drain = await actor._turn_control.drain_pending_inputs(
+            user_id="dev-token", thread_id=actor.session_id, turn_id=run_id)
+        assert [item.client_user_message_id for item in drain.inputs] == ["late"]
+    finally:
         await actor.close()

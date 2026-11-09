@@ -133,6 +133,9 @@ async def test_unsuccessful_terminal_commits_and_replays_accepted_inputs(
 ):
     from tests.test_chat_run_events_rollout_items import _FakeMemory
     from vestry.attribution.run import AttributionRun
+    from vestry.infrastructure.runtime_store.attribution_records import (
+        snapshot_frontier,
+    )
     from vestry.orchestrator.tool_pool import ToolPoolRequest, tool_pool_request_payload
     from vestry.runtime.chat_run_events import ChatRunEventStore
     from vestry.runtime.chat_turn_control import InMemoryChatTurnControl
@@ -145,6 +148,7 @@ async def test_unsuccessful_terminal_commits_and_replays_accepted_inputs(
     from vestry.runtime.durable_intent import (
         IntentContractSnapshot,
         IntentFrontierCheckpoint,
+        IntentTerminalSnapshot,
         NullDurableIntentCheckpointStore,
     )
     from vestry.runtime.loop.context_assembly import CanonicalChatTranscriptStore
@@ -159,13 +163,20 @@ async def test_unsuccessful_terminal_commits_and_replays_accepted_inputs(
     class IntentStore(NullDurableIntentCheckpointStore):
         checkpoint = None
 
-        async def read_checkpoint(self, **identity):
+        async def read_terminal_snapshot(self, **identity):
             assert identity == {
                 "user_id": "user",
                 "session_id": "thread",
                 "run_id": "run",
             }
-            return self.checkpoint
+            return IntentTerminalSnapshot(
+                response_items=tuple(
+                    self.checkpoint.loop_state.to_payload()["response_items"]
+                ),
+                attribution_frontier=snapshot_frontier(
+                    self.checkpoint.attribution_snapshot
+                ),
+            )
 
     memory, intents = _FakeMemory(), IntentStore()
 
@@ -249,7 +260,7 @@ async def test_unsuccessful_terminal_commits_and_replays_accepted_inputs(
             )
             .freeze()
             .model_dump(mode="json"),
-            "contract_snapshot": IntentContractSnapshot.create(
+            "contract_snapshot": IntentContractSnapshot(
                 system_prompt="SYS",
                 active_user_request="Original question",
                 tool_snapshot_id="sha256:" + "1" * 64,
@@ -291,8 +302,10 @@ async def test_unsuccessful_terminal_commits_and_replays_accepted_inputs(
     history = transcript.history_messages()
     user_text = [item["content"] for item in history if item.get("role") == "user"]
     assert user_text[:2] == ["Original question", "Accepted correction"]
-    assert len(user_text) == 3
-    assert "Pending correction" not in str(history)
+    assert len(user_text) == (4 if kind == "failed" else 3)
+    assert ("Pending correction" in str(history)) is (kind == "failed")
+    if kind == "failed":
+        assert user_text[2] == "Pending correction"
     assert not any(item.get("role") == "assistant" for item in history)
     assert [item["type"] for item in history].count("function_call_output") == 1
     assert [row["item_kind"] for row in memory.conn.rows][-2:] == [
@@ -302,7 +315,9 @@ async def test_unsuccessful_terminal_commits_and_replays_accepted_inputs(
     assert (
         await control.get_turn(user_id="user", thread_id="thread", turn_id="run")
     ).status.value == kind
-    assert control._inputs[("user", "thread", "run")][-1].state == "cancelled"
+    assert control._inputs[("user", "thread", "run")][-1].state == (
+        "committed" if kind == "failed" else "cancelled"
+    )
 
 
 @pytest.mark.asyncio

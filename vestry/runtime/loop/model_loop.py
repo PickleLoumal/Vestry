@@ -1560,7 +1560,7 @@ class ModelToolLoop:
         async def _commit_frontier(
             *,
             next_input: list[dict[str, Any]],
-            completed: ResponseCompleted,
+            completed: ResponseCompleted | None,
             next_turn_index: int,
             allow_compaction: bool = True,
             accepted_input: Sequence[ModelResponseItem] = (),
@@ -1589,12 +1589,12 @@ class ModelToolLoop:
             _record_visible_evidence(next_input)
             previous_response_id = (
                 completed.response_id
-                if accept_response
+                if accept_response and completed is not None
                 else current_previous_response_id
             )
             continuation_source = (
                 completed.continuation_state
-                if accept_response
+                if accept_response and completed is not None
                 else current_continuation_state
             )
             continuation = (
@@ -1602,9 +1602,12 @@ class ModelToolLoop:
                 if isinstance(continuation_source, Mapping)
                 else None
             )
-            raw_reported_prompt_tokens = completed.usage.get("input_tokens")
+            raw_reported_prompt_tokens = (
+                completed.usage.get("input_tokens") if completed else None
+            )
             has_reported_prompt_tokens = (
-                completed.usage_reported
+                completed is not None
+                and completed.usage_reported
                 and isinstance(raw_reported_prompt_tokens, int)
                 and not isinstance(raw_reported_prompt_tokens, bool)
             )
@@ -1613,12 +1616,13 @@ class ModelToolLoop:
                 default=0,
             )
             reported_output_tokens = _nonnegative_int(
-                completed.usage.get("output_tokens"),
+                completed.usage.get("output_tokens") if completed else None,
                 default=0,
             )
             server_active_context_tokens = (
                 completed.active_context_tokens
-                if isinstance(completed.active_context_tokens, int)
+                if completed is not None
+                and isinstance(completed.active_context_tokens, int)
                 and not isinstance(completed.active_context_tokens, bool)
                 else reported_prompt_tokens + reported_output_tokens
             )
@@ -1646,8 +1650,8 @@ class ModelToolLoop:
                 next_input=[dict(item) for item in next_input],
                 loop_state=_loop_state_payload(next_turn_index=next_turn_index),
                 tool_snapshot_id=self._execution_snapshot.snapshot_id,
-                automation_resume_contract_id=(
-                    self._execution_snapshot.automation_resume_contract_id
+                resume_contract_id=(
+                    self._execution_snapshot.resume_contract_id
                 ),
                 tool_pool_request=tool_pool_request_payload(
                     self._execution_snapshot.request
@@ -1684,8 +1688,8 @@ class ModelToolLoop:
                         next_input=next_input,
                         loop_state=_loop_state_payload(next_turn_index=next_turn_index),
                         tool_snapshot_id=self._execution_snapshot.snapshot_id,
-                        automation_resume_contract_id=(
-                            self._execution_snapshot.automation_resume_contract_id
+                        resume_contract_id=(
+                            self._execution_snapshot.resume_contract_id
                         ),
                         tool_pool_request=tool_pool_request_payload(
                             self._execution_snapshot.request
@@ -1775,6 +1779,18 @@ class ModelToolLoop:
                         ),
                     ),
                 ]
+
+        if restored_loop_state is not None:
+            restored_input = await _drain_pending_turn_input(provider_turn=turn_index)
+            rollout_response_items.extend(restored_input)
+            current_input = [
+                *_provider_input_items(current_input),
+                *provider_input_from_response_items(
+                    restored_input,
+                    provider=self._execution_snapshot.request.provider
+                    or (metadata or {}).get("provider"),
+                ),
+            ]
 
         while True:
             final_body = self._tool_runtime_state.final_answer_markdown
@@ -2318,7 +2334,6 @@ class ModelToolLoop:
                         attempt_id: int | None = None
                         provider_span: Span | None = None
                         completed_receipt: ResponseCompleted | None = None
-                        provider_tool_observed = False
                         try:
                             candidate_model = candidate_models[candidate_index]
                             request_kwargs["model"] = candidate_model
@@ -2356,8 +2371,6 @@ class ModelToolLoop:
                                     coalesce_response_stream(provider_stream)
                                 ) as provider_events:
                                     async for provider_item in provider_events:
-                                        if isinstance(provider_item, ResponseToolCall):
-                                            provider_tool_observed = True
                                         if isinstance(provider_item, ResponseCompleted):
                                             completed_receipt = provider_item
                                         if not provider_event_observed:
@@ -2466,14 +2479,11 @@ class ModelToolLoop:
                                         else None
                                     ),
                                 )
-                            # Never replay an ambiguous failure after a tool call.
-                            delay = (
-                                None
-                                if provider_tool_observed
-                                else self._provider_retry_policy.delay_seconds(
-                                    attempt,
-                                    exc,
-                                )
+                            # The scheduler admits only physical reads before
+                            # response completion. Retries discard provisional
+                            # calls; committed write receipts stay in the frontier.
+                            delay = self._provider_retry_policy.delay_seconds(
+                                attempt, exc
                             )
                             if delay is None:
                                 if (
@@ -2535,10 +2545,31 @@ class ModelToolLoop:
                 finally:
                     await event_queue.put(("provider_done", None))
 
+            async def _watch_input(
+                event_queue: asyncio.Queue[tuple[str, Any]] = turn_queue,
+            ) -> None:
+                wait_for_input = getattr(pending_input_source, "wait_for_input", None)
+                if wait_for_input is not None:
+                    await wait_for_input()
+                    await event_queue.put(("input_pending", None))
+
+            response_items_before_turn = len(rollout_response_items)
+            provider_preempted = False
+            preempted_input: list[ModelResponseItem] = []
+            input_watch_task = asyncio.create_task(_watch_input())
             provider_task = asyncio.create_task(_pump_provider())
             try:
                 while True:
                     queue_kind, queue_payload = await turn_queue.get()
+                    if queue_kind == "input_pending":
+                        preempted_input = await _drain_pending_turn_input(
+                            provider_turn=turn_index + 1,
+                        )
+                        if not preempted_input:
+                            input_watch_task = asyncio.create_task(_watch_input())
+                            continue
+                        provider_preempted = True
+                        break
                     if queue_kind == "provider_done":
                         break
                     if queue_kind in {"provider_retry", "provider_failed"}:
@@ -2952,10 +2983,53 @@ class ModelToolLoop:
                     yield event
                 raise
             finally:
+                input_watch_task.cancel()
                 if not provider_task.done():
                     provider_task.cancel()
                 with suppress(asyncio.CancelledError):
                     await provider_task
+                with suppress(asyncio.CancelledError):
+                    await input_watch_task
+            if provider_preempted:
+                await discard_early_reads()
+                for event in _attempt_failure_cleanup(
+                    error="Continued with user input"
+                ):
+                    yield event
+                if reasoning_window_started:
+                    yield RuntimeReasoningWindowCompleted(
+                        window_id=reasoning_window_id,
+                        provider_turn=turn_index,
+                        provider_response_id=(
+                            last_completed.response_id if last_completed else None
+                        ),
+                        duration_ms=int(
+                            (time.perf_counter() - provider_started_at) * 1000
+                        ),
+                        reasoning_tokens=reasoning_tokens,
+                        finish_reason="user_input",
+                        status="completed",
+                    )
+                # Sampling is provisional until its terminal receipt. Restore
+                # the accepted frontier, retaining all prior tool results.
+                rollout_response_items[:] = rollout_response_items[
+                    :response_items_before_turn
+                ]
+                _reset_recorded_item_ids()
+                (
+                    current_input,
+                    current_previous_response_id,
+                    current_continuation_state,
+                ) = await _commit_frontier(
+                    next_input=_provider_input_items(current_input),
+                    completed=None,
+                    next_turn_index=turn_index + 1,
+                    accepted_input=preempted_input,
+                    accept_response=False,
+                    allow_compaction=False,
+                )
+                turn_index += 1
+                continue
             provider_elapsed_ms = int(
                 (time.perf_counter() - provider_started_at) * 1000
             )
@@ -3793,6 +3867,19 @@ class ModelToolLoop:
                 else ()
             )
             final_text = selected_final_item.text
+            if (
+                frontier_checkpoint_sink is not None
+                and pending_input_source is not None
+            ):
+                # Final publication races with accepted user input at the actor's
+                # atomic finish boundary. Preserve this response once so that
+                # a continuation resumes after its completed tool receipts.
+                await _commit_frontier(
+                    next_input=[],
+                    completed=last_completed,
+                    next_turn_index=next_turn_index,
+                    allow_compaction=False,
+                )
             yield RuntimeTextDelta(text=final_text)
             yield RuntimeCompleted(
                 response_id=last_completed.response_id,
