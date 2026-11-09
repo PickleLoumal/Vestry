@@ -697,6 +697,7 @@ async def _build_transcript_store(
     session_id: str | None,
     user_id: str | None,
     exclude_run_id: str | None,
+    current_query: str = "",
 ) -> CompactionTranscriptStore:
     """Resolve model context from the thread-owned canonical record sequence."""
     if turn_control is not None and session_id:
@@ -707,6 +708,7 @@ async def _build_transcript_store(
             session_id,
             user_id=user_id,
             exclude_run_id=exclude_run_id,
+            current_query=current_query,
         )
     return CanonicalChatTranscriptStore()
 
@@ -2670,6 +2672,7 @@ class AgentTurnExecutor:
                 session_id=turn_context.session_id,
                 user_id=turn_context.user_id or turn_context.actor,
                 exclude_run_id=context.request.run_id,
+                current_query=context.request.query,
             )
 
         async def _reporting_context() -> LedgerReportingContext | None:
@@ -3018,21 +3021,23 @@ class AgentTurnExecutor:
                 raise AttributionContractError(
                     "Agentic turns require the canonical transcript store"
                 )
-            for (
-                previous
-            ) in admitted.transcript_store.attribution_snapshots_for_replay():
-                attribution_run.import_snapshot(
-                    previous,
-                    evidence_ids=(
-                        admitted.transcript_store.evidence_ids_for_replay(
-                            previous, current_query=context.request.query
-                        )
-                        if isinstance(
-                            admitted.transcript_store, CanonicalChatTranscriptStore
-                        )
-                        else tuple(item.evidence_id for item in previous.evidence)
-                    ),
-                )
+            # Nested imports share one rollback snapshot for this atomic batch.
+            with attribution_run.transaction():
+                for (
+                    previous
+                ) in admitted.transcript_store.attribution_snapshots_for_replay():
+                    attribution_run.import_snapshot(
+                        previous,
+                        evidence_ids=(
+                            admitted.transcript_store.evidence_ids_for_replay(
+                                previous, current_query=context.request.query
+                            )
+                            if isinstance(
+                                admitted.transcript_store, CanonicalChatTranscriptStore
+                            )
+                            else tuple(item.evidence_id for item in previous.evidence)
+                        ),
+                    )
         await self._ingest_current_turn_evidence(
             context=context,
             admitted=admitted,

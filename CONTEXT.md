@@ -264,10 +264,21 @@ A Model evidence reference is the short, run-local `vN` identity projected to a
 model for selecting canonical evidence. It may appear in a persisted provider
 rollout, but it is never a durable evidence identity or shown to the user.
 Protocol and UI reads retain attribution storage references. The canonical model
-transcript alone loads those frontiers, in one actor-scoped batch, and retains
-validated immutable records through context projection. Checkpoint recovery uses
-the same storage decoder; neither reader serializes typed records merely to decode
-them again. Each frontier still validates record counts and complete graph closure.
+transcript loads the dependency closure of its visible references through an
+actor-scoped record index, then hydrates only the selected primary-key ranges or
+ordinal sets. Recursive selection returns coalesced ordinal ranges rather than
+one address per record. Traversal starts from already loaded seed dependencies
+and does not expand source/handle leaf records.
+The index is derived from the existing evidence dependency owner in
+the same checkpoint transaction; it stores no second copy of proof payloads.
+Complete evidence coverage reuses the full frontier ranges without a batch-size
+threshold. The transcript retains validated immutable records through context
+projection. Checkpoint recovery uses the same storage decoder for its full
+frontier; neither reader serializes typed records merely to decode them again.
+Historical frontiers are imported as one run transaction; nested imports reuse
+one rollback snapshot instead of copying the accumulated graph for every run.
+Both reads retain record-count and graph-closure validation. Index migration
+preserves stored ordinals and leaves proof validation at the read boundary.
 
 History must rebind every such reference through its origin frontier and the
 immutable evidence ID before exposing it in a later run. Every producer-backed quantitative value in an authored answer

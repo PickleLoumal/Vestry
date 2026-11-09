@@ -868,6 +868,10 @@ async def test_memory_service_creates_and_reads_title_metadata_columns() -> None
     fetch_calls: list[tuple[str, tuple[Any, ...]]] = []
 
     class Connection:
+        @asynccontextmanager
+        async def transaction(self) -> Any:
+            yield self
+
         async def fetchval(self, query: str, *_args: Any) -> bool | str:
             if "current_schema()" in query:
                 return "public"
@@ -878,6 +882,8 @@ async def test_memory_service_creates_and_reads_title_metadata_columns() -> None
             return "OK"
 
         async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
+            if "COALESCE(title_status" not in query:
+                return []
             fetch_calls.append((query, args))
             return [
                 {

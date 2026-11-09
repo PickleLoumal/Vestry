@@ -477,7 +477,9 @@ class ChatTurnControl(Protocol):
         self, *, user_id, thread_id, turn_id, provider, model
     ): ...
 
-    async def attribution_snapshots(self, *, user_id, frontiers): ...
+    async def attribution_snapshots(
+        self, *, user_id, frontiers, select_evidence=None
+    ): ...
 
     async def fork_thread(
         self,
@@ -1382,7 +1384,7 @@ class PostgresChatTurnControl:
             )
         return tuple(_protocol_record_from_row(row) for row in rows)
 
-    async def attribution_snapshots(self, *, user_id, frontiers):
+    async def attribution_snapshots(self, *, user_id, frontiers, select_evidence=None):
         from vestry.infrastructure.runtime_store.attribution_records import (
             load_snapshots,
         )
@@ -1390,7 +1392,9 @@ class PostgresChatTurnControl:
         if not frontiers:
             return ()
         async with self._memory._connection() as conn:
-            return await load_snapshots(conn, frontiers, user_id=user_id)
+            return await load_snapshots(
+                conn, frontiers, user_id=user_id, select_evidence=select_evidence
+            )
 
     async def unprojected_events(
         self, *, user_id: str, thread_id: str
@@ -2663,10 +2667,14 @@ class InMemoryChatTurnControl:
                 for record in records
             )
 
-    async def attribution_snapshots(self, *, user_id, frontiers):  # noqa: ARG002
-        from vestry.attribution.history import read_persisted_run_snapshot
+    async def attribution_snapshots(self, *, user_id, frontiers, select_evidence=None):
+        from vestry.infrastructure.runtime_store.attribution_records import (
+            load_snapshots,
+        )
 
-        return tuple(read_persisted_run_snapshot(frontier) for frontier in frontiers)
+        return await load_snapshots(
+            None, frontiers, user_id=user_id, select_evidence=select_evidence
+        )
 
     async def protocol_records(
         self,

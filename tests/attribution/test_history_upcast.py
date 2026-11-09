@@ -441,10 +441,19 @@ async def test_canonical_context_resolves_stored_frontier_before_runtime_parse()
                     and (kinds is None or record["payload"]["markerKind"] in kinds)
                 ]
             return protocol_rows
-        assert "rag_attribution_records" in sql
         assert args[0] == "user"
-        assert json.loads(args[1]) == [stored]
-        return [
+        if "rag_attribution_record_index" in sql:
+            return [
+                {
+                    "snapshot_index": 0,
+                    "kind": kind,
+                    "start": 0,
+                    "finish": len(getattr(snapshot, kind)),
+                }
+                for kind in RECORD_KINDS
+            ]
+        assert "rag_attribution_records" in sql
+        rows = [
             {
                 "snapshot_index": 0,
                 "kind": kind,
@@ -454,6 +463,7 @@ async def test_canonical_context_resolves_stored_frontier_before_runtime_parse()
             for kind in RECORD_KINDS
             for index, record in enumerate(getattr(snapshot, kind))
         ]
+        return rows
 
     connection = SimpleNamespace(fetch=AsyncMock(side_effect=fetch))
 

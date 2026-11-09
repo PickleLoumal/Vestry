@@ -310,8 +310,9 @@ async def test_no_evidence_checkpoint_does_not_load_old_proof_snapshot(
     )
     selected = []
 
-    async def snapshots(_self, *, user_id, frontiers):
+    async def snapshots(_self, *, user_id, frontiers, select_evidence=None):
         assert user_id == "owner"
+        assert callable(select_evidence)
         selected.extend(frontiers)
         return ()
 

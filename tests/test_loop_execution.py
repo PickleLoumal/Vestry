@@ -1066,3 +1066,61 @@ async def test_answer_verifier_publishes_worker_progress_on_run_emitter() -> Non
     assert all(event.metadata["total_mention_count"] == 2 for event in events)
     assert len({event.item_id for event in events}) == 1
     assert all(event.activity_key == "checking_evidence" for event in events)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reject_second", [False, True])
+async def test_history_import_is_one_atomic_batch(monkeypatch, reject_second):
+    from unittest.mock import AsyncMock
+
+    from tests.vql.test_domain_protocol import engine, materialize
+    from vestry.runtime.loop.execution import AgentTurnExecutor
+
+    service, _ = engine(n=2)
+    payload = await service.execute(
+        {"queries": [{"name": "rows", "domain": "transaction"}]}
+    )
+    original = materialize(payload)[0]
+    second = (
+        original.model_copy(update={"session_id": "other-session"})
+        if reject_second
+        else original
+    )
+    target = AttributionRun.open(run_id="next", session_id=original.session_id)
+    monkeypatch.setattr(
+        AttributionRun, "open", classmethod(lambda _cls, **_kwargs: target)
+    )
+    executor = SimpleNamespace(_ingest_current_turn_evidence=AsyncMock())
+    admitted = SimpleNamespace(
+        resume=SimpleNamespace(is_resume=False),
+        is_direct=False,
+        transcript_store=SimpleNamespace(
+            attribution_snapshots_for_replay=lambda: (original, second)
+        ),
+    )
+    request = SimpleNamespace(run_id="next", query="Continue")
+
+    async def prepare():
+        return await AgentTurnExecutor._prepare_attribution_run(
+            executor,
+            context=SimpleNamespace(request=request),
+            admitted=admitted,
+            session_id=original.session_id,
+            proof_owner_id="owner",
+            source_snapshots=None,
+        )
+
+    if reject_second:
+        with pytest.raises(ValueError, match="Cross-session"):
+            await prepare()
+        # A later failed import must not leave any earlier run partially applied.
+        assert (
+            target.freeze()
+            == AttributionRun(run_id="next", session_id=original.session_id).freeze()
+        )
+        executor._ingest_current_turn_evidence.assert_not_awaited()
+    else:
+        result = await prepare()
+        assert result.freeze().evidence == original.evidence
+        assert result.freeze().sources == original.sources
+        executor._ingest_current_turn_evidence.assert_awaited_once()
