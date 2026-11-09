@@ -22,11 +22,14 @@ class _IdleLedgerMissionInvalidationProjector:
 
 
 class _ReadyAppUpdateBus:
+    def __init__(self):
+        self.verification_calls = 0
+
     def online_user_ids(self):
         return ()
 
     async def verify_transport(self) -> None:
-        return None
+        self.verification_calls += 1
 
 
 class _ReadyAnalysisWorkspaceService:
@@ -160,11 +163,15 @@ async def test_desktop_startup_never_announces_ready_without_ledger_and_chat_run
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("execution_pending", [False, True])
+@pytest.mark.parametrize("db_mode", ["local", "cloud"])
 async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     execution_pending: bool,
+    db_mode: str,
 ) -> None:
+    monkeypatch.setattr(app_module.settings, "runtime_db_mode", db_mode)
+    app_updates = _ReadyAppUpdateBus()
     session_manager = _BlockingRecoverySessionManager()
     execution_release = asyncio.Event()
     if not execution_pending:
@@ -204,7 +211,7 @@ async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
     monkeypatch.setattr(
         providers,
         "get_app_update_bus",
-        lambda: _ReadyAppUpdateBus(),
+        lambda: app_updates,
     )
     monkeypatch.setattr(providers, "get_session_manager", lambda: session_manager)
     monkeypatch.setattr(providers, "get_automation_service", lambda: None)
@@ -235,6 +242,7 @@ async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
         await asyncio.wait_for(session_manager.recovery_started.wait(), timeout=0.1)
 
         assert application.state.startup_complete is True
+        assert app_updates.verification_calls == (0 if db_mode == "local" else 1)
         assert application.openapi_schema is None
         assert analysis_service.initialized_with == [native_sandbox]
         assert session_manager.release_recovery.is_set() is False

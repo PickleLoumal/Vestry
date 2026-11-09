@@ -526,7 +526,8 @@ def create_app() -> FastAPI:
             app_updates = get_app_update_bus()
             if app_updates is None:
                 raise RuntimeError("Application update transport is unavailable")
-            await app_updates.verify_transport()
+            if settings.runtime_db_mode != "local":
+                await app_updates.verify_transport()
             app.state.recurring_auto_post_task = asyncio.create_task(
                 _recurring_auto_post_loop(), name="account-maintenance",
             )
