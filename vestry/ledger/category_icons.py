@@ -246,6 +246,7 @@ VESTRY_CATEGORY_ICON_IDS = frozenset(
         "ui_collapse_diagonal",
         "ui_more",
         "ui_pinned",
+        "ui_plugins",
         "ui_profile",
         "ui_regenerate",
         "ui_restore",

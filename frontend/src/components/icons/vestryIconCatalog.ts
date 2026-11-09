@@ -1883,6 +1883,13 @@ export const VESTRY_ICON_CATALOG = [
     historical: false,
     parentId: null,
   },
+  {
+    id: 'ui_plugins',
+    label: 'Plugins',
+    displayGroup: 'interface',
+    historical: false,
+    parentId: null,
+  },
 ] as const
 
 export type VestryIconName = (typeof VESTRY_ICON_CATALOG)[number]['id']

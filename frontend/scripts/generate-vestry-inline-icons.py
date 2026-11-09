@@ -5,7 +5,10 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 root = Path(__file__).resolve().parents[1]
-sources = [root / f"public/icons/vestry/{edition}" for edition in ("edition59", "edition62", "interface-controls")]
+sources = [
+    root / f"public/icons/vestry/{edition}"
+    for edition in ("edition59", "edition62", "interface-controls", "plugins")
+]
 override_root = root / "public/icons/vestry/edition66/svg"
 source_overrides = {
     str(path.relative_to(override_root)).removesuffix(".svg"): path

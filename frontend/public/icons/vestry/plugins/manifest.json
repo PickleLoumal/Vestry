@@ -1,0 +1,127 @@
+{
+  "source": "User-approved four-module plugin icon, November 8, 2026",
+  "importScope": "Vector redraw; three aligned blue-gray modules and one tilted sand-gold module",
+  "viewBox": "0 0 24 24",
+  "files": [
+    {
+      "path": "svg/automatic/light/ui_plugins.svg",
+      "id": "ui_plugins",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Plugins",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "automatic",
+      "theme": "light",
+      "sha256": "6f70f1a306181d84d8f5bc6074cdcb3104c93e5faec0f1a1ee820afa6314ad4c"
+    },
+    {
+      "path": "svg/automatic/dark/ui_plugins.svg",
+      "id": "ui_plugins",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Plugins",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "automatic",
+      "theme": "dark",
+      "sha256": "07a58a91e8da32491904978462c863cf7e00d156292e7b7566ed35e076ef0ae0"
+    },
+    {
+      "path": "svg/monochrome/light/ui_plugins.svg",
+      "id": "ui_plugins",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Plugins",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "monochrome",
+      "theme": "light",
+      "sha256": "59af3373fa09a3d9fa63a8a87819f3499c0119e26ec2e082e4881f4ade1d6473"
+    },
+    {
+      "path": "svg/monochrome/dark/ui_plugins.svg",
+      "id": "ui_plugins",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Plugins",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "monochrome",
+      "theme": "dark",
+      "sha256": "0e6bcac8d9a5f35120dd819c12c186d8ebef8c06c753e9c1d3a11fd2227f27e2"
+    },
+    {
+      "path": "svg/hierarchical/light/ui_plugins.svg",
+      "id": "ui_plugins",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Plugins",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "hierarchical",
+      "theme": "light",
+      "sha256": "6db918225e119ca5288bfaa2d95ac64878ac41bd4b032f08aea365529cc495e5"
+    },
+    {
+      "path": "svg/hierarchical/dark/ui_plugins.svg",
+      "id": "ui_plugins",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Plugins",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "hierarchical",
+      "theme": "dark",
+      "sha256": "9ec7a5294b45aa33894a10438431456c8a558047b8c832d6e2b794bb16ee4a4d"
+    },
+    {
+      "path": "svg/palette/light/ui_plugins.svg",
+      "id": "ui_plugins",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Plugins",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "palette",
+      "theme": "light",
+      "sha256": "5bfe781c13ce16ba94821f20a22afc2bfba2d6fda487324d45b2c6f8aeda5464"
+    },
+    {
+      "path": "svg/palette/dark/ui_plugins.svg",
+      "id": "ui_plugins",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Plugins",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "palette",
+      "theme": "dark",
+      "sha256": "6f08c59fb9caea6fd7418cba58452f6fae38f5e6ca6a6b92964a0b9cb2a9c34f"
+    },
+    {
+      "path": "svg/multicolor/light/ui_plugins.svg",
+      "id": "ui_plugins",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Plugins",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "multicolor",
+      "theme": "light",
+      "sha256": "ca0b0e455ebe9cdb557485c1ce93a81f1f14a4ca253b04c2c14cd8758da60643"
+    },
+    {
+      "path": "svg/multicolor/dark/ui_plugins.svg",
+      "id": "ui_plugins",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Plugins",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "multicolor",
+      "theme": "dark",
+      "sha256": "c0f8901401ff21f854b18cd4ce689214fc741e4847e3a6dfc2db5fce64422f0f"
+    }
+  ]
+}
