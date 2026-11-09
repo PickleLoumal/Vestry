@@ -62,6 +62,78 @@ def events(sent):
     ]
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure_type,retryable", [(ValueError, False), (ConnectionError, True)]
+)
+async def test_history_bootstrap_reports_original_failure_once(
+    monkeypatch, failure_type, retryable
+):
+    from vestry.application.services.session_history import RuntimeSessionHistoryBackend
+    from vestry.presentation.routers.agents import _bootstrap_ws_send_loop
+
+    failure = failure_type("Cannot read turn sidecar")
+    failure.add_note("interaction_id=turn-1")
+    history = RuntimeSessionHistoryBackend(
+        SimpleNamespace(retrieve_turn_sidecars=AsyncMock(side_effect=failure))
+    )
+
+    async def pages(**_kwargs):
+        for page in ():
+            yield page
+
+    actor = SimpleNamespace(
+        replay_snapshot=AsyncMock(
+            return_value=SimpleNamespace(
+                through_sequence=0,
+                visible_turn_ids=("turn-1",),
+                active_turn_id=None,
+            )
+        ),
+        fetch_replay_pages=pages,
+    )
+    socket = SimpleNamespace(send_json=AsyncMock(), close=AsyncMock())
+    ready = asyncio.Event()
+    with envelopes(
+        monkeypatch,
+        "vestry.application.services.session_history",
+        "vestry.presentation.routers.agents",
+    ) as sent:
+        await _bootstrap_ws_send_loop(
+            socket,
+            actor,
+            None,
+            session_id="session-1",
+            analysis_service=history,
+            actor="owner",
+            after_seq=0,
+            subscribe_request_id="subscribe-1",
+            ready=ready,
+        )
+    captured = events(sent)
+    assert len(captured) == 1
+    event = captured[0]
+    assert event["exception"]["values"][-1]["type"] == failure_type.__name__
+    assert event["tags"]["session_id"] == "session-1"
+    assert event["tags"]["request_id"] == "subscribe-1"
+    assert event["contexts"]["exception_details"]["exceptions"][0]["notes"] == [
+        "interaction_id=turn-1"
+    ]
+    assert event["contexts"]["log"]["method"] == "vestry/subscribe"
+    socket.send_json.assert_awaited_once_with(
+        {
+            "id": "subscribe-1",
+            "error": {
+                "code": -32603,
+                "message": "Chat session bootstrap failed",
+                "data": {"code": "CHAT_BOOTSTRAP_FAILED", "retryable": retryable},
+            },
+        }
+    )
+    socket.close.assert_awaited_once_with(code=1011)
+    assert ready.is_set()
+
+
 def test_embedded_psql_failure_retains_full_statement_stdout_and_stderr(
     monkeypatch, tmp_path
 ):

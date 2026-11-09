@@ -758,13 +758,8 @@ export class ProtocolViolation extends Error {
   }
 }
 
-export const parseAttributedAnswer = (value: unknown): AttributedAnswer => {
-  const parsed = AttributedAnswerSchema.safeParse(value)
-  if (!parsed.success) {
-    throw new ProtocolViolation('Invalid attributed answer contract', parsed.error.issues)
-  }
-  return parsed.data
-}
+export const parseAttributedAnswer = (value: unknown): AttributedAnswer =>
+  AttributedAnswerSchema.parse(value)
 
 /** Copy the same server-formatted values as the renderer, keeping proof text intact. */
 export const attributedAnswerDisplayText = (answer: AttributedAnswer): string => {

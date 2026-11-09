@@ -542,22 +542,11 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
           if (!activeStore) return
 
           const epoch = connectionEpoch
-          let replayCompleted = false
-          try {
-            replayCompleted = await activeStore.completeReplayAsync(
-              sessionId,
-              seq,
-              () => epoch === connectionEpoch && windowCoordinatorRef.current.isOwner(sessionId)
-            )
-          } catch {
-            activeStore.failReplay(sessionId, 'Unable to load this conversation. Please try again.', true)
-            replayingSessionIdsRef.current.delete(sessionId)
-            completeOwnerReplay(sessionId)
-            windowCoordinatorRef.current.publishThreadFrame(sessionId, {
-              kind: 'replica', replica: activeStore.exportReplica(sessionId),
-            } satisfies ChatThreadFrame)
-            return
-          }
+          const replayCompleted = await activeStore.completeReplayAsync(
+            sessionId,
+            seq,
+            () => epoch === connectionEpoch && windowCoordinatorRef.current.isOwner(sessionId)
+          )
           if (!replayCompleted) return
           if (storeRef.current !== activeStore || !windowCoordinatorRef.current.isOwner(sessionId))
             return
@@ -671,11 +660,12 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
             globalSeq,
           } satisfies ChatThreadFrame)
         },
-        onBootstrapError: (_error, retryable) => {
+        onBootstrapError: (error, retryable) => {
           if (retryable || !windowCoordinatorRef.current.isOwner(sessionId)) return
           const activeStore = storeRef.current
           if (!activeStore) return
-          activeStore.failReplay(sessionId, 'Unable to load this conversation. Please try again.')
+          activeStore.failReplay(sessionId, 'Unable to load this conversation. Please try again.',
+            !(error instanceof ChatWsRequestError))
           replayingSessionIdsRef.current.delete(sessionId)
           completeOwnerReplay(sessionId)
           windowCoordinatorRef.current.publishThreadFrame(sessionId, {

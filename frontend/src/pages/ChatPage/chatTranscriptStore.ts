@@ -13,6 +13,7 @@
  */
 
 import type { ChatFileAttachment, ChatImageAttachment } from '@/components/chat/chatTurnQueue'
+import { annotateFailure } from '../../../../packages/telemetry/sentry'
 import {
   isChatSessionAttentionEvent,
   isChatTerminalAttentionStatus,
@@ -1189,6 +1190,27 @@ export class ChatTranscriptStore {
     }
   }
 
+  /** Offline restoration of inputs recorded at the failed replay boundary. */
+  static async replayDiagnostic(failure: {
+    identity: { session_id: string; seq: number }
+    inputs: { frames: ChatTranscriptFrame[]; snapshot: ChatSessionSnapshot;
+      pendingSessionState: PendingSessionState | null; sessionState: ChatSessionStateMessage | null }
+  }): Promise<void> {
+    const store = new ChatTranscriptStore()
+    const { session_id: sessionId, seq } = failure.identity
+    Object.assign(store.ensure(sessionId), {
+      replaying: true, replayFrames: failure.inputs.frames,
+      pendingSessionState: failure.inputs.pendingSessionState,
+      sessionState: failure.inputs.sessionState,
+    })
+    store.snapshots.set(sessionId, failure.inputs.snapshot)
+    try {
+      await store.completeReplayAsync(sessionId, seq)
+    } finally {
+      store.clearAll()
+    }
+  }
+
   /** Build off-store so task yields cannot expose a partially reconstructed turn. */
   async completeReplayAsync(
     sessionId: string,
@@ -1227,14 +1249,22 @@ export class ChatTranscriptStore {
     staging.snapshots.set(sessionId, this.getInternalSnapshot(sessionId))
     let count = 0
     let deadline = performance.now() + 8
-    for (const step of staging.replaySteps(sessionId, seq)) {
-      void step
-      if (++count < 200 && performance.now() < deadline) continue
-      // A task boundary, rather than a microtask, allows input and painting.
-      await new Promise<void>((resolve) => setTimeout(resolve, 0))
-      if (!valid()) return false
-      count = 0
-      deadline = performance.now() + 8
+    try {
+      for (const step of staging.replaySteps(sessionId, seq)) {
+        void step
+        if (++count < 200 && performance.now() < deadline) continue
+        // A task boundary, rather than a microtask, allows input and painting.
+        await new Promise<void>((resolve) => setTimeout(resolve, 0))
+        if (!valid()) return false
+        count = 0
+        deadline = performance.now() + 8
+      }
+    } catch (error) {
+      annotateFailure(error, 'chat.transcript.replay', { session_id: sessionId, seq, failed_seq: staged.currentSequence }, {
+        frames, snapshot: this.getInternalSnapshot(sessionId),
+        pendingSessionState: source.pendingSessionState, sessionState: source.sessionState,
+      })
+      throw error
     }
     if (!valid()) return false
     if (preparedEffects) {

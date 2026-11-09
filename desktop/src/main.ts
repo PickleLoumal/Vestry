@@ -27,7 +27,8 @@ import {
   session,
   shell,
 } from 'electron'
-import { enrichSentryEvent, parseDiagnosticUser } from '../../packages/telemetry/sentry'
+import { parseDiagnosticUser } from '../../packages/telemetry/sentry'
+import { SentryEventPolicy } from '../../packages/telemetry/sentry-event-policy'
 import { buildDesktopCsp } from './csp'
 import {
   type DesktopPreferences,
@@ -204,6 +205,15 @@ function initializeDesktopSentry(): void {
   if (!Sentry || sentryInitialized || !appConfig.sentry?.enabled || !appConfig.sentry.desktopDsn) {
     return
   }
+  const reportFile = path.join(app.getPath('userData'), 'sentry-reported.json')
+  const reportPolicy = new SentryEventPolicy({
+    read: () => fs.existsSync(reportFile) ? fs.readFileSync(reportFile, 'utf8') : null,
+    write: value => {
+      fs.mkdirSync(path.dirname(reportFile), { recursive: true })
+      fs.writeFileSync(reportFile + '.tmp', value, { mode: 0o600 })
+      fs.renameSync(reportFile + '.tmp', reportFile)
+    },
+  })
   Sentry.init({
     dsn: appConfig.sentry.desktopDsn,
     environment: appConfig.sentry.environment ?? 'beta',
@@ -221,6 +231,7 @@ function initializeDesktopSentry(): void {
     skipOpenTelemetrySetup: true,
     transport: Sentry.makeElectronOfflineTransport(),
     transportOptions: {
+      flushAtStartup: true,
       shouldSend: () => readTelemetryPreferences().crashReports,
       shouldStore: () => readTelemetryPreferences().crashReports,
     },
@@ -228,12 +239,13 @@ function initializeDesktopSentry(): void {
       integrations.filter((integration) => !DISALLOWED_SENTRY_INTEGRATIONS.has(integration.name)),
     beforeSend: (event, hint) => {
       if (!readTelemetryPreferences().crashReports) return null
-      return enrichSentryEvent(
+      return reportPolicy.beforeSend(
         event as unknown as Record<string, unknown>, hint
       ) as unknown as typeof event
     },
   })
   sentryInitialized = true
+  Sentry.getClient()?.on('afterSendEvent', reportPolicy.afterSend)
 }
 
 let mainWindow: BrowserWindow | null = null

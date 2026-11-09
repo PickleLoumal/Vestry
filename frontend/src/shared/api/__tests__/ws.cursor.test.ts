@@ -259,9 +259,10 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
 
   it('fails a rejected history publication and resets its uncommitted cursor', async () => {
     const onBootstrapError = vi.fn()
+    const error = new Error('projection failed')
     const client = new ChatWsClient({
       onReplayComplete: async () => {
-        throw new Error('projection failed')
+        throw error
       },
       onBootstrapError,
     })
@@ -269,10 +270,7 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     lastSocket()!.open()
     lastSocket()!.receive({ method: 'vestry/replay/completed', params: { seq: 10 } })
     await flush()
-    expect(onBootstrapError).toHaveBeenCalledWith(
-      expect.objectContaining({ code: 'CHAT_BOOTSTRAP_FAILED' }),
-      false
-    )
+    expect(onBootstrapError).toHaveBeenCalledWith(error, false)
     expect(client.getLastSeq()).toBe(0)
     expect(client.getStatus()).toBe('closed')
   })
@@ -339,6 +337,23 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     socket.close()
     await vi.advanceTimersByTimeAsync(500)
     expect(FakeWebSocket.instances).toHaveLength(4)
+    client.close()
+  })
+
+  it('retains the native subscribe send failure while allowing transport recovery', async () => {
+    vi.useFakeTimers()
+    const error = new Error('Socket buffer unavailable')
+    const onBootstrapError = vi.fn()
+    const client = new ChatWsClient({ onBootstrapError })
+    await client.connect('s1')
+    const socket = lastSocket()!
+    vi.spyOn(socket, 'send').mockImplementation(() => { throw error })
+    socket.open()
+    await flush()
+    expect(onBootstrapError).toHaveBeenCalledWith(error, true)
+    socket.close()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(FakeWebSocket.instances).toHaveLength(2)
     client.close()
   })
 
@@ -693,7 +708,7 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
 
     expect(onSidecarEnvelope).not.toHaveBeenCalled()
     expect(onProtocolViolation).toHaveBeenCalledWith(
-      expect.objectContaining({ message: 'Invalid runtime event contract' }),
+      expect.objectContaining({ name: 'ZodError', issues: expect.any(Array) }),
       'r',
       5
     )

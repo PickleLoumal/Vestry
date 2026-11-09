@@ -13,7 +13,8 @@ import {
   recordWebSocketProtocolError,
 } from '@/lib/performanceMetrics'
 import { getSupabaseAccessToken } from '@/lib/supabaseClient'
-import { captureTelemetryError } from '@/lib/telemetry'
+import { captureTelemetryError, recoverTelemetryFailure } from '@/lib/telemetry'
+import { annotateFailure } from '../../../../packages/telemetry/sentry'
 import {
   MemoryCitationSchema,
   type MemoryCitation,
@@ -284,8 +285,8 @@ export interface ChatWsHandlers {
   /** The sole main-transcript input: one sequenced Codex v2 notification. */
   onCanonicalNotification?: (message: CanonicalChatNotification, globalSeq: number) => void
   onTransientNotification?: (message: ChatItemDeltaMessage) => void
-  onProtocolViolation?: (error: ProtocolViolation, runId: string | null, seq: number) => void
-  onBootstrapError?: (error: ChatWsRequestError, retryable: boolean) => void
+  onProtocolViolation?: (error: Error, runId: string | null, seq: number) => void
+  onBootstrapError?: (error: unknown, retryable: boolean) => void
   onStatusChange?: (status: ChatWsStatus) => void
 }
 
@@ -420,11 +421,13 @@ const dispatchSidecarEvent = (
 export class ChatWsClient {
   private socket: WebSocket | null = null
   private sessionId: string | null = null
+  private subscribeRequestId: string | null = null
   private handlers: ChatWsHandlers
   private lastSeq = 0
   private lastSeqBySession = new Map<string, number>()
   private status: ChatWsStatus = 'idle'
   private reconnectAttempts = 0
+  private outageReported = false
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private connectEpoch = 0
   // Guards the async window in `open()` (token fetch) so concurrent connect
@@ -540,13 +543,16 @@ export class ChatWsClient {
       const url = apiWebSocketUrl('/agents/ws')
       const socket = new WebSocket(url, protocols)
       this.socket = socket
+      let bootstrapFailed = false
+      const subscribeRequestId = crypto.randomUUID()
+      this.subscribeRequestId = subscribeRequestId
 
       socket.onopen = () => {
         // Ignore a socket that has since been superseded or torn down.
         if (this.socket !== socket) return
         this.setStatus('open')
         void this.request({
-          id: crypto.randomUUID(),
+          id: subscribeRequestId,
           method: 'vestry/subscribe',
           params: {
             sessionId: this.sessionId as string,
@@ -555,14 +561,19 @@ export class ChatWsClient {
           },
         })
           .then(() => {
-            if (epoch === this.connectEpoch) this.reconnectAttempts = 0
+            if (epoch === this.connectEpoch) {
+              this.reconnectAttempts = 0
+              this.outageReported = false
+              recoverTelemetryFailure('chat_ws_disconnected')
+            }
           })
-          .catch((error: ChatWsRequestError) => {
+          .catch((error: unknown) => {
             if (epoch !== this.connectEpoch || this.closedByCaller) return
+            bootstrapFailed = true
             const retryable =
+              !(error instanceof ChatWsRequestError) ||
               error.data?.retryable === true ||
-              error.code === 'TRANSPORT_DISCONNECTED' ||
-              error.code === 'TRANSPORT_SEND_FAILED'
+              error.code === 'TRANSPORT_DISCONNECTED'
             if (!retryable) this.close()
             this.handlers.onBootstrapError?.(error, retryable)
           })
@@ -587,7 +598,7 @@ export class ChatWsClient {
         let deadline = performance.now() + 8
         try {
           while (head < incoming.length && this.socket === socket) {
-            const result = this.handleMessage(incoming[head++])
+            const result = this.handleEnvelope(incoming[head++])
             if (result) {
               await result
               deadline = performance.now() + 8
@@ -600,14 +611,22 @@ export class ChatWsClient {
               count = 0
             }
           }
-        } catch {
+        } catch (error) {
           if (this.socket === socket) {
-            this.reportProtocolError(new ProtocolViolation('History projection failed'))
+            const message = incoming[head - 1]
+            annotateFailure(error, 'chat.frame.project', {
+              session_id: this.sessionId, request_id: subscribeRequestId,
+              method: message?.method, seq: message?.seq,
+            }, { frame: message, last_seq: this.lastSeq })
+            captureTelemetryError(error, 'chat_history_projection_failed', {
+              session_id: this.sessionId,
+              request_id: subscribeRequestId,
+              last_seq: this.lastSeq,
+              method: message?.method,
+              seq: message?.seq,
+            })
             if (this.sessionId) this.resetSessionSeq(this.sessionId)
-            this.handlers.onBootstrapError?.(
-              new ChatWsRequestError('CHAT_BOOTSTRAP_FAILED', 'History projection failed'),
-              false
-            )
+            this.handlers.onBootstrapError?.(error, false)
             this.close()
           }
         } finally {
@@ -633,14 +652,18 @@ export class ChatWsClient {
       }
       socket.onclose = (event) => {
         if (this.socket !== socket) return
-        if (!this.closedByCaller) {
+        if (!this.closedByCaller && !bootstrapFailed && !this.outageReported) {
+          this.outageReported = true
           captureTelemetryError(new Error('Chat WebSocket disconnected'), 'chat_ws_disconnected', {
             session_id: this.sessionId,
+            request_id: subscribeRequestId,
+            reconnect_attempt: this.reconnectAttempts,
             last_seq: this.lastSeq,
             close_code: event?.code,
             close_reason: event?.reason,
             was_clean: event?.wasClean,
             pending_requests: this.pendingRequests.size,
+            pending_operations: [...this.pendingRequests].map(([id, request]) => ({ id, method: request.method })),
           })
         }
         this.socket = null
@@ -686,12 +709,19 @@ export class ChatWsClient {
   }
 
   private reportProtocolError(
-    error: ProtocolViolation,
-    context: Record<string, unknown> = {}
+    error: Error,
+    context: Record<string, unknown> = {},
+    frame?: ChatServerEnvelope
   ): void {
+    if (frame) annotateFailure(error, 'chat.frame.decode', {
+      session_id: this.sessionId, method: frame.method, seq: frame.seq,
+      request_id: this.subscribeRequestId,
+      run_id: context.run_id,
+    }, { frame })
     recordWebSocketProtocolError()
     captureTelemetryError(error, 'chat_ws_protocol_invalid', {
       session_id: this.sessionId,
+      request_id: this.subscribeRequestId,
       last_seq: this.lastSeq,
       ...context,
     })
@@ -717,11 +747,6 @@ export class ChatWsClient {
     return message
   }
 
-  private handleMessage(data: unknown): void | Promise<void> {
-    const message = isRecord(data) ? data as ChatServerEnvelope : this.parseMessage(data)
-    if (message) return this.handleEnvelope(message)
-  }
-
   static parseHistoryNotifications(notifications: unknown[]): ChatHistoryFrame[] {
     const frames: ChatHistoryFrame[] = []
     const decoder = new ChatWsClient({
@@ -732,7 +757,7 @@ export class ChatWsClient {
     for (const notification of notifications) {
       if (!isRecord(notification)) throw new ProtocolViolation('Invalid history notification')
       const previousCount = frames.length
-      decoder.handleMessage(notification)
+      decoder.handleEnvelope(notification)
       if (frames.length !== previousCount + 1) throw new ProtocolViolation('Invalid history notification')
     }
     return frames
@@ -751,7 +776,7 @@ export class ChatWsClient {
       if (!Number.isSafeInteger(message.seq) || Number(message.seq) <= 0) {
         this.reportProtocolError(new ProtocolViolation('Missing or invalid durable sequence'), {
           method: message.method,
-        })
+        }, message)
         return
       }
       durableSeq = Number(message.seq)
@@ -763,7 +788,7 @@ export class ChatWsClient {
         method: message.method,
         run_id: runId,
         seq: durableSeq,
-      })
+      }, message)
       if (durableSeq !== null) this.handlers.onProtocolViolation?.(
         error,
         typeof runId === 'string' ? runId : null,
@@ -804,13 +829,13 @@ export class ChatWsClient {
           event: eventNameByMethod[message.method],
         })
         if (!parsed.success) {
-          const error = new ProtocolViolation('Invalid runtime event contract', parsed.error.issues)
+          const error = parsed.error
           this.reportProtocolError(error, {
             method: message.method,
             run_id: eventParams.run_id,
             seq,
             validation_issues: parsed.error.issues,
-          })
+          }, message)
           const runId = typeof eventParams.run_id === 'string' ? eventParams.run_id : null
           this.handlers.onProtocolViolation?.(error, runId, seq)
           return
@@ -835,14 +860,14 @@ export class ChatWsClient {
       }
       case 'vestry/session/state':
         if (!params) {
-          this.reportProtocolError(new ProtocolViolation(`Invalid ${message.method} contract`))
+          this.reportProtocolError(new ProtocolViolation(`Invalid ${message.method} contract`), {}, message)
           return
         }
         this.handlers.onSessionState?.(parseChatSessionState(params))
         return
       case 'thread/started': {
         if (!isRecord(params?.thread) || typeof params.thread.id !== 'string') {
-          this.reportProtocolError(new ProtocolViolation(`Invalid ${message.method} contract`))
+          this.reportProtocolError(new ProtocolViolation(`Invalid ${message.method} contract`), {}, message)
           return
         }
         this.handlers.onThreadStarted?.(params.thread)
@@ -1023,7 +1048,7 @@ export class ChatWsClient {
     const requestId =
       typeof message.id === 'string' || typeof message.id === 'number' ? message.id : null
     if (requestId === null) {
-      this.reportProtocolError(new ProtocolViolation('Missing WebSocket response ID'))
+      this.reportProtocolError(new ProtocolViolation('Missing WebSocket response ID'), {}, message)
       return
     }
     const pending = this.pendingRequests.get(requestId)
@@ -1043,13 +1068,17 @@ export class ChatWsClient {
         typeof value.message === 'string' ? value.message : 'Chat request failed',
         data
       )
-      captureTelemetryError(error, 'chat_ws_request_failed', {
-        session_id: this.sessionId,
-        request_id: requestId,
-        method: pending?.method,
-        error_code: error.code,
-        error_details: data,
-      })
+      // Bootstrap failures are captured with their original exception by the
+      // backend. The RPC id correlates that report with this rejected request.
+      if (error.code !== 'CHAT_BOOTSTRAP_FAILED') {
+        captureTelemetryError(error, 'chat_ws_request_failed', {
+          session_id: this.sessionId,
+          request_id: requestId,
+          method: pending?.method,
+          error_code: error.code,
+          error_details: data,
+        })
+      }
       pending?.reject(error)
       return
     }
@@ -1105,11 +1134,7 @@ export class ChatWsClient {
         this.send(request)
       } catch (error) {
         this.pendingRequests.delete(request.id)
-        reject(
-          error instanceof ChatWsRequestError
-            ? error
-            : new ChatWsRequestError('TRANSPORT_SEND_FAILED', 'failed to send chat request')
-        )
+        reject(error)
       }
     })
   }

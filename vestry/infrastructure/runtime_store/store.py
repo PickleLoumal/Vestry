@@ -1882,10 +1882,29 @@ class RuntimeStore:
                     }
         interaction_metadata = self._parse_jsonb(row.get("interaction_metadata"))
         raw_attribution = self._parse_jsonb(row.get("attribution"))
-        answer = self._attributed_answer_from_jsonb(
-            document_value=row.get("document"),
-            attribution_value=raw_attribution,
-        )
+        try:
+            answer = self._attributed_answer_from_jsonb(
+                document_value=row.get("document"),
+                attribution_value=raw_attribution,
+            )
+        except Exception as exc:
+            from vestry.infrastructure.failure_diagnostics import annotate_failure
+
+            annotate_failure(
+                exc,
+                operation="history.answer.read",
+                identity={
+                    "table": "rag_conversations",
+                    "record_id": row["id"],
+                    "session_id": row["session_id"],
+                    "user_id": row.get("user_id"),
+                },
+                inputs={
+                    "document_value": self._parse_jsonb(row.get("document")),
+                    "attribution_value": raw_attribution,
+                },
+            )
+            raise
         return Interaction(
             interaction_id=row["id"],
             session_id=row["session_id"],

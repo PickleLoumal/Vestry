@@ -37,6 +37,23 @@ export interface DiagnosticAttachment {
   contentType: string
 }
 
+export function annotateFailure(
+  error: unknown,
+  operation: string,
+  identity: RecordValue,
+  inputs: RecordValue
+): void {
+  if (!(error instanceof Error)) return
+  if (!('vestryFailure' in error)) {
+    Object.assign(error, { vestryFailure: { operation, identity, inputs } })
+  } else {
+    const existing = record(record(error.vestryFailure).identity)
+    for (const [key, value] of Object.entries(identity)) {
+      if (value !== undefined && value !== null) existing[key] = value
+    }
+  }
+}
+
 // Materialize uploaded input after an API failure, using SDK attachments.
 export async function requestBodyDiagnostics(body: unknown): Promise<{
   body: unknown
@@ -245,6 +262,7 @@ export function enrichSentryEvent(event: RecordValue, hint: SentryHint = {}): Re
 }
 
 function enrichBoundedSentryEvent(event: RecordValue, hint: SentryHint = {}): RecordValue {
+  const failure = record(record(hint.originalException).vestryFailure)
   for (const key of ['request', 'extra', 'breadcrumbs']) {
     if (event[key] !== undefined) event[key] = diagnosticValue(event[key])
   }
@@ -269,7 +287,7 @@ function enrichBoundedSentryEvent(event: RecordValue, hint: SentryHint = {}): Re
     }
     const properties = Object.fromEntries(
       Object.getOwnPropertyNames(value)
-        .filter((key) => key !== 'cause' && key !== 'errors')
+        .filter((key) => key !== 'cause' && key !== 'errors' && key !== 'vestryFailure')
         .map((key) => [key, error[key]])
     )
     exceptions.push({
@@ -326,6 +344,40 @@ function enrichBoundedSentryEvent(event: RecordValue, hint: SentryHint = {}): Re
           contexts[key] = { attachment: filename }
         }
       }
+    }
+  }
+  if (failure.operation) {
+    const exception = record(hint.originalException)
+    const identity = { ...record(failure.identity) }
+    identity.user_id ??= record(event.user).id
+    for (const key of ['request_id', 'session_id', 'run_id']) identity[key] ??= record(event.tags)[key]
+    let redacted = false
+    // Reproduction inputs are JSON owned by the wire/store boundary. Keep
+    // their full content in an attachment, outside SDK context truncation.
+    const content = JSON.stringify({
+      version: 1, ...failure, identity, release: event.release,
+      build_sha: record(event.tags).build_sha,
+      expected_exception: { type: exception.name, message: exception.message },
+    }, (key, value) => {
+      if (isCredentialField(key)) { redacted = true; return '[Filtered]' }
+      if (Array.isArray(value) && value.length === 2 && typeof value[0] === 'string' && isCredentialField(value[0])) {
+        redacted = true
+        return [value[0], '[Filtered]']
+      }
+      return value
+    })
+    const data = JSON.stringify({ ...JSON.parse(content), credentials_redacted: redacted })
+    const filename = 'vestry-reproduction.json'
+    hint.attachments = [...(hint.attachments ?? []), {
+      filename, data: new TextEncoder().encode(data), contentType: 'application/json',
+    }]
+    event.contexts = { ...record(event.contexts), failure: {
+      operation: failure.operation, ...diagnosticValue(identity) as RecordValue,
+      reproduction: { filename, bytes: new TextEncoder().encode(data).length, credentials_redacted: redacted },
+    } }
+    event.tags = { ...record(event.tags), failure_operation: failure.operation }
+    for (const [key, value] of Object.entries(identity)) {
+      if (typeof value === 'string' || typeof value === 'number') record(event.tags)[key] ??= String(value)
     }
   }
   return event

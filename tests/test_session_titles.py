@@ -349,7 +349,7 @@ async def test_posthoc_sidecar_failure_fails_turn_history() -> None:
         async def get_posthoc_verifications(self, **_kwargs: Any) -> dict[str, Any]:
             raise RuntimeError("posthoc store unavailable")
 
-    with pytest.raises(SessionHistoryUnavailable, match="turn sidecars unavailable"):
+    with pytest.raises(RuntimeError, match="posthoc store unavailable"):
         await RuntimeSessionHistoryBackend(Memory()).get_turn_sidecars(  # type: ignore[arg-type]
             ["turn-1"],
             user_id="user-1",

@@ -498,6 +498,8 @@ async def _bootstrap_ws_send_loop(
 ) -> None:
     """Materialize replay while the receive loop admits critical turn control."""
 
+    stage = "replay_snapshot"
+    record = None
     try:
         from vestry.runtime.chat_protocol import protocol_record_notification
 
@@ -507,6 +509,7 @@ async def _bootstrap_ws_send_loop(
         )
         replay_max = max(after_seq, snapshot.through_sequence)
         replay_turn_ids: dict[str, None] = {}
+        stage = "read_history"
         async for page in actor_handle.fetch_replay_pages(
             after_seq=after_seq,
             user_id=actor,
@@ -515,14 +518,18 @@ async def _bootstrap_ws_send_loop(
         ):
             for record in page:
                 replay_turn_ids[record.turn_id] = None
+                stage = "project_record"
                 notification = protocol_record_notification(record)
                 if notification is not None:
+                    stage = "send_notification"
                     await websocket.send_json(notification)
                     replay_max = max(replay_max, record.sequence)
+                stage = "read_history"
             # Even an immediately writable local socket must not monopolize
             # the actor loop while a cold transcript is being sent.
             await asyncio.sleep(0)
         visible_turn_ids = snapshot.visible_turn_ids
+        stage = "hydrate_sidecars"
         session_state = await _build_ws_session_state(
             session_id,
             analysis_service=analysis_service,
@@ -538,6 +545,7 @@ async def _bootstrap_ws_send_loop(
         # History and lifecycle belong to the same canonical publication H.
         # Raw admission/terminal ownership can be ahead of its projection, so
         # it must not settle this replay prefix. Drain only records above H.
+        stage = "publish_replay"
         await websocket.send_json(
             {"method": "vestry/session/state", "params": session_state}
         )
@@ -555,13 +563,46 @@ async def _bootstrap_ws_send_loop(
         for notification in actor_handle.transient_notifications():
             await websocket.send_json(notification)
         await websocket.send_json({"id": subscribe_request_id, "result": {}})
+        from vestry.infrastructure.sentry_event_policy import recovered
+
+        recovered("ws_session_bootstrap_failed", session_id)
     except asyncio.CancelledError:
         ready.set()
         raise
     except Exception as exc:
+        from dataclasses import asdict
+
+        from vestry.infrastructure.failure_diagnostics import annotate_failure
+
+        if stage == "project_record":
+            annotate_failure(
+                exc,
+                operation="chat.protocol.project",
+                identity={
+                    "table": "chat_protocol_records",
+                    "session_id": session_id,
+                    "run_id": record.turn_id,
+                    "record_seq": record.sequence,
+                    "record_kind": record.record_kind,
+                    "user_id": actor,
+                    "request_id": subscribe_request_id,
+                },
+                inputs={"record": asdict(record)},
+            )
         logger.warning(
             "ws_session_bootstrap_failed",
             session_id=session_id,
+            user_id=actor,
+            request_id=subscribe_request_id,
+            method="vestry/subscribe",
+            after_seq=after_seq,
+            stage=stage,
+            record_seq=(
+                record.sequence
+                if record is not None
+                and stage in {"project_record", "send_notification"}
+                else None
+            ),
             error=str(exc),
         )
         await _reject_ws_subscription(websocket, subscribe_request_id, exc)

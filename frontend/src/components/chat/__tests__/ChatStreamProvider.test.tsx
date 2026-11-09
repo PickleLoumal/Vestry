@@ -360,6 +360,15 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     await waitFor(() => expect(result.current.store.getSnapshot('session-1').historyError).toBeNull())
   })
 
+  it('lets the original replay failure reach the single WebSocket reporting boundary', async () => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+    act(() => result.current.connect('session-1'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
+    const error = new TypeError('Failed stored input')
+    vi.spyOn(result.current.store, 'completeReplayAsync').mockRejectedValueOnce(error)
+    await expect(wsMocks.FakeChatWsClient.latest!.handlers.onReplayComplete?.(17)).rejects.toBe(error)
+  })
+
   beforeEach(() => {
     wsMocks.FakeChatWsClient.latest = null
     wsMocks.FakeChatWsClient.instances = []

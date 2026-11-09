@@ -277,37 +277,31 @@ class RuntimeSessionHistoryBackend:
     ) -> list[dict[str, Any]]:
         """Read mutable sidecars for an exact canonical Turn snapshot."""
 
-        if self._memory is None:
-            raise SessionHistoryUnavailable("memory service unavailable")
-        try:
-            rows = await self._memory.retrieve_turn_sidecars(
-                turn_ids,
-                user_id=user_id,
-            )
-            # Visible turns can originate in several fork ancestors. Read the
-            # exact authorized IDs together instead of one round trip per source.
-            verifications = await self._memory.get_posthoc_verifications(
-                session_id=None,
-                interaction_ids=[row["id"] for row in rows],
-                user_id=user_id,
-                algorithm_version=POSTHOC_ALGORITHM_VERSION,
-            )
-            return [
-                {
-                    "id": row["id"],
-                    "feedback_vote": row["feedback_vote"],
-                    "proposal_groups": row["proposal_groups"],
-                    "posthoc_verification": (
-                        verification.model_dump(mode="json")
-                        if (verification := verifications.get(row["id"])) is not None
-                        else None
-                    ),
-                }
-                for row in rows
-            ]
-        except Exception as exc:
-            logger.warning("turn_sidecars_failed", error=str(exc))
-            raise SessionHistoryUnavailable("turn sidecars unavailable") from exc
+        rows = await self._memory.retrieve_turn_sidecars(
+            turn_ids,
+            user_id=user_id,
+        )
+        # Visible turns can originate in several fork ancestors. Read the
+        # exact authorized IDs together instead of one round trip per source.
+        verifications = await self._memory.get_posthoc_verifications(
+            session_id=None,
+            interaction_ids=[row["id"] for row in rows],
+            user_id=user_id,
+            algorithm_version=POSTHOC_ALGORITHM_VERSION,
+        )
+        return [
+            {
+                "id": row["id"],
+                "feedback_vote": row["feedback_vote"],
+                "proposal_groups": row["proposal_groups"],
+                "posthoc_verification": (
+                    verification.model_dump(mode="json")
+                    if (verification := verifications.get(row["id"])) is not None
+                    else None
+                ),
+            }
+            for row in rows
+        ]
 
     async def _history_rows(
         self,
