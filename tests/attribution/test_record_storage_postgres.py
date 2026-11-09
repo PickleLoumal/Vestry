@@ -39,6 +39,13 @@ async def test_bulk_snapshot_roundtrip_reuse_and_transaction_rollback():
         frontier = snapshot_frontier(snapshot)
         async with conn.transaction():
             await append_snapshot(conn, snapshot, user_id="owner")
+        assert (
+            await conn.fetchval(
+                "SELECT count(*) FROM rag_attribution_records "
+                "WHERE kind='evidence' AND payload ? 'presentation'"
+            )
+            == 0
+        )
         rows_before = await conn.fetchval(
             "SELECT count(*) FROM rag_attribution_records"
         )
@@ -212,8 +219,18 @@ async def test_record_index_is_created_with_its_owner_despite_search_path_shadow
         await conn.execute(f'CREATE SCHEMA "{owner}"')
         await conn.execute(f'SET search_path TO "{fallback}"')
         await create_attribution_records(conn)
+        await conn.execute(
+            "CREATE INDEX idx_attribution_native_result "
+            "ON rag_attribution_records(user_id)"
+        )
         await conn.execute(f'SET search_path TO "{owner}", "{fallback}"')
         await create_attribution_records(conn)
+        assert (
+            await conn.fetchval(
+                f"SELECT to_regclass('{fallback}.idx_attribution_native_result')"
+            )
+            is not None
+        )
         service, _ = engine(n=2)
         bundle = await service.execute(
             {"queries": [{"name": "rows", "domain": "transaction"}]}
@@ -221,12 +238,16 @@ async def test_record_index_is_created_with_its_owner_despite_search_path_shadow
         snapshot, _ = materialize(bundle)
         async with conn.transaction():
             await append_snapshot(conn, snapshot, user_id="owner")
-        assert await load_snapshot(
-            conn, snapshot_frontier(snapshot), user_id="owner"
-        ) == snapshot
-        assert await conn.fetchval(
-            f'SELECT count(*) FROM "{fallback}".rag_attribution_record_index'
-        ) == 0
+        assert (
+            await load_snapshot(conn, snapshot_frontier(snapshot), user_id="owner")
+            == snapshot
+        )
+        assert (
+            await conn.fetchval(
+                f'SELECT count(*) FROM "{fallback}".rag_attribution_record_index'
+            )
+            == 0
+        )
     finally:
         await conn.execute(f'DROP SCHEMA "{owner}" CASCADE')
         await conn.execute(f'DROP SCHEMA "{fallback}" CASCADE')

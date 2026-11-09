@@ -1,123 +1,209 @@
 """Incremental storage for immutable attribution records.
 
 Snapshots are ordered frontiers over records, not copies of the whole graph.
-PostgreSQL owns the record identity and COPY writes only the appended suffix.
+PostgreSQL owns the record identity; batched INSERT writes the appended suffix.
 The enclosing checkpoint transaction owns atomicity.
 """
 
 import json
 from bisect import bisect_left
+from itertools import islice
+from pathlib import Path
+from types import SimpleNamespace
 
 from pydantic import TypeAdapter
 
 from vestry.attribution.contracts import AttributionRunSnapshot
 from vestry.infrastructure.failure_diagnostics import annotate_failure
+from vestry.infrastructure.runtime_store.migration_contract import (
+    MIGRATION_EXECUTION_TIMEOUT_SECONDS,
+)
 
 RECORD_KINDS = ("sources", "evidence", "evidence_spans", "handles", "formulas")
 
 
 async def create_attribution_records(conn):
+    """Install the shared schema only; history is indexed when requested."""
+    source = (
+        Path(__file__).resolve().parents[3]
+        / "supabase/migrations/20261109010000_attribution_lazy_index.sql"
+    ).read_text(encoding="utf-8")
+    sql = source.split("-- vestry-attribution-index:core:start", 1)[1].split(
+        "-- vestry-attribution-index:core:end", 1
+    )[0]
     async with conn.transaction():
-        await _create_attribution_records(conn)
+        await conn.execute(sql)
 
 
-async def _create_attribution_records(conn):
-    await conn.execute("""
-        CREATE TABLE IF NOT EXISTS rag_attribution_records (
-            user_id TEXT NOT NULL, session_id TEXT NOT NULL, run_id TEXT NOT NULL,
-            kind TEXT NOT NULL, ordinal BIGINT NOT NULL, payload JSONB NOT NULL,
-            PRIMARY KEY (user_id, session_id, run_id, kind, ordinal)
-        )
-    """)
-    if await conn.fetchval(
-        "SELECT to_regclass(format('%I.rag_attribution_record_index',"
-        " current_schema()))"
-    ):
-        return
-    # This is a rebuildable access index, not a second attribution/proof owner.
-    await conn.execute("""
-        CREATE TABLE rag_attribution_record_index (
-            user_id TEXT NOT NULL, session_id TEXT NOT NULL, run_id TEXT NOT NULL,
-            kind TEXT NOT NULL, ordinal BIGINT NOT NULL, record_key TEXT NOT NULL,
-            dependencies TEXT[] NOT NULL,
-            PRIMARY KEY(user_id,session_id,run_id,kind,ordinal),
-            FOREIGN KEY(user_id,session_id,run_id,kind,ordinal)
-              REFERENCES rag_attribution_records(user_id,session_id,run_id,kind,ordinal)
-              ON DELETE CASCADE
-        )
-    """)
-    from types import SimpleNamespace
-
-    groups = await conn.fetch("""
-        SELECT DISTINCT user_id,session_id,run_id FROM rag_attribution_records
-    """)
-    for group in groups:
-        # Build access metadata without introducing proof validation at startup.
-        # Stored payloads are still decoded/validated by load_snapshots on read.
-        rows = await conn.fetch(
-            "SELECT kind,ordinal,payload FROM rag_attribution_records "
-            "WHERE user_id=$1 AND session_id=$2 AND run_id=$3",
-            group["user_id"],
-            group["session_id"],
-            group["run_id"],
-        )
-        rows.sort(key=lambda row: (row["kind"], row["ordinal"]))
-        records = {kind: [] for kind in RECORD_KINDS}
-        positions = {kind: [] for kind in RECORD_KINDS}
-        for row in rows:
-            records[row["kind"]].append(SimpleNamespace(**json.loads(row["payload"])))
-            positions[row["kind"]].append(row["ordinal"])
-        snapshot = SimpleNamespace(
-            run_id=group["run_id"], session_id=group["session_id"], **records
-        )
-        await _append_record_index(
-            conn, snapshot, user_id=group["user_id"], counts={}, positions=positions
-        )
-    await conn.execute("""
-        CREATE INDEX idx_attribution_record_key ON rag_attribution_record_index
-        (user_id,session_id,run_id,record_key)
-    """)
-    await conn.execute("""
-        CREATE INDEX idx_attribution_native_result ON rag_attribution_records
-        (user_id,session_id,run_id,
-         (payload#>>'{metadata,vql_result,presentation_id}'))
-        WHERE kind='evidence'
-          AND payload#>>'{metadata,vql_result,presentation_id}' IS NOT NULL
-    """)
-    await conn.execute("""
-        CREATE STATISTICS attribution_record_scope_stats (dependencies,mcv)
-        ON user_id,session_id,run_id FROM rag_attribution_record_index
-    """)
-    await conn.execute("ANALYZE rag_attribution_record_index")
+async def _lock_index_frontier(conn, *, user_id, session_id, run_id):
+    # Reads can lazily index the same run while a resumed writer appends to it.
+    # One database row serializes that normal read/write overlap. The receipt
+    # and all index writes commit (or roll back) in the enclosing transaction.
+    args = user_id, session_id, run_id
+    await conn.execute(
+        "INSERT INTO rag_attribution_index_frontiers VALUES ($1,$2,$3,'{}','{}') "
+        "ON CONFLICT DO NOTHING",
+        *args,
+    )
+    value = await conn.fetchval(
+        "SELECT counts FROM rag_attribution_index_frontiers "
+        "WHERE user_id=$1 AND session_id=$2 AND run_id=$3 FOR UPDATE",
+        *args,
+    )
+    return json.loads(value)
 
 
 async def _append_record_index(conn, snapshot, *, user_id, counts, positions=None):
-    await conn.copy_records_to_table(
-        "rag_attribution_record_index",
-        columns=(
-            "user_id",
-            "session_id",
-            "run_id",
-            "kind",
-            "ordinal",
-            "record_key",
-            "dependencies",
-        ),
-        records=(
-            (
-                user_id,
-                snapshot.session_id,
-                snapshot.run_id,
-                kind,
-                ordinal,
-                key,
-                dependencies,
-            )
-            for kind, ordinal, _record, key, dependencies in _indexed_records(
-                snapshot, counts, positions
-            )
-        ),
+    records = (
+        (kind, ordinal, key, json.dumps(dependencies))
+        for kind, ordinal, _record, key, dependencies in _indexed_records(
+            snapshot, counts, positions
+        )
     )
+    while batch := list(islice(records, 5000)):
+        # INSERT supports the same tenant policies as reads; COPY FROM cannot
+        # write through PostgreSQL row-level security. Both deployment modes
+        # use this single bounded bulk path.
+        await conn.execute(
+            "INSERT INTO rag_attribution_record_index "
+            "(user_id,session_id,run_id,kind,ordinal,record_key,dependencies) "
+            "SELECT $1,$2,$3,b.kind,b.ordinal,b.record_key, "
+            "ARRAY(SELECT jsonb_array_elements_text(b.dependencies::jsonb)) "
+            "FROM unnest($4::text[],$5::bigint[],$6::text[],$7::text[]) "
+            "AS b(kind,ordinal,record_key,dependencies)",
+            user_id,
+            snapshot.session_id,
+            snapshot.run_id,
+            *map(list, zip(*batch, strict=True)),
+            timeout=MIGRATION_EXECUTION_TIMEOUT_SECONDS,
+        )
+    native_results = {}
+    ordinals = (
+        positions["evidence"]
+        if positions is not None
+        else range(len(snapshot.evidence))
+    )
+    for ordinal, item in zip(ordinals, snapshot.evidence, strict=True):
+        if manifest := item.metadata.get("vql_result"):
+            native_results.setdefault(manifest["presentation_id"], []).append(ordinal)
+    await conn.execute(
+        "UPDATE rag_attribution_index_frontiers SET counts=$4::jsonb, "
+        "native_results=$5::jsonb WHERE user_id=$1 AND session_id=$2 AND run_id=$3",
+        user_id,
+        snapshot.session_id,
+        snapshot.run_id,
+        json.dumps(
+            {
+                kind: (
+                    max(positions[kind], default=-1) + 1
+                    if positions is not None
+                    else len(getattr(snapshot, kind))
+                )
+                for kind in RECORD_KINDS
+            }
+        ),
+        json.dumps(native_results),
+    )
+
+
+async def _build_record_index(conn, *, user_id, session_id, run_id, counts):
+    # Preserve stored ordinals and defer proof validation to the existing read
+    # boundary. Keep only dependency fields in memory, not a second full proof.
+    fields = {
+        "sources": ("source_id",),
+        "evidence": (
+            "evidence_id",
+            "origin_run_id",
+            "origin_call_id",
+            "locator",
+            "metadata",
+            "source_span_ids",
+            "kind",
+        ),
+        "evidence_spans": ("span_id", "source_id"),
+        "handles": ("evidence_id",),
+        "formulas": ("output_evidence_id", "input_evidence_ids"),
+    }
+    records = {kind: [] for kind in RECORD_KINDS}
+    positions = {kind: [] for kind in RECORD_KINDS}
+    async for row in conn.cursor(
+        "SELECT kind,ordinal,payload FROM rag_attribution_records "
+        "WHERE user_id=$1 AND session_id=$2 AND run_id=$3 ORDER BY kind,ordinal",
+        user_id,
+        session_id,
+        run_id,
+        prefetch=1000,
+        timeout=MIGRATION_EXECUTION_TIMEOUT_SECONDS,
+    ):
+        kind = row["kind"]
+        payload = json.loads(row["payload"])
+        records[kind].append(
+            SimpleNamespace(**{key: payload[key] for key in fields[kind]})
+        )
+        positions[kind].append(row["ordinal"])
+    if not counts:
+        # Adopt an old fully built index, or a pre-receipt partial index, using
+        # the same atomic per-run build. Never assume table existence is proof
+        # that this run has been indexed.
+        await conn.execute(
+            "DELETE FROM rag_attribution_record_index "
+            "WHERE user_id=$1 AND session_id=$2 AND run_id=$3",
+            user_id,
+            session_id,
+            run_id,
+            timeout=MIGRATION_EXECUTION_TIMEOUT_SECONDS,
+        )
+    await _append_record_index(
+        conn,
+        SimpleNamespace(session_id=session_id, run_id=run_id, **records),
+        user_id=user_id,
+        counts=counts,
+        positions=positions,
+    )
+
+
+async def ensure_record_indexes(conn, frontiers, *, user_id):
+    """Check small receipts in one query; build only requested missing runs."""
+    wanted = {}
+    for frontier in frontiers:
+        key = frontier["session_id"], frontier["run_id"]
+        counts = wanted.setdefault(key, dict.fromkeys(RECORD_KINDS, 0))
+        for kind, count in frontier["counts"].items():
+            counts[kind] = max(counts[kind], count)
+    if not wanted:
+        return
+    rows = await conn.fetch(
+        "SELECT f.session_id,f.run_id,f.counts FROM rag_attribution_index_frontiers f "
+        "JOIN unnest($2::text[],$3::text[]) w(session_id,run_id) "
+        "USING(session_id,run_id) WHERE f.user_id=$1",
+        user_id,
+        [key[0] for key in wanted],
+        [key[1] for key in wanted],
+    )
+    ready = {
+        (row["session_id"], row["run_id"]): json.loads(row["counts"]) for row in rows
+    }
+    for (session_id, run_id), expected in wanted.items():
+        counts = ready.get((session_id, run_id), {})
+        if counts and all(counts.get(kind, 0) >= n for kind, n in expected.items()):
+            continue
+        async with conn.transaction():
+            counts = await _lock_index_frontier(
+                conn,
+                user_id=user_id,
+                session_id=session_id,
+                run_id=run_id,
+            )
+            if not counts or any(
+                counts.get(kind, 0) < n for kind, n in expected.items()
+            ):
+                await _build_record_index(
+                    conn,
+                    user_id=user_id,
+                    session_id=session_id,
+                    run_id=run_id,
+                    counts=counts,
+                )
 
 
 def _record_key(kind, identity):
@@ -148,11 +234,10 @@ def _indexed_records(snapshot, counts=None, positions=None):
     }
     counts = counts or {}
     for kind in RECORD_KINDS:
+        start = bisect_left(positions[kind], counts.get(kind, 0))
         for ordinal, record in zip(
-            positions[kind], getattr(snapshot, kind), strict=True
+            positions[kind][start:], getattr(snapshot, kind)[start:], strict=True
         ):
-            if ordinal < counts.get(kind, 0):
-                continue
             identity = getattr(record, id_fields.get(kind, "evidence_id"))
             dependencies = []
             if kind == "evidence":
@@ -240,6 +325,19 @@ def snapshot_frontier(snapshot):
 
 
 async def append_snapshot(conn, snapshot, *, user_id):
+    async with conn.transaction():
+        indexed_counts = await _lock_index_frontier(
+            conn,
+            user_id=user_id,
+            session_id=snapshot.session_id,
+            run_id=snapshot.run_id,
+        )
+        await _append_snapshot(
+            conn, snapshot, user_id=user_id, indexed_counts=indexed_counts
+        )
+
+
+async def _append_snapshot(conn, snapshot, *, user_id, indexed_counts):
     rows = await conn.fetch(
         "SELECT k.kind, last.ordinal + 1 AS count FROM unnest($4::text[]) k(kind) "
         "CROSS JOIN LATERAL (SELECT ordinal FROM rag_attribution_records "
@@ -251,28 +349,63 @@ async def append_snapshot(conn, snapshot, *, user_id):
         list(RECORD_KINDS),
     )
     counts = {row["kind"]: row["count"] for row in rows}
-    if all(
-        len(getattr(snapshot, kind)) <= counts.get(kind, 0) for kind in RECORD_KINDS
+    target_counts = snapshot_frontier(snapshot)["counts"]
+    records = (
+        (
+            kind,
+            ordinal,
+            record.model_dump_json(
+                exclude={"presentation"} if kind == "evidence" else None
+            ),
+        )
+        for kind in RECORD_KINDS
+        for ordinal, record in enumerate(
+            getattr(snapshot, kind)[counts.get(kind, 0) :], start=counts.get(kind, 0)
+        )
+    )
+    while batch := list(islice(records, 5000)):
+        await conn.execute(
+            "INSERT INTO rag_attribution_records "
+            "(user_id,session_id,run_id,kind,ordinal,payload) "
+            "SELECT $1,$2,$3,b.kind,b.ordinal,b.payload::jsonb "
+            "FROM unnest($4::text[],$5::bigint[],$6::text[]) "
+            "AS b(kind,ordinal,payload)",
+            user_id,
+            snapshot.session_id,
+            snapshot.run_id,
+            *map(list, zip(*batch, strict=True)),
+        )
+    persisted_counts = {
+        kind: max(counts.get(kind, 0), target_counts[kind]) for kind in RECORD_KINDS
+    }
+    if indexed_counts and all(
+        indexed_counts.get(kind, 0) >= count for kind, count in persisted_counts.items()
     ):
         return
-    await conn.copy_records_to_table(
-        "rag_attribution_records",
-        columns=("user_id", "session_id", "run_id", "kind", "ordinal", "payload"),
-        records=(
-            (
+    if target_counts == persisted_counts:
+        # A resumed writer already owns a complete typed snapshot: index it
+        # directly instead of reading and decoding the same history again.
+        if not indexed_counts:
+            await conn.execute(
+                "DELETE FROM rag_attribution_record_index "
+                "WHERE user_id=$1 AND session_id=$2 AND run_id=$3",
                 user_id,
                 snapshot.session_id,
                 snapshot.run_id,
-                kind,
-                ordinal,
-                record.model_dump_json(),
+                timeout=MIGRATION_EXECUTION_TIMEOUT_SECONDS,
             )
-            for kind in RECORD_KINDS
-            for ordinal, record in enumerate(getattr(snapshot, kind))
-            if ordinal >= counts.get(kind, 0)
-        ),
-    )
-    await _append_record_index(conn, snapshot, user_id=user_id, counts=counts)
+        await _append_record_index(
+            conn, snapshot, user_id=user_id, counts=indexed_counts
+        )
+    else:
+        # Persisting an old prefix must not truncate a newer stored frontier.
+        await _build_record_index(
+            conn,
+            user_id=user_id,
+            session_id=snapshot.session_id,
+            run_id=snapshot.run_id,
+            counts=indexed_counts,
+        )
 
 
 async def load_snapshot(conn, frontier, *, user_id):
@@ -346,7 +479,6 @@ def _replay_records_query(frontiers, *, user_id, lookups):
     branches = []
     expressions = {
         "aliases": "r.payload->>'alias'",
-        "results": "r.payload#>>'{metadata,vql_result,presentation_id}'",
     }
     for index, (frontier, lookup) in enumerate(zip(frontiers, lookups, strict=True)):
         args.extend((frontier["session_id"], frontier["run_id"]))
@@ -372,15 +504,39 @@ def _replay_records_query(frontiers, *, user_id, lookups):
                     f"unnest(${len(args) - 2}::text[], ${len(args) - 1}::text[], "
                     f"${len(args)}::text[]))"
                 )
+            queries = []
             if predicates:
-                branches.append(
-                    f"SELECT {index} AS snapshot_index, r.kind, r.ordinal, r.payload "
+                queries.append(
+                    f"SELECT {index} AS snapshot_index,r.kind,r.ordinal,r.payload "
                     "FROM rag_attribution_records r "
                     f"WHERE r.user_id=$1 AND r.session_id=${session_arg} "
                     f"AND r.run_id=${run_arg} AND r.kind='{kind}' "
                     f"AND r.ordinal < {int(frontier['counts'][kind])} "
                     "AND (" + " OR ".join(predicates) + ")"
                 )
+            if results := fields.get("results"):
+                args.append(list(results))
+                # One exact PK lookup per directory entry. OFFSET 0 preserves
+                # the parameterized lookup under both generic/custom plans;
+                # flattening it otherwise scans every JSON record in the run.
+                queries.append(
+                    f"SELECT {index} AS snapshot_index,r.kind,r.ordinal,r.payload "
+                    "FROM rag_attribution_index_frontiers f "
+                    "CROSS JOIN LATERAL jsonb_each(f.native_results) result "
+                    "CROSS JOIN LATERAL jsonb_array_elements_text(result.value) "
+                    "native_ordinal(value) "
+                    "CROSS JOIN LATERAL (SELECT kind,ordinal,payload "
+                    "FROM rag_attribution_records record "
+                    f"WHERE record.user_id=$1 AND record.session_id=${session_arg} "
+                    f"AND record.run_id=${run_arg} AND record.kind='{kind}' "
+                    "AND record.ordinal=native_ordinal.value::bigint OFFSET 0) r "
+                    f"WHERE f.user_id=$1 AND f.session_id=${session_arg} "
+                    f"AND f.run_id=${run_arg} AND result.key=ANY(${len(args)}::text[]) "
+                    "AND native_ordinal.value::bigint < "
+                    f"{int(frontier['counts'][kind])}"
+                )
+            if queries:
+                branches.append("(" + " UNION ".join(queries) + ")")
     if not branches:
         return None, ()
     return " UNION ALL ".join(branches), tuple(args)
@@ -680,6 +836,7 @@ async def load_snapshots(conn, frontiers, *, user_id, select_evidence=None):
 
     selections = None
     if select_evidence is not None:
+        await ensure_record_indexes(conn, indexed, user_id=user_id)
         rows, selections, reference_roots = await _load_replay_rows(
             conn, indexed, user_id=user_id, selection=select_evidence, decode=decode
         )

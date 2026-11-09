@@ -442,6 +442,14 @@ async def test_canonical_context_resolves_stored_frontier_before_runtime_parse()
                 ]
             return protocol_rows
         assert args[0] == "user"
+        if "rag_attribution_index_frontiers" in sql:
+            return [
+                {
+                    "session_id": snapshot.session_id,
+                    "run_id": snapshot.run_id,
+                    "counts": json.dumps(stored["counts"]),
+                }
+            ]
         if "rag_attribution_record_index" in sql:
             return [
                 {

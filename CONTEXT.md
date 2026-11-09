@@ -283,6 +283,16 @@ Historical frontiers are imported as one run transaction; nested imports reuse
 one rollback snapshot instead of copying the accumulated graph for every run.
 Both reads retain record-count and graph-closure validation. Index migration
 preserves stored ordinals and leaves proof validation at the read boundary.
+Startup installs only the attribution DDL; it never backfills historical runs.
+A requested run's index and its count/native-result directory commit together.
+New checkpoints maintain that directory in their existing transaction; repeated
+reads reuse it. Native-result references resolve directory ordinals through the
+record primary key, without a whole-history JSON expression index. Derived
+`EvidenceItem.presentation` is recomputed on read and is not stored in new rows.
+Local RuntimeStore initialization records its complete schema revision in
+`chat_schema_migrations` only after all required initialization succeeds. Bump
+`_RUNTIME_SCHEMA_REVISION` when bootstrap DDL or required migrations change;
+unrelated source edits do not invalidate the database receipt.
 
 History must rebind every such reference through its origin frontier and the
 immutable evidence ID before exposing it in a later run. Every producer-backed quantitative value in an authored answer

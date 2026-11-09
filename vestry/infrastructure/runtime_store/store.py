@@ -148,6 +148,9 @@ def _filter_session_context_interactions(
 # checksums (`public.digest`) and is provisioned into the embedded desktop
 # PostgreSQL tree the same way as pg_trgm.
 _PGCRYPTO_SQL = "CREATE EXTENSION IF NOT EXISTS pgcrypto;"
+# Bump when bootstrap DDL or the required migration set changes, not for
+# unrelated application edits. This is a receipt in the database it describes.
+_RUNTIME_SCHEMA_REVISION = "20261109-runtime-schema-lazy-attribution-v1"
 
 
 class RuntimeStore:
@@ -176,6 +179,7 @@ class RuntimeStore:
         self._accounting_barrier_schema_ensured = False
         self._runtime_persistence_hardcut_ensured = False
         self._schema_bootstrap_lock = asyncio.Lock()
+        self._schema_bootstrap_complete = False
 
     async def initialize(self) -> None:
         """
@@ -185,6 +189,11 @@ class RuntimeStore:
         """
         async with self._connection():
             pass
+        if self._schema_bootstrap_complete:
+            logger.info(
+                "runtime_store_initialized", schema_revision=_RUNTIME_SCHEMA_REVISION
+            )
+            return
         if self._schema_bootstrap_enabled:
             from vestry.infrastructure.runtime_store.chat_hardcut_migration import (
                 migrate_assistant_phase_hardcut,
@@ -287,6 +296,14 @@ class RuntimeStore:
             converted = await migrate_vql_observations(conn)
         if converted:
             logger.info("vql_observation_migration_completed", snapshot_count=converted)
+        if self._schema_bootstrap_enabled:
+            async with self._connection() as conn:
+                await conn.execute(
+                    "INSERT INTO chat_schema_migrations (name) VALUES ($1) "
+                    "ON CONFLICT DO NOTHING",
+                    _RUNTIME_SCHEMA_REVISION,
+                )
+            self._schema_bootstrap_complete = True
         logger.info("runtime_store_initialized", dsn=self._dsn.split("@")[-1])
 
     async def _create_table_if_needed(self, conn: asyncpg.Connection) -> None:
@@ -904,7 +921,6 @@ class RuntimeStore:
             )
         """)
 
-        await conn.execute(_PGCRYPTO_SQL)
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS rag_dream_profile_blocks (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1715,6 +1731,13 @@ class RuntimeStore:
         await self._ensure_pool()
         if not self._runtime_persistence_hardcut_ensured or not self._table_ensured:
             async with self._schema_bootstrap_lock:
+                if self._schema_bootstrap_enabled and not self._table_ensured:
+                    async with self._pool.acquire() as conn:
+                        complete = await self._bootstrap_complete(conn)
+                        self._schema_bootstrap_complete = complete
+                    if self._schema_bootstrap_complete:
+                        self._table_ensured = True
+                        self._runtime_persistence_hardcut_ensured = True
                 if not self._runtime_persistence_hardcut_ensured:
                     from vestry.infrastructure.runtime_store.runtime_persistence_hardcut import (
                         apply_runtime_persistence_hardcut,
@@ -1737,6 +1760,17 @@ class RuntimeStore:
         if self._pool is None:  # pragma: no cover - guarded by _ensure_pool
             raise RuntimeError("memory connection pool is unavailable")
         return self._pool
+
+    @staticmethod
+    async def _bootstrap_complete(conn) -> bool:
+        if not await conn.fetchval(
+            "SELECT to_regclass(format('%I.chat_schema_migrations', current_schema()))"
+        ):
+            return False
+        return await conn.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM chat_schema_migrations WHERE name=$1)",
+            _RUNTIME_SCHEMA_REVISION,
+        ) is True
 
     @asynccontextmanager
     async def _connection(self) -> AsyncGenerator[asyncpg.Connection, None]:
@@ -3693,6 +3727,12 @@ class RuntimeStore:
             # the checkpoint root (which cascades its execution journal).
             await conn.execute(
                 "DELETE FROM rag_response_history_records "
+                "WHERE session_id=$1 AND user_id=$2",
+                session_id,
+                owner,
+            )
+            await conn.execute(
+                "DELETE FROM rag_attribution_index_frontiers "
                 "WHERE session_id=$1 AND user_id=$2",
                 session_id,
                 owner,
