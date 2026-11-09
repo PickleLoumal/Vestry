@@ -200,6 +200,40 @@ async def test_sparse_and_dense_frontier_prepared_plans():
 
 
 @pytest.mark.asyncio
+async def test_record_index_is_created_with_its_owner_despite_search_path_shadow():
+    dsn = os.getenv("VESTRY_TEST_RAG_POSTGRES_DSN")
+    if not dsn:
+        pytest.skip("Set VESTRY_TEST_RAG_POSTGRES_DSN for record storage acceptance")
+    conn = await asyncpg.connect(dsn)
+    fallback = "attribution_fallback_" + uuid4().hex
+    owner = "attribution_owner_" + uuid4().hex
+    try:
+        await conn.execute(f'CREATE SCHEMA "{fallback}"')
+        await conn.execute(f'CREATE SCHEMA "{owner}"')
+        await conn.execute(f'SET search_path TO "{fallback}"')
+        await create_attribution_records(conn)
+        await conn.execute(f'SET search_path TO "{owner}", "{fallback}"')
+        await create_attribution_records(conn)
+        service, _ = engine(n=2)
+        bundle = await service.execute(
+            {"queries": [{"name": "rows", "domain": "transaction"}]}
+        )
+        snapshot, _ = materialize(bundle)
+        async with conn.transaction():
+            await append_snapshot(conn, snapshot, user_id="owner")
+        assert await load_snapshot(
+            conn, snapshot_frontier(snapshot), user_id="owner"
+        ) == snapshot
+        assert await conn.fetchval(
+            f'SELECT count(*) FROM "{fallback}".rag_attribution_record_index'
+        ) == 0
+    finally:
+        await conn.execute(f'DROP SCHEMA "{owner}" CASCADE')
+        await conn.execute(f'DROP SCHEMA "{fallback}" CASCADE')
+        await conn.close()
+
+
+@pytest.mark.asyncio
 async def test_checkpoint_and_terminal_share_lossless_records():
     from vestry.attribution.compiler import AnswerAttributor
     from vestry.infrastructure.runtime_store.store import RuntimeStore

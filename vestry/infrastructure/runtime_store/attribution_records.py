@@ -29,7 +29,10 @@ async def _create_attribution_records(conn):
             PRIMARY KEY (user_id, session_id, run_id, kind, ordinal)
         )
     """)
-    if await conn.fetchval("SELECT to_regclass('rag_attribution_record_index')"):
+    if await conn.fetchval(
+        "SELECT to_regclass(format('%I.rag_attribution_record_index',"
+        " current_schema()))"
+    ):
         return
     # This is a rebuildable access index, not a second attribution/proof owner.
     await conn.execute("""
