@@ -9,6 +9,7 @@ from vestry.vql.field_context import (
     field_origin,
     observation_context,
 )
+from vestry.vql.observation_storage import observation_records
 from vestry.vql.results import runtime_rows, scalar_value
 
 
@@ -59,14 +60,14 @@ def evidence_projection(payload):
     # classifies it as context. Only source availability belongs outside rows.
     context_locators = {
         o["locator"]
-        for o in (payload["observations"] if include_cells else ())
+        for o in (observation_records(payload) if include_cells else ())
         if o["kind"] == "context"
         and not o.get("literal")
         and o.get("numeric_value") is None
     }
     outputs = set(payload["outputs"])
     observations = (
-        {o["locator"]: o for o in payload["observations"]} if include_cells else {}
+        {o["locator"]: o for o in observation_records(payload)} if include_cells else {}
     )
     for name, item in payload.get("items", {}).items():
         if name not in outputs:
@@ -171,7 +172,7 @@ def scalar_datasets(bundle, *, names=None):
 
 def inspect_fields(bundle, *, references, names=None):
     """The code-owned value and field-address contract; proofs stay in the host."""
-    observations = {o["locator"]: o for o in bundle["observations"]}
+    observations = {o["locator"]: o for o in observation_records(bundle)}
     datasets = {}
     for name in bundle["outputs"] if names is None else names:
         item = bundle["items"][name]

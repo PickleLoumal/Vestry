@@ -8,6 +8,7 @@ from tests.vql.test_quantity_derivations import quantities_engine
 from tests.vql.test_set_analysis_postgres import assert_proof
 from vestry.vql.contracts import Program
 from vestry.vql.metric_expression import bind_expression
+from vestry.vql.observation_storage import observation_records
 
 
 def test_row_fields_have_one_namespace_including_nested_and_unicode_names():
@@ -65,7 +66,7 @@ async def test_constant_column_has_no_invented_operand_and_survives_reduction(
         assert evidence.quantity.semantic_role == "formula_constant"
         assert evidence.quantity.currency == currency
     bundle = runtime.bundles[-1]
-    observations = {item["locator"]: item for item in bundle["observations"]}
+    observations = {item["locator"]: item for item in observation_records(bundle)}
     for row in bundle["items"]["constants"]["rows"]:
         observation = observations[row["cells"]["constant"]]
         assert not observation["derivation"]["inputs"]

@@ -14,6 +14,7 @@ from vestry.attribution.source_snapshot import ToolResultSnapshot
 from vestry.attribution.temporal import date_buckets
 from vestry.vql.catalog import Catalog
 from vestry.vql.contracts import Program
+from vestry.vql.observation_storage import observation_records
 
 
 @pytest.mark.parametrize(
@@ -141,7 +142,8 @@ async def test_date_derived_grouping_retains_year_source_dependencies_and_replay
     assert "records" not in original["items"]
     assert original["sources"][0]["data"]["items"][0]["date"] == "2025-10-31"
     assert any(
-        o["locator"] == "sources.0.data.items.0.date" for o in original["observations"]
+        o["locator"] == "sources.0.data.items.0.date"
+        for o in observation_records(original)
     )
     formula = next(
         f

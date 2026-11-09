@@ -279,6 +279,14 @@ class RuntimeStore:
 
         async with self._connection() as conn, conn.transaction():
             await migrate_response_histories(conn)
+        from vestry.infrastructure.runtime_store.vql_observation_migration import (
+            migrate_vql_observations,
+        )
+
+        async with self._connection() as conn:
+            converted = await migrate_vql_observations(conn)
+        if converted:
+            logger.info("vql_observation_migration_completed", snapshot_count=converted)
         logger.info("runtime_store_initialized", dsn=self._dsn.split("@")[-1])
 
     async def _create_table_if_needed(self, conn: asyncpg.Connection) -> None:

@@ -20,6 +20,7 @@ from vestry.infrastructure.runtime_store.attribution_records import load_snapsho
 from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.runtime.loop.execution import _compile_answer_for_delivery
 from vestry.vql.coordinates import field_reference
+from vestry.vql.observation_storage import observation_records
 from vestry.vql.results import runtime_datasets
 
 
@@ -70,7 +71,7 @@ async def main(path):
         count = 0
         for native in bundles:
             bundle = native["bundle"]
-            observations = {o["locator"]: o for o in bundle["observations"]}
+            observations = {o["locator"]: o for o in observation_records(bundle)}
             for name, dataset in runtime_datasets(bundle).items():
                 result_occurrences += 1
                 if references.evidence_for_reference(dataset["ref"]) is None:

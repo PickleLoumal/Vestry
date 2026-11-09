@@ -1054,6 +1054,31 @@ class NativePlan:
                 complete.add(parent)
         for (name, side), expression in self.constraints.items():
             streams[f"cardinality_{name}_{side}"] = expression
+        # A private identity-only view with one grouping consumer is already
+        # represented by that consumer's membership edge stream. Transfer its
+        # keys once; reconstruct the view without repeating values or SQL work.
+        self.forwarded_rows = {}
+        consumers = {name: [] for name in self.nodes}
+        for child, node in self.nodes.items():
+            for parent in node.parents:
+                consumers[parent].append(child)
+        for name, children in consumers.items():
+            row_stream = f"rows_{name}"
+            if name in complete or len(children) != 1 or row_stream not in streams:
+                continue
+            node = self.nodes[name]
+            child = children[0]
+            edge_stream = f"edges_{child}_{name}"
+            if (
+                isinstance(node.operation, View)
+                and not node.operation.derive
+                and not node.operation.group_by
+                and not node.operation.aggregates
+                and tuple(streams[row_stream].columns) == ("__row",)
+                and edge_stream in streams
+            ):
+                self.forwarded_rows[row_stream] = edge_stream
+                del streams[row_stream]
         return streams
 
     async def execute(self, session, outputs):
@@ -1066,6 +1091,11 @@ class NativePlan:
                 if self.nodes[name].order_column
             },
         )
+        for name, edges in self.forwarded_rows.items():
+            rows[name] = [
+                {"__row": key}
+                for key in sorted({row["input_row"] for row in rows[edges]})
+            ]
         for name, side in self.constraints:
             if rows[f"cardinality_{name}_{side}"]:
                 raise ValueError(f"Join {side} keys violate declared cardinality")
@@ -1157,7 +1187,7 @@ class NativePlan:
                 read.relation,
                 index,
                 observations,
-                fields=read.fields,
+                fields=prepared.plan.evidence_fields.get(name, frozenset()),
             )
             coordinates[name] = {
                 raw["__row"]: row
@@ -1382,10 +1412,13 @@ class NativePlan:
                         ],
                     }
                 if operation.columns is not None:
-                    item["columns"] = projected_columns(
-                        item["columns"], operation.columns
-                    )
-                    item["default_columns"] = operation.columns
+                    columns = [
+                        field
+                        for field in operation.columns
+                        if field in prepared.plan.evidence_fields.get(name, ())
+                    ]
+                    item["columns"] = projected_columns(item["columns"], columns)
+                    item["default_columns"] = columns
                     item["rows"] = [
                         {
                             **row,

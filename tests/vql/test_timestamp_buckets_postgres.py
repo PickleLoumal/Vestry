@@ -17,6 +17,7 @@ from vestry.attribution.source_snapshot import ToolResultSnapshot
 from vestry.vql.catalog import Catalog
 from vestry.vql.contracts import Program
 from vestry.vql.native_plan import NativePlan, NativeSource
+from vestry.vql.observation_storage import observation_records
 
 
 @pytest.mark.asyncio
@@ -115,7 +116,7 @@ async def test_timestamp_calendar_bucket_is_native_and_source_bound(
     assert [row["bucket"]["value"] for row in rows] == [expected, None]
     derivations = [
         observation["derivation"]
-        for observation in bundle["observations"]
+        for observation in observation_records(bundle)
         if observation.get("derivation", {}).get("kind") == "date_bucket"
     ]
     assert len(derivations) == 2

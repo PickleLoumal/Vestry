@@ -12,6 +12,7 @@ from vestry.attribution.posthoc_verification import verify_answer_snapshot
 from vestry.attribution.source_snapshot import ToolResultSnapshot
 from vestry.vql.catalog import Catalog
 from vestry.vql.contracts import Program
+from vestry.vql.observation_storage import observation_records
 
 
 def quantities_engine(*, amount=None, currency="USD", per_unit="month", rates=True):
@@ -320,7 +321,7 @@ async def test_full_relation_cannot_omit_fifth_contract_and_replays_every_operan
     assert len(calls) == 1
     scope = next(
         o
-        for o in bundle["observations"]
+        for o in observation_records(bundle)
         if o["locator"] == bundle["items"]["totals"]["rows"][0]["cells"]["amount"]
     )["metadata"]["scope_payload"]
     assert len(scope["selection"]["member_keys"]) == 5
@@ -336,7 +337,7 @@ async def test_converted_row_retains_source_scope_when_used_with_an_aggregate(pe
     request = plan(period=period)
     request["outputs"] = ["records", "normalized", "totals"]
     bundle = await service.execute(request)
-    observations = {o["locator"]: o for o in bundle["observations"]}
+    observations = {o["locator"]: o for o in observation_records(bundle)}
     cells = {
         name: observations[bundle["items"][name]["rows"][0]["cells"][field]]
         for name, field in (
@@ -390,7 +391,7 @@ async def test_identity_quantity_views_reuse_original_fact_and_precision(monkeyp
             == normalized["cells"]["converted"]
         )
     assert not bundle.get("derived")
-    assert not any(o.get("derivation") for o in bundle["observations"])
+    assert not any(o.get("derivation") for o in observation_records(bundle))
 
 
 @pytest.mark.asyncio
@@ -515,7 +516,7 @@ async def test_chained_date_filter_owns_the_actual_aggregate_population():
     assert int(row["count"]) == 3
     scope = next(
         o
-        for o in bundle["observations"]
+        for o in observation_records(bundle)
         if o["locator"] == bundle["items"]["totals"]["rows"][0]["cells"]["amount"]
     )["metadata"]["scope_payload"]
     assert scope["operators"][0]["where"][0]["value"] == "2026-10-20"
@@ -587,7 +588,7 @@ async def test_set_join_selects_exact_members_before_aggregation(how, expected, 
     )
     scope = next(
         o
-        for o in bundle["observations"]
+        for o in observation_records(bundle)
         if o["locator"] == bundle["items"]["totals"]["rows"][0]["cells"]["amount"]
     )["metadata"]["scope_payload"]
     assert scope["join"]["how"] == how
@@ -768,7 +769,7 @@ async def test_period_then_currency_replays_recurring_decimal_without_tolerance(
     audit(bundle)
     converted = [
         o
-        for o in bundle["observations"]
+        for o in observation_records(bundle)
         if o["label"] == "equivalent" and o.get("derivation")
     ]
     assert converted
@@ -799,7 +800,7 @@ async def test_fx_valuation_dates_survive_conversion_aggregation_and_model_proje
     request["outputs"] = ["records", "normalized", "totals"]
     native = NativeRuntime(service)
     result = await native.query(request)
-    observations = {o["locator"]: o for o in result.bundle["observations"]}
+    observations = {o["locator"]: o for o in observation_records(result.bundle)}
     items = result.bundle["items"]
     original = observations[items["records"]["rows"][0]["cells"]["amount"]]
     converted = observations[items["normalized"]["rows"][0]["cells"]["converted"]]

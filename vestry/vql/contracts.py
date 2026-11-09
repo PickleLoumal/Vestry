@@ -510,13 +510,18 @@ class ResultItem(Contract):
     row_count: int = Field(ge=0)
 
 
+class ColumnarObservations(Contract):
+    format: Literal["arrow-ipc/1"]
+    data: str
+
+
 class ResultBundle(Contract):
     protocol: Literal["vql/1"]
     calculation_id: str | None = None
     sources: list[dict[str, Any]]
     read_sources: list[int] = Field(default_factory=list)
     items: dict[str, ResultItem]
-    observations: list[dict[str, Any]]
+    observations: ColumnarObservations
     evidence_bindings: dict[str, str] = Field(default_factory=dict)
     plan: dict[str, Any]
     outputs: list[str]

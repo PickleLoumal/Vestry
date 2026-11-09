@@ -12,6 +12,7 @@ from vestry.attribution.source_snapshot import ToolResultSnapshot
 from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.vql.catalog import Catalog
 from vestry.vql.contracts import Program
+from vestry.vql.observation_storage import observation_records
 
 
 def engine():
@@ -264,7 +265,7 @@ async def test_shared_metric_graph_retains_selections_without_recursive_copies(
         scope = bundle["items"][name]["scope"]
         assert len(scope["inputs"]) == 2
         assert len(json.dumps(scope)) < 5000
-    assert max(len(o["label"]) for o in bundle["observations"]) < 200
+    assert max(len(o["label"]) for o in observation_records(bundle)) < 200
 
     snapshot, projected = materialize(bundle)
     answer = AnswerAttributor.compile_results(

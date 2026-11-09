@@ -4,6 +4,7 @@ import pytest
 
 from tests.support.vql_database import relational_session
 from vestry.attribution.references import ModelEvidenceReferenceIndex
+from vestry.vql.observation_storage import observation_records
 
 
 def test_regular_installment_payment_has_cadence_but_debt_and_final_payment_do_not():
@@ -117,7 +118,7 @@ async def test_subscription_projection_groups_alias_with_cadence() -> None:
     assert amount.quantity.entity_scope == "subscription:sub-adobe"
     assert any(
         o["locator"].endswith("schedule.subscription_date")
-        for o in result["observations"]
+        for o in observation_records(result)
     )
     assert any(
         e.locator.endswith("subscriptions.0.next_due_date") for e in snapshot.evidence

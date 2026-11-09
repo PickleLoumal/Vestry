@@ -14,6 +14,7 @@ from vestry.orchestrator.tool_contract import (
 )
 from vestry.query_session import read_source, result_in_session
 from vestry.vql.contracts import Program
+from vestry.vql.observation_storage import observation_records
 
 _execution_context = ContextVar("vql_execution_context", default=None)
 
@@ -41,8 +42,9 @@ async def publish_vql_result(arguments, bundle, context):
     )
 
     async def publish():
+        records = observation_records(bundle)
         captured = bind_captured_evidence(
-            bundle, context.attribution_run.evidence_id_for_source
+            bundle, context.attribution_run.evidence_id_for_source, records=records
         )
         bindings = captured.get("evidence_bindings", {})
         dependencies = tuple(
@@ -53,9 +55,8 @@ async def publish_vql_result(arguments, bundle, context):
                 for evidence_id in bindings.values()
             )
         )
-        if captured["observations"] and all(
-            observation["locator"] in bindings
-            for observation in captured["observations"]
+        if records and all(
+            observation["locator"] in bindings for observation in records
         ):
             return PublishedResult(
                 bundle=captured,
@@ -77,7 +78,9 @@ async def publish_vql_result(arguments, bundle, context):
             arguments=arguments,
             payload=captured,
             evidence=ToolEvidenceSpec(
-                extractors=(result_observations,),
+                extractors=(
+                    lambda payload: result_observations(payload, records=records),
+                ),
                 requires_evidence=True,
                 is_empty_result=lambda value: not value["items"],
             ),

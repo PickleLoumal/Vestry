@@ -18,6 +18,7 @@ from vestry.ledger.models import (
     SubscriptionScheduleRevisionModel,
 )
 from vestry.query_session import QuerySession, query_session_scope
+from vestry.vql.observation_storage import observation_records
 
 card_case = _card_case
 pytestmark = pytest.mark.skipif(
@@ -108,7 +109,7 @@ async def test_current_terms_do_not_claim_observation_date_history(card_case):
                     assert row["active"] is active
                 amount = next(
                     o
-                    for o in bundle["observations"]
+                    for o in observation_records(bundle)
                     if o.get("locator") == "sources.0.data.subscriptions.0.amount"
                 )
                 assert amount["per_unit"] == "year"

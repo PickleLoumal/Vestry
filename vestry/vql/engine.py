@@ -40,6 +40,7 @@ from vestry.vql.native_plan import NativePlan, NativeSource
 from vestry.vql.planner import PreparedQuery, compile_plan, operator_references
 from vestry.vql.results import (
     CapturedSource,
+    ObservationMap,
     reuse_results,
     seal_result,
 )
@@ -160,7 +161,7 @@ class DomainQueryEngine:
             "plan": plan.model_dump(mode="json"),
             "outputs": list(compiled.outputs),
         }
-        observations: dict[str, EvidenceObservation] = {}
+        observations: dict[str, EvidenceObservation] = ObservationMap()
         cache = {}
         items = output["items"]
         reuse_results(

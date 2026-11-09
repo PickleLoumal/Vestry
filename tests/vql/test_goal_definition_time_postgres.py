@@ -17,6 +17,7 @@ from vestry.ledger.db import ledger_unit_of_work_scope, session_scope
 from vestry.ledger.models import GoalDefinitionRevisionModel
 from vestry.ledger.repositories.goal import LedgerGoalRepository
 from vestry.postgres_relations import PostgresRelations
+from vestry.vql.observation_storage import observation_records
 
 card_case = _card_case
 pytestmark = pytest.mark.skipif(
@@ -139,7 +140,7 @@ async def test_goal_definition_valid_and_known_times_and_plan_quantities(
         assert_proof(result, "facts")
         by_field = {
             o["locator"].rsplit(".", 1)[-1]: o
-            for o in result["observations"]
+            for o in observation_records(result)
             if o.get("numeric_value") is not None
         }
         assert by_field["monthly_contribution"]["per_unit"] == "month"

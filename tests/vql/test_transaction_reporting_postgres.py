@@ -16,6 +16,7 @@ from vestry.ledger.db import session_scope
 from vestry.ledger.models import AccountModel, FxRateModel
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.fx import LedgerFxService
+from vestry.vql.observation_storage import observation_records
 
 card_case = _card_case
 pytestmark = pytest.mark.skipif(
@@ -111,7 +112,7 @@ async def test_dated_valuation_matches_canonical_cashflow_and_keeps_quote_edges(
     assert len(capture["items"]) == 4
     derived = [
         o
-        for o in bundle["observations"]
+        for o in observation_records(bundle)
         if o["locator"].endswith("reporting_amount.amount")
     ]
     assert len(derived) == 4

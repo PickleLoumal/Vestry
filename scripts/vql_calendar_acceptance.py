@@ -9,8 +9,6 @@ from vql_acceptance import configure
 
 async def main():
     configure()
-    from vestry.orchestrator.tool_contract import ToolEvidenceSpec
-    from vestry.vql.results import result_observations
     from vestry.application.services.vql import build_domain_engine
     from vestry.attribution.compiler import AnswerAttributor
     from vestry.attribution.posthoc_verification import verify_answer_snapshot
@@ -18,8 +16,11 @@ async def main():
     from vestry.attribution.run import AttributionRun
     from vestry.attribution.source_snapshot import ToolResultSnapshot
     from vestry.ledger.tenancy import ledger_owner_scope
+    from vestry.orchestrator.tool_contract import ToolEvidenceSpec
     from vestry.orchestrator.tool_evidence_runtime import materialize_tool_evidence
     from vestry.vql.activity import project_result_activity
+    from vestry.vql.observation_storage import observation_records
+    from vestry.vql.results import result_observations
 
     domains = ("transaction", "subscription", "installment")
     program = {
@@ -105,7 +106,7 @@ async def main():
             "output_rows": {
                 name: bundle["items"][name]["row_count"] for name in bundle["outputs"]
             },
-            "source_observations": len(bundle["observations"]),
+            "source_observations": len(observation_records(bundle)),
             "materialized_evidence": len(snapshot.evidence),
             "calendar_formulas": sum(
                 formula.kind == "date_bucket" for formula in snapshot.formulas

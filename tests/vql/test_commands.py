@@ -18,6 +18,7 @@ from vestry.orchestrator.tool_policy import (
 from vestry.orchestrator.tool_pool import ToolPoolRequest, is_tool_admitted
 from vestry.runtime.loop.execution import _compile_answer_for_delivery
 from vestry.vql.contracts import Write
+from vestry.vql.observation_storage import observation_records
 
 
 def test_native_catalog_owns_executable_parameters_without_approval_overrides():
@@ -436,6 +437,6 @@ async def test_receipt_references_original_values_with_lossless_member_addresses
             resolve_source_locator_context(bundle, path)
     assert sorted(
         o["numeric_value"]
-        for o in bundle["observations"]
+        for o in observation_records(bundle)
         if o.get("numeric_value") is not None and o["locator"].startswith("sources.")
     ) == ["1.20", "2.30", "42"]
