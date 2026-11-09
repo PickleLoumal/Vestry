@@ -152,6 +152,18 @@ def test_actual_last_crossing_after_refund_is_also_the_published_eta():
     assert result["pace"]["eta_date"] == result["exhaustion_date"] == "2026-10-03"
 
 
+def test_subcent_actuals_cannot_hide_a_forecast_budget_crossing():
+    result = forecast(
+        daily=[Decimal(100)] + [Decimal(0)] * 14 + [Decimal("99.999")],
+        budget=200,
+    )
+    assert result["cumulative_spend"][-1] == Decimal(200)
+    assert result["projected_month_end_amount"] == Decimal(300)
+    assert result["status"] == "runs_out"
+    assert result["pace"]["eta_status"] == "runs_out_before_month_end"
+    assert result["pace"]["eta_date"] == result["exhaustion_date"] == "2026-10-17"
+
+
 def test_vql_exposes_canonical_pace_health_without_another_risk_policy():
     from vestry.application.services.vql import build_catalog
 

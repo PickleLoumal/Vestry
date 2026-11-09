@@ -48,7 +48,8 @@ def budget_plan_progress(
 
     projected: list[Decimal] = []
     if observed > 0 and observed < days and projected_amount is not None:
-        previous = quantize_currency_amount(spent, currency)
+        # Rounding the anchor can hide a crossing just above actual spend.
+        previous = spent
         endpoint = Decimal(str(projected_amount))
         pending = sum((item["amount"] for item in commitments), Decimal(0))
         variable_end = Decimal(str(variable_path[-1])) if variable_path else Decimal(0)
