@@ -30,6 +30,7 @@ struct RootTabView: View {
                 BudgetsView()
             }
         }
+        .tabViewStyle(.sidebarAdaptable)
         .fullScreenCover(isPresented: $isLocked) {
             AppLockView(message: lockMessage, unlock: authenticate)
                 .interactiveDismissDisabled()
