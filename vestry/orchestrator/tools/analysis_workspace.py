@@ -65,6 +65,10 @@ from vestry.orchestrator.tool_outcome import (
     ToolRuntimeFatalError,
 )
 from vestry.orchestrator.tool_policy import PermissionDecision
+from vestry.orchestrator.tools.model_projection import (
+    _locator_index,
+    _materialized_evidence,
+)
 from vestry.runtime.contracts import ArtifactPayload
 from vestry.vql.runtime_contract import python_api_reference
 
@@ -179,9 +183,9 @@ async def _prepare_analysis_exec(
         publish = (
             "printf %s "
             + shlex.quote(
-                canonical_json_bytes(
-                    {"artifacts": arguments["artifacts"]}
-                ).decode("utf-8")
+                canonical_json_bytes({"artifacts": arguments["artifacts"]}).decode(
+                    "utf-8"
+                )
             )
             + ' > "$VESTRY_RESULTS_PATH"'
         )
@@ -352,15 +356,66 @@ def _analysis_evidence(
     producer_payload = dict(payload)
     producer_payload.pop("evidence", None)
     output = AnalysisToolOutput.model_validate(producer_payload, strict=False)
-    if output.status != "succeeded" or output.receipt is None:
+    if output.status not in {"running", "succeeded"}:
         return []
+    observations: list[EvidenceObservation | EvidenceReference] = []
+    for index, binding in enumerate(output.data_files):
+        if binding.metadata.get("kind") != "chat_file":
+            continue
+        observations.append(
+            EvidenceObservation(
+                source="document",
+                source_revision=f"sha256:{binding.sha256}",
+                kind="context",
+                label=f"Input file {binding.metadata.get('name', binding.relative_path)}",
+                display_value=binding.sha256,
+                locator=f"data_files.{index}.sha256",
+                metadata={
+                    "semantic_verification": "not_asserted",
+                    "file_identity": binding.model_dump(mode="json"),
+                },
+            )
+        )
+    if output.stdout.text.strip():
+        observations.append(
+            EvidenceObservation(
+                source="calc",
+                source_authority="current_run_derivation",
+                kind="observation",
+                label="Execution stdout",
+                display_value=output.stdout.text,
+                locator="stdout.text",
+                calculation_method="analysis-execution-v1",
+                metadata={
+                    "semantic_verification": "not_asserted",
+                    "execution_id": output.execution_id,
+                    "execution_status": output.status,
+                    "command": output.command,
+                    "request_sha256": output.request_sha256,
+                    "input_bindings": [
+                        binding.model_dump(mode="json") for binding in output.data_files
+                    ],
+                    "is_partial": output.status == "running"
+                    or output.stdout.omitted_bytes > 0,
+                    **(
+                        {
+                            "provenance_kind": "execution_receipt",
+                            "execution_receipt": output.receipt.model_dump(mode="json"),
+                        }
+                        if output.receipt is not None
+                        else {}
+                    ),
+                },
+            )
+        )
+    if output.status != "succeeded" or output.receipt is None:
+        return observations
     receipt = output.receipt
     receipt_metadata = {
         "provenance_kind": "execution_receipt",
         "semantic_verification": "not_asserted",
         "execution_receipt": receipt.model_dump(mode="json"),
     }
-    observations: list[EvidenceObservation | EvidenceReference] = []
     for index, artifact in enumerate(output.artifacts):
         public_artifact = output.public_artifacts[index]
         observations.append(
@@ -395,6 +450,17 @@ def _analysis_evidence(
 def _model_projection(value: Any) -> Any:
     if not isinstance(value, Mapping):
         return value
+    references = _locator_index(_materialized_evidence(dict(value)))
+    sources = [
+        {
+            "ref": references[f"data_files.{index}.sha256"]["ref"],
+            "source_id": binding["source_id"],
+            "relative_path": binding["relative_path"],
+            "sha256": binding["sha256"],
+        }
+        for index, binding in enumerate(value.get("data_files", ()))
+        if f"data_files.{index}.sha256" in references
+    ]
     projected_artifacts = []
     if isinstance(raw_artifacts := value.get("_artifacts"), list):
         for item in raw_artifacts:
@@ -434,6 +500,19 @@ def _model_projection(value: Any) -> Any:
             else {}
         ),
         **({"artifacts": projected_artifacts} if projected_artifacts else {}),
+        **({"input_sources": sources} if sources else {}),
+        **(
+            {
+                "stdout_reference": {
+                    "ref": references["stdout.text"]["ref"],
+                    "source": "calc",
+                    "semantic_verification": "not_asserted",
+                    "execution_status": value.get("status"),
+                }
+            }
+            if "stdout.text" in references
+            else {}
+        ),
         "diagnostics": {
             **(
                 {"errors": value["ledger_errors"]} if value.get("ledger_errors") else {}
@@ -447,9 +526,17 @@ def _model_projection(value: Any) -> Any:
 def _analysis_result_is_empty(value: Any) -> bool:
     if not isinstance(value, Mapping):
         return True
-    if value.get("status") != "succeeded":
+    if value.get("status") not in {"running", "succeeded"}:
         return True
-    return not value.get("_artifacts")
+    stdout = value.get("stdout") or {}
+    return not (
+        stdout.get("text", "").strip()
+        or any(
+            binding.get("metadata", {}).get("kind") == "chat_file"
+            for binding in value.get("data_files", ())
+        )
+        or value.get("_artifacts")
+    )
 
 
 def _event_projection(value):

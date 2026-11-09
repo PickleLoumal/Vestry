@@ -10,7 +10,7 @@ allowed_tools:
   - spreadsheet_read
   - analysis_exec
   - analysis_write
-  - pdf_read
+  - view_image
 ---
 
 # Spreadsheets in Vestry

@@ -1,5 +1,4 @@
 import { Shimmer } from '@/components/ai-elements/shimmer'
-import { WorkspaceIcon } from '@/components/chat-workspace/WorkspaceChrome'
 import { useCoordinatedDisclosure } from './ChatScrollLayoutContext'
 import { CommentaryDisclosure } from './CommentaryDisclosure'
 import { PluginLogo } from '@/components/plugins/PluginLogo'
@@ -119,29 +118,12 @@ function visibleItemsFor(items: RunTimelineItem[], active: boolean): RunTimeline
 }
 
 const isWebSearchTool = (item: ToolItem) => item.toolName.split('.').pop() === 'web_search'
-const isPdfTool = (item: ToolItem) => item.toolName.split('.').pop() === 'pdf_read'
 const TOOL_ACTIONS: Record<string, { completed: string; running: string }> = {
   memories_read: { completed: 'personalized', running: 'Personalizing' },
   ledger_accounts_read: { completed: 'read accounts', running: 'Reading accounts' },
   ledger_transactions_query: { completed: 'queried transactions', running: 'Querying transactions' },
 }
-const PDF_ACTIONS = {
-  read: { completed: 'read', running: 'Reading' },
-  inspect: { completed: 'inspected', running: 'Inspecting' },
-  search: { completed: 'searched', running: 'Searching' },
-  view: { completed: 'viewed', running: 'Viewing' },
-}
-function pdfAction(item: ToolItem): keyof typeof PDF_ACTIONS {
-  for (const value of [item.details?.output, item.details?.arguments, item.step.metadata?.arguments]) {
-    if (value && typeof value === 'object' && 'action' in value
-      && typeof value.action === 'string' && Object.hasOwn(PDF_ACTIONS, value.action))
-      return value.action as keyof typeof PDF_ACTIONS
-  }
-  return 'read'
-}
-
 const ToolIcon = ({ item }: { item: ToolItem }) => {
-  if (isPdfTool(item)) return <WorkspaceIcon name="pdf" className="size-4 shrink-0 scale-125" />
   if (isWebSearchTool(item)) return <CommentaryGlobeIcon className="vcw-activity-icon" />
   const plugin = pluginForTool(item.toolName)
   if (plugin) return <PluginLogo plugin={plugin} size="mention" />
@@ -196,26 +178,12 @@ function activitySegments(items: RunTimelineItem[]): ActivitySegment[] {
 }
 function completedActions(items: ToolItem[]) {
   const actions = new Map<string, number>()
-  const pdfFiles = new Map<string, Set<string>>()
   const plugins = new Map<string, NonNullable<ReturnType<typeof pluginForTool>>>()
   const vqlGroups = new Map<string, VqlActivity[]>()
   for (const item of items) {
     const toolName = item.toolName.split('.').pop() ?? item.toolName
     if (Object.hasOwn(TOOL_ACTIONS, toolName)) {
       actions.set(`named:${toolName}`, 1)
-      continue
-    }
-    if (isPdfTool(item)) {
-      const action = `pdf:${pdfAction(item)}`
-      const sources = [item.details?.output, item.details?.arguments, item.step.metadata?.arguments]
-      const sourceId = sources.flatMap(value =>
-        value && typeof value === 'object' && 'source_id' in value
-          && typeof value.source_id === 'string' && value.source_id ? [value.source_id] : []
-      )[0]
-      const files = pdfFiles.get(action) ?? new Set<string>()
-      files.add(sourceId ?? item.callId)
-      pdfFiles.set(action, files)
-      actions.set(action, files.size)
       continue
     }
     const plugin = pluginForTool(item.toolName)
@@ -251,8 +219,6 @@ function completedActions(items: ToolItem[]) {
   const parts = [...actions].map(([action, count]) => {
     if (action.startsWith('named:')) return TOOL_ACTIONS[action.slice(6)].completed
     if (action.startsWith('read:')) return `read ${action.slice(5)}`
-    if (action.startsWith('pdf:'))
-      return `${PDF_ACTIONS[action.slice(4) as keyof typeof PDF_ACTIONS].completed} ${count} ${count === 1 ? 'PDF' : 'PDFs'}`
     if (action.startsWith('plugin:')) return `used ${action.slice('plugin:'.length)}`
     const vqlGroup = vqlGroups.get(action)
     if (vqlGroup) return `${vqlGroup[0].completed.toLowerCase()} ${vqlGroupTarget(vqlGroup)}`
@@ -273,7 +239,6 @@ function completedActions(items: ToolItem[]) {
   return parts.map((label, index) => ({
     label: index === 0 ? label.charAt(0).toUpperCase() + label.slice(1) : label,
     plugin: plugins.get(actionKeys[index]),
-    pdfCount: actionKeys[index].startsWith('pdf:') ? actions.get(actionKeys[index]) : undefined,
   }))
 }
 function ToolActivities({
@@ -295,8 +260,7 @@ function ToolActivities({
   const display = current?.display ?? normalizeToolDisplay(current?.step.metadata?.display)
   const summaryParts = completedActions(items)
   const label = running && current
-    ? isPdfTool(current) ? `${PDF_ACTIONS[pdfAction(current)].running} PDFs`
-      : currentAction?.running || pluginActivityLabel(current.toolName, toolActivityStatus(current),
+    ? currentAction?.running || pluginActivityLabel(current.toolName, toolActivityStatus(current),
         current.details?.arguments ?? current.step.metadata?.arguments, current.details?.output)
       || display?.label || current.step.action
     : summaryParts.map(part => part.label).join(', ')
@@ -333,8 +297,6 @@ function ToolActivities({
         <span className="vcw-group-summary-with-icon">
           {sharedPlugin
             ? <PluginLogo plugin={sharedPlugin} size="mention" />
-            : items.every(isPdfTool)
-            ? <WorkspaceIcon name="pdf" className="size-4 shrink-0 scale-125" />
             : items.every(isWebSearchTool)
             ? <CommentaryGlobeIcon className="vcw-activity-icon" />
             : <CommentaryWrenchIcon className="vcw-activity-icon" />}
@@ -356,12 +318,6 @@ function ToolActivities({
                         </span>
                         <span>{part.plugin.name}</span>
                       </span>
-                    </>
-                  ) : part.pdfCount !== undefined ? (
-                    <>
-                      {part.label.slice(0, part.label.indexOf(' '))}{' '}
-                      <span className="text-strong">{part.pdfCount}</span>{' '}
-                      {part.pdfCount === 1 ? 'PDF' : 'PDFs'}
                     </>
                   ) : part.label}
                 </Fragment>

@@ -65,7 +65,7 @@ Path(os.environ["VESTRY_RESULTS_PATH"]).write_text(json.dumps({"artifacts": [
 This is an API example, not full acceptance: test an input edit on a scratch copy,
 recalculate it and check the output changes. Reopen the final workbook to check
 native features. After artifact registration, use its returned source identity
-with `pdf_read(action="view")` to inspect every relevant page before delivering.
+with `pdftoppm`, then use `view_image` to inspect every relevant page before delivering.
 Use `spreadsheet_read` on the published workbook to obtain cited cell values.
 The usual analysis process handle, `analysis_write` polling and cancellation apply.
 

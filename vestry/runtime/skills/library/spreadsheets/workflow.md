@@ -14,7 +14,7 @@ separately. A missing cache is unknown, not zero; a cache can be stale. For a
 read-only answer, report this limitation instead of silently recalculating.
 Use canonical cell evidence in the answer, retaining sheet/address and units.
 For visual meaning (charts, merged headers, conditional formatting), render a
-scratch copy to PDF and use `pdf_read(action="view")`; disclose that Calc may
+scratch copy to PDF and render its pages with `pdftoppm` and inspect the PNGs with `view_image`; disclose that Calc may
 recalculate while rendering and do not substitute its output for the source's
 saved values. Do not create an edited workbook as a read-only answer.
 

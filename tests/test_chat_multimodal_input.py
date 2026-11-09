@@ -440,3 +440,57 @@ async def test_image_bytes_are_materialized_only_at_the_provider_boundary() -> N
             "media_type": image.media_type,
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_history_image_failure_preserves_parallel_outputs_and_later_text():
+    import copy
+    import json
+
+    class Projector:
+        async def provider_image_data_url(self, **kwargs):
+            raise FileNotFoundError(kwargs["source_id"])
+
+    context = TurnContextSnapshot.from_chat_stream(
+        run_id="run",
+        query="continue",
+        session_id="thread",
+        actor="user",
+        provider="deepseek",
+        provider_model="test",
+    )
+    executor = object.__new__(AgentTurnExecutor)
+    executor._provider_image_projector = Projector()
+    items = [
+        {
+            "type": "function_call_output",
+            "call_id": "image",
+            "output": json.dumps(
+                {
+                    "tool_image_views": [
+                        {
+                            "sourceId": "gone",
+                            "sha256": "0" * 64,
+                            "byteLength": 1,
+                            "mediaType": "image/png",
+                        }
+                    ]
+                }
+            ),
+        },
+        {
+            "type": "function_call_output",
+            "call_id": "legacy",
+            "output": json.dumps({"pdf_page_views": [{"source_id": "pdf", "page": 3}]}),
+        },
+        {"role": "user", "content": "continue with remaining evidence"},
+    ]
+    original = copy.deepcopy(items)
+    for _ in range(2):
+        projected = await executor._materialize_provider_images(items, context)
+        assert projected[:2] == items[:2]
+        assert projected[-1] == items[-1]
+        parts = projected[2]["content"]
+        assert "Image unavailable: gone" in parts[0]["text"]
+        assert "page 3" in parts[1]["text"]
+    assert items == original

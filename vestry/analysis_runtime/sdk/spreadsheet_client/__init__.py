@@ -148,8 +148,8 @@ def recalculate(source, output_dir, *, timeout=120):
 def render_pdf(source, output_dir, *, timeout=120):
     """Render using the workbook's print areas/layout; inspect all intended pages.
 
-    Register the PDF as an analysis artifact, then use pdf_read(action='view')
-    for actual model vision. This does not replace the editable XLSX deliverable.
+    Render the PDF pages to PNG with pdftoppm, then inspect them with view_image.
+    Register the PDF artifact separately from the editable XLSX deliverable.
     """
     return _convert(
         source, output_dir, format="pdf:calc_pdf_Export", suffix=".pdf", timeout=timeout

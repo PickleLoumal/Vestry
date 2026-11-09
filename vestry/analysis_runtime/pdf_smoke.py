@@ -1,18 +1,23 @@
-"""Exercise shipped PDF engines and language data without a model or database."""
+"""Exercise the shipped Python/Poppler workflow without a model or database."""
 
 from __future__ import annotations
 
-import base64
 import io
 import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
 
+import pdfplumber
 from PIL import Image
-from reportlab.lib.utils import ImageReader
+from pypdf import PdfReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.pdfgen import canvas
 
-from vestry.analysis_runtime.pdf import PdfRequest, read_pdf, render_page
+from vestry.analysis_runtime.native_runtime import native_environment, native_root
 
 
 def smoke() -> dict:
@@ -20,40 +25,72 @@ def smoke() -> dict:
     pdf = canvas.Canvas(source, pagesize=(600, 400))
     pdf.setFont("Helvetica", 24)
     pdf.drawString(30, 350, "PDF runtime smoke: HKD 123.45")
+    pdf.showPage()
     pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
     pdf.setFont("STSong-Light", 28)
     pdf.drawString(30, 280, "銀行月結單 金额 合計")
     pdf.showPage()
     pdf.save()
     content = source.getvalue()
-    request = PdfRequest(source_id="smoke", ocr="never")
-    native = read_pdf(content, "smoke.pdf", request)
-    if "123.45" not in native["pages"][0]["text"]:
-        raise RuntimeError("PDF native text extraction failed")
-    png = base64.b64decode(render_page(content, page=1, dpi=300).split(",", 1)[1])
-    with Image.open(io.BytesIO(png)) as image:
-        if image.size != (2500, 1667):
-            raise RuntimeError("PDF rendering dimensions differ")
-    scanned = io.BytesIO()
-    pdf = canvas.Canvas(scanned, pagesize=(600, 400))
-    pdf.drawImage(ImageReader(io.BytesIO(png)), 0, 0, width=600, height=400)
-    pdf.showPage()
-    pdf.save()
-    recognized = read_pdf(
-        scanned.getvalue(), "scan.pdf", PdfRequest(source_id="smoke", ocr="always")
-    )
-    page = recognized["pages"][0]
-    if page["ocr_status"] != "completed" or "123.45" not in page["text"]:
-        raise RuntimeError(f"PDF OCR failed: {recognized['warnings']}")
-    compact = page["text"].replace(" ", "")
-    if not any(word in compact for word in ("銀行", "银行")) or "合計" not in compact:
-        raise RuntimeError(f"Chinese rendering/OCR failed: {page['text']}")
+    assert "123.45" in PdfReader(io.BytesIO(content)).pages[0].extract_text()
+    with pdfplumber.open(io.BytesIO(content)) as document:
+        assert "123.45" in document.pages[0].extract_text()
+        assert "銀行月結單" in document.pages[1].extract_text()
+    root = native_root()
+    executable = str(root / "bin/pdftoppm") if root else "pdftoppm"
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "smoke.pdf"
+        path.write_bytes(content)
+        subprocess.run(
+            [
+                executable,
+                "-png",
+                "-singlefile",
+                "-f",
+                "1",
+                "-l",
+                "1",
+                "-r",
+                "150",
+                str(path),
+                str(Path(directory) / "page"),
+            ],
+            env={**os.environ, **native_environment()},
+            check=True,
+            capture_output=True,
+        )
+        with Image.open(Path(directory) / "page.png") as image:
+            image.load()
+            assert image.size == (1250, 834)
+            assert image.convert("L").getextrema()[0] < 128
+        (Path(directory) / "cjk").mkdir()
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pypdfium2_cli",
+                "render",
+                str(path),
+                "--pages",
+                "2",
+                "--output",
+                str(Path(directory) / "cjk"),
+                "--format",
+                "png",
+                "--scale",
+                str(150 / 72),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        with Image.open(next((Path(directory) / "cjk").glob("*.png"))) as image:
+            region = image.convert("L").crop((60, 190, 700, 260))
+            assert region.getextrema()[0] < 128
     return {
         "status": "passed",
         "native_text": True,
-        "render": True,
-        "ocr": True,
-        "chinese": True,
+        "poppler_render": True,
+        "pdfium_cjk_render": True,
     }
 
 

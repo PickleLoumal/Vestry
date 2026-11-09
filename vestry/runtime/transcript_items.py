@@ -380,8 +380,9 @@ def provider_message_content_from_chat_input(
     ):
         attachment_context += (
             "\nPDF attachments: load Skill pdf and its upstream.md companion. "
-            "Use pdf_read with sourceId for inspection, extraction, OCR, search "
-            "and page images. A file path alone is not the document contents."
+            "Use analysis_exec with the supplied attachment path for Python text "
+            "extraction and pdftoppm rendering, then view_image for the generated "
+            "page images. A file path alone is not the document contents."
         )
     if any(
         str(item.get("name", "")).lower().endswith((".xlsx", ".xlsm", ".xls", ".ods"))

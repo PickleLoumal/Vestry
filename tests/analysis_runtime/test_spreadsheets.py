@@ -169,9 +169,17 @@ async def test_real_native_sandbox_recalculates_edits_renders_and_publishes(tmp_
 import os
 outputs=Path(os.environ['VESTRY_OUTPUTS_DIR'])
 result=smoke(outputs)
+import pypdfium2 as pdfium
+with pdfium.PdfDocument(outputs/'final/budget.pdf') as document:
+    page = document[1]
+    bitmap = page.render(scale=2)
+    bitmap.to_pil().save(outputs/'final/preview.png')
+    bitmap.close()
+    page.close()
 Path(os.environ['VESTRY_RESULTS_PATH']).write_text(json.dumps({'artifacts':[
     {'artifact_id':'workbook','relative_path':'final/budget.xlsx','mime_type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'},
-    {'artifact_id':'preview','relative_path':'final/budget.pdf','mime_type':'application/pdf'}
+    {'artifact_id':'preview','relative_path':'final/budget.pdf','mime_type':'application/pdf'},
+    {'artifact_id':'preview-image','relative_path':'final/preview.png','mime_type':'image/png'}
 ]}))
 print(json.dumps(result))
 """
@@ -194,7 +202,7 @@ print(json.dumps(result))
                 )
             )
         assert result.status == "succeeded", result.stderr.text
-        assert len(result.artifacts) == 2
+        assert len(result.artifacts) == 3
         workbook_id = f"artifact:{result.execution_id}:workbook"
         # Published artifacts and evidence remain available after execution cleanup.
         shutil.rmtree(tmp_path / scope.workspace_id)
@@ -210,18 +218,19 @@ print(json.dumps(result))
         )
         assert read["cells"][0]["value"] == 100
         assert read["cells"][0]["value_origin"] == "formula_cache"
-        preview = await service.read_pdf(
+        preview = await service.view_image(
             owner_id="owner",
             session_id="chat",
-            request={
-                "source_id": f"artifact:{result.execution_id}:preview",
-                "action": "view",
-                "start_page": 2,
-            },
+            workspace_scope=scope,
+            request={"source_id": f"artifact:{result.execution_id}:preview-image"},
         )
-        assert preview["page_count"] == 2
-        image = await service.provider_pdf_page_data_url(
-            owner_id="owner", session_id="chat", view=preview["page_views"][0]
+        image = await service.provider_image_data_url(
+            owner_id="owner",
+            session_id="chat",
+            **{
+                key: preview["image"][key]
+                for key in ("source_id", "sha256", "byte_length", "media_type")
+            },
         )
         assert image.startswith("data:image/png;base64,")
         with pytest.raises(FileNotFoundError):

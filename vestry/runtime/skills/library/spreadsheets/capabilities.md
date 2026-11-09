@@ -18,7 +18,7 @@ are copied into Vestry. See `python-api.md` for actual supported APIs.
 | Formulas, styles, tables, named ranges, validation | Python libraries, export/reopen validation | Feature preservation must be checked on the resulting file |
 | Charts and sparklines | OpenPyXL charts / XlsxWriter authoring | Supported authoring is not universal Calc import/export fidelity |
 | Scenarios/sensitivities | Editable drivers, shared formula build, recomputed cases | No native Excel What-If Data Table authoring; label recalculated snapshots |
-| Preview and visual review | LibreOffice PDF → existing pdf_read page images | Print-layout rendering, not artifact-tool range renderer; font/pagination can differ |
+| Preview and visual review | LibreOffice PDF → pdftoppm → view_image | Print-layout rendering, not artifact-tool range renderer; font/pagination can differ |
 | Deliver/edit later | Existing session artifacts, immutable copies and downloads | XLSX remains editable in compatible spreadsheet apps; no new spreadsheet editor UI |
 | Ledger integration | VQL result/evidence reuse, existing proposal/write approval | Spreadsheet output never bypasses ledger ownership or proposal approval |
 | Excel live control | Unavailable | Original requires connected Excel add-in/session capabilities absent in Vestry |
