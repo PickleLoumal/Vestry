@@ -55,6 +55,8 @@ install:
 
 # Install frontend dependencies from the lockfile
 install-frontend:
+    npm ci --prefix packages/runtime-contracts
+    npm ci --prefix packages/telemetry
     cd frontend && npm ci --legacy-peer-deps
 
 # Full setup: create venv and install dependencies

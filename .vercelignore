@@ -7,6 +7,8 @@
 !packages/telemetry
 !packages/telemetry/sentry.ts
 !packages/telemetry/sentry-event-policy.ts
+!packages/telemetry/package.json
+!packages/telemetry/package-lock.json
 !vestry
 !vestry/desktop
 !vestry/runtime

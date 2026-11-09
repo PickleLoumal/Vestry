@@ -335,6 +335,7 @@ jobs:
           npm ci --no-audit --no-fund --prefix desktop
           if [[ "${{ steps.notarization-resume.outputs.restored }}" != "true" ]]; then
             npm ci --no-audit --no-fund --prefix packages/runtime-contracts
+            npm ci --no-audit --no-fund --prefix packages/telemetry
             npm ci --no-audit --no-fund --legacy-peer-deps --prefix frontend
           else
             echo "Skipping frontend dependency install for restored signed application"

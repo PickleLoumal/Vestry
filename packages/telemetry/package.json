@@ -1,0 +1,9 @@
+{
+  "name": "@vestry/telemetry",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@noble/hashes": "1.8.0"
+  }
+}
