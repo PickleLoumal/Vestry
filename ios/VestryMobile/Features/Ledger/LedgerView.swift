@@ -2,260 +2,128 @@ import SwiftData
 import SwiftUI
 
 struct LedgerView: View {
-    @ObserveInjection private var inject
-    @Environment(\.modelContext) private var modelContext
-    @Environment(SyncCoordinator.self) private var syncCoordinator
+    @Environment(\.modelContext) private var context
+    @Environment(SyncCoordinator.self) private var sync
     @Query(sort: \CapturedTransaction.transactionDate, order: .reverse) private var allTransactions: [CapturedTransaction]
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var filterSelection
-
-    @State private var selectedFilter: LedgerFilter = .all
-    @State private var capturePresentation: CapturePresentation?
+    @Query private var ledgers: [LedgerSnapshot]
+    @Query(filter: #Predicate<AccountSnapshot> { !$0.isArchived }) private var accounts: [AccountSnapshot]
+    @State private var selectedKind: TransactionKind?
+    @State private var search = ""
+    @State private var adding = false
+    @State private var addingAccount = false
+    @State private var editing: CapturedTransaction?
+    @State private var deleting: CapturedTransaction?
+    @State private var error: String?
 
     private var transactions: [CapturedTransaction] {
-        allTransactions.filter { transaction in
-            guard !transaction.isTombstoned else { return false }
-            let matchesFilter = switch selectedFilter {
-            case .all: true
-            case .pending: transaction.syncState != .posted
-            case .posted: transaction.syncState == .posted
-            }
-            return matchesFilter
+        allTransactions.filter {
+            !$0.isTombstoned && $0.sourceAccountID?.hasPrefix("preview-") != true &&
+            (selectedKind == nil || $0.kind == selectedKind) &&
+            (search.isEmpty || $0.descriptionText.localizedStandardContains(search) || $0.sourceAccountName.localizedStandardContains(search))
         }
+    }
+    private var calendar: Calendar {
+        ledgers.first.map(LocalLedgerService.calendar) ?? .current
+    }
+    private var groups: [(day: Date, entries: [CapturedTransaction])] {
+        Dictionary(grouping: transactions) { calendar.startOfDay(for: $0.transactionDate) }
+            .map { (day: $0.key, entries: $0.value) }.sorted { $0.day > $1.day }
     }
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                VestryCanvas()
-                ledgerContent
-                    .safeAreaBar(edge: .top, spacing: 0) {
-                        VStack(spacing: 0) {
-                            VestryPageHeader("我的流水") {
-                                ledgerActions
-                            }
-                            filterBar
-                        }
-                    }
-            }
-            .toolbar(.hidden, for: .navigationBar)
-            .sheet(item: $capturePresentation) { presentation in
-                CaptureView(transaction: presentation.transaction)
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
-            }
-        }
-        .enableInjection()
-    }
-
-    private var ledgerContent: some View {
-        List {
-            ForEach(groupedTransactions, id: \.day) { group in
+            List {
                 Section {
-                    ForEach(group.transactions) { transaction in
-                        Button {
-                            capturePresentation = .edit(transaction)
-                        } label: {
-                            TransactionLedgerRow(transaction: transaction)
+                    Picker("流水类型", selection: $selectedKind) {
+                        Text("全部").tag(Optional<TransactionKind>.none)
+                        ForEach(TransactionKind.allCases) { Text($0.title).tag(Optional($0)) }
+                    }.pickerStyle(.segmented)
+                }.listRowBackground(Color.clear).listRowSeparator(.hidden)
+                ForEach(groups, id: \.day) { group in
+                    Section {
+                        ForEach(group.entries) { transaction in
+                            Button { editing = transaction } label: { TransactionLedgerRow(transaction: transaction) }
+                                .buttonStyle(.plain)
+                                .swipeActions(allowsFullSwipe: false) {
+                                    Button("删除", role: .destructive) { deleting = transaction }
+                                }
+                                .listRowSeparator(.hidden)
                         }
-                        .buttonStyle(.plain)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(.init(top: 0, leading: 20, bottom: 0, trailing: 20))
-                        .listRowSeparator(.hidden)
+                    } header: {
+                        Text(group.day.formatted(.dateTime.month().day().weekday()))
+                            .textCase(nil).font(.caption.weight(.medium))
                     }
-                } header: {
-                    Text(dayTitle(group.day))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .textCase(nil)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .listRowInsets(.init(top: 4, leading: 20, bottom: 4, trailing: 20))
+                }
+                if let error { InlineFailure(message: error).listRowBackground(Color.clear) }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(VestryDesign.canvas)
+            .navigationTitle("流水")
+            .searchable(text: $search, prompt: "搜索流水")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { MobileSettingsButton() }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("记一笔", systemImage: "plus") {
+                        if accounts.contains(where: { !$0.id.hasPrefix("preview-") }) { adding = true }
+                        else if ledgers.first?.isIndependent == true { addingAccount = true }
+                    }.disabled(accounts.isEmpty && ledgers.first?.isIndependent != true)
                 }
             }
-        }
-        .listStyle(.plain)
-        .environment(\.defaultMinListRowHeight, 36)
-        .contentMargins(.top, 0, for: .scrollContent)
-        .scrollContentBackground(.hidden)
-        .vestryScrollEdgeEffect()
-        .refreshable {
-            await syncCoordinator.synchronize(context: modelContext)
-        }
-        .overlay {
-            if transactions.isEmpty {
-                ContentUnavailableView(
-                    "还没有流水",
-                    systemImage: "tray",
-                    description: Text("保存第一笔日常流水后，它会出现在这里。")
-                )
-            }
-        }
-    }
-
-    private var ledgerActions: some View {
-        Button {
-            capturePresentation = .create
-        } label: {
-            Image(systemName: "square.and.pencil")
-                .font(.body.weight(.medium))
-                .imageScale(.medium)
-                .frame(width: 44, height: 44)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(VestryDesign.accent)
-        .glassEffect(.regular.interactive(), in: .circle)
-        .accessibilityLabel("新增流水")
-    }
-
-    private var filterBar: some View {
-        HStack {
-            HStack(spacing: 8) {
-                ForEach(LedgerFilter.allCases) { filter in
-                    Button {
-                        selectedFilter = filter
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: filter.systemImage)
-                                .imageScale(.medium)
-                                .foregroundStyle(filter.tint)
-                            Text(filter.title)
-                                .foregroundStyle(.primary)
+            .overlay {
+                if transactions.isEmpty {
+                    ContentUnavailableView {
+                        Label(search.isEmpty ? "还没有流水" : "没有找到流水", systemImage: "list.bullet.rectangle.portrait")
+                    } actions: {
+                        if search.isEmpty && (!accounts.isEmpty || ledgers.first?.isIndependent == true) {
+                            Button(accounts.isEmpty ? "添加账户" : "记一笔", systemImage: "plus") {
+                                if accounts.isEmpty { addingAccount = true } else { adding = true }
+                            }.buttonStyle(.borderedProminent)
                         }
-                        .font(.footnote.weight(.medium))
-                        .padding(.horizontal, 10)
-                        .frame(height: 32)
-                    }
-                    .buttonStyle(.plain)
-                    .matchedGeometryEffect(id: filter, in: filterSelection)
-                    .accessibilityAddTraits(selectedFilter == filter ? .isSelected : [])
+                    }.allowsHitTesting(true)
                 }
             }
-            .background(alignment: .leading) {
-                // Keep one glass surface alive; only its matched frame changes.
-                Color.clear
-                    .glassEffect(.regular.tint(selectedFilter.glassTint).interactive(), in: .capsule)
-                    .matchedGeometryEffect(id: selectedFilter, in: filterSelection, isSource: false)
-                    .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: selectedFilter)
-                    .allowsHitTesting(false)
+            .refreshable { await sync.synchronize(context: context) }
+            .sheet(isPresented: $adding) { CaptureView() }
+            .sheet(item: $editing) { CaptureView(transaction: $0) }
+            .sheet(isPresented: $addingAccount) { AccountEditor() }
+            .confirmationDialog("删除流水？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
+                Button("删除", role: .destructive) {
+                    guard let deleting else { return }
+                    do {
+                        try LocalLedgerService.delete(deleting, context: context)
+                        self.deleting = nil
+                        Task { await sync.synchronize(context: context) }
+                    } catch { self.error = error.localizedDescription }
+                }
             }
-
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 4)
-        .padding(.bottom, 10)
-    }
-
-    private var groupedTransactions: [(day: Date, transactions: [CapturedTransaction])] {
-        let grouped = Dictionary(grouping: transactions) {
-            Calendar.current.startOfDay(for: $0.transactionDate)
-        }
-        return grouped
-            .map { (day: $0.key, transactions: $0.value.sorted { $0.transactionDate > $1.transactionDate }) }
-            .sorted { $0.day > $1.day }
-    }
-
-    private func dayTitle(_ day: Date) -> String {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.dateTimeStyle = .named
-        formatter.unitsStyle = .full
-        let title = formatter.localizedString(
-            for: Calendar.current.startOfDay(for: day),
-            relativeTo: Calendar.current.startOfDay(for: .now)
-        )
-        guard let firstCharacter = title.first else { return title }
-        return String(firstCharacter).uppercased(with: .current) + String(title.dropFirst())
-    }
-}
-
-private enum CapturePresentation: Identifiable {
-    case create
-    case edit(CapturedTransaction)
-
-    var id: String {
-        switch self {
-        case .create:
-            "create"
-        case let .edit(transaction):
-            "edit-\(transaction.captureID.uuidString)"
-        }
-    }
-
-    var transaction: CapturedTransaction? {
-        switch self {
-        case .create: nil
-        case let .edit(transaction): transaction
-        }
-    }
-}
-
-private enum LedgerFilter: String, CaseIterable, Identifiable {
-    case all, pending, posted
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .all: "全部"
-        case .pending: "待同步"
-        case .posted: "已同步"
-        }
-    }
-    var systemImage: String {
-        switch self {
-        case .all: "line.3.horizontal.decrease.circle"
-        case .pending: "clock.arrow.circlepath"
-        case .posted: "checkmark.circle.fill"
-        }
-    }
-    var tint: Color {
-        switch self {
-        case .all: .primary
-        case .pending: VestryDesign.warning
-        case .posted: VestryDesign.success
-        }
-    }
-    var glassTint: Color? {
-        switch self {
-        case .all: nil
-        case .pending: VestryDesign.warning.opacity(0.12)
-        case .posted: VestryDesign.success.opacity(0.12)
         }
     }
 }
 
 private struct TransactionLedgerRow: View {
-    @ObserveInjection private var inject
     let transaction: CapturedTransaction
-
     var body: some View {
-        HStack(spacing: 10) {
-            SyncStatusPill(state: transaction.syncState)
-
-            Text(transaction.aiMerchant ?? transaction.descriptionText)
-                .font(.footnote)
-                .fontWeight(.regular)
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-
+        HStack(spacing: 14) {
+            Image(systemName: transaction.kind.symbol)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(transaction.kind == .income ? VestryDesign.success : Color.primary)
+                .frame(width: 40, height: 40)
+                .background(VestryDesign.canvas, in: .rect(cornerRadius: 13))
+            VStack(alignment: .leading, spacing: 6) {
+                Text(transaction.aiMerchant ?? transaction.descriptionText)
+                    .font(.subheadline.weight(.medium)).lineLimit(1)
+                Text([transaction.sourceAccountName, transaction.categoryPath].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
             Spacer(minLength: 8)
-
-            MoneyParts(
-                minorUnits: transaction.amountMinorUnits,
-                currencyCode: transaction.currencyCode,
-                sign: amountSign
-            )
-            .foregroundStyle(.primary)
-        }
-        .frame(minHeight: 36)
-        .contentShape(.rect)
-        .enableInjection()
-    }
-
-    private var amountSign: String {
-        switch transaction.kind {
-        case .expense: "−"
-        case .income: "+"
-        case .transfer: ""
-        }
+            VStack(alignment: .trailing, spacing: 6) {
+                FinanceAmount(amount: transaction.kind == .expense ? -transaction.decimalAmount : transaction.decimalAmount,
+                    currency: transaction.currencyCode)
+                if transaction.syncState != .local && transaction.syncState != .posted {
+                    Text(transaction.syncState.title).font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+        }.padding(.vertical, 8).contentShape(.rect)
     }
 }

@@ -35,7 +35,7 @@ enum TransactionSyncState: String, Codable, CaseIterable {
 
     var title: String {
         switch self {
-        case .local: "仅在本机"
+        case .local: "已保存"
         case .queued: "等待电脑"
         case .syncing: "正在同步"
         case .posted: "已入账"
@@ -196,6 +196,8 @@ final class AccountSnapshot {
     var accountType: String = "asset"
     var cardNetwork: String = "generic"
     var detailsJSON: Data?
+    var openingBalanceText: String = "0"
+    var openingBalanceAsOf: Date?
 
     init(
         id: String,
@@ -294,6 +296,8 @@ final class LedgerSnapshot {
     var timezone: String
     var revision: Int64
     var transactionRevision: Int64?
+    var originRaw: String = "computer"
+    var isIndependent: Bool { originRaw == "local" }
     var currenciesJSON: Data
     var userProfileJSON: Data?
     var avatarImageURL: String?

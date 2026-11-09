@@ -100,6 +100,10 @@ final class SyncCoordinator {
 
     func synchronize(context: ModelContext) async {
         guard activity != .syncing else { return }
+        if (try? LocalLedgerService.ledger(in: context)?.isIndependent) == true {
+            activity = .idle
+            return
+        }
         guard let credentials else { activity = .blocked; return }
         activity = .syncing
         do {

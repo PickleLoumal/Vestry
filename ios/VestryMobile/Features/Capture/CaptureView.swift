@@ -471,7 +471,7 @@ struct CaptureView: View {
                 )
             }
         case .destinationAccount:
-            accounts.filter { !$0.isArchived && $0.id != viewModel.draft.sourceAccountID }.map { account in
+            accounts.filter { !$0.isArchived && $0.id != viewModel.draft.sourceAccountID && $0.currencyCode == viewModel.draft.currencyCode }.map { account in
                 CapturePickerOption(
                     id: account.id,
                     title: account.displayName,
@@ -532,6 +532,7 @@ struct CaptureView: View {
     }
 
     private var availableCurrencyCodes: [String] {
+        if ledgers.first?.isIndependent == true { return LocalLedgerService.currencies }
         if let data = ledgers.first?.currenciesJSON,
            let currencies = try? JSONDecoder().decode([ReferenceSnapshot.Currency].self, from: data) {
             return currencies.map(\.code)

@@ -14,7 +14,7 @@ struct ProfileView: View {
     @AppStorage("vestry.faceIDEnabled") private var faceIDEnabled = false
     @State private var showingBinding = false
 
-    private var ledger: LedgerSnapshot? { syncCoordinator.isBound ? ledgers.first : nil }
+    private var ledger: LedgerSnapshot? { ledgers.first }
     private var profile: UserProfileSnapshot? { ledger?.userProfile }
     private var displayName: String { profile?.name ?? "Vestry" }
 
@@ -32,7 +32,12 @@ struct ProfileView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 28) {
                             identityCard
-                            syncSection
+                            if syncCoordinator.isBound {
+                                syncSection
+                            } else {
+                                Button("绑定电脑", systemImage: "macbook") { showingBinding = true }
+                                    .buttonStyle(.bordered)
+                            }
                             securitySection
                         }
                         .padding(.horizontal, 20)
@@ -77,7 +82,7 @@ struct ProfileView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(displayName).font(.headline)
-                Text(profile?.username ?? syncCoordinator.accountEmail)
+                Text(profile?.username ?? ledger?.name ?? "Vestry")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

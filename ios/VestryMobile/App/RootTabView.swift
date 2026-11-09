@@ -4,7 +4,8 @@ import SwiftUI
 
 enum AppTab: Hashable {
     case ledger
-    case profile
+    case accounts
+    case budgets
 }
 
 struct RootTabView: View {
@@ -19,26 +20,22 @@ struct RootTabView: View {
 
     var body: some View {
         TabView(selection: $selection) {
-            Tab(value: .ledger) {
+            Tab("流水", systemImage: "list.bullet.rectangle.portrait", value: .ledger) {
                 LedgerView()
-            } label: {
-                Image(systemName: "list.bullet.rectangle.portrait")
-                    .accessibilityLabel("流水")
             }
-
-            Tab(value: .profile) {
-                ProfileView()
-            } label: {
-                Image(systemName: "person.crop.circle")
-                    .accessibilityLabel("我的")
+            Tab("账户", systemImage: "wallet.bifold", value: .accounts) {
+                AccountsView()
+            }
+            Tab("预算", systemImage: "chart.donut", value: .budgets) {
+                BudgetsView()
             }
         }
         .fullScreenCover(isPresented: $isLocked) {
             AppLockView(message: lockMessage, unlock: authenticate)
                 .interactiveDismissDisabled()
         }
-        .task(id: scenePhase) {
-            if scenePhase == .active {
+        .task(id: "\(scenePhase)-\(syncCoordinator.isBound)") {
+            if scenePhase == .active, (try? LocalLedgerService.ledger(in: modelContext)?.isIndependent) != true {
                 await syncCoordinator.runForegroundSync(context: modelContext)
             }
         }
@@ -58,10 +55,11 @@ struct RootTabView: View {
             switch phase {
             case .active:
                 if faceIDEnabled && isLocked { authenticate() }
-                Task { await syncCoordinator.synchronize(context: modelContext) }
             case .background:
                 if faceIDEnabled { isLocked = true }
-                BackgroundSyncScheduler.schedule()
+                if (try? LocalLedgerService.ledger(in: modelContext)?.isIndependent) != true {
+                    BackgroundSyncScheduler.schedule()
+                }
             default:
                 break
             }

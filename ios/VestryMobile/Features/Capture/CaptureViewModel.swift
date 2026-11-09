@@ -73,6 +73,9 @@ final class CaptureViewModel {
         guard draft.isValid, account.currencyCode == draft.currencyCode.uppercased() else {
             throw ValidationFailure.missingRequiredFields
         }
+        if draft.currencyCode == "JPY", amount % 100 != 0 {
+            throw LocalLedgerService.Failure.message("请输入整数金额")
+        }
         if let categoryID = draft.categoryID, draft.kind != .transfer {
             guard categories.contains(where: { $0.id == categoryID && !$0.isArchived && $0.kind == draft.kind }) else {
                 throw SyncCoordinator.SyncFailure.rejected("请选择此类流水的有效分类")
@@ -131,6 +134,7 @@ final class CaptureViewModel {
         transaction.additionalTags = draft.kind == .transfer ? [] : draft.additionalTags
 
         do {
+            try LocalLedgerService.stagePostings(for: transaction, context: context)
             try context.save()
         } catch {
             context.rollback()

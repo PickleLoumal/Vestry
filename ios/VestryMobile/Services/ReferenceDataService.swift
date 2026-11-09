@@ -170,7 +170,17 @@ enum ReferenceDataService {
         guard categories.allSatisfy({ $0.parentID == nil || categoryIDs.contains($0.parentID!) }) else {
             throw SyncCoordinator.SyncFailure.rejected("分类层级不完整；本机数据未改变")
         }
-        let localLedgers = try context.fetch(FetchDescriptor<LedgerSnapshot>())
+        var localLedgers = try context.fetch(FetchDescriptor<LedgerSnapshot>())
+        if let local = localLedgers.first, local.isIndependent {
+            guard try context.fetchCount(FetchDescriptor<AccountSnapshot>()) == 0,
+                  try context.fetchCount(FetchDescriptor<CapturedTransaction>()) == 0,
+                  try context.fetchCount(FetchDescriptor<MonthlyBudget>()) == 0 else {
+                throw SyncCoordinator.SyncFailure.rejected("手机已有独立账本，无法与电脑账本直接合并")
+            }
+            for category in try context.fetch(FetchDescriptor<CategorySnapshot>()) { context.delete(category) }
+            context.delete(local)
+            localLedgers = []
+        }
         guard localLedgers.allSatisfy({ $0.id == ledger.id }) else {
             throw SyncCoordinator.SyncFailure.rejected("本机已有其他电脑账本，未合并或覆盖")
         }

@@ -10,14 +10,14 @@ enum VestryDesign {
     // Mirrors the canonical application tokens in frontend/src/index.css.
     static let accent = Color(red: 59 / 255, green: 74 / 255, blue: 99 / 255)
     static let primaryAction = accent
-    static let ink = Color(red: 24 / 255, green: 24 / 255, blue: 27 / 255)
+    static let ink = Color.primary
     static let secondaryInk = Color(red: 63 / 255, green: 63 / 255, blue: 70 / 255)
     static let mutedInk = Color(red: 113 / 255, green: 113 / 255, blue: 122 / 255)
     static let border = Color(red: 228 / 255, green: 228 / 255, blue: 231 / 255)
-    static let surface = Color.white
+    static let surface = Color(.secondarySystemGroupedBackground)
     static let success = Color(red: 21 / 255, green: 128 / 255, blue: 61 / 255)
     static let warning = Color(red: 0.92, green: 0.56, blue: 0.08)
-    static let canvas = Color(red: 250 / 255, green: 250 / 255, blue: 250 / 255)
+    static let canvas = Color(.systemGroupedBackground)
 }
 
 struct VestryCanvas: View {
