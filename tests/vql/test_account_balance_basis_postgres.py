@@ -136,16 +136,16 @@ async def test_declared_account_columns_are_present_with_owned_nulls(
     for row in table["rows"]:
         assert set(table["columns"]) == set(row)
         for field, cell in row.items():
-            source = index.evidence_for_reference(cell["ref"])
+            source = index.evidence_for_reference(cell.ref)
             assert source is not None, field
-            if cell["value"] is None:
+            if cell.value is None:
                 assert source.literal.datatype == "null"
-        if row["type"]["value"] != "credit_card":
-            assert row["installment_outstanding_amount"]["value"] is None
-            assert row["statement_payment_status"]["value"] is None
+        if row["type"].value != "credit_card":
+            assert row["installment_outstanding_amount"].value is None
+            assert row["statement_payment_status"].value is None
         else:
-            assert row["installment_outstanding_amount"]["value"] == Decimal(0)
-            assert row["statement_payment_status"]["value"] == "payment_required"
+            assert row["installment_outstanding_amount"].value == Decimal(0)
+            assert row["statement_payment_status"].value == "payment_required"
     from vestry.attribution.compiler import AnswerAttributor
     from vestry.attribution.posthoc_verification import verify_answer_snapshot
 
