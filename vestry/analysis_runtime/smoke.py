@@ -204,7 +204,11 @@ PY"""
             )
             node_status = node.status
             if node.status != "succeeded" or node.stdout.text.strip() != "42":
-                raise RuntimeError("installed JavaScript runtime probe failed")
+                raise RuntimeError(
+                    "installed JavaScript runtime probe failed: "
+                    f"status={node.status}, exit_code={node.exit_code}, "
+                    f"stdout={node.stdout.text!r}, stderr={node.stderr.text!r}"
+                )
 
         return {
             "artifact_bytes": len(payload),
