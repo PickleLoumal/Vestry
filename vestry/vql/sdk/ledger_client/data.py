@@ -12,9 +12,10 @@ from .presentation import format_quantity_display, value_link
 class RuntimeValueCell:
     """An exact typed source value and its immutable evidence identity.
 
-    Formatting the cell inserts its source-owned value and reference. Use cells
-    directly in prose, for example f"Net worth: {balance['rows'][0]['net_worth']}".
-    Python formatting retains that identity: f"{amount:,.0f}" or f"{ratio:.1%}".
+    Printing a cell retains its source-owned display and reference, including
+    dates and text. Select rows using cell.value, then print the selected cells
+    themselves for use in prose, lists or authored tables.
+    Quantity formatting retains that identity: f"{amount:,.0f}" or f"{ratio:.1%}".
     amount.format(".1f", scale="万") changes display scale without new arithmetic.
     value is the exact machine value for data interchange; calculations use VQL
     and reference(cell). Units are resolved from the source's relation metadata.
@@ -75,7 +76,10 @@ class RuntimeTable(TypedDict):
     result_id: str
     ref: str
     answer_token: str
-    """Inserts this native table into the answer."""
+    """Embeds all rows and default_columns of this result as an answer table.
+    Use selected cells for a synthesis, or query a View over Program.reuse to
+    publish a table with the desired rows and columns.
+    """
     row_count: RuntimeValueCell
     """Source-owned returned-record count, including zero; .value is the count."""
     columns: dict[str, dict[str, Any]]

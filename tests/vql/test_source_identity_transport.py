@@ -93,13 +93,25 @@ async def test_equal_numbers_keep_their_entity_period_currency_and_basis():
         f"{r['account']}, {r['period']}, {r['basis']}: {r['amount']}" for r in rows
     )
     answer = AnswerAttributor.compile(raw_markdown=text, evidence=native.run.freeze())
-    values = {
+    bound_values = {
         binding.evidence_id
         for edge in answer.attribution.edges
         for binding in edge.bindings
         if binding.value_mention_ids
     }
     index = native.run.reference_index()
+    assert bound_values == {
+        index.evidence_for_reference(row[field].ref).evidence_id
+        for row in rows
+        for field in ("account", "period", "basis", "amount")
+    }
+    retained = {e.evidence_id: e for e in answer.attribution.evidence}
+    values = {
+        identity for identity in bound_values if retained[identity].quantity is not None
+    }
+    literals = bound_values - values
+    assert len(literals) == 15
+    assert all(retained[identity].literal is not None for identity in literals)
     assert values == {
         index.evidence_for_reference(r["amount"].ref).evidence_id for r in rows
     }

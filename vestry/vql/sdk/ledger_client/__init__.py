@@ -132,12 +132,17 @@ def query(program: Program) -> RuntimeResult:
     Queries bind named domain sources. Views select, filter, order and aggregate;
     joins combine relations; metrics derive values. Program.outputs chooses the
     returned results. The tool publishes result metadata and evidence references;
-    print selected rows or cells to expose their values to the conversation.
+    print selected rows or cells to expose their values and source links to the
+    conversation. Use cell.value for Python selection and data export; printing
+    the cell itself retains the source link for dates, text and quantities.
     For Python work, table = result['items'][name], rows = table['rows'],
     cell = rows[index][field], and cell.value is the native value. The record count
     is table['row_count'].value. Joins use qualified fields such as 'left.name'.
-    Use answer_token to insert the native table, or Program.reuse with result_id
-    to continue from that result without repeating its source queries.
+    Use selected cells in an authored answer. To embed a result as a table,
+    answer_token inserts all its rows and default_columns. Program.reuse with
+    result_id continues from the immutable result without repeating source reads;
+    a View selects the desired rows and columns for a new table. Filtering a
+    Python list selects cells locally; the original result_id retains its scope.
     """
     return _decode_result(_request({"operation": "vql", "program": program}))
 

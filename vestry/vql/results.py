@@ -1261,11 +1261,7 @@ def result_cell(observation, reference):
     return {
         "ref": reference,
         "value": to_jsonable_python(scalar_value(observation)),
-        **(
-            {"answer_token": value_anchor(reference, observation["display_value"])}
-            if numeric
-            else {}
-        ),
+        "answer_token": value_anchor(reference, observation["display_value"] or None),
         "datatype": (
             "decimal"
             if numeric

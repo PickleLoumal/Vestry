@@ -293,6 +293,13 @@ cannot own evidence values. The authoring resolver removes an accidental fence
 around evidence-bearing table content before preview and compilation so a
 formatting mistake cannot create an attribution dead zone.
 
+VQL cells expose the same source-preserving answer links for quantities, dates,
+and literal text. Python selection uses `cell.value`; printing selected cells
+retains their references for an authored synthesis. A result's `answer_token`
+embeds all its rows and default columns. A focused native table is a VQL view
+over the source or `Program.reuse`; Python list filtering leaves the original
+immutable result's scope unchanged.
+
 A Model evidence reference is a claim-local replacement slot, not a terminal
 footnote. In prose and list items it must share an atomic claim with authored
 semantic text; a detached value-only marker is withheld rather than becoming a

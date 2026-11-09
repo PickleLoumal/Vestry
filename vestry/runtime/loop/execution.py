@@ -4335,15 +4335,17 @@ class AgentTurnExecutor:
         if execution_snapshot.request.automation_id is None:
             prompt += (
                 "\n\nIn the answer's Markdown: "
-                "Financial numbers in prose, headings and tables use their supplied "
-                "value references, including user inputs and tool evidence. "
-                "For VQL results, use the complete Markdown link returned by the cell, "
-                "including repeated figures, assumptions and calculated comparisons. "
-                "The link's label is the displayed number and its value: target is "
-                "the source identity; carry both together into the answer. "
+                "Build the answer around the user's question, selecting the relevant "
+                "facts from the analysis. Use the supplied cell links for quantities, "
+                "dates and source text in prose, lists and tables. Printing a VQL cell "
+                "retains its display and source link; cell.value is for selection "
+                "and data export. For a paraphrase, place [cite:<ref>] next "
+                "to the supported statement using the relevant cell's ref. "
                 "For rounded figures, percentages or scaled amounts, use cell.format() "
                 "to produce the corresponding source-preserving link. "
-                "A table's answer_token inserts the native table as a separate block. "
+                "A table's answer_token displays all rows and default columns of "
+                "that result. For a focused table, select its rows and columns in a "
+                "VQL view; Program.reuse continues from an existing result_id. "
                 "Keep each figure's units, period and scenario."
             )
         if (

@@ -2,7 +2,7 @@
 name: life-patterns
 display_name: Life patterns
 domain: personal_finance
-version: "5"
+version: "6"
 priority: 75
 description: Explore everyday activities, experiences and social rhythms from explicit personal context and transaction records.
 when_to_use: Use for life-pattern exploration, personal occasions, gifts and experiences, or life-discovery conversation suggestions.
@@ -54,6 +54,11 @@ personal context together. Leave interpretation and request writing to the next
 stage. In a chosen chat, develop a useful synthesis through comparisons grounded
 in those events and the person's expressed interests. Financial optimization is
 an independent task when requested, not the conclusion of every life analysis.
+
+Shape the answer around the relevant activities and people. A timeline brings
+together the recorded date, explicit activity date when available, companions
+and activity, with sources attached to the selected facts. Combine related
+payments where the evidence supports it and explain material gaps in context.
 
 For occasions, gifts, and experiences, turn known interests into concrete
 directions with reasons, preparation timing, and meaningful differences from past

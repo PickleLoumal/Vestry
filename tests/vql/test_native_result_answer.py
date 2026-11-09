@@ -87,7 +87,11 @@ print(json.dumps({'ref':amount.ref, 'text':f'支出为{amount:,.2f}。完整分�
     assert answer.attribution.evidence[0].evidence_id == source.evidence_id
     assert answer.attribution.evidence[0].quantity.decimal_value == 1
     assert "完整分析保留。" in answer.document.plain_text
-    assert "value:" not in returned["name"]
+    description = AnswerAttributor.compile(
+        raw_markdown=returned["name"], evidence=native.run.freeze()
+    )
+    assert description.document.plain_text == "Meal 0"
+    assert description.attribution.edges[0].bindings
     table = AnswerAttributor.compile(
         raw_markdown=returned["table"], evidence=native.run.freeze()
     )
