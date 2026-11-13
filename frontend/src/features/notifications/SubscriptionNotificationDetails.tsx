@@ -2,9 +2,8 @@ import { SubscriptionPaymentHistory } from './SubscriptionPaymentHistory'
 import { Button } from '@/components/ui/Button'
 import { useNavigate } from 'react-router'
 import { AccountMentionPill } from '@/pages/ChatPage/mentions/AccountMentionPill'
-import { useTransactionAccounts } from '@/components/transactions/api'
+import { useTransaction, useTransactionAccounts } from '@/components/transactions/api'
 import { useUpdateSubscription } from '@/components/subscriptions/api'
-import { useGetTransactionTransactionsTransactionIdGet } from '@/shared/api/generated/endpoints/transactions/transactions'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { toastIcons } from '@/components/ui/toast-icons'
 import { toast } from 'sonner'
@@ -26,9 +25,7 @@ export function SubscriptionNotificationDetails({
   const timezone = useProfileTimezone()
   const update = useUpdateSubscription()
   const transactionId = new URLSearchParams(item.href.split('?')[1]).get('transaction_id')
-  const transaction = useGetTransactionTransactionsTransactionIdGet(transactionId ?? '', {
-    query: { enabled: Boolean(transactionId), staleTime: 60_000 },
-  })
+  const transaction = useTransaction(transactionId)
   const accounts = useTransactionAccounts()
   const account = accounts.data?.source_accounts.find(
     (candidate) => candidate.id === transaction.data?.source_account_id
@@ -105,6 +102,20 @@ export function SubscriptionNotificationDetails({
     <>
       {((transaction.isPending && Boolean(transactionId)) || accounts.isPending) && (
         <span hidden data-notification-detail-loading />
+      )}
+      {transaction.isError && (
+        <p role="alert" className="mb-4 flex items-center gap-2 text-[13px] text-muted-foreground">
+          Could not load transaction details.
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            disabled={transaction.isFetching}
+            onClick={() => void transaction.refetch()}
+          >
+            Retry transaction
+          </Button>
+        </p>
       )}
       <VestryCard className={cn('overflow-hidden p-6 sm:p-8', OVERVIEW_OUTER_CARD_SHADOW_CLASS)}>
         {subscription ? (

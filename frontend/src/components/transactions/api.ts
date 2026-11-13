@@ -15,7 +15,11 @@ import {
   quantDeepscanQuantDeepscanPost,
   quantOverviewPeriodQuantOverviewPeriodGet,
 } from '@/shared/api/generated/endpoints/quant/quant'
-import { suggestTransactionDefaultsTransactionsSuggestDefaultsPost } from '@/shared/api/generated/endpoints/transactions/transactions'
+import {
+  getGetTransactionTransactionsTransactionIdGetQueryKey,
+  getTransactionTransactionsTransactionIdGet,
+  suggestTransactionDefaultsTransactionsSuggestDefaultsPost,
+} from '@/shared/api/generated/endpoints/transactions/transactions'
 import type { AllAccountsResponse, QuantDeepScanRequest } from '@/shared/api/generated/model'
 import type { TransactionSummaryResponse } from '@/shared/api/generated/model/transactionSummaryResponse'
 import {
@@ -44,6 +48,17 @@ import type {
 
 type TransactionFilterParam = string | string[]
 export type TransactionFilterOperator = 'any' | 'not'
+
+/** Keep the generated cache identity while cancelling abandoned detail reads. */
+export function useTransaction(transactionId: string | null | undefined) {
+  const id = transactionId ?? ''
+  return useQuery({
+    queryKey: getGetTransactionTransactionsTransactionIdGetQueryKey(id),
+    queryFn: ({ signal }) => getTransactionTransactionsTransactionIdGet(id, { signal }),
+    enabled: Boolean(id),
+    staleTime: 60_000,
+  })
+}
 
 function appendRepeatedFilter(
   searchParams: URLSearchParams,
