@@ -25,6 +25,28 @@ def event(key="payment:1", category="subscription"):
     )
 
 
+@pytest.mark.asyncio
+async def test_unchanged_memory_cursor_does_not_rewrite_row(inbox, tmp_path):
+    from vestry.notifications.monitor import sync_memory
+
+    _, runtime, conn, owner = inbox
+    memories = SimpleNamespace(home=lambda _: tmp_path)
+    await sync_memory(runtime, owner, memories)
+    before = await conn.fetchrow(
+        "SELECT xmin::text,ctid::text,cursor FROM memory.notification_source_cursors "
+        "WHERE user_id=$1 AND source='memory'",
+        owner,
+    )
+    assert before is not None and before["cursor"] == "empty"
+    await sync_memory(runtime, owner, memories)
+    after = await conn.fetchrow(
+        "SELECT xmin::text,ctid::text,cursor FROM memory.notification_source_cursors "
+        "WHERE user_id=$1 AND source='memory'",
+        owner,
+    )
+    assert before == after
+
+
 @pytest.fixture
 async def inbox():
     dsn = os.environ.get("NOTIFICATION_TEST_DSN")

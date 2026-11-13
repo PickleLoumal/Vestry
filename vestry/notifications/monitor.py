@@ -220,7 +220,7 @@ async def sync_memory(runtime, user_id, memories):
             user_id,
         )
         next_cursor, events = await asyncio.to_thread(memory_batch, root, cursor)
-        if next_cursor is None:
+        if next_cursor is None or (next_cursor == cursor and not events):
             return
         for event in events:
             await insert_event(conn, user_id, event)
