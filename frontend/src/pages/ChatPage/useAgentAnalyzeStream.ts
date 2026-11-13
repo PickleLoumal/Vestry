@@ -150,27 +150,24 @@ export function useAgentAnalyzeStream({
       }
 
       const selectedModel = getModelById(modelPreference)
-      const editedUserMessage: ChatMessage = {
-        ...target,
-        content: query,
-        mentions: mentionsStillPresent(query, target.mentions),
-      }
-      setInput('')
-      setMentions([])
-
       const requestId = crypto.randomUUID()
       const forkedThreadId = await forkThread(sessionId, target.interactionId)
-      onThreadForked(forkedThreadId)
-      await submitTurn(forkedThreadId, {
+      const outcome = await submitTurn(forkedThreadId, {
         clientUserMessageId: requestId,
         query,
-        mentions: editedUserMessage.mentions ?? [],
-        images: editedUserMessage.images,
-        files: editedUserMessage.files,
+        mentions: mentionsStillPresent(query, target.mentions),
+        images: target.images,
+        files: target.files,
         model: selectedModel.providerModel,
         effort: codexEffort(modelPreference),
         currentRoute,
       })
+      if (outcome === 'failed') throw new Error('Could not submit the edited message')
+      // The owner replays the fork before accepting input. Keep the source and
+      // its draft visible until that boundary succeeds, as with side chats.
+      setInput('')
+      setMentions([])
+      onThreadForked(forkedThreadId)
     },
     [
       currentRoute,

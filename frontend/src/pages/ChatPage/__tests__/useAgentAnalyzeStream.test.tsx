@@ -61,6 +61,8 @@ vi.mock('@/contexts/UserAuthContext', () => ({
 const wsMocks = vi.hoisted(() => {
   class FakeChatWsClient {
     static latest: FakeChatWsClient | null = null
+    static forkReplayError: Error | null = null
+    static turnStartError: Error | null = null
     handlers: Record<string, (...args: unknown[]) => void> = {}
     constructor() {
       FakeChatWsClient.latest = this
@@ -69,6 +71,10 @@ const wsMocks = vi.hoisted(() => {
       this.handlers = handlers
     }
     connect = vi.fn(async (sessionId: string) => {
+      if (sessionId === 'thread-fork' && FakeChatWsClient.forkReplayError) {
+        this.handlers.onBootstrapError?.(FakeChatWsClient.forkReplayError, false)
+        return
+      }
       if (sessionId === 'thread-fork') await this.handlers.onReplayComplete?.(0)
     })
     close = vi.fn()
@@ -77,6 +83,7 @@ const wsMocks = vi.hoisted(() => {
     request = vi.fn(async (request: Record<string, unknown>) => {
       this.send(request)
       if (request.method === 'turn/start') {
+        if (FakeChatWsClient.turnStartError) throw FakeChatWsClient.turnStartError
         return {
           turn: {
             id: 'server-turn-id',
@@ -415,10 +422,44 @@ describe('useAgentAnalyzeStream — send', () => {
 describe('useAgentAnalyzeStream — edit & regenerate', () => {
   beforeEach(() => {
     wsMocks.FakeChatWsClient.latest = null
+    wsMocks.FakeChatWsClient.forkReplayError = null
+    wsMocks.FakeChatWsClient.turnStartError = null
     setInput.mockClear()
     setMentions.mockClear()
     onThreadForked.mockClear()
     automationApiMocks.runAutomationNow.mockClear()
+  })
+
+  it.each(['replay', 'submission'])('keeps the source and draft after fork %s fails', async (stage) => {
+    const history = [
+      userMessage(1, 'first prompt', 'int-1'),
+      strategistMessage(2, 'int-1'),
+      userMessage(3, 'second prompt', 'int-2'),
+    ]
+    const { result } = renderHook(() => useHarness({ chatHistory: history }), { wrapper })
+    await completeInitialReplay()
+    act(() => {
+      result.current.stream.store.dispatch(SESSION_ID, chatPageActions.replaceHistory(history))
+    })
+    if (stage === 'replay') {
+      wsMocks.FakeChatWsClient.forkReplayError = new Error(
+        'Answer document does not identify the active conversation'
+      )
+    } else {
+      wsMocks.FakeChatWsClient.turnStartError = new Error('Turn start rejected')
+    }
+
+    await act(async () => {
+      await expect(result.current.analyze.handleEditMessage(3, 'edited prompt')).rejects.toThrow()
+    })
+
+    expect(onThreadForked).not.toHaveBeenCalled()
+    expect(setInput).not.toHaveBeenCalled()
+    expect(setMentions).not.toHaveBeenCalled()
+    expect(result.current.stream.store.getSnapshot(SESSION_ID).messages).toEqual(history)
+    if (stage === 'replay') {
+      expect(sentOps().some((op) => op.method === 'turn/start')).toBe(false)
+    }
   })
 
   it('edit forks before the target turn and starts a regular turn in the fork', async () => {

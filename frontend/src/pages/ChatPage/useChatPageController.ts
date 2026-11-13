@@ -758,8 +758,14 @@ export function useChatPageController({
         return
       }
       const targetMessageId = editingMessageDraft.messageId
-      setEditingMessageDraft(null)
-      await runEditMessage(targetMessageId, query)
+      try {
+        await runEditMessage(targetMessageId, query)
+        setEditingMessageDraft(null)
+      } catch (error) {
+        toast.error('Could not send edited message', {
+          description: error instanceof Error ? error.message : 'Your edit is still available.',
+        })
+      }
     },
     [
       editingMessageDraft,
