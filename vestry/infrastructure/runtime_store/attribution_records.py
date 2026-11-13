@@ -128,7 +128,6 @@ def _indexed_records(snapshot, counts=None, positions=None):
     """Index the canonical dependency relation alongside the immutable record."""
     from vestry.attribution.dependencies import EvidenceDependencies
 
-    graph = EvidenceDependencies(snapshot.evidence, snapshot.formulas)
     id_fields = {
         "sources": "source_id",
         "evidence_spans": "span_id",
@@ -137,22 +136,17 @@ def _indexed_records(snapshot, counts=None, positions=None):
     positions = positions or {
         kind: range(len(getattr(snapshot, kind))) for kind in RECORD_KINDS
     }
-    addresses = {
-        _record_key(
-            kind, getattr(record, id_fields.get(kind, "evidence_id"))
-        ): f"{kind}:{ordinal}"
-        for kind in RECORD_KINDS
-        for ordinal, record in zip(
-            positions[kind], getattr(snapshot, kind), strict=True
-        )
-    }
     counts = counts or {}
+    starts = {
+        kind: bisect_left(positions[kind], counts.get(kind, 0)) for kind in RECORD_KINDS
+    }
+    pending = []
+    locators = set()
     for kind in RECORD_KINDS:
+        start = starts[kind]
         for ordinal, record in zip(
-            positions[kind], getattr(snapshot, kind), strict=True
+            positions[kind][start:], getattr(snapshot, kind)[start:], strict=True
         ):
-            if ordinal < counts.get(kind, 0):
-                continue
             identity = getattr(record, id_fields.get(kind, "evidence_id"))
             dependencies = []
             if kind == "evidence":
@@ -162,11 +156,13 @@ def _indexed_records(snapshot, counts=None, positions=None):
                         _record_key("evidence_spans", value)
                         for value in record.source_span_ids
                     ),
-                    *(
-                        _record_key("evidence", value)
-                        for value in graph.source_inputs(identity)
-                    ),
                 ]
+                for source_id, locator in EvidenceDependencies.references(record):
+                    if source_id:
+                        dependencies.append(_record_key("evidence", source_id))
+                    else:
+                        dependencies.append(locator)
+                        locators.add(locator)
                 if record.kind == "calculation":
                     dependencies.append(_record_key("formulas", identity))
             elif kind == "formulas":
@@ -176,13 +172,56 @@ def _indexed_records(snapshot, counts=None, positions=None):
                 ]
             elif kind == "evidence_spans":
                 dependencies = [_record_key("sources", record.source_id)]
-            yield (
-                kind,
-                ordinal,
-                record,
-                _record_key(kind, identity),
-                [addresses[key] for key in dependencies if key in addresses],
+            pending.append(
+                (kind, ordinal, record, _record_key(kind, identity), dependencies)
             )
+
+    # Only producer-coordinate dependencies need an evidence scan. Ordinary
+    # appended facts do not rebuild a graph over every previous checkpoint.
+    by_locator = {}
+    if locators:
+        for record in snapshot.evidence:
+            locator = (record.origin_run_id, record.origin_call_id, record.locator)
+            if locator in locators:
+                by_locator[locator] = _record_key("evidence", record.evidence_id)
+    needed = set()
+    for *_, dependencies in pending:
+        dependencies[:] = [
+            value
+            for dependency in dependencies
+            if (
+                value := dependency
+                if isinstance(dependency, str)
+                else by_locator.get(dependency)
+            )
+            is not None
+        ]
+        needed.update(dependencies)
+    addresses = {
+        key: f"{kind}:{ordinal}"
+        for kind, ordinal, _, key, _ in pending
+        if key in needed
+    }
+    missing = needed - addresses.keys()
+    for kind in RECORD_KINDS:
+        if not any(key.startswith(kind + ":") for key in missing):
+            continue
+        for ordinal, record in zip(
+            positions[kind][: starts[kind]],
+            getattr(snapshot, kind)[: starts[kind]],
+            strict=True,
+        ):
+            key = _record_key(kind, getattr(record, id_fields.get(kind, "evidence_id")))
+            if key in missing:
+                addresses[key] = f"{kind}:{ordinal}"
+    for kind, ordinal, record, key, dependencies in pending:
+        yield (
+            kind,
+            ordinal,
+            record,
+            key,
+            [addresses[d] for d in dependencies if d in addresses],
+        )
 
 
 async def migrate_attribution_frontiers(conn):
@@ -265,11 +304,10 @@ async def append_snapshot(conn, snapshot, *, user_id):
                 snapshot.run_id,
                 kind,
                 ordinal,
-                record.model_dump_json(),
+                getattr(snapshot, kind)[ordinal].model_dump_json(),
             )
             for kind in RECORD_KINDS
-            for ordinal, record in enumerate(getattr(snapshot, kind))
-            if ordinal >= counts.get(kind, 0)
+            for ordinal in range(counts.get(kind, 0), len(getattr(snapshot, kind)))
         ),
     )
     await _append_record_index(conn, snapshot, user_id=user_id, counts=counts)
