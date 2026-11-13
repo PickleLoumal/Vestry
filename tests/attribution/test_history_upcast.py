@@ -256,7 +256,8 @@ def test_unversioned_frontier_replays_values_and_references_without_field_hashes
     assert resumed.freeze() == snapshot
 
 
-def test_stored_protocol_answer_and_frontier_deliver_the_current_contract():
+@pytest.mark.parametrize("delivery_thread", ["old-session", "old-fork"])
+def test_stored_protocol_answer_and_frontier_deliver_the_current_contract(delivery_thread):
     answer, graph = legacy_answer()
     original = copy.deepcopy(graph)
 
@@ -264,7 +265,7 @@ def test_stored_protocol_answer_and_frontier_deliver_the_current_contract():
         return protocol_record_notification(
             ChatProtocolRecord(
                 user_id="user",
-                thread_id="old-session",
+                thread_id=delivery_thread,
                 turn_id="old-run",
                 sequence=1,
                 source_key="event",
@@ -278,12 +279,13 @@ def test_stored_protocol_answer_and_frontier_deliver_the_current_contract():
 
     projected = notification(
         "vestry/answer/document",
-        {"document": answer.document.model_dump(mode="json"), "attribution": graph},
+        {"run_id": "old-run", "document": answer.document.model_dump(mode="json"), "attribution": graph},
     )
     restored = AttributionGraphSnapshot.model_validate_json(
         json.dumps(projected["params"]["attribution"])
     )
     assert restored.evidence == answer.attribution.evidence
+    assert projected["scope"] == {"threadId": delivery_thread, "turnId": "old-run"}
     assert graph == original
 
     item = graph["evidence"][0]
