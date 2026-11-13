@@ -538,7 +538,10 @@ class DurableIntentCheckpointStore:
                 """
                 UPDATE rag_intent_checkpoints
                 SET status = 'claimed', frontier_index = $4,
-                    checkpoint = $5::jsonb,
+                    -- A replay still renews ownership, but retains the existing
+                    -- TOAST value instead of rewriting identical large input.
+                    checkpoint = CASE WHEN checkpoint = $5::jsonb
+                        THEN checkpoint ELSE $5::jsonb END,
                     checkpoint_hash = $8,
                     lease_expires_at = NOW()
                         + make_interval(secs => $7::double precision),
