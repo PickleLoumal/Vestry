@@ -137,17 +137,23 @@ def map_model_references(
             )
     value = REFERENCE_LINK_RE.sub(
         lambda match: (
-            f"[{match.group('label')}]"
-            f"({match.group('link_kind')}:{replace(match.group('reference'))})"
+            (
+                f"[{match.group('label')}]"
+                f"({match.group('link_kind')}:{replace(match.group('reference'))})"
+            )
+            if MODEL_EVIDENCE_REFERENCE_RE.fullmatch(match.group("reference"))
+            else match.group(0)
         ),
         value,
     )
     return MODEL_EVIDENCE_MARKER_RE.sub(
-        lambda match: "["
-        + match.group("kind")
-        + ":"
-        + ",".join(replace(ref.strip()) for ref in match.group("refs").split(","))
-        + "]",
+        lambda match: (
+            "["
+            + match.group("kind")
+            + ":"
+            + ",".join(replace(ref.strip()) for ref in match.group("refs").split(","))
+            + "]"
+        ),
         value,
     )
 
