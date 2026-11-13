@@ -72,6 +72,7 @@ class PromptReporter:
         self.sync = sync
         self.path = sync.cache_path.with_suffix(".receipts.json")
         self.state = {"device_id": str(uuid4()), "users": {}}
+        self._saved_state: str | None = None
         self.user_id: str | None = None
         self.token: str | None = None
         self.token_expires_at: float | None = None
@@ -120,14 +121,18 @@ class PromptReporter:
             logger.warning("prompt_receipt_storage_failed")
 
     def _save(self):
+        serialized = json.dumps(self.state, ensure_ascii=False)
+        if serialized == self._saved_state:
+            return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd, temporary = tempfile.mkstemp(dir=self.path.parent, suffix=".tmp")
         try:
             with os.fdopen(fd, "w") as handle:
-                json.dump(self.state, handle, ensure_ascii=False)
+                handle.write(serialized)
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temporary, self.path)
+            self._saved_state = serialized
         finally:
             Path(temporary).unlink(missing_ok=True)
 
