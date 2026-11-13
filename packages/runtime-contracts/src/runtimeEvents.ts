@@ -925,6 +925,8 @@ export type RuntimeStreamEvent = z.infer<typeof RuntimeStreamEventSchema>
 export interface RuntimeEnvelope {
   globalSeq: number
   event: RuntimeStreamEvent
+  /** Server-owned delivery membership, separate from immutable answer provenance. */
+  scope?: { threadId: string; turnId: string }
 }
 export type ProvenanceLocator = z.infer<typeof ProvenanceLocatorSchema>
 export type ProvenanceRecord = z.infer<typeof ProvenanceRecordSchema>

@@ -1923,7 +1923,11 @@ describe('ChatTranscriptStore scoped publication', () => {
     target.ingestCanonical('thread-1', canonicalTurn('turn/completed', 'completed'), 2)
     expect(activity).toHaveBeenCalledTimes(4)
     expect(target.getSnapshot('thread-1').lastRunOutcome).toBe('completed')
-    const replica = target.exportReplica('thread-1')
+    const source = new ChatTranscriptStore()
+    source.beginReplay('thread-2')
+    source.completeReplay('thread-2', 0)
+    const replica = source.exportReplica('thread-2')
+    source.clearAll()
     const beforeEviction = firstSession.mock.calls.length
     target.importReplica('thread-2', replica)
     expect(target.getSnapshot('thread-1').historyReady).toBe(false)

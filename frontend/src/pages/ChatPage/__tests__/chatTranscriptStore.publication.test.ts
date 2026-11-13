@@ -42,6 +42,71 @@ const row = (store: ChatTranscriptStore) => store.getSnapshot('session').message
 afterEach(() => { stores.splice(0).forEach(store => store.clearAll()); vi.restoreAllMocks() })
 
 describe('complete answer publication boundary', () => {
+  it.each(['fork', 'grandchild'])('replays inherited provenance in %s and its replica without changing hashes', (threadId) => {
+    const store = makeStore(false)
+    store.beginReplay(threadId)
+    start.forEach((frame, index) => store.ingestCanonical(threadId, { ...frame, threadId }, index + 1))
+    const value = envelope()
+    const frames = ChatWsClient.parseHistoryNotifications([{
+      method: 'vestry/answer/document', seq: 3, params: value.event,
+      scope: { threadId, turnId: 'run' },
+    }])
+    for (const frame of frames) {
+      if (frame.kind === 'sidecar') store.ingestSidecarEnvelope(threadId, frame.envelope)
+    }
+    store.completeReplay(threadId, 3)
+    const inherited = store.getSnapshot(threadId).messages.at(-1)!
+    expect(inherited.attribution).toEqual(answer().attribution)
+    expect(inherited.document).toEqual(answer().document)
+    expect(inherited.attribution?.session_id).toBe('session')
+    const replica = store.exportReplica(threadId)
+    const follower = makeStore(false)
+    expect(follower.importReplica(threadId, replica)).toBe(true)
+    expect(follower.getSnapshot(threadId).messages.at(-1)?.attribution).toEqual(inherited.attribution)
+    expect(follower.importReplica('unrelated', replica)).toBe(false)
+  })
+
+  it.each([
+    undefined,
+    { threadId: 'unrelated', turnId: 'run' },
+    { threadId: 'fork', turnId: 'wrong-turn' },
+  ])('rejects missing or mismatched inherited delivery scope without replacing cached history', async (scope) => {
+    const store = makeStore()
+    store.ingestSidecarEnvelope('session', envelope())
+    const before = row(store)
+    store.beginReplay('session')
+    start.forEach((frame, index) => store.ingestCanonical('session', frame, index + 1))
+    const foreign = contracts.createClientTextAnswer({
+      text: 'Foreign answer', documentId: 'foreign', runId: 'run', sessionId: 'other',
+    })
+    store.ingestSidecarEnvelope('session', { ...envelope(foreign), scope })
+    await expect(store.completeReplayAsync('session', 3)).rejects.toThrow()
+    expect(row(store).document).toEqual(before.document)
+  })
+
+  it('still rejects a scoped answer whose document and graph are unbound', () => {
+    const value = envelope()
+    if (value.event.event !== 'answer_document') throw new Error('fixture')
+    value.event.attribution.document_id = 'wrong-document'
+    expect(() => ChatWsClient.parseHistoryNotifications([{
+      method: 'vestry/answer/document', seq: 3, params: value.event,
+      scope: { threadId: 'fork', turnId: 'run' },
+    }])).toThrow()
+  })
+
+  it('rejects a wire scope for another subscription before advancing its cursor', () => {
+    const onSidecarEnvelope = vi.fn()
+    const onProtocolViolation = vi.fn()
+    const client = new ChatWsClient({ onSidecarEnvelope, onProtocolViolation })
+    const decoder = client as unknown as { sessionId: string; handleEnvelope(data: unknown): void }
+    decoder.sessionId = 'session'
+    decoder.handleEnvelope({ method: 'vestry/answer/document', seq: 3,
+      params: envelope().event, scope: { threadId: 'other', turnId: 'run' } })
+    expect(onProtocolViolation).toHaveBeenCalledOnce()
+    expect(onSidecarEnvelope).not.toHaveBeenCalled()
+    expect(client.getLastSeq()).toBe(0)
+  })
+
   it('passes an already validated typed pair through store and reducer without reparsing', () => {
     const store = makeStore()
     const value = answer()

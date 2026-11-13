@@ -326,6 +326,7 @@ export type ChatHistoryFrame =
   | { kind: 'sidecar'; envelope: RuntimeEnvelope }
 
 type ChatServerEnvelope = {
+  scope?: unknown
   id?: string | number
   method?: string
   seq?: unknown
@@ -409,9 +410,10 @@ const isChatThreadItem = (value: unknown): value is ChatThreadItem => {
 const dispatchSidecarEvent = (
   event: RuntimeStreamEvent,
   handlers: ChatWsHandlers,
-  globalSeq: number
+  globalSeq: number,
+  scope?: RuntimeEnvelope['scope']
 ): void => {
-  handlers.onSidecarEnvelope?.({ globalSeq, event })
+  handlers.onSidecarEnvelope?.({ globalSeq, event, ...(scope ? { scope } : {}) })
 }
 
 /**
@@ -840,8 +842,21 @@ export class ChatWsClient {
           this.handlers.onProtocolViolation?.(error, runId, seq)
           return
         }
+        let scope: RuntimeEnvelope['scope']
+        if (message.scope !== undefined) {
+          const candidate = message.scope
+          if (!isRecord(candidate) ||
+            typeof candidate.threadId !== 'string' || !candidate.threadId ||
+            typeof candidate.turnId !== 'string' || !candidate.turnId ||
+            (this.sessionId !== null && candidate.threadId !== this.sessionId) ||
+            candidate.turnId !== parsed.data.run_id) {
+            reportCanonicalContractViolation('Sidecar does not identify the active conversation', parsed.data.run_id)
+            return
+          }
+          scope = { threadId: candidate.threadId, turnId: candidate.turnId }
+        }
         this.commitDurableSequence(seq)
-        dispatchSidecarEvent(parsed.data, this.handlers, seq)
+        dispatchSidecarEvent(parsed.data, this.handlers, seq, scope)
         return
       }
       case 'vestry/replay/completed': {

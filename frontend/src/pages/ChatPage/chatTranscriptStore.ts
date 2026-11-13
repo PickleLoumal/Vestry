@@ -78,7 +78,7 @@ import type {
   ToolActivityDetails,
 } from './types'
 
-export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 7
+export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 8
 
 export type TranscriptHydrationSource = 'pending' | 'events'
 
@@ -200,6 +200,7 @@ export type ChatTranscriptFrame =
     }
 
 export interface ChatTranscriptReplica {
+  threadId: string
   projectionVersion: number
   materializationId: string
   historyReady: boolean
@@ -1628,6 +1629,7 @@ export class ChatTranscriptStore {
     )
     const snapshot = this.getInternalSnapshot(sessionId)
     return structuredClone({
+      threadId: sessionId,
       projectionVersion: this.projectionVersion,
       materializationId: runtime.materializationId,
       historyReady: snapshot.historyReady,
@@ -1650,7 +1652,7 @@ export class ChatTranscriptStore {
   importReplica(sessionId: string, replica: ChatTranscriptReplica): boolean {
     // Sequence coverage is not proof that an older projector accepted the frames.
     // An incompatible checkpoint has no reusable cursor; its owner must replay.
-    if (replica.projectionVersion !== this.projectionVersion) return false
+    if (replica.projectionVersion !== this.projectionVersion || replica.threadId !== sessionId) return false
     if (!replica.historyReady && !replica.snapshot.historyError) return true
     const runtime = this.ensure(sessionId)
     const snapshot = this.getInternalSnapshot(sessionId)
@@ -2367,6 +2369,10 @@ export class ChatTranscriptStore {
     envelope: RuntimeEnvelope,
     answerRevealOrigin: AnswerRevealOrigin = 'live'
   ): void {
+    if (envelope.scope &&
+      (envelope.scope.threadId !== sessionId || envelope.scope.turnId !== envelope.event.run_id)) {
+      throw new Error('Sidecar does not identify the active conversation')
+    }
     runtime.currentSequence = envelope.globalSeq
     switch (envelope.event.event) {
       case 'financial_mission_updated':
@@ -2393,7 +2399,8 @@ export class ChatTranscriptStore {
           runtime,
           envelope.event,
           envelope.globalSeq,
-          answerRevealOrigin
+          answerRevealOrigin,
+          envelope.scope
         )
         return
       default:
@@ -2553,7 +2560,8 @@ export class ChatTranscriptStore {
     runtime: SessionRuntime,
     event: ChatSidecarEvent,
     globalSeq?: number,
-    answerRevealOrigin: AnswerRevealOrigin = 'live'
+    answerRevealOrigin: AnswerRevealOrigin = 'live',
+    scope?: RuntimeEnvelope['scope']
   ): void {
     const run = runtime.activeRun
     if (!run || run.runId !== event.run_id) {
@@ -2653,7 +2661,10 @@ export class ChatTranscriptStore {
         }
         if (
           answer.attribution.run_id !== event.run_id ||
-          answer.attribution.session_id !== sessionId
+          // A scoped durable record authorizes delivery to this thread. The
+          // graph retains its original authoring session through nested forks.
+          // Old servers/frames have no binding and keep the strict legacy rule.
+          (!scope && answer.attribution.session_id !== sessionId)
         )
           throw new Error('Answer document does not identify the active conversation')
         this.dispatch(
