@@ -115,6 +115,21 @@ async def test_selective_replay_matches_full_for_refs_formula_aliases_and_densit
         {"references": [native + "#/rows/0/total"]},
         {"references": [native + "#/row_count"]},
         {"references": [handle.model_reference]},
+        {
+            "references": [
+                handle.model_reference,
+                "v..",
+                "vNNN",
+                "v" + "9" * 5000,
+                f"v{1 << 80}",
+            ]
+        },
+        {
+            "references": [
+                native + "#/rows/" + "9" * 5000 + "/total",
+                handle.model_reference,
+            ]
+        },
         {"aliases": [handle.alias]},
         {"ids": [formula.output_evidence_id]},
         {"query": leaf.evidence_id},

@@ -520,9 +520,9 @@ async def _load_replay_rows(conn, frontiers, *, user_id, selection, decode):
     """Resolve visible references, traverse narrow keys, then hydrate only once."""
     from vestry.attribution.contracts import EvidenceHandle
     from vestry.attribution.references import (
-        MODEL_EVIDENCE_REFERENCE_RE,
         AttributionReplayView,
         ModelEvidenceReferenceIndex,
+        model_reference_ordinal,
     )
 
     initial = [{kind: {} for kind in RECORD_KINDS} for _ in frontiers]
@@ -531,10 +531,9 @@ async def _load_replay_rows(conn, frontiers, *, user_id, selection, decode):
         wanted = selection.requests[frontier["run_id"]]
         refs = wanted.references | wanted.query_references
         aliases = wanted.aliases | {
-            EvidenceHandle.alias_for_ordinal(int(ref[1:]))
+            EvidenceHandle.alias_for_ordinal(ordinal)
             for ref in refs
-            if not ref.startswith("vql://results/")
-            and MODEL_EVIDENCE_REFERENCE_RE.fullmatch(ref)
+            if (ordinal := model_reference_ordinal(ref)) is not None
         }
         initial[index]["handles"] = {"aliases": aliases}
         initial[index]["evidence"] = {

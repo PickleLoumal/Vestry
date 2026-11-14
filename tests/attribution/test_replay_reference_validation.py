@@ -14,7 +14,10 @@ from vestry.infrastructure.runtime_store.attribution_records import (
 )
 
 
-@pytest.mark.parametrize("reference", ["vNNN", "v..", "v0", "v-1", "example"])
+@pytest.mark.parametrize(
+    "reference",
+    ["vNNN", "v..", "v0", "v-1", "example", "v" + "9" * 5000, f"v{1 << 80}"],
+)
 def test_stdout_examples_remain_text_while_owned_references_rebind(reference):
     example = f"[example](value:{reference})"
     output = {
@@ -41,7 +44,7 @@ async def test_replay_does_not_integer_parse_unvalidated_legacy_selection():
     selection = ReplayEvidenceSelection(
         requests={
             "run": ReplayEvidenceRequest(
-                references=frozenset({"vNNN", "v.."}),
+                references=frozenset({"vNNN", "v..", "v" + "9" * 5000, f"v{1 << 80}"}),
                 aliases=frozenset(),
                 evidence_ids=frozenset(),
             )
@@ -68,3 +71,27 @@ async def test_replay_does_not_integer_parse_unvalidated_legacy_selection():
 def test_valid_but_unowned_reference_still_cannot_rebind():
     with pytest.raises(KeyError):
         rebind_model_references("[amount](value:v1)", {})
+
+
+def test_model_ordinals_cover_exact_handle_range_without_integer_overflow():
+    from vestry.attribution.contracts import MAX_EVIDENCE_ORDINAL, EvidenceHandle
+    from vestry.attribution.references import model_reference_ordinal
+
+    for ordinal in (1, MAX_EVIDENCE_ORDINAL):
+        reference = f"v{ordinal}"
+        assert model_reference_ordinal(reference) == ordinal
+        handle = EvidenceHandle.create(
+            ordinal=ordinal, evidence_id="evidence", display_value="value"
+        )
+        assert handle.model_reference == reference
+        with pytest.raises(KeyError):
+            rebind_model_references(f"[value:{reference}]", {})
+    for reference in (
+        "v0",
+        "v-1",
+        "v01",
+        "v１２",  # noqa: RUF001 — non-ASCII digits must not select evidence
+        f"v{MAX_EVIDENCE_ORDINAL + 1}",
+        "v" + "9" * 5000,
+    ):
+        assert model_reference_ordinal(reference) is None

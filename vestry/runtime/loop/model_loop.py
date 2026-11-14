@@ -24,7 +24,7 @@ from sentry_sdk.tracing import Span
 
 from vestry.attribution.contracts import AttributionRunSnapshot, SuggestedAction
 from vestry.attribution.references import (
-    MODEL_EVIDENCE_REFERENCE_RE,
+    is_model_evidence_reference,
 )
 from vestry.infrastructure.clients.provider_retry import ProviderRetryPolicy
 from vestry.infrastructure.clients.responses_types import (
@@ -1174,9 +1174,7 @@ class ModelToolLoop:
                 "summary": "Tool result fetch failed: missing reference_id.",
             }
         reference_id = reference_id.strip()
-        if reference_id.startswith("e_") or MODEL_EVIDENCE_REFERENCE_RE.fullmatch(
-            reference_id
-        ):
+        if reference_id.startswith("e_") or is_model_evidence_reference(reference_id):
             return {
                 "error": True,
                 "error_code": "evidence_ref_is_not_tool_result_reference",
