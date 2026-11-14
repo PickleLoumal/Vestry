@@ -13,9 +13,10 @@ from __future__ import annotations
 
 import asyncio
 import json
-from dataclasses import dataclass
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from vestry.infrastructure.runtime_store.migration_contract import (
     MIGRATION_EXECUTION_TIMEOUT_SECONDS,
@@ -26,6 +27,7 @@ from vestry.runtime.chat_protocol import ChatProtocolProjector
 from vestry.runtime.chat_run_events import ChatRunEventStore
 from vestry.runtime.chat_turn_control import (
     TURN_ABORTED_CONTEXT_MARKER,
+    ChatTurnControlError,
     PostgresChatTurnControl,
 )
 
@@ -60,6 +62,17 @@ _HARD_CUT_LOCK_TIMEOUT_SECONDS = 30
 _DATA_MIGRATION_COMMAND_TIMEOUT_SECONDS = MIGRATION_EXECUTION_TIMEOUT_SECONDS
 _REPLAY_ORDER_MIGRATION = "20260810-canonical-replay-terminal-order-v1"
 _ASSISTANT_PHASE_MIGRATION = "20260816-assistant-phase-hardcut-v2"
+
+
+class _MigrationStore:
+    """Keep the canonical stores and their savepoints on the cutover transaction."""
+
+    def __init__(self, connection: Any) -> None:
+        self.connection = connection
+
+    @asynccontextmanager
+    async def _connection(self):
+        yield self.connection
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,20 +219,55 @@ async def _project_canonical_records(memory: RuntimeStore) -> None:
     async with memory._connection() as conn:
         rows = await conn.fetch(
             """
-            SELECT event.*, turn.user_id AS turn_user_id
+            WITH owner_claims AS (
+                SELECT session_id, turn_id AS run_id, user_id FROM chat_turns
+                UNION
+                SELECT session_id, run_id, user_id FROM chat_run_events
+                UNION
+                SELECT session_id, id AS run_id, user_id FROM rag_conversations
+                UNION
+                SELECT session_id, run_id, user_id FROM rag_intent_checkpoints
+            ), owners AS (
+                SELECT claim.session_id, claim.run_id,
+                       count(DISTINCT claim.user_id) AS owner_count,
+                       min(claim.user_id) AS owner_user_id
+                FROM owner_claims AS claim
+                GROUP BY claim.session_id, claim.run_id
+            )
+            SELECT event.*, turn.user_id AS turn_user_id,
+                   owners.owner_count, owners.owner_user_id,
+                   session.user_id AS session_user_id
             FROM chat_run_events AS event
             JOIN chat_turns AS turn
               ON turn.session_id = event.session_id
              AND turn.turn_id = event.run_id
+            JOIN owners ON owners.session_id = event.session_id
+                       AND owners.run_id = event.run_id
+            LEFT JOIN rag_session_meta AS session
+              ON session.session_id = event.session_id
             ORDER BY event.global_seq
             """,
             timeout=_DATA_MIGRATION_COMMAND_TIMEOUT_SECONDS,
         )
     for row in rows:
+        owner = str(row["turn_user_id"])
+        if (
+            row["owner_count"] != 1
+            or row["owner_user_id"] != owner
+            or row["session_user_id"] not in (None, owner)
+        ):
+            raise ChatTurnControlError(
+                "INVALID_FINAL_RESPONSE_IDENTITY",
+                "Legacy chat records do not identify one conversation owner",
+            )
         record = ChatRunEventStore.record_from_row(row)
+        # Only this old-format boundary may resolve a missing event owner. The
+        # durable source, attribution graph and live projector remain unchanged.
+        if record.user_id is None:
+            record = replace(record, user_id=owner)
         await projector.project(
             record,
-            user_id=str(row["turn_user_id"]),
+            user_id=owner,
             thread_id=record.session_id,
         )
 
@@ -582,13 +630,13 @@ async def migrate_legacy_chat_hardcut(memory: RuntimeStore) -> bool:
     # Direct callers must preserve the same ownership order as
     # ``RuntimeStore.initialize``: archive/normalize public assistant
     # lifecycles before any legacy materializer can rewrite their source rows.
-    await migrate_assistant_phase_hardcut(memory)
-
-    async with memory._connection() as lock_conn:
+    async with memory._connection() as lock_conn, lock_conn.transaction():
+        bound = cast("RuntimeStore", _MigrationStore(lock_conn))
+        await migrate_assistant_phase_hardcut(bound)
         try:
             await asyncio.wait_for(
                 lock_conn.execute(
-                    "SELECT pg_advisory_lock(hashtextextended($1, 0))",
+                    "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
                     "vestry:canonical-chat-hardcut:v1",
                 ),
                 timeout=_HARD_CUT_LOCK_TIMEOUT_SECONDS,
@@ -597,19 +645,18 @@ async def migrate_legacy_chat_hardcut(memory: RuntimeStore) -> bool:
             raise RuntimeError(
                 "timed out waiting for canonical chat migration ownership"
             ) from exc
-        try:
-            if not await _legacy_schema_present(lock_conn):
-                return False
-            await _materialize_legacy_turns(memory)
-            await _project_canonical_records(memory)
-            await _materialize_legacy_fork_snapshots(memory)
-            await _validate_and_drop_legacy_schema(memory)
-            return True
-        finally:
-            await lock_conn.execute(
-                "SELECT pg_advisory_unlock(hashtextextended($1, 0))",
-                "vestry:canonical-chat-hardcut:v1",
-            )
+        if not await _legacy_schema_present(lock_conn):
+            return False
+        await lock_conn.execute(
+            "LOCK TABLE chat_run_events, chat_turns, rag_session_meta, "
+            "rag_conversations, rag_intent_checkpoints "
+            "IN SHARE ROW EXCLUSIVE MODE"
+        )
+        await _materialize_legacy_turns(bound)
+        await _project_canonical_records(bound)
+        await _materialize_legacy_fork_snapshots(bound)
+        await _validate_and_drop_legacy_schema(bound)
+        return True
 
 
 async def migrate_canonical_replay_order(memory: RuntimeStore) -> bool:

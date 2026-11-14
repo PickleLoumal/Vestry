@@ -91,6 +91,10 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
     calls: list[str] = []
 
     class Connection:
+        @asynccontextmanager
+        async def transaction(self):
+            yield
+
         async def execute(self, sql: str) -> None:
             from vestry import notifications
 
@@ -181,7 +185,7 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
         goal_automation,
     )
 
-    for version in (11, 12, 13, 14):
+    for version in (11, 12, 13, 14, 15, 16):
         async def migrate(_memory, version=version):
             calls.append(f"loop_state_v{version}")
             return True
@@ -193,6 +197,25 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
     async def native_memory(_memory):
         calls.append("memory_v2")
     monkeypatch.setattr(memory_v2_migration, "migrate_memory_v2", native_memory)
+
+    from vestry.infrastructure.runtime_store import (
+        response_history_records,
+        vql_observation_migration,
+    )
+
+    async def response_history(_conn):
+        calls.append("response_history")
+
+    async def vql_observations(_conn):
+        calls.append("vql_observations")
+        return 0
+
+    monkeypatch.setattr(
+        response_history_records, "migrate_response_histories", response_history
+    )
+    monkeypatch.setattr(
+        vql_observation_migration, "migrate_vql_observations", vql_observations
+    )
 
     await memory.initialize()
 
@@ -209,9 +232,13 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
         "loop_state_v12",
         "loop_state_v13",
         "loop_state_v14",
+        "loop_state_v15",
+        "loop_state_v16",
         "goal_automation",
         "memory_v2",
         "notifications",
+        "response_history",
+        "vql_observations",
     ]
 
 
