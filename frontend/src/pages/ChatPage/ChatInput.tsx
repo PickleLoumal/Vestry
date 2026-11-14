@@ -267,6 +267,11 @@ export const ChatInput = memo(function ChatInput({
     const payload = payloadRef.current
     const q = String(payload.query ?? '')
     if (q.trim() || (payload.images?.length ?? 0) > 0 || (payload.files?.length ?? 0) > 0) {
+      // The page owns edit admission and consumes this draft only on success.
+      if (isEditingMessage) {
+        handleSend(payload)
+        return
+      }
       payloadRef.current = { query: '', mentions: EMPTY_MENTIONS, images: [] }
       setComposerInput('')
       setComposerMentions(EMPTY_MENTIONS)
@@ -277,7 +282,7 @@ export const ChatInput = memo(function ChatInput({
       setMentions(EMPTY_MENTIONS)
       handleSend(payload)
     }
-  }, [handleSend, isUploading, sendDisabled, setInput, setMentions])
+  }, [handleSend, isEditingMessage, isUploading, sendDisabled, setInput, setMentions])
 
   const handleSendClick = submitCurrentPayload
   const handleComposerSend = submitCurrentPayload

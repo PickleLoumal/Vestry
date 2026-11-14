@@ -18,7 +18,6 @@ interface UseAgentAnalyzeStreamOptions {
   sessionId: string
   currentRoute?: string | null
   modelPreference: string
-  onThreadForked: (threadId: string) => void
 }
 
 interface UseAgentAnalyzeStreamResult {
@@ -26,8 +25,8 @@ interface UseAgentAnalyzeStreamResult {
   interruptActiveRun: () => Promise<void>
   handleFollowUp: (action: SuggestedAction) => Promise<void>
   handleSend: (payload?: ChatTurnSendPayload) => Promise<void>
-  handleEditMessage: (messageId: number, newContent: string) => Promise<void>
-  handleRegenerate: (messageId: number) => Promise<void>
+  handleEditMessage: (messageId: number, newContent: string) => Promise<string | null>
+  handleRegenerate: (messageId: number) => Promise<string | null>
   handleToolPermissionDecision: (
     messageId: number,
     permission: ToolPermissionState,
@@ -75,7 +74,6 @@ export function useAgentAnalyzeStream({
   sessionId,
   currentRoute,
   modelPreference,
-  onThreadForked,
 }: UseAgentAnalyzeStreamOptions): UseAgentAnalyzeStreamResult {
   // Session binding (connect / replay) is owned by the controller — it knows
   // fresh-vs-restore and `?new=1`. The hook only sends ops + drives the store.
@@ -146,7 +144,7 @@ export function useAgentAnalyzeStream({
       const target = targetIndex >= 0 ? chatHistory[targetIndex] : undefined
       const query = newContent.trim()
       if (!target?.interactionId || !query) {
-        return
+        return null
       }
 
       const selectedModel = getModelById(modelPreference)
@@ -162,24 +160,10 @@ export function useAgentAnalyzeStream({
         effort: codexEffort(modelPreference),
         currentRoute,
       })
-      if (outcome === 'failed') throw new Error('Could not submit the edited message')
-      // The owner replays the fork before accepting input. Keep the source and
-      // its draft visible until that boundary succeeds, as with side chats.
-      setInput('')
-      setMentions([])
-      onThreadForked(forkedThreadId)
+      if (outcome !== 'start') throw new Error('Could not submit the edited message')
+      return forkedThreadId
     },
-    [
-      currentRoute,
-      modelPreference,
-      forkThread,
-      onThreadForked,
-      readMessages,
-      submitTurn,
-      sessionId,
-      setInput,
-      setMentions,
-    ]
+    [currentRoute, modelPreference, forkThread, readMessages, submitTurn, sessionId]
   )
 
   const handleRegenerate = useCallback(
@@ -190,13 +174,13 @@ export function useAgentAnalyzeStream({
       )
       const target = targetIndex >= 0 ? chatHistory[targetIndex] : undefined
       if (!target?.interactionId) {
-        return
+        return null
       }
 
       const sourceAutomationId = automationIdFromAttemptSession(sessionId)
       if (sourceAutomationId) {
         await queueAutomationRerun(sourceAutomationId)
-        return
+        return null
       }
 
       let userIndex = targetIndex - 1
@@ -205,14 +189,13 @@ export function useAgentAnalyzeStream({
       }
       const userMessage = userIndex >= 0 ? chatHistory[userIndex] : undefined
       if (!userMessage) {
-        return
+        return null
       }
 
       const selectedModel = getModelById(modelPreference)
       const requestId = crypto.randomUUID()
       const forkedThreadId = await forkThread(sessionId, target.interactionId)
-      onThreadForked(forkedThreadId)
-      await submitTurn(forkedThreadId, {
+      const outcome = await submitTurn(forkedThreadId, {
         clientUserMessageId: requestId,
         query: userMessage.content,
         mentions: userMessage.mentions ?? [],
@@ -222,15 +205,22 @@ export function useAgentAnalyzeStream({
         effort: codexEffort(modelPreference),
         currentRoute,
       })
+      if (outcome !== 'start') throw new Error('Could not regenerate the answer')
+      return forkedThreadId
     },
-    [currentRoute, forkThread, modelPreference, onThreadForked, readMessages, sessionId, submitTurn]
+    [currentRoute, forkThread, modelPreference, readMessages, sessionId, submitTurn]
   )
 
   // VES-168 B4: the run is long-lived, so the in-process permission waiter is
   // always present. Resolving is one correlated request — the same live
   // turn resumes and keeps streaming into the resident ingest; no re-run.
   const handleToolPermissionDecision = useCallback(
-    async (_messageId: number, permission: ToolPermissionState, approved: boolean, answers?: Record<string, string>) => {
+    async (
+      _messageId: number,
+      permission: ToolPermissionState,
+      approved: boolean,
+      answers?: Record<string, string>
+    ) => {
       await sendToolPermission({
         callId: permission.callId,
         approved,

@@ -12,7 +12,16 @@ import type { SessionReadStateResponse } from '@/shared/api/generated/model'
 import { ChatWsRequestError } from '@/shared/api/ws'
 import { CHAT_DRAFT_STORAGE_PREFIX } from '@/shared/userStorage'
 import { useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  type Dispatch,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { migrateStoredDeepSeekModelPreference } from './chatModelPreferenceMigration'
@@ -191,16 +200,35 @@ export function useChatPageController({
     [userId]
   )
 
-  const [input, setInput] = useState('')
+  const forkOperation = useRef({
+    revision: 0,
+    pendingRevision: -1,
+    key: '',
+    pending: null as Promise<void> | null,
+  })
+  const [input, updateInput] = useState('')
+  const setInput = useCallback<Dispatch<SetStateAction<string>>>((value) => {
+    forkOperation.current.revision += 1
+    updateInput(value)
+  }, [])
   const [mentions, setMentions] = useState<ChatMention[]>([])
   const [editingMessageDraft, setEditingMessageDraft] = useState<EditingMessageDraft | null>(null)
   const [queuedEditDraft, setQueuedEditDraft] = useState<QueuedEditDraft | null>(null)
   const [composerFocusKey, setComposerFocusKey] = useState(0)
   const setComposerMentions = useCallback((nextMentions: ChatMention[]) => {
+    forkOperation.current.revision += 1
     setMentions((currentMentions) =>
       chatMentionsEqual(currentMentions, nextMentions) ? currentMentions : nextMentions
     )
   }, [])
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Auth changes invalidate pending fork completions.
+  useEffect(
+    () => () => {
+      forkOperation.current.revision += 1
+    },
+    [userId]
+  )
 
   const [modelPreference, setModelPreference] = useState<string>(() => {
     const stored = migrateStoredDeepSeekModelPreference({
@@ -329,6 +357,7 @@ export function useChatPageController({
       restoreQueuedTurn,
       sessionId,
       setComposerMentions,
+      setInput,
       turnQueue,
     ]
   )
@@ -347,6 +376,7 @@ export function useChatPageController({
 
   const setActiveSession = useCallback(
     (id: string) => {
+      forkOperation.current.revision += 1
       setSessionId(id)
       if (!fixedSessionId) setStorageItem(activeSessionStorageKey, id)
     },
@@ -380,7 +410,7 @@ export function useChatPageController({
       setMentions([])
     }
     return flush
-  }, [sessionId, userId])
+  }, [sessionId, setInput, userId])
 
   useEffect(() => {
     // The restore effect has just changed ownership; this render still carries
@@ -441,7 +471,7 @@ export function useChatPageController({
     handleSend: runSend,
     handleFollowUp,
     handleEditMessage: runEditMessage,
-    handleRegenerate,
+    handleRegenerate: runRegenerate,
     handleToolPermissionDecision,
     handleAskUserQuestionSubmit,
   } = useAgentAnalyzeStream({
@@ -452,7 +482,6 @@ export function useChatPageController({
     sessionId,
     currentRoute: location.pathname,
     modelPreference,
-    onThreadForked: handleThreadForked,
   })
 
   const {
@@ -499,7 +528,7 @@ export function useChatPageController({
     setEditingMessageDraft(null)
     setActiveSession(nextSessionId)
     bindSession(nextSessionId, { fresh: !stored })
-  }, [activeSessionStorageKey, bindSession, fixedSessionId, setActiveSession, userId])
+  }, [activeSessionStorageKey, bindSession, fixedSessionId, setActiveSession, setInput, userId])
 
   // Initial bind (once). Restore an existing session (cold replay) or start a
   // fresh one (?new=1 or no stored session).
@@ -550,6 +579,7 @@ export function useChatPageController({
     setActiveSession,
     setComposerMentions,
     fixedSessionId,
+    setInput,
   ])
 
   // Legacy "New session" deep-link (?new=1). Older product surfaces can invoke
@@ -594,6 +624,7 @@ export function useChatPageController({
     setComposerMentions,
     fixedSessionId,
     userId,
+    setInput,
   ])
 
   // Persist the exact sequence of the latest rendered attention record. The
@@ -687,7 +718,7 @@ export function useChatPageController({
       })
       setComposerFocusKey((prev) => prev + 1)
     },
-    [queuedEditDraft, readMessages, restoreQueuedTurn, setComposerMentions]
+    [queuedEditDraft, readMessages, restoreQueuedTurn, setComposerMentions, setInput]
   )
 
   const handleCancelMessageEdit = useCallback(() => {
@@ -699,7 +730,7 @@ export function useChatPageController({
     setEditingMessageDraft(null)
     setInput('')
     setComposerMentions([])
-  }, [queuedEditDraft, restoreQueuedTurn, setComposerMentions])
+  }, [queuedEditDraft, restoreQueuedTurn, setComposerMentions, setInput])
 
   const submitQueuedEdit = useCallback(
     async (draft: QueuedEditDraft, query: string, queryMentions: ChatMention[]): Promise<void> => {
@@ -735,9 +766,71 @@ export function useChatPageController({
       restoreQueuedTurn,
       sessionId,
       setComposerMentions,
+      setInput,
       submitTurn,
       turnQueue,
     ]
+  )
+
+  const submitFork = useCallback(
+    (
+      key: string,
+      start: () => Promise<string | null>,
+      consumeEdit: boolean,
+      errorTitle: string
+    ): Promise<void> => {
+      const operation = forkOperation.current
+      if (
+        operation.pending &&
+        operation.key === key &&
+        operation.pendingRevision === operation.revision
+      )
+        return operation.pending
+      const revision = ++operation.revision
+      const pending = Promise.resolve()
+        .then(start)
+        .then((threadId) => {
+          if (!threadId || operation.revision !== revision) return
+          if (consumeEdit) {
+            // Session-switch cleanup must not flush the pre-submit draft back over
+            // the consumed value while React batches these state changes.
+            pendingDraftSave.current = null
+            setStorageItem(
+              draftStorageKey(sessionId, userId),
+              JSON.stringify({ input: '', mentions: [] })
+            )
+            setInput('')
+            setComposerMentions([])
+            setEditingMessageDraft(null)
+          }
+          handleThreadForked(threadId)
+        })
+        .catch((error: unknown) => {
+          if (operation.revision !== revision) return
+          toast.error(errorTitle, {
+            description: error instanceof Error ? error.message : 'Please try again.',
+          })
+        })
+        .finally(() => {
+          if (operation.pending === pending) operation.pending = null
+        })
+      operation.key = key
+      operation.pendingRevision = revision
+      operation.pending = pending
+      return pending
+    },
+    [handleThreadForked, sessionId, setComposerMentions, setInput, userId]
+  )
+
+  const handleRegenerate = useCallback(
+    (messageId: number) =>
+      submitFork(
+        `regenerate:${messageId}`,
+        () => runRegenerate(messageId),
+        false,
+        'Could not regenerate the answer'
+      ),
+    [runRegenerate, submitFork]
   )
 
   const handleSend = useCallback(
@@ -758,14 +851,12 @@ export function useChatPageController({
         return
       }
       const targetMessageId = editingMessageDraft.messageId
-      try {
-        await runEditMessage(targetMessageId, query)
-        setEditingMessageDraft(null)
-      } catch (error) {
-        toast.error('Could not send edited message', {
-          description: error instanceof Error ? error.message : 'Your edit is still available.',
-        })
-      }
+      await submitFork(
+        `edit:${targetMessageId}:${query}`,
+        () => runEditMessage(targetMessageId, query),
+        true,
+        'Could not send edited message'
+      )
     },
     [
       editingMessageDraft,
@@ -774,6 +865,7 @@ export function useChatPageController({
       queuedEditDraft,
       runEditMessage,
       runSend,
+      submitFork,
       submitQueuedEdit,
     ]
   )
@@ -886,7 +978,7 @@ export function useChatPageController({
     setInput('')
     setComposerMentions([])
     setEditingMessageDraft(null)
-  }, [bindSession, setActiveSession, setComposerMentions])
+  }, [bindSession, setActiveSession, setComposerMentions, setInput])
 
   const handleSessionDeleted = useCallback(
     (deletedId: string) => {
@@ -901,7 +993,7 @@ export function useChatPageController({
       setEditingMessageDraft(null)
       setSessionRefreshTrigger((prev) => prev + 1)
     },
-    [sessionId, bindSession, setActiveSession, setComposerMentions]
+    [sessionId, bindSession, setActiveSession, setComposerMentions, setInput]
   )
 
   const applyProposalGroupFromApi = useCallback(

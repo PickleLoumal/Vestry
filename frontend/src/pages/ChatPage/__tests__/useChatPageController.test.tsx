@@ -14,7 +14,15 @@ import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming
 import type { CanonicalChatNotification } from '@/shared/api/ws'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, renderHook, waitFor } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -140,7 +148,10 @@ const wsMocks = vi.hoisted(() => {
     setHandlers(handlers: Record<string, (...args: unknown[]) => void>) {
       this.handlers = handlers
     }
-    connect = vi.fn(async () => {})
+    sessionId = 's'
+    connect = vi.fn(async (sessionId: string, _afterSeq?: number) => {
+      this.sessionId = sessionId
+    })
     close = vi.fn()
     send = vi.fn()
     request = vi.fn(async (request: Record<string, unknown>) => {
@@ -172,7 +183,7 @@ const wsMocks = vi.hoisted(() => {
       this.handlers.onCanonicalNotification?.(message, globalSeq)
     }
     replayComplete(seq = 0) {
-      this.handlers.onReplayComplete?.(seq)
+      return this.handlers.onReplayComplete?.(seq)
     }
   }
   return { FakeChatWsClient }
@@ -188,7 +199,7 @@ vi.mock('@/shared/api/ws', () => ({
 }))
 
 // Imported after the ws mock so the provider picks up the fake client.
-import { ChatStreamProvider } from '@/components/chat/ChatStreamProvider'
+import { ChatStreamProvider, useChatStream } from '@/components/chat/ChatStreamProvider'
 
 const env = (event: RuntimeStreamEvent, globalSeq = 2): RuntimeEnvelope => ({ globalSeq, event })
 
@@ -247,7 +258,7 @@ const agentItemCompleted = (runId: string, text: string): CanonicalChatNotificat
 })
 
 const answerDocument = (runId: string, text: string): RuntimeStreamEvent => {
-  const answer = attributedAnswerFixture(text, { runId, sessionId: 's' })
+  const answer = attributedAnswerFixture(text, { runId, sessionId: client()?.sessionId ?? 's' })
   return {
     event: 'answer_document',
     run_id: runId,
@@ -354,6 +365,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   })
 
   afterEach(() => {
+    cleanup()
     vi.useRealTimers()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
@@ -365,7 +377,9 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     const sessionId = result.current.sessionId
     act(() => result.current.setInput('unfinished navigation draft'))
     unmount()
-    const draft = Object.entries(storage).find(([key]) => key.includes(sessionId) && key.includes('draft'))
+    const draft = Object.entries(storage).find(
+      ([key]) => key.includes(sessionId) && key.includes('draft')
+    )
     expect(draft).toBeDefined()
     expect(JSON.parse(draft![1]).input).toBe('unfinished navigation draft')
   })
@@ -375,11 +389,16 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     const { result, unmount } = renderHook(() => useChatPageController(), { wrapper })
     const outgoing = result.current.sessionId
     act(() => result.current.setInput('outgoing draft'))
-    await act(async () => { await result.current.handleSessionSelect('another-session') })
+    await act(async () => {
+      await result.current.handleSessionSelect('another-session')
+    })
     expect(result.current.input).toBe('')
     act(() => result.current.setInput('incoming draft'))
     unmount()
-    const read = (id: string) => JSON.parse(Object.entries(storage).find(([key]) => key.includes(id) && key.includes('draft'))![1]).input
+    const read = (id: string) =>
+      JSON.parse(
+        Object.entries(storage).find(([key]) => key.includes(id) && key.includes('draft'))![1]
+      ).input
     expect(read(outgoing)).toBe('outgoing draft')
     expect(read('another-session')).toBe('incoming draft')
   })
@@ -533,7 +552,9 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   })
 
   it.each([
-    ['goal', 'Goal'], ['pdf', 'PDF'], ['spreadsheets', 'Spreadsheets'],
+    ['goal', 'Goal'],
+    ['pdf', 'PDF'],
+    ['spreadsheets', 'Spreadsheets'],
   ])('restores %s as a typed plugin mention from its prompt', async (pluginId, name) => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'old-session'
     const prefill = `@${name} Help me with this file`
@@ -694,7 +715,9 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       await waitFor(() => expect(result.current.chatHistory).toHaveLength(2))
       const messageId = result.current.chatHistory[1].id
       let finish!: (completed: boolean) => void
-      const animationComplete = new Promise<boolean>((resolve) => { finish = resolve })
+      const animationComplete = new Promise<boolean>((resolve) => {
+        finish = resolve
+      })
       let submission!: Promise<void>
       await act(async () => {
         submission = result.current.handleMessageFeedback(messageId, 'down', animationComplete)
@@ -757,7 +780,9 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     await waitFor(() => {
       expect(client()?.connect).toHaveBeenCalledWith('read-live-session', expect.any(Number))
     })
-    act(() => client()?.replayComplete(0))
+    await act(async () => {
+      await client()?.replayComplete(0)
+    })
 
     const permissionRequest = {
       event: 'tool_permission_request',
@@ -772,7 +797,11 @@ describe('useChatPageController (event-sourced subscriber)', () => {
 
     act(() => {
       client()?.emitCanonical(turnStarted('read-live-run'), 2200)
+      client()?.emitCanonical(userItemStarted('read-live-run', 'Bind this account'), 2201)
       client()?.emitSidecar(env(permissionRequest, 2305))
+      client()?.emitCanonical(agentItemStarted('read-live-run'), 3100)
+      client()?.emitCanonical(agentItemCompleted('read-live-run', 'Approved'), 3101)
+      client()?.emitSidecar(env(answerDocument('read-live-run', 'Approved'), 3102))
       client()?.emitCanonical(turnCompleted('read-live-run'), 3196)
     })
 
@@ -987,4 +1016,252 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     const { result } = renderHook(() => useChatPageController(), { wrapper })
     expect(result.current).not.toHaveProperty('handleApprovalDecision')
   })
+  const prepareForkEdit = async () => {
+    const { useChatPageController } = await import('@/pages/ChatPage/useChatPageController')
+    const { ChatInput } = await import('@/pages/ChatPage/ChatInput')
+    const { chatPageActions } = await import('@/pages/ChatPage/chatPageReducer')
+    let page: ReturnType<typeof useChatPageController>
+    let stream: ReturnType<typeof useChatStream>
+    function Harness() {
+      page = useChatPageController()
+      stream = useChatStream()
+      return (
+        <>
+          <output data-testid="page-value">{page.input}</output>
+          <ChatInput
+            input={page.input}
+            setInput={page.setInput}
+            mentions={page.mentions}
+            setMentions={page.setMentions}
+            isEditingMessage={page.isEditingMessage}
+            isProcessing={page.isProcessing}
+            sendDisabled={Boolean(page.sessionHistoryError)}
+            handleSend={page.handleSend}
+            model="glm-5.2-effort-high"
+            onModelChange={vi.fn()}
+          />
+        </>
+      )
+    }
+    render(<Harness />, { wrapper })
+    await waitFor(() => expect(client()).not.toBeNull())
+    await act(async () => {
+      client()!.replayComplete()
+    })
+    const source = page!.sessionId
+    act(() =>
+      stream!.store.dispatch(
+        source,
+        chatPageActions.replaceHistory([
+          {
+            id: 1,
+            role: 'user',
+            content: 'original request',
+            interactionId: 'turn-1',
+            mentions: [],
+            time: '12:00',
+          },
+          { id: 2, role: 'strategist', content: 'answer', interactionId: 'turn-1', time: '12:00' },
+        ])
+      )
+    )
+    act(() => page!.handleEditMessage(1))
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'edited request' } })
+    const sourceClient = client()!
+    const original = sourceClient.request.getMockImplementation()!
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    sourceClient.request.mockImplementation(async (request) => {
+      if (request.method === 'thread/fork') {
+        await gate
+        return { thread: { id: 'review-fork' } }
+      }
+      return original(request)
+    })
+    return { getPage: () => page!, getStream: () => stream!, source, sourceClient, release }
+  }
+
+  async function completeFork(h: Awaited<ReturnType<typeof prepareForkEdit>>) {
+    h.release()
+    await waitFor(() =>
+      expect(
+        client()!.connect.mock.calls.some((call: unknown[]) => call[0] === 'review-fork')
+      ).toBe(true)
+    )
+    await act(async () => {
+      client()!.replayComplete()
+    })
+    await waitFor(() =>
+      expect(client()!.send.mock.calls.some((call) => call[0].method === 'turn/start')).toBe(true)
+    )
+    await act(async () => {})
+  }
+
+  it('preserves the submitted edit through the real composer when fork transport fails', async () => {
+    const h = await prepareForkEdit()
+    h.sourceClient.request.mockRejectedValueOnce(new Error('synthetic fork failure'))
+    fireEvent.click(screen.getByRole('button', { name: 'Review send' }))
+    await waitFor(() => expect(h.sourceClient.request).toHaveBeenCalled())
+    await act(async () => {})
+    expect(h.getPage().sessionId).toBe(h.source)
+    expect(h.getPage().isEditingMessage).toBe(true)
+    expect(h.getPage().input).toBe('edited request')
+  }, 20000)
+
+  it.each(['replay', 'admission'])(
+    'preserves the submitted edit when fork %s fails',
+    async (stage) => {
+      const h = await prepareForkEdit()
+      fireEvent.click(screen.getByRole('button', { name: 'Review send' }))
+      h.release()
+      await waitFor(() => expect(client()).not.toBe(h.sourceClient))
+      if (stage === 'replay') {
+        await act(async () => {
+          client()!.handlers.onBootstrapError?.(new Error('synthetic replay failure'), false)
+        })
+      } else {
+        client()!.request.mockRejectedValueOnce(new Error('synthetic admission failure'))
+        await act(async () => {
+          client()!.replayComplete()
+        })
+      }
+      await act(async () => {})
+      expect(h.getPage().sessionId).toBe(h.source)
+      expect(h.getPage().input).toBe('edited request')
+      expect(h.getPage().isEditingMessage).toBe(true)
+    }
+  )
+
+  it('does not consume a newer edit when an earlier request finishes', async () => {
+    const h = await prepareForkEdit()
+    fireEvent.click(screen.getByRole('button', { name: 'Review send' }))
+    await waitFor(() => expect(h.sourceClient.request).toHaveBeenCalled())
+    act(() => {
+      h.getPage().handleCancelMessageEdit()
+      h.getPage().handleEditMessage(1)
+    })
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'newer edit' } })
+    await completeFork(h)
+    expect(h.getPage().sessionId).toBe(h.source)
+    expect(h.getPage().input).toBe('newer edit')
+    expect(h.getPage().isEditingMessage).toBe(true)
+  })
+
+  it('does not navigate or clear a draft after the user switches conversations', async () => {
+    const h = await prepareForkEdit()
+    fireEvent.click(screen.getByRole('button', { name: 'Review send' }))
+    await waitFor(() => expect(h.sourceClient.request).toHaveBeenCalled())
+    await act(async () => {
+      await h.getPage().handleSessionSelect('another-thread')
+    })
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'new conversation draft' } })
+    await completeFork(h)
+    expect(h.getPage().sessionId).toBe('another-thread')
+    expect(h.getPage().input).toBe('new conversation draft')
+  })
+
+  it('admits repeated clicks once and consumes only the successful edit', async () => {
+    const h = await prepareForkEdit()
+    fireEvent.click(screen.getByRole('button', { name: 'Review send' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Review send' }))
+    await waitFor(() => expect(h.sourceClient.request).toHaveBeenCalledTimes(1))
+    expect(h.getPage().input).toBe('edited request')
+    await completeFork(h)
+    expect(
+      h.sourceClient.request.mock.calls.filter((call) => call[0].method === 'thread/fork')
+    ).toHaveLength(1)
+    expect(h.getPage().sessionId).toBe('review-fork')
+    expect(h.getPage().isEditingMessage).toBe(false)
+    const draft = Object.entries(storage).find(
+      ([key]) => key.includes(h.source) && key.includes('draft')
+    )
+    expect(JSON.parse(draft![1]).input).toBe('')
+  })
+
+  it('retries the same preserved edit after a failed fork', async () => {
+    const h = await prepareForkEdit()
+    h.sourceClient.request.mockRejectedValueOnce(new Error('synthetic fork failure'))
+    await act(async () => {
+      await h.getPage().handleSend()
+    })
+    expect(h.getPage().input).toBe('edited request')
+    fireEvent.click(screen.getByRole('button', { name: 'Review send' }))
+    await completeFork(h)
+    expect(h.getPage().sessionId).toBe('review-fork')
+    expect(
+      h.sourceClient.request.mock.calls.filter((call) => call[0].method === 'thread/fork')
+    ).toHaveLength(2)
+  })
+
+  it('keeps the newer fork selected when two edits complete in reverse order', async () => {
+    const h = await prepareForkEdit()
+    fireEvent.click(screen.getByRole('button', { name: 'Review send' }))
+    await waitFor(() => expect(h.sourceClient.request).toHaveBeenCalledTimes(1))
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'second edit' } })
+    h.sourceClient.request.mockResolvedValueOnce({ thread: { id: 'newer-fork' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Review send' }))
+    await waitFor(() => expect(client()!.sessionId).toBe('newer-fork'))
+    await act(async () => {
+      client()!.replayComplete()
+    })
+    await waitFor(() => expect(h.getPage().sessionId).toBe('newer-fork'))
+    act(() => h.getPage().setInput('draft in newer fork'))
+    await completeFork(h)
+    expect(h.getPage().sessionId).toBe('newer-fork')
+    expect(h.getPage().input).toBe('draft in newer fork')
+  })
+
+  it.each(['replay', 'admission'])(
+    'regeneration leaves the source selected when %s fails',
+    async (stage) => {
+      const h = await prepareForkEdit()
+      let pending!: Promise<void>
+      act(() => {
+        pending = h.getPage().handleRegenerate(2)
+      })
+      h.release()
+      await waitFor(() => expect(client()).not.toBe(h.sourceClient))
+      expect(h.getPage().sessionId).toBe(h.source)
+      if (stage === 'replay') {
+        await act(async () => {
+          client()!.handlers.onBootstrapError?.(new Error('synthetic replay failure'), false)
+        })
+      } else {
+        client()!.request.mockRejectedValueOnce(new Error('synthetic admission failure'))
+        await act(async () => {
+          client()!.replayComplete()
+        })
+      }
+      await act(async () => {
+        await pending
+      })
+      expect(h.getPage().sessionId).toBe(h.source)
+      expect(h.getPage().input).toBe('edited request')
+    }
+  )
 })
+
+vi.mock('@/pages/ChatPage/ChatModelEffortPicker', () => ({ ChatModelEffortPicker: () => null }))
+vi.mock('@/pages/ChatPage/mentions/ChatComposer', () => ({
+  ChatComposer: ({
+    input,
+    onPayloadChange,
+    onSend,
+  }: {
+    input: string
+    onPayloadChange: (payload: { query: string; mentions: [] }) => void
+    onSend: () => void
+  }) => (
+    <>
+      <input
+        value={input}
+        onChange={(event) => onPayloadChange({ query: event.target.value, mentions: [] })}
+      />
+      <button type="button" onClick={onSend}>
+        Review send
+      </button>
+    </>
+  ),
+}))

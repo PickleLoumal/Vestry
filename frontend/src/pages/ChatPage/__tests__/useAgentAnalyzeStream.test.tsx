@@ -154,7 +154,6 @@ interface HarnessOptions {
 
 const setInput = vi.fn()
 const setMentions = vi.fn()
-const onThreadForked = vi.fn()
 
 class TestBroadcastChannel {
   onmessage: ((event: MessageEvent) => void) | null = null
@@ -181,10 +180,6 @@ function useHarness(options: HarnessOptions = {}) {
     sessionId,
     currentRoute: options.currentRoute,
     modelPreference: options.modelPreference ?? 'reasoning',
-    onThreadForked: (threadId) => {
-      onThreadForked(threadId)
-      stream.connect(threadId)
-    },
   })
   return { stream, analyze }
 }
@@ -243,7 +238,6 @@ describe('useAgentAnalyzeStream — send', () => {
     wsMocks.FakeChatWsClient.latest = null
     setInput.mockClear()
     setMentions.mockClear()
-    onThreadForked.mockClear()
     automationApiMocks.runAutomationNow.mockClear()
   })
 
@@ -426,7 +420,6 @@ describe('useAgentAnalyzeStream — edit & regenerate', () => {
     wsMocks.FakeChatWsClient.turnStartError = null
     setInput.mockClear()
     setMentions.mockClear()
-    onThreadForked.mockClear()
     automationApiMocks.runAutomationNow.mockClear()
   })
 
@@ -453,7 +446,6 @@ describe('useAgentAnalyzeStream — edit & regenerate', () => {
       await expect(result.current.analyze.handleEditMessage(3, 'edited prompt')).rejects.toThrow()
     })
 
-    expect(onThreadForked).not.toHaveBeenCalled()
     expect(setInput).not.toHaveBeenCalled()
     expect(setMentions).not.toHaveBeenCalled()
     expect(result.current.stream.store.getSnapshot(SESSION_ID).messages).toEqual(history)
@@ -472,7 +464,9 @@ describe('useAgentAnalyzeStream — edit & regenerate', () => {
     const sourceClient = wsMocks.FakeChatWsClient.latest
 
     await act(async () => {
-      await result.current.analyze.handleEditMessage(1, 'edited prompt')
+      await expect(result.current.analyze.handleEditMessage(1, 'edited prompt')).resolves.toBe(
+        'thread-fork'
+      )
     })
     await waitFor(() => {
       expect(wsMocks.FakeChatWsClient.latest?.connect).toHaveBeenCalledWith('thread-fork', 0)
@@ -494,7 +488,7 @@ describe('useAgentAnalyzeStream — edit & regenerate', () => {
         input: [{ type: 'text', text: 'edited prompt' }],
       },
     })
-    expect(onThreadForked).toHaveBeenCalledWith('thread-fork')
+    expect(setInput).not.toHaveBeenCalled()
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0))
     })
@@ -569,7 +563,6 @@ describe('useAgentAnalyzeStream — edit & regenerate', () => {
     expect(wsMocks.FakeChatWsClient.latest?.send).not.toHaveBeenCalledWith(
       expect.objectContaining({ method: 'thread/fork' })
     )
-    expect(onThreadForked).not.toHaveBeenCalled()
   })
 })
 
