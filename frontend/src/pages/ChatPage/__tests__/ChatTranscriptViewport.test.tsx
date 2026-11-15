@@ -248,3 +248,93 @@ describe('measured transcript window', () => {
     expect(viewport.getVisibleTurns().has(10)).toBe(true)
   })
 })
+
+it('does not revisit 20,000 historical heights when the streaming tail grows', () => {
+  const viewport = new ChatTranscriptViewport()
+  let historicalHeightReads = 0
+  const rows = entries(20000)
+  for (const row of rows) {
+    Object.defineProperty(row, 'estimatedHeight', {
+      get: () => {
+        historicalHeightReads++
+        return 240
+      },
+    })
+  }
+  rows.at(-1)!.retained = true
+  const { container } = render(<Transcript viewport={viewport} rows={rows} />)
+  const cell = container.querySelector('[data-chat-layout-id="19999"]')!
+  const previous = viewport.getWindow()
+  historicalHeightReads = 0
+  for (let update = 1; update <= 20; update++) {
+    act(() =>
+      resize(
+        [
+          {
+            target: cell,
+            borderBoxSize: [{ blockSize: 240 + update }],
+            contentRect: box(0, 240 + update),
+          } as unknown as ResizeObserverEntry,
+        ],
+        {} as ResizeObserver
+      )
+    )
+  }
+  expect(historicalHeightReads).toBe(0)
+  expect(previous.totalHeight).toBe(20000 * 240)
+  expect(previous.cells.find((cell) => cell.entry.id === 19999)?.height).toBe(240)
+  expect(viewport.getWindow().totalHeight).toBe(20000 * 240 + 20)
+  expect(viewport.getWindow().cells.find((cell) => cell.entry.id === 19999)?.height).toBe(260)
+  expect(mounted(container).length).toBeLessThan(12)
+})
+
+it('recomputes from the earliest changed cell regardless of observer ordering', () => {
+  const viewport = new ChatTranscriptViewport()
+  const { container } = render(<Transcript viewport={viewport} rows={entries(100)} />)
+  const scroll = container.querySelector<HTMLElement>('[data-scroll]')!
+  scrollTo(scroll, 10 * 240 + 23)
+  const before = viewport.getWindow()
+  act(() =>
+    resize(
+      [10, 8].map(
+        (id) =>
+          ({
+            target: container.querySelector(`[data-chat-layout-id="${id}"]`)!,
+            borderBoxSize: [{ blockSize: 480 }],
+            contentRect: box(0, 480),
+          }) as unknown as ResizeObserverEntry
+      ),
+      {} as ResizeObserver
+    )
+  )
+  expect(scroll.scrollTop).toBe(11 * 240 + 23)
+  expect(viewport.getVisibleTurns().has(10)).toBe(true)
+  expect(viewport.getWindow().totalHeight).toBe(102 * 240)
+  expect(before.cells.find((cell) => cell.entry.id === 10)?.height).toBe(240)
+})
+
+it('invalidates all measured geometry after a width change', () => {
+  const viewport = new ChatTranscriptViewport()
+  const rows = entries(100)
+  rows.at(-1)!.retained = true
+  const { container } = render(<Transcript viewport={viewport} rows={rows} />)
+  const scroll = container.querySelector<HTMLElement>('[data-scroll]')!
+  const tail = container.querySelector('[data-chat-layout-id="99"]')!
+  act(() =>
+    resize(
+      [
+        {
+          target: tail,
+          borderBoxSize: [{ blockSize: 480 }],
+          contentRect: box(0, 480),
+        } as unknown as ResizeObserverEntry,
+      ],
+      {} as ResizeObserver
+    )
+  )
+  expect(viewport.getWindow().totalHeight).toBe(101 * 240)
+  Object.defineProperty(scroll, 'clientWidth', { value: 400, configurable: true })
+  act(() => resize([{ target: scroll } as ResizeObserverEntry], {} as ResizeObserver))
+  expect(viewport.getWindow().totalHeight).toBe(100 * 240)
+  expect(viewport.getWindow().cells.find((cell) => cell.entry.id === 99)?.height).toBe(240)
+})

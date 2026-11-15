@@ -15,20 +15,17 @@ export type ChatVirtualEntry = {
   estimatedHeight?: number
 }
 
+type WindowCell = {
+  entry: ChatVirtualEntry
+  index: number
+  offset: number
+  height: number
+}
 type WindowSnapshot = {
-  entries: readonly ChatVirtualEntry[]
-  indices: readonly number[]
-  offsets: readonly number[]
-  heights: readonly number[]
+  cells: readonly WindowCell[]
   totalHeight: number
 }
-const EMPTY_WINDOW: WindowSnapshot = {
-  entries: [],
-  indices: [],
-  offsets: [],
-  heights: [],
-  totalHeight: 0,
-}
+const EMPTY_WINDOW: WindowSnapshot = { cells: [], totalHeight: 0 }
 const OVERSCAN = 2
 
 /** First cell whose bottom is below the viewport's top. */
@@ -72,6 +69,11 @@ export class ChatTranscriptViewport {
   private listeners = new Set<() => void>()
   private observer: ResizeObserver | null = null
   private frame: number | null = null
+  // Geometry belongs to the viewport. React receives immutable mounted cells,
+  // so updating a trailing height need not copy all historical offsets.
+  private offsets: number[] = []
+  private heights: number[] = []
+  private totalHeight = 0
   private snapshot: WindowSnapshot = EMPTY_WINDOW
   private visibleTurns: ReadonlySet<number> = new Set()
   private anchor: { id: number; offset: number } | null = null
@@ -103,26 +105,28 @@ export class ChatTranscriptViewport {
     if (!scroll) return
     this.scrollWidth = scroll.clientWidth
     this.observer = new ResizeObserver((records) => {
-      let changed = false
+      let changedFrom = Number.POSITIVE_INFINITY
       for (const record of records) {
         if (record.target === this.scroll) {
           if (this.scrollWidth !== scroll.clientWidth) {
             this.scrollWidth = scroll.clientWidth
             this.measuredHeights.clear()
-            changed = true
+            changedFrom = 0
           }
           continue
         }
         const id = Number((record.target as HTMLElement).dataset.chatLayoutId)
+        const index = this.indexById.get(id)
+        if (index === undefined) continue
         const height = record.borderBoxSize?.[0]?.blockSize ?? record.contentRect.height
         if (height > 0 && this.measuredHeights.get(id) !== height) {
           this.measuredHeights.set(id, height)
-          changed = true
+          changedFrom = Math.min(changedFrom, index)
         }
       }
-      if (changed) {
+      if (changedFrom !== Number.POSITIVE_INFINITY) {
         this.captureAnchor()
-        this.rebuildLayout()
+        this.rebuildLayout(changedFrom)
       } else this.refreshWindow()
     })
     this.observer.observe(scroll)
@@ -154,17 +158,18 @@ export class ChatTranscriptViewport {
     this.rebuildLayout()
   }
 
-  private rebuildLayout() {
-    const offsets: number[] = []
-    const heights: number[] = []
-    let totalHeight = 0
-    for (const entry of this.entries) {
-      offsets.push(totalHeight)
+  private rebuildLayout(from = 0) {
+    let totalHeight = from > 0 ? this.offsets[from - 1] + this.heights[from - 1] : 0
+    this.offsets.length = this.entries.length
+    this.heights.length = this.entries.length
+    for (let index = from; index < this.entries.length; index++) {
+      const entry = this.entries[index]
+      this.offsets[index] = totalHeight
       const height = this.measuredHeights.get(entry.id) ?? entry.estimatedHeight ?? 240
-      heights.push(height)
+      this.heights[index] = height
       totalHeight += height
     }
-    this.snapshot = { ...this.snapshot, entries: this.entries, offsets, heights, totalHeight }
+    this.totalHeight = totalHeight
     this.refreshWindow(true)
   }
 
@@ -178,8 +183,8 @@ export class ChatTranscriptViewport {
   }
   private range() {
     return transcriptRange(
-      this.snapshot.offsets,
-      this.snapshot.heights,
+      this.offsets,
+      this.heights,
       Math.max(0, (this.scroll?.scrollTop ?? 0) - this.contentTop()),
       this.scroll?.clientHeight ?? 800
     )
@@ -244,10 +249,18 @@ export class ChatTranscriptViewport {
     if (visibilityChanged) this.visibleTurns = visibleTurns
     if (
       force ||
-      next.length !== this.snapshot.indices.length ||
-      next.some((index, position) => index !== this.snapshot.indices[position])
+      next.length !== this.snapshot.cells.length ||
+      next.some((index, position) => index !== this.snapshot.cells[position].index)
     ) {
-      this.snapshot = { ...this.snapshot, indices: next }
+      this.snapshot = {
+        totalHeight: this.totalHeight,
+        cells: next.map((index) => ({
+          entry: this.entries[index],
+          index,
+          offset: this.offsets[index],
+          height: this.heights[index],
+        })),
+      }
       this.publish()
     } else if (visibilityChanged) this.publish()
   }
@@ -269,8 +282,8 @@ export class ChatTranscriptViewport {
   captureAnchor = () => {
     if (this.anchor || !this.entries.length || !this.scroll) return
     const { start } = transcriptRange(
-      this.snapshot.offsets,
-      this.snapshot.heights,
+      this.offsets,
+      this.heights,
       Math.max(0, this.scroll.scrollTop - this.contentOffset),
       this.scroll.clientHeight
     )
@@ -278,7 +291,7 @@ export class ChatTranscriptViewport {
     if (entry)
       this.anchor = {
         id: entry.id,
-        offset: this.contentOffset + this.snapshot.offsets[start] - this.scroll.scrollTop,
+        offset: this.contentOffset + this.offsets[start] - this.scroll.scrollTop,
       }
   }
   restoreAnchor = () => {
@@ -288,7 +301,7 @@ export class ChatTranscriptViewport {
     if (!anchor || !this.scroll) return
     const index = this.indexById.get(anchor.id)
     if (index === undefined) return
-    const nextTop = this.contentOffset + this.snapshot.offsets[index] - anchor.offset
+    const nextTop = this.contentOffset + this.offsets[index] - anchor.offset
     if (Math.abs(nextTop - this.scroll.scrollTop) > 0.5) this.scroll.scrollTop = nextTop
     this.refreshWindow()
   }
@@ -342,10 +355,7 @@ export function ChatVirtualTranscript({
   useLayoutEffect(() => viewport.restoreAnchor(), [snapshot, viewport])
   const children: ReactNode[] = []
   let previousBottom = 0
-  for (const index of snapshot.indices) {
-    const entry = snapshot.entries[index]
-    if (!entry) continue
-    const top = snapshot.offsets[index]
+  for (const { entry, index, offset: top, height } of snapshot.cells) {
     if (top > previousBottom) {
       children.push(
         <div key={`gap-${entry.id}`} aria-hidden style={{ height: top - previousBottom }} />
@@ -356,7 +366,7 @@ export function ChatVirtualTranscript({
         {renderRow(entry, index)}
       </VirtualCell>
     )
-    previousBottom = top + snapshot.heights[index]
+    previousBottom = top + height
   }
   if (snapshot.totalHeight > previousBottom) {
     children.push(
