@@ -967,6 +967,8 @@ CALL vestry_close_failed_chat_runs_v2(
     '20260816-deepseek-reasoning-effort-v2',
     'continuation_schema_retired'
 );
+-- The next startup migration shares this caller-owned closure input name.
+DROP TABLE vestry_chat_failure_runs;
 -- vestry-deepseek-reasoning-cutover:core:end
 
 INSERT INTO chat_schema_migrations (name)

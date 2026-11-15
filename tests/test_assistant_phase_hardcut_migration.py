@@ -72,13 +72,11 @@ def test_phase_hardcut_v2_is_one_archive_based_cloud_local_contract() -> None:
 
 
 @pytest.mark.asyncio
-async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
+async def test_runtime_data_migrations_keep_provider_cutover_order(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.infrastructure.runtime_store import (
-        assistant_stream_phase_migration,
         automation_model_mode_migration,
-        chat_hardcut_migration,
         deepseek_flash_vision_migration,
         deepseek_reasoning_migration,
         goal_automation_capability_migration,
@@ -102,26 +100,6 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
             assert sql == schema
             calls.append("notifications")
 
-    @asynccontextmanager
-    async def use_connection() -> AsyncIterator[Connection]:
-        yield Connection()
-
-    async def legacy(_memory: RuntimeStore) -> bool:
-        calls.append("legacy")
-        return False
-
-    async def replay(_memory: RuntimeStore) -> bool:
-        calls.append("replay")
-        return False
-
-    async def phase(_memory: RuntimeStore) -> AssistantPhaseHardcutReport:
-        calls.append("phase")
-        return AssistantPhaseHardcutReport(applied=False)
-
-    async def stream_phase(_memory: RuntimeStore) -> bool:
-        calls.append("stream_phase")
-        return True
-
     async def deepseek(_memory: RuntimeStore) -> bool:
         calls.append("deepseek")
         return True
@@ -142,23 +120,6 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
         calls.append("goal_automation")
         return True
 
-    monkeypatch.setattr(memory, "_connection", use_connection)
-    monkeypatch.setattr(chat_hardcut_migration, "migrate_legacy_chat_hardcut", legacy)
-    monkeypatch.setattr(
-        chat_hardcut_migration,
-        "migrate_canonical_replay_order",
-        replay,
-    )
-    monkeypatch.setattr(
-        chat_hardcut_migration,
-        "migrate_assistant_phase_hardcut",
-        phase,
-    )
-    monkeypatch.setattr(
-        assistant_stream_phase_migration,
-        "migrate_assistant_stream_phase",
-        stream_phase,
-    )
     monkeypatch.setattr(
         deepseek_reasoning_migration,
         "migrate_deepseek_reasoning_effort",
@@ -186,16 +147,20 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
     )
 
     for version in (11, 12, 13, 14, 15, 16):
+
         async def migrate(_memory, version=version):
             calls.append(f"loop_state_v{version}")
             return True
+
         monkeypatch.setattr(
             responses_loop_state_migration,
             f"migrate_responses_loop_state_v{version}",
             migrate,
         )
+
     async def native_memory(_memory):
         calls.append("memory_v2")
+
     monkeypatch.setattr(memory_v2_migration, "migrate_memory_v2", native_memory)
 
     from vestry.infrastructure.runtime_store import (
@@ -217,13 +182,9 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
         vql_observation_migration, "migrate_vql_observations", vql_observations
     )
 
-    await memory.initialize()
+    await memory._migrate_runtime_data(Connection())
 
     assert calls == [
-        "phase",
-        "stream_phase",
-        "legacy",
-        "replay",
         "deepseek",
         "automation",
         "deepseek_flash_vision",

@@ -185,109 +185,99 @@ class RuntimeStore:
         """
         async with self._connection():
             pass
+        logger.info("runtime_store_initialized", dsn=self._dsn.split("@")[-1])
+
+    async def _migrate_runtime_data(self, conn: asyncpg.Connection) -> None:
+        """Apply startup data migrations before this store publishes pool readiness."""
+        from vestry.infrastructure.runtime_store.migration_contract import (
+            connection_bound_store,
+        )
+
+        bound = connection_bound_store(conn)
         if self._schema_bootstrap_enabled:
-            from vestry.infrastructure.runtime_store.chat_hardcut_migration import (
-                migrate_assistant_phase_hardcut,
-                migrate_canonical_replay_order,
-                migrate_legacy_chat_hardcut,
+            from vestry.infrastructure.runtime_store import (
+                automation_model_mode_migration,
+                deepseek_flash_vision_migration,
+                deepseek_reasoning_migration,
+                goal_automation_capability_migration,
+            )
+            from vestry.infrastructure.runtime_store import (
+                responses_loop_state_migration as loop_state,
             )
 
-            phase_report = await migrate_assistant_phase_hardcut(self)
-            if phase_report.applied:
-                logger.info(
-                    "assistant_phase_hardcut_completed",
-                    archived_run_count=phase_report.archived_run_count,
-                    archived_row_count=phase_report.archived_row_count,
-                    prior_destructive_cutover=(phase_report.prior_destructive_cutover),
-                )
-            from vestry.infrastructure.runtime_store.assistant_stream_phase_migration import (
-                migrate_assistant_stream_phase,
+            migrations = (
+                (
+                    deepseek_reasoning_migration.migrate_deepseek_reasoning_effort,
+                    "deepseek_reasoning_effort_cutover_prepared",
+                ),
+                (
+                    automation_model_mode_migration.migrate_automation_model_modes,
+                    "automation_model_mode_hardcut_prepared",
+                ),
+                (
+                    deepseek_flash_vision_migration.migrate_deepseek_flash_vision,
+                    "deepseek_flash_vision_hardcut_prepared",
+                ),
+                (
+                    loop_state.migrate_responses_loop_state_v10,
+                    "responses_loop_state_v10_migration_prepared",
+                ),
+                (
+                    loop_state.migrate_responses_loop_state_v11,
+                    "responses_loop_state_v11_migration_prepared",
+                ),
+                (
+                    loop_state.migrate_responses_loop_state_v12,
+                    "responses_loop_state_v12_migration_prepared",
+                ),
+                (
+                    loop_state.migrate_responses_loop_state_v13,
+                    "responses_loop_state_v13_migration_prepared",
+                ),
+                (
+                    loop_state.migrate_responses_loop_state_v14,
+                    "responses_loop_state_v14_migration_prepared",
+                ),
+                (
+                    loop_state.migrate_responses_loop_state_v15,
+                    "responses_loop_state_v15_migration_prepared",
+                ),
+                (
+                    loop_state.migrate_responses_loop_state_v16,
+                    "responses_loop_state_v16_migration_prepared",
+                ),
+                (
+                    goal_automation_capability_migration.migrate_goal_automation_capabilities,
+                    "goal_automation_capability_hardcut_prepared",
+                ),
             )
-
-            if await migrate_assistant_stream_phase(self):
-                logger.info("assistant_stream_phase_migration_completed")
-            migrated = await migrate_legacy_chat_hardcut(self)
-            if migrated:
-                logger.info("canonical_chat_hardcut_completed")
-            replay_repaired = await migrate_canonical_replay_order(self)
-            if replay_repaired:
-                logger.info("canonical_chat_replay_order_repaired")
-            from vestry.infrastructure.runtime_store.deepseek_reasoning_migration import (
-                migrate_deepseek_reasoning_effort,
-            )
-
-            if await migrate_deepseek_reasoning_effort(self):
-                logger.info("deepseek_reasoning_effort_cutover_completed")
-            from vestry.infrastructure.runtime_store.automation_model_mode_migration import (
-                migrate_automation_model_modes,
-            )
-
-            if await migrate_automation_model_modes(self):
-                logger.info("automation_model_mode_hardcut_completed")
-            from vestry.infrastructure.runtime_store.deepseek_flash_vision_migration import (
-                migrate_deepseek_flash_vision,
-            )
-
-            if await migrate_deepseek_flash_vision(self):
-                logger.info("deepseek_flash_vision_hardcut_completed")
-            from vestry.infrastructure.runtime_store.responses_loop_state_migration import (
-                migrate_responses_loop_state_v10,
-                migrate_responses_loop_state_v11,
-                migrate_responses_loop_state_v12,
-                migrate_responses_loop_state_v13,
-                migrate_responses_loop_state_v14,
-                migrate_responses_loop_state_v15,
-                migrate_responses_loop_state_v16,
-            )
-
-            if await migrate_responses_loop_state_v10(self):
-                logger.info("responses_loop_state_v10_hardcut_completed")
-            if await migrate_responses_loop_state_v11(self):
-                logger.info("responses_loop_state_v11_hardcut_completed")
-            if await migrate_responses_loop_state_v12(self):
-                logger.info("responses_loop_state_v12_migration_completed")
-            if await migrate_responses_loop_state_v13(self):
-                logger.info("responses_loop_state_v13_migration_completed")
-            if await migrate_responses_loop_state_v14(self):
-                logger.info("responses_loop_state_v14_migration_completed")
-            if await migrate_responses_loop_state_v15(self):
-                logger.info("responses_loop_state_v15_migration_completed")
-            if await migrate_responses_loop_state_v16(self):
-                logger.info("responses_loop_state_v16_migration_completed")
-            from vestry.infrastructure.runtime_store.goal_automation_capability_migration import (
-                migrate_goal_automation_capabilities,
-            )
-
-            if await migrate_goal_automation_capabilities(self):
-                logger.info("goal_automation_capability_hardcut_completed")
+            for migrate, event in migrations:
+                if await migrate(bound):
+                    logger.info(event)
             from vestry.infrastructure.runtime_store.memory_v2_migration import (
                 migrate_memory_v2,
             )
 
-            await migrate_memory_v2(self)
+            await migrate_memory_v2(bound)
             from pathlib import Path
 
             from vestry import notifications
 
-            async with self._connection() as conn:
-                schema_path = Path(notifications.__file__).with_name("schema.sql")
-                schema = schema_path.read_text()
-                await conn.execute(schema)
+            schema_path = Path(notifications.__file__).with_name("schema.sql")
+            schema = schema_path.read_text()
+            await conn.execute(schema)
         from vestry.infrastructure.runtime_store.response_history_records import (
             migrate_response_histories,
         )
 
-        async with self._connection() as conn, conn.transaction():
-            await migrate_response_histories(conn)
+        await migrate_response_histories(conn)
         from vestry.infrastructure.runtime_store.vql_observation_migration import (
             migrate_vql_observations,
         )
 
-        async with self._connection() as conn:
-            converted = await migrate_vql_observations(conn)
+        converted = await migrate_vql_observations(conn)
         if converted:
-            logger.info("vql_observation_migration_completed", snapshot_count=converted)
-        logger.info("runtime_store_initialized", dsn=self._dsn.split("@")[-1])
+            logger.info("vql_observation_migration_prepared", snapshot_count=converted)
 
     async def _create_table_if_needed(self, conn: asyncpg.Connection) -> None:
         """Create the rag_conversations table if it doesn't exist."""
@@ -1279,25 +1269,6 @@ class RuntimeStore:
             ALTER TABLE chat_run_events
             ADD COLUMN IF NOT EXISTS user_id TEXT
         """)
-        legacy_fork_schema = bool(
-            await conn.fetchval(
-                """
-                SELECT to_regclass('chat_thread_turn_refs') IS NOT NULL
-                    OR EXISTS (
-                        SELECT 1
-                        FROM information_schema.columns
-                        WHERE table_schema = current_schema()
-                          AND table_name = 'chat_thread_forks'
-                          AND column_name = 'session_id'
-                    )
-                """
-            )
-        )
-        if legacy_fork_schema:
-            # These tables are derived from the durable rollout. Recreate the
-            # final cursor shape before the one-time hard cut projects it.
-            await conn.execute("DROP TABLE IF EXISTS chat_protocol_thread_state")
-            await conn.execute("DROP TABLE IF EXISTS chat_protocol_records")
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS chat_turns (
                 user_id TEXT NOT NULL,
@@ -1401,32 +1372,6 @@ class RuntimeStore:
                 PRIMARY KEY (user_id, thread_id)
             )
         """)
-        if legacy_fork_schema:
-            await conn.execute("""
-                DO $$
-                BEGIN
-                    IF EXISTS (
-                        SELECT 1
-                        FROM information_schema.columns
-                        WHERE table_schema = current_schema()
-                          AND table_name = 'chat_thread_forks'
-                          AND column_name = 'metadata'
-                    ) THEN
-                        EXECUTE $copy$
-                            INSERT INTO chat_thread_metadata (
-                                user_id, thread_id, metadata
-                            )
-                            SELECT user_id, thread_id, metadata
-                            FROM chat_thread_forks
-                            WHERE metadata IS NOT NULL
-                            ON CONFLICT (user_id, thread_id) DO UPDATE
-                            SET metadata = EXCLUDED.metadata,
-                                updated_at = NOW()
-                        $copy$;
-                    END IF;
-                END
-                $$
-            """)
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS chat_protocol_records (
                 user_id TEXT NOT NULL,
@@ -1715,25 +1660,38 @@ class RuntimeStore:
         await self._ensure_pool()
         if not self._runtime_persistence_hardcut_ensured or not self._table_ensured:
             async with self._schema_bootstrap_lock:
-                if not self._runtime_persistence_hardcut_ensured:
-                    from vestry.infrastructure.runtime_store.runtime_persistence_hardcut import (
-                        apply_runtime_persistence_hardcut,
-                        verify_runtime_persistence_hardcut,
+                if (
+                    not self._runtime_persistence_hardcut_ensured
+                    or not self._table_ensured
+                ):
+                    from vestry.infrastructure.runtime_store import (
+                        chat_hardcut_migration,
+                    )
+                    from vestry.infrastructure.runtime_store import (
+                        runtime_persistence_hardcut as hardcut,
                     )
 
-                    async with self._pool.acquire() as conn:  # type: ignore[union-attr]
-                        if self._schema_bootstrap_enabled:
-                            await apply_runtime_persistence_hardcut(conn)
-                        else:
-                            await verify_runtime_persistence_hardcut(conn)
+                    async with (
+                        self._pool.acquire() as conn,  # type: ignore[union-attr]
+                        conn.transaction(),
+                    ):
+                        await conn.execute("SET LOCAL lock_timeout = '30s'")
+                        await conn.execute(
+                            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                            "vestry:runtime-schema-bootstrap:v1",
+                        )
+                        if not self._runtime_persistence_hardcut_ensured:
+                            if self._schema_bootstrap_enabled:
+                                await hardcut.apply_runtime_persistence_hardcut(conn)
+                            else:
+                                await hardcut.verify_runtime_persistence_hardcut(conn)
+                        if not self._table_ensured:
+                            if self._schema_bootstrap_enabled:
+                                await self._create_table_if_needed(conn)
+                                await chat_hardcut_migration.migrate_chat_schema(conn)
+                            await self._migrate_runtime_data(conn)
                     self._runtime_persistence_hardcut_ensured = True
-                if not self._schema_bootstrap_enabled:
                     self._table_ensured = True
-                else:
-                    if not self._table_ensured:
-                        async with self._pool.acquire() as conn:  # type: ignore[union-attr]
-                            await self._create_table_if_needed(conn)
-                        self._table_ensured = True
         if self._pool is None:  # pragma: no cover - guarded by _ensure_pool
             raise RuntimeError("memory connection pool is unavailable")
         return self._pool

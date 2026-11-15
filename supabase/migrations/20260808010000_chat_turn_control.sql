@@ -581,7 +581,8 @@ select
     coalesce(completed_at, started_at)
 from resolved
 where user_id is not null
-  and start_event is not null;
+  and start_event is not null
+on conflict (user_id, session_id, turn_id) do nothing;
 
 insert into chat_turn_inputs (
     user_id, session_id, turn_id, ordinal,
@@ -622,7 +623,8 @@ left join lateral (
       and event->>'type' = 'userMessage'
     order by global_seq
     limit 1
-) as item on true;
+) as item on true
+on conflict (user_id, session_id, turn_id, ordinal) do nothing;
 
 with active as (
     select user_id, session_id, turn_id
@@ -637,7 +639,11 @@ select
     active.session_id,
     active.turn_id,
     now()
-from active;
+from active
+on conflict (user_id, session_id) do update
+set active_turn_id = excluded.active_turn_id,
+    updated_at = excluded.updated_at
+where chat_session_turn_state.active_turn_id is null;
 -- vestry-chat-hardcut:legacy-turns:end
 
 -- One-time canonical protocol projection. The runtime never reads

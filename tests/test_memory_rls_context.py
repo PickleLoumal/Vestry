@@ -70,6 +70,7 @@ async def test_memory_connection_can_skip_runtime_schema_bootstrap(monkeypatch) 
     service._runtime_persistence_hardcut_ensured = True
     create_table = AsyncMock()
     monkeypatch.setattr(service, "_create_table_if_needed", create_table)
+    monkeypatch.setattr(service, "_migrate_runtime_data", AsyncMock())
     service._schema_bootstrap_enabled = False
     set_ledger_owner_user_id(None)
 
@@ -85,8 +86,7 @@ async def test_memory_connection_runs_schema_bootstrap_once_under_concurrency(
     monkeypatch,
 ) -> None:
     conn = _FakeConnection()
-    service = RuntimeStore(
-    )
+    service = RuntimeStore()
     service._pool = _FakePool(conn)
     service._runtime_persistence_hardcut_ensured = True
     bootstrap_calls = 0
@@ -97,6 +97,11 @@ async def test_memory_connection_runs_schema_bootstrap_once_under_concurrency(
         await asyncio.sleep(0.01)
 
     monkeypatch.setattr(service, "_create_table_if_needed", create_table)
+    monkeypatch.setattr(service, "_migrate_runtime_data", AsyncMock())
+    from vestry.infrastructure.runtime_store import chat_hardcut_migration
+
+    migrate = AsyncMock()
+    monkeypatch.setattr(chat_hardcut_migration, "migrate_chat_schema", migrate)
     set_ledger_owner_user_id(None)
 
     async def acquire_connection() -> None:
@@ -106,4 +111,5 @@ async def test_memory_connection_runs_schema_bootstrap_once_under_concurrency(
     await asyncio.gather(*(acquire_connection() for _ in range(8)))
 
     assert bootstrap_calls == 1
+    migrate.assert_awaited_once_with(conn)
     assert service._table_ensured is True

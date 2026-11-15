@@ -804,6 +804,7 @@ ALTER TABLE rag_tool_continuations
     VALIDATE CONSTRAINT rag_tool_continuations_loop_state_v10_live;
 
 DROP TABLE vestry_chat_failure_runs;
+DROP TABLE vestry_retired_unscoped_loop_state_continuations;
 DROP PROCEDURE vestry_close_failed_chat_runs_v2(TEXT, TEXT, TEXT, TEXT);
 -- vestry-responses-loop-state-v10-hardcut:core:end
 

@@ -181,3 +181,198 @@ async def test_concurrent_cutovers_share_one_committed_result(legacy):
     )
     assert sorted(results) == [False, True]
     assert await conn.fetchval("SELECT count(*) FROM chat_protocol_records") == 6
+
+
+@pytest.mark.asyncio
+async def test_partial_turn_materialization_preserves_committed_state_and_admits_active(
+    legacy,
+):
+    conn, memory, _ = legacy
+    existing = await conn.fetchrow("SELECT * FROM chat_turns WHERE turn_id='turn'")
+    await conn.execute(
+        """INSERT INTO chat_session_turn_state (user_id,session_id)
+               VALUES ('owner','thread');
+           INSERT INTO chat_run_events
+               (run_id,session_id,user_id,seq,item_kind,event) VALUES
+           ('active','thread','owner',0,'emitted_event',
+            '{"event":"run_started","run_id":"active", "sequence":0,
+              "input":"unfinished request"}'::jsonb)"""
+    )
+    await migration._materialize_legacy_turns(memory)
+    assert (
+        await conn.fetchrow("SELECT * FROM chat_turns WHERE turn_id='turn'") == existing
+    )
+    assert (
+        await conn.fetchval("SELECT active_turn_id FROM chat_session_turn_state")
+        == "active"
+    )
+    assert (
+        await conn.fetchval("SELECT ordinal FROM chat_turns WHERE turn_id='active'")
+        == 1
+    )
+
+
+async def _runtime_for_schema(conn):
+    schema = await conn.fetchval("SELECT current_schema()")
+    memory = RuntimeStore(dsn=os.environ["VESTRY_TEST_RAG_POSTGRES_DSN"])
+    memory._schema_bootstrap_enabled = True
+    memory._pool = await asyncpg.create_pool(
+        memory._dsn,
+        min_size=1,
+        max_size=1,
+        server_settings={"search_path": schema + ",public"},
+    )
+    return memory
+
+
+async def _legacy_fork(conn):
+    await conn.execute("ALTER TABLE chat_thread_forks ADD COLUMN session_id TEXT")
+    await conn.execute("ALTER TABLE chat_thread_forks ADD COLUMN metadata JSONB")
+    await conn.execute(
+        """CREATE TABLE chat_thread_turn_refs (
+               user_id TEXT, thread_id TEXT, source_thread_id TEXT,
+               turn_id TEXT, ordinal BIGINT);
+           INSERT INTO chat_thread_forks
+               (user_id,thread_id,forked_from_id,session_id,metadata,created_at)
+               VALUES ('owner','child','thread','thread','{"fixture":"legacy"}',
+                       now() + interval '1 second');
+           INSERT INTO rag_session_meta (session_id,user_id,title)
+               VALUES ('child','owner','child');
+           INSERT INTO chat_thread_turn_refs VALUES ('owner','child','thread','turn',0)
+        """
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure_stage", ["chat", "runtime_data"])
+async def test_runtime_initialize_keeps_existing_protocol_and_archive_on_failure(
+    legacy, monkeypatch, failure_stage
+):
+    conn, memory, _ = legacy
+    event_store = ChatRunEventStore(memory=memory)
+    row = await conn.fetchrow(
+        "SELECT * FROM chat_run_events ORDER BY global_seq LIMIT 1"
+    )
+    await ChatProtocolProjector(
+        PostgresChatTurnControl(memory=memory, event_store=event_store)
+    ).project(event_store.record_from_row(row), user_id="owner", thread_id="thread")
+    previous = await conn.fetch("SELECT * FROM chat_protocol_records")
+    await _legacy_fork(conn)
+    runtime = await _runtime_for_schema(conn)
+    original = migration._validate_and_drop_legacy_schema
+    original_runtime_data = runtime._migrate_runtime_data
+
+    async def fail_after_drop(memory):
+        await original(memory)
+        raise RuntimeError("synthetic failure after legacy schema drop")
+
+    async def fail_after_runtime_data(connection):
+        await original_runtime_data(connection)
+        raise RuntimeError("synthetic failure after runtime data migrations")
+
+    if failure_stage == "chat":
+        monkeypatch.setattr(
+            migration, "_validate_and_drop_legacy_schema", fail_after_drop
+        )
+    else:
+        monkeypatch.setattr(runtime, "_migrate_runtime_data", fail_after_runtime_data)
+    try:
+        with pytest.raises(RuntimeError, match="synthetic failure"):
+            await runtime.initialize()
+        assert not runtime._table_ensured
+        assert not runtime._runtime_persistence_hardcut_ensured
+        assert await conn.fetch("SELECT * FROM chat_protocol_records") == previous
+        assert await migration._legacy_schema_present(conn)
+        assert not await conn.fetchval("SELECT to_regclass('chat_hardcut_archive')")
+        assert not await conn.fetchval(
+            "SELECT EXISTS(SELECT 1 FROM chat_thread_metadata WHERE thread_id='child')"
+        )
+        monkeypatch.setattr(migration, "_validate_and_drop_legacy_schema", original)
+        monkeypatch.setattr(runtime, "_migrate_runtime_data", original_runtime_data)
+        await runtime.initialize()
+        assert runtime._table_ensured
+        assert not await migration._legacy_schema_present(conn)
+        assert (
+            await conn.fetchval(
+                "SELECT count(*) FROM chat_protocol_records WHERE thread_id='child'"
+            )
+            == 6
+        )
+        assert (
+            await conn.fetchval(
+                "SELECT metadata->>'fixture' FROM chat_thread_metadata "
+                "WHERE thread_id='child'"
+            )
+            == "legacy"
+        )
+    finally:
+        await runtime.close()
+
+
+@pytest.mark.asyncio
+async def test_two_runtime_initializers_commit_one_legacy_cutover(legacy):
+    conn, _, _ = legacy
+    await _legacy_fork(conn)
+    first, second = await _runtime_for_schema(conn), await _runtime_for_schema(conn)
+    try:
+        await asyncio.wait_for(
+            asyncio.gather(first.initialize(), second.initialize()), 60
+        )
+        assert first._table_ensured and second._table_ensured
+        assert await conn.fetchval("SELECT count(*) FROM chat_protocol_records") == 12
+        assert not await migration._legacy_schema_present(conn)
+    finally:
+        await first.close()
+        await second.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("previous_replay_receipt", [False, True])
+async def test_phase_tombstone_does_not_block_valid_unmaterialized_history(
+    legacy, previous_replay_receipt
+):
+    conn, _, _ = legacy
+    await conn.execute("DELETE FROM chat_turns")
+    await conn.execute(
+        """INSERT INTO chat_run_events
+               (run_id,session_id,user_id,seq,item_kind,event) VALUES
+           ('old-bad','thread','owner',0,'emitted_event',
+            '{"event":"run_started","run_id":"old-bad", "sequence":0,
+              "input":"old request"}'::jsonb),
+           ('old-bad','thread','owner',1,'emitted_event',
+            '{"event":"run_completed","run_id":"old-bad", "sequence":1,
+              "output":{"legacy":true}}'::jsonb)"""
+    )
+    if previous_replay_receipt:
+        await conn.execute(
+            "CREATE TABLE IF NOT EXISTS chat_schema_migrations "
+            "(name TEXT PRIMARY KEY); "
+            "INSERT INTO chat_schema_migrations VALUES "
+            "('20260810-canonical-replay-terminal-order-v1')"
+        )
+    runtime = await _runtime_for_schema(conn)
+    try:
+        await runtime.initialize()
+        rows = await conn.fetch(
+            "SELECT turn_id,status FROM chat_turns ORDER BY ordinal"
+        )
+        assert [(row["turn_id"], row["status"]) for row in rows] == [
+            ("turn", "completed"),
+            ("old-bad", "failed"),
+        ]
+        starts = await conn.fetch(
+            "SELECT turn_id FROM chat_protocol_records "
+            "WHERE record_kind='turn_started' ORDER BY sequence"
+        )
+        assert [row["turn_id"] for row in starts] == ["turn", "old-bad"]
+        assert (
+            await conn.fetchval(
+                "SELECT count(*) FROM chat_hardcut_archive "
+                "WHERE relation_name='chat_run_events'"
+            )
+            == 2
+        )
+        assert not await migration._legacy_schema_present(conn)
+        assert not await migration.migrate_legacy_chat_hardcut(runtime)
+    finally:
+        await runtime.close()
