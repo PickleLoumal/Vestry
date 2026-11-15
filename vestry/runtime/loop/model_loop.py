@@ -2492,7 +2492,7 @@ class ModelToolLoop:
                                     retry_of_attempt_id = attempt_id
                                     candidate_index += 1
                                     attempt = 1
-                                    logger.warning(
+                                    logger.info(
                                         "responses_provider_model_fallback",
                                         run_id=latency_run_id_for_turn,
                                         provider=(
@@ -2507,7 +2507,7 @@ class ModelToolLoop:
                                     continue
                                 await event_queue.put(("provider_failed", exc))
                                 return
-                            logger.warning(
+                            logger.info(
                                 "responses_provider_retry",
                                 run_id=latency_run_id_for_turn,
                                 provider=request_provider_for_turn or "unknown",

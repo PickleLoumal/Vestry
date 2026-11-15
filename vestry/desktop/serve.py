@@ -84,7 +84,7 @@ def _init_sentry() -> None:
         transport=ReportingHttpTransport,
         environment=os.environ.get("SENTRY_ENVIRONMENT", "beta"),
         release=os.environ.get("SENTRY_RELEASE") or None,
-        # Recovered provider failures and runtime degradations are warnings.
+        # Actionable degradations remain issues; retry attempts use info/spans.
         integrations=[
             LoggingIntegration(event_level=logging.WARNING, sentry_logs_level=None)
         ],
