@@ -15,6 +15,7 @@ import secrets
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
+from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -46,6 +47,7 @@ from vestry.runtime.transcript_items import (
 
 TurnKind = Literal["regular", "automation"]
 TurnInputState = Literal["pending", "committed", "cancelled"]
+PrepareChatInput = Callable[[], AbstractAsyncContextManager[None]]
 ProtocolRecordKind = Literal[
     "turn_started",
     "turn_completed",
@@ -306,9 +308,10 @@ class ChatReplaySnapshot:
 
 @dataclass(frozen=True, slots=True)
 class ChatTurnAdmission:
-    """One atomic Turn admission."""
+    """A new admission or the receipt of an already accepted input."""
 
     turn: ChatTurn
+    replayed: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -362,6 +365,15 @@ class ChatTerminalCommitParticipant(Protocol):
 
 
 class ChatTurnControl(Protocol):
+    async def input_admission(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        client_user_message_id: str | None,
+        input_items: tuple[dict[str, Any], ...],
+    ) -> ChatTurnAdmission | None: ...
+
     async def admit_start(
         self,
         *,
@@ -371,6 +383,7 @@ class ChatTurnControl(Protocol):
         client_user_message_id: str | None,
         input_items: tuple[dict[str, Any], ...],
         thread_metadata: dict[str, Any] | None = None,
+        prepare_inputs: PrepareChatInput | None = None,
     ) -> ChatTurnAdmission: ...
 
     async def has_active_turns(self, *, user_id: str) -> bool: ...
@@ -516,7 +529,8 @@ class ChatTurnControl(Protocol):
         client_user_message_id: str | None,
         input_items: tuple[dict[str, Any], ...],
         thread_metadata: dict[str, Any] | None = None,
-    ) -> str: ...
+        prepare_inputs: PrepareChatInput | None = None,
+    ) -> ChatTurnAdmission: ...
 
     async def drain_pending_inputs(
         self,
@@ -581,6 +595,21 @@ def _copy_json_object(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(copied, dict):
         raise ValueError("value must be a JSON object")
     return copied
+
+
+def _check_input_identity(
+    accepted: tuple[dict[str, Any], ...], requested: tuple[dict[str, Any], ...]
+) -> None:
+    def canonical(value: tuple[dict[str, Any], ...]) -> str:
+        return json.dumps(
+            value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
+
+    if canonical(accepted) != canonical(requested):
+        raise ChatTurnControlError(
+            "CLIENT_MESSAGE_CONFLICT",
+            "client message id already identifies a different accepted input",
+        )
 
 
 def _json_object(value: Any) -> dict[str, Any]:
@@ -736,6 +765,74 @@ class PostgresChatTurnControl:
         self._terminal_commit_participant = terminal_commit_participant
         self._lease_seconds = max(10.0, float(lease_seconds))
 
+    @staticmethod
+    async def _lock_input_admission(conn: Any, *, user_id: str, thread_id: str) -> None:
+        # The first input has no state row to lock. Both start and steer share
+        # this admission scope; terminal publication keeps its existing lock
+        # order and never needs this lock.
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+            "chat-input-admission:" + json.dumps([user_id, thread_id]),
+        )
+
+    async def input_admission(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        client_user_message_id: str | None,
+        input_items: tuple[dict[str, Any], ...],
+    ) -> ChatTurnAdmission | None:
+        if client_user_message_id is None:
+            return None
+        async with self._memory._connection() as conn:
+            return await self._input_admission_on_connection(
+                conn,
+                user_id=user_id,
+                thread_id=thread_id,
+                client_user_message_id=client_user_message_id,
+                input_items=input_items,
+            )
+
+    async def _input_admission_on_connection(
+        self,
+        conn: Any,
+        *,
+        user_id: str,
+        thread_id: str,
+        client_user_message_id: str | None,
+        input_items: tuple[dict[str, Any], ...],
+    ) -> ChatTurnAdmission | None:
+        if client_user_message_id is None:
+            return None
+        rows = await conn.fetch(
+            """
+            SELECT turn.*, input.input AS admitted_input
+            FROM chat_turn_inputs AS input
+            JOIN chat_turns AS turn
+              ON turn.user_id = input.user_id
+             AND turn.session_id = input.session_id
+             AND turn.turn_id = input.turn_id
+            WHERE input.user_id = $1 AND input.session_id = $2
+              AND input.client_user_message_id = $3
+            ORDER BY turn.ordinal, input.ordinal
+            """,
+            user_id,
+            thread_id,
+            client_user_message_id,
+        )
+        # Existing installations can contain duplicates. Do not rewrite their
+        # history or silently choose between different payloads under one id.
+        for row in rows:
+            _check_input_identity(
+                _json_object_array(row["admitted_input"]), input_items
+            )
+        return (
+            ChatTurnAdmission(turn=_turn_from_row(rows[0]), replayed=True)
+            if rows
+            else None
+        )
+
     async def admit_start(
         self,
         *,
@@ -745,6 +842,7 @@ class PostgresChatTurnControl:
         client_user_message_id: str | None,
         input_items: tuple[dict[str, Any], ...],
         thread_metadata: dict[str, Any] | None = None,
+        prepare_inputs: PrepareChatInput | None = None,
     ) -> ChatTurnAdmission:
         if checkpoint.phase != "admitted" or checkpoint.frontier_index != 0:
             raise ValueError("turn admission requires admitted frontier zero")
@@ -757,6 +855,18 @@ class PostgresChatTurnControl:
             separators=(",", ":"),
         )
         async with self._memory._connection() as conn, conn.transaction():
+            await self._lock_input_admission(
+                conn, user_id=checkpoint.user_id, thread_id=checkpoint.session_id
+            )
+            existing = await self._input_admission_on_connection(
+                conn,
+                user_id=checkpoint.user_id,
+                thread_id=checkpoint.session_id,
+                client_user_message_id=client_user_message_id,
+                input_items=input_items,
+            )
+            if existing is not None:
+                return existing
             await self._event_store.lock_run_lifecycle_on_connection(
                 conn,
                 run_id=checkpoint.run_id,
@@ -778,102 +888,104 @@ class PostgresChatTurnControl:
                     "thread already has an active turn",
                     data={"actualTurnId": str(active_turn_id)},
                 )
-            intent = await conn.fetchrow(
-                """
-                INSERT INTO rag_intent_checkpoints (
-                    user_id, session_id, run_id, status, frontier_index,
-                    checkpoint, checkpoint_hash, lease_id, lease_expires_at
-                )
-                VALUES ($1, $2, $3, 'claimed', 0, $4::jsonb, $5, $6::uuid,
-                        NOW() + make_interval(secs => $7::double precision))
-                ON CONFLICT DO NOTHING
-                RETURNING run_id
-                """,
-                checkpoint.user_id,
-                checkpoint.session_id,
-                checkpoint.run_id,
-                checkpoint_payload,
-                checkpoint_hash,
-                lease_id,
-                self._lease_seconds,
-            )
-            if intent is None:
-                active = await conn.fetchrow(
+            async with prepare_inputs() if prepare_inputs else nullcontext():
+                intent = await conn.fetchrow(
                     """
-                    SELECT turn_id FROM chat_turns
-                    WHERE user_id = $1 AND session_id = $2
-                      AND status = 'inProgress'
-                    ORDER BY started_at DESC LIMIT 1
+                    INSERT INTO rag_intent_checkpoints (
+                        user_id, session_id, run_id, status, frontier_index,
+                        checkpoint, checkpoint_hash, lease_id, lease_expires_at
+                    )
+                    VALUES ($1, $2, $3, 'claimed', 0, $4::jsonb, $5, $6::uuid,
+                            NOW() + make_interval(secs => $7::double precision))
+                    ON CONFLICT DO NOTHING
+                    RETURNING run_id
                     """,
                     checkpoint.user_id,
                     checkpoint.session_id,
+                    checkpoint.run_id,
+                    checkpoint_payload,
+                    checkpoint_hash,
+                    lease_id,
+                    self._lease_seconds,
                 )
-                raise ChatTurnControlError(
-                    "ACTIVE_TURN",
-                    "thread already has an active durable intent",
-                    data={
-                        "actualTurnId": (
-                            str(active["turn_id"]) if active is not None else None
-                        )
-                    },
-                )
+                if intent is None:
+                    active = await conn.fetchrow(
+                        """
+                        SELECT turn_id FROM chat_turns
+                        WHERE user_id = $1 AND session_id = $2
+                          AND status = 'inProgress'
+                        ORDER BY started_at DESC LIMIT 1
+                        """,
+                        checkpoint.user_id,
+                        checkpoint.session_id,
+                    )
+                    raise ChatTurnControlError(
+                        "ACTIVE_TURN",
+                        "thread already has an active durable intent",
+                        data={
+                            "actualTurnId": (
+                                str(active["turn_id"]) if active is not None else None
+                            )
+                        },
+                    )
 
-            row = await conn.fetchrow(
-                """
-                INSERT INTO chat_turns (
-                    user_id, session_id, turn_id, ordinal, kind, status,
-                    client_user_message_id
+                row = await conn.fetchrow(
+                    """
+                    INSERT INTO chat_turns (
+                        user_id, session_id, turn_id, ordinal, kind, status,
+                        client_user_message_id
+                    )
+                    VALUES (
+                        $1, $2, $3,
+                        (SELECT COALESCE(MAX(ordinal) + 1, 0) FROM chat_turns
+                         WHERE user_id = $1 AND session_id = $2),
+                        $4, 'inProgress', $5
+                    )
+                    RETURNING *
+                    """,
+                    checkpoint.user_id,
+                    checkpoint.session_id,
+                    checkpoint.run_id,
+                    kind,
+                    client_user_message_id,
                 )
-                VALUES (
-                    $1, $2, $3,
-                    (SELECT COALESCE(MAX(ordinal) + 1, 0) FROM chat_turns
-                     WHERE user_id = $1 AND session_id = $2),
-                    $4, 'inProgress', $5
+                await conn.execute(
+                    """
+                    INSERT INTO chat_turn_inputs (
+                        user_id, session_id, turn_id, ordinal,
+                        client_user_message_id, input, state, committed_at
+                    )
+                    VALUES ($1, $2, $3, 0, $4, $5::jsonb, 'committed', NOW())
+                    """,
+                    checkpoint.user_id,
+                    checkpoint.session_id,
+                    checkpoint.run_id,
+                    client_user_message_id,
+                    input_payload,
                 )
-                RETURNING *
-                """,
-                checkpoint.user_id,
-                checkpoint.session_id,
-                checkpoint.run_id,
-                kind,
-                client_user_message_id,
-            )
-            await conn.execute(
-                """
-                INSERT INTO chat_turn_inputs (
-                    user_id, session_id, turn_id, ordinal,
-                    client_user_message_id, input, state, committed_at
+                await conn.execute(
+                    """
+                    INSERT INTO chat_session_turn_state (
+                        user_id, session_id, active_turn_id
+                    )
+                    VALUES ($1, $2, $3)
+                    ON CONFLICT (user_id, session_id) DO UPDATE
+                    SET active_turn_id = EXCLUDED.active_turn_id,
+                        interrupt_requested_at = NULL,
+                        updated_at = NOW()
+                    """,
+                    checkpoint.user_id,
+                    checkpoint.session_id,
+                    checkpoint.run_id,
                 )
-                VALUES ($1, $2, $3, 0, $4, $5::jsonb, 'committed', NOW())
-                """,
-                checkpoint.user_id,
-                checkpoint.session_id,
-                checkpoint.run_id,
-                client_user_message_id,
-                input_payload,
-            )
-            await conn.execute(
-                """
-                INSERT INTO chat_session_turn_state (
-                    user_id, session_id, active_turn_id
-                )
-                VALUES ($1, $2, $3)
-                ON CONFLICT (user_id, session_id) DO UPDATE
-                SET active_turn_id = EXCLUDED.active_turn_id,
-                    interrupt_requested_at = NULL,
-                    updated_at = NOW()
-                """,
-                checkpoint.user_id,
-                checkpoint.session_id,
-                checkpoint.run_id,
-            )
-            if thread_metadata is not None:
-                await self._replace_thread_metadata_on_connection(
-                    conn,
-                    user_id=checkpoint.user_id,
-                    thread_id=checkpoint.session_id,
-                    metadata=thread_metadata,
-                )
+                if thread_metadata is not None:
+                    await self._replace_thread_metadata_on_connection(
+                        conn,
+                        user_id=checkpoint.user_id,
+                        thread_id=checkpoint.session_id,
+                        metadata=thread_metadata,
+                    )
+
         assert row is not None
         return ChatTurnAdmission(turn=_turn_from_row(row))
 
@@ -1834,7 +1946,8 @@ class PostgresChatTurnControl:
         client_user_message_id: str | None,
         input_items: tuple[dict[str, Any], ...],
         thread_metadata: dict[str, Any] | None = None,
-    ) -> str:
+        prepare_inputs: PrepareChatInput | None = None,
+    ) -> ChatTurnAdmission:
         if not input_items:
             raise ChatTurnControlError("EMPTY_INPUT", "input must not be empty")
         payload = json.dumps(
@@ -1844,6 +1957,16 @@ class PostgresChatTurnControl:
             separators=(",", ":"),
         )
         async with self._memory._connection() as conn, conn.transaction():
+            await self._lock_input_admission(conn, user_id=user_id, thread_id=thread_id)
+            existing = await self._input_admission_on_connection(
+                conn,
+                user_id=user_id,
+                thread_id=thread_id,
+                client_user_message_id=client_user_message_id,
+                input_items=input_items,
+            )
+            if existing is not None:
+                return existing
             active = await conn.fetchrow(
                 """
                 SELECT turn.* FROM chat_session_turn_state AS state
@@ -1857,7 +1980,7 @@ class PostgresChatTurnControl:
                 user_id,
                 thread_id,
             )
-            if active is None:
+            if active is None or str(active["status"]) != "inProgress":
                 raise ChatTurnControlError("NO_ACTIVE_TURN", "no active turn to steer")
             actual_turn_id = str(active["turn_id"])
             if actual_turn_id != expected_turn_id:
@@ -1873,41 +1996,43 @@ class PostgresChatTurnControl:
                     f"cannot steer a {active['kind']} turn",
                     data={"turnKind": str(active["kind"])},
                 )
-            ordinal = int(
-                await conn.fetchval(
+            async with prepare_inputs() if prepare_inputs else nullcontext():
+                ordinal = int(
+                    await conn.fetchval(
+                        """
+                        SELECT COALESCE(MAX(ordinal), -1) + 1
+                        FROM chat_turn_inputs
+                        WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
+                        """,
+                        user_id,
+                        thread_id,
+                        actual_turn_id,
+                    )
+                )
+                await conn.execute(
                     """
-                    SELECT COALESCE(MAX(ordinal), -1) + 1
-                    FROM chat_turn_inputs
-                    WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
+                    INSERT INTO chat_turn_inputs (
+                        user_id, session_id, turn_id, ordinal,
+                        client_user_message_id, input, state
+                    )
+                    VALUES ($1, $2, $3, $4, $5, $6::jsonb, 'pending')
                     """,
                     user_id,
                     thread_id,
                     actual_turn_id,
+                    ordinal,
+                    client_user_message_id,
+                    payload,
                 )
-            )
-            await conn.execute(
-                """
-                INSERT INTO chat_turn_inputs (
-                    user_id, session_id, turn_id, ordinal,
-                    client_user_message_id, input, state
-                )
-                VALUES ($1, $2, $3, $4, $5, $6::jsonb, 'pending')
-                """,
-                user_id,
-                thread_id,
-                actual_turn_id,
-                ordinal,
-                client_user_message_id,
-                payload,
-            )
-            if thread_metadata is not None:
-                await self._replace_thread_metadata_on_connection(
-                    conn,
-                    user_id=user_id,
-                    thread_id=thread_id,
-                    metadata=thread_metadata,
-                )
-        return actual_turn_id
+                if thread_metadata is not None:
+                    await self._replace_thread_metadata_on_connection(
+                        conn,
+                        user_id=user_id,
+                        thread_id=thread_id,
+                        metadata=thread_metadata,
+                    )
+
+        return ChatTurnAdmission(turn=_turn_from_row(active))
 
     async def drain_pending_inputs(
         self,
@@ -2325,6 +2450,44 @@ class InMemoryChatTurnControl:
     _protocol_next_sequence: dict[tuple[str, str], int] = field(default_factory=dict)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
+    async def input_admission(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        client_user_message_id: str | None,
+        input_items: tuple[dict[str, Any], ...],
+    ) -> ChatTurnAdmission | None:
+        async with self._lock:
+            return self._input_admission_locked(
+                user_id=user_id,
+                thread_id=thread_id,
+                client_user_message_id=client_user_message_id,
+                input_items=input_items,
+            )
+
+    def _input_admission_locked(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        client_user_message_id: str | None,
+        input_items: tuple[dict[str, Any], ...],
+    ) -> ChatTurnAdmission | None:
+        if client_user_message_id is None:
+            return None
+        existing = None
+        for turn_id in self._thread_turn_ids.get((user_id, thread_id), ()):
+            key = (user_id, thread_id, turn_id)
+            for item in self._inputs.get(key, ()):
+                if item.client_user_message_id == client_user_message_id:
+                    _check_input_identity(item.input, input_items)
+                    if existing is None:
+                        existing = ChatTurnAdmission(
+                            turn=self._turns[key], replayed=True
+                        )
+        return existing
+
     async def admit_start(
         self,
         *,
@@ -2334,11 +2497,20 @@ class InMemoryChatTurnControl:
         client_user_message_id: str | None,
         input_items: tuple[dict[str, Any], ...],
         thread_metadata: dict[str, Any] | None = None,
+        prepare_inputs: PrepareChatInput | None = None,
     ) -> ChatTurnAdmission:
         metadata_snapshot = (
             _copy_json_object(thread_metadata) if thread_metadata is not None else None
         )
         async with self._lock:
+            existing = self._input_admission_locked(
+                user_id=checkpoint.user_id,
+                thread_id=checkpoint.session_id,
+                client_user_message_id=client_user_message_id,
+                input_items=input_items,
+            )
+            if existing is not None:
+                return existing
             thread_key = (checkpoint.user_id, checkpoint.session_id)
             active = self._active.get(thread_key)
             if active is not None:
@@ -2347,36 +2519,39 @@ class InMemoryChatTurnControl:
                     "thread already has an active turn",
                     data={"actualTurnId": active},
                 )
-            admitted = await self.intent_store.admit(checkpoint, lease_id=lease_id)
-            if not admitted:
-                raise ChatTurnControlError(
-                    "ACTIVE_TURN",
-                    "thread already has an active durable intent",
-                )
-            turn = ChatTurn(
-                id=checkpoint.run_id,
-                thread_id=checkpoint.session_id,
-                status=ChatTurnStatus.IN_PROGRESS,
-                kind=kind,
-                client_user_message_id=client_user_message_id,
-                started_at=datetime.now(UTC),
-            )
-            key = (checkpoint.user_id, checkpoint.session_id, checkpoint.run_id)
-            self._turns[key] = turn
-            self._active[thread_key] = checkpoint.run_id
-            self._thread_turn_ids.setdefault(thread_key, []).append(checkpoint.run_id)
-            self._inputs[key] = [
-                ChatTurnInput(
-                    turn_id=checkpoint.run_id,
-                    ordinal=0,
+            async with prepare_inputs() if prepare_inputs else nullcontext():
+                admitted = await self.intent_store.admit(checkpoint, lease_id=lease_id)
+                if not admitted:
+                    raise ChatTurnControlError(
+                        "ACTIVE_TURN",
+                        "thread already has an active durable intent",
+                    )
+                turn = ChatTurn(
+                    id=checkpoint.run_id,
+                    thread_id=checkpoint.session_id,
+                    status=ChatTurnStatus.IN_PROGRESS,
+                    kind=kind,
                     client_user_message_id=client_user_message_id,
-                    input=input_items,
-                    state="committed",
+                    started_at=datetime.now(UTC),
                 )
-            ]
-            if metadata_snapshot is not None:
-                self._thread_metadata[thread_key] = metadata_snapshot
-            return ChatTurnAdmission(turn=turn)
+                key = (checkpoint.user_id, checkpoint.session_id, checkpoint.run_id)
+                self._turns[key] = turn
+                self._active[thread_key] = checkpoint.run_id
+                self._thread_turn_ids.setdefault(thread_key, []).append(
+                    checkpoint.run_id
+                )
+                self._inputs[key] = [
+                    ChatTurnInput(
+                        turn_id=checkpoint.run_id,
+                        ordinal=0,
+                        client_user_message_id=client_user_message_id,
+                        input=input_items,
+                        state="committed",
+                    )
+                ]
+                if metadata_snapshot is not None:
+                    self._thread_metadata[thread_key] = metadata_snapshot
+                return ChatTurnAdmission(turn=turn)
 
     async def publish_initial_input(
         self,
@@ -2996,11 +3171,20 @@ class InMemoryChatTurnControl:
         client_user_message_id: str | None,
         input_items: tuple[dict[str, Any], ...],
         thread_metadata: dict[str, Any] | None = None,
-    ) -> str:
+        prepare_inputs: PrepareChatInput | None = None,
+    ) -> ChatTurnAdmission:
         metadata_snapshot = (
             _copy_json_object(thread_metadata) if thread_metadata is not None else None
         )
         async with self._lock:
+            existing = self._input_admission_locked(
+                user_id=user_id,
+                thread_id=thread_id,
+                client_user_message_id=client_user_message_id,
+                input_items=input_items,
+            )
+            if existing is not None:
+                return existing
             actual = self._active.get((user_id, thread_id))
             if actual is None:
                 raise ChatTurnControlError("NO_ACTIVE_TURN", "no active turn to steer")
@@ -3018,19 +3202,20 @@ class InMemoryChatTurnControl:
                     f"cannot steer a {turn.kind} turn",
                     data={"turnKind": turn.kind},
                 )
-            inputs = self._inputs[(user_id, thread_id, actual)]
-            inputs.append(
-                ChatTurnInput(
-                    turn_id=actual,
-                    ordinal=len(inputs),
-                    client_user_message_id=client_user_message_id,
-                    input=input_items,
-                    state="pending",
+            async with prepare_inputs() if prepare_inputs else nullcontext():
+                inputs = self._inputs[(user_id, thread_id, actual)]
+                inputs.append(
+                    ChatTurnInput(
+                        turn_id=actual,
+                        ordinal=len(inputs),
+                        client_user_message_id=client_user_message_id,
+                        input=input_items,
+                        state="pending",
+                    )
                 )
-            )
-            if metadata_snapshot is not None:
-                self._thread_metadata[(user_id, thread_id)] = metadata_snapshot
-            return actual
+                if metadata_snapshot is not None:
+                    self._thread_metadata[(user_id, thread_id)] = metadata_snapshot
+                return ChatTurnAdmission(turn=turn)
 
     async def drain_pending_inputs(
         self,

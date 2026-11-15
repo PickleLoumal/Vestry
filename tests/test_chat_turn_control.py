@@ -228,7 +228,7 @@ async def test_background_admission_uses_owner_active_turns_across_threads() -> 
 
 
 @pytest.mark.asyncio
-async def test_start_commits_each_user_item_without_client_id_deduplication() -> None:
+async def test_start_rejects_client_id_reuse_for_different_input() -> None:
     event_store = _EventStore()
     control = _control(event_store)
     first = await _start(
@@ -241,15 +241,14 @@ async def test_start_commits_each_user_item_without_client_id_deduplication() ->
         items=(),
         terminal=_completed(first.id),
     )
-    await _start(control, "turn-second", client_id="same-client-id", text="second")
+    with pytest.raises(ChatTurnControlError) as conflict:
+        await _start(control, "turn-second", client_id="same-client-id", text="second")
+    assert conflict.value.code == "CLIENT_MESSAGE_CONFLICT"
 
     published_text = [
         call["items"][0]["content"][0]["text"] for call in event_store.thread_items
     ]
-    assert published_text == [
-        "first",
-        "second",
-    ]
+    assert published_text == ["first"]
 
 
 @pytest.mark.asyncio
@@ -282,8 +281,7 @@ async def test_steer_remains_open_after_an_empty_drain_until_terminal_commit() -
             client_user_message_id="message-3",
             input_items=({"type": "text", "text": "稍后的补充"},),
         )
-        == turn.id
-    )
+    ).turn.id == turn.id
 
 
 @pytest.mark.asyncio

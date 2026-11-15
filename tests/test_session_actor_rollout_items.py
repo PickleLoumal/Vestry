@@ -230,7 +230,7 @@ async def test_turn_admission_commits_referenced_staged_attachments() -> None:
         ),
     )
     try:
-        assert await actor._admit_turn_start(op) == op.run_id
+        assert (await actor._admit_turn_start(op)).turn.id == op.run_id
         assert actor._active_turn is not None
         await actor._active_turn
         assert workspace.committed == [frozenset({"attachment:statement"})]

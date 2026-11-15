@@ -52,6 +52,7 @@ from vestry.runtime.chat_turn_control import (
     TURN_FAILED_CONTEXT_MARKER,
     ChatTerminalCommitParticipant,
     ChatTurn,
+    ChatTurnAdmission,
     ChatTurnControl,
     ChatTurnControlError,
     ChatTurnNeedsContinuation,
@@ -109,21 +110,6 @@ if TYPE_CHECKING:
     )
 
 logger = get_logger(__name__)
-
-
-def _codex_turn_start_response(turn_id: str) -> dict[str, Any]:
-    """Build the Codex acknowledgement for one UUIDv7 user-input submission."""
-
-    return {
-        "id": turn_id,
-        "items": [],
-        "itemsView": "notLoaded",
-        "error": None,
-        "status": "inProgress",
-        "startedAt": None,
-        "completedAt": None,
-        "durationMs": None,
-    }
 
 
 _DEFAULT_GRACE_SECONDS = 30 * 60
@@ -978,11 +964,14 @@ class SessionActor:
             self._handling_submission = True
             try:
                 if isinstance(op, TurnStartOp):
-                    turn_id = await self._admit_turn_start(op)
-                    if turn_id is None:
+                    admission = await self._admit_turn_start(op)
+                    if admission is None:
                         self._defer_start_submission(submission)
                         continue
-                    result = {"turn": _codex_turn_start_response(turn_id)}
+                    result = {
+                        "turn": admission.turn.wire(),
+                        "replayed": admission.replayed,
+                    }
                 else:
                     result = await self._dispatch(op)
             except asyncio.CancelledError:
@@ -1035,8 +1024,8 @@ class SessionActor:
         if isinstance(op, TurnStartOp):
             raise AssertionError("turn/start requires correlated admission")
         if isinstance(op, TurnSteerOp):
-            turn_id = await self._steer_turn(op)
-            return {"turnId": turn_id}
+            admission = await self._steer_turn(op)
+            return {"turnId": admission.turn.id, "replayed": admission.replayed}
         if isinstance(op, TurnInterruptOp):
             self._assert_actor(op.actor)
             await self._request_interrupt(op.turn_id)
@@ -1097,8 +1086,8 @@ class SessionActor:
     async def _start_turn(self, op: TurnStartOp) -> str | None:
         """Start an internal turn, retaining it when the executor is occupied."""
 
-        turn_id = await self._admit_turn_start(op)
-        if turn_id is None and not any(
+        admission = await self._admit_turn_start(op)
+        if admission is None and not any(
             pending.op.run_id == op.run_id for pending in self._deferred_turns
         ):
             self._deferred_turns.append(_DeferredTurnStart(op=op))
@@ -1107,7 +1096,7 @@ class SessionActor:
                 session_id=self.session_id,
                 run_id=op.run_id,
             )
-        return turn_id
+        return admission.turn.id if admission is not None else None
 
     def _defer_start_submission(self, submission: _SessionSubmission) -> None:
         op = submission.op
@@ -1127,16 +1116,27 @@ class SessionActor:
             run_id=op.run_id,
         )
 
-    async def _admit_turn_start(self, op: TurnStartOp) -> str | None:
+    async def _admit_turn_start(self, op: TurnStartOp) -> ChatTurnAdmission | None:
         async with self._turn_admission_lock:
             return await self._admit_turn_start_locked(op)
 
-    async def _admit_turn_start_locked(self, op: TurnStartOp) -> str | None:
+    async def _admit_turn_start_locked(
+        self, op: TurnStartOp
+    ) -> ChatTurnAdmission | None:
         if self._closed:
             raise ChatTurnControlError("SESSION_CLOSED", "thread session is closed")
         if op.run_id is None:
             op = replace(op, run_id=new_turn_id())
         input_items = op.input_items or ({"type": "text", "text": op.query},)
+        if op.intent_resume is None:
+            existing = await self._turn_control.input_admission(
+                user_id=op.user_id or self.owner_user_id,
+                thread_id=self.session_id,
+                client_user_message_id=op.client_user_message_id,
+                input_items=input_items,
+            )
+            if existing is not None:
+                return existing
         executor_occupied = self.has_active_turn
         if executor_occupied and self._active_turn_finalizing:
             return None
@@ -1153,31 +1153,28 @@ class SessionActor:
         if active is not None and not resuming_canonical_turn:
             if op.queue_if_busy:
                 return None
-            committed = await self._commit_attachments(input_items)
             try:
-                turn_id = await self._turn_control.steer(
+                admission = await self._turn_control.steer(
                     user_id=op.user_id or self.owner_user_id,
                     thread_id=self.session_id,
                     expected_turn_id=active.id,
                     client_user_message_id=op.client_user_message_id,
                     input_items=input_items,
                     thread_metadata=await self._prepare_thread_runtime_config(op),
+                    prepare_inputs=lambda: self._prepare_input_attachments(input_items),
                 )
-                if turn_id != active.id:
+                if not admission.replayed and admission.turn.id != active.id:
                     raise AssertionError(
                         "steered turn identity changed during admission"
                     )
             except ChatTurnControlError as exc:
-                await self._rollback_attachments(committed)
                 if exc.code == "NO_ACTIVE_TURN" and self.has_active_turn:
                     self._active_turn_finalizing = True
                     return None
                 raise
-            except BaseException:
-                await self._rollback_attachments(committed)
-                raise
-            self._pending_input_activity.set()
-            return turn_id
+            if not admission.replayed:
+                self._pending_input_activity.set()
+            return admission
         if executor_occupied:
             self._active_turn_finalizing = True
             return None
@@ -1218,35 +1215,31 @@ class SessionActor:
         op = replace(op, runtime_metadata=runtime_metadata)
         assert op.run_id is not None
         if op.intent_resume is None:
-            committed = await self._commit_attachments(input_items)
-            try:
-                admission = await self._turn_control.admit_start(
-                    checkpoint=IntentFrontierCheckpoint(
-                        phase="admitted",
-                        run_id=op.run_id,
-                        session_id=self.session_id,
-                        user_id=op.user_id or self.owner_user_id,
-                        actor=op.actor,
-                        query=op.query,
-                        provider=op.provider,
-                        provider_model=op.provider_model,
-                        provider_options=op.provider_options,
-                        runtime_metadata=runtime_metadata,
-                        frontier_index=0,
-                    ),
-                    lease_id=lease_id,
-                    kind=(
-                        "automation"
-                        if op.surface.startswith("automation.")
-                        else "regular"
-                    ),
-                    client_user_message_id=op.client_user_message_id,
-                    input_items=input_items,
-                    thread_metadata=await self._prepare_thread_runtime_config(op),
-                )
-            except BaseException:
-                await self._rollback_attachments(committed)
-                raise
+            admission = await self._turn_control.admit_start(
+                checkpoint=IntentFrontierCheckpoint(
+                    phase="admitted",
+                    run_id=op.run_id,
+                    session_id=self.session_id,
+                    user_id=op.user_id or self.owner_user_id,
+                    actor=op.actor,
+                    query=op.query,
+                    provider=op.provider,
+                    provider_model=op.provider_model,
+                    provider_options=op.provider_options,
+                    runtime_metadata=runtime_metadata,
+                    frontier_index=0,
+                ),
+                lease_id=lease_id,
+                kind=(
+                    "automation" if op.surface.startswith("automation.") else "regular"
+                ),
+                client_user_message_id=op.client_user_message_id,
+                input_items=input_items,
+                thread_metadata=await self._prepare_thread_runtime_config(op),
+                prepare_inputs=lambda: self._prepare_input_attachments(input_items),
+            )
+            if admission.replayed:
+                return admission
             turn = admission.turn
         else:
             turn = await self._turn_control.active_turn(
@@ -1259,27 +1252,55 @@ class SessionActor:
                     "durable intent has no matching active turn",
                     data={"turnId": op.run_id},
                 )
+            admission = ChatTurnAdmission(turn=turn)
         self._active_run_id = turn.id
         self._active_turn_finalizing = False
         self._active_turn = asyncio.create_task(
             self._run_turn(op),
             name=f"session-turn-{self.session_id}",
         )
-        return turn.id
+        return admission
 
-    async def _steer_turn(self, op: TurnSteerOp) -> str:
+    async def _steer_turn(self, op: TurnSteerOp) -> ChatTurnAdmission:
         self._assert_actor(op.actor)
-        committed = await self._commit_attachments(op.input_items)
-        try:
-            turn_id = await self._turn_control.steer(
-                user_id=op.user_id,
-                thread_id=self.session_id,
-                expected_turn_id=op.expected_turn_id,
-                client_user_message_id=op.client_user_message_id,
-                input_items=op.input_items,
-            )
+        existing = await self._turn_control.input_admission(
+            user_id=op.user_id,
+            thread_id=self.session_id,
+            client_user_message_id=op.client_user_message_id,
+            input_items=op.input_items,
+        )
+        if existing is not None:
+            return existing
+        admission = await self._turn_control.steer(
+            user_id=op.user_id,
+            thread_id=self.session_id,
+            expected_turn_id=op.expected_turn_id,
+            client_user_message_id=op.client_user_message_id,
+            input_items=op.input_items,
+            prepare_inputs=lambda: self._prepare_input_attachments(op.input_items),
+        )
+        if not admission.replayed:
             self._pending_input_activity.set()
-            return turn_id
+        return admission
+
+    @contextlib.asynccontextmanager
+    async def _prepare_input_attachments(self, input_items):
+        """Prepare and compensate under the turn-control admission owner.
+
+        Filesystem workers outlive cancellation of their awaiter. Resolve their
+        preparation before compensation and before releasing the admission lock.
+        Once this context succeeds, a COMMIT transport failure is uncertain:
+        retain the immutable files until the durable receipt can be reconciled.
+        """
+        preparation = asyncio.create_task(self._commit_attachments(input_items))
+        try:
+            committed = await asyncio.shield(preparation)
+        except asyncio.CancelledError:
+            committed = await preparation
+            await self._rollback_attachments(committed)
+            raise
+        try:
+            yield
         except BaseException:
             await self._rollback_attachments(committed)
             raise
@@ -1668,7 +1689,7 @@ class SessionActor:
         while self._deferred_turns and not self._closed:
             deferred = self._deferred_turns.popleft()
             try:
-                turn_id = await self._admit_turn_start_locked(deferred.op)
+                admission = await self._admit_turn_start_locked(deferred.op)
             except ChatTurnControlError as exc:
                 if deferred.completion is not None and not deferred.completion.done():
                     deferred.completion.set_result(SessionSubmissionResult(error=exc))
@@ -1690,13 +1711,16 @@ class SessionActor:
                         )
                     )
                 continue
-            if turn_id is None:
+            if admission is None:
                 self._deferred_turns.appendleft(deferred)
                 return
             if deferred.completion is not None and not deferred.completion.done():
                 deferred.completion.set_result(
                     SessionSubmissionResult(
-                        result={"turn": _codex_turn_start_response(turn_id)}
+                        result={
+                            "turn": admission.turn.wire(),
+                            "replayed": admission.replayed,
+                        }
                     )
                 )
                 if self.has_active_turn:
