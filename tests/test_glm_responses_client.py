@@ -157,8 +157,14 @@ async def test_glm_non_stream_request_uses_zai_chat_completion_shape() -> None:
         model="glm-5.2",
         input=[{"role": "user", "content": "hello"}],
         stream=False,
-        text={"format": {"type": "json_schema", "name": "result", "strict": True,
-                         "schema": {"type": "object"}}},
+        text={
+            "format": {
+                "type": "json_schema",
+                "name": "result",
+                "strict": True,
+                "schema": {"type": "object"},
+            }
+        },
         extra_body={"provider_options": {"thinking": False}},
     )
 
@@ -170,9 +176,14 @@ async def test_glm_non_stream_request_uses_zai_chat_completion_shape() -> None:
         "stream": False,
         "thinking": {"type": "disabled"},
         "max_tokens": 100000,
-        "response_format": {"type": "json_schema", "json_schema": {
-            "name": "result", "strict": True, "schema": {"type": "object"},
-        }},
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "result",
+                "strict": True,
+                "schema": {"type": "object"},
+            },
+        },
     }
     assert response["output"][0]["content"][0]["text"] == '{"ok":true}'
     assert response["_provider_request_id"] == "glm-provider-request-1"
@@ -694,6 +705,25 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output(
     assert "tool_choice" not in requests[1]
     assert "tool_stream" not in requests[1]
     assert "parallel_tool_calls" not in requests[1]
+    from vestry.runtime.loop.compaction import estimate_provider_request_overhead
+    from vestry.runtime.provider_tool_projection import (
+        PreparedProviderTools,
+        project_provider_tools,
+    )
+
+    canonical_tools = tuple(
+        {"type": "function", **tool["function"]} for tool in requests[0]["tools"]
+    )
+    prepared = PreparedProviderTools(
+        "glm", canonical_tools, project_provider_tools("glm", canonical_tools)
+    )
+    assert estimate_provider_request_overhead(prepared, None).estimated_tokens > 0
+    assert (
+        estimate_provider_request_overhead(
+            prepared, None, tool_choice="none"
+        ).estimated_tokens
+        == 0
+    )
 
     await client.close()
     await resumed_client.close()

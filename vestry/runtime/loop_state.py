@@ -8,12 +8,12 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import Field, field_serializer, field_validator
+from pydantic import Field, field_serializer, field_validator, model_validator
 
 from vestry.runtime.contracts import RuntimeModel
 from vestry.runtime.transcript_items import ModelRolloutItem
 
-LOOP_STATE_SCHEMA_VERSION = 16
+LOOP_STATE_SCHEMA_VERSION = 17
 LOOP_USAGE_KEYS = (
     "input_tokens",
     "cached_input_tokens",
@@ -32,7 +32,7 @@ class CompactionPrefill(RuntimeModel):
 class ResponsesLoopState(RuntimeModel):
     """The only accepted persisted provider-loop state schema."""
 
-    schema_version: Literal[16]
+    schema_version: Literal[17]
     accumulated_usage: dict[str, int]
     executed_tool_call_count: int = Field(ge=0)
     turn_index: int = Field(ge=0)
@@ -45,6 +45,24 @@ class ResponsesLoopState(RuntimeModel):
     response_items: tuple[ModelRolloutItem, ...]
     empty_response_count: int = Field(ge=0)
     visible_evidence_ids: tuple[str, ...]
+    # Canonical input consumption is independent of lossy model compaction.
+    # Missing in older checkpoints means unknown, never an assumed zero.
+    consumed_input_ordinal: int | None = Field(default=None, ge=0)
+    frontier_revision: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _upgrade_input_consumption_contract(cls, value: object) -> object:
+        if isinstance(value, dict) and value.get("schema_version") == 16:
+            # Storage validates the original payload hash before model decoding.
+            # Preserve unknown consumption; never infer zero from a missing field.
+            return {
+                **value,
+                "schema_version": 17,
+                "consumed_input_ordinal": None,
+                "frontier_revision": None,
+            }
+        return value
 
     @field_serializer("response_items")
     def _serialize_response_items(
@@ -89,6 +107,8 @@ class ResponsesLoopState(RuntimeModel):
             "response_items": (),
             "empty_response_count": 0,
             "visible_evidence_ids": (),
+            "consumed_input_ordinal": 0,
+            "frontier_revision": None,
         }
         payload.update(changes)
         return cls.model_validate(payload)

@@ -809,7 +809,8 @@ async def test_frontier_keeps_estimated_prefill_when_usage_is_unreported() -> No
     assert committed[0].loop_state.compaction_prefill == CompactionPrefill(
         source="estimated",
         input_tokens=estimate_provider_input_budget(
-            [{"role": "user", "content": "lookup"}]
+            [{"role": "user", "content": "lookup"}],
+            request_overhead=committed[0].request_overhead,
         ).estimated_tokens,
     )
 

@@ -22,7 +22,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
-from collections import deque
+from collections import Counter, deque
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -91,6 +91,7 @@ from vestry.runtime.loop.context import (
 )
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.models import PendingTurnInput, SignalledPendingTurnInputSource
+from vestry.runtime.loop_state import ResponsesLoopState
 from vestry.runtime.provider_transport import responses_transport_scope
 from vestry.runtime.run_latency import run_latency_registry
 from vestry.runtime.run_usage import run_usage_registry
@@ -1727,6 +1728,50 @@ class SessionActor:
                     continue
             return
 
+    def _turn_input_runtime(self, *, run_id: str | None, user_id: str | None):
+        """One inbox source shared by normal, intent and permission execution."""
+        recovered_inputs: tuple[PendingTurnInput, ...] = ()
+
+        async def _pending_input_source() -> tuple[PendingTurnInput, ...]:
+            nonlocal recovered_inputs
+            if run_id is None:
+                return ()
+            accepted = await self._turn_control.drain_pending_inputs(
+                user_id=user_id or self.owner_user_id,
+                thread_id=self.session_id,
+                turn_id=run_id,
+            )
+            await self._deliver_records(list(accepted.records))
+            ready = (
+                *recovered_inputs,
+                *tuple(
+                    PendingTurnInput(
+                        client_user_message_id=item.client_user_message_id,
+                        input=item.input,
+                        ordinal=item.ordinal,
+                        item_id=f"{item.turn_id}:user:{item.ordinal}",
+                    )
+                    for item in accepted.inputs
+                ),
+            )
+            recovered_inputs = ()
+            return ready
+
+        async def prepare_resume(payload: dict[str, Any]) -> dict[str, Any]:
+            nonlocal recovered_inputs
+            assert run_id is not None
+            prepared, recovered_inputs = await self._restore_committed_inputs(
+                payload=payload, run_id=run_id, user_id=user_id
+            )
+            return prepared
+
+        return (
+            SignalledPendingTurnInputSource(
+                drain=_pending_input_source, activity=self._pending_input_activity
+            ),
+            prepare_resume,
+        )
+
     def _open_turn_stream(
         self,
         op: TurnStartOp,
@@ -1736,22 +1781,9 @@ class SessionActor:
         sequence_start: int,
         persistence_receipt: InteractionPersistenceReceipt,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
-        async def _pending_input_source() -> tuple[PendingTurnInput, ...]:
-            if op.run_id is None:
-                return ()
-            accepted = await self._turn_control.drain_pending_inputs(
-                user_id=op.user_id or self.owner_user_id,
-                thread_id=self.session_id,
-                turn_id=op.run_id,
-            )
-            await self._deliver_records(list(accepted.records))
-            return tuple(
-                PendingTurnInput(
-                    client_user_message_id=item.client_user_message_id,
-                    input=item.input,
-                )
-                for item in accepted.inputs
-            )
+        input_source, prepare_resume = self._turn_input_runtime(
+            run_id=op.run_id, user_id=op.user_id
+        )
 
         common = {
             "provider": op.provider,
@@ -1771,28 +1803,97 @@ class SessionActor:
             "_sequence_start": sequence_start,
             "_persistence_receipt": persistence_receipt,
             "_pending_input_source": (
-                SignalledPendingTurnInputSource(
-                    drain=_pending_input_source, activity=self._pending_input_activity
-                )
-                if not op.surface.startswith("automation.")
-                else None
+                input_source if not op.surface.startswith("automation.") else None
             ),
         }
         if op.intent_resume is not None:
-            return self._coordinator.stream(
-                query=op.query,
-                session_id=self.session_id,
-                mentions=[dict(m) for m in op.mentions],
-                _surface=op.surface,
-                _intent_resume=op.intent_resume,
-                **common,
-            )
+
+            async def recover():
+                payload = await prepare_resume(op.intent_resume)
+                async for event in self._coordinator.stream(
+                    query=op.query,
+                    session_id=self.session_id,
+                    mentions=[dict(m) for m in op.mentions],
+                    _surface=op.surface,
+                    _intent_resume=payload,
+                    **common,
+                ):
+                    yield event
+
+            return recover()
         return self._coordinator.stream(
             query=op.query,
             session_id=self.session_id,
             mentions=[dict(m) for m in op.mentions],
             _surface=op.surface,
             **common,
+        )
+
+    async def _restore_committed_inputs(
+        self, *, payload: dict[str, Any], run_id: str, user_id: str | None = None
+    ) -> tuple[dict[str, Any], tuple[PendingTurnInput, ...]]:
+        """Reconcile the saved consumption cursor with the canonical input inbox."""
+        payload = dict(payload)
+        committed = await self._turn_control.committed_inputs(
+            user_id=user_id or self.owner_user_id,
+            thread_id=self.session_id,
+            turn_id=run_id,
+        )
+        steers = tuple(item for item in committed if item.ordinal > 0)
+        state = ResponsesLoopState.from_payload(payload.get("loop_state"))
+        consumed = state.consumed_input_ordinal if state is not None else 0
+        if consumed is None:
+            client_id_counts = Counter(item.client_user_message_id for item in steers)
+            represented_ids = {
+                item.item_id
+                for item in state.response_items
+                if getattr(item, "item_id", None)
+            }
+            represented_client_ids = {
+                item.client_user_message_id
+                for item in state.response_items
+                if getattr(item, "client_user_message_id", None)
+            }
+            consumed = 0
+            unseen = False
+            for item in steers:
+                represented = (
+                    f"{item.turn_id}:user:{item.ordinal}" in represented_ids
+                    or (
+                        item.client_user_message_id is not None
+                        and client_id_counts[item.client_user_message_id] == 1
+                        and item.client_user_message_id in represented_client_ids
+                    )
+                )
+                if represented and not unseen:
+                    consumed = item.ordinal
+                    continue
+                # An old compacted projection can omit already-consumed inputs;
+                # an anonymous old message cannot be matched by identity at all.
+                if (
+                    represented
+                    or state.compaction_count
+                    or item.client_user_message_id is None
+                    or client_id_counts[item.client_user_message_id] != 1
+                ):
+                    raise ChatTurnControlError(
+                        "LEGACY_INPUT_CONSUMPTION_UNKNOWN",
+                        "This saved turn cannot safely restore earlier inputs. "
+                        "Its history is retained; start a new turn to continue.",
+                    )
+                unseen = True
+            payload["loop_state"] = state.updated(
+                consumed_input_ordinal=consumed
+            ).to_payload()
+        return payload, tuple(
+            PendingTurnInput(
+                client_user_message_id=item.client_user_message_id,
+                input=item.input,
+                ordinal=item.ordinal,
+                item_id=f"{item.turn_id}:user:{item.ordinal}",
+            )
+            for item in steers
+            if item.ordinal > consumed
         )
 
     def _completed_response_items(
@@ -2418,6 +2519,9 @@ class SessionActor:
                     actor=op.actor,
                 ),
             ):
+                input_source, prepare_resume = self._turn_input_runtime(
+                    run_id=run_id, user_id=owner_id
+                )
                 stream = self._coordinator.resolve_tool_permission_stream(
                     session_id=self.session_id,
                     call_id=op.call_id,
@@ -2428,6 +2532,8 @@ class SessionActor:
                     _intent_lease_id=intent_lease_id,
                     _sequence_start=turn_seq,
                     _persistence_receipt=persistence_receipt,
+                    _pending_input_source=input_source,
+                    _prepare_input_resume=prepare_resume,
                     _resolution_already_published=(
                         await self._has_persisted_tool_permission_resolution(op.call_id)
                     ),

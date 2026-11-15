@@ -23,6 +23,26 @@ A user request is one logical intent even when it contains many provider turns,
 tool calls, permission pauses, verification passes, revisions, or context
 compactions.
 
+Durable frontier revision and provider-turn count are separate. A restored
+request may compact and save a new frontier before making another provider
+call; permission snapshots carry the last committed revision too. Never weaken
+the lease/CAS rule to allow changed payloads at the same revision.
+
+Loop-state v17 records `consumed_input_ordinal` independently of projected
+messages. The canonical `chat_turn_inputs` inbox remains authoritative; compacted
+messages may be omitted without making consumed inputs pending again. Each
+projected input retains `{turn_id}:user:{ordinal}` as its item identity. Resume
+ordinary intents and cold permissions through the same inbox source before
+provider dispatch. A v16 payload is hash-checked unchanged before decoding; its
+missing consumption watermark means unknown, never zero. Only provable legacy
+input prefixes can be recovered; ambiguous legacy steers terminate once while
+retaining history. Anonymous initial inputs alone are not ambiguous.
+
+The v17 forward migration permits intact v16 live checkpoints and approvals and
+new v17 writes. Stop all v16 owners before enabling v17 writers. A v16 claimant
+can claim a v17 row, reject its schema and abandon it; mixed-version claimants and
+rollback to v16 are unsafe after v17 checkpoints have been written.
+
 ```text
 admission
   -> preparation

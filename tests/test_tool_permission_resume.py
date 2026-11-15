@@ -316,6 +316,7 @@ async def test_permission_resume_rebuilds_current_call_scheduler_contract(
 class _FakeVestryLoop:
     def __init__(self) -> None:
         self.requests: list[TurnRequest] = []
+        self.pending_sources = []
 
     def has_shadow_evaluation(self, _outcome: TurnOutcome) -> bool:
         return False
@@ -326,9 +327,11 @@ class _FakeVestryLoop:
         *,
         emitter: RunEventEmitter,
         emit_started: bool,
+        pending_input_source=None,
     ) -> TurnOutcome:
         assert emit_started is False
         self.requests.append(request)
+        self.pending_sources.append(pending_input_source)
         answer = AnswerAttributor.compile(
             raw_markdown="已保存这条长期记忆。",
             evidence=AttributionRun.open(
@@ -371,6 +374,7 @@ class _FailThenCompleteVestryLoop(_FakeVestryLoop):
         *,
         emitter: RunEventEmitter,
         emit_started: bool,
+        pending_input_source=None,
     ) -> TurnOutcome:
         if not self.requests:
             assert emit_started is False
@@ -392,6 +396,7 @@ class _FailThenCompleteVestryLoop(_FakeVestryLoop):
             request,
             emitter=emitter,
             emit_started=emit_started,
+            pending_input_source=pending_input_source,
         )
 
 
@@ -834,6 +839,14 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
         session_id="sess-memory-1",
         call_id="call_second_approval",
     )
+    input_source = AsyncMock(return_value=())
+
+    async def recover_inputs(payload):
+        assert "loop_state" in payload
+        state = ResponsesLoopState.from_payload(payload["loop_state"])
+        return {"loop_state": state.updated(consumed_input_ordinal=7).to_payload()}
+
+    prepare_inputs = AsyncMock(side_effect=recover_inputs)
     second_stream = coordinator.resolve_tool_permission_stream(
         session_id="sess-memory-1",
         call_id="call_second_approval",
@@ -842,6 +855,8 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
         user_id="tenant-1",
         _intent_lease_id=second_lease,
         _sequence_start=41,
+        _pending_input_source=input_source,
+        _prepare_input_resume=prepare_inputs,
     )
     second_events = []
     async for event in second_stream:
@@ -852,6 +867,14 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
             assert stored.success
             assert stored.document == event.output.document
             break
+    prepare_inputs.assert_awaited_once()
+    assert loop.pending_sources[-1] is input_source
+    assert (
+        thaw_json_value(loop.requests[-1].metadata["tool_permission_resume"])[
+            "loop_state"
+        ]["consumed_input_ordinal"]
+        == 7
+    )
     await second_stream.aclose()
     assert [event.event for event in second_events] == [
         "tool_permission_resolved",

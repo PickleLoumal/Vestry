@@ -247,6 +247,10 @@ class RuntimeStore:
                     "responses_loop_state_v16_migration_prepared",
                 ),
                 (
+                    loop_state.migrate_responses_loop_state_v17,
+                    "responses_loop_state_v17_migration_prepared",
+                ),
+                (
                     goal_automation_capability_migration.migrate_goal_automation_capabilities,
                     "goal_automation_capability_hardcut_prepared",
                 ),
@@ -649,7 +653,7 @@ class RuntimeStore:
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 PRIMARY KEY (user_id, session_id, call_id),
-                CONSTRAINT rag_tool_continuations_loop_state_v16_live
+                CONSTRAINT rag_tool_continuations_loop_state_v17_live
                 {responses_loop_state_live_check(column="snapshot")}
             )
         """)
@@ -690,7 +694,7 @@ class RuntimeStore:
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 PRIMARY KEY (user_id, session_id, run_id),
-                CONSTRAINT rag_intent_checkpoints_loop_state_v16_live
+                CONSTRAINT rag_intent_checkpoints_loop_state_v17_live
                 {responses_loop_state_live_check(column="checkpoint")}
             )
         """)

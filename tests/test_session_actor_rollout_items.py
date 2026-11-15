@@ -2169,6 +2169,9 @@ async def test_session_actor_runs_detached_tool_permission_continuation() -> Non
         await asyncio.wait_for(actor._active_turn, timeout=1)
 
     assert coordinator.resolve_calls[0]["call_id"] == "call_remember_1"
+    continuation = coordinator.continuation_calls[0]
+    assert callable(continuation["_pending_input_source"])
+    assert callable(continuation["_prepare_input_resume"])
     assert coordinator.continuation_calls == [
         {
             "session_id": "session-1",
@@ -2183,6 +2186,8 @@ async def test_session_actor_runs_detached_tool_permission_continuation() -> Non
                 "_persistence_receipt"
             ],
             "_resolution_already_published": False,
+            "_pending_input_source": continuation["_pending_input_source"],
+            "_prepare_input_resume": continuation["_prepare_input_resume"],
         }
     ]
     persisted_events = [

@@ -19,6 +19,7 @@ from vestry.infrastructure.runtime_store.responses_loop_state_migration import (
     migrate_responses_loop_state_v14,
     migrate_responses_loop_state_v15,
     migrate_responses_loop_state_v16,
+    migrate_responses_loop_state_v17,
     responses_loop_state_live_check,
 )
 from vestry.runtime.durable_intent import stable_payload_sha256
@@ -433,6 +434,7 @@ async def test_fresh_and_upgraded_constraints_preserve_recovery_boundary(databas
     await migrate_responses_loop_state_v14(memory)
     await migrate_responses_loop_state_v15(memory)
     await migrate_responses_loop_state_v16(memory)
+    await migrate_responses_loop_state_v17(memory)
     current = {"loop_state": ResponsesLoopState.create().to_payload()}
     invalid_states = [
         {},

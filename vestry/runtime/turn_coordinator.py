@@ -1084,6 +1084,9 @@ class TurnCoordinator:
         _sequence_start: int = 0,
         _resolution_already_published: bool = False,
         _persistence_receipt: InteractionPersistenceReceipt | None = None,
+        _pending_input_source: PendingTurnInputSource | None = None,
+        _prepare_input_resume: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
+        | None = None,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
         if self._execution_ready is not None:
             await self._execution_ready()
@@ -1111,6 +1114,8 @@ class TurnCoordinator:
                 _sequence_start=_sequence_start,
                 _resolution_already_published=_resolution_already_published,
                 _persistence_receipt=_persistence_receipt,
+                _pending_input_source=_pending_input_source,
+                _prepare_input_resume=_prepare_input_resume,
             ):
                 yield event
 
@@ -1129,6 +1134,9 @@ class TurnCoordinator:
         _sequence_start: int,
         _resolution_already_published: bool,
         _persistence_receipt: InteractionPersistenceReceipt | None,
+        _pending_input_source: PendingTurnInputSource | None,
+        _prepare_input_resume: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
+        | None,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
         if self._tool_permission_store is None:
             raise RuntimeError("Tool permission resolution is not configured")
@@ -1161,6 +1169,14 @@ class TurnCoordinator:
         if pending.run_id is None:
             raise RuntimeError("Pending tool permission is missing its run identity")
         run_id = pending.run_id
+        if _prepare_input_resume is not None:
+            recovered = await _prepare_input_resume(
+                {"loop_state": pending.loop_state.to_payload()}
+            )
+            pending = replace(
+                pending,
+                loop_state=ResponsesLoopState.from_payload(recovered["loop_state"]),
+            )
         if not isinstance(pending.attribution_snapshot, Mapping):
             raise RuntimeError(
                 "Pending tool permission is missing its canonical attribution snapshot"
@@ -1546,6 +1562,7 @@ class TurnCoordinator:
                         request,
                         emitter=emitter,
                         emit_started=False,
+                        pending_input_source=_pending_input_source,
                     ),
                     name=f"turn-permission-resume-{run_id}",
                 )

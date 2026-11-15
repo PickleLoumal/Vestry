@@ -9,15 +9,16 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from vestry.logging import get_logger
 from vestry.runtime.loop.context_assembly import (
     ContextBudget,
     approximate_token_count,
 )
+from vestry.runtime.provider_tool_projection import resolve_provider_tool_policy
 from vestry.runtime.providers.contracts import ProviderModelInfo
 from vestry.runtime.transcript_items import (
     ContextCheckpointItem,
@@ -26,6 +27,9 @@ from vestry.runtime.transcript_items import (
     model_message_text,
     response_item_from_message,
 )
+
+if TYPE_CHECKING:
+    from vestry.runtime.provider_tool_projection import PreparedProviderTools
 
 logger = get_logger(__name__)
 
@@ -100,10 +104,48 @@ CompactionStarted = Callable[[CompactionInputProjection], None]
 
 def estimate_provider_input_budget(
     provider_input: Sequence[Mapping[str, Any]],
+    *,
+    request_overhead: ContextBudget | None = None,
 ) -> ContextBudget:
-    """Measure the full provider payload, including tool arguments and outputs."""
+    """Measure input plus the same advertised schema used by the request owner."""
 
-    return ContextBudget.capture(provider_input)
+    budget = ContextBudget.capture(provider_input)
+    if request_overhead is None:
+        return budget
+    return replace(
+        budget,
+        characters=budget.characters + request_overhead.characters,
+        utf8_bytes=budget.utf8_bytes + request_overhead.utf8_bytes,
+        estimated_tokens=budget.estimated_tokens + request_overhead.estimated_tokens,
+        item_count=budget.item_count + request_overhead.item_count,
+        components=budget.components + request_overhead.components,
+    )
+
+
+def estimate_provider_request_overhead(
+    tools: PreparedProviderTools | None,
+    text: Mapping[str, Any] | None,
+    *,
+    tool_choice: Any | None = None,
+) -> ContextBudget:
+    """Count actual wire declarations, including newly discovered capabilities."""
+    fields: dict[str, Any] = {}
+    if tools:
+        # GLM's adapter applies this policy before constructing its body. Other
+        # adapters retain declarations with choice=none (including OpenAI).
+        projection = (
+            resolve_provider_tool_policy("glm", tools, tool_choice).projection
+            if tools.provider == "glm"
+            else tools.projection
+        )
+        if projection.declarations:
+            fields["tools"] = projection.mutable_declarations()
+    if text is not None:
+        fields["text"] = dict(text)
+    return ContextBudget.capture(
+        [fields] if fields else [],
+        component_labels=["request_schema"] if fields else [],
+    )
 
 
 def normalize_codex_provider_history(
@@ -317,6 +359,7 @@ def build_compacted_history(
             content=content,
             run_id=message.get("run_id"),
             client_user_message_id=message.get("client_user_message_id"),
+            item_id=message.get("item_id"),
         )
         for content, message in selected_user_messages
     ]
@@ -550,6 +593,7 @@ __all__ = [
     "ContextCompactor",
     "build_compacted_history",
     "estimate_provider_input_budget",
+    "estimate_provider_request_overhead",
     "insert_initial_context_before_last_real_user_or_summary",
     "normalize_codex_provider_history",
     "policy_from_model_info",

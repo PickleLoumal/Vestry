@@ -13,7 +13,7 @@ import json
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import (
     AliasChoices,
@@ -50,6 +50,9 @@ from vestry.runtime.contracts import (
 from vestry.runtime.json_types import freeze_json_value, thaw_json_value
 from vestry.runtime.loop_state import ResponsesLoopState
 from vestry.runtime.transcript_items import ContextCheckpointItem
+
+if TYPE_CHECKING:
+    from vestry.runtime.loop.context_assembly import ContextBudget
 
 
 class IntentContractSnapshot(RuntimeModel):
@@ -389,6 +392,11 @@ class IntentFrontierState:
     # The accepted input suffix is already recorded with its message identities
     # in loop_state. Compaction must not add its provider projection a second time.
     recorded_next_input_count: int = 0
+    # A compacted checkpoint resumes with the whole replacement as input. Its
+    # prefix is already represented by response_items, unlike ordinary suffixes.
+    replayed_next_input_count: int = 0
+    # Runtime-only request preparation; the durable tool snapshot remains owner.
+    request_overhead: ContextBudget | None = None
 
     def __post_init__(self) -> None:
         if not (
