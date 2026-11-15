@@ -213,13 +213,14 @@ async def history_record_pages(
         if not after_sequence:
             missing = await conn.fetch(
                 """SELECT turn.turn_id FROM chat_turns AS turn
-                   LEFT JOIN chat_turn_history AS history
-                     ON history.user_id=turn.user_id
-                     AND history.thread_id=turn.session_id
-                     AND history.turn_id=turn.turn_id
-                   WHERE turn.user_id=$1 AND turn.session_id=$2
-                     AND ($5::text[] IS NULL OR turn.turn_id=ANY($5))
-                     AND (history.turn_id IS NULL OR history.projector_version != $3)
+                   WHERE turn.user_id=$1 AND turn.session_id=$2"""
+                + (" AND turn.turn_id=ANY($5::text[])" if turn_ids is not None else "")
+                + """
+                     AND NOT EXISTS (SELECT 1 FROM chat_turn_history AS history
+                       WHERE history.user_id=turn.user_id
+                         AND history.thread_id=turn.session_id
+                         AND history.turn_id=turn.turn_id
+                         AND history.projector_version=$3)
                      AND EXISTS (SELECT 1 FROM chat_protocol_records AS record
                        WHERE record.user_id=turn.user_id
                          AND record.thread_id=turn.session_id
@@ -231,54 +232,81 @@ async def history_record_pages(
                 thread_id,
                 HISTORY_PROJECTOR_VERSION,
                 through,
-                list(turn_ids) if turn_ids is not None else None,
+                *([list(turn_ids)] if turn_ids is not None else []),
             )
             for row in missing:
                 await materialize_turn_history(
                     conn, user_id, thread_id, row["turn_id"], through
                 )
-    # Read compact sequence metadata once. Payload paging must not rescan the
-    # raw token archive for every page (which would become quadratic).
+    # Cold replay reads retained IDs plus per-turn range seeks after each compact
+    # prefix. Joining raw records and filtering afterwards scans the token archive.
+    # Reconnect has different semantics: every record after the cursor is needed.
     async with memory._connection() as conn:
-        sequences = await conn.fetch(
-            """WITH retained AS (
-                 SELECT unnest(history.replay_sequences) AS sequence
-                 FROM chat_turn_history AS history
-                 WHERE history.user_id=$1 AND history.thread_id=$2
-                   AND ($7::text[] IS NULL OR history.turn_id=ANY($7))
-                   AND history.projector_version=$5 AND history.through_sequence <= $4
-                   AND $6::boolean = FALSE
-               )
-               SELECT sequence FROM retained WHERE sequence > $3 AND sequence <= $4
-               UNION ALL
-               SELECT record.sequence FROM chat_protocol_records AS record
-               LEFT JOIN chat_turn_history AS history
-                 ON history.user_id=record.user_id
-                 AND history.thread_id=record.thread_id
-                 AND history.turn_id=record.turn_id AND history.projector_version=$5
-                 AND history.through_sequence <= $4 AND $6::boolean = FALSE
-               WHERE record.user_id=$1 AND record.thread_id=$2
-                 AND ($7::text[] IS NULL OR record.turn_id=ANY($7))
-                 AND record.sequence > $3 AND record.sequence <= $4
-                 AND NOT record.context_only
-                 AND (history.turn_id IS NULL
-                    OR record.sequence > history.through_sequence)
-               ORDER BY sequence""",
-            user_id,
-            thread_id,
-            after_sequence,
-            through,
-            HISTORY_PROJECTOR_VERSION,
-            bool(after_sequence),
-            list(turn_ids) if turn_ids is not None else None,
-        )
+        if after_sequence:
+            sequences = await conn.fetch(
+                """SELECT sequence FROM chat_protocol_records
+                   WHERE user_id=$1 AND thread_id=$2
+                     AND sequence > $3 AND sequence <= $4 AND NOT context_only"""
+                + (" AND turn_id=ANY($5::text[])" if turn_ids is not None else "")
+                + " ORDER BY sequence",
+                user_id,
+                thread_id,
+                after_sequence,
+                through,
+                *([list(turn_ids)] if turn_ids is not None else []),
+            )
+        else:
+            sequences = await conn.fetch(
+                """WITH selected_turns AS MATERIALIZED (
+                     SELECT turn.turn_id, history.through_sequence,
+                            history.replay_sequences
+                     FROM chat_turns AS turn
+                     LEFT JOIN LATERAL (
+                       SELECT through_sequence,replay_sequences FROM chat_turn_history
+                       WHERE user_id=turn.user_id AND thread_id=turn.session_id
+                         AND turn_id=turn.turn_id AND projector_version=$5
+                         AND through_sequence <= $4
+                       LIMIT 1
+                     ) AS history ON TRUE
+                     WHERE turn.user_id=$1 AND turn.session_id=$2"""
+                + (" AND turn.turn_id=ANY($6::text[])" if turn_ids is not None else "")
+                + """
+                   ), retained AS (
+                     SELECT unnest(replay_sequences) AS sequence FROM selected_turns
+                   )
+                   SELECT sequence FROM retained WHERE sequence > $3 AND sequence <= $4
+                   UNION ALL
+                   SELECT tail.sequence FROM selected_turns AS turn
+                   CROSS JOIN LATERAL (
+                     SELECT record.sequence FROM chat_protocol_records AS record
+                     WHERE record.user_id=$1 AND record.thread_id=$2
+                       AND record.turn_id=turn.turn_id
+                       AND record.sequence >
+                           GREATEST($3,COALESCE(turn.through_sequence,0))
+                       AND record.sequence <= $4 AND NOT record.context_only
+                     ORDER BY record.sequence
+                   ) AS tail
+                   ORDER BY sequence""",
+                user_id,
+                thread_id,
+                after_sequence,
+                through,
+                HISTORY_PROJECTOR_VERSION,
+                *([list(turn_ids)] if turn_ids is not None else []),
+            )
     for offset in range(0, len(sequences), page_size):
         selected = [row["sequence"] for row in sequences[offset : offset + page_size]]
         async with memory._connection() as conn:
+            # Each wanted sequence identifies at most one row by primary key.
+            # Keep these as bounded probes, including under a generic plan.
             rows = await conn.fetch(
-                """SELECT * FROM chat_protocol_records
-                   WHERE user_id=$1 AND thread_id=$2 AND sequence=ANY($3::bigint[])
-                   ORDER BY sequence""",
+                """SELECT record.* FROM unnest($3::bigint[]) AS wanted(sequence)
+                   CROSS JOIN LATERAL (
+                     SELECT * FROM chat_protocol_records
+                     WHERE user_id=$1 AND thread_id=$2 AND sequence=wanted.sequence
+                     LIMIT 1
+                   ) AS record
+                   ORDER BY record.sequence""",
                 user_id,
                 thread_id,
                 selected,
