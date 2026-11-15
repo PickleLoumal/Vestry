@@ -1326,6 +1326,9 @@ create unique index if not exists idx_chat_turns_thread_ordinal
 create index if not exists idx_chat_turn_inputs_pending
     on chat_turn_inputs (user_id, session_id, turn_id, ordinal)
     where state = 'pending';
+create index if not exists idx_chat_turn_inputs_client_identity
+    on chat_turn_inputs (user_id, session_id, client_user_message_id)
+    where client_user_message_id is not null;
 create index if not exists idx_chat_protocol_records_turn_sequence
     on chat_protocol_records (user_id, thread_id, turn_id, sequence);
 

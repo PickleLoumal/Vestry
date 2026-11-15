@@ -1442,6 +1442,11 @@ class RuntimeStore:
             WHERE state = 'pending'
         """)
         await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_chat_turn_inputs_client_identity
+            ON chat_turn_inputs (user_id, session_id, client_user_message_id)
+            WHERE client_user_message_id IS NOT NULL
+        """)
+        await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_chat_protocol_records_turn_sequence
             ON chat_protocol_records (user_id, thread_id, turn_id, sequence)
         """)
