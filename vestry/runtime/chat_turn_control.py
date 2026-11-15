@@ -370,6 +370,7 @@ class ChatTurnControl(Protocol):
         kind: TurnKind,
         client_user_message_id: str | None,
         input_items: tuple[dict[str, Any], ...],
+        thread_metadata: dict[str, Any] | None = None,
     ) -> ChatTurnAdmission: ...
 
     async def has_active_turns(self, *, user_id: str) -> bool: ...
@@ -514,6 +515,7 @@ class ChatTurnControl(Protocol):
         expected_turn_id: str,
         client_user_message_id: str | None,
         input_items: tuple[dict[str, Any], ...],
+        thread_metadata: dict[str, Any] | None = None,
     ) -> str: ...
 
     async def drain_pending_inputs(
@@ -742,6 +744,7 @@ class PostgresChatTurnControl:
         kind: TurnKind,
         client_user_message_id: str | None,
         input_items: tuple[dict[str, Any], ...],
+        thread_metadata: dict[str, Any] | None = None,
     ) -> ChatTurnAdmission:
         if checkpoint.phase != "admitted" or checkpoint.frontier_index != 0:
             raise ValueError("turn admission requires admitted frontier zero")
@@ -864,6 +867,13 @@ class PostgresChatTurnControl:
                 checkpoint.session_id,
                 checkpoint.run_id,
             )
+            if thread_metadata is not None:
+                await self._replace_thread_metadata_on_connection(
+                    conn,
+                    user_id=checkpoint.user_id,
+                    thread_id=checkpoint.session_id,
+                    metadata=thread_metadata,
+                )
         assert row is not None
         return ChatTurnAdmission(turn=_turn_from_row(row))
 
@@ -1068,10 +1078,17 @@ class PostgresChatTurnControl:
         thread_id: str,
         metadata: dict[str, Any],
     ) -> dict[str, Any]:
-        snapshot = _copy_json_object(metadata)
         async with self._memory._connection() as conn:
-            stored = await conn.fetchval(
-                """
+            return await self._replace_thread_metadata_on_connection(
+                conn, user_id=user_id, thread_id=thread_id, metadata=metadata
+            )
+
+    async def _replace_thread_metadata_on_connection(
+        self, conn: Any, *, user_id: str, thread_id: str, metadata: dict[str, Any]
+    ) -> dict[str, Any]:
+        snapshot = _copy_json_object(metadata)
+        stored = await conn.fetchval(
+            """
                 INSERT INTO chat_thread_metadata (
                     user_id, thread_id, metadata, updated_at
                 )
@@ -1081,15 +1098,15 @@ class PostgresChatTurnControl:
                     updated_at = EXCLUDED.updated_at
                 RETURNING metadata
                 """,
-                user_id,
-                thread_id,
-                json.dumps(
-                    snapshot,
-                    ensure_ascii=False,
-                    sort_keys=True,
-                    separators=(",", ":"),
-                ),
-            )
+            user_id,
+            thread_id,
+            json.dumps(
+                snapshot,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ),
+        )
         return _json_object(stored)
 
     async def append_protocol_records(
@@ -1816,6 +1833,7 @@ class PostgresChatTurnControl:
         expected_turn_id: str,
         client_user_message_id: str | None,
         input_items: tuple[dict[str, Any], ...],
+        thread_metadata: dict[str, Any] | None = None,
     ) -> str:
         if not input_items:
             raise ChatTurnControlError("EMPTY_INPUT", "input must not be empty")
@@ -1882,6 +1900,13 @@ class PostgresChatTurnControl:
                 client_user_message_id,
                 payload,
             )
+            if thread_metadata is not None:
+                await self._replace_thread_metadata_on_connection(
+                    conn,
+                    user_id=user_id,
+                    thread_id=thread_id,
+                    metadata=thread_metadata,
+                )
         return actual_turn_id
 
     async def drain_pending_inputs(
@@ -2308,7 +2333,11 @@ class InMemoryChatTurnControl:
         kind: TurnKind,
         client_user_message_id: str | None,
         input_items: tuple[dict[str, Any], ...],
+        thread_metadata: dict[str, Any] | None = None,
     ) -> ChatTurnAdmission:
+        metadata_snapshot = (
+            _copy_json_object(thread_metadata) if thread_metadata is not None else None
+        )
         async with self._lock:
             thread_key = (checkpoint.user_id, checkpoint.session_id)
             active = self._active.get(thread_key)
@@ -2345,6 +2374,8 @@ class InMemoryChatTurnControl:
                     state="committed",
                 )
             ]
+            if metadata_snapshot is not None:
+                self._thread_metadata[thread_key] = metadata_snapshot
             return ChatTurnAdmission(turn=turn)
 
     async def publish_initial_input(
@@ -2964,7 +2995,11 @@ class InMemoryChatTurnControl:
         expected_turn_id: str,
         client_user_message_id: str | None,
         input_items: tuple[dict[str, Any], ...],
+        thread_metadata: dict[str, Any] | None = None,
     ) -> str:
+        metadata_snapshot = (
+            _copy_json_object(thread_metadata) if thread_metadata is not None else None
+        )
         async with self._lock:
             actual = self._active.get((user_id, thread_id))
             if actual is None:
@@ -2993,6 +3028,8 @@ class InMemoryChatTurnControl:
                     state="pending",
                 )
             )
+            if metadata_snapshot is not None:
+                self._thread_metadata[(user_id, thread_id)] = metadata_snapshot
             return actual
 
     async def drain_pending_inputs(

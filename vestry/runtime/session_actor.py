@@ -806,8 +806,8 @@ class SessionActor:
             items_view="full",
         )
 
-    async def thread_runtime_config(self) -> dict[str, Any]:
-        """Return persisted source metadata used by thread/fork responses."""
+    async def _thread_runtime_settings(self) -> dict[str, Any]:
+        """Prepare settings without mutating the thread or reading its history."""
 
         from vestry.orchestrator.chat_model_modes import resolve_chat_model_mode
 
@@ -838,15 +838,12 @@ class SessionActor:
         }
         if stored is None or isinstance(raw_profile_id, str):
             defaults["modelProfileId"] = profile.id
-        normalized = {**defaults, **(stored or {})}
-        if stored != normalized:
-            stored = await self._turn_control.replace_thread_metadata(
-                user_id=self.owner_user_id,
-                thread_id=self.session_id,
-                metadata=normalized,
-            )
-        else:
-            stored = normalized
+        return {**defaults, **(stored or {})}
+
+    async def thread_runtime_config(self) -> dict[str, Any]:
+        """Project the source settings and preview for thread/fork responses."""
+
+        stored = await self._thread_runtime_settings()
         protocol_records = await self._turn_control.protocol_records(
             user_id=self.owner_user_id,
             thread_id=self.session_id,
@@ -865,12 +862,12 @@ class SessionActor:
                 break
         return {**stored, "preview": preview}
 
-    async def _persist_thread_runtime_config(self, op: TurnStartOp) -> None:
-        """Commit the sticky execution settings owned by this thread."""
+    async def _prepare_thread_runtime_config(self, op: TurnStartOp) -> dict[str, Any]:
+        """Prepare sticky settings for the input admission transaction."""
 
         from vestry.orchestrator.chat_model_modes import resolve_chat_model_mode
 
-        existing = await self.thread_runtime_config()
+        existing = await self._thread_runtime_settings()
         runtime_metadata = op.runtime_metadata or {}
         profile_id = runtime_metadata.get("model_profile_id")
         provider_options = op.provider_options or {}
@@ -908,11 +905,7 @@ class SessionActor:
         ):
             updated.pop("modelProfileId", None)
         updated.pop("preview", None)
-        await self._turn_control.replace_thread_metadata(
-            user_id=op.user_id or self.owner_user_id,
-            thread_id=self.session_id,
-            metadata=updated,
-        )
+        return updated
 
     @property
     def _memory(self) -> Any:
@@ -1108,7 +1101,6 @@ class SessionActor:
         if op.run_id is None:
             op = replace(op, run_id=new_turn_id())
         input_items = op.input_items or ({"type": "text", "text": op.query},)
-        await self._persist_thread_runtime_config(op)
         executor_occupied = self.has_active_turn
         if executor_occupied and self._active_turn_finalizing:
             return None
@@ -1133,6 +1125,7 @@ class SessionActor:
                     expected_turn_id=active.id,
                     client_user_message_id=op.client_user_message_id,
                     input_items=input_items,
+                    thread_metadata=await self._prepare_thread_runtime_config(op),
                 )
                 if turn_id != active.id:
                     raise AssertionError(
@@ -1213,6 +1206,7 @@ class SessionActor:
                     ),
                     client_user_message_id=op.client_user_message_id,
                     input_items=input_items,
+                    thread_metadata=await self._prepare_thread_runtime_config(op),
                 )
             except BaseException:
                 await self._rollback_attachments(committed)

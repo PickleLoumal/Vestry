@@ -469,7 +469,7 @@ async def test_custom_execution_does_not_inherit_default_profile_label() -> None
         event_store=_FakeStore(),  # type: ignore[arg-type]
     )
 
-    await actor._persist_thread_runtime_config(
+    config = await actor._prepare_thread_runtime_config(
         TurnStartOp(
             kind="turn/start",
             query="custom provider turn",
@@ -481,7 +481,6 @@ async def test_custom_execution_does_not_inherit_default_profile_label() -> None
         )
     )
 
-    config = await actor.thread_runtime_config()
     assert config["model"] == "custom-model"
     assert config["modelProvider"] == "custom"
     assert config["reasoningEffort"] == "medium"
