@@ -393,26 +393,54 @@ class _TransientText:
 # ---------------------------------------------------------------------------
 
 
-# eq=False keeps identity-based __hash__ so subscribers can live in a set
-# (one entry per connection, deduped by object identity).
+class SessionSubscriberClosed(RuntimeError):
+    """Delivery ended; the client must reconnect to canonical history."""
+
+
+_SUBSCRIBER_QUEUE_MAXSIZE = 256
+
+
+# Connections are registered by identity, not by their mutable queue contents.
 @dataclass(slots=True, eq=False)
 class SessionSubscriber:
-    """A connected client. Live server messages land on ``queue``."""
+    """Bounded live delivery, with an independent RPC response lane."""
 
     queue: asyncio.Queue[dict[str, Any]] = field(
-        default_factory=lambda: asyncio.Queue(maxsize=0)
+        default_factory=lambda: asyncio.Queue(maxsize=_SUBSCRIBER_QUEUE_MAXSIZE)
     )
-    responses: asyncio.Queue[dict[str, Any]] = field(default_factory=asyncio.Queue)
+    responses: asyncio.Queue[dict[str, Any]] = field(
+        default_factory=lambda: asyncio.Queue(maxsize=_SUBSCRIBER_QUEUE_MAXSIZE)
+    )
     pending_interrupts: dict[str, list[str | int]] = field(default_factory=dict)
+    closed: asyncio.Event = field(default_factory=asyncio.Event)
+    close_code: int = 1000
+
+    def close(self, *, code: int = 1000) -> None:
+        if not self.closed.is_set():
+            self.close_code = code
+            self.pending_interrupts.clear()
+            self.closed.set()
+
+    def _overflow(self) -> None:
+        # Never block the actor or silently skip a canonical sequence. End this
+        # delivery subscription; reconnect resumes from the client's last ack.
+        self.close(code=1013)
+        raise SessionSubscriberClosed("Chat subscriber delivery capacity exceeded")
 
     def put(self, message: dict[str, Any]) -> None:
-        # Unbounded queue: a slow consumer backpressures memory, not the
-        # turn loop. WS send-coroutine drains it; on disconnect the actor
-        # drops the subscriber.
+        if self.closed.is_set():
+            raise SessionSubscriberClosed("Chat subscriber is closed")
         target = self.responses if "id" in message else self.queue
-        target.put_nowait(message)
+        try:
+            target.put_nowait(message)
+        except asyncio.QueueFull:
+            self._overflow()
 
     def register_interrupt(self, turn_id: str, request_id: str | int) -> None:
+        if self.closed.is_set():
+            raise SessionSubscriberClosed("Chat subscriber is closed")
+        if sum(map(len, self.pending_interrupts.values())) >= _SUBSCRIBER_QUEUE_MAXSIZE:
+            self._overflow()
         self.pending_interrupts.setdefault(turn_id, []).append(request_id)
 
     def unregister_interrupt(self, turn_id: str, request_id: str | int) -> None:
@@ -670,6 +698,8 @@ class SessionActor:
                     )
                 )
             self._op_queue.task_done()
+        for subscriber in self._subscribers:
+            subscriber.close(code=1012)
         self._subscribers.clear()
         self._transient_text.clear()
         await self._responses_transport.close()
@@ -714,6 +744,7 @@ class SessionActor:
 
     def detach(self, subscriber: SessionSubscriber) -> None:
         self._subscribers.discard(subscriber)
+        subscriber.close()
         self.last_active_at = time.monotonic()
 
     def _assert_actor(self, actor: str) -> None:
@@ -2050,7 +2081,7 @@ class SessionActor:
         for subscriber in tuple(self._subscribers):
             try:
                 subscriber.resolve_interrupts(turn_id)
-            except Exception:
+            except SessionSubscriberClosed:
                 self._subscribers.discard(subscriber)
 
     async def _repair_interrupted_tool_permissions(
@@ -2799,7 +2830,7 @@ class SessionActor:
         for subscriber in tuple(self._subscribers):
             try:
                 subscriber.put(message)
-            except Exception:
+            except SessionSubscriberClosed:
                 self._subscribers.discard(subscriber)
 
     async def _emit_synthetic_terminal(
@@ -3981,6 +4012,7 @@ __all__ = [
     "SessionManager",
     "SessionOp",
     "SessionSubscriber",
+    "SessionSubscriberClosed",
     "ThreadForkOp",
     "ToolPermissionOp",
     "TurnInterruptOp",

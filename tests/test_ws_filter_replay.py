@@ -34,7 +34,7 @@ from vestry.runtime.contracts import (
     RuntimeStreamEvent,
     WorkActivityEvent,
 )
-from vestry.runtime.session_actor import SessionActor, SessionManager
+from vestry.runtime.session_actor import SessionActor, SessionManager, SessionSubscriber
 
 
 @pytest.mark.asyncio
@@ -651,7 +651,11 @@ async def test_session_state_bootstrap_failure_rejects_subscription() -> None:
             return ChatReplaySnapshot(0, ("i1",), None)
 
         async def fetch_replay_pages(
-            self, *, after_seq: int, user_id: str, through_sequence: int,
+            self,
+            *,
+            after_seq: int,
+            user_id: str,
+            through_sequence: int,
             turn_ids: tuple[str, ...] | None,
         ):
             del after_seq, user_id, through_sequence, turn_ids
@@ -730,6 +734,9 @@ async def test_socket_owner_retrieves_sender_disconnect_before_detaching(monkeyp
     class Socket:
         first = True
 
+        async def send_json(self, _message):
+            pass
+
         async def accept(self, **_kwargs):
             pass
 
@@ -746,7 +753,7 @@ async def test_socket_owner_retrieves_sender_disconnect_before_detaching(monkeyp
             await sender_started.wait()
             raise WebSocketDisconnect(code=1001)
 
-    subscriber = SimpleNamespace(queue=asyncio.Queue(), responses=asyncio.Queue())
+    subscriber = SessionSubscriber()
     actor = SimpleNamespace(attach=Mock(return_value=subscriber), detach=Mock())
     monkeypatch.setattr(
         agents_module, "_accepted_ws_subprotocol", lambda _ws: "vestry.v2"
@@ -803,7 +810,10 @@ async def test_failed_bootstrap_does_not_admit_buffered_mutation(monkeypatch):
             pass
 
         async def receive_text(self):
-            return json.dumps(next(self.requests))
+            request = next(self.requests, None)
+            if request is None:
+                await asyncio.Future()
+            return json.dumps(request)
 
         async def send_json(self, _message):
             pass
@@ -811,7 +821,7 @@ async def test_failed_bootstrap_does_not_admit_buffered_mutation(monkeypatch):
         async def close(self, *, code):
             self.closed.append(code)
 
-    subscriber = SimpleNamespace(queue=asyncio.Queue(), responses=asyncio.Queue())
+    subscriber = SessionSubscriber()
     actor = SimpleNamespace(
         attach=Mock(return_value=subscriber),
         detach=Mock(),
