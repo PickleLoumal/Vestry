@@ -49,25 +49,40 @@ vi.mock('../mentions/ChatComposer', () => ({
 
 describe('ChatInput draft synchronization', () => {
   it('shows the complete model catalog with a saved DeepSeek-only legacy preference', () => {
-    window.localStorage.setItem(`${CHAT_MODEL_PREFERENCES_KEY}:user-a`, JSON.stringify({
-      defaultModeId: 'deepseek-flash-effort-high',
-      enabledModelKeys: ['deepseek-flash', 'deepseek-v4-pro'],
-    }))
+    window.localStorage.setItem(
+      `${CHAT_MODEL_PREFERENCES_KEY}:user-a`,
+      JSON.stringify({
+        defaultModeId: 'deepseek-flash-effort-high',
+        enabledModelKeys: ['deepseek-flash', 'deepseek-v4-pro'],
+      })
+    )
     const onModelChange = vi.fn()
     function Harness() {
       const { preferences } = useChatModelPreferences('user-a')
-      return <ChatInput
-        input=""
-        setInput={vi.fn()}
-        mentions={[]}
-        setMentions={vi.fn()}
-        isProcessing={false}
-        handleSend={vi.fn()}
-        model={preferences.defaultModeId}
-        onModelChange={onModelChange}
-      />
+      return (
+        <ChatInput
+          images={[]}
+          setImages={vi.fn()}
+          files={[]}
+          setFiles={vi.fn()}
+          input=""
+          setInput={vi.fn()}
+          mentions={[]}
+          setMentions={vi.fn()}
+          isProcessing={false}
+          handleSend={vi.fn()}
+          model={preferences.defaultModeId}
+          onModelChange={onModelChange}
+        />
+      )
     }
-    render(<MemoryRouter><QueryClientProvider client={new QueryClient()}><Harness /></QueryClientProvider></MemoryRouter>)
+    render(
+      <MemoryRouter>
+        <QueryClientProvider client={new QueryClient()}>
+          <Harness />
+        </QueryClientProvider>
+      </MemoryRouter>
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Select model' }))
     fireEvent.click(screen.getByRole('button', { name: 'ModelDeepSeek V4.1 Flash' }))
     for (const name of ['GPT-6.1 Sol', 'GPT-6.1 Terra']) {
@@ -88,12 +103,19 @@ describe('ChatInput draft synchronization', () => {
         <>
           <span data-testid="page-draft">{input}</span>
           <ChatInput
+            images={[]}
+            setImages={vi.fn()}
+            files={[]}
+            setFiles={vi.fn()}
             input={input}
             setInput={setInput}
             mentions={[]}
             setMentions={vi.fn()}
             isProcessing={false}
-            handleSend={handleSend}
+            handleSend={(payload) => {
+              handleSend(payload)
+              setInput('')
+            }}
             model="reasoning"
             onModelChange={vi.fn()}
           />
@@ -112,7 +134,7 @@ describe('ChatInput draft synchronization', () => {
     expect(screen.getByTestId('page-draft')).toHaveTextContent('x')
     fireEvent.click(screen.getByRole('button', { name: 'Submit locally' }))
 
-    expect(handleSend).toHaveBeenCalledWith({ query: 'x', mentions: [], images: [] })
+    expect(handleSend).toHaveBeenCalledWith({ query: 'x', mentions: [], images: [], files: [] })
     await waitFor(() => expect(screen.getByTestId('composer-value')).toHaveTextContent(''))
     expect(screen.getByTestId('page-draft')).toHaveTextContent('')
   })

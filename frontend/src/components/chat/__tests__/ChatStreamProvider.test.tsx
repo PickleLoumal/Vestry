@@ -61,6 +61,7 @@ const wsMocks = vi.hoisted(() => {
           turnId: (request.params as { expectedTurnId: string }).expectedTurnId,
         }
       }
+      if (request.method === 'thread/fork') return { thread: { id: 'fork-1' } }
       return {}
     })
     getStatus = vi.fn(() => this.status)
@@ -1104,6 +1105,134 @@ describe('ChatStreamProvider (event-sourced store)', () => {
         ([request]) => (request as { method: string }).method === 'turn/start'
       )
     ).toHaveLength(1)
+    expect(wsMocks.FakeChatWsClient.instances).toHaveLength(1)
+  })
+
+  it.each(['TRANSPORT_DISCONNECTED', 'TRANSPORT_CLOSED', 'TRANSPORT_RESET', 'INTERNAL_ERROR'])(
+    'retains one pending receipt when admission outcome is unknown: %s', async (code) => {
+      const { result } = renderHook(() => useChatStream(), { wrapper })
+      act(() => result.current.connect('uncertain-thread'))
+      await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
+      const client = wsMocks.FakeChatWsClient.latest!
+      await act(async () => { await client.replayComplete(0) })
+      client.request.mockRejectedValueOnce(new ChatWsRequestError(code, 'unknown receipt'))
+      await act(async () => {
+        expect(await result.current.submitTurn('uncertain-thread', {
+          clientUserMessageId: 'uncertain-id', query: 'retain me', mentions: [], model: 'grok-4.3-latest', effort: 'high',
+        })).toBe('start')
+      })
+      expect(result.current.turnQueue.snapshot('uncertain-thread')).toMatchObject({
+        startPending: true, pausedReason: 'awaitingReceipt',
+      })
+      expect(result.current.turnQueue.recoverAfterReplay('uncertain-thread')).toBeNull()
+    }
+  )
+
+  it('exposes an explicit request-queue rejection as failed instead of uncertain', async () => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+    act(() => result.current.connect('rejected-thread'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
+    const client = wsMocks.FakeChatWsClient.latest!
+    await act(async () => { await client.replayComplete(0) })
+    client.request.mockRejectedValueOnce(new ChatWsRequestError('CHAT_REQUEST_QUEUE_FULL', 'full'))
+    await act(async () => {
+      expect(await result.current.submitTurn('rejected-thread', {
+        clientUserMessageId: 'rejected-id', query: 'retained once', mentions: [], model: 'grok-4.3-latest', effort: 'high',
+      })).toBe('failed')
+    })
+    expect(result.current.turnQueue.snapshot('rejected-thread')).toMatchObject({
+      startPending: false, pausedReason: 'sendFailed',
+    })
+  })
+
+  it('keeps an unknown owner reply paused in the same queue without repeating it after replay', async () => {
+    const { ChatWindowCoordinator } = await import('../chatWindowCoordinator')
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+    act(() => result.current.connect('owner-reply-lost'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
+    const client = wsMocks.FakeChatWsClient.latest!
+    await act(async () => { await client.replayComplete(0) })
+    vi.spyOn(ChatWindowCoordinator.prototype, 'requestIntent')
+      .mockRejectedValueOnce(new Error('Owner reply was lost'))
+    await act(async () => {
+      expect(await result.current.submitTurn('owner-reply-lost', {
+        clientUserMessageId: 'stable-uncertain-id', query: 'keep this intent', mentions: [],
+        model: 'grok-4.3-latest', effort: 'high',
+      })).toBe('start')
+    })
+    expect(result.current.turnQueue.snapshot('owner-reply-lost').startPending).toBe(true)
+    expect(client.request.mock.calls.filter(([request]) => request.method === 'turn/start')).toHaveLength(0)
+    await act(async () => { await client.replayComplete(0) })
+    expect(client.request.mock.calls.filter(([request]) => request.method === 'turn/start')).toHaveLength(0)
+    expect(result.current.turnQueue.snapshot('owner-reply-lost')).toMatchObject({ pausedReason: 'awaitingReceipt', items: [expect.objectContaining({ submission: expect.objectContaining({ clientUserMessageId: 'stable-uncertain-id' }) })] })
+  })
+
+  it('does not recreate a pending input when a committed turn finishes before an uncertain reply', async () => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+    act(() => result.current.connect('completed-before-reply'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
+    const client = wsMocks.FakeChatWsClient.latest!
+    await act(async () => { await client.replayComplete(0) })
+    client.request.mockImplementationOnce(async () => {
+      result.current.turnQueue.observeTurnStarted('completed-before-reply', 'committed-turn', 'committed-client')
+      result.current.turnQueue.settle('completed-before-reply', 'committed-turn', 'completed')
+      throw new ChatWsRequestError('INTERNAL_ERROR', 'reply could not be published')
+    })
+    await act(async () => {
+      expect(await result.current.submitTurn('completed-before-reply', {
+        clientUserMessageId: 'committed-client', query: 'already committed', mentions: [],
+        model: 'grok-4.3-latest', effort: 'high',
+      })).toBe('start')
+    })
+    expect(result.current.turnQueue.snapshot('completed-before-reply')).toMatchObject({
+      startPending: false, items: [], activeTurnId: null,
+    })
+  })
+
+  it('consumes a replayed terminal receipt without marking its old turn active', async () => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+    act(() => result.current.connect('replayed-receipt'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
+    const client = wsMocks.FakeChatWsClient.latest!
+    await act(async () => { await client.replayComplete(0) })
+    client.request.mockResolvedValueOnce({ replayed: true, turn: {
+      id: 'old-completed-turn', status: 'completed', items: [], error: null,
+      startedAt: null, completedAt: null,
+    } })
+    await act(async () => {
+      expect(await result.current.submitTurn('replayed-receipt', {
+        clientUserMessageId: 'old-client-id', query: 'original input', mentions: [],
+        model: 'grok-4.3-latest', effort: 'high',
+      })).toBe('start')
+    })
+    expect(result.current.turnQueue.snapshot('replayed-receipt')).toMatchObject({
+      activeTurnId: null, startPending: false, items: [],
+    })
+    await act(async () => { await client.replayComplete(0) })
+    expect(client.request.mock.calls.filter(([request]) => request.method === 'turn/start')).toHaveLength(1)
+  })
+
+  it('forwards the selected attachment sources through the follower fork intent exactly once', async () => {
+    const owner = renderHook(() => useChatStream(), { wrapper })
+    act(() => owner.result.current.connect('session-1'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.instances).toHaveLength(1))
+    const client = wsMocks.FakeChatWsClient.instances[0]
+    await act(async () => { await client.replayComplete(0) })
+    const follower = renderHook(() => useChatStream(), { wrapper })
+    act(() => follower.result.current.connect('session-1'))
+    await waitFor(() => expect(follower.result.current.status).toBe('open'))
+
+    await act(async () => {
+      expect(await follower.result.current.forkThread('session-1', 'turn-1', [
+        'attachment:historical-file', 'attachment:newly-staged-file',
+      ])).toBe('fork-1')
+    })
+    const forks = client.request.mock.calls.filter(([request]) => request.method === 'thread/fork')
+    expect(forks).toHaveLength(1)
+    expect(forks[0][0].params).toEqual({
+      threadId: 'session-1', beforeTurnId: 'turn-1', excludeTurns: true,
+      attachmentSourceIds: ['attachment:historical-file', 'attachment:newly-staged-file'],
+    })
     expect(wsMocks.FakeChatWsClient.instances).toHaveLength(1)
   })
 

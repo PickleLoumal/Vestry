@@ -3,6 +3,21 @@ import { describe, expect, it, vi } from 'vitest'
 import { ChatWindowCoordinator } from '../chatWindowCoordinator'
 
 describe('ChatWindowCoordinator', () => {
+  it('preserves a pre-admission rejection code in a follower reply', async () => {
+    const owner = new ChatWindowCoordinator()
+    const follower = new ChatWindowCoordinator()
+    await owner.bindActor('actor-rejection')
+    await follower.bindActor('actor-rejection')
+    owner.setIntentHandler(async () => {
+      throw Object.assign(new Error('Request queue is full'), { code: 'CHAT_REQUEST_QUEUE_FULL' })
+    })
+    await owner.ensureThreadRole('thread-rejection')
+    await follower.ensureThreadRole('thread-rejection')
+    await expect(follower.requestIntent('thread-rejection', { kind: 'submit', payload: {} }))
+      .rejects.toMatchObject({ message: 'Request queue is full', code: 'CHAT_REQUEST_QUEUE_FULL' })
+    owner.dispose()
+    follower.dispose()
+  })
   it('does not serialize a permission decision behind an older-history read', async () => {
     const owner = new ChatWindowCoordinator()
     const follower = new ChatWindowCoordinator()

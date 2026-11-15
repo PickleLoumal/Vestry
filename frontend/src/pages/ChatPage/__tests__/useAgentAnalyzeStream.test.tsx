@@ -126,14 +126,22 @@ vi.mock('@/shared/api/ws', () => ({
   ChatWsClient: wsMocks.FakeChatWsClient,
   // biome-ignore lint/style/useNamingConvention: mock must match exported class.
   ChatWsRequestError: class ChatWsRequestError extends Error {
-    code = 'MOCK'
+    constructor(
+      public code: string,
+      message: string
+    ) {
+      super(message)
+    }
   },
 }))
 
 const wrapper = ({ children }: { children: ReactNode }) => {
-  const [queryClient] = useState(() => new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  }))
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+  )
   useEffect(() => () => queryClient.clear(), [queryClient])
   return (
     <QueryClientProvider client={queryClient}>
@@ -174,9 +182,7 @@ function useHarness(options: HarnessOptions = {}) {
   }, [options.chatHistory, sessionId, stream.store])
   const analyze = useAgentAnalyzeStream({
     input: options.input ?? '',
-    setInput,
     mentions: [],
-    setMentions,
     sessionId,
     currentRoute: options.currentRoute,
     modelPreference: options.modelPreference ?? 'reasoning',
@@ -268,7 +274,7 @@ describe('useAgentAnalyzeStream — send', () => {
         responsesapiClientMetadata: { enable_web_search: 'true' },
       },
     })
-    expect(setInput).toHaveBeenCalledWith('')
+    expect(setInput).not.toHaveBeenCalled()
   })
 
   it('sends the displayed follow-up without hidden expansion or clearing the composer draft', async () => {
@@ -282,10 +288,13 @@ describe('useAgentAnalyzeStream — send', () => {
         prompt: 'Compare costs and create a new monthly budget.',
       })
     })
-    expect(lastOp()).toMatchObject({ method: 'turn/start', params: {
-      threadId: SESSION_ID,
-      input: [{ type: 'text', text: 'Which costs increased?' }],
-    } })
+    expect(lastOp()).toMatchObject({
+      method: 'turn/start',
+      params: {
+        threadId: SESSION_ID,
+        input: [{ type: 'text', text: 'Which costs increased?' }],
+      },
+    })
     expect(result.current.stream.store.getSnapshot(SESSION_ID).messages[0].content).toBe(
       'Which costs increased?'
     )
@@ -423,36 +432,46 @@ describe('useAgentAnalyzeStream — edit & regenerate', () => {
     automationApiMocks.runAutomationNow.mockClear()
   })
 
-  it.each(['replay', 'submission'])('keeps the source and draft after fork %s fails', async (stage) => {
-    const history = [
-      userMessage(1, 'first prompt', 'int-1'),
-      strategistMessage(2, 'int-1'),
-      userMessage(3, 'second prompt', 'int-2'),
-    ]
-    const { result } = renderHook(() => useHarness({ chatHistory: history }), { wrapper })
-    await completeInitialReplay()
-    act(() => {
-      result.current.stream.store.dispatch(SESSION_ID, chatPageActions.replaceHistory(history))
-    })
-    if (stage === 'replay') {
-      wsMocks.FakeChatWsClient.forkReplayError = new Error(
-        'Answer document does not identify the active conversation'
-      )
-    } else {
-      wsMocks.FakeChatWsClient.turnStartError = new Error('Turn start rejected')
-    }
+  it.each(['replay', 'submission'])(
+    'keeps the source and draft after fork %s fails',
+    async (stage) => {
+      const history = [
+        userMessage(1, 'first prompt', 'int-1'),
+        strategistMessage(2, 'int-1'),
+        userMessage(3, 'second prompt', 'int-2'),
+      ]
+      const { result } = renderHook(() => useHarness({ chatHistory: history }), { wrapper })
+      await completeInitialReplay()
+      act(() => {
+        result.current.stream.store.dispatch(SESSION_ID, chatPageActions.replaceHistory(history))
+      })
+      if (stage === 'replay') {
+        wsMocks.FakeChatWsClient.forkReplayError = new Error(
+          'Answer document does not identify the active conversation'
+        )
+      } else {
+        wsMocks.FakeChatWsClient.turnStartError = Object.assign(new Error('Turn start rejected'), {
+          code: 'TURN_START_FAILED',
+        })
+      }
 
-    await act(async () => {
-      await expect(result.current.analyze.handleEditMessage(3, 'edited prompt')).rejects.toThrow()
-    })
+      await act(async () => {
+        await expect(
+          result.current.analyze.handleEditMessage('int-2', {
+            query: 'edited prompt',
+            mentions: [],
+          })
+        ).rejects.toThrow()
+      })
 
-    expect(setInput).not.toHaveBeenCalled()
-    expect(setMentions).not.toHaveBeenCalled()
-    expect(result.current.stream.store.getSnapshot(SESSION_ID).messages).toEqual(history)
-    if (stage === 'replay') {
-      expect(sentOps().some((op) => op.method === 'turn/start')).toBe(false)
+      expect(setInput).not.toHaveBeenCalled()
+      expect(setMentions).not.toHaveBeenCalled()
+      expect(result.current.stream.store.getSnapshot(SESSION_ID).messages).toEqual(history)
+      if (stage === 'replay') {
+        expect(sentOps().some((op) => op.method === 'turn/start')).toBe(false)
+      }
     }
-  })
+  )
 
   it('edit forks before the target turn and starts a regular turn in the fork', async () => {
     const history = [userMessage(1, 'original', 'int-1'), strategistMessage(2, 'int-1')]
@@ -464,9 +483,9 @@ describe('useAgentAnalyzeStream — edit & regenerate', () => {
     const sourceClient = wsMocks.FakeChatWsClient.latest
 
     await act(async () => {
-      await expect(result.current.analyze.handleEditMessage(1, 'edited prompt')).resolves.toBe(
-        'thread-fork'
-      )
+      await expect(
+        result.current.analyze.handleEditMessage('int-1', { query: 'edited prompt', mentions: [] })
+      ).resolves.toEqual({ threadId: 'thread-fork', accepted: true })
     })
     await waitFor(() => {
       expect(wsMocks.FakeChatWsClient.latest?.connect).toHaveBeenCalledWith('thread-fork', 0)
@@ -746,10 +765,17 @@ describe('useAgentAnalyzeStream — tool permission', () => {
 
   it('carries Messages reviewed fields and approval scope through the existing resolve transport', async () => {
     const messagePermission = { ...permission, toolName: 'messages_send_message' }
-    const history = [{ ...strategistMessage(5, 'messages-x'), toolPermissions: [messagePermission] }]
+    const history = [
+      { ...strategistMessage(5, 'messages-x'), toolPermissions: [messagePermission] },
+    ]
     const { result } = renderHook(() => useHarness({ chatHistory: history }), { wrapper })
     await completeInitialReplay()
-    const answers = { mode: 'once', text: 'Reviewed message', recipients: '["+85211112222"]', attachments: '[]' }
+    const answers = {
+      mode: 'once',
+      text: 'Reviewed message',
+      recipients: '["+85211112222"]',
+      attachments: '[]',
+    }
     await act(async () => {
       await result.current.analyze.handleToolPermissionDecision(5, messagePermission, true, answers)
     })
@@ -763,7 +789,9 @@ describe('useAgentAnalyzeStream — tool permission', () => {
     const history = [{ ...strategistMessage(5, 'int-x'), toolPermissions: [permission] }]
     const { result } = renderHook(() => useHarness({ chatHistory: history }), { wrapper })
     await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
-    await act(async () => { await wsMocks.FakeChatWsClient.latest?.handlers.onReplayComplete?.(0) })
+    await act(async () => {
+      await wsMocks.FakeChatWsClient.latest?.handlers.onReplayComplete?.(0)
+    })
     act(() =>
       result.current.stream.store.dispatch(SESSION_ID, chatPageActions.replaceHistory(history))
     )
@@ -783,7 +811,9 @@ describe('useAgentAnalyzeStream — tool permission', () => {
     const history = [strategistMessage(5, 'int-x')]
     const { result } = renderHook(() => useHarness({ chatHistory: history }), { wrapper })
     await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
-    await act(async () => { await wsMocks.FakeChatWsClient.latest?.handlers.onReplayComplete?.(0) })
+    await act(async () => {
+      await wsMocks.FakeChatWsClient.latest?.handlers.onReplayComplete?.(0)
+    })
     await act(async () => {
       await result.current.analyze.handleAskUserQuestionSubmit(5, permission, { q1: 'yes' })
     })

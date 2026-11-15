@@ -23,6 +23,7 @@ interface CoordinationEnvelope {
   intent?: ChatThreadIntent
   result?: unknown
   error?: string
+  errorCode?: string
   frame?: unknown
   snapshot?: unknown
   forceReplay?: boolean
@@ -411,7 +412,11 @@ export class ChatWindowCoordinator {
         const result = await handler(message.threadId, message.intent as ChatThreadIntent)
         this.postIntentResult(message, { result })
       } catch (error) {
-        this.postIntentResult(message, { error: errorMessage(error) })
+        this.postIntentResult(message, {
+          error: errorMessage(error),
+          ...(error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+            ? { errorCode: error.code } : {}),
+        })
       }
     }
     // History reads do not mutate the owner queue and must not hold up a
@@ -431,7 +436,7 @@ export class ChatWindowCoordinator {
 
   private postIntentResult(
     message: CoordinationEnvelope,
-    outcome: { result?: unknown; error?: string }
+    outcome: { result?: unknown; error?: string; errorCode?: string }
   ): void {
     this.post({
       type: 'intent-result',
@@ -471,7 +476,8 @@ export class ChatWindowCoordinator {
     this.pendingReplies.delete(message.intentId)
     clearTimeout(pending.timeoutId)
     if (message.error) {
-      pending.reject(new Error(message.error))
+      pending.reject(Object.assign(new Error(message.error),
+        message.errorCode ? { code: message.errorCode } : {}))
       return
     }
     pending.resolve(message.type === 'snapshot-result' ? message.snapshot : message.result)

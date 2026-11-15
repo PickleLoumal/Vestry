@@ -1,3 +1,4 @@
+import type { ChatFileAttachment, ChatImageAttachment } from '@/components/chat/chatTurnQueue'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
@@ -144,6 +145,8 @@ type Story = StoryObj<typeof meta>
 
 function ExampleWorkingChainPreview() {
   const [input, setInput] = useState('')
+  const [images, setImages] = useState<ChatImageAttachment[]>([])
+  const [files, setFiles] = useState<ChatFileAttachment[]>([])
   const [mentions, setMentions] = useState<ChatMention[]>([])
   const [model, setModel] = useState('glm-5.2-effort-high')
   const [showAfterSurface, setShowAfterSurface] = useState(true)
@@ -277,6 +280,10 @@ function ExampleWorkingChainPreview() {
             ) : null}
           </AnimatePresence>
           <ChatInput
+            images={images}
+            setImages={setImages}
+            files={files}
+            setFiles={setFiles}
             input={input}
             setInput={setInput}
             mentions={mentions}

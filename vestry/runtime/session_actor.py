@@ -161,6 +161,7 @@ class ChatAttachmentWorkspace(Protocol):
         source_session_id: str,
         target_session_id: str,
         source_ids: frozenset[str],
+        selected_source_ids: frozenset[str] = frozenset(),
     ) -> tuple[Any, ...]: ...
 
     async def delete_session_data(
@@ -322,6 +323,7 @@ class ThreadForkOp:
     metadata: dict[str, Any]
     last_turn_id: str | None = None
     before_turn_id: str | None = None
+    attachment_source_ids: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1041,6 +1043,8 @@ class SessionActor:
             return {}
         if isinstance(op, ThreadForkOp):
             self._assert_actor(op.actor)
+            if op.attachment_source_ids and self._attachment_workspace is None:
+                raise RuntimeError("Chat attachment workspace is unavailable")
             prepared = False
 
             async def prepare_inputs(input_items: tuple[dict[str, Any], ...]) -> None:
@@ -1052,6 +1056,7 @@ class SessionActor:
                             source_session_id=self.session_id,
                             target_session_id=op.new_thread_id,
                             source_ids=_chat_attachment_source_ids(input_items),
+                            selected_source_ids=op.attachment_source_ids,
                         )
                     )
                     try:

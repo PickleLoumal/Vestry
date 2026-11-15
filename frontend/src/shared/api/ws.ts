@@ -91,6 +91,7 @@ export type ChatClientRequest =
         threadId: string
         lastTurnId?: string
         beforeTurnId?: string
+        attachmentSourceIds?: string[]
         excludeTurns?: boolean
       }
     }

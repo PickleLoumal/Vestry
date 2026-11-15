@@ -149,6 +149,9 @@ class ThreadForkParamsModel(BaseModel):
     last_turn_id: str | None = Field(default=None, alias="lastTurnId")
     before_turn_id: str | None = Field(default=None, alias="beforeTurnId")
     exclude_turns: bool = Field(default=False, alias="excludeTurns")
+    attachment_source_ids: list[
+        Annotated[str, Field(max_length=128, pattern=r"^attachment:.+$")]
+    ] = Field(default_factory=list, alias="attachmentSourceIds")
 
 
 class ThreadTurnsListParamsModel(BaseModel):

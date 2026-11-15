@@ -1522,6 +1522,7 @@ async def _execute_ws_request(
                 metadata=source_config,
                 last_turn_id=params.last_turn_id,
                 before_turn_id=params.before_turn_id,
+                attachment_source_ids=frozenset(params.attachment_source_ids),
             )
         )
         if completed.error is not None:
