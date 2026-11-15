@@ -12,6 +12,7 @@ import os
 import time
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -94,7 +95,6 @@ if TYPE_CHECKING:
 # Initialize logging system immediately
 configure_logging()
 logger = get_logger(__name__)
-RECURRING_AUTO_POST_INTERVAL_SECONDS = 3600
 USER_DATA_WRITE_PREFIXES = (
     "/accounts",
     "/agents",
@@ -223,8 +223,16 @@ async def _run_recurring_auto_post_for_owner(
     }
 
 
-async def _run_recurring_auto_post_once() -> dict[str, object]:
+async def _run_recurring_auto_post_once(
+    *,
+    next_due_dates: list[datetime] | None = None,
+    changed_owners: set[str] | None = None,
+) -> dict[str, object]:
+    from vestry.notifications.maintenance import next_business_midnight
+
     if not settings.supabase_url and settings.runtime_mode != "local_app":
+        if next_due_dates is not None:
+            next_due_dates.append(next_business_midnight(DEFAULT_LEDGER_TIMEZONE))
         with actor_timezone_scope(DEFAULT_LEDGER_TIMEZONE):
             result = await _run_recurring_auto_post_for_owner(owner_user_id=None)
         return {
@@ -245,9 +253,15 @@ async def _run_recurring_auto_post_once() -> dict[str, object]:
         owner_user_ids = connections.authenticated_user_ids()
     else:
         owner_user_ids = await profile_service.list_active_ledger_owner_ids()
+    if changed_owners is not None:
+        owner_user_ids = tuple(
+            owner for owner in owner_user_ids if owner in changed_owners
+        )
     for owner_user_id in owner_user_ids:
         try:
             owner_tz = await profile_service.get_timezone(owner_user_id)
+            if next_due_dates is not None:
+                next_due_dates.append(next_business_midnight(owner_tz))
             if (
                 settings.runtime_mode == "local_app"
                 and owner_user_id not in connections.authenticated_user_ids()
@@ -293,28 +307,29 @@ async def _run_recurring_auto_post_once() -> dict[str, object]:
 
 
 async def _recurring_auto_post_loop() -> None:
-    """Account maintenance: recurring posting and durable notification projection."""
-    from vestry.desktop.lifecycle import admission
+    """Single owner of recurring posting and notification maintenance."""
+    from vestry.notifications.maintenance import AccountMaintenance
     from vestry.notifications.monitor import refresh_notifications
+    from vestry.presentation.dependencies.providers import get_app_update_bus
 
-    next_post_at = 0.0
-    while True:
-        with admission.background_activity() as admitted:
-            if admitted:
-                now = asyncio.get_running_loop().time()
-                if settings.recurring_auto_post_enabled and now >= next_post_at:
-                    try:
-                        result = await _run_recurring_auto_post_once()
-                        if (
-                            result.get("posted_count", 0)
-                            or result.get("failure_count", 0)
-                        ):
-                            logger.info("recurring_auto_post_completed", result=result)
-                    except Exception as exc:
-                        logger.warning("recurring_auto_post_failed", error=str(exc))
-                    next_post_at = now + RECURRING_AUTO_POST_INTERVAL_SECONDS
-                await refresh_notifications()
-        await asyncio.sleep(60 if admitted else 2)
+    async def post(owners):
+        next_due_dates = []
+        result = await _run_recurring_auto_post_once(
+            next_due_dates=next_due_dates, changed_owners=owners
+        )
+        if result.get("posted_count", 0) or result.get("failure_count", 0):
+            logger.info("recurring_auto_post_completed", result=result)
+        return min(next_due_dates) if next_due_dates else None
+
+    bus = get_app_update_bus()
+    worker = AccountMaintenance(
+        post=post,
+        refresh=refresh_notifications,
+        ensure_transport=bus.start,
+        enabled=lambda: settings.recurring_auto_post_enabled,
+    )
+    bus.set_maintenance_listener(worker.wake)
+    await worker.run()
 
 
 def create_app() -> FastAPI:
@@ -589,6 +604,7 @@ def create_app() -> FastAPI:
                             dispatch_batch_delay_seconds=1.0,
                             online_user_ids=app_updates.online_user_ids,
                         )
+                        app_updates.set_event_relay_listener(automation_scheduler.wake)
                         app.state.automation_scheduler = automation_scheduler
                         insight_worker.on_finished = automation_scheduler.wake
                         app.state.insight_worker = insight_worker

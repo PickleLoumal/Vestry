@@ -22,6 +22,15 @@ class _IdleLedgerMissionInvalidationProjector:
 
 
 class _ReadyAppUpdateBus:
+    def set_event_relay_listener(self, _wake):
+        pass
+
+    def set_maintenance_listener(self, _wake):
+        pass
+
+    async def start(self):
+        pass
+
     def online_user_ids(self):
         return ()
 

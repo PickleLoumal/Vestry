@@ -526,10 +526,24 @@ def get_chat_run_event_store():
 @lru_cache(maxsize=1)
 def get_app_update_bus():
     """Return the shared PostgreSQL application update bus."""
+    from vestry.config import settings
+    from vestry.ledger.db import ledger_notification_connection
     from vestry.runtime.app_updates import AppUpdateBus
 
     memory = get_runtime_store()
-    return AppUpdateBus(connection_factory=memory.notification_connection)
+
+    runtime_factory = memory.notification_connection
+    ledger_dsn = settings.ledger_db_notification_dsn or settings.ledger_db_dsn
+    # Identical endpoints need just one session listening on both channels.
+    ledger_factory = (
+        runtime_factory
+        if ledger_dsn == memory._notification_dsn
+        else ledger_notification_connection
+    )
+    return AppUpdateBus(
+        connection_factory=runtime_factory,
+        ledger_connection_factory=ledger_factory,
+    )
 
 
 @lru_cache(maxsize=1)

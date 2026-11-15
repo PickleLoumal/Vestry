@@ -729,6 +729,17 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("ledger_db_cloud_dsn", "LEDGER_DB_CLOUD_DSN"),
         description="Cloud PostgreSQL DSN for the ledger database.",
     )
+    ledger_db_notification_dsn: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "ledger_db_notification_dsn", "LEDGER_DB_NOTIFICATION_DSN"
+        ),
+        description=(
+            "Direct or session-pooler endpoint to the ledger database for LISTEN. "
+            "Defaults to the ledger DSN; set when ledger queries use "
+            "a transaction pooler."
+        ),
+    )
     ledger_db_schema_override: str | None = Field(
         default=None,
         validation_alias=AliasChoices("ledger_db_schema", "LEDGER_DB_SCHEMA"),

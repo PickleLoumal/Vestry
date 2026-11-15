@@ -6,6 +6,8 @@
  * caching for POST endpoints such as Quant deepscan.
  */
 
+import { installmentKeys } from '@/components/installments/queryKeys'
+import { subscriptionKeys } from '@/components/subscriptions/queryKeys'
 import { customFetch } from '@/shared/api/fetcher'
 import {
   getReadPaymentOccurrencesLedgersPaymentOccurrencesGetQueryKey,
@@ -16,7 +18,6 @@ import {
   quantOverviewPeriodQuantOverviewPeriodGet,
 } from '@/shared/api/generated/endpoints/quant/quant'
 import {
-  getGetTransactionTransactionsTransactionIdGetQueryKey,
   getTransactionTransactionsTransactionIdGet,
   suggestTransactionDefaultsTransactionsSuggestDefaultsPost,
 } from '@/shared/api/generated/endpoints/transactions/transactions'
@@ -49,11 +50,11 @@ import type {
 type TransactionFilterParam = string | string[]
 export type TransactionFilterOperator = 'any' | 'not'
 
-/** Keep the generated cache identity while cancelling abandoned detail reads. */
+/** Transaction details share the ledger cache owner and cancellation contract. */
 export function useTransaction(transactionId: string | null | undefined) {
   const id = transactionId ?? ''
   return useQuery({
-    queryKey: getGetTransactionTransactionsTransactionIdGetQueryKey(id),
+    queryKey: transactionKeys.detail(id),
     queryFn: ({ signal }) => getTransactionTransactionsTransactionIdGet(id, { signal }),
     enabled: Boolean(id),
     staleTime: 60_000,
@@ -84,6 +85,7 @@ function appendRepeatedFilter(
 // Query keys for cache invalidation
 export const transactionKeys = {
   all: ['transactions'] as const,
+  detail: (id: string) => [...transactionKeys.all, 'detail', id] as const,
   list: (params: {
     subscriptionId?: string
     installmentId?: string
@@ -131,6 +133,8 @@ export async function invalidateLedgerDerivedQueries(
     reset ? queryClient.resetQueries(filters) : queryClient.invalidateQueries(filters)
   await Promise.all([
     refresh({ queryKey: transactionKeys.all }),
+    refresh({ queryKey: subscriptionKeys.all }),
+    refresh({ queryKey: installmentKeys.all }),
     refresh({ queryKey: ['/categories'] }),
     refresh({ queryKey: ['quant'] }),
     refresh({ queryKey: ['goals'] }),
