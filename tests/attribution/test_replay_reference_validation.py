@@ -80,6 +80,30 @@ def test_oversized_json_number_stays_source_text_without_parsing_quoted_citation
     assert rebind_model_references(output, {}) == output
 
 
+def test_projected_authoring_markers_rebind_with_cells_not_quoted_source_text():
+    payload = {
+        "evidence": [
+            {"ref": "v1", "value_marker": "[100 HKD](value:v1)"},
+            {
+                "ref": "v2",
+                "value": "The source includes [cite:v99].",
+                "citation_marker": "[cite:v2]",
+            },
+        ],
+    }
+    output = {"type": "function_call_output", "output": json.dumps(payload)}
+    assert model_references_in(output) == {"v1", "v2"}
+    rebound = rebind_model_references(output, {"v1": "v3", "v2": "v4"})
+    cells = json.loads(rebound["output"])["evidence"]
+    assert cells[0] == {"ref": "v3", "value_marker": "[100 HKD](value:v3)"}
+    assert cells[1] == {
+        "ref": "v4",
+        "value": "The source includes [cite:v99].",
+        "citation_marker": "[cite:v4]",
+    }
+    assert model_references_in(rebound) == {"v3", "v4"}
+
+
 def test_model_ordinals_cover_exact_handle_range_without_integer_overflow():
     from vestry.attribution.contracts import MAX_EVIDENCE_ORDINAL, EvidenceHandle
     from vestry.attribution.references import model_reference_ordinal

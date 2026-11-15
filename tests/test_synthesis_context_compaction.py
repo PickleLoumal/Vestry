@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.support.responses import assistant_message_events
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import (
     AttributionRunSnapshot,
     CanonicalQuantity,
@@ -383,8 +384,10 @@ async def test_compaction_uses_the_same_rebound_history_as_the_provider(monkeypa
         )
     )
     assert tool_output["evidence"][0]["ref"] == "v2"
-    assert tool_output["evidence"][0]["value"] == origin.evidence[0].display_value
-    assert "value_marker" not in tool_output["evidence"][0]
+    assert tool_output["evidence"][0]["value_marker"] == value_anchor(
+        "v2", origin.evidence[0].display_value
+    )
+    assert "value" not in tool_output["evidence"][0]
     assert (
         plan.fixed_prefill_tokens
         == estimate_provider_input_budget(
@@ -1127,7 +1130,7 @@ async def test_intent_frontier_rebuild_installs_one_clean_replacement_history(
     assert "LATEST_EVIDENCE_SENTINEL" not in serialized
     assert "Last 90 days merchant spend" in serialized
     assert serialized.count("Last 90 days merchant spend") == 1
-    assert "ref=v1; value=" in serialized
+    assert "ref=v1; value_marker=" in serialized
     assert attribution_run.freeze().evidence[0].display_value in serialized
     assert attribution_run.freeze().evidence[0].source_revision == "ledger-revision-1"
     assert len(serialized) < 10_000

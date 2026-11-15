@@ -160,6 +160,10 @@ historical paths. Formulas resolve references to exact host-owned Decimals.
 Quantitative cells and calculation operands do not repeat raw numeric values.
 Published analysis outputs use these same references; command-local recipe keys
 do not become public aliases.
+An `EvidenceValueInline` already provides its source interaction and does not
+implicitly add a second sentence-terminal citation. Explicit citations and
+bound literal text use the same terminal-citation owner in prose, lists,
+headings, and tables. Ordinary URL links retain navigation semantics.
 This applies to full, analysis, evidence-only, and producer-specific views.
 There is no per-tool duplicate catalog message. The initial/compacted catalog
 projects only the selected working set; `ResponsesLoopState` v13 persists its

@@ -28,7 +28,7 @@ from vestry.attribution.run import AttributionRun
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-def test_literal_table_context_matches_shared_consumer_fixture():
+def test_legacy_literal_table_remains_readable_while_new_output_exposes_sources():
     fixture = Path(__file__).parents[1] / "fixtures/typed_table_claim_context.json"
     payload = json.loads(fixture.read_text())
     answer = AnswerAttributor.compile(
@@ -37,7 +37,18 @@ def test_literal_table_context_matches_shared_consumer_fixture():
             json.dumps(payload["snapshot"])
         ),
     )
-    assert answer.model_dump(mode="json") == payload["answer"]
+    saved = AttributedAnswer.model_validate_json(json.dumps(payload["answer"]))
+    assert saved.document.digest == payload["answer"]["document"]["digest"]
+    assert saved.attribution.model_dump(mode="json") == payload["answer"]["attribution"]
+    assert AttributedAnswer.model_validate_json(saved.model_dump_json()) == saved
+    assert saved.attribution.citation_groups == ()
+    assert answer.document.plain_text == saved.document.plain_text
+    assert answer.attribution.evidence == saved.attribution.evidence
+    assert [claim.claim_text for claim in answer.attribution.claims] == [
+        claim.claim_text for claim in saved.attribution.claims
+    ]
+    assert len(answer.attribution.citation_groups) == 3
+    assert not GuardianAgent().validate(saved).issues
     assert not GuardianAgent().validate(answer).issues
 
 

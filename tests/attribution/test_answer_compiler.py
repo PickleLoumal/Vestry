@@ -223,8 +223,8 @@ def test_visible_annotation_preserves_each_typed_mention() -> None:
         inline for inline in paragraph.inlines if inline.type == "terminal_citation"
     ]
     assert len(evidence_nodes) == 2
-    assert len(citation_nodes) == 2
-    assert len(compiled.attribution.citation_groups) == 2
+    assert citation_nodes == []
+    assert compiled.attribution.citation_groups == ()
     assert evidence_nodes[0].mention_id != evidence_nodes[1].mention_id
     assert evidence_nodes[0].evidence_id == handle.evidence_id
     assert evidence_nodes[0].marks == ("strong",)
@@ -320,7 +320,7 @@ def test_repeated_exact_quantity_stays_unbound_without_its_own_annotation() -> N
     ]
     assert len(mentions) == 1
     assert mentions[0].evidence_id == handle.evidence_id
-    assert len(compiled.attribution.citation_groups) == 1
+    assert compiled.attribution.citation_groups == ()
     assert compiled.document.plain_text.count("HKD 10,000.00") == 2
 
 
@@ -603,7 +603,7 @@ def test_repeated_undeclared_rounded_currency_copies_remain_visible() -> None:
     assert compiled.document.plain_text == (
         "月均 4,779.92 HKD。后文按月均 4,780 HKD 制定预算。摘要再写约 4.8K HKD。"
     )
-    assert len(compiled.attribution.citation_groups) == 1
+    assert compiled.attribution.citation_groups == ()
     assert (
         len(
             [
@@ -702,7 +702,7 @@ def test_answer_span_uses_exact_utf8_offsets_and_round_trips_multilingual_text()
     assert span.end.utf8_offset == len("。".encode())
 
 
-def test_causal_sentence_has_atomic_claims_and_one_sentence_citation() -> None:
+def test_causal_sentence_keeps_uncited_prose_separate_from_interactive_value() -> None:
     run = AttributionRun.open(run_id="run-atomic", session_id="session-a")
     handle = run.ingest_tool_result(
         call_id="call-1",
@@ -738,7 +738,7 @@ def test_causal_sentence_has_atomic_claims_and_one_sentence_citation() -> None:
         "因此现金流压力比上月明显增加。",
     ]
     paragraph = compiled.document.blocks[0]
-    assert [inline.type for inline in paragraph.inlines][-1] == "terminal_citation"
+    assert all(inline.type != "terminal_citation" for inline in paragraph.inlines)
     assert compiled.attribution.edges[0].relation == "insufficient"
     assert compiled.attribution.assessments[0].status == "unverifiable"
     assert "VALUE_BINDINGS_CHECKED" in compiled.attribution.assessments[0].reason_codes
@@ -748,14 +748,8 @@ def test_causal_sentence_has_atomic_claims_and_one_sentence_citation() -> None:
     assert causal_assessment.confidence == 0
     assert causal_assessment.edge_ids == ()
     assert causal_assessment.reason_codes == ("SEMANTIC_CHECK_PENDING",)
-    group = compiled.attribution.citation_groups[0]
-    assert group.claim_ids == tuple(
-        claim.claim_id for claim in compiled.attribution.claims
-    )
-    assert group.edge_ids == (compiled.attribution.edges[0].edge_id,)
-    assert compiled.attribution.sentence_spans[0].quote == (
-        "本月支出为 HKD 40,000.00，因此现金流压力比上月明显增加。"  # noqa: RUF001
-    )
+    assert compiled.attribution.citation_groups == ()
+    assert compiled.attribution.sentence_spans == ()
 
 
 def test_citation_only_claim_is_pending_semantic_support_not_verified() -> None:
@@ -1000,7 +994,9 @@ def test_cross_turn_calculation_import_brings_formula_dependency_closure() -> No
     assert GuardianAgent().validate(answer).is_valid is True
 
 
-def test_terminal_citations_are_prose_only_and_precede_hard_breaks() -> None:
+def test_explicit_terminal_citations_work_in_all_containers_before_hard_breaks() -> (
+    None
+):
     run = AttributionRun.open(run_id="run-layout", session_id="session-a")
     handle = run.ingest_tool_result(
         call_id="call-layout",
@@ -1027,8 +1023,8 @@ def test_terminal_citations_are_prose_only_and_precede_hard_breaks() -> None:
         raw_markdown=(
             f"## 4. Heading — {annotated_value} (7 月 9 日) "
             f"[cite:{handle.alias}]\n\n"
-            f"First {annotated_value}.  \nSecond line.\n\n"
-            f"| Amount |\n| --- |\n| {annotated_value} |"
+            f"First {annotated_value}.[cite:{handle.alias}]  \nSecond line.\n\n"
+            f"| Amount |\n| --- |\n| {annotated_value}[cite:{handle.alias}] |"
         ),
         evidence=run.freeze(),
     )
@@ -1044,7 +1040,7 @@ def test_terminal_citations_are_prose_only_and_precede_hard_breaks() -> None:
     assert heading_evidence[0].claim_id in {
         claim.claim_id for claim in answer.attribution.claims
     }
-    assert all(inline.type != "terminal_citation" for inline in heading.inlines)
+    assert any(inline.type == "terminal_citation" for inline in heading.inlines)
     assert all(
         issue.code != "BARE_QUANTITY"
         for issue in GuardianAgent().validate(answer).issues
@@ -1059,7 +1055,7 @@ def test_terminal_citations_are_prose_only_and_precede_hard_breaks() -> None:
         inline for row in table.rows for cell in row for inline in cell.inlines
     ]
     assert any(inline.type == "evidence_value" for inline in table_inlines)
-    assert all(inline.type != "terminal_citation" for inline in table_inlines)
+    assert any(inline.type == "terminal_citation" for inline in table_inlines)
 
 
 def test_cjk_sentences_get_one_group_each_and_deduplicate_evidence() -> None:
@@ -1088,7 +1084,7 @@ def test_cjk_sentences_get_one_group_each_and_deduplicate_evidence() -> None:
     answer = AnswerAttributor.compile(
         raw_markdown=(
             f"支出是 {annotated_value}。[cite:{handle.alias}]"
-            f"余额也是 {annotated_value}。"
+            f"余额也是 {annotated_value}。[cite:{handle.alias}]"
         ),
         evidence=run.freeze(),
     )

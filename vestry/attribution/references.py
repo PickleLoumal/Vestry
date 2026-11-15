@@ -11,6 +11,7 @@ from urllib.parse import unquote
 
 from vestry.attribution.anchors import (
     REFERENCE_LINK_RE,
+    value_anchor,
 )
 from vestry.attribution.contracts import (
     AUTHORING_RECORD_METADATA_KEY,
@@ -39,7 +40,9 @@ MODEL_EVIDENCE_MARKER_RE = re.compile(
 _REFERENCE_FIELDS = frozenset(
     {"ref", "refs", "model_ref", "formula_ref", "evidence_ref"}
 )
-_REFERENCE_MARKER_FIELDS = frozenset({"answer_token", "authored_output"})
+_REFERENCE_MARKER_FIELDS = frozenset(
+    {"answer_token", "authored_output", "value_marker", "citation_marker"}
+)
 
 
 def model_reference_ordinal(reference: str) -> int | None:
@@ -194,10 +197,23 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, An
 
     if not is_model_evidence_reference(reference):
         raise ValueError("Evidence projection requires a current model reference")
-    cell = {
-        "ref": reference,
-        "value": str(item.get("display_value") or ""),
-    }
+    display = str(item.get("display_value") or "")
+    quantity = item.get("quantity")
+    literal = item.get("literal")
+    typed_value = item.get("kind") != "quote" and (
+        isinstance(quantity, Mapping) or isinstance(literal, Mapping)
+    )
+    cell = {"ref": reference}
+    if typed_value:
+        # A complete link gives the model one copyable value occurrence. Literal
+        # line breaks keep the reference-only form and its source-owned value.
+        if display and "\n" not in display and "\r" not in display:
+            cell["value_marker"] = value_anchor(reference, display)
+        else:
+            cell["value_marker"] = value_anchor(reference)
+            cell["value"] = display
+    else:
+        cell.update(value=display, citation_marker=f"[cite:{reference}]")
     if item.get("label"):
         cell["label"] = str(item["label"])
     metadata = item.get("metadata")
@@ -238,11 +254,9 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, An
         ):
             if metadata.get(field) is not None:
                 cell[field] = str(metadata[field])
-    quantity = item.get("quantity")
-    literal = item.get("literal")
     if isinstance(literal, Mapping):
         cell["datatype"] = str(literal["datatype"])
-        if literal["datatype"] == "null":
+        if literal["datatype"] == "null" and "value" in cell:
             cell["value"] = None
     if isinstance(quantity, Mapping):
         # Formulas select this identity; the host resolves its exact Decimal.
