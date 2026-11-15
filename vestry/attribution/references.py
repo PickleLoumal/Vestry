@@ -103,7 +103,7 @@ def map_model_references(
         if isinstance(value, str):
             try:
                 decoded = json.loads(value)
-            except json.JSONDecodeError:
+            except ValueError:
                 return value
             return json.dumps(
                 map_model_references(decoded, replace, structured_only=True),

@@ -73,6 +73,13 @@ def test_valid_but_unowned_reference_still_cannot_rebind():
         rebind_model_references("[amount](value:v1)", {})
 
 
+def test_oversized_json_number_stays_source_text_without_parsing_quoted_citations():
+    raw = '{"number":' + "9" * 5000 + ',"text":"[cite:v99]"}'
+    output = {"type": "function_call_output", "output": raw}
+    assert model_references_in(output) == set()
+    assert rebind_model_references(output, {}) == output
+
+
 def test_model_ordinals_cover_exact_handle_range_without_integer_overflow():
     from vestry.attribution.contracts import MAX_EVIDENCE_ORDINAL, EvidenceHandle
     from vestry.attribution.references import model_reference_ordinal
