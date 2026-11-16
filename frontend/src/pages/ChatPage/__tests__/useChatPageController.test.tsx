@@ -26,6 +26,7 @@ import {
 import type { ReactNode } from 'react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useChatPageController } from '../useChatPageController'
 import { MODEL_STORAGE_KEY, SESSION_STORAGE_KEY, scopedChatStorageKey } from '../chatStreamUtils'
 
 const mocks = vi.hoisted(() => ({
@@ -382,7 +383,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   })
 
   it('flushes a draft when leaving before the debounce fires', async () => {
-    const { useChatPageController } = await import('../useChatPageController')
+
     const { result, unmount } = renderHook(() => useChatPageController(), { wrapper })
     const sessionId = result.current.sessionId
     act(() => result.current.setInput('unfinished navigation draft'))
@@ -395,7 +396,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   })
 
   it('flushes the outgoing draft without writing it into the next session', async () => {
-    const { useChatPageController } = await import('../useChatPageController')
+
     const { result, unmount } = renderHook(() => useChatPageController(), { wrapper })
     const outgoing = result.current.sessionId
     act(() => result.current.setInput('outgoing draft'))
@@ -415,14 +416,14 @@ describe('useChatPageController (event-sourced subscriber)', () => {
 
   it('falls back to the supported default for an unsupported stored model', async () => {
     storage[MODEL_STORAGE_KEY] = 'deepseek-chat'
-    const { useChatPageController } = await import('../useChatPageController')
+
     const { result } = renderHook(() => useChatPageController(), { wrapper })
     expect(result.current.modelPreference).toBe('glm-5.2-effort-high')
   })
 
   it('falls back to the GLM default for retired non-GLM model ids', async () => {
     storage[MODEL_STORAGE_KEY] = 'reasoning'
-    const { useChatPageController } = await import('../useChatPageController')
+
     const { result } = renderHook(() => useChatPageController(), { wrapper })
     expect(result.current.modelPreference).toBe('glm-5.2-effort-high')
   })
@@ -430,7 +431,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   it('accepts a stored GLM 5.1 model preference', async () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'existing-chat'
     storage[MODEL_STORAGE_KEY] = 'glm-5.1-thinking'
-    const { useChatPageController } = await import('../useChatPageController')
+
     const { result } = renderHook(() => useChatPageController(), { wrapper })
     expect(result.current.modelPreference).toBe('glm-5.1-thinking')
   })
@@ -438,13 +439,13 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   it('accepts a stored canonical GLM max-effort model preference', async () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'existing-chat'
     storage[MODEL_STORAGE_KEY] = 'glm-5.2-effort-max'
-    const { useChatPageController } = await import('../useChatPageController')
+
     const { result } = renderHook(() => useChatPageController(), { wrapper })
     expect(result.current.modelPreference).toBe('glm-5.2-effort-max')
   })
 
   it('starts a fresh session ready and empty when no session is stored', async () => {
-    const { useChatPageController } = await import('../useChatPageController')
+
     const { result } = renderHook(() => useChatPageController(), { wrapper })
 
     await waitFor(() => {
@@ -455,7 +456,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
 
   it('uses the configured default for new chats while keeping an active per-chat override', async () => {
     chatPreferenceMocks.defaultModeId = 'glm-5.2-effort-max'
-    const { useChatPageController } = await import('../useChatPageController')
+
     const { result, rerender } = renderHook(() => useChatPageController(), { wrapper })
     expect(result.current.modelPreference).toBe('glm-5.2-effort-max')
     act(() => result.current.setModelPreference('glm-5.1-thinking'))
@@ -480,7 +481,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       </QueryClientProvider>
     )
 
-    const { useChatPageController } = await import('../useChatPageController')
     renderHook(() => useChatPageController(), { wrapper: freshWrapper })
 
     await waitFor(() => {
@@ -516,7 +516,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       </QueryClientProvider>
     )
 
-    const { useChatPageController } = await import('../useChatPageController')
     renderHook(() => useChatPageController(), { wrapper: mountedWrapper })
 
     // Initial bind restores the stored conversation.
@@ -551,7 +550,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       </QueryClientProvider>
     )
 
-    const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper: prefillWrapper })
 
     await waitFor(() => {
@@ -579,7 +577,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       </QueryClientProvider>
     )
 
-    const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper: prefillWrapper })
 
     await waitFor(() => {
@@ -609,7 +606,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       </QueryClientProvider>
     )
 
-    const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper: deepLinkWrapper })
 
     await waitFor(() => {
@@ -637,7 +633,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       </QueryClientProvider>
     )
 
-    const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper: freshSessionWrapper })
 
     await waitFor(() => {
@@ -666,7 +661,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       </QueryClientProvider>
     )
 
-    const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper: mountedWrapper })
 
     await waitFor(() => {
@@ -685,7 +679,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'ev-session'
     mocks.customFetch.mockResolvedValue([])
 
-    const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper })
 
     await waitFor(() => {
@@ -715,7 +708,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       mocks.customFetch.mockImplementation(async (url: string) =>
         url.endsWith('/feedback') ? { feedback_vote: -1 } : { is_unread: false }
       )
-      const { useChatPageController } = await import('../useChatPageController')
+
       const { result, unmount } = renderHook(() => useChatPageController(), { wrapper })
       await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
       act(() => {
@@ -757,7 +750,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       is_unread: false,
     })
 
-    const { useChatPageController } = await import('../useChatPageController')
     renderHook(() => useChatPageController(), { wrapper })
 
     await waitFor(() => {
@@ -784,7 +776,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'read-live-session'
     mocks.customFetch.mockResolvedValue({ is_unread: false })
 
-    const { useChatPageController } = await import('../useChatPageController')
     renderHook(() => useChatPageController(), { wrapper })
 
     await waitFor(() => {
@@ -829,7 +820,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   it('does not write read state before replay or for a fresh empty session', async () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'fresh-session'
 
-    const { useChatPageController } = await import('../useChatPageController')
     renderHook(() => useChatPageController(), { wrapper })
 
     await waitFor(() => {
@@ -848,7 +838,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   it('retries a rendered read cursor after a transient persistence failure', async () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'retry-read-session'
 
-    const { useChatPageController } = await import('../useChatPageController')
     renderHook(() => useChatPageController(), { wrapper })
 
     await waitFor(() => {
@@ -875,7 +864,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   it('retries until the server acknowledges the rendered attention sequence', async () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'lagging-read-session'
 
-    const { useChatPageController } = await import('../useChatPageController')
     renderHook(() => useChatPageController(), { wrapper })
 
     await waitFor(() => {
@@ -912,7 +900,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   it('does not retry a rendered read cursor after a terminal client error', async () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'missing-read-session'
 
-    const { useChatPageController } = await import('../useChatPageController')
     renderHook(() => useChatPageController(), { wrapper })
 
     await waitFor(() => {
@@ -941,7 +928,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       '11111111-1111-1111-1111-111111111111'
     )
 
-    const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper })
 
     act(() => {
@@ -965,7 +951,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   it('switching sessions never interrupts an in-flight run', async () => {
     const otherSessionId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
     mocks.customFetch.mockResolvedValue([])
-    const { useChatPageController } = await import('../useChatPageController')
+
     const { result } = renderHook(() => useChatPageController(), { wrapper })
 
     await waitFor(() => {
@@ -1004,7 +990,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       '22222222-2222-2222-2222-222222222222'
     )
 
-    const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper })
 
     await waitFor(() => {
@@ -1022,7 +1007,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
 
   it('does not expose the legacy single-proposal approval handler', async () => {
     mocks.customFetch.mockResolvedValue([])
-    const { useChatPageController } = await import('../useChatPageController')
+
     const { result } = renderHook(() => useChatPageController(), { wrapper })
     expect(result.current).not.toHaveProperty('handleApprovalDecision')
   })
@@ -1033,7 +1018,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     > = {},
     options: import('../useChatPageController').UseChatPageControllerOptions = {}
   ) => {
-    const { useChatPageController } = await import('@/pages/ChatPage/useChatPageController')
+
     const { ChatInput } = await import('@/pages/ChatPage/ChatInput')
     const { chatPageActions } = await import('@/pages/ChatPage/chatPageReducer')
     let page: ReturnType<typeof useChatPageController>
