@@ -618,6 +618,80 @@ async def test_worker_skips_paid_work_or_releases_lease_on_all_exit_paths(condit
 
 
 @pytest.mark.asyncio
+async def test_worker_deadline_preserves_batch_and_retries_after_restart(
+    prompt_db, monkeypatch
+):
+    from vestry.application.services import chat_suggestions as suggestions
+
+    memory, store = prompt_db
+    now = NOW
+    monkeypatch.setattr(suggestions, "utc_now", lambda: now)
+    digest = fingerprint(INPUTS)
+    with ledger_owner_scope("alice"):
+        await store.observe("alice", "previous", enabled=True, now=now)
+        token = await store.claim("alice", now=now)
+        assert await publish(store, token, digest="previous", now=now)
+        await store.release("alice", token, now=now)
+        await store.observe("alice", digest, enabled=True, now=now)
+        assert await store.request_refresh("alice", now=now)
+
+    async def observe(actor):
+        await store.observe(actor, digest, enabled=True, now=now)
+        return digest, INPUTS, None, "UTC"
+
+    cancelled = asyncio.Event()
+
+    async def stalled_generation(*_args, **_kwargs):
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    def short_deadline(seconds):
+        assert seconds == 480
+        return asyncio.timeout(0.01)
+
+    monkeypatch.setattr(
+        suggestions,
+        "asyncio",
+        SimpleNamespace(**{**vars(asyncio), "timeout": short_deadline}),
+    )
+    service = suggestions.ChatSuggestionService(
+        memory, None, online_user_ids=lambda: ("alice",)
+    )
+    service.observe = observe
+    service.generate = stalled_generation
+    assert await service.run_once() is False
+    assert cancelled.is_set()
+    assert service._tasks == {}
+    with ledger_owner_scope("alice"):
+        failed = await store.get("alice")
+        assert failed["lease_id"] is None
+        assert failed["lease_expires_at"] is None
+        assert failed["failure_kind"] == "transient"
+        assert failed["items"] == [ITEM]
+        assert failed["published_fingerprint"] == "previous"
+        assert failed["due_at"] >= now + timedelta(minutes=5)
+
+    restarted = suggestions.ChatSuggestionService(
+        memory, None, online_user_ids=lambda: ("alice",)
+    )
+    restarted.observe = observe
+    restarted.generate = AsyncMock(return_value=([ITEM], {}))
+    assert await restarted.run_once() is False
+    restarted.generate.assert_not_awaited()
+    now = failed["due_at"]
+    assert await restarted.run_once() is True
+    restarted.generate.assert_awaited_once()
+    with ledger_owner_scope("alice"):
+        refreshed = await store.get("alice")
+        assert refreshed["lease_id"] is None
+        assert refreshed["last_error"] is None
+        assert refreshed["published_fingerprint"] == digest
+        assert refreshed["items"] == [ITEM]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("state", ["expired", "refreshing", "failed", "ready", "empty"])
 async def test_projection_preserves_last_successful_batch_while_refreshing(
     monkeypatch, state
@@ -1484,12 +1558,22 @@ async def test_old_long_requests_are_retired_once_and_queued(prompt_db):
 
 @pytest.mark.asyncio
 async def test_excluded_ledger_source_cannot_enter_native_vql(monkeypatch):
+    from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
     from vestry.orchestrator.runtime_context import set_runtime_identity
     from vestry.presentation.dependencies import providers
-    from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 
-    monkeypatch.setattr(providers, "get_market_data_engine", lambda: CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER)
+    monkeypatch.setattr(
+        providers,
+        "get_market_data_engine",
+        lambda: CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    )
     workspace = providers.get_analysis_workspace_service.__wrapped__()
-    with set_runtime_identity(user_id="alice", session_id="suggestions", suggestion_sources=frozenset({"conversations"})):
-        with pytest.raises(PermissionError, match="Ledger is not selected"):
-            await workspace._domain_query({"query": {}})
+    with (
+        set_runtime_identity(
+            user_id="alice",
+            session_id="suggestions",
+            suggestion_sources=frozenset({"conversations"}),
+        ),
+        pytest.raises(PermissionError, match="Ledger is not selected"),
+    ):
+        await workspace._domain_query({"query": {}})
