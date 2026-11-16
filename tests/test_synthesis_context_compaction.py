@@ -887,7 +887,6 @@ async def test_resume_preflight_uses_explicit_projection_and_commits_before_disp
         else:
             assert state.frontier_index == 11
             assert state.loop_state.turn_index == 3
-        assert state.loop_state.frontier_revision == state.frontier_index
         committed.append(state)
 
     async def run():

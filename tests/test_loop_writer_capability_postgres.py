@@ -110,7 +110,6 @@ async def test_existing_v16_hash_and_permission_survive_cutover(writers):
     state = payload["loop_state"]
     state["schema_version"] = 16
     state.pop("consumed_input_ordinal")
-    state.pop("frontier_revision")
     digest = stable_payload_sha256(payload)
     await conn.execute(
         "UPDATE rag_intent_checkpoints SET checkpoint=$1::jsonb, checkpoint_hash=$2, "

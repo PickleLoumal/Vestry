@@ -475,6 +475,7 @@ async def test_next_permission_checkpoint_commits_before_publication(
             approved=True,
             actor="user-1",
             _intent_lease_id=claim.lease_id,
+            _intent_frontier_index=7,
             _sequence_start=4,
         )
     ]

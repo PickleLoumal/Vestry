@@ -230,7 +230,6 @@ def _upgrade_progress_state(payload: dict) -> dict:
     # current reader can upgrade it without rewriting an existing row/hash.
     validated["schema_version"] = 16
     validated.pop("consumed_input_ordinal", None)
-    validated.pop("frontier_revision", None)
     return {
         **payload,
         "loop_state": validated,
@@ -315,8 +314,6 @@ def responses_loop_state_live_check(*, column: str, version: int = 17) -> str:
              IN ('16'::jsonb, '17'::jsonb)
         AND ({column} #> '{{loop_state,schema_version}}' = '16'::jsonb
              OR (jsonb_typeof({column} #> '{{loop_state,consumed_input_ordinal}}')
-                    IN ('null', 'number')
-                 AND jsonb_typeof({column} #> '{{loop_state,frontier_revision}}')
                     IN ('null', 'number')))"""
     state_check = f"""(
         jsonb_typeof({column}->'loop_state') = 'object'

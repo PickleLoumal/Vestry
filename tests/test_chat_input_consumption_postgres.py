@@ -34,7 +34,6 @@ async def setup_case(memory, *, consumed=1, compacted=True):
         update={
             "loop_state": ResponsesLoopState.create(
                 turn_index=2,
-                frontier_revision=7,
                 consumed_input_ordinal=consumed,
                 compaction_count=int(compacted),
                 response_items=(),
@@ -168,7 +167,6 @@ async def test_consumption_cursor_survives_crash_and_compacted_away_inputs(
     assert str(client.create_calls[0]["input"]).count("same wording") == 1
     assert committed[-1].frontier_index == 8
     assert committed[-1].loop_state.consumed_input_ordinal == 2
-    assert committed[-1].loop_state.frontier_revision == 8
     restored = await case.store.read_checkpoint(
         user_id="owner", session_id="session", run_id="run"
     )
@@ -254,7 +252,6 @@ async def test_v17_forward_preserves_live_v16_hashes_leases_and_approval(
     for payload in (raw, pending):
         payload["loop_state"]["schema_version"] = 16
         payload["loop_state"].pop("consumed_input_ordinal")
-        payload["loop_state"].pop("frontier_revision")
     await conn.execute(
         "UPDATE rag_intent_checkpoints SET checkpoint=$1::jsonb, checkpoint_hash=$2",
         json.dumps(raw),
@@ -290,7 +287,6 @@ async def test_v17_forward_preserves_live_v16_hashes_leases_and_approval(
     )
     assert decoded.loop_state.schema_version == 17
     assert decoded.loop_state.consumed_input_ordinal is None
-    assert decoded.loop_state.frontier_revision is None
     assert (
         await conn.fetchval("SELECT checkpoint_hash FROM rag_intent_checkpoints")
         == before["checkpoint_hash"]

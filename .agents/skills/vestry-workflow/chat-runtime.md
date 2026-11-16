@@ -25,7 +25,8 @@ compactions.
 
 Durable frontier revision and provider-turn count are separate. A restored
 request may compact and save a new frontier before making another provider
-call; permission snapshots carry the last committed revision too. Never weaken
+call; permission recovery takes that revision from the claimed checkpoint.
+Loop state does not duplicate it. Never weaken
 the lease/CAS rule to allow changed payloads at the same revision.
 
 Loop-state v17 records `consumed_input_ordinal` independently of projected

@@ -2522,6 +2522,7 @@ class SessionActor:
                     user_id=op.user_id,
                     answers=op.answers,
                     _intent_lease_id=intent_lease_id,
+                    _intent_frontier_index=intent_claim.checkpoint.frontier_index,
                     _sequence_start=turn_seq,
                     _persistence_receipt=persistence_receipt,
                     _pending_input_source=input_source,

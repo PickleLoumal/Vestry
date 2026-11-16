@@ -803,6 +803,7 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
         actor="dev-token",
         user_id="tenant-1",
         _intent_lease_id=first_lease,
+        _intent_frontier_index=7,
         _sequence_start=37,
     )
     if contract_change in {"pending", "deferred"}:
@@ -901,6 +902,7 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
         actor="dev-token",
         user_id="tenant-1",
         _intent_lease_id=second_lease,
+        _intent_frontier_index=7,
         _sequence_start=41,
         _pending_input_source=input_source,
         _prepare_input_resume=prepare_inputs,
@@ -945,6 +947,8 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
     assert second_approval_calls == [{"amount": 12.5}]
     assert read_calls == [{"scope": "memory"}]
     resume = thaw_json_value(loop.requests[0].metadata["tool_permission_resume"])
+    assert resume["frontier_index"] == 7
+    assert "frontier_revision" not in resume["loop_state"]
     assert resume["previous_response_id"] == "resp_pending_memory"
     assert resume["continuation_state"] == {
         "schema_version": 1,
@@ -1167,6 +1171,7 @@ async def test_detached_denial_retires_claim_after_durable_failed_terminal(
             actor="dev-token",
             user_id="tenant-1",
             _intent_lease_id=failed_lease,
+            _intent_frontier_index=7,
             _sequence_start=80,
         )
     ]
@@ -1383,6 +1388,7 @@ async def test_onboarding_user_answer_starts_a_fresh_tool_call_budget(
             user_id="tenant-1",
             answers={"哪种态度最符合您的风险偏好?": "保守型"},
             _intent_lease_id=onboarding_lease,
+            _intent_frontier_index=7,
         )
     ]
 

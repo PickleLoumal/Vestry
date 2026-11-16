@@ -1088,6 +1088,7 @@ class TurnCoordinator:
         user_id: str | None = None,
         answers: dict[str, str] | None = None,
         _intent_lease_id: str,
+        _intent_frontier_index: int,
         _sequence_start: int = 0,
         _resolution_already_published: bool = False,
         _persistence_receipt: InteractionPersistenceReceipt | None = None,
@@ -1118,6 +1119,7 @@ class TurnCoordinator:
                 model_preferences=model_preferences,
                 provider_credentials=provider_credentials,
                 _intent_lease_id=_intent_lease_id,
+                _intent_frontier_index=_intent_frontier_index,
                 _sequence_start=_sequence_start,
                 _resolution_already_published=_resolution_already_published,
                 _persistence_receipt=_persistence_receipt,
@@ -1138,6 +1140,7 @@ class TurnCoordinator:
         model_preferences: UserModelPreferences,
         provider_credentials: dict[str, str],
         _intent_lease_id: str,
+        _intent_frontier_index: int,
         _sequence_start: int,
         _resolution_already_published: bool,
         _persistence_receipt: InteractionPersistenceReceipt | None,
@@ -1566,6 +1569,7 @@ class TurnCoordinator:
                 return
 
             resume_payload = {
+                "frontier_index": _intent_frontier_index,
                 "call_id": pending.call_id,
                 "tool_name": pending.effective_tool_name,
                 "approved": approved,

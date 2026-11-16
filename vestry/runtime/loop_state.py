@@ -48,7 +48,6 @@ class ResponsesLoopState(RuntimeModel):
     # Canonical input consumption is independent of lossy model compaction.
     # Missing in older checkpoints means unknown, never an assumed zero.
     consumed_input_ordinal: int | None = Field(default=None, ge=0)
-    frontier_revision: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="before")
     @classmethod
@@ -60,7 +59,6 @@ class ResponsesLoopState(RuntimeModel):
                 **value,
                 "schema_version": 17,
                 "consumed_input_ordinal": None,
-                "frontier_revision": None,
             }
         return value
 
@@ -108,7 +106,6 @@ class ResponsesLoopState(RuntimeModel):
             "empty_response_count": 0,
             "visible_evidence_ids": (),
             "consumed_input_ordinal": 0,
-            "frontier_revision": None,
         }
         payload.update(changes)
         return cls.model_validate(payload)
@@ -123,7 +120,9 @@ class ResponsesLoopState(RuntimeModel):
         return self.model_dump(mode="json")
 
     def updated(self, **changes: object) -> ResponsesLoopState:
-        payload = self.to_payload()
+        # Keep typed history shared; JSON encoding belongs to persistence/wire
+        # boundaries. Validate changed fields without round-tripping the history.
+        payload = dict(self)
         payload.update(changes)
         return type(self).model_validate(payload)
 

@@ -1453,12 +1453,7 @@ class ModelToolLoop:
         # A restored context replacement is a new durable revision even when it
         # does not perform a provider turn. Keep the CAS cursor independent.
         frontier_index = (
-            resume_frontier_index
-            if resume_frontier_index is not None
-            else restored_loop_state.frontier_revision
-            if restored_loop_state is not None
-            and restored_loop_state.frontier_revision is not None
-            else turn_index
+            resume_frontier_index if resume_frontier_index is not None else 0
         )
         compaction_count = (
             restored_loop_state.compaction_count
@@ -1567,7 +1562,6 @@ class ModelToolLoop:
                 empty_response_count=empty_response_count,
                 visible_evidence_ids=tuple(sorted(visible_evidence_ids)),
                 consumed_input_ordinal=consumed_input_ordinal,
-                frontier_revision=frontier_index,
             )
 
         def _reset_recorded_item_ids() -> None:
@@ -1702,8 +1696,8 @@ class ModelToolLoop:
                 previous_response_id=previous_response_id,
                 continuation_state=continuation,
                 next_input=[dict(item) for item in next_input],
-                loop_state=_loop_state_payload(next_turn_index=next_turn_index).updated(
-                    frontier_revision=frontier_index + 1
+                loop_state=_loop_state_payload(
+                    next_turn_index=next_turn_index,
                 ),
                 tool_snapshot_id=self._execution_snapshot.snapshot_id,
                 resume_contract_id=(self._execution_snapshot.resume_contract_id),
@@ -1743,8 +1737,8 @@ class ModelToolLoop:
                         continuation_state=None,
                         next_input=next_input,
                         loop_state=_loop_state_payload(
-                            next_turn_index=next_turn_index
-                        ).updated(frontier_revision=state.frontier_index),
+                            next_turn_index=next_turn_index,
+                        ),
                         tool_snapshot_id=self._execution_snapshot.snapshot_id,
                         resume_contract_id=(
                             self._execution_snapshot.resume_contract_id

@@ -19,6 +19,11 @@ consumption. Compaction can advance the frontier without sampling; it can remove
 the visible text of an already consumed input. These counters must stay
 independent. Encoding history solely to change a scalar is unnecessary work.
 Checkpoint CAS, input consumption and storage hashing remain distinct contracts.
+The frontier index has one persisted owner, `IntentFrontierCheckpoint`. Cold
+permission recovery passes that claimed checkpoint's index through the same
+loop-resume input as normal recovery. `ResponsesLoopState.updated` validates
+typed fields directly, preserving history item objects; wire serialization is
+reserved for the persistence boundary.
 
 ## Fork and history loading
 

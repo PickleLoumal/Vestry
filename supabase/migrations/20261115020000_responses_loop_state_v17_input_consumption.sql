@@ -15,8 +15,6 @@ ALTER TABLE rag_tool_continuations ADD CONSTRAINT rag_tool_continuations_loop_st
              IN ('16'::jsonb, '17'::jsonb)
         AND (snapshot #> '{loop_state,schema_version}' = '16'::jsonb
              OR (jsonb_typeof(snapshot #> '{loop_state,consumed_input_ordinal}')
-                    IN ('null', 'number')
-                 AND jsonb_typeof(snapshot #> '{loop_state,frontier_revision}')
                     IN ('null', 'number')))
         AND jsonb_typeof(
             snapshot #> '{loop_state,visible_evidence_ids}'
@@ -38,8 +36,6 @@ ALTER TABLE rag_intent_checkpoints ADD CONSTRAINT rag_intent_checkpoints_loop_st
              IN ('16'::jsonb, '17'::jsonb)
         AND (checkpoint #> '{loop_state,schema_version}' = '16'::jsonb
              OR (jsonb_typeof(checkpoint #> '{loop_state,consumed_input_ordinal}')
-                    IN ('null', 'number')
-                 AND jsonb_typeof(checkpoint #> '{loop_state,frontier_revision}')
                     IN ('null', 'number')))
         AND jsonb_typeof(
             checkpoint #> '{loop_state,visible_evidence_ids}'

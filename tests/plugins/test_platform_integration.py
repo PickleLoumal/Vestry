@@ -788,6 +788,7 @@ async def test_detached_batch_installs_actor_skill_scope_for_current_and_deferre
         approved=True,
         actor="alice",
         _intent_lease_id="lease-1",
+        _intent_frontier_index=7,
     )
     results = []
     try:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import replace
 from datetime import UTC, date, datetime
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -682,7 +683,7 @@ class _FakeContinuationIntentStore(NullDurableIntentCheckpointStore):
         return True
 
     async def claim_for_tool_continuation(self, **_kwargs: Any) -> object:
-        return object()
+        return SimpleNamespace(checkpoint=SimpleNamespace(frontier_index=7))
 
     async def renew_for_tool_continuation(self, **_kwargs: Any) -> bool:
         return True
@@ -2181,6 +2182,7 @@ async def test_session_actor_runs_detached_tool_permission_continuation() -> Non
             "user_id": "dev-token",
             "answers": None,
             "_intent_lease_id": coordinator.claim_leases["call_remember_1"],
+            "_intent_frontier_index": 7,
             "_sequence_start": 1,
             "_persistence_receipt": coordinator.continuation_calls[0][
                 "_persistence_receipt"
@@ -3140,7 +3142,7 @@ async def test_permission_frontier_preempts_overlapping_intent_recovery() -> Non
 
         async def claim_for_tool_continuation(self, **_kwargs: Any) -> object:
             self.continuation_claims += 1
-            return object()
+            return SimpleNamespace(checkpoint=SimpleNamespace(frontier_index=7))
 
     store = _FakeStore()
     coordinator = _FakeContinuationCoordinator(
