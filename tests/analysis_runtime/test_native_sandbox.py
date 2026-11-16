@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -120,6 +121,66 @@ def test_seatbelt_process_profile_excludes_shared_scratch_directories(tmp_path) 
     for scratch_root in ("/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"):
         assert f'(subpath "{scratch_root}")' not in policy
     assert '(subpath (param "TMP_DIR"))' in policy
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="requires macOS Seatbelt")
+def test_seatbelt_reads_system_openssl_without_reading_unowned_files(tmp_path):
+    import json
+    import shlex
+
+    layout = _layout(tmp_path)
+    private_file = tmp_path / "unowned.txt"
+    private_file.write_text("not projected into the workspace")
+    script = (
+        "import json\nfrom pathlib import Path\n"
+        "try:\n"
+        "    value = Path('/System/Library/OpenSSL/openssl.cnf').read_text()\n"
+        "except FileNotFoundError:\n"
+        "    value = None\n"
+        "print(json.dumps(value))\n"
+    )
+    # Some macOS releases omit this optional file. ENOENT must retain its
+    # normal meaning; a sandbox denial makes OpenSSL fail before Node starts.
+    expected = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, check=True
+    )
+    command = SandboxCommand(
+        Path("/bin/sh"),
+        shlex.join([sys.executable, "-c", script]),
+        False,
+        layout.work_dir,
+    )
+    launch = build_seatbelt_launch(
+        layout, command=command, sandbox_executable=Path("/usr/bin/sandbox-exec")
+    )
+    actual = subprocess.run(
+        launch.argv,
+        env=launch.env,
+        cwd=layout.work_dir,
+        capture_output=True,
+        text=True,
+    )
+    assert actual.returncode == 0, actual.stderr
+    assert json.loads(actual.stdout) == json.loads(expected.stdout)
+
+    command = SandboxCommand(
+        Path("/bin/sh"),
+        shlex.join(["/bin/cat", str(private_file)]),
+        False,
+        layout.work_dir,
+    )
+    launch = build_seatbelt_launch(
+        layout, command=command, sandbox_executable=Path("/usr/bin/sandbox-exec")
+    )
+    denied = subprocess.run(
+        launch.argv,
+        env=launch.env,
+        cwd=layout.work_dir,
+        capture_output=True,
+        text=True,
+    )
+    assert denied.returncode != 0
+    assert private_file.read_text() not in denied.stdout
 
 
 @pytest.mark.parametrize(

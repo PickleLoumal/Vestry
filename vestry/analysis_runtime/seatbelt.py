@@ -47,6 +47,9 @@ _BASE_POLICY = r"""
 (allow file-read-metadata file-test-existence
   (literal "/etc") (literal "/tmp") (literal "/var")
   (literal "/private/etc/localtime"))
+; Node's bundled OpenSSL loads the platform configuration during startup.
+(allow file-read* file-test-existence
+  (subpath "/System/Library/OpenSSL"))
 (allow file-read* file-test-existence file-map-executable
   (subpath "/Library/Apple")
   (subpath "/Library/Filesystems/NetFSPlugins")
