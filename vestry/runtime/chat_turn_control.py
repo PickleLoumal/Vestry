@@ -318,6 +318,7 @@ class ChatTurnAdmission:
 class ChatThreadFork:
     """A Codex thread fork with a stable snapshot of inherited turns."""
 
+    preview: str
     thread_id: str
     session_id: str
     forked_from_id: str
@@ -595,6 +596,13 @@ def _copy_json_object(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(copied, dict):
         raise ValueError("value must be a JSON object")
     return copied
+
+
+def _input_preview(items: Sequence[dict[str, Any]]) -> str:
+    return next(
+        (item["text"] for item in items if item["type"] == "text" and item["text"]),
+        "",
+    )
 
 
 def _check_input_identity(
@@ -1677,6 +1685,21 @@ class PostgresChatTurnControl:
                     "THREAD_NOT_FOUND",
                     f"no rollout found for thread id {source_thread_id}",
                 )
+            first_input = (
+                await conn.fetchval(
+                    "SELECT input FROM chat_turn_inputs "
+                    "WHERE user_id=$1 AND session_id=$2 AND turn_id=$3 "
+                    "AND state='committed' ORDER BY ordinal LIMIT 1",
+                    user_id,
+                    source_thread_id,
+                    str(rows[0]["turn_id"]),
+                )
+                if rows
+                else None
+            )
+            preview = _input_preview(
+                _json_object_array(first_input) if first_input is not None else ()
+            )
             if prepare_inputs is not None:
                 input_rows = await conn.fetch(
                     """
@@ -1850,6 +1873,36 @@ class PostgresChatTurnControl:
                     new_thread_id,
                     selected_turn_ids,
                 )
+                from vestry.runtime.chat_history_projection import (
+                    HISTORY_PROJECTOR_VERSION,
+                )
+
+                await conn.execute(
+                    """INSERT INTO chat_turn_history
+                       (user_id,thread_id,turn_id,projector_version,
+                        through_sequence,replay_sequences)
+                       SELECT history.user_id,$3,history.turn_id,
+                              history.projector_version,history.through_sequence,
+                              history.replay_sequences
+                       FROM chat_turn_history AS history
+                       JOIN chat_turns AS turn ON turn.user_id=history.user_id
+                        AND turn.session_id=history.thread_id
+                        AND turn.turn_id=history.turn_id
+                       WHERE history.user_id=$1 AND history.thread_id=$2
+                         AND history.turn_id=ANY($4::text[])
+                         AND history.projector_version=$5
+                         AND turn.status != 'inProgress'
+                         AND EXISTS (SELECT 1 FROM chat_protocol_records AS record
+                           WHERE record.user_id=$1 AND record.thread_id=$3
+                             AND record.turn_id=history.turn_id
+                             AND record.sequence=history.through_sequence
+                             AND record.record_kind='turn_completed')""",
+                    user_id,
+                    source_thread_id,
+                    new_thread_id,
+                    selected_turn_ids,
+                    HISTORY_PROJECTOR_VERSION,
+                )
                 if (
                     source_active is not None
                     and str(source_active) in selected_turn_ids
@@ -1929,6 +1982,7 @@ class PostgresChatTurnControl:
                 created_at,
             )
         return ChatThreadFork(
+            preview=preview,
             thread_id=new_thread_id,
             session_id=new_thread_id,
             forked_from_id=source_thread_id,
@@ -3042,6 +3096,21 @@ class InMemoryChatTurnControl:
                     "THREAD_NOT_FOUND",
                     f"no rollout found for thread id {source_thread_id}",
                 )
+            first_input = (
+                next(
+                    (
+                        entry.input
+                        for entry in self._inputs.get(
+                            (user_id, source_thread_id, source_turn_ids[0]), ()
+                        )
+                        if entry.state == "committed"
+                    ),
+                    (),
+                )
+                if source_turn_ids
+                else ()
+            )
+            preview = _input_preview(first_input)
             if prepare_inputs is not None:
                 await prepare_inputs(
                     tuple(
@@ -3145,6 +3214,7 @@ class InMemoryChatTurnControl:
                 max(child_records, default=0) + 1
             )
             stored_fork = ChatThreadFork(
+                preview=preview,
                 thread_id=new_thread_id,
                 session_id=new_thread_id,
                 forked_from_id=source_thread_id,

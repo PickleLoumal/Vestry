@@ -1555,14 +1555,13 @@ async def _execute_ws_request(
         model = str(source_config["model"])
         model_provider = str(source_config["modelProvider"])
         cwd = str(source_config["cwd"])
-        inherited_turns = [
-            await actor_handle.codex_full_turn_wire(
-                turn,
-                thread_id=fork.thread_id,
+        turns = (
+            []
+            if params.exclude_turns
+            else await actor_handle.codex_full_turns_wire(
+                fork.turns, thread_id=fork.thread_id
             )
-            for turn in fork.turns
-        ]
-        turns = [] if params.exclude_turns else inherited_turns
+        )
         from vestry import __version__
 
         thread = {
@@ -1571,7 +1570,7 @@ async def _execute_ws_request(
             "sessionId": fork.session_id,
             "forkedFromId": fork.forked_from_id,
             "parentThreadId": None,
-            "preview": str(source_config["preview"]),
+            "preview": fork.preview,
             "ephemeral": False,
             "section": None,
             "sectionEnteredAt": None,

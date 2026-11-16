@@ -50,6 +50,7 @@ from vestry.runtime.chat_run_events import (
 from vestry.runtime.chat_turn_control import (
     TURN_ABORTED_CONTEXT_MARKER,
     TURN_FAILED_CONTEXT_MARKER,
+    ChatProtocolRecord,
     ChatTerminalCommitParticipant,
     ChatTurn,
     ChatTurnAdmission,
@@ -808,23 +809,31 @@ class SessionActor:
             thread_id=self.session_id,
         )
 
-    async def codex_full_turn_wire(
+    async def codex_full_turns_wire(
         self,
-        turn: ChatTurn,
+        turns: tuple[ChatTurn, ...],
         *,
         thread_id: str | None = None,
-    ) -> dict[str, Any]:
-        """Load one Turn exclusively from canonical protocol records."""
+    ) -> list[dict[str, Any]]:
+        """Project requested turns from one canonical history read."""
+
+        if not turns:
+            return []
 
         records = await self._turn_control.protocol_records(
             user_id=self.owner_user_id,
             thread_id=thread_id or self.session_id,
-            turn_ids=(turn.id,),
+            turn_ids=tuple(turn.id for turn in turns),
         )
-        return turn.wire(
-            items=fold_protocol_items(records),
-            items_view="full",
-        )
+        by_turn: dict[str, list[ChatProtocolRecord]] = {}
+        for record in records:
+            by_turn.setdefault(record.turn_id, []).append(record)
+        return [
+            turn.wire(
+                items=fold_protocol_items(by_turn.get(turn.id, ())), items_view="full"
+            )
+            for turn in turns
+        ]
 
     async def _thread_runtime_settings(self) -> dict[str, Any]:
         """Prepare settings without mutating the thread or reading its history."""
@@ -861,26 +870,9 @@ class SessionActor:
         return {**defaults, **(stored or {})}
 
     async def thread_runtime_config(self) -> dict[str, Any]:
-        """Project the source settings and preview for thread/fork responses."""
+        """Read source settings; the fork transaction owns its bounded preview."""
 
-        stored = await self._thread_runtime_settings()
-        protocol_records = await self._turn_control.protocol_records(
-            user_id=self.owner_user_id,
-            thread_id=self.session_id,
-        )
-        preview = ""
-        for item in fold_protocol_items(protocol_records):
-            if item.get("type") != "userMessage":
-                continue
-            for content in item.get("content") or ():
-                if isinstance(content, dict) and content.get("type") == "text":
-                    text = content.get("text")
-                    if isinstance(text, str):
-                        preview = text
-                        break
-            if preview:
-                break
-        return {**stored, "preview": preview}
+        return await self._thread_runtime_settings()
 
     async def _prepare_thread_runtime_config(self, op: TurnStartOp) -> dict[str, Any]:
         """Prepare sticky settings for the input admission transaction."""
