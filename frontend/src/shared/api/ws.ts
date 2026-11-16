@@ -380,6 +380,7 @@ const dispatchSidecarEvent = (
  */
 export class ChatWsClient {
   private socket: WebSocket | null = null
+  private reportedBootstrapFailureSocket: WebSocket | null = null
   private sessionId: string | null = null
   private handlers: ChatWsHandlers
   private lastSeq = 0
@@ -501,6 +502,7 @@ export class ChatWsClient {
       const url = apiWebSocketUrl('/agents/ws')
       const socket = new WebSocket(url, protocols)
       this.socket = socket
+      this.reportedBootstrapFailureSocket = null
 
       socket.onopen = () => {
         // Ignore a socket that has since been superseded or torn down.
@@ -586,7 +588,12 @@ export class ChatWsClient {
       }
       socket.onclose = (event) => {
         if (this.socket !== socket) return
-        if (!this.closedByCaller) {
+        // The server closes with 1011 after its structured bootstrap rejection.
+        // That RPC error is already captured; do not count its expected close as
+        // a second failure. Other close codes still need their own diagnostics.
+        const reportedBootstrapClose =
+          event?.code === 1011 && this.reportedBootstrapFailureSocket === socket
+        if (!this.closedByCaller && !reportedBootstrapClose) {
           captureTelemetryError(new Error('Chat WebSocket disconnected'), 'chat_ws_disconnected', {
             session_id: this.sessionId,
             last_seq: this.lastSeq,
@@ -977,6 +984,9 @@ export class ChatWsClient {
         error_code: error.code,
         error_details: data,
       })
+      if (pending?.method === 'vestry/subscribe' && error.code === 'CHAT_BOOTSTRAP_FAILED') {
+        this.reportedBootstrapFailureSocket = this.socket
+      }
       pending?.reject(error)
       return
     }

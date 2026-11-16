@@ -131,6 +131,53 @@ describe('ChatWsClient canonical notifications', () => {
     client.close()
   })
 
+  it.each([1011, 1006])('only deduplicates the documented bootstrap close (%s)', async (code) => {
+    vi.useFakeTimers()
+    const onBootstrapError = vi.fn()
+    const client = new ChatWsClient({ onBootstrapError })
+    try {
+      const socket = await drive(client)
+      const subscribe = socket.sent[0] as { id: string }
+      socket.emit({
+        id: subscribe.id,
+        error: {
+          message: 'Chat session bootstrap failed',
+          data: { code: 'CHAT_BOOTSTRAP_FAILED', retryable: true },
+        },
+      })
+      // Exercise close arriving before the rejection's Promise callback.
+      socket.onclose?.({ code })
+      await vi.advanceTimersByTimeAsync(500)
+      expect(onBootstrapError).toHaveBeenCalledWith(
+        expect.objectContaining({ code: 'CHAT_BOOTSTRAP_FAILED' }), true
+      )
+      expect(captureError).toHaveBeenCalledTimes(code === 1011 ? 1 : 2)
+      expect(captureError.mock.calls[0][1]).toBe('chat_ws_request_failed')
+      expect(MockSocket.instances).toHaveLength(2)
+      const next = MockSocket.instances[1]
+      next.open()
+      next.onclose?.({ code: 1011 })
+      expect(captureError).toHaveBeenLastCalledWith(
+        expect.any(Error), 'chat_ws_disconnected', expect.objectContaining({ close_code: 1011 })
+      )
+    } finally {
+      client.close()
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not deduplicate an uncorrelated bootstrap error and close', async () => {
+    const client = new ChatWsClient()
+    const socket = await drive(client)
+    socket.emit({
+      id: 'unknown-request',
+      error: { message: 'Chat session bootstrap failed', data: { code: 'CHAT_BOOTSTRAP_FAILED' } },
+    })
+    socket.onclose?.({ code: 1011 })
+    expect(captureError).toHaveBeenCalledTimes(2)
+    client.close()
+  })
+
   it('reports unexpected closure once while deliberate closure stays quiet', async () => {
     const client = new ChatWsClient()
     const socket = await drive(client)
