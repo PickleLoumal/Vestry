@@ -12,6 +12,9 @@ export interface SentryReportStorage {
 const object = (value: unknown): RecordValue =>
   value !== null && typeof value === 'object' ? value as RecordValue : {}
 const hash = (value: unknown) => bytesToHex(sha256(JSON.stringify(value)))
+// Recovery belongs to a session for these lifecycle failures. Other diagnostics
+// retain one sample per signature/release, independent of volatile identities.
+const SESSION_RECOVERY_FAMILIES = new Set(['chat_ws_disconnected', 'ws_session_bootstrap_failed'])
 
 /** Use the failure's code location and validation shape, never its request/data IDs. */
 export function sentryFailureIdentity(event: RecordValue, hint: SentryHint = {}) {
@@ -41,19 +44,22 @@ export function sentryFailureIdentity(event: RecordValue, hint: SentryHint = {})
     return [error.type, locations, validation ? undefined : error.value]
   })
   const family = String(tags.error_code ?? object(event.logentry).message ?? failure.operation ?? 'exception')
+  const sessionId = identity.session_id ?? tags.session_id ?? operation.session_id ?? null
+  const scope = hash(sessionId)
   return {
     family,
-    scope: hash(identity.session_id ?? tags.session_id ?? operation.session_id ?? null),
+    scope,
     key: hash([
       'v1', event.release, tags.build_sha, event.environment, family,
       failure.operation, identity.schema_version, identity.method ?? operation.method,
       tags.cause_error_code, validation,
       signatures.length ? signatures : event.message ?? object(event.logentry).formatted,
+      ...(sessionId !== null && SESSION_RECOVERY_FAMILIES.has(family) ? [scope] : []),
     ]),
   }
 }
 
-/** First full sample per failure/release. Persistence contains hashes and IDs only. */
+/** First sample per failure/release, scoped by session for recoverable outages. */
 export class SentryEventPolicy {
   private state: State = {}
   private stored: string | null = null

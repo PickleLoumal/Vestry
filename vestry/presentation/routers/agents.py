@@ -566,7 +566,7 @@ async def _bootstrap_ws_send_loop(
         from vestry.infrastructure.sentry_event_policy import recovered
 
         recovered("ws_session_bootstrap_failed", session_id)
-    except asyncio.CancelledError:
+    except (asyncio.CancelledError, WebSocketDisconnect):
         ready.set()
         raise
     except Exception as exc:
@@ -654,6 +654,161 @@ async def _reject_ws_subscription(
     await websocket.close(code=1011)
 
 
+class _WebSocketWriter:
+    """Serialize the independent replay and RPC lanes through Starlette's API."""
+
+    def __init__(self, websocket: WebSocket) -> None:
+        self.websocket = websocket
+        self.lock = asyncio.Lock()
+        self.closed = False
+
+    async def send_json(self, message) -> None:
+        async with self.lock:
+            if self.closed:
+                raise WebSocketDisconnect(code=1000)
+            await self.websocket.send_json(message)
+
+    async def close(self, *, code: int) -> None:
+        async with self.lock:
+            self.closed = True
+            await self.websocket.close(code=code)
+
+
+class _WebSocketSessionEnded(Exception):
+    """One resident lane ended; its sibling lanes must end with it."""
+
+
+async def _ws_receive_loop(
+    websocket: WebSocket,
+    writer: _WebSocketWriter,
+    actor_handle,
+    subscriber,
+    *,
+    session_id: str,
+    actor: str,
+    workspace_service: AnalysisWorkspaceService,
+    analysis_service: AnalysisService,
+    ready: asyncio.Event,
+    bootstrap_task: asyncio.Task[None],
+    group: asyncio.TaskGroup,
+) -> None:
+    # Codex serializes turn mutations by thread. This bound socket therefore
+    # processes requests in receive order instead of launching racing tasks.
+    while True:
+        raw = await websocket.receive_text()
+        try:
+            request = CLIENT_MESSAGE_ADAPTER.validate_json(raw)
+        except Exception as exc:
+            request_id = _ws_request_id(raw)
+            if request_id is None:
+                await writer.close(code=4400)
+                return
+            subscriber.put(
+                {
+                    "id": request_id,
+                    "error": {
+                        "code": -32600,
+                        "message": f"Invalid request: {exc}",
+                    },
+                }
+            )
+            continue
+        if isinstance(request, SubscribeRequestModel):
+            subscriber.put(
+                {
+                    "id": request.id,
+                    "error": {
+                        "code": -32600,
+                        "message": "Connection is already subscribed",
+                    },
+                }
+            )
+            continue
+        if not _ws_request_may_bypass_replay(request):
+            await ready.wait()
+            if bootstrap_task.done():
+                return
+        operation = _process_ws_request(
+            actor_handle,
+            subscriber,
+            request,
+            actor=actor,
+            thread_id=session_id,
+            workspace_service=workspace_service,
+            analysis_service=analysis_service,
+        )
+        if isinstance(request, ThreadTurnsListRequestModel):
+            # Read-only pages do not hold the serialized mutation receive
+            # lane: Stop remains admissible while storage builds a page.
+            group.create_task(operation, name="chat-history-page")
+        else:
+            await operation
+
+
+async def _run_ws_session(
+    websocket: WebSocket,
+    actor_handle,
+    subscriber,
+    *,
+    session_id: str,
+    actor: str,
+    after_seq: int,
+    subscribe_request_id: str | int,
+    analysis_service: AnalysisService,
+    workspace_service: AnalysisWorkspaceService,
+    ready: asyncio.Event,
+) -> None:
+    """Own every connection task until it completes or is cancelled and joined."""
+    writer = _WebSocketWriter(websocket)
+
+    async def lane(operation) -> None:
+        await operation
+        raise _WebSocketSessionEnded
+
+    try:
+        async with asyncio.TaskGroup() as group:
+            bootstrap_task = group.create_task(
+                lane(
+                    _bootstrap_ws_send_loop(
+                        writer,
+                        actor_handle,
+                        subscriber,
+                        session_id=session_id,
+                        analysis_service=analysis_service,
+                        actor=actor,
+                        after_seq=after_seq,
+                        subscribe_request_id=subscribe_request_id,
+                        ready=ready,
+                    )
+                ),
+                name=f"ws-send-{session_id}",
+            )
+            group.create_task(
+                lane(_ws_response_send_loop(writer, subscriber)),
+                name=f"ws-responses-{session_id}",
+            )
+            group.create_task(
+                lane(
+                    _ws_receive_loop(
+                        websocket,
+                        writer,
+                        actor_handle,
+                        subscriber,
+                        session_id=session_id,
+                        actor=actor,
+                        workspace_service=workspace_service,
+                        analysis_service=analysis_service,
+                        ready=ready,
+                        bootstrap_task=bootstrap_task,
+                        group=group,
+                    )
+                ),
+                name=f"ws-receive-{session_id}",
+            )
+    except* (_WebSocketSessionEnded, WebSocketDisconnect):
+        pass
+
+
 @router.websocket("/ws")
 async def agents_ws(
     websocket: WebSocket,
@@ -680,9 +835,6 @@ async def agents_ws(
 
     actor_handle = None
     subscriber = None
-    send_task: asyncio.Task[None] | None = None
-    response_task: asyncio.Task[None] | None = None
-    history_reads: set[asyncio.Task[None]] = set()
     bootstrap_ready = asyncio.Event()
     first_request = None
     try:
@@ -750,102 +902,27 @@ async def agents_ws(
             owner_user_id=actor,
         )
         subscriber = actor_handle.attach(actor=actor)
-        response_task = asyncio.create_task(
-            _ws_response_send_loop(websocket, subscriber),
-            name=f"ws-responses-{first_params.session_id}",
+        await _run_ws_session(
+            websocket,
+            actor_handle,
+            subscriber,
+            session_id=first_params.session_id,
+            actor=actor,
+            after_seq=first_params.after_seq,
+            subscribe_request_id=first_request.id,
+            analysis_service=analysis_service,
+            workspace_service=workspace_service,
+            ready=bootstrap_ready,
         )
-        # Attach before materializing the snapshot so no live event can fall
-        # through the replay/subscription boundary. Mutating requests wait for
-        # that boundary below; interrupt alone may bypass it.
-        send_task = asyncio.create_task(
-            _bootstrap_ws_send_loop(
-                websocket,
-                actor_handle,
-                subscriber,
-                session_id=first_params.session_id,
-                analysis_service=analysis_service,
-                actor=actor,
-                after_seq=first_params.after_seq,
-                subscribe_request_id=first_request.id,
-                ready=bootstrap_ready,
-            ),
-            name=f"ws-send-{first_params.session_id}",
-        )
-
-        # Codex serializes turn mutations by thread. This bound socket therefore
-        # processes requests in receive order instead of launching racing tasks.
-        while True:
-            raw = await websocket.receive_text()
-            try:
-                request = CLIENT_MESSAGE_ADAPTER.validate_json(raw)
-            except Exception as exc:
-                request_id = _ws_request_id(raw)
-                if request_id is None:
-                    await websocket.close(code=4400)
-                    return
-                subscriber.put(
-                    {
-                        "id": request_id,
-                        "error": {
-                            "code": -32600,
-                            "message": f"Invalid request: {exc}",
-                        },
-                    }
-                )
-                continue
-            if isinstance(request, SubscribeRequestModel):
-                subscriber.put(
-                    {
-                        "id": request.id,
-                        "error": {
-                            "code": -32600,
-                            "message": "Connection is already subscribed",
-                        },
-                    }
-                )
-                continue
-            if not _ws_request_may_bypass_replay(request):
-                await bootstrap_ready.wait()
-                if send_task.done():
-                    if (error := send_task.exception()) is not None:
-                        raise error
-                    break
-            operation = _process_ws_request(
-                actor_handle,
-                subscriber,
-                request,
-                actor=actor,
-                thread_id=first_params.session_id,
-                workspace_service=workspace_service,
-                analysis_service=analysis_service,
-            )
-            if isinstance(request, ThreadTurnsListRequestModel):
-                # Read-only pages do not hold the serialized mutation receive
-                # lane: Stop remains admissible while storage builds a page.
-                task = asyncio.create_task(operation, name="chat-history-page")
-                history_reads.add(task)
-                task.add_done_callback(history_reads.discard)
-            else:
-                await operation
     except WebSocketDisconnect:
         pass
     except Exception as exc:
-        logger.warning("agents_ws_failed", error=str(exc))
-        if (
-            isinstance(first_request, SubscribeRequestModel)
-            and not bootstrap_ready.is_set()
-        ):
+        logger.warning("agents_ws_failed", error=str(exc), exc_info=exc)
+        if isinstance(first_request, SubscribeRequestModel) and subscriber is None:
             await _reject_ws_subscription(websocket, first_request.id, exc)
+        else:
+            await websocket.close(code=1011)
     finally:
-        for task in history_reads:
-            task.cancel()
-        await asyncio.gather(*history_reads, return_exceptions=True)
-        for task in (send_task, response_task):
-            if task is not None:
-                task.cancel()
-                # Both delivery lanes belong to this socket, including a lane
-                # that failed before receive observed the disconnect.
-                await asyncio.gather(task, return_exceptions=True)
         if actor_handle is not None and subscriber is not None:
             actor_handle.detach(subscriber)
 

@@ -12,6 +12,7 @@ vi.mock('../runtime', () => ({
 }))
 
 import { ChatWsClient } from '../ws'
+import { getSupabaseAccessToken } from '@/lib/supabaseClient'
 
 class MockSocket {
   static instances: MockSocket[] = []
@@ -57,6 +58,142 @@ const drive = async (client: ChatWsClient): Promise<MockSocket> => {
 }
 
 describe('ChatWsClient canonical notifications', () => {
+  it('settles a failed queued write and retains only the unattempted tail for recovery', async () => {
+    vi.useFakeTimers()
+    const client = new ChatWsClient()
+    try {
+      const initial = await drive(client)
+      initial.onclose?.({ code: 1006 })
+      const failed = client.request({ id: 'queued-failed', method: 'turn/interrupt',
+        params: { threadId: 'thread-1', turnId: 'turn-1' } })
+      const tail = client.request({ id: 'queued-tail', method: 'turn/interrupt',
+        params: { threadId: 'thread-1', turnId: 'turn-2' } })
+      const failure = new Error('write rejected')
+      const failedResult = failed.catch(error => error)
+      const tailResult = tail.catch(error => error)
+      await vi.advanceTimersByTimeAsync(500)
+      const second = MockSocket.instances[1]
+      const send = second.send.bind(second)
+      vi.spyOn(second, 'send').mockImplementation((data) => {
+        if (JSON.parse(data).id === 'queued-failed') throw failure
+        send(data)
+      })
+      expect(() => second.open()).not.toThrow()
+      expect(await failedResult).toBe(failure)
+      await vi.advanceTimersByTimeAsync(1000)
+      const third = MockSocket.instances[2]
+      third.open()
+      expect(third.sent).toContainEqual(expect.objectContaining({ id: 'queued-tail' }))
+      expect(third.sent).not.toContainEqual(expect.objectContaining({ id: 'queued-failed' }))
+      third.emit({ id: 'queued-tail', result: { accepted: true } })
+      await expect(tailResult).resolves.toEqual({ accepted: true })
+    } finally { client.close(); vi.useRealTimers() }
+  })
+
+  it('rejects new requests after close without queueing or opening a socket', async () => {
+    const client = new ChatWsClient()
+    await drive(client)
+    client.close()
+    let result: unknown
+    void client.request({ id: 'closed', method: 'turn/interrupt',
+      params: { threadId: 'thread-1', turnId: 'turn-1' } }).catch(error => { result = error })
+    await Promise.resolve()
+    expect(result).toMatchObject({ code: 'TRANSPORT_CLOSED' })
+    expect(MockSocket.instances).toHaveLength(1)
+  })
+
+  it.each([1008, 4400, 4401, 4403])('stops automatic retries for rejection close %s', async (code) => {
+    vi.useFakeTimers()
+    const onBootstrapError = vi.fn()
+    const client = new ChatWsClient({ onBootstrapError })
+    try {
+      const socket = await drive(client)
+      socket.onclose?.({ code })
+      await vi.advanceTimersByTimeAsync(30000)
+      expect(MockSocket.instances).toHaveLength(1)
+      expect(onBootstrapError).toHaveBeenCalledTimes(1)
+      expect(onBootstrapError).toHaveBeenCalledWith(
+        expect.objectContaining({ code: 'CHAT_SUBSCRIPTION_REJECTED' }), false
+      )
+      expect(client.getStatus()).toBe('closed')
+    } finally { client.close(); vi.useRealTimers() }
+  })
+
+  it('reports independent outages after a session switch', async () => {
+    const client = new ChatWsClient()
+    const first = await drive(client)
+    first.onclose?.({ code: 1006 })
+    await client.connect('thread-2')
+    const second = MockSocket.instances.at(-1)
+    if (!second) throw new Error('missing second socket')
+    second.onclose?.({ code: 1006 })
+    expect(captureError.mock.calls.filter((call) => call[1] === 'chat_ws_disconnected')).toHaveLength(2)
+    client.close()
+  })
+
+  it('cancels old backoff when connecting a different session', async () => {
+    vi.useFakeTimers()
+    const client = new ChatWsClient()
+    try {
+      const socket = await drive(client)
+      socket.onclose?.({ code: 1006 })
+      await client.connect('thread-2')
+      expect(MockSocket.instances).toHaveLength(2)
+      const next = MockSocket.instances[1]
+      next.open()
+      expect(next.sent[0]).toMatchObject({ params: { sessionId: 'thread-2' } })
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(MockSocket.instances).toHaveLength(2)
+    } finally {
+      client.close()
+      vi.useRealTimers()
+    }
+  })
+
+  it.each(['queued operation', 'same-session connect'])(
+    'preserves bootstrap backoff when triggered by %s', async (trigger) => {
+      vi.useFakeTimers()
+      const client = new ChatWsClient()
+      try {
+        let socket = await drive(client)
+        for (const [attempt, delay] of [500, 1000, 2000].entries()) {
+          const subscribe = socket.sent[0] as { id: string }
+          socket.emit({
+            id: subscribe.id,
+            error: {
+              message: 'Chat session bootstrap failed',
+              data: { code: 'CHAT_BOOTSTRAP_FAILED', retryable: true },
+            },
+          })
+          await Promise.resolve()
+          await Promise.resolve()
+          socket.readyState = MockSocket.CLOSED
+          socket.onclose?.({ code: 1011 })
+          if (trigger === 'queued operation') {
+            client.send({ id: `interrupt-${attempt}`, method: 'turn/interrupt',
+              params: { threadId: 'thread-1', turnId: 'turn-1' } })
+          } else {
+            await client.connect('thread-1')
+          }
+          await vi.advanceTimersByTimeAsync(delay - 1)
+          expect(MockSocket.instances).toHaveLength(attempt + 1)
+          await vi.advanceTimersByTimeAsync(1)
+          expect(MockSocket.instances).toHaveLength(attempt + 2)
+          const nextSocket = MockSocket.instances.at(-1)
+          if (!nextSocket) throw new Error('missing reconnect socket')
+          socket = nextSocket
+          socket.open()
+          if (trigger === 'queued operation') {
+            expect(socket.sent).toContainEqual(expect.objectContaining({ id: `interrupt-${attempt}` }))
+          }
+        }
+      } finally {
+        client.close()
+        vi.useRealTimers()
+      }
+    }
+  )
+
   beforeEach(() => {
     captureError.mockClear()
     MockSocket.instances = []
@@ -536,5 +673,98 @@ describe('ChatWsClient canonical notifications', () => {
     })
     expect(onProtocolViolation).toHaveBeenCalledTimes(1)
     expect(client.getLastSeq()).toBe(1)
+  })
+})
+
+
+describe('ChatWsClient asynchronous lifecycle regression', () => {
+  const token = vi.mocked(getSupabaseAccessToken)
+  const deferred = () => {
+    let resolve!: (value: string) => void
+    const promise = new Promise<string>((done) => { resolve = done })
+    return { promise, resolve }
+  }
+  beforeEach(() => {
+    token.mockReset().mockResolvedValue('tok')
+    captureError.mockClear()
+    MockSocket.instances = []
+    vi.stubGlobal('WebSocket', MockSocket as unknown as typeof WebSocket)
+    vi.useFakeTimers()
+  })
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+
+  it('shares one pending token fetch across concurrent same-session connects', async () => {
+    const pending = deferred()
+    token.mockReturnValueOnce(pending.promise)
+    const client = new ChatWsClient()
+    const first = client.connect('a')
+    await client.connect('a')
+    await client.connect('a')
+    expect(token).toHaveBeenCalledTimes(1)
+    pending.resolve('tok')
+    await first
+    expect(MockSocket.instances).toHaveLength(1)
+    client.close()
+  })
+
+  it('does not let a stale token completion release the new session lock', async () => {
+    const first = deferred()
+    const second = deferred()
+    token.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const client = new ChatWsClient()
+    const a = client.connect('a')
+    const b = client.connect('b')
+    first.resolve('old')
+    await a
+    await client.connect('b')
+    second.resolve('new')
+    await b
+    expect(token).toHaveBeenCalledTimes(2)
+    expect(MockSocket.instances).toHaveLength(1)
+    client.close()
+  })
+
+  it('invalidates a pending token fetch on close and permits immediate explicit reconnect', async () => {
+    const first = deferred()
+    const second = deferred()
+    token.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const client = new ChatWsClient()
+    const old = client.connect('a')
+    client.close()
+    const fresh = client.connect('a')
+    expect(token).toHaveBeenCalledTimes(2)
+    first.resolve('old')
+    await old
+    expect(MockSocket.instances).toHaveLength(0)
+    second.resolve('new')
+    await fresh
+    expect(MockSocket.instances).toHaveLength(1)
+    client.close()
+  })
+
+  it('recovers a token-fetch failure through backoff without another user action', async () => {
+    const failure = new Error('temporary token read failure')
+    token.mockRejectedValueOnce(failure).mockRejectedValueOnce(failure)
+    const client = new ChatWsClient()
+    await expect(client.connect('a')).rejects.toBe(failure)
+    expect(client.getStatus()).toBe('closed')
+    await vi.advanceTimersByTimeAsync(499)
+    expect(MockSocket.instances).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(MockSocket.instances).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(MockSocket.instances).toHaveLength(1)
+    expect(captureError).toHaveBeenCalledWith(failure, 'chat_ws_connect_failed', expect.any(Object))
+    client.close()
+  })
+
+  it('does not restart a caller-closed connection after a token failure', async () => {
+    token.mockRejectedValueOnce(new Error('temporary'))
+    const client = new ChatWsClient()
+    await client.connect('a').catch(() => {})
+    client.close()
+    await vi.advanceTimersByTimeAsync(30000)
+    expect(token).toHaveBeenCalledTimes(1)
+    expect(MockSocket.instances).toHaveLength(0)
   })
 })

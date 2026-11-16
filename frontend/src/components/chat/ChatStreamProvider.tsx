@@ -230,8 +230,16 @@ export interface ChatStreamContextValue {
 }
 
 export function ChatStreamProvider({ children }: { children: ReactNode }) {
-  const queryClient = useQueryClient()
   const { me } = useUserAuth()
+  const actorId = me?.id ?? null
+  return <ActorChatStreamProvider key={actorId ?? 'anonymous'} actorId={actorId}>{children}</ActorChatStreamProvider>
+}
+
+// React owns the authenticated chat lifetime: changing actor replaces all refs,
+// stores and callbacks, and the existing unmount cleanup releases transports.
+function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; actorId: string | null }) {
+  const { me } = useUserAuth()
+  const queryClient = useQueryClient()
   const clientsRef = useRef<Map<string, ChatWsClient>>(new Map())
   const windowCoordinatorRef = useRef(new ChatWindowCoordinator())
   const turnQueueRef = useRef(new QueuedFollowUpsStore())
@@ -405,13 +413,13 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
     for (const gate of ownerReplayGatesRef.current.values()) gate.resolve()
     ownerReplayGatesRef.current.clear()
     const binding = Promise.all([
-      turnQueueRef.current.bindActor(me?.id ?? null),
-      windowCoordinatorRef.current.bindActor(me?.id ?? null),
+      turnQueueRef.current.bindActor(actorId),
+      windowCoordinatorRef.current.bindActor(actorId),
     ]).then(() => undefined)
     queueReadyRef.current = binding
     const initialGate = initialQueueReadyRef.current
     if (initialGate) binding.then(initialGate.resolve, initialGate.reject)
-  }, [me?.id])
+  }, [actorId])
 
   useEffect(
     () =>
@@ -742,7 +750,8 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
         client.resetSessionSeq(sessionId)
         activeStore.beginReplay(sessionId)
       }
-      void client.connect(sessionId, 0)
+      // The transport records connection failures and owns their retry timer.
+      void client.connect(sessionId, 0).catch(() => {})
     },
     [completeOwnerReplay, getOrCreateClient, requireOwnerReplay]
   )
@@ -784,9 +793,14 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
         if (role === 'owner') {
           requireOwnerReplay(sessionId)
           connectOwnerRef.current(sessionId)
+        } else {
+          // The Web Lock lease and its transport have the same lifetime.
+          clientsRef.current.get(sessionId)?.close()
+          completeOwnerReplay(sessionId)
+          if (currentSessionIdRef.current === sessionId) activeClientRef.current = null
         }
       }),
-    [requireOwnerReplay]
+    [completeOwnerReplay, requireOwnerReplay]
   )
 
   const connect = useCallback(
@@ -1302,6 +1316,9 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
     // an already-running turn remains immediate.
     if (intent.kind !== 'interrupt') {
       await waitForOwnerReplay(sessionId)
+    }
+    if (disposedRef.current || !windowCoordinatorRef.current.isOwner(sessionId)) {
+      throw new Error('Chat ownership changed before the operation was admitted.')
     }
     switch (intent.kind) {
       case 'history-page':
