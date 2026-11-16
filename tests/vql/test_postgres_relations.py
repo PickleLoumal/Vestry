@@ -165,6 +165,41 @@ async def test_native_parameters_retain_types_and_do_not_collide_between_sources
     assert "different:" not in sql
 
 
+def test_source_compilation_does_not_load_an_unused_database_driver(monkeypatch):
+    import builtins
+    from uuid import UUID
+
+    from sqlalchemy import literal
+    from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+    from sqlalchemy.dialects.postgresql import UUID as PGUUID
+
+    original_import = builtins.__import__
+
+    def import_active_driver(name, *args, **kwargs):
+        if name.split(".")[0] in {"psycopg", "psycopg2"}:
+            raise AssertionError("VQL must compile for the active asyncpg driver")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", import_active_driver)
+    plan = PostgresRelations()
+    source = plan.bind(
+        "typed_source",
+        select(
+            literal({"enabled": True}, JSONB).label("payload"),
+            literal(["one", "two"], ARRAY(String)).label("tags"),
+            literal(UUID(int=1), PGUUID).label("identity"),
+            literal(Decimal("258.25"), Numeric).label("amount"),
+        ),
+    )
+    assert list(source.columns) == ["payload", "tags", "identity", "amount"]
+    assert list(plan.parameters.values()) == [
+        {"enabled": True},
+        ["one", "two"],
+        UUID(int=1),
+        Decimal("258.25"),
+    ]
+
+
 @pytest.mark.asyncio
 async def test_member_propagation_does_not_materialize_unselected_source(database):
     from vestry.vql.contracts import View

@@ -17,7 +17,7 @@ from ibis.backends.sql.compilers.postgres import compiler
 from ibis.backends.sql.datatypes import PostgresType
 from ibis.expr import datatypes as dt
 from sqlalchemy import bindparam, text
-from sqlalchemy.dialects import postgresql
+from sqlalchemy.dialects.postgresql import asyncpg
 from sqlalchemy.sql.sqltypes import TupleType
 
 
@@ -69,7 +69,7 @@ class PostgresRelations:
 
     def bind(self, name, statement):
         """Bind a composable, typed SELECT without executing it."""
-        dialect = postgresql.dialect(paramstyle="named")
+        dialect = asyncpg.dialect(paramstyle="named")
         relation = ibis.table(
             {
                 column.key: PostgresType.from_string(
