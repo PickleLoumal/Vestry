@@ -102,7 +102,9 @@ describe('PlanUsagePage', () => {
     showPage()
     expect(await screen.findByText('deepseek-v4-high')).toBeInTheDocument()
     expect(customFetch).toHaveBeenCalledWith(
-      '/ai/usage?start_date=2026-10-01&end_date=2026-10-11&page_size=25'
+      '/ai/usage?start_date=2026-10-01&end_date=2026-10-11&page_size=25',
+      {},
+      expect.any(AbortSignal)
     )
     expect(screen.getByRole('heading', { name: 'Max' })).toBeInTheDocument()
     expect(screen.getByText('of 2B included tokens')).toBeInTheDocument()
@@ -221,7 +223,9 @@ describe('PlanUsagePage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Previous month' }))
     await waitFor(() =>
       expect(customFetch).toHaveBeenCalledWith(
-        '/ai/usage?start_date=2026-09-01&end_date=2026-09-30&page_size=25'
+        '/ai/usage?start_date=2026-09-01&end_date=2026-09-30&page_size=25',
+        {},
+        expect.any(AbortSignal)
       )
     )
     expect(screen.getByRole('link', { name: 'View requests' })).toHaveAttribute(
@@ -300,7 +304,9 @@ describe('PlanUsagePage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Previous month' }))
     await screen.findByText('August 2026')
     expect(customFetch).toHaveBeenLastCalledWith(
-      '/ai/usage?start_date=2026-08-01&end_date=2026-08-31&page_size=25'
+      '/ai/usage?start_date=2026-08-01&end_date=2026-08-31&page_size=25',
+      {},
+      expect.any(AbortSignal)
     )
     expect(screen.getByRole('button', { name: 'Previous month' })).toBeDisabled()
     await userEvent.click(screen.getByRole('button', { name: 'Next month' }))
@@ -415,7 +421,9 @@ describe('PlanUsagePage', () => {
       )
       await screen.findByText('deepseek-v4-high')
       expect(customFetch).toHaveBeenCalledWith(
-        `/ai/usage?start_date=${start}&end_date=${end}&page_size=25`
+        `/ai/usage?start_date=${start}&end_date=${end}&page_size=25`,
+        {},
+        expect.any(AbortSignal)
       )
       if (start === '2026-08-01') {
         expect(screen.queryByText(/resets in/)).not.toBeInTheDocument()
