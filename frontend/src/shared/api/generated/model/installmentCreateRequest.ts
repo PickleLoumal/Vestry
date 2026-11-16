@@ -44,6 +44,8 @@ export interface InstallmentCreateRequest {
   exclude_from_budget?: boolean
   exclude_from_ei?: boolean
   notes?: string | null
+  /** Date the principal is converted out of the card balance; defaults to today's ledger business date, independently of the first due date. */
+  adjustment_date?: string | null
   /**
    * @minLength 8
    * @maxLength 255

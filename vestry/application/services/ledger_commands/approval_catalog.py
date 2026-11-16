@@ -21,7 +21,7 @@ from vestry.application.services.ledger_history_action import (
 from vestry.application.services.subscription_commands_contract import (
     SubscriptionChanges,
 )
-from vestry.presentation.schemas.installments import InstallmentTermsRequest
+from vestry.presentation.schemas.installments import InstallmentPreviewRequest
 
 from .catalog import CommandDefinition, resolve_command
 from .contracts import (
@@ -85,7 +85,7 @@ PROPOSAL_COMMANDS = (
     ),
     _proposal("budget", "plan", BudgetPlan, "budget_plan"),
     _proposal("subscription", "change", SubscriptionChanges, "subscription_change"),
-    _proposal("installment", "create", InstallmentTermsRequest, "installment_create"),
+    _proposal("installment", "create", InstallmentPreviewRequest, "installment_create"),
     _proposal("goal", "define", GoalDefinitionCommandParameters, "goal_define"),
     _proposal("goal", "transition", GoalLifecycleCommandParameters, "goal_transition"),
     _proposal("goal", "funding", GoalFundingBindingCommandParameters, "goal_funding"),

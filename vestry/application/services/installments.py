@@ -23,6 +23,7 @@ from vestry.application.services.installment_policy import (
     scheduled_due_date,
     validate_installment_tenor,
 )
+from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import normalize_currency_code, quantize_currency_amount
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 from vestry.market.tools import MarketDataProvider
@@ -41,6 +42,7 @@ class InstallmentCommand:
     installments_total: int
     installments_paid: int
     start_date: date
+    adjustment_date: date
     next_due_date: date
     first_payment_date: date | None
     account_id: str
@@ -119,6 +121,7 @@ class InstallmentCommand:
         idempotency_key = str(payload.get("idempotency_key") or "").strip()
         if not 8 <= len(idempotency_key) <= 255:
             raise ValueError("idempotency_key must contain 8 to 255 characters")
+        source_transaction_id = _optional_text(payload.get("source_transaction_id"))
         return cls(
             name=name,
             amount_basis=amount_basis,
@@ -131,19 +134,23 @@ class InstallmentCommand:
             installments_total=installments_total,
             installments_paid=installments_paid,
             start_date=start_date,
+            adjustment_date=_optional_date(payload.get("adjustment_date"))
+            or ledger_business_date(),
             next_due_date=expected_next_due_date,
             first_payment_date=first_payment_date,
             account_id=account_id,
             category_id=_optional_text(payload.get("category_id")),
-            source_transaction_id=_optional_text(payload.get("source_transaction_id")),
+            source_transaction_id=source_transaction_id,
             tags=tuple(
                 str(item).strip()
                 for item in payload.get("tags") or []
                 if str(item).strip()
             ),
             auto_post=bool(payload.get("auto_post", False)),
-            exclude_from_budget=bool(payload.get("exclude_from_budget", False)),
-            exclude_from_ei=bool(payload.get("exclude_from_ei", False)),
+            exclude_from_budget=bool(source_transaction_id)
+            or bool(payload.get("exclude_from_budget", False)),
+            exclude_from_ei=bool(source_transaction_id)
+            or bool(payload.get("exclude_from_ei", False)),
             notes=_optional_text(payload.get("notes")),
             idempotency_key=idempotency_key,
             create_adjustment_transaction=bool(
@@ -192,6 +199,7 @@ def build_installment_preview(command: InstallmentCommand) -> dict[str, Any]:
             "installments_paid": command.installments_paid,
             "frequency": command.frequency,
             "start_date": command.start_date.isoformat(),
+            "adjustment_date": command.adjustment_date.isoformat(),
             "next_due_date": (
                 next_due_date.isoformat() if next_due_date is not None else None
             ),
@@ -249,41 +257,7 @@ class InstallmentLifecycle:
         return await self._repository.list(active_only=active_only)
 
     async def create(self, command: InstallmentCommand) -> dict[str, Any]:
-        return await self._repository.create(
-            name=command.name,
-            contract=command.contract,
-            amount_basis=command.amount_basis.value,
-            input_amount=command.amount,
-            fee_basis=command.fee_basis.value,
-            fee_amount=command.fee_amount,
-            currency=command.currency,
-            frequency=command.frequency,
-            installments_total=command.installments_total,
-            installments_paid=command.installments_paid,
-            start_date=command.start_date,
-            next_due_date=command.next_due_date,
-            account_id=command.account_id,
-            category_id=command.category_id,
-            source_transaction_id=command.source_transaction_id,
-            tags=list(command.tags),
-            auto_post=command.auto_post,
-            exclude_from_budget=command.exclude_from_budget,
-            exclude_from_ei=command.exclude_from_ei,
-            notes=command.notes,
-            idempotency_key=command.idempotency_key,
-            progress_basis=(
-                "historical_reported"
-                if command.installments_paid > 0
-                else "posted_transactions"
-            ),
-            first_payment_date=command.first_payment_date,
-            first_payment_idempotency_key=(
-                f"{command.idempotency_key}:payment:1"
-                if command.first_payment_date is not None
-                else None
-            ),
-            create_adjustment_transaction=command.create_adjustment_transaction,
-        )
+        return await self._repository.create(command)
 
     async def preview_delete(self, installment_id: str) -> dict[str, Any] | None:
         return await self._repository.preview_delete(installment_id)

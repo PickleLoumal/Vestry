@@ -188,7 +188,10 @@ export function InstallmentsPage() {
     try {
       setActionError(null)
       const preview = await previewInstallment.mutateAsync(request)
-      setDraftRequest(request)
+      setDraftRequest({
+        ...request,
+        adjustment_date: preview.summary.adjustment_date,
+      })
       setPreviewData(preview)
       setCreateIdempotencyKey(`ui:installment:${crypto.randomUUID()}`)
       setIsFormOpen(false)

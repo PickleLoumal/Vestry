@@ -46053,6 +46053,19 @@
             ],
             "title": "Notes"
           },
+          "adjustment_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adjustment Date",
+            "description": "Date the principal is converted out of the card balance; defaults to today's ledger business date, independently of the first due date."
+          },
           "idempotency_key": {
             "type": "string",
             "maxLength": 255,
@@ -46468,6 +46481,19 @@
               }
             ],
             "title": "Notes"
+          },
+          "adjustment_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adjustment Date",
+            "description": "Date the principal is converted out of the card balance; defaults to today's ledger business date, independently of the first due date."
           }
         },
         "additionalProperties": false,
@@ -46584,6 +46610,11 @@
             "format": "date",
             "title": "Start Date"
           },
+          "adjustment_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Adjustment Date"
+          },
           "next_due_date": {
             "anyOf": [
               {
@@ -46675,6 +46706,7 @@
           "installments_paid",
           "frequency",
           "start_date",
+          "adjustment_date",
           "account_id",
           "auto_post",
           "exclude_from_budget",
@@ -46817,6 +46849,18 @@
           "id": {
             "type": "string",
             "title": "Id"
+          },
+          "adjustment_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adjustment Date"
           },
           "name": {
             "type": "string",

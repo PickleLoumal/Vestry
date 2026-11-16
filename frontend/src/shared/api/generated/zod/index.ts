@@ -20680,6 +20680,7 @@ export const updateInstallmentInstallmentsInstallmentIdPatchResponseEditRevision
 
 export const UpdateInstallmentInstallmentsInstallmentIdPatchResponse = zod.object({
   id: zod.string(),
+  adjustment_date: zod.union([zod.iso.date(), zod.null()]).optional(),
   name: zod.string(),
   amount_basis: zod.string(),
   amount: zod.number(),
@@ -20759,6 +20760,7 @@ export const ListInstallmentsInstallmentsGetResponse = zod.object({
   items: zod.array(
     zod.object({
       id: zod.string(),
+      adjustment_date: zod.union([zod.iso.date(), zod.null()]).optional(),
       name: zod.string(),
       amount_basis: zod.string(),
       amount: zod.number(),
@@ -20910,6 +20912,12 @@ export const CreateInstallmentInstallmentsPostBody = zod
       .boolean()
       .default(createInstallmentInstallmentsPostBodyExcludeFromEiDefault),
     notes: zod.union([zod.string(), zod.null()]).optional(),
+    adjustment_date: zod
+      .union([zod.iso.date(), zod.null()])
+      .optional()
+      .describe(
+        "Date the principal is converted out of the card balance; defaults to today's ledger business date, independently of the first due date."
+      ),
     idempotency_key: zod
       .string()
       .min(createInstallmentInstallmentsPostBodyIdempotencyKeyMin)
@@ -20921,6 +20929,7 @@ export const createInstallmentInstallmentsPostResponseEditRevisionDefault = 0
 
 export const CreateInstallmentInstallmentsPostResponse = zod.object({
   id: zod.string(),
+  adjustment_date: zod.union([zod.iso.date(), zod.null()]).optional(),
   name: zod.string(),
   amount_basis: zod.string(),
   amount: zod.number(),
@@ -21068,6 +21077,12 @@ export const PreviewInstallmentInstallmentsPreviewPostBody = zod
       .boolean()
       .default(previewInstallmentInstallmentsPreviewPostBodyExcludeFromEiDefault),
     notes: zod.union([zod.string(), zod.null()]).optional(),
+    adjustment_date: zod
+      .union([zod.iso.date(), zod.null()])
+      .optional()
+      .describe(
+        "Date the principal is converted out of the card balance; defaults to today's ledger business date, independently of the first due date."
+      ),
   })
   .describe('Preview the authoritative contract and schedule without writing.')
 
@@ -21089,6 +21104,7 @@ export const PreviewInstallmentInstallmentsPreviewPostResponse = zod.object({
     installments_paid: zod.number(),
     frequency: zod.enum(['weekly', 'monthly', 'yearly']),
     start_date: zod.iso.date(),
+    adjustment_date: zod.iso.date(),
     next_due_date: zod.union([zod.iso.date(), zod.null()]).optional(),
     first_payment_date: zod.union([zod.iso.date(), zod.null()]).optional(),
     account_id: zod.string(),
@@ -21302,6 +21318,7 @@ export const previewInstallmentUpdateInstallmentsInstallmentIdPreviewPostRespons
 
 export const PreviewInstallmentUpdateInstallmentsInstallmentIdPreviewPostResponse = zod.object({
   id: zod.string(),
+  adjustment_date: zod.union([zod.iso.date(), zod.null()]).optional(),
   name: zod.string(),
   amount_basis: zod.string(),
   amount: zod.number(),
@@ -21400,6 +21417,7 @@ export const PayInstallmentInstallmentsInstallmentIdPayPostResponse = zod.object
     .union([
       zod.object({
         id: zod.string(),
+        adjustment_date: zod.union([zod.iso.date(), zod.null()]).optional(),
         name: zod.string(),
         amount_basis: zod.string(),
         amount: zod.number(),

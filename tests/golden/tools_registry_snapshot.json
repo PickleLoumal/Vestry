@@ -4438,7 +4438,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:73b5f84cab41afe4a418765c9497f80120d564ad7e7e6b884b2b9638660b902d",
+        "schema_digest": "sha256:d9fc779596e92ecd9148e86e9934dd10b1f91a7e768b1b7f9a2b386e99b3c33b",
         "tool_ref": "vql_propose@3"
       },
       "display": {
@@ -8177,11 +8177,25 @@
                 },
                 "parameters": {
                   "additionalProperties": false,
-                  "description": "User intent; derived accounting fields are deliberately absent.",
+                  "description": "Preview the authoritative contract and schedule without writing.",
                   "properties": {
                     "account_id": {
                       "title": "Account Id",
                       "type": "string"
+                    },
+                    "adjustment_date": {
+                      "anyOf": [
+                        {
+                          "format": "date",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Date the principal is converted out of the card balance; defaults to today's ledger business date, independently of the first due date.",
+                      "title": "Adjustment Date"
                     },
                     "amount": {
                       "anyOf": [
@@ -8369,7 +8383,7 @@
                     "start_date",
                     "account_id"
                   ],
-                  "title": "InstallmentTermsRequest",
+                  "title": "InstallmentPreviewRequest",
                   "type": "object"
                 }
               },

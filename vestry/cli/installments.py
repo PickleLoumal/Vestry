@@ -106,6 +106,12 @@ def create_installment(
         "--frequency",
         help="Payment frequency: weekly, monthly, or yearly.",
     ),
+    adjustment_date: date | None = typer.Option(
+        None,
+        "--adjustment-date",
+        click_type=DATE_TYPE,
+        help="Principal conversion date; defaults to the ledger business date.",
+    ),
     first_payment_date: date | None = typer.Option(
         None,
         "--first-payment-date",
@@ -158,6 +164,7 @@ def create_installment(
                 "frequency": frequency,
                 "installments_total": installments_total,
                 "start_date": start_date,
+                "adjustment_date": adjustment_date,
                 "first_payment_date": first_payment_date,
                 "account_id": account_id,
                 "category_id": category_id,

@@ -12397,6 +12397,11 @@ export interface components {
             exclude_from_ei: boolean;
             /** Notes */
             notes?: string | null;
+            /**
+             * Adjustment Date
+             * @description Date the principal is converted out of the card balance; defaults to today's ledger business date, independently of the first due date.
+             */
+            adjustment_date?: string | null;
             /** Idempotency Key */
             idempotency_key: string;
         };
@@ -12553,6 +12558,11 @@ export interface components {
             exclude_from_ei: boolean;
             /** Notes */
             notes?: string | null;
+            /**
+             * Adjustment Date
+             * @description Date the principal is converted out of the card balance; defaults to today's ledger business date, independently of the first due date.
+             */
+            adjustment_date?: string | null;
         };
         /** InstallmentPreviewResponse */
         InstallmentPreviewResponse: {
@@ -12600,6 +12610,11 @@ export interface components {
              * Format: date
              */
             start_date: string;
+            /**
+             * Adjustment Date
+             * Format: date
+             */
+            adjustment_date: string;
             /** Next Due Date */
             next_due_date?: string | null;
             /** First Payment Date */
@@ -12643,6 +12658,8 @@ export interface components {
         InstallmentResponse: {
             /** Id */
             id: string;
+            /** Adjustment Date */
+            adjustment_date?: string | null;
             /** Name */
             name: string;
             /** Amount Basis */

@@ -63,7 +63,6 @@ from vestry.ledger.subscription_recurrence import (
     project_schedule,
 )
 from vestry.ledger.tag_query import (
-    extract_business_tag_from_stored,
     normalize_transaction_tags_for_write,
 )
 from vestry.market.tools import MarketDataProvider
@@ -376,19 +375,6 @@ def _format_tags_line(tags: object) -> str:
         return ""
     parts = [str(x).strip() for x in tags if str(x).strip()]
     return ", ".join(parts)
-
-
-def _normalize_required_installment_tags(raw_tags: object) -> list[str]:
-    if isinstance(raw_tags, str):
-        raw = [part.strip() for part in raw_tags.split(",") if part.strip()]
-    elif isinstance(raw_tags, list):
-        raw = [str(part).strip() for part in raw_tags if str(part).strip()]
-    else:
-        raw = []
-    tags = normalize_transaction_tags_for_write(raw)
-    if extract_business_tag_from_stored(tags) is None:
-        raise ValueError("installment tags must include one budget tag")
-    return tags
 
 
 def _build_transaction_display_details(
@@ -1980,6 +1966,9 @@ def _normalize_installment_amounts(payload: dict[str, Any]) -> dict[str, Any]:
         **payload,
         "amount_basis": amount_basis.value,
         "amount": float(command.amount),
+        "adjustment_date": command.adjustment_date.isoformat(),
+        "exclude_from_budget": command.exclude_from_budget,
+        "exclude_from_ei": command.exclude_from_ei,
         "fee_basis": fee_basis.value,
         "fee_amount": (
             float(command.fee_amount) if command.fee_amount is not None else None
@@ -2004,40 +1993,21 @@ async def _normalize_installment_payload(
             payload.get("account_id"),
             market_data_provider=market_data_provider,
         )
-    if not str(payload.get("frequency") or "").strip():
-        raise ValueError("frequency is required")
     await _assert_account_exists(
         str(payload.get("account_id") or ""),
         market_data_provider=market_data_provider,
     )
-    linked_purchase = bool(payload.get("source_transaction_id"))
-    exclude_from_budget = linked_purchase or bool(payload.get("exclude_from_budget"))
-    exclude_from_ei = linked_purchase or bool(payload.get("exclude_from_ei"))
-    if not exclude_from_ei and not str(payload.get("category_id") or "").strip():
-        raise ValueError("category_id is required")
+    payload["idempotency_key"] = str(
+        payload.get("idempotency_key") or f"proposal:installment:{uuid.uuid4().hex}"
+    )
+    payload = _normalize_installment_amounts(payload)
     if str(payload.get("category_id") or "").strip():
         await _assert_category_exists(
             str(payload["category_id"]),
             market_data_provider=market_data_provider,
             expected_type="expense",
         )
-    normalized = dict(payload)
-    normalized.update(
-        {
-            "tags": (
-                _normalize_required_installment_tags(payload.get("tags"))
-                if not exclude_from_ei
-                else list(payload.get("tags") or [])
-            ),
-            "exclude_from_budget": exclude_from_budget,
-            "exclude_from_ei": exclude_from_ei,
-            "idempotency_key": str(
-                payload.get("idempotency_key")
-                or f"proposal:installment:{uuid.uuid4().hex}"
-            ),
-        }
-    )
-    return _normalize_installment_amounts(normalized)
+    return payload
 
 
 async def _normalize_installment_patched_payload(

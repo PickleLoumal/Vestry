@@ -251,8 +251,6 @@ async def test_statement_flows_use_card_posting_amount_and_currency() -> None:
             "card_currency": "HKD",
             "entry_kind": "transfer",
             "source_type": "installment",
-            "record_kind": None,
-            "settlement_closing_date": None,
         }
     ]
 
@@ -595,7 +593,7 @@ def test_cycle_progress_extends_charges_to_due_date_without_changing_statement_d
         assert progress["closing_day"] == 31
         assert progress["projected_due_date_amount"] == 452.9
         assert len(progress["projected_cumulative_spend"]) == 23
-        assert progress["projected_cumulative_spend"][-1] == 452.9
+        assert progress["projected_cumulative_spend"][-1] == Decimal("452.90")
 
 
 def test_first_cycle_day_has_actuals_but_no_guessed_projection_or_limit():

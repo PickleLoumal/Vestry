@@ -6,15 +6,13 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from vestry.application.services.installment_policy import (
     InstallmentAmountBasis,
     InstallmentFeeBasis,
-    validate_installment_tenor,
 )
 from vestry.financial_types import ExactDecimal
-from vestry.ledger.currencies import normalize_currency_code
 from vestry.temporal_types import BusinessDate
 
 InstallmentStatus = Literal["active", "completed", "cancelled", "needs_repair"]
@@ -95,33 +93,20 @@ class InstallmentTermsRequest(BaseModel):
     exclude_from_ei: bool = False
     notes: str | None = None
 
-    @field_validator("currency")
-    @classmethod
-    def validate_currency(cls, value: str) -> str:
-        return normalize_currency_code(value)
-
-    @model_validator(mode="after")
-    def validate_shape(self) -> InstallmentTermsRequest:
-        validate_installment_tenor(self.installments_total)
-        if self.installments_paid >= self.installments_total:
-            raise ValueError("installments_paid must be less than installments_total")
-        if self.fee_basis is InstallmentFeeBasis.NONE:
-            if self.fee_amount not in {None, 0}:
-                raise ValueError("fee_amount must be omitted when fee_basis is none")
-        elif self.fee_amount is None:
-            raise ValueError("fee_amount is required when the installment has a fee")
-        if self.first_payment_date is not None and self.installments_paid != 0:
-            raise ValueError(
-                "first_payment_date cannot be combined with pre-existing progress"
-            )
-        return self
-
 
 class InstallmentPreviewRequest(InstallmentTermsRequest):
     """Preview the authoritative contract and schedule without writing."""
 
+    adjustment_date: date | None = Field(
+        default=None,
+        description=(
+            "Date the principal is converted out of the card balance; defaults "
+            "to today's ledger business date, independently of the first due date."
+        ),
+    )
 
-class InstallmentCreateRequest(InstallmentTermsRequest):
+
+class InstallmentCreateRequest(InstallmentPreviewRequest):
     """Create exactly the contract returned by preview."""
 
     idempotency_key: str = Field(min_length=8, max_length=255)
@@ -178,6 +163,7 @@ class InstallmentResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
     id: str
+    adjustment_date: BusinessDate | None = None
     name: str
     amount_basis: str
     amount: InstallmentMoney
@@ -240,6 +226,7 @@ class InstallmentPreviewSummary(BaseModel):
     installments_paid: int
     frequency: InstallmentFrequency
     start_date: BusinessDate
+    adjustment_date: BusinessDate
     next_due_date: BusinessDate | None = None
     first_payment_date: BusinessDate | None = None
     account_id: str
