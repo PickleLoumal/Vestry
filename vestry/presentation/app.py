@@ -429,7 +429,10 @@ async def _start_services(app: FastAPI):
         app_updates = get_app_update_bus()
         if app_updates is None:
             raise RuntimeError("Application update transport is unavailable")
-        await app_updates.verify_transport()
+        # Embedded PostgreSQL is a direct session connection. Only configurable
+        # remote endpoints can introduce a transaction-mode pooler here.
+        if settings.runtime_db_mode != "local" or settings.ledger_db_mode != "local":
+            await app_updates.verify_transport()
         app.state.recurring_auto_post_task = asyncio.create_task(
             _recurring_auto_post_loop(),
             name="account-maintenance",

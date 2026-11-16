@@ -171,11 +171,20 @@ async def test_desktop_startup_never_announces_ready_without_ledger_and_chat_run
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("execution_pending", [False, True])
+@pytest.mark.parametrize(
+    "database_modes",
+    [("local", "local"), ("cloud", "cloud"), ("local", "custom"), ("custom", "local")],
+)
 async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     execution_pending: bool,
+    database_modes: tuple[str, str],
 ) -> None:
+    from unittest.mock import AsyncMock
+
+    app_updates = _ReadyAppUpdateBus()
+    app_updates.verify_transport = AsyncMock()
     session_manager = _BlockingRecoverySessionManager()
     execution_release = asyncio.Event()
     if not execution_pending:
@@ -195,6 +204,11 @@ async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
         return True
 
     monkeypatch.setattr(app_module.settings, "runtime_mode", "local_app")
+    monkeypatch.setattr(app_module.settings, "runtime_db_mode", database_modes[0])
+    monkeypatch.setattr(app_module.settings, "ledger_db_mode", database_modes[1])
+    monkeypatch.setattr(
+        app_module.settings, "ledger_db_cloud_dsn", "postgresql://localhost/test"
+    )
     monkeypatch.setattr(app_module.settings, "recurring_auto_post_enabled", False)
     monkeypatch.setenv("VESTRY_DESKTOP_API_PORT", "8642")
     monkeypatch.setenv("VESTRY_DESKTOP_STARTED_AT_MONOTONIC", "10.0")
@@ -215,7 +229,7 @@ async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
     monkeypatch.setattr(
         providers,
         "get_app_update_bus",
-        lambda: _ReadyAppUpdateBus(),
+        lambda: app_updates,
     )
     monkeypatch.setattr(providers, "get_session_manager", lambda: session_manager)
     monkeypatch.setattr(providers, "get_automation_service", lambda: None)
@@ -253,6 +267,9 @@ async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
         startup_output = capsys.readouterr().out
         assert "VESTRY_DESKTOP_STAGE stage=app_ready elapsed_ms=2500" in startup_output
         assert "VESTRY_DESKTOP_READY" not in startup_output
+        assert app_updates.verify_transport.await_count == int(
+            database_modes != ("local", "local")
+        )
     finally:
         execution_release.set()
         session_manager.release_recovery.set()
