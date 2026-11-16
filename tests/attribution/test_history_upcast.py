@@ -7,6 +7,7 @@ from decimal import Decimal
 import pytest
 from pydantic import ValidationError
 
+from tests.attribution.test_selective_frontier_postgres import connection as connection
 from vestry.attribution.anchors import value_anchor
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import (
@@ -257,7 +258,9 @@ def test_unversioned_frontier_replays_values_and_references_without_field_hashes
 
 
 @pytest.mark.parametrize("delivery_thread", ["old-session", "old-fork"])
-def test_stored_protocol_answer_and_frontier_deliver_the_current_contract(delivery_thread):
+def test_stored_protocol_answer_and_frontier_deliver_the_current_contract(
+    delivery_thread,
+):
     answer, graph = legacy_answer()
     original = copy.deepcopy(graph)
 
@@ -279,7 +282,11 @@ def test_stored_protocol_answer_and_frontier_deliver_the_current_contract(delive
 
     projected = notification(
         "vestry/answer/document",
-        {"run_id": "old-run", "document": answer.document.model_dump(mode="json"), "attribution": graph},
+        {
+            "run_id": "old-run",
+            "document": answer.document.model_dump(mode="json"),
+            "attribution": graph,
+        },
     )
     restored = AttributionGraphSnapshot.model_validate_json(
         json.dumps(projected["params"]["attribution"])
@@ -362,13 +369,14 @@ def test_legacy_table_context_upgrades_without_rewriting_answer_or_bindings():
 
 
 @pytest.mark.asyncio
-async def test_canonical_context_resolves_stored_frontier_before_runtime_parse():
+async def test_canonical_context_resolves_stored_frontier_before_runtime_parse(
+    connection,
+):
     from contextlib import asynccontextmanager
     from types import SimpleNamespace
-    from unittest.mock import AsyncMock
 
     from vestry.infrastructure.runtime_store.attribution_records import (
-        RECORD_KINDS,
+        append_snapshot,
         snapshot_frontier,
     )
     from vestry.runtime.chat_turn_control import PostgresChatTurnControl
@@ -431,43 +439,31 @@ async def test_canonical_context_resolves_stored_frontier_before_runtime_parse()
         ],
     ]
 
-    async def fetch(sql, *args):
-        if "chat_protocol_records" in sql:
-            if "record.payload->>'markerKind'" in sql:
-                after, before, kinds = args[3:6]
-                return [
-                    record
-                    for record in protocol_rows
-                    if (after is None or record["sequence"] > after)
-                    and (before is None or record["sequence"] < before)
-                    and (kinds is None or record["payload"]["markerKind"] in kinds)
-                ]
-            return protocol_rows
-        assert args[0] == "user"
-        if "rag_attribution_record_index" in sql:
-            return [
-                {
-                    "snapshot_index": 0,
-                    "kind": kind,
-                    "start": 0,
-                    "finish": len(getattr(snapshot, kind)),
-                }
-                for kind in RECORD_KINDS
-            ]
-        assert "rag_attribution_records" in sql
-        rows = [
-            {
-                "snapshot_index": 0,
-                "kind": kind,
-                "ordinal": index,
-                "payload": record.model_dump_json(),
-            }
-            for kind in RECORD_KINDS
-            for index, record in enumerate(getattr(snapshot, kind))
-        ]
-        return rows
-
-    connection = SimpleNamespace(fetch=AsyncMock(side_effect=fetch))
+    await RuntimeStore()._create_table_if_needed(connection)
+    await connection.execute(
+        "INSERT INTO chat_turns (user_id,session_id,turn_id,ordinal,kind,status,"
+        "completed_at) VALUES ('user','forked-thread','stored-run',0,'regular',"
+        "'completed',now())"
+    )
+    async with connection.transaction():
+        await append_snapshot(connection, snapshot, user_id="user")
+        for record in protocol_rows:
+            await connection.execute(
+                "INSERT INTO chat_protocol_records (user_id,thread_id,turn_id,"
+                "sequence,source_key,source_sequence,record_kind,payload,"
+                "context_only,created_at) "
+                "VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10)",
+                record["user_id"],
+                record["thread_id"],
+                record["turn_id"],
+                record["sequence"],
+                "rollout:" + str(record["sequence"]),
+                record["sequence"],
+                record["record_kind"],
+                json.dumps(record["payload"]),
+                record["context_only"],
+                record["created_at"],
+            )
 
     @asynccontextmanager
     async def connect():

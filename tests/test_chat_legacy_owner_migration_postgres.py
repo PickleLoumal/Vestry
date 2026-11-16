@@ -225,6 +225,67 @@ async def _runtime_for_schema(conn):
     return memory
 
 
+@pytest.mark.asyncio
+async def test_committed_schema_receipt_survives_process_restart(legacy, monkeypatch):
+    from vestry.infrastructure.runtime_store import store as store_module
+
+    conn, _, _ = legacy
+    first = await _runtime_for_schema(conn)
+    try:
+        await first.initialize()
+    finally:
+        await first.close()
+
+    async def unexpected_bootstrap(_conn):
+        raise AssertionError("Completed schema must not repeat DDL or data scans")
+
+    restarted = await _runtime_for_schema(conn)
+    monkeypatch.setattr(restarted, "_create_table_if_needed", unexpected_bootstrap)
+    monkeypatch.setattr(restarted, "_migrate_runtime_data", unexpected_bootstrap)
+    try:
+        await restarted.initialize()
+        assert (
+            await conn.fetchval(
+                "SELECT count(*) FROM vestry_runtime_persistence_migrations "
+                "WHERE name=$1",
+                store_module.RUNTIME_SCHEMA_REVISION,
+            )
+            == 1
+        )
+    finally:
+        await restarted.close()
+
+    next_revision = store_module.RUNTIME_SCHEMA_REVISION + "-next"
+    monkeypatch.setattr(store_module, "RUNTIME_SCHEMA_REVISION", next_revision)
+    upgraded = await _runtime_for_schema(conn)
+    migrate = upgraded._migrate_runtime_data
+    monkeypatch.setattr(upgraded, "_migrate_runtime_data", unexpected_bootstrap)
+    try:
+        with pytest.raises(AssertionError, match="Completed schema"):
+            await upgraded.initialize()
+        assert not upgraded._table_ensured
+        assert (
+            await conn.fetchval(
+                "SELECT count(*) FROM vestry_runtime_persistence_migrations "
+                "WHERE name=$1",
+                next_revision,
+            )
+            == 0
+        )
+        monkeypatch.setattr(upgraded, "_migrate_runtime_data", migrate)
+        await upgraded.initialize()
+        assert (
+            await conn.fetchval(
+                "SELECT count(*) FROM vestry_runtime_persistence_migrations "
+                "WHERE name=$1",
+                next_revision,
+            )
+            == 1
+        )
+    finally:
+        await upgraded.close()
+
+
 async def _legacy_fork(conn):
     await conn.execute("ALTER TABLE chat_thread_forks ADD COLUMN session_id TEXT")
     await conn.execute("ALTER TABLE chat_thread_forks ADD COLUMN metadata JSONB")

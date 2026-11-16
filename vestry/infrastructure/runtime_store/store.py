@@ -25,6 +25,9 @@ from vestry.infrastructure.runtime_store.models import Interaction
 from vestry.infrastructure.runtime_store.responses_loop_state_migration import (
     responses_loop_state_live_check,
 )
+from vestry.infrastructure.runtime_store.runtime_persistence_hardcut import (
+    MIGRATION_NAME as PERSISTENCE_SCHEMA_REVISION,
+)
 from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.logging import get_logger
 
@@ -47,6 +50,9 @@ if TYPE_CHECKING:
     from vestry.runtime.contracts import ArtifactPayload
 
 logger = get_logger(__name__)
+# Advance this receipt when local bootstrap DDL or data migrations change.
+# Its transaction commits only after the complete runtime schema is ready.
+RUNTIME_SCHEMA_REVISION = f"20261116-runtime-schema-v1:{PERSISTENCE_SCHEMA_REVISION}"
 _AUTOMATION_TITLE_SUFFIX_PATTERN = (
     r"([[:space:]]*·[[:space:]]*[0-9]{4}-[0-9]{2}-[0-9]{2}"
     r"[[:space:]]+[0-9]{2}:[0-9]{2}[[:space:]]+[A-Za-z0-9_/+-]+)?"
@@ -147,7 +153,7 @@ def _filter_session_context_interactions(
 # gen_random_uuid() is core since PG13. pgcrypto is required for archive
 # checksums (`public.digest`) and is provisioned into the embedded desktop
 # PostgreSQL tree the same way as pg_trgm.
-_PGCRYPTO_SQL = "CREATE EXTENSION IF NOT EXISTS pgcrypto;"
+_PGCRYPTO_SQL = "CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public;"
 
 
 class RuntimeStore:
@@ -929,7 +935,6 @@ class RuntimeStore:
             )
         """)
 
-        await conn.execute(_PGCRYPTO_SQL)
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS rag_dream_profile_blocks (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1721,16 +1726,35 @@ class RuntimeStore:
                             "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
                             "vestry:runtime-schema-bootstrap:v1",
                         )
-                        if not self._runtime_persistence_hardcut_ensured:
+                        installed = False
+                        if self._schema_bootstrap_enabled and await conn.fetchval(
+                            "SELECT to_regclass(format('%I."
+                            "vestry_runtime_persistence_migrations',current_schema()))"
+                        ):
+                            installed = await conn.fetchval(
+                                "SELECT EXISTS (SELECT 1 FROM "
+                                "vestry_runtime_persistence_migrations WHERE name=$1)",
+                                RUNTIME_SCHEMA_REVISION,
+                            )
+                        if (
+                            not installed
+                            and not self._runtime_persistence_hardcut_ensured
+                        ):
                             if self._schema_bootstrap_enabled:
                                 await hardcut.apply_runtime_persistence_hardcut(conn)
                             else:
                                 await hardcut.verify_runtime_persistence_hardcut(conn)
-                        if not self._table_ensured:
+                        if not installed and not self._table_ensured:
                             if self._schema_bootstrap_enabled:
                                 await self._create_table_if_needed(conn)
                                 await chat_hardcut_migration.migrate_chat_schema(conn)
                             await self._migrate_runtime_data(conn)
+                            if self._schema_bootstrap_enabled:
+                                await conn.execute(
+                                    "INSERT INTO vestry_runtime_persistence_migrations "
+                                    "(name) VALUES ($1)",
+                                    RUNTIME_SCHEMA_REVISION,
+                                )
                     self._runtime_persistence_hardcut_ensured = True
                     self._table_ensured = True
         if self._pool is None:  # pragma: no cover - guarded by _ensure_pool
