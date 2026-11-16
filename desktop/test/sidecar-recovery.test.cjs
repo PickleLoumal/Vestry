@@ -46,13 +46,13 @@ test('concurrent recovery waits for readiness and starts only one child', { time
   const f = await fixture()
   try {
     let settled = false
-    const first = f.manager.restart({ VESTRY_DESKTOP_DEV: '1' })
-    const second = f.manager.restart({ VESTRY_DESKTOP_DEV: '1' })
+    const first = f.manager.recoverAfterExit({ VESTRY_DESKTOP_DEV: '1' })
+    const second = f.manager.recoverAfterExit({ VESTRY_DESKTOP_DEV: '1' })
     const recovered = Promise.all([first, second])
     recovered.catch(() => {})
     first.then(() => { settled = true }, () => {})
     await delay(150)
-    assert.equal(settled, false, 'restart must not resolve while the backend is starting')
+    assert.equal(settled, false, 'recovery must not resolve while the backend is starting')
     fs.writeFileSync(path.join(f.directory, 'release'), '')
     await recovered
     assert.equal(f.manager.getStatus().state, 'ready')
@@ -60,12 +60,12 @@ test('concurrent recovery waits for readiness and starts only one child', { time
   } finally { await f.cleanup() }
 })
 
-test('recovery refuses to stop a foreign listener', async () => {
+test('initial attach refuses to stop a foreign listener', async () => {
   const f = await fixture()
   const server = http.createServer((_req, res) => res.end('{}'))
   try {
     await new Promise(resolve => server.listen(f.port, '127.0.0.1', resolve))
-    await assert.rejects(f.manager.restart({ VESTRY_DESKTOP_DEV: '1' }), /unidentified process/)
+    await assert.rejects(f.manager.ensureReady({ VESTRY_DESKTOP_DEV: '1' }), /non-Vestry service/)
     assert.equal(server.listening, true)
     assert.equal(fs.existsSync(path.join(f.directory, 'starts')), false)
   } finally {
@@ -79,9 +79,9 @@ test('failed recovery rejects and allows another recovery attempt', { timeout: 1
   try {
     fs.writeFileSync(path.join(f.directory, 'fail'), '')
     fs.writeFileSync(path.join(f.directory, 'release'), '')
-    await assert.rejects(f.manager.restart({ VESTRY_DESKTOP_DEV: '1' }), /exited unexpectedly/)
+    await assert.rejects(f.manager.recoverAfterExit({ VESTRY_DESKTOP_DEV: '1' }), /exited unexpectedly/)
     fs.unlinkSync(path.join(f.directory, 'fail'))
-    await f.manager.restart({ VESTRY_DESKTOP_DEV: '1' })
+    await f.manager.recoverAfterExit({ VESTRY_DESKTOP_DEV: '1' })
     assert.equal(f.manager.getStatus().state, 'ready')
   } finally { await f.cleanup() }
 })
@@ -102,7 +102,7 @@ test('an already running child can crash and be recovered on the same port', { t
     await assert.rejects(f.manager.waitUntilReady(30_000), /code 9/)
     assert.equal(f.manager.readyResolvers.length, 0)
     fs.unlinkSync(path.join(f.directory, 'crash'))
-    await f.manager.restart({})
+    await f.manager.recoverAfterExit({})
     assert.equal(f.manager.getStatus().state, 'ready')
     assert.equal(f.manager.getStatus().apiPort, f.port)
     assert.notEqual(f.manager.getStatus().pid, originalPid)
@@ -136,7 +136,8 @@ test('Unix-socket backend recovery preserves the Electron-owned TCP renderer hos
     fs.writeFileSync(path.join(f.directory, 'release'), '')
     await manager.ensureReady({ VESTRY_DESKTOP_DEV: '1' })
     await manager.waitUntilReady(5000)
-    await manager.restart({ VESTRY_DESKTOP_DEV: '1' })
+    await manager.stopGracefully(3000)
+    await manager.recoverAfterExit({ VESTRY_DESKTOP_DEV: '1' })
     assert.equal(host.listening, true)
     assert.equal(await (await fetch(`http://127.0.0.1:${f.port}`)).text(), 'renderer')
     assert.equal(fs.readFileSync(path.join(f.directory, 'starts'), 'utf8'), 'start\nstart\n')

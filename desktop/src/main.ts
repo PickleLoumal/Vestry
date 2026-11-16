@@ -102,13 +102,12 @@ if (updateE2E) {
 let desktopStartupToken = ''
 let runtimeLifecycle: RuntimeLifecycle | null = null
 let updaterController: DesktopUpdaterController | null = null
-let desktopDataOperation = false
 let unbindQuitLifecycle: (() => void) | undefined
 
 function runtimeIsStopping(): boolean { return runtimeLifecycle?.blocksWork ?? false }
 
 function assertRuntimeAvailable(): void {
-  if (runtimeIsStopping() || desktopDataOperation || sidecar?.isRestarting()) throw new Error('Vestry is completing a runtime operation. Try again shortly.')
+  if (runtimeIsStopping() || desktopBackupStatus.phase === 'running') throw new Error('Vestry is completing a runtime operation. Try again shortly.')
 }
 const DESKTOP_STARTUP_COOKIE = 'vestry_desktop_startup'
 
@@ -754,7 +753,6 @@ function registerIpc(): void {
 
   registerTrustedIpcHandler('data-backup:export', async (_event, rawPassphrase: unknown) => {
     assertRuntimeAvailable()
-    desktopDataOperation = true
     const operationId = randomBytes(16).toString('hex')
     let filename: string | undefined
     let currentStage: DesktopBackupStage = 'choosing-file'
@@ -782,6 +780,7 @@ function registerIpc(): void {
         ? result.filePath
         : `${result.filePath}.vestrybackup`
       filename = path.basename(destination)
+      if (runtimeIsStopping()) throw new Error('Vestry is shutting down')
       progress('snapshot')
       await sidecar.exportEncryptedBackup(destination, passphrase, app.getVersion(), progress)
       publishBackupStatus({ phase: 'completed', mode: 'export', operationId, stage: 'verifying', filename })
@@ -790,12 +789,11 @@ function registerIpc(): void {
       publishBackupStatus({ phase: 'failed', mode: 'export', operationId, stage: currentStage, filename,
         error: error instanceof Error ? error.message : 'Please try again.' })
       return { status: 'failed' as const }
-    } finally { desktopDataOperation = false }
+    }
   })
 
   registerTrustedIpcHandler('data-backup:restore', async (_event, rawPassphrase: unknown) => {
     assertRuntimeAvailable()
-    desktopDataOperation = true
     const operationId = randomBytes(16).toString('hex')
     let filename: string | undefined
     let currentStage: DesktopBackupStage = 'choosing-file'
@@ -839,6 +837,7 @@ function registerIpc(): void {
         return { status: 'cancelled' as const }
       }
 
+      if (runtimeIsStopping()) throw new Error('Vestry is shutting down')
       await sidecar.restoreEncryptedBackup(source, passphrase, app.getVersion(), sidecarEnvironment(), progress)
       const status = sidecar.getStatus()
       const appUrl = getAppUrl(status.apiPort)
@@ -853,7 +852,7 @@ function registerIpc(): void {
       publishBackupStatus({ phase: 'failed', mode: 'restore', operationId, stage: currentStage, filename,
         error: error instanceof Error ? error.message : 'Please try again.' })
       return { status: 'failed' as const }
-    } finally { desktopDataOperation = false }
+    }
   })
 
   registerTrustedIpcHandler(DESKTOP_NAVIGATION_CHANNELS.getState, (event) =>
@@ -1324,7 +1323,7 @@ async function boot(): Promise<void> {
   const originalBundle = bundleIdentity()
   runtimeLifecycle = new RuntimeLifecycle({
     check: () => {
-      if (desktopDataOperation || sidecar!.isRestarting()) throw new Error('A data operation is still running. Wait for it to finish before quitting.')
+      if (sidecar!.isDataOperationActive()) throw new Error('A data operation is still running. Wait for it to finish before quitting.')
     },
     prepare: async remainingMs => {
       // Only notify our own ready API. A crashed or unavailable backend cannot
@@ -1357,7 +1356,7 @@ async function boot(): Promise<void> {
   })
   if (app.isPackaged) unbindQuitLifecycle = bindQuitLifecycle(app, runtimeLifecycle, async error => {
     Sentry?.captureException(error, { tags: { stage: 'desktop_shutdown' } })
-    if (desktopDataOperation || sidecar!.isRestarting()) {
+    if (sidecar!.isDataOperationActive()) {
       const { response } = await dialog.showMessageBox({ type: 'info', message: 'A data operation is still running.',
         detail: 'Wait for backup or restore to finish before quitting Vestry.',
         buttons: ['Retry', 'Cancel'], defaultId: 1, cancelId: 1 })

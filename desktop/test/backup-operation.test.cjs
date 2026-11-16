@@ -23,6 +23,7 @@ function mainFixture() {
   const handlers = new Map()
   const events = []
   let live = true
+  let stopping = false
   const win = { webContents: { isDestroyed: () => false, send: (_channel, status) => events.push(status) }, loadURL: async () => {} }
   const sidecar = {
     exportEncryptedBackup: async (_file, _passphrase, _version, progress) => { progress('encrypting'); progress('verifying') },
@@ -37,11 +38,10 @@ function mainFixture() {
   }
   const code = `
     let desktopBackupStatus = { phase: 'idle', sequence: 0 }
-    let desktopDataOperation = false
-    const { win, sidecar, dialog, handlers, getLiveMainWindow, path, randomBytes } = deps
+    const { win, sidecar, dialog, handlers, getLiveMainWindow, path, randomBytes, runtimeIsStopping } = deps
     const app = { getPath: () => '/tmp', getVersion: () => '1.2.3' }
     const registerTrustedIpcHandler = (channel, handler) => handlers.set(channel, handler)
-    const assertRuntimeAvailable = () => { if (desktopDataOperation) throw new Error('Runtime busy') }
+    ${functionSource(source, 'assertRuntimeAvailable')}
     const sidecarEnvironment = () => ({})
     const getAppUrl = () => 'http://127.0.0.1:8642/chat'
     ${functionSource(source, 'validateBackupPassphrase')}
@@ -49,8 +49,9 @@ function mainFixture() {
     ${source.slice(start, end)}
   `
   new Function('deps', compile(code))({ win, sidecar, dialog, handlers, path,
-    randomBytes: require('node:crypto').randomBytes, getLiveMainWindow: () => live ? win : null })
-  return { events, win, sidecar, dialog, closeWindow: () => { live = false },
+    randomBytes: require('node:crypto').randomBytes, getLiveMainWindow: () => live ? win : null,
+    runtimeIsStopping: () => stopping })
+  return { events, win, sidecar, dialog, closeWindow: () => { live = false }, stopRuntime: () => { stopping = true },
     invoke: (channel, ...args) => handlers.get(`data-backup:${channel}`)({}, ...args) }
 }
 const passphrase = 'correct horse battery staple'
@@ -64,7 +65,7 @@ test('export publishes real stages, keeps the runtime lock, and acknowledges onl
   assert.equal(running.stage, 'choosing-file')
   f.invoke('status:ack', running.operationId)
   assert.equal(f.invoke('status:get').phase, 'running')
-  await assert.rejects(f.invoke('restore', passphrase), /busy/)
+  await assert.rejects(f.invoke('restore', passphrase), /runtime operation/)
   select({ canceled: false, filePath: '/tmp/export' })
   assert.deepEqual(await pending, { status: 'saved', filename: 'export.vestrybackup' })
   assert.deepEqual(f.events.map((status) => status.stage), ['choosing-file', 'snapshot', 'encrypting', 'verifying', 'verifying'])
@@ -99,6 +100,21 @@ test('cancelled selection/confirmation never restores data and settles the notif
     assert.deepEqual(await f.invoke('restore', passphrase), { status: 'cancelled' })
     assert.equal(verified, !cancelSelection)
     assert.equal(f.invoke('status:get').phase, 'cancelled')
+  }
+})
+
+test('quit during selection or confirmation cannot start a later database operation', async () => {
+  for (const mode of ['export', 'restore']) {
+    const f = mainFixture()
+    if (mode === 'export') f.dialog.showSaveDialog = async () => {
+      f.stopRuntime()
+      return { canceled: false, filePath: '/tmp/export' }
+    }
+    else f.dialog.showMessageBox = async () => { f.stopRuntime(); return { response: 1 } }
+    f.sidecar.exportEncryptedBackup = async () => assert.fail('export started after quit')
+    f.sidecar.restoreEncryptedBackup = async () => assert.fail('restore started after quit')
+    assert.equal((await f.invoke(mode, passphrase)).status, 'failed')
+    assert.match(f.invoke('status:get').error, /shutting down/)
   }
 })
 
@@ -154,13 +170,17 @@ test('restore restarts the backend before returning a helper failure', async () 
   const f = sidecarFixture()
   const calls = []
   f.manager.child = {}; f.manager.ownsChild = true
-  f.manager.verifyEncryptedBackup = async () => { calls.push('verify') }
-  f.manager.stop = async () => { calls.push('stop') }
-  f.manager.runBackupHelper = async () => { calls.push('restore'); throw new Error('Rollback completed') }
+  f.manager.verifyEncryptedBackup = async () => { assert.fail('duplicate verification') }
+  f.manager.stop = async () => { assert.equal(f.manager.isDataOperationActive(), true); calls.push('stop') }
+  f.manager.runBackupHelper = async () => { assert.equal(f.manager.isDataOperationActive(), true); calls.push('restore'); throw new Error('Rollback completed') }
   f.manager.start = () => { calls.push('start') }
-  f.manager.waitUntilReady = async () => { calls.push('ready') }
+  f.manager.waitUntilReady = async timeout => {
+    assert.equal(f.manager.isDataOperationActive(), false)
+    assert.equal(timeout, 25_000)
+    calls.push('ready')
+  }
   const stages = []
   await assert.rejects(f.manager.restoreEncryptedBackup('/tmp/fixture', passphrase, '1.2.3', {}, (stage) => stages.push(stage)), /Rollback completed/)
-  assert.deepEqual(calls, ['verify', 'stop', 'restore', 'start', 'ready'])
-  assert.deepEqual(stages, ['verifying', 'stopping', 'restarting'])
+  assert.deepEqual(calls, ['stop', 'restore', 'start', 'ready'])
+  assert.deepEqual(stages, ['stopping', 'restarting'])
 })
