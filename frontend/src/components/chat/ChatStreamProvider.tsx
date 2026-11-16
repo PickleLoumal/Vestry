@@ -60,7 +60,7 @@ export { useChatStream, useOptionalChatStream } from './chatStreamContext'
 type ChatOwnerIntent =
   | { kind: 'submit'; payload: ChatTurnSubmission }
   | { kind: 'history-page'; payload: { beforeSequence: number } }
-  | { kind: 'fork'; payload: { beforeTurnId?: string } }
+  | { kind: 'fork'; payload: { beforeTurnId?: string; attachmentSourceIds?: string[] } }
   | { kind: 'interrupt'; payload: Record<string, never> }
   | { kind: 'steer-queued'; payload: { clientUserMessageId: string } }
   | { kind: 'retry-queued'; payload: { clientUserMessageId: string } }
@@ -173,6 +173,17 @@ function handleTerminalAttention(
   invalidateChatSessionList()
 }
 
+// These errors occur before admission. Transport loss and INTERNAL_ERROR can
+// follow a committed transaction, so they keep the original pending receipt.
+export function isDefiniteStartRejection(error: unknown): boolean {
+  const code = error && typeof error === 'object' && 'code' in error ? error.code : null
+  return typeof code === 'string' && new Set([
+    'CHAT_BOOTSTRAP_FAILED', 'CHAT_SUBSCRIPTION_REJECTED', 'TURN_START_FAILED',
+    'SESSION_CLOSED', 'TURN_QUEUE_FULL', 'CHAT_REQUEST_QUEUE_FULL', 'DUPLICATE_REQUEST_ID', 'EMPTY_INPUT',
+    'ACCOUNT_RESETTING', 'CLIENT_MESSAGE_CONFLICT', 'NO_ACTIVE_TURN', '-32602',
+  ]).has(code)
+}
+
 function handleStartRequestFailure(
   sessionId: string,
   submission: ChatTurnSubmission,
@@ -180,7 +191,10 @@ function handleStartRequestFailure(
   queue: QueuedFollowUpsStore,
   store: ChatTranscriptStore
 ): boolean {
-  if (error instanceof ChatWsRequestError && error.code === 'TRANSPORT_DISCONNECTED') return true
+  if (!isDefiniteStartRejection(error)) {
+    queue.markSubmissionUncertain(sessionId, submission.clientUserMessageId)
+    return true
+  }
   const rejected = queue.rejectStart(sessionId, submission.clientUserMessageId)
   if (rejected) {
     store.rejectLocalTurn(
@@ -207,7 +221,8 @@ export interface ChatStreamContextValue {
     sessionId: string,
     submission: ChatTurnSubmission
   ) => Promise<'start' | 'steer' | 'queued' | 'failed'>
-  forkThread: (sessionId: string, beforeTurnId?: string) => Promise<string>
+  forkThread: (sessionId: string, beforeTurnId?: string, attachmentSourceIds?: string[]) => Promise<string>
+  reconcileThread: (sessionId: string) => Promise<void>
   interruptTurn: (sessionId: string) => Promise<void>
   steerQueuedTurn: (sessionId: string, clientUserMessageId: string) => Promise<boolean>
   retryQueuedTurn: (sessionId: string, clientUserMessageId: string) => Promise<boolean>
@@ -230,8 +245,16 @@ export interface ChatStreamContextValue {
 }
 
 export function ChatStreamProvider({ children }: { children: ReactNode }) {
-  const queryClient = useQueryClient()
   const { me } = useUserAuth()
+  const actorId = me?.id ?? null
+  return <ActorChatStreamProvider key={actorId ?? 'anonymous'} actorId={actorId}>{children}</ActorChatStreamProvider>
+}
+
+// React owns the authenticated chat lifetime: changing actor replaces all refs,
+// stores and callbacks, and the existing unmount cleanup releases transports.
+function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; actorId: string | null }) {
+  const { me } = useUserAuth()
+  const queryClient = useQueryClient()
   const clientsRef = useRef<Map<string, ChatWsClient>>(new Map())
   const windowCoordinatorRef = useRef(new ChatWindowCoordinator())
   const turnQueueRef = useRef(new QueuedFollowUpsStore())
@@ -405,13 +428,13 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
     for (const gate of ownerReplayGatesRef.current.values()) gate.resolve()
     ownerReplayGatesRef.current.clear()
     const binding = Promise.all([
-      turnQueueRef.current.bindActor(me?.id ?? null),
-      windowCoordinatorRef.current.bindActor(me?.id ?? null),
+      turnQueueRef.current.bindActor(actorId),
+      windowCoordinatorRef.current.bindActor(actorId),
     ]).then(() => undefined)
     queueReadyRef.current = binding
     const initialGate = initialQueueReadyRef.current
     if (initialGate) binding.then(initialGate.resolve, initialGate.reject)
-  }, [me?.id])
+  }, [actorId])
 
   useEffect(
     () =>
@@ -742,7 +765,8 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
         client.resetSessionSeq(sessionId)
         activeStore.beginReplay(sessionId)
       }
-      void client.connect(sessionId, 0)
+      // The transport records connection failures and owns their retry timer.
+      void client.connect(sessionId, 0).catch(() => {})
     },
     [completeOwnerReplay, getOrCreateClient, requireOwnerReplay]
   )
@@ -784,9 +808,14 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
         if (role === 'owner') {
           requireOwnerReplay(sessionId)
           connectOwnerRef.current(sessionId)
+        } else {
+          // The Web Lock lease and its transport have the same lifetime.
+          clientsRef.current.get(sessionId)?.close()
+          completeOwnerReplay(sessionId)
+          if (currentSessionIdRef.current === sessionId) activeClientRef.current = null
         }
       }),
-    [requireOwnerReplay]
+    [completeOwnerReplay, requireOwnerReplay]
   )
 
   const connect = useCallback(
@@ -880,7 +909,7 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
       const missionIntent = me?.capabilities?.financialMissions
         ? submission.financialMissionIntent
         : undefined
-      return client.request<{ turn: ChatTurnWire }>({
+      return client.request<{ turn: ChatTurnWire; replayed?: boolean }>({
         id: crypto.randomUUID(),
         method: 'turn/start',
         params: {
@@ -928,16 +957,23 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
         })
         try {
           const result = await requestStart(client, sessionId, submission)
+          if (result.replayed) {
+            turnQueueRef.current.acknowledgeInputReceipt(sessionId, submission.clientUserMessageId)
+            void recoverTranscriptRef.current(sessionId)
+            return true
+          }
           turnQueueRef.current.resolveStart(sessionId, submission, result.turn.id)
           return true
         } catch (error) {
-          return handleStartRequestFailure(
+          const retained = handleStartRequestFailure(
             sessionId,
             submission,
             error,
             turnQueueRef.current,
             store
           )
+          if (retained) void recoverTranscriptRef.current(sessionId)
+          return retained
         }
       }
       return queuedFollowUp
@@ -1004,7 +1040,7 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
       } satisfies ChatThreadFrame)
       const client = getOrCreateClient(sessionId)
       try {
-        await client.request<{ turnId: string }>({
+        const result = await client.request<{ turnId: string; replayed?: boolean }>({
           id: crypto.randomUUID(),
           method: 'turn/steer',
           params: {
@@ -1014,14 +1050,19 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
             input: userInput(route.submission),
           },
         })
-        turnQueueRef.current.resolveSteer(sessionId, route.submission.clientUserMessageId)
+        if (result.replayed) {
+          turnQueueRef.current.acknowledgeInputReceipt(sessionId, route.submission.clientUserMessageId)
+          void recoverTranscriptRef.current(sessionId)
+        } else turnQueueRef.current.resolveSteer(sessionId, route.submission.clientUserMessageId)
         return true
       } catch (error) {
-        if (error instanceof ChatWsRequestError && error.code === 'TRANSPORT_DISCONNECTED') {
-          return true
-        }
         if (isMissingActiveTurnSteerError(error)) {
           return restartStaleSteer(sessionId, rebound)
+        }
+        if (!isDefiniteStartRejection(error)) {
+          turnQueueRef.current.markSubmissionUncertain(sessionId, route.submission.clientUserMessageId)
+          void recoverTranscriptRef.current(sessionId)
+          return true
         }
         turnQueueRef.current.rejectSteer(sessionId, route.submission.clientUserMessageId)
         store.rejectLocalSteer(sessionId, route.submission.clientUserMessageId)
@@ -1037,15 +1078,17 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
 
   const recoverSteerAdmissionError = useCallback(
     async (sessionId: string, route: ChatSteerRoute, error: unknown): Promise<boolean> => {
-      if (error instanceof ChatWsRequestError && error.code === 'TRANSPORT_DISCONNECTED') {
-        return true
-      }
       if (isMissingActiveTurnSteerError(error)) {
         return restartStaleSteer(sessionId, route)
       }
       const actualTurnId = mismatchedSteerTurnId(error)
       if (actualTurnId) {
         return rebindMismatchedSteer(sessionId, route, actualTurnId)
+      }
+      if (!isDefiniteStartRejection(error)) {
+        turnQueueRef.current.markSubmissionUncertain(sessionId, route.submission.clientUserMessageId)
+        void recoverTranscriptRef.current(sessionId)
+        return true
       }
       turnQueueRef.current.rejectSteer(sessionId, route.submission.clientUserMessageId)
       store.rejectLocalSteer(sessionId, route.submission.clientUserMessageId)
@@ -1080,7 +1123,7 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
         await queueReadyRef.current
         const client = getOrCreateClient(sessionId)
         try {
-          await client.request<{ turnId: string }>({
+          const result = await client.request<{ turnId: string; replayed?: boolean }>({
             id: crypto.randomUUID(),
             method: 'turn/steer',
             params: {
@@ -1090,7 +1133,10 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
               input: userInput(route.submission),
             },
           })
-          turnQueueRef.current.resolveSteer(sessionId, route.submission.clientUserMessageId)
+          if (result.replayed) {
+            turnQueueRef.current.acknowledgeInputReceipt(sessionId, route.submission.clientUserMessageId)
+            void recoverTranscriptRef.current(sessionId)
+          } else turnQueueRef.current.resolveSteer(sessionId, route.submission.clientUserMessageId)
           return true
         } catch (error) {
           return recoverSteerAdmissionError(sessionId, route, error)
@@ -1132,7 +1178,7 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
   )
 
   const forkThreadAsOwner = useCallback(
-    async (sessionId: string, beforeTurnId?: string): Promise<string> => {
+    async (sessionId: string, beforeTurnId?: string, attachmentSourceIds: string[] = []): Promise<string> => {
       const client = getOrCreateClient(sessionId)
       const result = await client.request<{ thread: { id: string } }>({
         id: crypto.randomUUID(),
@@ -1140,6 +1186,7 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
         params: {
           threadId: sessionId,
           ...(beforeTurnId ? { beforeTurnId } : {}),
+          attachmentSourceIds,
           excludeTurns: true,
         },
       })
@@ -1297,11 +1344,14 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
   )
 
   ownerIntentHandlerRef.current = async (sessionId, intent) => {
-    // Match Codex's resume boundary: mutations wait for a complete snapshot
-    // plus live subscription. Interrupt alone may bypass recovery so stopping
-    // an already-running turn remains immediate.
-    if (intent.kind !== 'interrupt') {
+    // Server mutations require the replay snapshot and live subscription.
+    // Interrupt remains immediate; removing/restoring a local queued draft only
+    // needs queueReady and its mutation lock, including during replay recovery.
+    if (intent.kind !== 'interrupt' && intent.kind !== 'remove-queued' && intent.kind !== 'restore-queued') {
       await waitForOwnerReplay(sessionId)
+    }
+    if (disposedRef.current || !windowCoordinatorRef.current.isOwner(sessionId)) {
+      throw new Error('Chat ownership changed before the operation was admitted.')
     }
     switch (intent.kind) {
       case 'history-page':
@@ -1312,7 +1362,7 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
       case 'submit':
         return submitTurnAsOwner(sessionId, intent.payload)
       case 'fork':
-        return forkThreadAsOwner(sessionId, intent.payload.beforeTurnId)
+        return forkThreadAsOwner(sessionId, intent.payload.beforeTurnId, intent.payload.attachmentSourceIds)
       case 'interrupt':
         return interruptTurnAsOwner(sessionId)
       case 'steer-queued':
@@ -1339,9 +1389,10 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
   const requestOwnerIntent = useCallback(
     async <TResult,>(sessionId: string, intent: ChatOwnerIntent): Promise<TResult> => {
       await queueReadyRef.current
+      if (disposedRef.current || !actorId) throw new Error('Chat account changed during submission.')
       return windowCoordinatorRef.current.requestIntent<TResult>(sessionId, intent)
     },
-    []
+    [me?.id]
   )
 
   const loadOlderHistory = useCallback(async (sessionId: string): Promise<void> => {
@@ -1369,19 +1420,30 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
   }, [requestOwnerIntent, store])
 
   const submitTurn = useCallback(
-    (sessionId: string, submission: ChatTurnSubmission) =>
-      requestOwnerIntent<'start' | 'steer' | 'queued' | 'failed'>(sessionId, {
-        kind: 'submit',
-        payload: submission,
-      }),
-    [requestOwnerIntent]
+    async (sessionId: string, submission: ChatTurnSubmission) => {
+      try {
+        return await requestOwnerIntent<'start' | 'steer' | 'queued' | 'failed'>(sessionId, {
+          kind: 'submit', payload: submission,
+        })
+      } catch (error) {
+        if (isDefiniteStartRejection(error) || !me?.id) throw error
+        // A missing owner reply does not prove the operation was rejected.
+        // Keep its identity in the same durable queue and replay before retrying.
+        await turnQueueRef.current.retainUnconfirmedSubmission(me.id, sessionId, submission)
+        void recoverTranscriptRef.current(sessionId)
+        return 'start' as const
+      }
+    },
+    [me?.id, requestOwnerIntent]
   )
 
+  const reconcileThread = useCallback((sessionId: string) => recoverTranscriptRef.current(sessionId), [])
+
   const forkThread = useCallback(
-    (sessionId: string, beforeTurnId?: string) =>
+    (sessionId: string, beforeTurnId?: string, attachmentSourceIds: string[] = []) =>
       requestOwnerIntent<string>(sessionId, {
         kind: 'fork',
-        payload: { ...(beforeTurnId ? { beforeTurnId } : {}) },
+        payload: { ...(beforeTurnId ? { beforeTurnId } : {}), attachmentSourceIds },
       }),
     [requestOwnerIntent]
   )
@@ -1503,6 +1565,7 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
       loadOlderHistory,
       submitTurn,
       forkThread,
+      reconcileThread,
       interruptTurn,
       steerQueuedTurn,
       retryQueuedTurn,
@@ -1521,6 +1584,7 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
       loadOlderHistory,
       submitTurn,
       forkThread,
+      reconcileThread,
       interruptTurn,
       steerQueuedTurn,
       retryQueuedTurn,

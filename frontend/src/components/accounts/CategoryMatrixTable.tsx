@@ -168,7 +168,7 @@ export interface CategoryMatrixTableProps {
   reportingCurrency: string
   isLoading: boolean
   isError: boolean
-  selectedCell: { categoryId: string | null; period: string } | null
+  selectedCell: Pick<SelectedMatrixCell, 'categoryId' | 'rootCategoryId' | 'period'> | null
   onSelectCell: (cell: SelectedMatrixCell | null) => void
   onAddTransaction?: () => void
 }
@@ -733,7 +733,7 @@ function CategoryDataRow({
   months: string[]
   currency: string
   showCurrencySymbol: boolean
-  selectedCell: { categoryId: string | null; period: string } | null
+  selectedCell: Pick<SelectedMatrixCell, 'categoryId' | 'rootCategoryId' | 'period'> | null
   onSelectCell: (cell: SelectedMatrixCell | null) => void
 }) {
   const { row } = node

@@ -2,17 +2,22 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { AnimatePresence, motion } from 'motion/react'
 import './composer-interactions.css'
-import { createPortal } from 'react-dom'
 import { UploadCardIllustration } from '@/components/ui/UploadCardIllustration'
-import {
-  Cancel01Icon,
-  PlusSignIcon,
-  SchoolTieIcon,
-} from '@hugeicons/core-free-icons'
+import { Cancel01Icon, PlusSignIcon, SchoolTieIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ChatAttachmentIcon, CsvPreviewButton, useWorkspaceUploads } from './ChatCsvPreview'
-import { type ReactNode, memo, useCallback, useEffect, useRef, useState } from 'react'
+import {
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
+import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
+import { ChatAttachmentIcon, CsvPreviewButton, useWorkspaceUploads } from './ChatCsvPreview'
 
 import type {
   ChatFileAttachment,
@@ -36,7 +41,7 @@ import { FinancialMissionPlanChip } from './FinancialMissionPlanChip'
 import { ImagePreviewDialog } from './ImagePreviewDialog'
 import { TurnSubmitButton } from './TurnSubmitButton'
 import { ChatComposer, type ChatComposerPlaceholderVariant } from './mentions/ChatComposer'
-import { type ChatMention, chatMentionsEqual } from './mentions/types'
+import type { ChatMention } from './mentions/types'
 import type { ContextWindowUsage } from './types'
 
 const formatAttachmentSize = (bytes: number): string => {
@@ -143,6 +148,11 @@ interface ChatInputProps {
   approvalModeControl?: ReactNode
   dropOverlayContainer?: HTMLElement | null
   sessionId?: string
+  draftKey?: string
+  images: ChatImageAttachment[]
+  setImages: Dispatch<SetStateAction<ChatImageAttachment[]>>
+  files: ChatFileAttachment[]
+  setFiles: Dispatch<SetStateAction<ChatFileAttachment[]>>
   input: string
   setInput: (value: string) => void
   mentions: ChatMention[]
@@ -159,6 +169,7 @@ interface ChatInputProps {
   onEditQueuedTurn?: (clientUserMessageId: string) => void
   onOpenQueuedTurnInSideChat?: (clientUserMessageId: string) => void
   onResumeQueuedTurns?: () => void
+  onCheckSubmissionStatus?: () => void
   onReorderQueuedTurns?: (orderedIds: readonly string[]) => void
   onQueueingPreferenceChange?: (preference: ChatQueueingPreference) => void
   isEditingMessage?: boolean
@@ -184,9 +195,14 @@ export const ChatInput = memo(function ChatInput({
   approvalModeControl,
   dropOverlayContainer,
   sessionId,
-  input: externalInput,
+  draftKey = 'new',
+  images,
+  setImages,
+  files,
+  setFiles,
+  input,
   setInput,
-  mentions: externalMentions = EMPTY_MENTIONS,
+  mentions = EMPTY_MENTIONS,
   setMentions = NOOP_SET_MENTIONS,
   isProcessing,
   handleSend,
@@ -199,6 +215,7 @@ export const ChatInput = memo(function ChatInput({
   onEditQueuedTurn = NOOP_QUEUE_ITEM,
   onOpenQueuedTurnInSideChat = NOOP_QUEUE_ITEM,
   onResumeQueuedTurns = NOOP_QUEUE_RESUME,
+  onCheckSubmissionStatus = NOOP_QUEUE_RESUME,
   onReorderQueuedTurns = NOOP_QUEUE_ORDER,
   onQueueingPreferenceChange = NOOP_QUEUEING_PREFERENCE,
   isEditingMessage = false,
@@ -215,69 +232,31 @@ export const ChatInput = memo(function ChatInput({
   missionArmed = false,
   onMissionArmedChange,
 }: ChatInputProps) {
-  const [input, setComposerInput] = useState(externalInput)
-  const [mentions, setComposerMentions] = useState(externalMentions)
-  const [images, setImages] = useState<ChatImageAttachment[]>([])
   const [previewImageId, setPreviewImageId] = useState<string | null>(null)
   const reduceMotion = usePrefersReducedMotion()
   const [isDragActive, setIsDragActive] = useState(false)
-  const [files, setFiles] = useState<ChatFileAttachment[]>([])
   const [pendingUploads, setPendingUploads] = useState(0)
   const isUploading = pendingUploads > 0
   const [mentionMenuOpenKey, setMentionMenuOpenKey] = useState(0)
   const [mentionMenuOpen, setMentionMenuOpen] = useState(false)
-  const activeAttachmentSessionRef = useRef<string | undefined>(sessionId)
-  const payloadRef = useRef<ChatTurnSendPayload>({
-    query: externalInput,
-    mentions: externalMentions,
-    images: [],
-  })
-
+  const attachmentContext = `${sessionId}:${draftKey}`
+  const activeAttachmentContext = useRef<string | null>(attachmentContext)
   useEffect(() => {
-    activeAttachmentSessionRef.current = sessionId
+    activeAttachmentContext.current = attachmentContext
     return () => {
-      activeAttachmentSessionRef.current = undefined
-      if (!sessionId) return
-      const staged = [...(payloadRef.current.images ?? []), ...(payloadRef.current.files ?? [])]
-      payloadRef.current = { ...payloadRef.current, images: [], files: [] }
-      if (staged.length > 0) {
-        void discardChatAttachments(sessionId, staged).catch(() => undefined)
-      }
+      activeAttachmentContext.current = null
     }
-  }, [sessionId])
-
-  useEffect(() => {
-    const current = payloadRef.current
-    if (current.query === externalInput && chatMentionsEqual(current.mentions, externalMentions)) {
-      return
-    }
-    payloadRef.current = {
-      ...payloadRef.current,
-      query: externalInput,
-      mentions: externalMentions,
-    }
-    setComposerInput(externalInput)
-    setComposerMentions((currentMentions) =>
-      chatMentionsEqual(currentMentions, externalMentions) ? currentMentions : externalMentions
-    )
-  }, [externalInput, externalMentions])
+  }, [attachmentContext])
+  // The controller owns the whole draft, including staged references. Navigation
+  // saves that draft; unmounting a view must not delete files from another owner.
+  const payloadRef = useRef<ChatTurnSendPayload>({ query: input, mentions, images, files })
+  payloadRef.current = { query: input, mentions, images, files }
 
   const submitCurrentPayload = useCallback(() => {
     if (isUploading || sendDisabled) return
     const payload = payloadRef.current
-    const q = String(payload.query ?? '')
-    if (q.trim() || (payload.images?.length ?? 0) > 0 || (payload.files?.length ?? 0) > 0) {
-      payloadRef.current = { query: '', mentions: EMPTY_MENTIONS, images: [] }
-      setComposerInput('')
-      setComposerMentions(EMPTY_MENTIONS)
-      setPreviewImageId(null)
-      setImages([])
-      setFiles([])
-      setInput('')
-      setMentions(EMPTY_MENTIONS)
-      handleSend(payload)
-    }
-  }, [handleSend, isUploading, sendDisabled, setInput, setMentions])
+    if (payload.query.trim() || payload.images?.length || payload.files?.length) handleSend(payload)
+  }, [handleSend, isUploading, sendDisabled])
 
   const handleSendClick = submitCurrentPayload
   const handleComposerSend = submitCurrentPayload
@@ -285,11 +264,6 @@ export const ChatInput = memo(function ChatInput({
   const handlePayloadChange = useCallback(
     (payload: { query: string; mentions: ChatMention[] }) => {
       recordInputToNextPaint()
-      payloadRef.current = { ...payloadRef.current, ...payload }
-      setComposerInput(payload.query)
-      setComposerMentions((currentMentions) =>
-        chatMentionsEqual(currentMentions, payload.mentions) ? currentMentions : payload.mentions
-      )
       setMentions(payload.mentions)
       setInput(payload.query)
     },
@@ -301,23 +275,25 @@ export const ChatInput = memo(function ChatInput({
       if (next.length === 0) return
       setImages((current) => {
         const merged = [...current, ...next]
-        payloadRef.current = { ...payloadRef.current, images: merged }
         return merged
       })
     },
-    []
+    [setImages]
   )
 
-  const addFiles = useCallback((next: ChatFileAttachment[]) => {
-    setFiles((current) => {
-      const merged = [...current, ...next]
-      payloadRef.current = { ...payloadRef.current, files: merged }
-      return merged
-    })
-  }, [])
+  const addFiles = useCallback(
+    (next: ChatFileAttachment[]) => {
+      setFiles((current) => {
+        const merged = [...current, ...next]
+        return merged
+      })
+    },
+    [setFiles]
+  )
 
-  const stageFiles = useCallback((selectedFiles: File[]) => {
-    if (isUploading) return
+  const stageFiles = useCallback(
+    (selectedFiles: File[]) => {
+      if (isUploading) return
       if (!sessionId) {
         toast.error('Open a Chat before attaching files')
         return
@@ -328,7 +304,7 @@ export const ChatInput = memo(function ChatInput({
           const successful = await resolveStagedChatAttachments(
             sessionId,
             results,
-            activeAttachmentSessionRef.current === sessionId
+            activeAttachmentContext.current === attachmentContext
           )
           const selectedImages = successful.flatMap((result) =>
             result.kind === 'image' ? [result.attachment] : []
@@ -345,7 +321,9 @@ export const ChatInput = memo(function ChatInput({
           })
         )
         .finally(() => setPendingUploads((current) => Math.max(0, current - 1)))
-  }, [addFiles, addImages, isUploading, sessionId])
+    },
+    [addFiles, addImages, attachmentContext, isUploading, sessionId]
+  )
 
   useWorkspaceUploads(files, images, stageFiles, isUploading)
 
@@ -432,13 +410,13 @@ export const ChatInput = memo(function ChatInput({
         })
         return
       }
+      if (activeAttachmentContext.current !== attachmentContext) return
       setImages((current) => {
         const next = current.filter((image) => image.id !== id)
-        payloadRef.current = { ...payloadRef.current, images: next }
         return next
       })
     },
-    [sessionId]
+    [attachmentContext, sessionId, setImages]
   )
 
   const removeFile = useCallback(
@@ -453,13 +431,13 @@ export const ChatInput = memo(function ChatInput({
         })
         return
       }
+      if (activeAttachmentContext.current !== attachmentContext) return
       setFiles((current) => {
         const next = current.filter((file) => file.id !== id)
-        payloadRef.current = { ...payloadRef.current, files: next }
         return next
       })
     },
-    [sessionId]
+    [attachmentContext, sessionId, setFiles]
   )
 
   const handleEnableMission = useCallback(() => {
@@ -489,6 +467,7 @@ export const ChatInput = memo(function ChatInput({
                 onEdit={onEditQueuedTurn}
                 onOpenInSideChat={onOpenQueuedTurnInSideChat}
                 onResume={onResumeQueuedTurns}
+                onCheckStatus={onCheckSubmissionStatus}
                 onReorder={onReorderQueuedTurns}
                 onQueueingPreferenceChange={onQueueingPreferenceChange}
               />
@@ -499,44 +478,44 @@ export const ChatInput = memo(function ChatInput({
           data-chat-input-mode="default"
           className="vestry-chat-composer-surface relative flex flex-col rounded-[20px] border transition-[border-color,box-shadow] duration-200 ease-out"
         >
-            {createPortal(
-              <AnimatePresence initial={false}>
-                {isDragActive ? (
-                  <motion.output
-                    key="composer-drop-target"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: reduceMotion ? 0 : 0.12 }}
-                    className="pointer-events-none absolute inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden rounded-[inherit] bg-background/70 text-muted-foreground"
-                    data-composer-file-drop-overlay
-                  >
-                    <span
-                      aria-hidden
-                      className="absolute inset-0 rounded-[inherit] bg-gradient-to-b from-[#587DBA]/[0.02] dark:from-foreground/[0.02] to-transparent"
-                    />
-                    <span
-                      aria-hidden
-                      className="absolute inset-0 rounded-[inherit] p-px dark:[--drop-edge:rgb(255_255_255_/_0.25)]"
-                      style={{
-                        background:
-                          'linear-gradient(to bottom, var(--drop-edge, rgb(88 125 186 / 0.25)), transparent)',
-                        mask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
-                        maskComposite: 'exclude',
-                      }}
-                    />
-                    <UploadCardIllustration variant="file" expanded animateOnMount />
-                    <span className="mt-6 text-sm font-medium text-strong">Drop to attach</span>
-                    <span className="mt-3 text-center text-[13px] leading-5 text-subtle">
-                      Release to add files to this chat
-                    </span>
-                  </motion.output>
-                ) : null}
-              </AnimatePresence>,
-              dropOverlayContainer ?? document.body
-            )}
+          {createPortal(
+            <AnimatePresence initial={false}>
+              {isDragActive ? (
+                <motion.output
+                  key="composer-drop-target"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: reduceMotion ? 0 : 0.12 }}
+                  className="pointer-events-none absolute inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden rounded-[inherit] bg-background/70 text-muted-foreground"
+                  data-composer-file-drop-overlay
+                >
+                  <span
+                    aria-hidden
+                    className="absolute inset-0 rounded-[inherit] bg-gradient-to-b from-[#587DBA]/[0.02] dark:from-foreground/[0.02] to-transparent"
+                  />
+                  <span
+                    aria-hidden
+                    className="absolute inset-0 rounded-[inherit] p-px dark:[--drop-edge:rgb(255_255_255_/_0.25)]"
+                    style={{
+                      background:
+                        'linear-gradient(to bottom, var(--drop-edge, rgb(88 125 186 / 0.25)), transparent)',
+                      mask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+                      maskComposite: 'exclude',
+                    }}
+                  />
+                  <UploadCardIllustration variant="file" expanded animateOnMount />
+                  <span className="mt-6 text-sm font-medium text-strong">Drop to attach</span>
+                  <span className="mt-3 text-center text-[13px] leading-5 text-subtle">
+                    Release to add files to this chat
+                  </span>
+                </motion.output>
+              ) : null}
+            </AnimatePresence>,
+            dropOverlayContainer ?? document.body
+          )}
           <div className="min-w-0">
-            {(images.length > 0 || files.length > 0) ? (
+            {images.length > 0 || files.length > 0 ? (
               <div className="p-2 pb-1.5" data-composer-attachments data-visible-attachments>
                 <div
                   className="w-full overflow-x-auto p-px [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
@@ -599,7 +578,10 @@ export const ChatInput = memo(function ChatInput({
                       >
                         <ChatAttachmentIcon file={file} />
                         <span className="min-w-0">
-                          <span className="block truncate text-[12px] font-medium text-strong" title={file.name}>
+                          <span
+                            className="block truncate text-[12px] font-medium text-strong"
+                            title={file.name}
+                          >
                             {file.name}
                           </span>
                           <span className="mt-0.5 block text-[11px] text-subtle">
@@ -635,10 +617,7 @@ export const ChatInput = memo(function ChatInput({
               </div>
             ) : null}
             <div
-              className={cn(
-                'px-2.5 pb-1',
-                images.length > 0 || files.length > 0 ? 'pt-0' : 'pt-3'
-              )}
+              className={cn('px-2.5 pb-1', images.length > 0 || files.length > 0 ? 'pt-0' : 'pt-3')}
             >
               {isEditingMessage ? (
                 <div className="mb-1 flex items-center justify-between gap-3 rounded-lg bg-surface-soft px-2.5 py-1.5 text-[12px] leading-normal text-muted-foreground">
@@ -661,7 +640,9 @@ export const ChatInput = memo(function ChatInput({
                 placeholderText={composerPlaceholder}
                 disabled={isUploading}
                 canSend={
-                  !sendDisabled && !isUploading && (Boolean(input.trim()) || images.length > 0 || files.length > 0)
+                  !sendDisabled &&
+                  !isUploading &&
+                  (Boolean(input.trim()) || images.length > 0 || files.length > 0)
                 }
                 focusKey={focusKey}
                 mentionMenuOpenKey={mentionMenuOpenKey}
@@ -700,7 +681,9 @@ export const ChatInput = memo(function ChatInput({
                   </button>
                 </TooltipTrigger>
                 {!mentionMenuOpen && (
-                  <TooltipContent side="top" className="mb-0.5" shortcut="@">Add files and more</TooltipContent>
+                  <TooltipContent side="top" className="mb-0.5" shortcut="@">
+                    Add files and more
+                  </TooltipContent>
                 )}
               </Tooltip>
               {approvalModeControl}
@@ -733,9 +716,13 @@ export const ChatInput = memo(function ChatInput({
                 <TurnSubmitButton
                   isProcessing={isProcessing}
                   uploading={isUploading}
-                  hasDraft={Boolean(input.trim()) || isUploading || images.length > 0 || files.length > 0}
+                  hasDraft={
+                    Boolean(input.trim()) || isUploading || images.length > 0 || files.length > 0
+                  }
                   canSend={
-                    !sendDisabled && !isUploading && (Boolean(input.trim()) || images.length > 0 || files.length > 0)
+                    !sendDisabled &&
+                    !isUploading &&
+                    (Boolean(input.trim()) || images.length > 0 || files.length > 0)
                   }
                   interruptPending={turnQueue?.interruptPending ?? false}
                   queueingPreference={turnQueue?.queueingPreference ?? 'queue'}

@@ -111,6 +111,74 @@ async def read(memory, **kwargs):
     ]
 
 
+async def test_inherited_answer_scope_is_owned_snapshot_not_source_lookup(case):
+    from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
+    from vestry.runtime.chat_protocol import protocol_record_notification
+    from vestry.runtime.chat_turn_control import ChatTurnControlError
+
+    control, memory = case
+
+    @asynccontextmanager
+    async def transaction_connection(**kwargs):
+        async with memory._connection() as conn, conn.transaction(**kwargs):
+            yield conn
+
+    memory._transaction_connection = transaction_connection
+    document = AnswerDocument.create(
+        document_id="answer", revision=1, visibility="user", blocks=(), plain_text="answer"
+    )
+    graph = AttributionGraphSnapshot.create(
+        graph_id="graph", run_id="turn", session_id="thread", document_id="answer", revision=1
+    )
+    payload = {
+        "run_id": "turn", "document": document.model_dump(mode="json"),
+        "attribution": graph.model_dump(mode="json"),
+    }
+    async with memory._connection() as conn:
+        await conn.execute("INSERT INTO rag_session_meta (user_id,session_id,title) VALUES ('owner','thread','source')")
+    original = await control.append_protocol_records(
+        user_id="owner", thread_id="thread", turn_id="turn",
+        records=[ChatProtocolRecordWrite("legacy-answer", 1, "sidecar", {
+            "method": "vestry/answer/document", "params": payload,
+            # Delivery cannot be overridden by data in a persisted event.
+            "scope": {"threadId": "unrelated", "turnId": "unrelated"},
+        })],
+    )
+    for parent, child in (("thread", "fork"), ("fork", "nested")):
+        await control.fork_thread(
+            user_id="owner", source_thread_id=parent, new_thread_id=child,
+            metadata={}, last_turn_id=None, before_turn_id=None,
+        )
+        inherited = await control.protocol_records(user_id="owner", thread_id=child)
+        assert len(inherited) == 1
+        assert inherited[0].payload == original[0].payload
+        wire = protocol_record_notification(inherited[0])
+        assert wire["scope"] == {"threadId": child, "turnId": "turn"}
+        assert wire["params"] == payload
+        assert not await control.protocol_records(user_id="other", thread_id=child)
+    with pytest.raises(ChatTurnControlError, match="no rollout"):
+        await control.fork_thread(
+            user_id="other", source_thread_id="fork", new_thread_id="stolen",
+            metadata={}, last_turn_id=None, before_turn_id=None,
+        )
+    # A failed transaction cannot install a partially copied fork.
+    async with memory._connection() as conn:
+        await conn.execute("INSERT INTO chat_thread_metadata(user_id,thread_id,metadata) VALUES ('owner','collision','{}')")
+    with pytest.raises(asyncpg.UniqueViolationError):
+        await control.fork_thread(
+            user_id="owner", source_thread_id="fork", new_thread_id="collision",
+            metadata={}, last_turn_id=None, before_turn_id=None,
+        )
+    async with memory._connection() as conn:
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM chat_thread_forks WHERE thread_id='collision')")
+        # Snapshots remain independent after an ancestor is removed.
+        await conn.execute("DELETE FROM chat_protocol_thread_state WHERE thread_id IN ('thread','fork')")
+        await conn.execute("DELETE FROM chat_turns WHERE session_id IN ('thread','fork')")
+        await conn.execute("DELETE FROM chat_thread_forks WHERE thread_id='fork'")
+    inherited = await control.protocol_records(user_id="owner", thread_id="nested")
+    assert protocol_record_notification(inherited[0])["params"]["attribution"] == payload["attribution"]
+
+
 async def test_checkpoint_atomic_append_cold_warm_late_tail_and_restart(case):
     control, memory = case
     raw = await control.append_protocol_records(

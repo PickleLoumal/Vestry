@@ -10,16 +10,14 @@ from uuid import uuid4
 import pytest
 
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-from vestry.application.services.installment_policy import (
-    InstallmentAmountBasis,
-    InstallmentFeeBasis,
-    normalize_installment_terms,
-)
+from vestry.application.services.installments import InstallmentCommand
 from vestry.ledger.models import (
     AccountModel,
     CurrentTransactionModel,
     InstallmentModel,
     InstallmentPaymentRequestModel,
+    TransactionAggregateModel,
+    TransactionSourceIdentityModel,
 )
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 
@@ -35,6 +33,9 @@ class _ScalarRows:
 class _ExecuteRows:
     def __init__(self, rows: list[object]) -> None:
         self._rows = rows
+
+    def all(self):
+        return self._rows
 
     def scalars(self) -> _ScalarRows:
         return _ScalarRows(self._rows)
@@ -54,6 +55,11 @@ class _InstallmentSession:
 
     async def execute(self, stmt: object) -> _ExecuteRows:
         descriptions = getattr(stmt, "column_descriptions", [])
+        if (
+            descriptions
+            and descriptions[0].get("entity") is TransactionSourceIdentityModel
+        ):
+            return _ExecuteRows(getattr(self, "_source_links", []))
         if descriptions and descriptions[0].get("entity") is AccountModel:
             return _ExecuteRows([self._account])
         return _ExecuteRows([self._installment])
@@ -105,6 +111,9 @@ class _InstallmentCreateSession:
     def add(self, row: object) -> None:
         self.added.append(row)
 
+    async def execute(self, _stmt):
+        return _ExecuteRows(getattr(self, "_source_links", []))
+
     async def scalar(self, _stmt: object) -> None:
         return None
 
@@ -133,6 +142,11 @@ class _InstallmentBatchSession:
 
     async def execute(self, stmt: object) -> _ExecuteRows:
         descriptions = getattr(stmt, "column_descriptions", [])
+        if (
+            descriptions
+            and descriptions[0].get("entity") is TransactionSourceIdentityModel
+        ):
+            return _ExecuteRows(getattr(self, "_source_links", []))
         if descriptions and descriptions[0].get("entity") is AccountModel:
             return _ExecuteRows(list(self._accounts.values()))
         return _ExecuteRows(self._installments)
@@ -160,6 +174,18 @@ class _CapturingWriteService:
 
     async def create(self, payload: dict[str, object], **_kwargs: object):
         self.payloads.append(payload)
+        session = _kwargs.get("session")
+        if session is not None:
+            if not hasattr(session, "_source_links"):
+                session._source_links = []
+            session._source_links.append(
+                (
+                    payload["source_id"],
+                    payload["external_ref"],
+                    self.transaction_id,
+                    date.fromisoformat(payload["date"]),
+                )
+            )
         return {"transaction": {"id": str(self.transaction_id)}}
 
 
@@ -350,31 +376,27 @@ async def test_installment_create_posts_balance_transfer_adjustment_excluded_fro
     )
 
     result = await repo.create(
-        name="Pluse HKD",
-        contract=normalize_installment_terms(
-            amount_basis=InstallmentAmountBasis.REPAYMENT_TOTAL,
-            amount=Decimal("2963.80"),
-            fee_basis=InstallmentFeeBasis.PER_PERIOD,
-            fee_amount=Decimal("8.30"),
-            installments_total=6,
-            currency="HKD",
-        ),
-        amount_basis="repayment_total",
-        input_amount=Decimal("2963.80"),
-        fee_basis="per_period",
-        fee_amount=Decimal("8.30"),
-        currency="HKD",
-        frequency="monthly",
-        installments_total=6,
-        start_date=date(2026, 6, 18),
-        next_due_date=date(2026, 6, 18),
-        account_id=str(account_id),
-        category_id=None,
-        tags=["Fixed Expenses"],
-        auto_post=True,
-        exclude_from_budget=True,
-        exclude_from_ei=True,
-        idempotency_key="test:create:pluse-hkd",
+        InstallmentCommand.from_mapping(
+            {
+                "name": "Pluse HKD",
+                "amount_basis": "repayment_total",
+                "amount": Decimal("2963.80"),
+                "fee_basis": "per_period",
+                "fee_amount": Decimal("8.30"),
+                "currency": "HKD",
+                "frequency": "monthly",
+                "installments_total": 6,
+                "start_date": date(2026, 6, 18),
+                "adjustment_date": date(2026, 6, 18),
+                "account_id": str(account_id),
+                "category_id": None,
+                "tags": ["Fixed Expenses"],
+                "auto_post": True,
+                "exclude_from_budget": True,
+                "exclude_from_ei": True,
+                "idempotency_key": "test:create:pluse-hkd",
+            }
+        )
     )
 
     assert result["adjustment_transaction_id"] == str(write_service.transaction_id)
@@ -437,25 +459,23 @@ async def test_installment_create_rejects_a_non_liability_account(
         match="Installment account must be a liability or credit card account",
     ):
         await repo.create(
-            name="Invalid installment account",
-            contract=normalize_installment_terms(
-                amount_basis="repayment_total",
-                amount=Decimal("1200.00"),
-                fee_basis="none",
-                installments_total=12,
-                currency="HKD",
-            ),
-            amount_basis="repayment_total",
-            input_amount=Decimal("1200.00"),
-            fee_basis="none",
-            fee_amount=None,
-            currency="HKD",
-            installments_total=12,
-            start_date=date(2026, 6, 18),
-            next_due_date=date(2026, 6, 18),
-            account_id=str(account_id),
-            category_id=None,
-            idempotency_key="test:create:invalid-account",
+            InstallmentCommand.from_mapping(
+                {
+                    "name": "Invalid installment account",
+                    "frequency": "monthly",
+                    "amount_basis": "repayment_total",
+                    "amount": Decimal("1200.00"),
+                    "fee_basis": "none",
+                    "fee_amount": None,
+                    "currency": "HKD",
+                    "installments_total": 12,
+                    "start_date": date(2026, 6, 18),
+                    "adjustment_date": date(2026, 6, 18),
+                    "account_id": str(account_id),
+                    "category_id": None,
+                    "idempotency_key": "test:create:invalid-account",
+                }
+            )
         )
 
 
@@ -503,28 +523,24 @@ async def test_installment_create_preserves_iso_currency_minor_units(
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
 
     result = await repo.create(
-        name=f"{currency} plan",
-        contract=normalize_installment_terms(
-            amount_basis="principal_total",
-            amount=Decimal(principal),
-            fee_basis="total",
-            fee_amount=Decimal(fee_total),
-            installments_total=3,
-            currency=currency,
-            regular_payment_amount=Decimal(regular),
-        ),
-        amount_basis="principal_total",
-        input_amount=Decimal(principal),
-        fee_basis="total",
-        fee_amount=Decimal(fee_total),
-        currency=currency,
-        installments_total=3,
-        start_date=date(2026, 6, 18),
-        next_due_date=date(2026, 6, 18),
-        account_id=str(account_id),
-        category_id=None,
-        create_adjustment_transaction=False,
-        idempotency_key=f"test:create:{currency.lower()}",
+        InstallmentCommand.from_mapping(
+            {
+                "name": f"{currency} plan",
+                "amount_basis": "principal_total",
+                "amount": Decimal(principal),
+                "fee_basis": "total",
+                "fee_amount": Decimal(fee_total),
+                "currency": currency,
+                "frequency": "monthly",
+                "installments_total": 3,
+                "start_date": date(2026, 6, 18),
+                "adjustment_date": date(2026, 6, 18),
+                "account_id": str(account_id),
+                "category_id": None,
+                "create_adjustment_transaction": False,
+                "idempotency_key": f"test:create:{currency.lower()}",
+            }
+        )
     )
 
     assert Decimal(str(result["total_amount"])) == Decimal(total)
@@ -602,7 +618,9 @@ async def test_installment_create_rejects_source_from_another_account(
     )
 
     class _Session:
-        async def scalar(self, _stmt: object):
+        async def scalar(self, stmt: object):
+            if stmt.column_descriptions[0].get("entity") is TransactionAggregateModel:
+                return SimpleNamespace(id=source_id, ledger_id=ledger_id)
             return None
 
         async def get(self, model: object, key: object):
@@ -630,27 +648,24 @@ async def test_installment_create_rejects_source_from_another_account(
         match="Source transaction must belong to the installment account",
     ):
         await repo.create(
-            name="Card purchase conversion",
-            contract=normalize_installment_terms(
-                amount_basis="principal_total",
-                amount=Decimal("3000.00"),
-                fee_basis="total",
-                fee_amount=Decimal("99.00"),
-                installments_total=3,
-                currency="HKD",
-            ),
-            amount_basis="principal_total",
-            input_amount=Decimal("3000.00"),
-            fee_basis="total",
-            fee_amount=Decimal("99.00"),
-            currency="HKD",
-            installments_total=3,
-            start_date=date(2026, 8, 31),
-            next_due_date=date(2026, 8, 31),
-            account_id=str(account_id),
-            category_id=None,
-            source_transaction_id=str(source_id),
-            idempotency_key="test:create:source-account",
+            InstallmentCommand.from_mapping(
+                {
+                    "name": "Card purchase conversion",
+                    "amount_basis": "principal_total",
+                    "amount": Decimal("3000.00"),
+                    "fee_basis": "total",
+                    "fee_amount": Decimal("99.00"),
+                    "currency": "HKD",
+                    "frequency": "monthly",
+                    "installments_total": 3,
+                    "start_date": date(2026, 8, 31),
+                    "adjustment_date": date(2026, 8, 31),
+                    "account_id": str(account_id),
+                    "category_id": None,
+                    "source_transaction_id": str(source_id),
+                    "idempotency_key": "test:create:source-account",
+                }
+            )
         )
 
 
@@ -688,6 +703,7 @@ async def test_auto_post_catches_up_every_due_period_in_schedule_order(
 
     assert result["posted_count"] == 3
     from vestry.ledger.models import AutomationEventOutboxModel
+
     notices = [
         item for item in session.added if isinstance(item, AutomationEventOutboxModel)
     ]
@@ -871,10 +887,10 @@ async def test_amendment_preserves_posted_history_and_recomputes_future_payments
     assert preview["schedule"][0] == frozen
     updated = await repo.update(str(installment_id), **request)
     assert updated["paid_amount"] == first["paid_amount"]
-    assert updated["remaining_amount"] == 3097.73
+    assert updated["remaining_amount"] == Decimal("3097.73")
     assert updated["installments_remaining"] == 5
-    assert updated["remaining_fee"] == 51.7
-    assert updated["remaining_principal"] == 3046.03
+    assert updated["remaining_fee"] == Decimal("51.7")
+    assert updated["remaining_principal"] == Decimal("3046.03")
     assert updated["schedule"] == preview["schedule"]
     assert compute_contractual_remaining_amount(row) == Decimal("3097.73")
     assert writer.payloads == payloads
@@ -896,7 +912,7 @@ async def test_amendment_preserves_posted_history_and_recomputes_future_payments
         idempotency_key="amend:test:payment:2",
         payment_date=date(2026, 7, 18),
     )
-    assert second["payment_amount"] == preview["schedule"][1]["total"]
+    assert second["payment_amount"] == Decimal(preview["schedule"][1]["total"])
     assert second["paid_amount"] == pytest.approx(
         first["paid_amount"] + second["payment_amount"]
     )

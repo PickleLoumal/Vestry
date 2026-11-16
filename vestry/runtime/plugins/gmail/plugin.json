@@ -2,6 +2,6 @@
   "name": "Gmail",
   "description": "Read and manage Gmail",
   "overview": "Connect your Google account to work with Gmail directly in Vestry. Search and read messages, analyze attachments, manage drafts, send and forward emails, and organize your inbox with labels, archive, and Trash. You control which tools are enabled and when approval is needed.",
-  "skillName": null,
-  "pluginNamespace": "gmail"
+  "pluginNamespace": "gmail",
+  "skillNames": []
 }

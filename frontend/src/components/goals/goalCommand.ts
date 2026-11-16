@@ -8,7 +8,11 @@ export function createGoalCommandIdempotencyKey(command: string, goalId = 'new')
   return `goal:${goalId}:${command}:${nonce}`
 }
 
-export function goalExpectedState(goal: Goal): GoalExpectedState {
+export function goalExpectedState(goal: {
+  definition: Pick<Goal['definition'], 'id'>
+  lifecycle_state: Goal['lifecycle_state']
+  funding?: Pick<NonNullable<Goal['funding']>, 'binding_revision'> | null
+}): GoalExpectedState {
   return {
     definition_revision_id: goal.definition.id,
     lifecycle_state: goal.lifecycle_state,

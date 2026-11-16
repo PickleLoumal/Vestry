@@ -212,6 +212,8 @@ class PendingTurnInput:
 
     client_user_message_id: str | None
     input: tuple[Mapping[str, JsonValue], ...]
+    ordinal: int | None = None
+    item_id: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(

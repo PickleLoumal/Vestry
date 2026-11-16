@@ -129,6 +129,22 @@ def _normalize_asyncpg_query_params(dsn: str) -> str:
     return urlunsplit(parsed._replace(query=urlencode(normalized)))
 
 
+@asynccontextmanager
+async def ledger_notification_connection():
+    """Dedicated session to the ledger database, which can differ from runtime."""
+    import asyncpg
+
+    dsn = settings.ledger_db_notification_dsn or settings.ledger_db_dsn
+    dsn = _normalize_asyncpg_query_params(dsn).replace(
+        "postgresql+asyncpg://", "postgresql://", 1
+    )
+    connection = await asyncpg.connect(dsn, statement_cache_size=0)
+    try:
+        yield connection
+    finally:
+        await connection.close()
+
+
 async def initialize_ledger_engine() -> AsyncEngine:
     """Create the async engine/session factory once and reuse globally."""
     global _engine, _session_factory

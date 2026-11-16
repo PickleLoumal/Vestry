@@ -358,9 +358,15 @@ create table if not exists rag_tool_continuations (
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
     primary key (user_id, session_id, call_id),
-    constraint rag_tool_continuations_loop_state_v16_live CHECK (status NOT IN ('pending', 'resolved', 'claimed') OR ((
+    constraint rag_tool_continuations_loop_state_v17_live CHECK (status NOT IN ('pending', 'resolved', 'claimed') OR ((
         jsonb_typeof(snapshot->'loop_state') = 'object'
-        AND snapshot #> '{loop_state,schema_version}' = '16'::jsonb
+        AND snapshot #> '{loop_state,schema_version}'
+             IN ('16'::jsonb, '17'::jsonb)
+        AND (snapshot #> '{loop_state,schema_version}' = '16'::jsonb
+             OR (jsonb_typeof(snapshot #> '{loop_state,consumed_input_ordinal}')
+                    IN ('null', 'number')
+                 AND jsonb_typeof(snapshot #> '{loop_state,frontier_revision}')
+                    IN ('null', 'number')))
         AND jsonb_typeof(
             snapshot #> '{loop_state,visible_evidence_ids}'
         ) = 'array'
@@ -400,10 +406,16 @@ create table if not exists rag_intent_checkpoints (
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
     primary key (user_id, session_id, run_id),
-    constraint rag_intent_checkpoints_loop_state_v16_live CHECK (status NOT IN ('active', 'claimed') OR (
+    constraint rag_intent_checkpoints_loop_state_v17_live CHECK (status NOT IN ('active', 'claimed') OR (
             (
         jsonb_typeof(checkpoint->'loop_state') = 'object'
-        AND checkpoint #> '{loop_state,schema_version}' = '16'::jsonb
+        AND checkpoint #> '{loop_state,schema_version}'
+             IN ('16'::jsonb, '17'::jsonb)
+        AND (checkpoint #> '{loop_state,schema_version}' = '16'::jsonb
+             OR (jsonb_typeof(checkpoint #> '{loop_state,consumed_input_ordinal}')
+                    IN ('null', 'number')
+                 AND jsonb_typeof(checkpoint #> '{loop_state,frontier_revision}')
+                    IN ('null', 'number')))
         AND jsonb_typeof(
             checkpoint #> '{loop_state,visible_evidence_ids}'
         ) = 'array'
@@ -491,6 +503,16 @@ create index if not exists idx_intent_tool_execution_semantic
     on rag_intent_tool_executions (
         user_id, session_id, run_id, tool_name, semantic_key
     );
+
+create index if not exists idx_intent_tool_execution_unresolved_operation
+    on rag_intent_tool_executions (
+        user_id, session_id, run_id, tool_name, arguments_hash
+    )
+    where execution_mode <> 'read'
+      and (
+          status in ('executing', 'uncertain')
+          or output->>'side_effect_state' = 'uncertain'
+      );
 
 -- Immutable execution facts distinguish provider-visible logical calls,
 -- journal replay/dedupe, and physical work. Raw arguments and outputs never
@@ -1314,6 +1336,9 @@ create unique index if not exists idx_chat_turns_thread_ordinal
 create index if not exists idx_chat_turn_inputs_pending
     on chat_turn_inputs (user_id, session_id, turn_id, ordinal)
     where state = 'pending';
+create index if not exists idx_chat_turn_inputs_client_identity
+    on chat_turn_inputs (user_id, session_id, client_user_message_id)
+    where client_user_message_id is not null;
 create index if not exists idx_chat_protocol_records_turn_sequence
     on chat_protocol_records (user_id, thread_id, turn_id, sequence);
 
@@ -1916,3 +1941,36 @@ create policy rag_posthoc_verifications_owner_all
 on rag_posthoc_verifications
 for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
+
+-- Checkpoint writer compatibility (same canonical trigger as forward migration).
+CREATE OR REPLACE FUNCTION vestry_require_loop_state_writer() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog AS $$
+DECLARE
+    stored_version integer;
+    writer_version integer := COALESCE(
+        NULLIF(current_setting('app.responses_loop_version', true), '')::integer, 16
+    );
+BEGIN
+    IF TG_TABLE_NAME = 'rag_intent_checkpoints' THEN
+        stored_version := (OLD.checkpoint #>> '{loop_state,schema_version}')::integer;
+    ELSE
+        stored_version := (OLD.snapshot #>> '{loop_state,schema_version}')::integer;
+    END IF;
+    IF stored_version > writer_version THEN
+        RAISE EXCEPTION 'Runtime supports loop state %, stored frontier requires %',
+            writer_version, stored_version USING ERRCODE = '0A000';
+    END IF;
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS require_loop_state_writer ON rag_intent_checkpoints;
+CREATE TRIGGER require_loop_state_writer
+BEFORE UPDATE OR DELETE ON rag_intent_checkpoints
+FOR EACH ROW EXECUTE FUNCTION vestry_require_loop_state_writer();
+DROP TRIGGER IF EXISTS require_loop_state_writer ON rag_tool_continuations;
+CREATE TRIGGER require_loop_state_writer
+BEFORE UPDATE OR DELETE ON rag_tool_continuations
+FOR EACH ROW EXECUTE FUNCTION vestry_require_loop_state_writer();

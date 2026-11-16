@@ -2,6 +2,8 @@
   "name": "Spreadsheets",
   "description": "Create, edit, and analyze spreadsheets",
   "overview": "Work with spreadsheet files directly in chat. Read sheets and cells, build editable formulas and charts, and check recalculated results and page previews before downloading your workbook. Original uploads stay unchanged. Advanced Excel features may need separate review; live Excel and Google Sheets connections are not included.",
-  "skillName": "spreadsheets",
-  "pluginNamespace": null
+  "pluginNamespace": null,
+  "skillNames": [
+    "spreadsheets"
+  ]
 }

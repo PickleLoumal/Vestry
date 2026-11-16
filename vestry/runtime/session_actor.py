@@ -22,7 +22,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
-from collections import deque
+from collections import Counter, deque
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -50,8 +50,10 @@ from vestry.runtime.chat_run_events import (
 from vestry.runtime.chat_turn_control import (
     TURN_ABORTED_CONTEXT_MARKER,
     TURN_FAILED_CONTEXT_MARKER,
+    ChatProtocolRecord,
     ChatTerminalCommitParticipant,
     ChatTurn,
+    ChatTurnAdmission,
     ChatTurnControl,
     ChatTurnControlError,
     ChatTurnNeedsContinuation,
@@ -90,6 +92,7 @@ from vestry.runtime.loop.context import (
 )
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.models import PendingTurnInput, SignalledPendingTurnInputSource
+from vestry.runtime.loop_state import ResponsesLoopState
 from vestry.runtime.provider_transport import responses_transport_scope
 from vestry.runtime.run_latency import run_latency_registry
 from vestry.runtime.run_usage import run_usage_registry
@@ -109,21 +112,6 @@ if TYPE_CHECKING:
     )
 
 logger = get_logger(__name__)
-
-
-def _codex_turn_start_response(turn_id: str) -> dict[str, Any]:
-    """Build the Codex acknowledgement for one UUIDv7 user-input submission."""
-
-    return {
-        "id": turn_id,
-        "items": [],
-        "itemsView": "notLoaded",
-        "error": None,
-        "status": "inProgress",
-        "startedAt": None,
-        "completedAt": None,
-        "durationMs": None,
-    }
 
 
 _DEFAULT_GRACE_SECONDS = 30 * 60
@@ -161,6 +149,7 @@ class ChatAttachmentWorkspace(Protocol):
         source_session_id: str,
         target_session_id: str,
         source_ids: frozenset[str],
+        selected_source_ids: frozenset[str] = frozenset(),
     ) -> tuple[Any, ...]: ...
 
     async def delete_session_data(
@@ -322,6 +311,7 @@ class ThreadForkOp:
     metadata: dict[str, Any]
     last_turn_id: str | None = None
     before_turn_id: str | None = None
+    attachment_source_ids: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -393,26 +383,54 @@ class _TransientText:
 # ---------------------------------------------------------------------------
 
 
-# eq=False keeps identity-based __hash__ so subscribers can live in a set
-# (one entry per connection, deduped by object identity).
+class SessionSubscriberClosed(RuntimeError):
+    """Delivery ended; the client must reconnect to canonical history."""
+
+
+_SUBSCRIBER_QUEUE_MAXSIZE = 256
+
+
+# Connections are registered by identity, not by their mutable queue contents.
 @dataclass(slots=True, eq=False)
 class SessionSubscriber:
-    """A connected client. Live server messages land on ``queue``."""
+    """Bounded live delivery, with an independent RPC response lane."""
 
     queue: asyncio.Queue[dict[str, Any]] = field(
-        default_factory=lambda: asyncio.Queue(maxsize=0)
+        default_factory=lambda: asyncio.Queue(maxsize=_SUBSCRIBER_QUEUE_MAXSIZE)
     )
-    responses: asyncio.Queue[dict[str, Any]] = field(default_factory=asyncio.Queue)
+    responses: asyncio.Queue[dict[str, Any]] = field(
+        default_factory=lambda: asyncio.Queue(maxsize=_SUBSCRIBER_QUEUE_MAXSIZE)
+    )
     pending_interrupts: dict[str, list[str | int]] = field(default_factory=dict)
+    closed: asyncio.Event = field(default_factory=asyncio.Event)
+    close_code: int = 1000
+
+    def close(self, *, code: int = 1000) -> None:
+        if not self.closed.is_set():
+            self.close_code = code
+            self.pending_interrupts.clear()
+            self.closed.set()
+
+    def _overflow(self) -> None:
+        # Never block the actor or silently skip a canonical sequence. End this
+        # delivery subscription; reconnect resumes from the client's last ack.
+        self.close(code=1013)
+        raise SessionSubscriberClosed("Chat subscriber delivery capacity exceeded")
 
     def put(self, message: dict[str, Any]) -> None:
-        # Unbounded queue: a slow consumer backpressures memory, not the
-        # turn loop. WS send-coroutine drains it; on disconnect the actor
-        # drops the subscriber.
+        if self.closed.is_set():
+            raise SessionSubscriberClosed("Chat subscriber is closed")
         target = self.responses if "id" in message else self.queue
-        target.put_nowait(message)
+        try:
+            target.put_nowait(message)
+        except asyncio.QueueFull:
+            self._overflow()
 
     def register_interrupt(self, turn_id: str, request_id: str | int) -> None:
+        if self.closed.is_set():
+            raise SessionSubscriberClosed("Chat subscriber is closed")
+        if sum(map(len, self.pending_interrupts.values())) >= _SUBSCRIBER_QUEUE_MAXSIZE:
+            self._overflow()
         self.pending_interrupts.setdefault(turn_id, []).append(request_id)
 
     def unregister_interrupt(self, turn_id: str, request_id: str | int) -> None:
@@ -670,6 +688,8 @@ class SessionActor:
                     )
                 )
             self._op_queue.task_done()
+        for subscriber in self._subscribers:
+            subscriber.close(code=1012)
         self._subscribers.clear()
         self._transient_text.clear()
         await self._responses_transport.close()
@@ -714,6 +734,7 @@ class SessionActor:
 
     def detach(self, subscriber: SessionSubscriber) -> None:
         self._subscribers.discard(subscriber)
+        subscriber.close()
         self.last_active_at = time.monotonic()
 
     def _assert_actor(self, actor: str) -> None:
@@ -788,26 +809,34 @@ class SessionActor:
             thread_id=self.session_id,
         )
 
-    async def codex_full_turn_wire(
+    async def codex_full_turns_wire(
         self,
-        turn: ChatTurn,
+        turns: tuple[ChatTurn, ...],
         *,
         thread_id: str | None = None,
-    ) -> dict[str, Any]:
-        """Load one Turn exclusively from canonical protocol records."""
+    ) -> list[dict[str, Any]]:
+        """Project requested turns from one canonical history read."""
+
+        if not turns:
+            return []
 
         records = await self._turn_control.protocol_records(
             user_id=self.owner_user_id,
             thread_id=thread_id or self.session_id,
-            turn_ids=(turn.id,),
+            turn_ids=tuple(turn.id for turn in turns),
         )
-        return turn.wire(
-            items=fold_protocol_items(records),
-            items_view="full",
-        )
+        by_turn: dict[str, list[ChatProtocolRecord]] = {}
+        for record in records:
+            by_turn.setdefault(record.turn_id, []).append(record)
+        return [
+            turn.wire(
+                items=fold_protocol_items(by_turn.get(turn.id, ())), items_view="full"
+            )
+            for turn in turns
+        ]
 
-    async def thread_runtime_config(self) -> dict[str, Any]:
-        """Return persisted source metadata used by thread/fork responses."""
+    async def _thread_runtime_settings(self) -> dict[str, Any]:
+        """Prepare settings without mutating the thread or reading its history."""
 
         from vestry.orchestrator.chat_model_modes import resolve_chat_model_mode
 
@@ -838,39 +867,19 @@ class SessionActor:
         }
         if stored is None or isinstance(raw_profile_id, str):
             defaults["modelProfileId"] = profile.id
-        normalized = {**defaults, **(stored or {})}
-        if stored != normalized:
-            stored = await self._turn_control.replace_thread_metadata(
-                user_id=self.owner_user_id,
-                thread_id=self.session_id,
-                metadata=normalized,
-            )
-        else:
-            stored = normalized
-        protocol_records = await self._turn_control.protocol_records(
-            user_id=self.owner_user_id,
-            thread_id=self.session_id,
-        )
-        preview = ""
-        for item in fold_protocol_items(protocol_records):
-            if item.get("type") != "userMessage":
-                continue
-            for content in item.get("content") or ():
-                if isinstance(content, dict) and content.get("type") == "text":
-                    text = content.get("text")
-                    if isinstance(text, str):
-                        preview = text
-                        break
-            if preview:
-                break
-        return {**stored, "preview": preview}
+        return {**defaults, **(stored or {})}
 
-    async def _persist_thread_runtime_config(self, op: TurnStartOp) -> None:
-        """Commit the sticky execution settings owned by this thread."""
+    async def thread_runtime_config(self) -> dict[str, Any]:
+        """Read source settings; the fork transaction owns its bounded preview."""
+
+        return await self._thread_runtime_settings()
+
+    async def _prepare_thread_runtime_config(self, op: TurnStartOp) -> dict[str, Any]:
+        """Prepare sticky settings for the input admission transaction."""
 
         from vestry.orchestrator.chat_model_modes import resolve_chat_model_mode
 
-        existing = await self.thread_runtime_config()
+        existing = await self._thread_runtime_settings()
         runtime_metadata = op.runtime_metadata or {}
         profile_id = runtime_metadata.get("model_profile_id")
         provider_options = op.provider_options or {}
@@ -908,11 +917,7 @@ class SessionActor:
         ):
             updated.pop("modelProfileId", None)
         updated.pop("preview", None)
-        await self._turn_control.replace_thread_metadata(
-            user_id=op.user_id or self.owner_user_id,
-            thread_id=self.session_id,
-            metadata=updated,
-        )
+        return updated
 
     @property
     def _memory(self) -> Any:
@@ -952,11 +957,14 @@ class SessionActor:
             self._handling_submission = True
             try:
                 if isinstance(op, TurnStartOp):
-                    turn_id = await self._admit_turn_start(op)
-                    if turn_id is None:
+                    admission = await self._admit_turn_start(op)
+                    if admission is None:
                         self._defer_start_submission(submission)
                         continue
-                    result = {"turn": _codex_turn_start_response(turn_id)}
+                    result = {
+                        "turn": admission.turn.wire(),
+                        "replayed": admission.replayed,
+                    }
                 else:
                     result = await self._dispatch(op)
             except asyncio.CancelledError:
@@ -1009,14 +1017,16 @@ class SessionActor:
         if isinstance(op, TurnStartOp):
             raise AssertionError("turn/start requires correlated admission")
         if isinstance(op, TurnSteerOp):
-            turn_id = await self._steer_turn(op)
-            return {"turnId": turn_id}
+            admission = await self._steer_turn(op)
+            return {"turnId": admission.turn.id, "replayed": admission.replayed}
         if isinstance(op, TurnInterruptOp):
             self._assert_actor(op.actor)
             await self._request_interrupt(op.turn_id)
             return {}
         if isinstance(op, ThreadForkOp):
             self._assert_actor(op.actor)
+            if op.attachment_source_ids and self._attachment_workspace is None:
+                raise RuntimeError("Chat attachment workspace is unavailable")
             prepared = False
 
             async def prepare_inputs(input_items: tuple[dict[str, Any], ...]) -> None:
@@ -1028,6 +1038,7 @@ class SessionActor:
                             source_session_id=self.session_id,
                             target_session_id=op.new_thread_id,
                             source_ids=_chat_attachment_source_ids(input_items),
+                            selected_source_ids=op.attachment_source_ids,
                         )
                     )
                     try:
@@ -1068,8 +1079,8 @@ class SessionActor:
     async def _start_turn(self, op: TurnStartOp) -> str | None:
         """Start an internal turn, retaining it when the executor is occupied."""
 
-        turn_id = await self._admit_turn_start(op)
-        if turn_id is None and not any(
+        admission = await self._admit_turn_start(op)
+        if admission is None and not any(
             pending.op.run_id == op.run_id for pending in self._deferred_turns
         ):
             self._deferred_turns.append(_DeferredTurnStart(op=op))
@@ -1078,7 +1089,7 @@ class SessionActor:
                 session_id=self.session_id,
                 run_id=op.run_id,
             )
-        return turn_id
+        return admission.turn.id if admission is not None else None
 
     def _defer_start_submission(self, submission: _SessionSubmission) -> None:
         op = submission.op
@@ -1098,17 +1109,27 @@ class SessionActor:
             run_id=op.run_id,
         )
 
-    async def _admit_turn_start(self, op: TurnStartOp) -> str | None:
+    async def _admit_turn_start(self, op: TurnStartOp) -> ChatTurnAdmission | None:
         async with self._turn_admission_lock:
             return await self._admit_turn_start_locked(op)
 
-    async def _admit_turn_start_locked(self, op: TurnStartOp) -> str | None:
+    async def _admit_turn_start_locked(
+        self, op: TurnStartOp
+    ) -> ChatTurnAdmission | None:
         if self._closed:
             raise ChatTurnControlError("SESSION_CLOSED", "thread session is closed")
         if op.run_id is None:
             op = replace(op, run_id=new_turn_id())
         input_items = op.input_items or ({"type": "text", "text": op.query},)
-        await self._persist_thread_runtime_config(op)
+        if op.intent_resume is None:
+            existing = await self._turn_control.input_admission(
+                user_id=op.user_id or self.owner_user_id,
+                thread_id=self.session_id,
+                client_user_message_id=op.client_user_message_id,
+                input_items=input_items,
+            )
+            if existing is not None:
+                return existing
         executor_occupied = self.has_active_turn
         if executor_occupied and self._active_turn_finalizing:
             return None
@@ -1125,30 +1146,28 @@ class SessionActor:
         if active is not None and not resuming_canonical_turn:
             if op.queue_if_busy:
                 return None
-            committed = await self._commit_attachments(input_items)
             try:
-                turn_id = await self._turn_control.steer(
+                admission = await self._turn_control.steer(
                     user_id=op.user_id or self.owner_user_id,
                     thread_id=self.session_id,
                     expected_turn_id=active.id,
                     client_user_message_id=op.client_user_message_id,
                     input_items=input_items,
+                    thread_metadata=await self._prepare_thread_runtime_config(op),
+                    prepare_inputs=lambda: self._prepare_input_attachments(input_items),
                 )
-                if turn_id != active.id:
+                if not admission.replayed and admission.turn.id != active.id:
                     raise AssertionError(
                         "steered turn identity changed during admission"
                     )
             except ChatTurnControlError as exc:
-                await self._rollback_attachments(committed)
                 if exc.code == "NO_ACTIVE_TURN" and self.has_active_turn:
                     self._active_turn_finalizing = True
                     return None
                 raise
-            except BaseException:
-                await self._rollback_attachments(committed)
-                raise
-            self._pending_input_activity.set()
-            return turn_id
+            if not admission.replayed:
+                self._pending_input_activity.set()
+            return admission
         if executor_occupied:
             self._active_turn_finalizing = True
             return None
@@ -1189,34 +1208,31 @@ class SessionActor:
         op = replace(op, runtime_metadata=runtime_metadata)
         assert op.run_id is not None
         if op.intent_resume is None:
-            committed = await self._commit_attachments(input_items)
-            try:
-                admission = await self._turn_control.admit_start(
-                    checkpoint=IntentFrontierCheckpoint(
-                        phase="admitted",
-                        run_id=op.run_id,
-                        session_id=self.session_id,
-                        user_id=op.user_id or self.owner_user_id,
-                        actor=op.actor,
-                        query=op.query,
-                        provider=op.provider,
-                        provider_model=op.provider_model,
-                        provider_options=op.provider_options,
-                        runtime_metadata=runtime_metadata,
-                        frontier_index=0,
-                    ),
-                    lease_id=lease_id,
-                    kind=(
-                        "automation"
-                        if op.surface.startswith("automation.")
-                        else "regular"
-                    ),
-                    client_user_message_id=op.client_user_message_id,
-                    input_items=input_items,
-                )
-            except BaseException:
-                await self._rollback_attachments(committed)
-                raise
+            admission = await self._turn_control.admit_start(
+                checkpoint=IntentFrontierCheckpoint(
+                    phase="admitted",
+                    run_id=op.run_id,
+                    session_id=self.session_id,
+                    user_id=op.user_id or self.owner_user_id,
+                    actor=op.actor,
+                    query=op.query,
+                    provider=op.provider,
+                    provider_model=op.provider_model,
+                    provider_options=op.provider_options,
+                    runtime_metadata=runtime_metadata,
+                    frontier_index=0,
+                ),
+                lease_id=lease_id,
+                kind=(
+                    "automation" if op.surface.startswith("automation.") else "regular"
+                ),
+                client_user_message_id=op.client_user_message_id,
+                input_items=input_items,
+                thread_metadata=await self._prepare_thread_runtime_config(op),
+                prepare_inputs=lambda: self._prepare_input_attachments(input_items),
+            )
+            if admission.replayed:
+                return admission
             turn = admission.turn
         else:
             turn = await self._turn_control.active_turn(
@@ -1229,27 +1245,55 @@ class SessionActor:
                     "durable intent has no matching active turn",
                     data={"turnId": op.run_id},
                 )
+            admission = ChatTurnAdmission(turn=turn)
         self._active_run_id = turn.id
         self._active_turn_finalizing = False
         self._active_turn = asyncio.create_task(
             self._run_turn(op),
             name=f"session-turn-{self.session_id}",
         )
-        return turn.id
+        return admission
 
-    async def _steer_turn(self, op: TurnSteerOp) -> str:
+    async def _steer_turn(self, op: TurnSteerOp) -> ChatTurnAdmission:
         self._assert_actor(op.actor)
-        committed = await self._commit_attachments(op.input_items)
-        try:
-            turn_id = await self._turn_control.steer(
-                user_id=op.user_id,
-                thread_id=self.session_id,
-                expected_turn_id=op.expected_turn_id,
-                client_user_message_id=op.client_user_message_id,
-                input_items=op.input_items,
-            )
+        existing = await self._turn_control.input_admission(
+            user_id=op.user_id,
+            thread_id=self.session_id,
+            client_user_message_id=op.client_user_message_id,
+            input_items=op.input_items,
+        )
+        if existing is not None:
+            return existing
+        admission = await self._turn_control.steer(
+            user_id=op.user_id,
+            thread_id=self.session_id,
+            expected_turn_id=op.expected_turn_id,
+            client_user_message_id=op.client_user_message_id,
+            input_items=op.input_items,
+            prepare_inputs=lambda: self._prepare_input_attachments(op.input_items),
+        )
+        if not admission.replayed:
             self._pending_input_activity.set()
-            return turn_id
+        return admission
+
+    @contextlib.asynccontextmanager
+    async def _prepare_input_attachments(self, input_items):
+        """Prepare and compensate under the turn-control admission owner.
+
+        Filesystem workers outlive cancellation of their awaiter. Resolve their
+        preparation before compensation and before releasing the admission lock.
+        Once this context succeeds, a COMMIT transport failure is uncertain:
+        retain the immutable files until the durable receipt can be reconciled.
+        """
+        preparation = asyncio.create_task(self._commit_attachments(input_items))
+        try:
+            committed = await asyncio.shield(preparation)
+        except asyncio.CancelledError:
+            committed = await preparation
+            await self._rollback_attachments(committed)
+            raise
+        try:
+            yield
         except BaseException:
             await self._rollback_attachments(committed)
             raise
@@ -1638,7 +1682,7 @@ class SessionActor:
         while self._deferred_turns and not self._closed:
             deferred = self._deferred_turns.popleft()
             try:
-                turn_id = await self._admit_turn_start_locked(deferred.op)
+                admission = await self._admit_turn_start_locked(deferred.op)
             except ChatTurnControlError as exc:
                 if deferred.completion is not None and not deferred.completion.done():
                     deferred.completion.set_result(SessionSubmissionResult(error=exc))
@@ -1660,18 +1704,65 @@ class SessionActor:
                         )
                     )
                 continue
-            if turn_id is None:
+            if admission is None:
                 self._deferred_turns.appendleft(deferred)
                 return
             if deferred.completion is not None and not deferred.completion.done():
                 deferred.completion.set_result(
                     SessionSubmissionResult(
-                        result={"turn": _codex_turn_start_response(turn_id)}
+                        result={
+                            "turn": admission.turn.wire(),
+                            "replayed": admission.replayed,
+                        }
                     )
                 )
                 if self.has_active_turn:
                     continue
             return
+
+    def _turn_input_runtime(self, *, run_id: str | None, user_id: str | None):
+        """One inbox source shared by normal, intent and permission execution."""
+        recovered_inputs: tuple[PendingTurnInput, ...] = ()
+
+        async def _pending_input_source() -> tuple[PendingTurnInput, ...]:
+            nonlocal recovered_inputs
+            if run_id is None:
+                return ()
+            accepted = await self._turn_control.drain_pending_inputs(
+                user_id=user_id or self.owner_user_id,
+                thread_id=self.session_id,
+                turn_id=run_id,
+            )
+            await self._deliver_records(list(accepted.records))
+            ready = (
+                *recovered_inputs,
+                *tuple(
+                    PendingTurnInput(
+                        client_user_message_id=item.client_user_message_id,
+                        input=item.input,
+                        ordinal=item.ordinal,
+                        item_id=f"{item.turn_id}:user:{item.ordinal}",
+                    )
+                    for item in accepted.inputs
+                ),
+            )
+            recovered_inputs = ()
+            return ready
+
+        async def prepare_resume(payload: dict[str, Any]) -> dict[str, Any]:
+            nonlocal recovered_inputs
+            assert run_id is not None
+            prepared, recovered_inputs = await self._restore_committed_inputs(
+                payload=payload, run_id=run_id, user_id=user_id
+            )
+            return prepared
+
+        return (
+            SignalledPendingTurnInputSource(
+                drain=_pending_input_source, activity=self._pending_input_activity
+            ),
+            prepare_resume,
+        )
 
     def _open_turn_stream(
         self,
@@ -1682,22 +1773,9 @@ class SessionActor:
         sequence_start: int,
         persistence_receipt: InteractionPersistenceReceipt,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
-        async def _pending_input_source() -> tuple[PendingTurnInput, ...]:
-            if op.run_id is None:
-                return ()
-            accepted = await self._turn_control.drain_pending_inputs(
-                user_id=op.user_id or self.owner_user_id,
-                thread_id=self.session_id,
-                turn_id=op.run_id,
-            )
-            await self._deliver_records(list(accepted.records))
-            return tuple(
-                PendingTurnInput(
-                    client_user_message_id=item.client_user_message_id,
-                    input=item.input,
-                )
-                for item in accepted.inputs
-            )
+        input_source, prepare_resume = self._turn_input_runtime(
+            run_id=op.run_id, user_id=op.user_id
+        )
 
         common = {
             "provider": op.provider,
@@ -1717,28 +1795,97 @@ class SessionActor:
             "_sequence_start": sequence_start,
             "_persistence_receipt": persistence_receipt,
             "_pending_input_source": (
-                SignalledPendingTurnInputSource(
-                    drain=_pending_input_source, activity=self._pending_input_activity
-                )
-                if not op.surface.startswith("automation.")
-                else None
+                input_source if not op.surface.startswith("automation.") else None
             ),
         }
         if op.intent_resume is not None:
-            return self._coordinator.stream(
-                query=op.query,
-                session_id=self.session_id,
-                mentions=[dict(m) for m in op.mentions],
-                _surface=op.surface,
-                _intent_resume=op.intent_resume,
-                **common,
-            )
+
+            async def recover():
+                payload = await prepare_resume(op.intent_resume)
+                async for event in self._coordinator.stream(
+                    query=op.query,
+                    session_id=self.session_id,
+                    mentions=[dict(m) for m in op.mentions],
+                    _surface=op.surface,
+                    _intent_resume=payload,
+                    **common,
+                ):
+                    yield event
+
+            return recover()
         return self._coordinator.stream(
             query=op.query,
             session_id=self.session_id,
             mentions=[dict(m) for m in op.mentions],
             _surface=op.surface,
             **common,
+        )
+
+    async def _restore_committed_inputs(
+        self, *, payload: dict[str, Any], run_id: str, user_id: str | None = None
+    ) -> tuple[dict[str, Any], tuple[PendingTurnInput, ...]]:
+        """Reconcile the saved consumption cursor with the canonical input inbox."""
+        payload = dict(payload)
+        committed = await self._turn_control.committed_inputs(
+            user_id=user_id or self.owner_user_id,
+            thread_id=self.session_id,
+            turn_id=run_id,
+        )
+        steers = tuple(item for item in committed if item.ordinal > 0)
+        state = ResponsesLoopState.from_payload(payload.get("loop_state"))
+        consumed = state.consumed_input_ordinal if state is not None else 0
+        if consumed is None:
+            client_id_counts = Counter(item.client_user_message_id for item in steers)
+            represented_ids = {
+                item.item_id
+                for item in state.response_items
+                if getattr(item, "item_id", None)
+            }
+            represented_client_ids = {
+                item.client_user_message_id
+                for item in state.response_items
+                if getattr(item, "client_user_message_id", None)
+            }
+            consumed = 0
+            unseen = False
+            for item in steers:
+                represented = (
+                    f"{item.turn_id}:user:{item.ordinal}" in represented_ids
+                    or (
+                        item.client_user_message_id is not None
+                        and client_id_counts[item.client_user_message_id] == 1
+                        and item.client_user_message_id in represented_client_ids
+                    )
+                )
+                if represented and not unseen:
+                    consumed = item.ordinal
+                    continue
+                # An old compacted projection can omit already-consumed inputs;
+                # an anonymous old message cannot be matched by identity at all.
+                if (
+                    represented
+                    or state.compaction_count
+                    or item.client_user_message_id is None
+                    or client_id_counts[item.client_user_message_id] != 1
+                ):
+                    raise ChatTurnControlError(
+                        "LEGACY_INPUT_CONSUMPTION_UNKNOWN",
+                        "This saved turn cannot safely restore earlier inputs. "
+                        "Its history is retained; start a new turn to continue.",
+                    )
+                unseen = True
+            payload["loop_state"] = state.updated(
+                consumed_input_ordinal=consumed
+            ).to_payload()
+        return payload, tuple(
+            PendingTurnInput(
+                client_user_message_id=item.client_user_message_id,
+                input=item.input,
+                ordinal=item.ordinal,
+                item_id=f"{item.turn_id}:user:{item.ordinal}",
+            )
+            for item in steers
+            if item.ordinal > consumed
         )
 
     def _completed_response_items(
@@ -2056,7 +2203,7 @@ class SessionActor:
         for subscriber in tuple(self._subscribers):
             try:
                 subscriber.resolve_interrupts(turn_id)
-            except Exception:
+            except SessionSubscriberClosed:
                 self._subscribers.discard(subscriber)
 
     async def _repair_interrupted_tool_permissions(
@@ -2364,6 +2511,9 @@ class SessionActor:
                     actor=op.actor,
                 ),
             ):
+                input_source, prepare_resume = self._turn_input_runtime(
+                    run_id=run_id, user_id=owner_id
+                )
                 stream = self._coordinator.resolve_tool_permission_stream(
                     session_id=self.session_id,
                     call_id=op.call_id,
@@ -2372,8 +2522,11 @@ class SessionActor:
                     user_id=op.user_id,
                     answers=op.answers,
                     _intent_lease_id=intent_lease_id,
+                    _intent_frontier_index=intent_claim.checkpoint.frontier_index,
                     _sequence_start=turn_seq,
                     _persistence_receipt=persistence_receipt,
+                    _pending_input_source=input_source,
+                    _prepare_input_resume=prepare_resume,
                     _resolution_already_published=(
                         await self._has_persisted_tool_permission_resolution(op.call_id)
                     ),
@@ -2805,7 +2958,7 @@ class SessionActor:
         for subscriber in tuple(self._subscribers):
             try:
                 subscriber.put(message)
-            except Exception:
+            except SessionSubscriberClosed:
                 self._subscribers.discard(subscriber)
 
     async def _emit_synthetic_terminal(
@@ -3987,6 +4140,7 @@ __all__ = [
     "SessionManager",
     "SessionOp",
     "SessionSubscriber",
+    "SessionSubscriberClosed",
     "ThreadForkOp",
     "ToolPermissionOp",
     "TurnInterruptOp",

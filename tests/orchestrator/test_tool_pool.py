@@ -111,7 +111,9 @@ def test_prepared_provider_tools_reuse_wire_contract_and_refresh_discovery(
         is prepared.projection
     )
     expanded = snapshot.prepared_provider_tools((deferred.tool_ref,))
-    assert projection.call_count == 1
+    # One new capability is sized for admission, then the selected set is
+    # projected together (providers can wrap the set in a shared namespace).
+    assert projection.call_count == 2
     assert {item["name"] for item in expanded} == {"balance_read", "history_read"}
     assert {item["name"] for item in prepared} == {"balance_read"}
     assert expanded.schema_bytes > prepared.schema_bytes

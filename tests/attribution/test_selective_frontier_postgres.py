@@ -13,6 +13,7 @@ from vestry.attribution.references import ReplayEvidenceRequest, ReplayEvidenceS
 from vestry.attribution.run import AttributionRun
 from vestry.infrastructure.runtime_store.attribution_records import (
     RECORD_KINDS,
+    _ensure_record_index,
     _replay_closure_query,
     _replay_records_query,
     append_snapshot,
@@ -115,6 +116,21 @@ async def test_selective_replay_matches_full_for_refs_formula_aliases_and_densit
         {"references": [native + "#/rows/0/total"]},
         {"references": [native + "#/row_count"]},
         {"references": [handle.model_reference]},
+        {
+            "references": [
+                handle.model_reference,
+                "v..",
+                "vNNN",
+                "v" + "9" * 5000,
+                f"v{1 << 80}",
+            ]
+        },
+        {
+            "references": [
+                native + "#/rows/" + "9" * 5000 + "/total",
+                handle.model_reference,
+            ]
+        },
         {"aliases": [handle.alias]},
         {"ids": [formula.output_evidence_id]},
         {"query": leaf.evidence_id},
@@ -356,9 +372,11 @@ async def test_index_backfill_preserves_ordinals_and_validation_boundary(connect
     await conn.execute("""UPDATE rag_attribution_records
         SET payload=jsonb_set(payload,'{confidence}','2')
         WHERE kind='evidence' AND ordinal=0""")
-    # Startup indexes identities/dependencies. It must not validate/rewrite
-    # archived proof or renumber a surviving record across a historical gap.
+    # Startup installs only schema. Requested projection must not validate or
+    # rewrite archived proof, or renumber records across a historical gap.
     await create_attribution_records(conn)
+    assert await conn.fetchval("SELECT count(*) FROM rag_attribution_record_index") == 0
+    await _ensure_record_index(conn, (snapshot_frontier(original),), user_id="owner")
     assert (
         await conn.fetchval("""SELECT record_key FROM rag_attribution_record_index
         WHERE kind='evidence' AND ordinal=3""")

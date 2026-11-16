@@ -24,7 +24,7 @@ from sentry_sdk.tracing import Span
 
 from vestry.attribution.contracts import AttributionRunSnapshot, SuggestedAction
 from vestry.attribution.references import (
-    MODEL_EVIDENCE_REFERENCE_RE,
+    is_model_evidence_reference,
 )
 from vestry.infrastructure.clients.provider_retry import ProviderRetryPolicy
 from vestry.infrastructure.clients.responses_types import (
@@ -108,8 +108,10 @@ from vestry.runtime.durable_intent import (
 from vestry.runtime.loop.assistant_text import AssistantTextProjection
 from vestry.runtime.loop.compaction import (
     estimate_provider_input_budget,
+    estimate_provider_request_overhead,
     is_context_window_exceeded,
 )
+from vestry.runtime.loop.context_assembly import ContextBudget
 from vestry.runtime.loop.evidence_catalog import (
     evidence_ids_referenced_by_provider_input,
 )
@@ -906,9 +908,23 @@ class ModelToolLoop:
                 raise RuntimeError(
                     "Tool snapshot has wire declarations without provider request tools"
                 )
+            self._tool_runtime_state.provider_exposed_tool_refs = frozenset(
+                tool.tool_ref
+                for declaration in prepared
+                if isinstance(declaration.get("name"), str)
+                and (tool := self._execution_snapshot.get_tool_def(declaration["name"]))
+                is not None
+            )
             self._prepared_tools = prepared
             self._prepared_tools_key = key
         return self._prepared_tools
+
+    def request_overhead(
+        self, *, text: Mapping[str, Any] | None = None, tool_choice: Any | None = None
+    ) -> ContextBudget:
+        return estimate_provider_request_overhead(
+            self._resolved_tools(), text, tool_choice=tool_choice
+        )
 
     def _record_discovery_grants(
         self,
@@ -1174,9 +1190,7 @@ class ModelToolLoop:
                 "summary": "Tool result fetch failed: missing reference_id.",
             }
         reference_id = reference_id.strip()
-        if reference_id.startswith("e_") or MODEL_EVIDENCE_REFERENCE_RE.fullmatch(
-            reference_id
-        ):
+        if reference_id.startswith("e_") or is_model_evidence_reference(reference_id):
             return {
                 "error": True,
                 "error_code": "evidence_ref_is_not_tool_result_reference",
@@ -1309,6 +1323,9 @@ class ModelToolLoop:
         previous_response_id: str | None = None,
         continuation_state: dict[str, Any] | None = None,
         resume_state: Mapping[str, Any] | None = None,
+        full_context_replay: bool = False,
+        resume_frontier_index: int | None = None,
+        recovering_admission: bool = False,
         restored_tool_results: Sequence[SchedulerToolResult] = (),
         frontier_checkpoint_sink: FrontierCheckpointSink | None = None,
         frontier_guard: FrontierGuard | None = None,
@@ -1433,6 +1450,11 @@ class ModelToolLoop:
         turn_index = (
             restored_loop_state.turn_index if restored_loop_state is not None else 0
         )
+        # A restored context replacement is a new durable revision even when it
+        # does not perform a provider turn. Keep the CAS cursor independent.
+        frontier_index = (
+            resume_frontier_index if resume_frontier_index is not None else 0
+        )
         compaction_count = (
             restored_loop_state.compaction_count
             if restored_loop_state is not None
@@ -1459,11 +1481,19 @@ class ModelToolLoop:
             compaction_prefill = CompactionPrefill(
                 source="estimated",
                 input_tokens=estimate_provider_input_budget(
-                    compaction_initial_input
+                    compaction_initial_input,
+                    request_overhead=self.request_overhead(
+                        text=text, tool_choice=tool_choice
+                    ),
                 ).estimated_tokens,
             )
         empty_response_count = (
             restored_loop_state.empty_response_count if restored_loop_state else 0
+        )
+        consumed_input_ordinal = (
+            restored_loop_state.consumed_input_ordinal
+            if restored_loop_state is not None
+            else 0
         )
         final_response_identity: dict[str, Any] | None = None
 
@@ -1472,6 +1502,7 @@ class ModelToolLoop:
             provider_turn: int,
         ) -> list[ModelResponseItem]:
             nonlocal empty_response_count
+            nonlocal consumed_input_ordinal
             if pending_input_source is None:
                 return []
             accepted = await pending_input_source()
@@ -1504,9 +1535,14 @@ class ModelToolLoop:
                         content=content,
                         run_id=rollout_scope,
                         client_user_message_id=pending.client_user_message_id,
+                        item_id=pending.item_id,
                         provider_turn=provider_turn,
                     )
                 )
+                if pending.ordinal is not None:
+                    consumed_input_ordinal = max(
+                        consumed_input_ordinal or 0, pending.ordinal
+                    )
             if accepted_items:
                 empty_response_count = 0
             return accepted_items
@@ -1525,6 +1561,7 @@ class ModelToolLoop:
                 response_items=tuple(rollout_response_items),
                 empty_response_count=empty_response_count,
                 visible_evidence_ids=tuple(sorted(visible_evidence_ids)),
+                consumed_input_ordinal=consumed_input_ordinal,
             )
 
         def _reset_recorded_item_ids() -> None:
@@ -1565,6 +1602,8 @@ class ModelToolLoop:
             allow_compaction: bool = True,
             accepted_input: Sequence[ModelResponseItem] = (),
             accept_response: bool = True,
+            resuming: bool = False,
+            replayed_input_count: int = 0,
         ) -> tuple[
             list[dict[str, Any]],
             str | None,
@@ -1575,6 +1614,7 @@ class ModelToolLoop:
             nonlocal compaction_count, compaction_initial_input
             nonlocal compaction_prefill, rollout_response_items
             nonlocal first_compaction_window_id, current_compaction_window_id
+            nonlocal frontier_index
             # Commit each accepted message once with its original identity.
             # Its wire projection is only the pending suffix of this frontier.
             rollout_response_items.extend(accepted_input)
@@ -1626,8 +1666,16 @@ class ModelToolLoop:
                 and not isinstance(completed.active_context_tokens, bool)
                 else reported_prompt_tokens + reported_output_tokens
             )
+            next_request_overhead = self.request_overhead(
+                text=text, tool_choice=tool_choice
+            )
             reported_active_context_tokens = (
-                max(0, server_active_context_tokens)
+                max(
+                    0,
+                    server_active_context_tokens
+                    + next_request_overhead.estimated_tokens
+                    - request_overhead.estimated_tokens,
+                )
                 + estimate_provider_input_budget(next_input).estimated_tokens
                 if has_reported_prompt_tokens and accept_response
                 else None
@@ -1643,21 +1691,23 @@ class ModelToolLoop:
                     input_tokens=reported_prompt_tokens,
                 )
             state = IntentFrontierState(
-                frontier_index=next_turn_index,
+                frontier_index=frontier_index + 1,
                 provider_model=active_model,
                 previous_response_id=previous_response_id,
                 continuation_state=continuation,
                 next_input=[dict(item) for item in next_input],
-                loop_state=_loop_state_payload(next_turn_index=next_turn_index),
-                tool_snapshot_id=self._execution_snapshot.snapshot_id,
-                resume_contract_id=(
-                    self._execution_snapshot.resume_contract_id
+                loop_state=_loop_state_payload(
+                    next_turn_index=next_turn_index,
                 ),
+                tool_snapshot_id=self._execution_snapshot.snapshot_id,
+                resume_contract_id=(self._execution_snapshot.resume_contract_id),
                 tool_pool_request=tool_pool_request_payload(
                     self._execution_snapshot.request
                 ),
                 active_context_tokens=reported_active_context_tokens,
                 recorded_next_input_count=len(accepted_input),
+                replayed_next_input_count=replayed_input_count,
+                request_overhead=next_request_overhead,
             )
             if frontier_compactor is not None and allow_compaction:
                 compacted = await frontier_compactor(state)
@@ -1681,12 +1731,14 @@ class ModelToolLoop:
                         input_tokens=compacted.prefill_input_tokens,
                     )
                     state = IntentFrontierState(
-                        frontier_index=next_turn_index,
+                        frontier_index=state.frontier_index,
                         provider_model=active_model,
                         previous_response_id=None,
                         continuation_state=None,
                         next_input=next_input,
-                        loop_state=_loop_state_payload(next_turn_index=next_turn_index),
+                        loop_state=_loop_state_payload(
+                            next_turn_index=next_turn_index,
+                        ),
                         tool_snapshot_id=self._execution_snapshot.snapshot_id,
                         resume_contract_id=(
                             self._execution_snapshot.resume_contract_id
@@ -1697,9 +1749,14 @@ class ModelToolLoop:
                         active_context_tokens=None,
                         compacted=True,
                         compaction_checkpoint=compacted.checkpoint,
+                        request_overhead=self.request_overhead(
+                            text=text, tool_choice=tool_choice
+                        ),
                     )
-            if frontier_checkpoint_sink is not None:
-                await frontier_checkpoint_sink(state)
+            if not resuming or state.compacted:
+                if frontier_checkpoint_sink is not None:
+                    await frontier_checkpoint_sink(state)
+                frontier_index = state.frontier_index
             return next_input, previous_response_id, continuation
 
         async def _recover_no_provider_output(
@@ -1751,6 +1808,9 @@ class ModelToolLoop:
                     "Provider repeatedly returned no complete action or answer"
                 )
 
+        replayed_input_count = (
+            len(_provider_input_items(current_input)) if full_context_replay else 0
+        )
         if restored_loop_state is not None:
             for event in restored_tool_results:
                 if frontier_guard is not None:
@@ -1781,15 +1841,34 @@ class ModelToolLoop:
                 ]
 
         if restored_loop_state is not None:
+            if frontier_guard is not None:
+                await frontier_guard()
             restored_input = await _drain_pending_turn_input(provider_turn=turn_index)
-            rollout_response_items.extend(restored_input)
+            # Re-admit the restored request through the same budget owner before
+            # dispatch. The saved full replacement is distinct from a pending
+            # continuation suffix; neither is reconstructed by text matching.
+            (
+                current_input,
+                current_previous_response_id,
+                current_continuation_state,
+            ) = await _commit_frontier(
+                completed=None,
+                next_input=_provider_input_items(current_input),
+                next_turn_index=turn_index,
+                accepted_input=restored_input,
+                accept_response=False,
+                resuming=True,
+                replayed_input_count=replayed_input_count,
+                allow_compaction=self._tool_runtime_state.final_answer_markdown is None,
+            )
+        elif recovering_admission:
+            # An admission checkpoint may precede the first saved frontier.
+            # Its committed inbox inputs still precede the recovered first call.
+            accepted = await _drain_pending_turn_input(provider_turn=turn_index)
+            rollout_response_items.extend(accepted)
             current_input = [
                 *_provider_input_items(current_input),
-                *provider_input_from_response_items(
-                    restored_input,
-                    provider=self._execution_snapshot.request.provider
-                    or (metadata or {}).get("provider"),
-                ),
+                *provider_input_from_response_items(accepted),
             ]
 
         while True:
@@ -1837,6 +1916,9 @@ class ModelToolLoop:
             )
 
             resolved_tools = self._resolved_tools()
+            request_overhead = estimate_provider_request_overhead(
+                resolved_tools, text, tool_choice=tool_choice
+            )
             caller_disabled_tools = (
                 isinstance(tool_choice, str) and tool_choice.strip().lower() == "none"
             )
@@ -2494,7 +2576,7 @@ class ModelToolLoop:
                                     retry_of_attempt_id = attempt_id
                                     candidate_index += 1
                                     attempt = 1
-                                    logger.warning(
+                                    logger.info(
                                         "responses_provider_model_fallback",
                                         run_id=latency_run_id_for_turn,
                                         provider=(
@@ -2509,7 +2591,7 @@ class ModelToolLoop:
                                     continue
                                 await event_queue.put(("provider_failed", exc))
                                 return
-                            logger.warning(
+                            logger.info(
                                 "responses_provider_retry",
                                 run_id=latency_run_id_for_turn,
                                 provider=request_provider_for_turn or "unknown",

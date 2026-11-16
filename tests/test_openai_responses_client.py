@@ -108,6 +108,86 @@ async def test_background_rate_limit_recovers_without_duplicate_usage():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("status", [401, 429, 503])
+async def test_recovered_http_rejection_does_not_open_sentry_issue(monkeypatch, status):
+    import sentry_sdk
+    import structlog
+    from sentry_sdk.integrations.logging import LoggingIntegration
+    from sentry_sdk.transport import Transport
+
+    from vestry.logging import _wrap_for_formatter
+
+    envelopes = []
+    requests = []
+
+    class MemoryTransport(Transport):
+        def capture_envelope(self, envelope):
+            envelopes.append(envelope)
+
+    logger = logging.getLogger(native.__name__)
+    logger.setLevel(logging.INFO)
+    monkeypatch.setattr(
+        native,
+        "logger",
+        structlog.wrap_logger(logger, processors=[_wrap_for_formatter]),
+    )
+    monkeypatch.setattr(
+        native.chatgpt_auth, "scoped_profile", lambda: ("owner", "profile")
+    )
+    refresh = AsyncMock(side_effect=["old", "new"])
+    monkeypatch.setattr(native.chatgpt_auth, "access_token", refresh)
+
+    def transport(request):
+        requests.append(request)
+        if len(requests) == 1:
+            return httpx.Response(
+                status,
+                headers={"Retry-After": "0"},
+                json={
+                    "error": {
+                        "code": "rate_limit_exceeded"
+                        if status == 429
+                        else "unavailable"
+                    }
+                },
+            )
+        if status == 401:
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                stream=Fragments([terminal()]),
+            )
+        return httpx.Response(200, json=response())
+
+    adapter = client(transport, provider="chatgpt" if status == 401 else "openai")
+    try:
+        with sentry_sdk.init(
+            dsn="https://public@example.com/1",
+            transport=MemoryTransport,
+            default_integrations=False,
+            integrations=[LoggingIntegration(event_level=logging.WARNING)],
+            send_client_reports=False,
+        ):
+            result = await adapter.create(model=MODEL, input="Synthetic probe")
+            assert result["status"] == "completed"
+            breadcrumbs = sentry_sdk.get_isolation_scope()._breadcrumbs
+            assert any("openai_request_rejected" in str(crumb) for crumb in breadcrumbs)
+            sentry_sdk.flush()
+        assert not [
+            item
+            for envelope in envelopes
+            for item in envelope.items
+            if item.headers["type"] == "event"
+        ]
+        assert len(requests) == 2
+        native.record_ai_usage.assert_awaited_once()
+        if status == 401:
+            refresh.assert_awaited_with("owner", "profile", rejected_token="old")
+    finally:
+        await adapter.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("code", ["insufficient_quota", "billing_hard_limit_reached"])
 async def test_platform_quota_429_does_not_retry(code):
     calls = []

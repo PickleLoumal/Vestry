@@ -97,7 +97,6 @@ describe('CategoryMatrixTable', () => {
       <CategoryMatrixTable
         reportingCurrency="HKD"
         data={buildData()}
-        reportingCurrency="HKD"
         isLoading={false}
         isError={false}
         selectedCell={null}
@@ -127,7 +126,6 @@ describe('CategoryMatrixTable', () => {
       <CategoryMatrixTable
         reportingCurrency="HKD"
         data={buildData()}
-        reportingCurrency="HKD"
         isLoading={false}
         isError={false}
         selectedCell={null}
@@ -146,7 +144,6 @@ describe('CategoryMatrixTable', () => {
       <CategoryMatrixTable
         reportingCurrency="HKD"
         data={buildData()}
-        reportingCurrency="HKD"
         isLoading={false}
         isError={false}
         selectedCell={null}
@@ -166,7 +163,6 @@ describe('CategoryMatrixTable', () => {
       <CategoryMatrixTable
         reportingCurrency="HKD"
         data={buildData()}
-        reportingCurrency="HKD"
         isLoading={false}
         isError={false}
         selectedCell={null}
@@ -185,7 +181,6 @@ describe('CategoryMatrixTable', () => {
       <CategoryMatrixTable
         reportingCurrency="HKD"
         data={buildData()}
-        reportingCurrency="HKD"
         isLoading={false}
         isError={false}
         selectedCell={null}
@@ -242,7 +237,6 @@ describe('CategoryMatrixTable', () => {
       <CategoryMatrixTable
         reportingCurrency="HKD"
         data={null}
-        reportingCurrency="HKD"
         isLoading={false}
         isError
         selectedCell={null}

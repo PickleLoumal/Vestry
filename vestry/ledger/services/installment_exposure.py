@@ -10,13 +10,17 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import or_, select
+from sqlalchemy import String, cast, func, or_, select
 
 from vestry.application.services.installment_policy import (
     persisted_installment_schedule,
 )
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import quantize_currency_amount
+from vestry.ledger.installment_postings import (
+    conversion_occurrence,
+    installment_postings,
+)
 from vestry.ledger.models import (
     CurrentTransactionModel,
     InstallmentModel,
@@ -98,33 +102,15 @@ async def load_active_installment_exposures(
     account_ids: set[uuid.UUID] | None = None,
     as_of: date | None = None,
 ) -> list[InstallmentExposure]:
-    if as_of is not None:
-        return (
-            await load_installment_exposure_series(
-                session=session,
-                ledger_id=ledger_id,
-                account_ids=account_ids,
-                as_of_dates=(as_of,),
-            )
-        )[as_of]
-
-    stmt = select(InstallmentModel).where(InstallmentModel.ledger_id == ledger_id)
-    stmt = stmt.where(
-        InstallmentModel.status == "active",
-        InstallmentModel.installments_paid < InstallmentModel.installments_total,
-    )
-    if account_ids is not None:
-        if not account_ids:
-            return []
-        stmt = stmt.where(InstallmentModel.account_id.in_(account_ids))
-
-    rows = (await session.execute(stmt)).scalars().all()
-    exposures: list[InstallmentExposure] = []
-    for row in rows:
-        exposure = _exposure_from_row(row)
-        if exposure is not None:
-            exposures.append(exposure)
-    return exposures
+    day = as_of or ledger_business_date()
+    return (
+        await load_installment_exposure_series(
+            session=session,
+            ledger_id=ledger_id,
+            account_ids=account_ids,
+            as_of_dates=(day,),
+        )
+    )[day]
 
 
 async def load_installment_exposure_series(
@@ -165,14 +151,35 @@ async def load_installment_exposure_series(
 
 
 async def _load_installment_exposure_series(*, session, ledger_id, account_ids, dates):
-    stmt = select(InstallmentModel).where(
-        InstallmentModel.ledger_id == ledger_id,
-        InstallmentModel.status.in_(("active", "completed")),
-        InstallmentModel.start_date <= dates[-1],
+    postings = installment_postings(ledger_id).subquery()
+    conversions = (
+        select(
+            postings.c.installment_id,
+            func.min(postings.c.posted_on).label("effective_date"),
+        )
+        .where(conversion_occurrence(postings.c.installment_id, postings.c.occurrence))
+        .group_by(postings.c.installment_id)
+        .subquery()
+    )
+    effective_date = func.coalesce(
+        conversions.c.effective_date, InstallmentModel.start_date
+    )
+    stmt = (
+        select(InstallmentModel, effective_date)
+        .outerjoin(
+            conversions,
+            conversions.c.installment_id == cast(InstallmentModel.id, String),
+        )
+        .where(
+            InstallmentModel.ledger_id == ledger_id,
+            InstallmentModel.status.in_(("active", "completed")),
+            effective_date <= dates[-1],
+        )
     )
     if account_ids is not None:
         stmt = stmt.where(InstallmentModel.account_id.in_(account_ids))
-    rows = (await session.execute(stmt)).scalars().all()
+    plans = (await session.execute(stmt)).all()
+    rows = [row for row, _effective_date in plans]
     if not rows:
         return {as_of: [] for as_of in dates}
 
@@ -255,8 +262,8 @@ async def _load_installment_exposure_series(*, session, ledger_id, account_ids, 
     result: dict[date, list[InstallmentExposure]] = {}
     for as_of in dates:
         as_of_exposures: list[InstallmentExposure] = []
-        for row in rows:
-            if row.start_date > as_of:
+        for row, activated_on in plans:
+            if activated_on > as_of:
                 continue
             history_available = not initial_progress[
                 row.id

@@ -5,6 +5,7 @@ from functools import cached_property
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from jsonpointer import JsonPointer, JsonPointerException
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -533,6 +534,10 @@ def validate_bundle(value):
     return ResultBundle.model_validate(value).model_dump(mode="json", exclude_none=True)
 
 
+class CommandInputError(ValueError):
+    """A command name or source binding needs correction before execution."""
+
+
 class Write(Contract):
     """One domain command; its rows form one transaction at the domain owner."""
 
@@ -553,17 +558,17 @@ class Write(Contract):
         """Bind source operands and decode the command once at either transport."""
         from copy import deepcopy
 
-        values = deepcopy(self.parameters)
+        values = deepcopy(self.parameters) if self.bindings else self.parameters
+        if self.bindings and resolve_reference is None:
+            raise CommandInputError("VQL bindings require an owned source resolver")
         for pointer, reference in self.bindings.items():
-            parts = [
-                part.replace("~1", "/").replace("~0", "~")
-                for part in pointer.split("/")[1:]
-            ]
-            parent = values
-            for part in parts[:-1]:
-                parent = parent[int(part)] if isinstance(parent, list) else parent[part]
-            key = int(parts[-1]) if isinstance(parent, list) else parts[-1]
-            parent[key] = resolve_reference(reference)
+            value = resolve_reference(reference)
+            try:
+                JsonPointer(pointer).set(values, value)
+            except JsonPointerException as exc:
+                raise CommandInputError(
+                    f"Invalid binding target {pointer!r} within VQL parameters"
+                ) from exc
         return decode_parameters(model, values)
 
 

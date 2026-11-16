@@ -339,6 +339,11 @@ export default function ChatPage({
     loadOlderHistory,
     input,
     setInput,
+    images,
+    setImages,
+    files,
+    setFiles,
+    composerDraftKey,
     mentions,
     setMentions,
     modelPreference,
@@ -360,6 +365,7 @@ export default function ChatPage({
     handleSteerQueuedTurn,
     handleRetryQueuedTurn,
     handleResumeQueuedTurns,
+    handleCheckSubmissionStatus,
     handleReorderQueuedTurns,
     handleDeleteQueuedTurn,
     handleEditQueuedTurn,
@@ -414,15 +420,16 @@ export default function ChatPage({
       const financialMissionIntent: FinancialMissionIntent | undefined =
         missionsEnabled && missionArmed ? { mode: 'required' } : undefined
 
-      setAppliedSuggestedTask(null)
-      setMissionArmed(false)
-      await handleSend({
+      const accepted = await handleSend({
         query,
         mentions: payload?.mentions ?? mentions,
         images: payload?.images ?? [],
         files: payload?.files ?? [],
         ...(financialMissionIntent ? { financialMissionIntent } : {}),
       })
+      if (!accepted) return
+      setAppliedSuggestedTask(null)
+      setMissionArmed(false)
       if (selectedTask && query === selectedTask.prompt) {
         void consumeSuggestedPrompt(selectedTask).catch(() => {
           // Sending succeeded; a feedback failure must never resend the turn.
@@ -949,7 +956,7 @@ export default function ChatPage({
   ])
   const handleTranscriptScroll = useCallback(
     (event: React.UIEvent<HTMLDivElement>) => {
-      handleScroll(event)
+      handleScroll()
       if (event.currentTarget.scrollTop < 240 && !historyPagination.error) loadPreviousPage()
     },
     [handleScroll, loadPreviousPage, historyPagination.error]
@@ -1100,6 +1107,11 @@ export default function ChatPage({
             approvalModeControl={<ChatApprovalModeControl />}
             dropOverlayContainer={dropOverlayContainer}
             sessionId={sessionId}
+            images={images}
+            setImages={setImages}
+            files={files}
+            setFiles={setFiles}
+            draftKey={composerDraftKey}
             input={input}
             setInput={setInput}
             mentions={mentions}
@@ -1112,6 +1124,7 @@ export default function ChatPage({
             onSteerQueuedTurn={handleSteerQueuedTurn}
             onRetryQueuedTurn={handleRetryQueuedTurn}
             onResumeQueuedTurns={handleResumeQueuedTurns}
+            onCheckSubmissionStatus={handleCheckSubmissionStatus}
             onReorderQueuedTurns={handleReorderQueuedTurns}
             onDeleteQueuedTurn={handleDeleteQueuedTurn}
             onEditQueuedTurn={handleEditQueuedTurn}

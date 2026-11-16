@@ -228,7 +228,7 @@ async def test_background_admission_uses_owner_active_turns_across_threads() -> 
 
 
 @pytest.mark.asyncio
-async def test_start_commits_each_user_item_without_client_id_deduplication() -> None:
+async def test_start_rejects_client_id_reuse_for_different_input() -> None:
     event_store = _EventStore()
     control = _control(event_store)
     first = await _start(
@@ -241,15 +241,14 @@ async def test_start_commits_each_user_item_without_client_id_deduplication() ->
         items=(),
         terminal=_completed(first.id),
     )
-    await _start(control, "turn-second", client_id="same-client-id", text="second")
+    with pytest.raises(ChatTurnControlError) as conflict:
+        await _start(control, "turn-second", client_id="same-client-id", text="second")
+    assert conflict.value.code == "CLIENT_MESSAGE_CONFLICT"
 
     published_text = [
         call["items"][0]["content"][0]["text"] for call in event_store.thread_items
     ]
-    assert published_text == [
-        "first",
-        "second",
-    ]
+    assert published_text == ["first"]
 
 
 @pytest.mark.asyncio
@@ -282,8 +281,7 @@ async def test_steer_remains_open_after_an_empty_drain_until_terminal_commit() -
             client_user_message_id="message-3",
             input_items=({"type": "text", "text": "稍后的补充"},),
         )
-        == turn.id
-    )
+    ).turn.id == turn.id
 
 
 @pytest.mark.asyncio
@@ -340,6 +338,53 @@ async def test_fork_before_turn_snapshots_ancestors_into_a_new_linear_thread() -
         root.id,
         original.id,
     )
+
+
+@pytest.mark.asyncio
+async def test_fork_answer_delivery_scope_preserves_immutable_origin_and_tenant() -> None:
+    from dataclasses import replace
+    from vestry.runtime.chat_protocol import protocol_record_notification
+
+    control = _control()
+    root = await _start(control, "turn-root", text="root")
+    terminal = _completed(root.id)
+    await control.commit_terminal(
+        user_id="user-1", thread_id="thread-1", turn_id=root.id,
+        items=(), terminal=terminal,
+    )
+    payload = {
+        "run_id": root.id, "sequence": 1, "node": None,
+        "document": terminal.output.document.model_dump(mode="json"),
+        "attribution": terminal.output.attribution.model_dump(mode="json"),
+        "final_response_identity": terminal.final_response_identity.model_dump(mode="json"),
+    }
+    original = await control.append_protocol_records(
+        user_id="user-1", thread_id="thread-1", turn_id=root.id,
+        records=(ChatProtocolRecordWrite(
+            "legacy-answer", 1, "sidecar",
+            {"method": "vestry/answer/document", "params": payload},
+        ),),
+    )
+    for source, child in (("thread-1", "fork"), ("fork", "grandchild")):
+        await control.fork_thread(
+            user_id="user-1", source_thread_id=source, new_thread_id=child,
+            metadata={}, last_turn_id=None, before_turn_id=None,
+        )
+        copied = await control.protocol_records(user_id="user-1", thread_id=child)
+        record = next(r for r in copied if r.source_key == "legacy-answer")
+        assert record.payload == original[0].payload
+        wire = protocol_record_notification(record)
+        assert wire["scope"] == {"threadId": child, "turnId": root.id}
+        assert wire["params"]["attribution"] == payload["attribution"]
+        assert wire["params"]["document"] == payload["document"]
+        assert not await control.protocol_records(user_id="other", thread_id=child)
+    with pytest.raises(ChatTurnControlError, match="owning turn"):
+        protocol_record_notification(replace(original[0], turn_id="unrelated-turn"))
+    with pytest.raises(ChatTurnControlError, match="no rollout"):
+        await control.fork_thread(
+            user_id="other", source_thread_id="thread-1", new_thread_id="stolen",
+            metadata={}, last_turn_id=None, before_turn_id=None,
+        )
 
 
 @pytest.mark.asyncio

@@ -1,4 +1,4 @@
-"""Persist first-error claims; repeated attempts never become new Sentry events."""
+"""Persist diagnostic samples; session outage claims share their recovery scope."""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ from contextlib import suppress
 from pathlib import Path
 
 from sentry_sdk.transport import HttpTransport
+
+SESSION_RECOVERY_FAMILIES = {"chat_ws_disconnected", "ws_session_bootstrap_failed"}
 
 
 def _hash(value):
@@ -39,6 +41,12 @@ def failure_identity(event, hint):
         or (event.get("logentry") or {}).get("message")
         or "exception"
     )
+    session_id = (
+        log.get("session_id")
+        or identity.get("session_id")
+        or tags.get("session_id")
+    )
+    scope = _hash(session_id)
     validation = []
     for _, exc in chain:
         if callable(getattr(exc, "errors", None)):
@@ -87,14 +95,15 @@ def failure_identity(event, hint):
                 or log.get("event")
                 or (event.get("logentry") or {}).get("message")
                 or (event.get("logentry") or {}).get("formatted"),
+                *(
+                    [scope]
+                    if session_id is not None and family in SESSION_RECOVERY_FAMILIES
+                    else []
+                ),
             ]
         ),
         family,
-        _hash(
-            log.get("session_id")
-            or identity.get("session_id")
-            or tags.get("session_id")
-        ),
+        scope,
     )
 
 

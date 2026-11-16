@@ -220,7 +220,18 @@ def test_prepared_output_discovery_grants_require_matching_tool_search_call() ->
 async def test_permission_resume_rebuilds_current_call_scheduler_contract(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+
     captured_calls = []
+    captured_requests = []
+
+    def runtime_handlers(**kwargs):
+        captured_requests.append(kwargs["request_ctx"])
+        return build_runtime_tool_handlers(**kwargs)
+
+    monkeypatch.setattr(
+        "vestry.runtime.turn_coordinator.build_runtime_tool_handlers", runtime_handlers
+    )
 
     class _Scheduler:
         def __init__(self, **_kwargs: object) -> None:
@@ -311,11 +322,48 @@ async def test_permission_resume_rebuilds_current_call_scheduler_contract(
     assert call.tool_def is snapshot.get_tool_def_by_ref(tool_def.tool_ref)
     assert call.tool_def.execution_mode is ExecutionMode.EXTERNAL_WRITE
     assert call.provider_turn == 4
+    assert captured_requests == [snapshot.request]
+
+
+@pytest.mark.asyncio
+async def test_permission_registry_awaits_actor_snapshot_extension(monkeypatch):
+    from vestry.runtime.loop.context import TurnContextSnapshot
+
+    context = TurnContextSnapshot.from_turn_request(
+        TurnRequest(
+            run_id="run-1",
+            session_id="session-1",
+            query="Continue workspace action",
+            provider="openai",
+            metadata={"actor": "alice", "active_ledger_id": "workspace-1"},
+        )
+    )
+    request = context.tool_pool_request()
+    snapshot = compile_tool_execution_snapshot(ToolRegistry(()), request)
+    extend_snapshot = AsyncMock(return_value=snapshot)
+    monkeypatch.setattr(
+        "vestry.plugins.platform.runtime.get_plugin_platform",
+        lambda: SimpleNamespace(extend_snapshot=extend_snapshot),
+    )
+    coordinator = TurnCoordinator(
+        loop=SimpleNamespace(),
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+        tool_registry_factory=lambda _request: snapshot,
+        intent_checkpoint_store=NullDurableIntentCheckpointStore(),
+    )
+    result = await coordinator._tool_registry_for_turn(
+        context, context.to_metadata(), request_ctx=request
+    )
+    extend_snapshot.assert_awaited_once_with(
+        snapshot, "alice", scope_id="workspace-1"
+    )
+    assert result.request == request
 
 
 class _FakeVestryLoop:
     def __init__(self) -> None:
         self.requests: list[TurnRequest] = []
+        self.pending_sources = []
 
     def has_shadow_evaluation(self, _outcome: TurnOutcome) -> bool:
         return False
@@ -326,9 +374,11 @@ class _FakeVestryLoop:
         *,
         emitter: RunEventEmitter,
         emit_started: bool,
+        pending_input_source=None,
     ) -> TurnOutcome:
         assert emit_started is False
         self.requests.append(request)
+        self.pending_sources.append(pending_input_source)
         answer = AnswerAttributor.compile(
             raw_markdown="已保存这条长期记忆。",
             evidence=AttributionRun.open(
@@ -371,6 +421,7 @@ class _FailThenCompleteVestryLoop(_FakeVestryLoop):
         *,
         emitter: RunEventEmitter,
         emit_started: bool,
+        pending_input_source=None,
     ) -> TurnOutcome:
         if not self.requests:
             assert emit_started is False
@@ -392,6 +443,7 @@ class _FailThenCompleteVestryLoop(_FakeVestryLoop):
             request,
             emitter=emitter,
             emit_started=emit_started,
+            pending_input_source=pending_input_source,
         )
 
 
@@ -751,6 +803,7 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
         actor="dev-token",
         user_id="tenant-1",
         _intent_lease_id=first_lease,
+        _intent_frontier_index=7,
         _sequence_start=37,
     )
     if contract_change in {"pending", "deferred"}:
@@ -834,6 +887,14 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
         session_id="sess-memory-1",
         call_id="call_second_approval",
     )
+    input_source = AsyncMock(return_value=())
+
+    async def recover_inputs(payload):
+        assert "loop_state" in payload
+        state = ResponsesLoopState.from_payload(payload["loop_state"])
+        return {"loop_state": state.updated(consumed_input_ordinal=7).to_payload()}
+
+    prepare_inputs = AsyncMock(side_effect=recover_inputs)
     second_stream = coordinator.resolve_tool_permission_stream(
         session_id="sess-memory-1",
         call_id="call_second_approval",
@@ -841,7 +902,10 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
         actor="dev-token",
         user_id="tenant-1",
         _intent_lease_id=second_lease,
+        _intent_frontier_index=7,
         _sequence_start=41,
+        _pending_input_source=input_source,
+        _prepare_input_resume=prepare_inputs,
     )
     second_events = []
     async for event in second_stream:
@@ -852,6 +916,14 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
             assert stored.success
             assert stored.document == event.output.document
             break
+    prepare_inputs.assert_awaited_once()
+    assert loop.pending_sources[-1] is input_source
+    assert (
+        thaw_json_value(loop.requests[-1].metadata["tool_permission_resume"])[
+            "loop_state"
+        ]["consumed_input_ordinal"]
+        == 7
+    )
     await second_stream.aclose()
     assert [event.event for event in second_events] == [
         "tool_permission_resolved",
@@ -875,6 +947,8 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
     assert second_approval_calls == [{"amount": 12.5}]
     assert read_calls == [{"scope": "memory"}]
     resume = thaw_json_value(loop.requests[0].metadata["tool_permission_resume"])
+    assert resume["frontier_index"] == 7
+    assert "frontier_revision" not in resume["loop_state"]
     assert resume["previous_response_id"] == "resp_pending_memory"
     assert resume["continuation_state"] == {
         "schema_version": 1,
@@ -1097,6 +1171,7 @@ async def test_detached_denial_retires_claim_after_durable_failed_terminal(
             actor="dev-token",
             user_id="tenant-1",
             _intent_lease_id=failed_lease,
+            _intent_frontier_index=7,
             _sequence_start=80,
         )
     ]
@@ -1313,6 +1388,7 @@ async def test_onboarding_user_answer_starts_a_fresh_tool_call_budget(
             user_id="tenant-1",
             answers={"哪种态度最符合您的风险偏好?": "保守型"},
             _intent_lease_id=onboarding_lease,
+            _intent_frontier_index=7,
         )
     ]
 

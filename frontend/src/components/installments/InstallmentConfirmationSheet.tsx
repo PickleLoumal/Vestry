@@ -156,6 +156,12 @@ export function InstallmentConfirmationSheet({
                   <SummaryRow label="Account" value={accountLabel ?? summary.account_id} />
                   <SummaryRow label="Category" value={categoryLabel ?? 'Uncategorized'} />
                   <SummaryRow label="Tenor" value={`${summary.installments_total} periods`} />
+                  {mode === 'create' && (
+                    <SummaryRow
+                      label="Conversion date"
+                      value={formatDate(summary.adjustment_date)}
+                    />
+                  )}
                   <SummaryRow label="First due" value={formatDate(summary.start_date)} />
                   <SummaryRow label="Next due" value={formatDate(summary.next_due_date)} />
                   <SummaryRow

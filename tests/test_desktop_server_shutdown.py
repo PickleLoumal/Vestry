@@ -69,7 +69,7 @@ async def test_cleanup_child_cancellation_does_not_swallow_shutdown_deadline(
     from types import SimpleNamespace
 
     from vestry.desktop.lifecycle import admission
-    from vestry.presentation.app import create_app
+    from vestry.presentation.app import _shutdown, create_app
 
     app = create_app()
     cancelled = asyncio.Event()
@@ -83,8 +83,7 @@ async def test_cleanup_child_cancellation_does_not_swallow_shutdown_deadline(
     app.state.insight_worker = SimpleNamespace(close=stuck_close)
     monkeypatch.setattr(admission, "deadline", time.monotonic() + 3.05)
     monkeypatch.setattr(admission, "shutdown_failed", False)
-    shutdown = next(h for h in app.router.on_shutdown if h.__name__ == "shutdown_event")
-    await asyncio.wait_for(shutdown(), timeout=1)
+    await asyncio.wait_for(_shutdown(app), timeout=1)
     assert cancelled.is_set()
     assert admission.shutdown_failed
 
@@ -187,8 +186,7 @@ async def test_shutdown_cancels_all_producers_and_continues_after_component_erro
     monkeypatch.setattr(app_module, "close_ledger_engine", lambda: record("ledger"))
     monkeypatch.setattr(admission, "deadline", time.monotonic() + 5)
     monkeypatch.setattr(admission, "shutdown_failed", False)
-    shutdown = next(h for h in app.router.on_shutdown if h.__name__ == "shutdown_event")
-    await asyncio.wait_for(shutdown(), timeout=1)
+    await asyncio.wait_for(app_module._shutdown(app), timeout=1)
     assert all(task.cancelled() for task in tasks)
     assert set(calls[: len(names)]) == set(names)
     assert calls[len(names) :] == ["insights", "sessions", "runtime", "ledger"]
@@ -267,17 +265,29 @@ async def test_runtime_owner_closes_providers_and_analysis_when_memory_close_fai
         return SimpleNamespace(aclose=lambda: close("typesafe"))
 
     typesafe()
+    execution()
+
+    @lru_cache
+    def memory():
+        return SimpleNamespace(close=lambda: close("memory", True))
+
+    @lru_cache
+    def analysis():
+        return SimpleNamespace(aclose=lambda: close("analysis"))
+
+    memory()
+    analysis()
     monkeypatch.setattr(
         providers,
         "get_memories",
-        lambda: SimpleNamespace(close=lambda: close("memory", True)),
+        memory,
     )
     monkeypatch.setattr(providers, "get_execution_runtime", execution)
     monkeypatch.setattr(providers, "get_typesafe_client", typesafe)
     monkeypatch.setattr(
         providers,
         "get_analysis_workspace_service",
-        lambda: SimpleNamespace(aclose=lambda: close("analysis")),
+        analysis,
     )
     with pytest.raises(RuntimeError, match="memory close failed"):
         await providers.close_vestry_runtime()

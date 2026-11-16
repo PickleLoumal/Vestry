@@ -42,7 +42,7 @@ export interface ChatTurnSubmission {
 }
 
 export type ChatQueueDelivery = 'queued' | 'pendingStart' | 'pendingSteer' | 'acceptedSteer'
-export type ChatQueuePausedReason = 'interrupted' | 'sendFailed'
+export type ChatQueuePausedReason = 'interrupted' | 'sendFailed' | 'awaitingReceipt'
 export type ChatQueueingPreference = 'queue' | 'steer'
 
 export interface ChatTurnQueueItem {
@@ -579,7 +579,7 @@ export class QueuedFollowUpsStore {
     clientUserMessageId: string
   ): Extract<ChatSubmissionRoute, { kind: 'steer' }> | null {
     const state = this.state(threadId)
-    if (!state.activeTurnId || state.pausedReason === 'interrupted') return null
+    if (!state.activeTurnId || state.pausedReason === 'interrupted' || state.pausedReason === 'awaitingReceipt') return null
     const item = state.items.find(
       (candidate) => candidate.submission.clientUserMessageId === clientUserMessageId
     )
@@ -602,10 +602,12 @@ export class QueuedFollowUpsStore {
 
   retry(threadId: string, clientUserMessageId: string): ChatSubmissionRoute | null {
     const state = this.state(threadId)
+    if (state.pausedReason === 'awaitingReceipt') return null
     const item = state.items.find(
       (candidate) => candidate.submission.clientUserMessageId === clientUserMessageId
     )
     if (!item || item.pausedReason !== 'sendFailed') return null
+    item.submission = { ...item.submission, clientUserMessageId: crypto.randomUUID() }
     item.pausedReason = null
     state.pausedReason = null
     if (state.activeTurnId) {
@@ -632,12 +634,10 @@ export class QueuedFollowUpsStore {
       (item) => item.submission.clientUserMessageId === clientUserMessageId
     )
     if (index < 0) return null
+    if (state.items[index]?.pausedReason === 'awaitingReceipt') return null
     const [item] = state.items.splice(index, 1)
-    if (
-      state.items.length === 0 ||
-      (item?.pausedReason === 'sendFailed' &&
-        !state.items.some((candidate) => candidate.pausedReason === 'sendFailed'))
-    ) {
+    if (state.items.length === 0 ||
+      (state.pausedReason !== null && !state.items.some((candidate) => candidate.pausedReason === state.pausedReason))) {
       state.pausedReason = null
     }
     this.changed(threadId)
@@ -707,7 +707,7 @@ export class QueuedFollowUpsStore {
       delivery: 'queued',
       pausedReason,
     })
-    if (pausedReason) state.pausedReason = pausedReason
+    if (pausedReason && state.pausedReason !== 'awaitingReceipt') state.pausedReason = pausedReason
     this.changed(threadId)
   }
 
@@ -720,6 +720,50 @@ export class QueuedFollowUpsStore {
     await this.withTransportLock(threadId, () =>
       this.restoreQueued(threadId, index, submission, pausedReason)
     )
+  }
+
+  /** Retain one uncertain admission in the existing replay/retry owner. */
+  async retainUnconfirmedSubmission(
+    actorId: string,
+    threadId: string,
+    submission: ChatTurnSubmission
+  ): Promise<void> {
+    if (this.actorId !== actorId) throw new Error('Chat account changed during submission.')
+    await this.withTransportLock(threadId, () => {
+      if (this.actorId !== actorId) throw new Error('Chat account changed during submission.')
+      const state = this.state(threadId)
+      if (state.startPending?.clientUserMessageId !== submission.clientUserMessageId && !state.items.some((item) => item.submission.clientUserMessageId === submission.clientUserMessageId)) {
+        const retained = copySubmission(submission)
+        state.items.push({ submission: retained, delivery: 'pendingStart', pausedReason: 'awaitingReceipt' })
+        if (!state.startPending) state.startPending = retained
+      }
+      this.markSubmissionUncertain(threadId, submission.clientUserMessageId)
+    })
+  }
+
+  markSubmissionUncertain(threadId: string, clientUserMessageId: string): boolean {
+    const state = this.state(threadId)
+    const existing = state.items.find((item) => item.submission.clientUserMessageId === clientUserMessageId)
+    const submission = existing?.submission ?? (state.startPending?.clientUserMessageId === clientUserMessageId ? state.startPending : null)
+    if (!submission) return false // Canonical input already consumed this receipt.
+    if (existing) existing.pausedReason = 'awaitingReceipt'
+    else state.items.push({ submission: copySubmission(submission), delivery: 'pendingStart', pausedReason: 'awaitingReceipt' })
+    state.pausedReason = 'awaitingReceipt'
+    this.changed(threadId)
+    return true
+  }
+
+  acknowledgeInputReceipt(threadId: string, clientUserMessageId: string): void {
+    const state = this.state(threadId)
+    const pending = state.startPending?.clientUserMessageId === clientUserMessageId
+    const remaining = state.items.filter((item) => item.submission.clientUserMessageId !== clientUserMessageId)
+    if (!pending && remaining.length === state.items.length) return
+    if (pending) state.startPending = null
+    state.items = remaining
+    if (state.pausedReason && !remaining.some((item) => item.pausedReason === state.pausedReason)) state.pausedReason = null
+    // A replayed receipt can refer to an old terminal turn; it does not establish
+    // which turn is active now. The canonical transcript owns that state.
+    this.changed(threadId)
   }
 
   reorder(threadId: string, orderedIds: readonly string[]): void {
@@ -765,7 +809,8 @@ export class QueuedFollowUpsStore {
         durableChanged = true
       }
     }
-    const pauseCleared = state.items.length === 0 && state.pausedReason !== null
+    const pauseCleared = state.pausedReason !== null && (state.items.length === 0 ||
+      (state.pausedReason === 'awaitingReceipt' && !state.items.some((item) => item.pausedReason === 'awaitingReceipt')))
     if (pauseCleared) {
       state.pausedReason = null
       if (state.startPending) durableChanged = true
@@ -806,7 +851,7 @@ export class QueuedFollowUpsStore {
     } else {
       state.items.unshift({ submission, delivery: 'queued', pausedReason: 'sendFailed' })
     }
-    state.pausedReason = 'sendFailed'
+    state.pausedReason = state.items.some((item) => item.pausedReason === 'awaitingReceipt') ? 'awaitingReceipt' : 'sendFailed'
     this.changed(threadId)
     return submission
   }
@@ -819,7 +864,7 @@ export class QueuedFollowUpsStore {
     if (!item || item.delivery !== 'pendingSteer') return false
     item.delivery = 'queued'
     item.pausedReason = 'sendFailed'
-    state.pausedReason = 'sendFailed'
+    state.pausedReason = state.items.some((item) => item.pausedReason === 'awaitingReceipt') ? 'awaitingReceipt' : 'sendFailed'
     this.changed(threadId)
     return true
   }
@@ -883,7 +928,7 @@ export class QueuedFollowUpsStore {
     )
     if (index < 0) return null
     const [committed] = state.items.splice(index, 1)
-    if (state.items.length === 0) state.pausedReason = null
+    if (state.items.length === 0 || (state.pausedReason === 'awaitingReceipt' && !state.items.some((item) => item.pausedReason === 'awaitingReceipt'))) state.pausedReason = null
     this.changed(threadId)
     return committed?.submission ?? null
   }
@@ -910,6 +955,13 @@ export class QueuedFollowUpsStore {
   ): ChatTurnSettlement {
     const state = this.state(threadId)
     if (state.activeTurnId && turnId && state.activeTurnId !== turnId) return { next: null }
+    if (state.pausedReason === 'awaitingReceipt') {
+      // A terminal without this input's canonical client id is not its receipt.
+      state.activeTurnId = null
+      state.interruptPending = false
+      this.emit(threadId)
+      return { next: null }
+    }
     if (outcome === 'completed' && this.hasClaimedNext(state)) {
       state.activeTurnId = null
       state.interruptPending = false
@@ -1038,7 +1090,11 @@ export class QueuedFollowUpsStore {
     const state = this.state(threadId)
     if (state.pausedReason !== 'interrupted') return null
     state.pausedReason = null
-    state.items = state.items.map((item) => ({ ...item, pausedReason: null }))
+    state.items = state.items.map((item) => ({
+      ...item,
+      submission: { ...item.submission, clientUserMessageId: crypto.randomUUID() },
+      pausedReason: null,
+    }))
     if (state.activeTurnId || state.items.length === 0) {
       if (state.items.length > 0 || state.startPending) this.changed(threadId)
       else this.emit(threadId)
@@ -1061,11 +1117,13 @@ export class QueuedFollowUpsStore {
     if (state.pausedReason) return null
     if (state.activeTurnId) {
       const pendingSteer = state.items.find((item) => item.delivery === 'pendingSteer')
-      return pendingSteer
-        ? { kind: 'steer', submission: pendingSteer.submission, turnId: state.activeTurnId }
-        : null
+      if (pendingSteer) this.markSubmissionUncertain(threadId, pendingSteer.submission.clientUserMessageId)
+      return null
     }
-    if (state.startPending) return { kind: 'start', submission: state.startPending }
+    if (state.startPending) {
+      this.markSubmissionUncertain(threadId, state.startPending.clientUserMessageId)
+      return null
+    }
     const next = state.items[0]
     if (!next) return null
     next.delivery = 'pendingStart'

@@ -430,7 +430,7 @@ export function TransactionActivityTable({
         </colgroup>
       ) : showAccount || showCategory ? (
         <colgroup>
-          <col className={appearance === 'data-table' ? 'w-[112px]' : 'w-[72px]'} />
+          <col className="w-[72px]" />
           <col className="w-[30%]" />
           {showAccount ? <col className="w-[24%]" /> : null}
           {showCategory ? <col className="w-[22%]" /> : null}

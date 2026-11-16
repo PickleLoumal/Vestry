@@ -14,10 +14,12 @@ export function planUsageQueryOptions(
   return queryOptions({
     queryKey: ['ai-usage', 'plan', userId, bounds.start, bounds.end, timezone],
     enabled: Boolean(userId),
-    queryFn: async () => ({
+    queryFn: async ({ signal }) => ({
       month,
       response: await customFetch<AiUsageResponse>(
-        `/ai/usage?start_date=${bounds.start}&end_date=${bounds.end}&page_size=25`
+        `/ai/usage?start_date=${bounds.start}&end_date=${bounds.end}&page_size=25`,
+        {},
+        signal
       ),
     }),
     placeholderData: (previous, previousQuery) =>

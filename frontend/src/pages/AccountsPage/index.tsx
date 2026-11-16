@@ -255,9 +255,8 @@ export function AccountsPage() {
 
   const netWorth = quantReport?.metrics?.net_worth
   const liquidAssets = netWorth?.financial_structure?.liquid_assets ?? null
-  const totalLiabilities =
-    typeof netWorth?.total_liabilities === 'number' ? netWorth.total_liabilities : null
-  const totalAssets = typeof netWorth?.total_assets === 'number' ? netWorth.total_assets : null
+  const totalLiabilities = netWorth?.total_liabilities ?? null
+  const totalAssets = netWorth?.total_assets ?? null
   const periodChange = overviewPeriod?.net_worth.percentage_change ?? null
   const assetAccountCount = accounts.filter((a) => a.type === 'asset').length
   const liabilityAccountCount = accounts.filter(
@@ -316,14 +315,14 @@ export function AccountsPage() {
           {reportingCurrencyLoading || (canonicalLedger && !reportingCurrency) ? (
             <div
               className="flex flex-1 items-center justify-center text-sm text-subtle"
-              role="status"
+              aria-live="polite" aria-atomic="true"
             >
               Loading financial settings…
             </div>
           ) : !canonicalLedger ? (
             <div
               className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center"
-              role="status"
+              aria-live="polite" aria-atomic="true"
             >
               <HugeiconsIcon
                 icon={Database01Icon}
@@ -359,14 +358,14 @@ export function AccountsPage() {
           ) : accountsQuery.isPending ? (
             <div
               className="flex flex-1 items-center justify-center text-sm text-subtle"
-              role="status"
+              aria-live="polite" aria-atomic="true"
             >
               Loading accounts…
             </div>
           ) : accounts.length === 0 ? (
             <div
               className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center"
-              role="status"
+              aria-live="polite" aria-atomic="true"
             >
               <HugeiconsIcon
                 icon={WalletCardsIcon}

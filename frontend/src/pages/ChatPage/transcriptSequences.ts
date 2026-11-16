@@ -2,7 +2,11 @@
 export type TranscriptSequenceRanges = Record<string, [number, number][]>
 
 export class TranscriptSequences {
-  constructor(readonly ranges: TranscriptSequenceRanges = {}) {}
+  readonly ranges: TranscriptSequenceRanges
+
+  constructor(ranges: TranscriptSequenceRanges = {}) {
+    this.ranges = ranges
+  }
 
   private locate(key: string): {
     kind: string

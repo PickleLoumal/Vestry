@@ -1,3 +1,4 @@
+import type { ChatFileAttachment, ChatImageAttachment } from '@/components/chat/chatTurnQueue'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
@@ -808,6 +809,8 @@ function PermissionComposerPreview({
   isProcessing: boolean
 }) {
   const [input, setInput] = useState('')
+  const [images, setImages] = useState<ChatImageAttachment[]>([])
+  const [files, setFiles] = useState<ChatFileAttachment[]>([])
   const [model, setModel] = useState('glm-5.2-effort-high')
   const [permissionStage, setPermissionStage] = useState<
     'pending' | VestryDecisionOutcome | 'dismissed'
@@ -872,6 +875,10 @@ function PermissionComposerPreview({
           ) : null}
         </AnimatePresence>
         <ChatInput
+          images={images}
+          setImages={setImages}
+          files={files}
+          setFiles={setFiles}
           input={input}
           setInput={setInput}
           mentions={[]}
@@ -908,6 +915,8 @@ function ProposalAuthorizationComposerPreview({
   const [proposalGroup, setProposalGroup] = useState(buildGroup)
   const [decisionContainer, setDecisionContainer] = useState<HTMLDivElement | null>(null)
   const [input, setInput] = useState('')
+  const [images, setImages] = useState<ChatImageAttachment[]>([])
+  const [files, setFiles] = useState<ChatFileAttachment[]>([])
   const [model, setModel] = useState('glm-5.2-effort-high')
 
   const decide = async (approved: boolean) => {
@@ -938,6 +947,10 @@ function ProposalAuthorizationComposerPreview({
         </div>
         <div ref={setDecisionContainer} className="mx-auto mb-2 w-full max-w-[700px]" />
         <ChatInput
+          images={images}
+          setImages={setImages}
+          files={files}
+          setFiles={setFiles}
           input={input}
           setInput={setInput}
           mentions={[]}

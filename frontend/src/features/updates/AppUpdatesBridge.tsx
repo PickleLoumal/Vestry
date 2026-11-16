@@ -1,3 +1,4 @@
+import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { toastIcons } from '@/components/ui/toast-icons'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import {
@@ -36,6 +37,12 @@ const AppUpdatesHeartbeatSchema = z.object({
 const AppUpdatesMessageSchema = z.discriminatedUnion('event', [
   AutomationProjectionChangedSchema,
   z.object({ schema_version: z.literal(1), event: z.literal('notification_projection_changed') }),
+  z.object({
+    schema_version: z.literal(1),
+    event: z.literal('ledger_projection_changed'),
+    ledger_id: z.string().uuid(),
+    recurring_changed: z.boolean(),
+  }),
   AppUpdatesReadySchema,
   AppUpdatesHeartbeatSchema,
 ])
@@ -62,9 +69,13 @@ export function applyAppUpdatesMessage(
   if (message.event === 'notification_projection_changed') {
     return invalidateNotifications(queryClient, userId, { throwOnError: true })
   }
+  if (message.event === 'ledger_projection_changed') {
+    return invalidateLedgerDerivedQueries(queryClient)
+  }
   if (message.event === 'app_updates_ready') {
     return Promise.all([
       invalidateAutomationState(queryClient),
+      invalidateLedgerDerivedQueries(queryClient),
       invalidateNotifications(queryClient, userId, { throwOnError: true }),
     ])
   }

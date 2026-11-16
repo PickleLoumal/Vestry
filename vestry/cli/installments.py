@@ -5,7 +5,6 @@ Installment CLI commands.
 from __future__ import annotations
 
 from datetime import date
-from decimal import Decimal
 
 import typer
 
@@ -17,7 +16,6 @@ from vestry.cli._runner import (
     DATE_TYPE,
     echo_json,
     fail,
-    parse_decimal,
     run,
 )
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
@@ -106,6 +104,12 @@ def create_installment(
         "--frequency",
         help="Payment frequency: weekly, monthly, or yearly.",
     ),
+    adjustment_date: date | None = typer.Option(
+        None,
+        "--adjustment-date",
+        click_type=DATE_TYPE,
+        help="Principal conversion date; defaults to the ledger business date.",
+    ),
     first_payment_date: date | None = typer.Option(
         None,
         "--first-payment-date",
@@ -141,23 +145,19 @@ def create_installment(
     notes: str | None = typer.Option(None, "--notes"),
 ) -> None:
     """Create one canonical installment contract."""
-    amount_decimal = parse_decimal(amount, field_name="amount") or Decimal("0")
-    parsed_fee = parse_decimal(fee_amount, field_name="fee_amount")
-    if amount_decimal <= 0:
-        fail("Amount must be greater than 0.")
-
     try:
         command = InstallmentCommand.from_mapping(
             {
                 "name": name,
                 "amount_basis": amount_basis,
-                "amount": amount_decimal,
+                "amount": amount,
                 "fee_basis": fee_basis,
-                "fee_amount": parsed_fee,
+                "fee_amount": fee_amount,
                 "currency": currency,
                 "frequency": frequency,
                 "installments_total": installments_total,
                 "start_date": start_date,
+                "adjustment_date": adjustment_date,
                 "first_payment_date": first_payment_date,
                 "account_id": account_id,
                 "category_id": category_id,

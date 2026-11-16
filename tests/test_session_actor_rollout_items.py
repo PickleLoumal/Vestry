@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import replace
 from datetime import UTC, date, datetime
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -230,7 +231,7 @@ async def test_turn_admission_commits_referenced_staged_attachments() -> None:
         ),
     )
     try:
-        assert await actor._admit_turn_start(op) == op.run_id
+        assert (await actor._admit_turn_start(op)).turn.id == op.run_id
         assert actor._active_turn is not None
         await actor._active_turn
         assert workspace.committed == [frozenset({"attachment:statement"})]
@@ -469,7 +470,7 @@ async def test_custom_execution_does_not_inherit_default_profile_label() -> None
         event_store=_FakeStore(),  # type: ignore[arg-type]
     )
 
-    await actor._persist_thread_runtime_config(
+    config = await actor._prepare_thread_runtime_config(
         TurnStartOp(
             kind="turn/start",
             query="custom provider turn",
@@ -481,7 +482,6 @@ async def test_custom_execution_does_not_inherit_default_profile_label() -> None
         )
     )
 
-    config = await actor.thread_runtime_config()
     assert config["model"] == "custom-model"
     assert config["modelProvider"] == "custom"
     assert config["reasoningEffort"] == "medium"
@@ -683,7 +683,7 @@ class _FakeContinuationIntentStore(NullDurableIntentCheckpointStore):
         return True
 
     async def claim_for_tool_continuation(self, **_kwargs: Any) -> object:
-        return object()
+        return SimpleNamespace(checkpoint=SimpleNamespace(frontier_index=7))
 
     async def renew_for_tool_continuation(self, **_kwargs: Any) -> bool:
         return True
@@ -2170,6 +2170,9 @@ async def test_session_actor_runs_detached_tool_permission_continuation() -> Non
         await asyncio.wait_for(actor._active_turn, timeout=1)
 
     assert coordinator.resolve_calls[0]["call_id"] == "call_remember_1"
+    continuation = coordinator.continuation_calls[0]
+    assert callable(continuation["_pending_input_source"])
+    assert callable(continuation["_prepare_input_resume"])
     assert coordinator.continuation_calls == [
         {
             "session_id": "session-1",
@@ -2179,11 +2182,14 @@ async def test_session_actor_runs_detached_tool_permission_continuation() -> Non
             "user_id": "dev-token",
             "answers": None,
             "_intent_lease_id": coordinator.claim_leases["call_remember_1"],
+            "_intent_frontier_index": 7,
             "_sequence_start": 1,
             "_persistence_receipt": coordinator.continuation_calls[0][
                 "_persistence_receipt"
             ],
             "_resolution_already_published": False,
+            "_pending_input_source": continuation["_pending_input_source"],
+            "_prepare_input_resume": continuation["_prepare_input_resume"],
         }
     ]
     persisted_events = [
@@ -3136,7 +3142,7 @@ async def test_permission_frontier_preempts_overlapping_intent_recovery() -> Non
 
         async def claim_for_tool_continuation(self, **_kwargs: Any) -> object:
             self.continuation_claims += 1
-            return object()
+            return SimpleNamespace(checkpoint=SimpleNamespace(frontier_index=7))
 
     store = _FakeStore()
     coordinator = _FakeContinuationCoordinator(

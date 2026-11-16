@@ -13,7 +13,7 @@ import json
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import (
     AliasChoices,
@@ -50,6 +50,9 @@ from vestry.runtime.contracts import (
 from vestry.runtime.json_types import freeze_json_value, thaw_json_value
 from vestry.runtime.loop_state import ResponsesLoopState
 from vestry.runtime.transcript_items import ContextCheckpointItem
+
+if TYPE_CHECKING:
+    from vestry.runtime.loop.context_assembly import ContextBudget
 
 
 class IntentContractSnapshot(RuntimeModel):
@@ -389,6 +392,11 @@ class IntentFrontierState:
     # The accepted input suffix is already recorded with its message identities
     # in loop_state. Compaction must not add its provider projection a second time.
     recorded_next_input_count: int = 0
+    # A compacted checkpoint resumes with the whole replacement as input. Its
+    # prefix is already represented by response_items, unlike ordinary suffixes.
+    replayed_next_input_count: int = 0
+    # Runtime-only request preparation; the durable tool snapshot remains owner.
+    request_overhead: ContextBudget | None = None
 
     def __post_init__(self) -> None:
         if not (
@@ -538,7 +546,10 @@ class DurableIntentCheckpointStore:
                 """
                 UPDATE rag_intent_checkpoints
                 SET status = 'claimed', frontier_index = $4,
-                    checkpoint = $5::jsonb,
+                    -- A replay still renews ownership, but retains the existing
+                    -- TOAST value instead of rewriting identical large input.
+                    checkpoint = CASE WHEN checkpoint = $5::jsonb
+                        THEN checkpoint ELSE $5::jsonb END,
                     checkpoint_hash = $8,
                     lease_expires_at = NOW()
                         + make_interval(secs => $7::double precision),
@@ -811,10 +822,11 @@ class DurableIntentCheckpointStore:
 
         Provider call IDs are transport identities, so retries may allocate a
         fresh one.  The journal keeps the first call ID as the canonical row
-        while matching every tool by its provider-turn semantic identity.
-        Only an interrupted read can be retried under a new lease. Interrupted
-        workspace and external writes are marked uncertain: the runtime must
-        reconcile their exact logical identity rather than silently rerun them.
+        while matching successful results by their declared semantic identity.
+        An unresolved write also blocks the same tool and canonical arguments
+        across provider turns, including a crash before the next checkpoint.
+        Completed writes with a known outcome retain ordinary repeat semantics.
+        Only an interrupted read can be retried under a new lease.
         """
 
         call_id = attempt.provider_call_id
@@ -838,8 +850,7 @@ class DurableIntentCheckpointStore:
                 raise DurableIntentLeaseLost(
                     "Durable intent lease was lost before tool execution"
                 )
-            row = await conn.fetchrow(
-                """
+            lookup_sql = """
                 SELECT call_id, tool_name, provider_turn, status,
                        arguments_hash, semantic_key, execution_mode,
                        lease_id, output
@@ -847,24 +858,34 @@ class DurableIntentCheckpointStore:
                 WHERE user_id = $1 AND session_id = $2 AND run_id = $3
                   AND (
                       call_id = $4
+                      OR (tool_name = $5 AND semantic_key = $6)
                       OR (
-                          tool_name = $5 AND semantic_key = $6
+                          tool_name = $5 AND arguments_hash = $7
+                          AND execution_mode <> 'read'
+                          AND (
+                              status IN ('executing', 'uncertain')
+                              OR output->>'side_effect_state' = 'uncertain'
+                          )
                       )
                   )
                 ORDER BY (call_id = $4) DESC,
+                         (semantic_key = $6) DESC,
                          (status = 'completed') DESC,
                          created_at ASC,
                          call_id ASC
                 LIMIT 1
                 FOR UPDATE
-                """,
+                """
+            lookup_args = (
                 user_id,
                 session_id,
                 run_id,
                 call_id,
                 attempt.tool_name,
                 attempt.semantic_key,
+                attempt.arguments_hash,
             )
+            row = await conn.fetchrow(lookup_sql, *lookup_args)
             if row is None:
                 inserted = await conn.execute(
                     """
@@ -907,33 +928,7 @@ class DurableIntentCheckpointStore:
                 # A concurrent owner may have inserted the primary/semantic
                 # identity after the initial SELECT. Re-read and classify that
                 # canonical row instead of surfacing a unique-key failure.
-                row = await conn.fetchrow(
-                    """
-                    SELECT call_id, tool_name, provider_turn, status,
-                           arguments_hash, semantic_key, execution_mode,
-                           lease_id, output
-                    FROM rag_intent_tool_executions
-                    WHERE user_id = $1 AND session_id = $2 AND run_id = $3
-                      AND (
-                          call_id = $4
-                          OR (
-                              tool_name = $5 AND semantic_key = $6
-                          )
-                      )
-                    ORDER BY (call_id = $4) DESC,
-                             (status = 'completed') DESC,
-                             created_at ASC,
-                             call_id ASC
-                    LIMIT 1
-                    FOR UPDATE
-                    """,
-                    user_id,
-                    session_id,
-                    run_id,
-                    call_id,
-                    attempt.tool_name,
-                    attempt.semantic_key,
-                )
+                row = await conn.fetchrow(lookup_sql, *lookup_args)
                 if row is None:
                     raise RuntimeError(
                         "Durable tool execution conflict has no canonical row"
@@ -943,7 +938,10 @@ class DurableIntentCheckpointStore:
                 raise RuntimeError(
                     "Provider reused a tool call id with different arguments"
                 )
-            if str(row["semantic_key"]) != attempt.semantic_key:
+            if (
+                journal_call_id == call_id
+                and str(row["semantic_key"]) != attempt.semantic_key
+            ):
                 raise RuntimeError("Durable tool execution logical identity changed")
             stored_execution_mode = ExecutionMode(str(row["execution_mode"]))
             if stored_execution_mode is not attempt.execution_mode:

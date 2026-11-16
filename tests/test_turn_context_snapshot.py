@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -14,6 +15,36 @@ from vestry.runtime.json_types import thaw_json_value
 from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop.models import TurnRequest
 from vestry.runtime.providers.contracts import ProviderName
+
+
+@pytest.mark.parametrize("continuation", ["intent_resume", "tool_permission_resume"])
+def test_persisted_context_does_not_embed_or_traverse_continuation(continuation):
+    class UnreadableContinuation(dict):
+        def items(self):
+            raise AssertionError("Context must not traverse the checkpoint graph")
+
+    context = TurnContextSnapshot.from_chat_stream(
+        run_id="run",
+        query="continue",
+        session_id="thread",
+        provider="deepseek",
+        provider_model="deepseek-flash",
+        actor="owner",
+        timezone="Asia/Hong_Kong",
+        business_date="2026-11-16",
+    )
+    expected = context.to_resume_snapshot()
+    resumed = replace(context, **{continuation: UnreadableContinuation(loop_state={})})
+    assert resumed.to_resume_snapshot() == expected
+    assert resumed.to_provider_metadata() == context.to_provider_metadata()
+    # Explicit in-process handoff retains the continuation. Only the durable
+    # context projection excludes it, so repeated pauses cannot nest checkpoints.
+    payload = {"loop_state": {"response_items": [{"id": "item"}]}}
+    resumed = replace(context, **{continuation: payload})
+    assert resumed.to_metadata()[continuation] == payload
+    restored = TurnContextSnapshot.from_turn_request(resumed.to_turn_request())
+    assert getattr(restored, continuation) == payload
+    assert restored.to_resume_snapshot() == expected
 
 
 def test_business_date_is_pinned_at_admission_and_survives_resume(

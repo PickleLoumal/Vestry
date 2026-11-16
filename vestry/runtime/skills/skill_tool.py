@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from difflib import get_close_matches
 from typing import Any
@@ -21,6 +22,11 @@ def _skill_label_for_user(skill_id: str) -> str:
 
 
 async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
+    action = arguments.get("action", "load")
+    if action == "search":
+        return _search_skills(arguments)
+    if action != "load":
+        return {"error": True, "summary": "Skill action must be load or search."}
     raw_name = arguments.get("skill")
     if not isinstance(raw_name, str) or not raw_name.strip():
         return {
@@ -83,7 +89,7 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
     actor = ctx.actor if ctx is not None else "anonymous"
     if not skill_is_visible(
         manifest, allowed_skill_ids=ctx.allowed_skill_ids if ctx is not None else None
-    ):
+    ) or not registry.is_available(skill_id):
         logger.info(
             "skill_denied",
             skill_id=skill_id,
@@ -98,6 +104,30 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
             ),
         }
 
+    active = state is not None and skill_id in state.active_skills
+    if active:
+        loaded_version = next(
+            (
+                record.get("version")
+                for record in reversed(state.invoked_skills)
+                if record.get("skill_id") == skill_id
+            ),
+            None,
+        )
+        if loaded_version != manifest.version:
+            state.active_skills.remove(skill_id)
+            active = False
+            if requested_resource is not None:
+                return {
+                    "error": True,
+                    "error_code": "skill_revision_changed",
+                    "skill_id": skill_id,
+                    "summary": (
+                        "This skill changed while the turn was paused. "
+                        "Load its entry point before reading companion resources."
+                    ),
+                }
+
     # Idempotence guard: a skill already active this turn returns a short
     # acknowledgement instead of the full protocol body. Without this, a
     # model that re-plans after context compaction reloads the same skills,
@@ -105,12 +135,7 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
     # unbounded loop. `args` containing "reload" bypasses the guard for the
     # legitimate case where the protocol text was compacted out of context.
     wants_reload = "reload" in args_str.lower()
-    if (
-        requested_resource is None
-        and state is not None
-        and skill_id in state.active_skills
-        and not wants_reload
-    ):
+    if requested_resource is None and active and not wants_reload:
         logger.info(
             "skill_already_active",
             skill_id=skill_id,
@@ -122,6 +147,7 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
             "skill_id": skill_id,
             "active_skill_id": skill_id,
             "display_name": manifest.display_name,
+            "version": manifest.version,
             "skill_root": str(skill_dir) if skill_dir is not None else None,
             "already_active": True,
             "note": (
@@ -140,7 +166,7 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
                     "companion Markdown files."
                 ),
             }
-        if state is None or skill_id not in state.active_skills:
+        if not active:
             return {
                 "error": True,
                 "summary": (
@@ -177,6 +203,7 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
             "skill_id": skill_id,
             "active_skill_id": skill_id,
             "display_name": manifest.display_name,
+            "version": manifest.version,
             "skill_root": str(skill_dir) if skill_dir is not None else None,
             "resource": requested_resource,
             "protocol_markdown": body,
@@ -217,6 +244,7 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
         "skill_id": skill_id,
         "active_skill_id": skill_id,
         "display_name": manifest.display_name,
+        "version": manifest.version,
         "skill_root": str(skill_dir) if skill_dir is not None else None,
         "available_resources": tuple(
             name for name in registry.list_source_files(skill_id) if name != "SKILL.md"
@@ -226,4 +254,66 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
             "id and its relative path in resource."
         ),
         "protocol_markdown": body,
+    }
+
+
+def _search_skills(arguments: dict[str, Any]) -> dict[str, Any]:
+    query = arguments.get("query", "")
+    offset = arguments.get("offset", 0)
+    limit = arguments.get("limit", 10)
+    package_id = arguments.get("package_id")
+    installation_id = arguments.get("installation_id")
+    if (
+        not isinstance(query, str)
+        or len(query) > 1000
+        or type(offset) is not int
+        or not 0 <= offset <= 1000000
+        or type(limit) is not int
+        or not 1 <= limit <= 25
+        or any(
+            value is not None and (not isinstance(value, str) or not value.strip())
+            for value in (package_id, installation_id)
+        )
+        or any(key in arguments for key in ("skill", "resource", "args"))
+    ):
+        return {
+            "error": True,
+            "summary": (
+                "Skill search accepts query, offset >= 0 and limit between 1 and 25."
+            ),
+        }
+    registry = get_skill_registry()
+    context = get_skill_invocation_context()
+    matches, total = registry.search(
+        query,
+        allowed_skill_ids=context.allowed_skill_ids if context else None,
+        package_id=package_id,
+        installation_id=installation_id,
+        offset=offset,
+        limit=limit,
+    )
+    results = []
+    byte_count = 512
+    for manifest in matches:
+        item = {
+            "skill_id": manifest.id,
+            "display_name": manifest.display_name[:256],
+            "description": manifest.listing_line(max_chars=250),
+            **registry.source_metadata(manifest.id),
+        }
+        size = len(json.dumps(item, ensure_ascii=False).encode("utf-8"))
+        if byte_count + size > 16000:
+            break
+        results.append(item)
+        byte_count += size
+    next_offset = offset + len(results)
+    return {
+        "summary": f"Found {total} available skills matching this search.",
+        "results": results,
+        "total": total,
+        "next_offset": next_offset if next_offset < total else None,
+        "note": (
+            "Search returns metadata only. "
+            "Load an exact skill_id with Skill before applying it."
+        ),
     }

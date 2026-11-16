@@ -46,7 +46,11 @@ class LedgerCommandService:
         self.workspace = workspace
 
     def parse(self, arguments, *, resolve_reference=None):
-        request = Write.model_validate(arguments)
+        return self.bind(
+            Write.model_validate(arguments), resolve_reference=resolve_reference
+        )
+
+    def bind(self, request: Write, *, resolve_reference=None):
         command = resolve_proposal_command(request.domain, request.action)
         parameters = request.decode_parameters(command.parameters, resolve_reference)
         return command, parameters

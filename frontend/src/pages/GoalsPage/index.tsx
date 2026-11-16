@@ -28,6 +28,7 @@ import { GOAL_PRIORITY_OPTIONS } from '@/components/goals/GoalPriorityIcon'
 import { LinearGoalHealthStatus } from '@/components/goals/LinearGoalHealthStatus'
 import {
   type Goal,
+  type GoalDefinitionInput,
   type GoalFactorCatalogItem,
   type GoalFactorRule,
   type GoalFactorRuleInput,
@@ -430,11 +431,11 @@ function factorDraftFromRule(factor: GoalFactorRule): GoalFactorDraft {
     key: factor.id,
     persisted: true,
     metricKey: factor.metric_key,
-    enabled: factor.enabled,
+    enabled: factor.enabled ?? true,
     windowKind: factor.window.kind,
     windowMonths: factor.window.months?.toString() ?? '3',
-    presentationRole: factor.presentation_role,
-    healthEffect: factor.health_effect,
+    presentationRole: factor.presentation_role ?? 'supporting',
+    healthEffect: factor.health_effect ?? 'required',
     direction: factor.direction,
     healthyBoundary: roundedFactorBoundary(factor.healthy_boundary, factor.unit),
     criticalBoundary: roundedFactorBoundary(factor.critical_boundary, factor.unit),

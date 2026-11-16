@@ -246,7 +246,7 @@ async def test_answer_document_always_projects_a_final_answer_item(
             "run_id": "turn-1",
             "sequence": 2,
             "document": {"plain_text": text},
-            "attribution": {},
+            "attribution": {"run_id": "turn-1", "session_id": "thread-1"},
             "final_response_identity": final_identity,
         },
         created_at=datetime(2026, 8, 15, tzinfo=UTC),
@@ -306,6 +306,34 @@ async def test_answer_document_rejects_an_incomplete_final_identity() -> None:
         await projector.project(record, user_id="user-1", thread_id="thread-1")
 
     assert exc_info.value.code == "INVALID_FINAL_RESPONSE_IDENTITY"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mismatch", ["user", "session", "origin", "run", "event_run"])
+async def test_answer_projection_cannot_mint_scope_for_a_foreign_origin(mismatch) -> None:
+    control = _TurnControl()
+    record = ChatRunEventRecord(
+        global_seq=3, run_id="turn-1", seq=2, item_kind="emitted_event",
+        session_id="other" if mismatch == "session" else "thread-1",
+        user_id="other" if mismatch == "user" else "user-1",
+        event={
+            "event": "answer_document",
+            "run_id": "other" if mismatch == "event_run" else "turn-1",
+            "sequence": 2, "document": {"plain_text": "answer"},
+            "attribution": {
+                "run_id": "other" if mismatch == "run" else "turn-1",
+                "session_id": "other" if mismatch == "origin" else "thread-1",
+            },
+            "final_response_identity": {
+                "item_id": "answer", "response_id": None, "output_index": 0,
+                "provider_turn": 0, "phase": "final_answer",
+            },
+        },
+        created_at=datetime.now(UTC),
+    )
+    with pytest.raises(ChatTurnControlError, match="authoring session and turn"):
+        await ChatProtocolProjector(control).project(record, user_id="user-1", thread_id="thread-1")
+    assert control.writes == ()
 
 
 @pytest.mark.asyncio

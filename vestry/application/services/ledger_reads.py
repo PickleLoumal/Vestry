@@ -19,11 +19,6 @@ from vestry.application.services.credit_card_payment import (
     read_credit_card_assistant_state,
     statement_payment_status,
 )
-from vestry.application.services.installment_policy import (
-    persisted_installment_schedule,
-    scheduled_due_date,
-    scheduled_installment_amount,
-)
 from vestry.application.services.ledger_read_contract import LedgerStatementHistoryItem
 from vestry.application.services.ledger_transaction_query_contract import (
     LedgerTransactionsQueryResponse,
@@ -1794,51 +1789,18 @@ class LedgerReadService:
         end_date: date,
         today: date,
     ) -> list[dict[str, Any]]:
-        first_due_date = self._parse_date(row.get("start_date"))
-        if first_due_date is None:
-            return []
-
-        try:
-            installments_total = max(0, int(row.get("installments_total") or 0))
-            installments_paid = max(0, int(row.get("installments_paid") or 0))
-        except (TypeError, ValueError):
-            return []
-
-        installments_paid = min(installments_paid, installments_total)
         occurrences: list[dict[str, Any]] = []
-        frequency = str(row.get("frequency") or "monthly")
-        regular_amount = Decimal(
-            str(row.get("regular_payment_amount") or row.get("installment_amount") or 0)
-        )
-        repayment_total_value = row.get("repayment_total") or row.get("total_amount")
-        repayment_total = (
-            Decimal(str(repayment_total_value))
-            if repayment_total_value is not None
-            else regular_amount * Decimal(installments_total)
-        )
-        currency = str(row.get("currency") or "")
-        snapshot = (
-            persisted_installment_schedule(row)
-            if row.get("schedule_snapshot") is not None
-            else None
-        )
-        for payment_number in range(1, installments_total + 1):
-            entry = snapshot[payment_number - 1] if snapshot is not None else None
-            due_date = scheduled_due_date(
-                anchor_date=first_due_date,
-                frequency=frequency,
-                payment_number=payment_number,
-            )
-            is_paid = payment_number <= installments_paid
-            if entry is not None:
-                due_date = date.fromisoformat(entry["due_date"])
-            if not is_paid and str(row.get("status") or "active") != "active":
+        for entry in row["schedule"]:
+            payment_number = entry["sequence"]
+            due_date = date.fromisoformat(entry["due_date"])
+            is_paid = payment_number <= row["installments_paid"]
+            if not is_paid and row["status"] != "active":
                 continue
             if start_date <= due_date <= end_date:
                 occurrences.append(
                     self._payment_occurrence_payload(
                         source_type="installment",
-                        source_id=str(row.get("id") or ""),
+                        source_id=row["id"],
                         occurrence_date=due_date,
                         status=(
                             "posted"
@@ -1848,26 +1810,14 @@ class LedgerReadService:
                                 today=today,
                             )
                         ),
-                        name=str(row.get("name") or "Installment"),
-                        amount=Decimal(entry["total"])
-                        if entry is not None
-                        else scheduled_installment_amount(
-                            total_amount=repayment_total,
-                            regular_amount=regular_amount,
-                            installments_total=installments_total,
-                            payment_number=payment_number,
-                            currency=currency,
-                        ),
-                        currency=currency,
-                        account_id=entry["account_id"]
-                        if entry is not None
-                        else row.get("account_id"),
-                        category_id=entry["category_id"]
-                        if entry is not None
-                        else row.get("category_id"),
-                        tags=entry["tags"] if entry is not None else row.get("tags"),
+                        name=row["name"],
+                        amount=Decimal(entry["total"]),
+                        currency=entry["currency"],
+                        account_id=entry["account_id"],
+                        category_id=entry["category_id"],
+                        tags=entry["tags"],
                         payment_number=payment_number,
-                        installments_total=installments_total,
+                        installments_total=row["installments_total"],
                         transaction_id=None,
                     )
                 )

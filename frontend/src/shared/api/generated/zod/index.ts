@@ -10889,7 +10889,6 @@ export const SaveBudgetPlanBudgetsPlanPutHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const saveBudgetPlanBudgetsPlanPutBodyMonthRegExp = new RegExp('^\\d{4}-(0[1-9]|1[0-2])$')
 export const saveBudgetPlanBudgetsPlanPutBodyTotalAmountOneExclusiveMin = 0
 
 export const saveBudgetPlanBudgetsPlanPutBodyTotalAmountTwoRegExp = new RegExp(
@@ -10908,11 +10907,10 @@ export const saveBudgetPlanBudgetsPlanPutBodyTagAllocationsItemAmountOneMin = 0
 export const saveBudgetPlanBudgetsPlanPutBodyTagAllocationsItemAmountTwoRegExp = new RegExp(
   '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
 )
+export const saveBudgetPlanBudgetsPlanPutBodyMonthRegExp = new RegExp('^\\d{4}-(0[1-9]|1[0-2])$')
 
 export const SaveBudgetPlanBudgetsPlanPutBody = zod
   .object({
-    scope: zod.enum(['this_month', 'from_month']),
-    month: zod.string().regex(saveBudgetPlanBudgetsPlanPutBodyMonthRegExp),
     total_amount: zod.union([
       zod.number().gt(saveBudgetPlanBudgetsPlanPutBodyTotalAmountOneExclusiveMin),
       zod.string().regex(saveBudgetPlanBudgetsPlanPutBodyTotalAmountTwoRegExp),
@@ -10947,6 +10945,8 @@ export const SaveBudgetPlanBudgetsPlanPutBody = zod
           .describe('Editable allocation for one required business tag.')
       )
       .optional(),
+    scope: zod.enum(['this_month', 'from_month']),
+    month: zod.string().regex(saveBudgetPlanBudgetsPlanPutBodyMonthRegExp),
   })
   .describe('Save a complete budget plan snapshot.')
 
@@ -20680,6 +20680,7 @@ export const updateInstallmentInstallmentsInstallmentIdPatchResponseEditRevision
 
 export const UpdateInstallmentInstallmentsInstallmentIdPatchResponse = zod.object({
   id: zod.string(),
+  adjustment_date: zod.union([zod.iso.date(), zod.null()]).optional(),
   name: zod.string(),
   amount_basis: zod.string(),
   amount: zod.number(),
@@ -20759,6 +20760,7 @@ export const ListInstallmentsInstallmentsGetResponse = zod.object({
   items: zod.array(
     zod.object({
       id: zod.string(),
+      adjustment_date: zod.union([zod.iso.date(), zod.null()]).optional(),
       name: zod.string(),
       amount_basis: zod.string(),
       amount: zod.number(),
@@ -20910,6 +20912,12 @@ export const CreateInstallmentInstallmentsPostBody = zod
       .boolean()
       .default(createInstallmentInstallmentsPostBodyExcludeFromEiDefault),
     notes: zod.union([zod.string(), zod.null()]).optional(),
+    adjustment_date: zod
+      .union([zod.iso.date(), zod.null()])
+      .optional()
+      .describe(
+        "Date the principal is converted out of the card balance; defaults to today's ledger business date, independently of the first due date."
+      ),
     idempotency_key: zod
       .string()
       .min(createInstallmentInstallmentsPostBodyIdempotencyKeyMin)
@@ -20921,6 +20929,7 @@ export const createInstallmentInstallmentsPostResponseEditRevisionDefault = 0
 
 export const CreateInstallmentInstallmentsPostResponse = zod.object({
   id: zod.string(),
+  adjustment_date: zod.union([zod.iso.date(), zod.null()]).optional(),
   name: zod.string(),
   amount_basis: zod.string(),
   amount: zod.number(),
@@ -21068,6 +21077,12 @@ export const PreviewInstallmentInstallmentsPreviewPostBody = zod
       .boolean()
       .default(previewInstallmentInstallmentsPreviewPostBodyExcludeFromEiDefault),
     notes: zod.union([zod.string(), zod.null()]).optional(),
+    adjustment_date: zod
+      .union([zod.iso.date(), zod.null()])
+      .optional()
+      .describe(
+        "Date the principal is converted out of the card balance; defaults to today's ledger business date, independently of the first due date."
+      ),
   })
   .describe('Preview the authoritative contract and schedule without writing.')
 
@@ -21089,6 +21104,7 @@ export const PreviewInstallmentInstallmentsPreviewPostResponse = zod.object({
     installments_paid: zod.number(),
     frequency: zod.enum(['weekly', 'monthly', 'yearly']),
     start_date: zod.iso.date(),
+    adjustment_date: zod.iso.date(),
     next_due_date: zod.union([zod.iso.date(), zod.null()]).optional(),
     first_payment_date: zod.union([zod.iso.date(), zod.null()]).optional(),
     account_id: zod.string(),
@@ -21302,6 +21318,7 @@ export const previewInstallmentUpdateInstallmentsInstallmentIdPreviewPostRespons
 
 export const PreviewInstallmentUpdateInstallmentsInstallmentIdPreviewPostResponse = zod.object({
   id: zod.string(),
+  adjustment_date: zod.union([zod.iso.date(), zod.null()]).optional(),
   name: zod.string(),
   amount_basis: zod.string(),
   amount: zod.number(),
@@ -21400,6 +21417,7 @@ export const PayInstallmentInstallmentsInstallmentIdPayPostResponse = zod.object
     .union([
       zod.object({
         id: zod.string(),
+        adjustment_date: zod.union([zod.iso.date(), zod.null()]).optional(),
         name: zod.string(),
         amount_basis: zod.string(),
         amount: zod.number(),
@@ -23098,7 +23116,7 @@ export const UploadChatAttachmentAgentsSessionsSessionIdAttachmentsPostHeader = 
 })
 
 export const UploadChatAttachmentAgentsSessionsSessionIdAttachmentsPostBody = zod.object({
-  file: zod.instanceof(File).describe('Chat workspace file'),
+  file: zod.instanceof(File),
 })
 
 export const uploadChatAttachmentAgentsSessionsSessionIdAttachmentsPostResponseIdMax = 96
@@ -29041,6 +29059,1770 @@ export const RequestContactsPermissionPluginsMessagesPermissionsContactsPostResp
 })
 
 /**
+ * @summary Catalog
+ */
+export const catalogPluginsCatalogGetQueryQDefault = ``
+export const catalogPluginsCatalogGetQueryQMax = 256
+
+export const catalogPluginsCatalogGetQueryOffsetDefault = 0
+export const catalogPluginsCatalogGetQueryOffsetMin = 0
+
+export const catalogPluginsCatalogGetQueryLimitDefault = 50
+export const catalogPluginsCatalogGetQueryLimitMax = 100
+
+export const catalogPluginsCatalogGetQueryScopeDefault = `all`
+
+export const CatalogPluginsCatalogGetQueryParams = zod.object({
+  q: zod
+    .string()
+    .max(catalogPluginsCatalogGetQueryQMax)
+    .default(catalogPluginsCatalogGetQueryQDefault),
+  offset: zod
+    .number()
+    .min(catalogPluginsCatalogGetQueryOffsetMin)
+    .default(catalogPluginsCatalogGetQueryOffsetDefault),
+  limit: zod
+    .number()
+    .min(1)
+    .max(catalogPluginsCatalogGetQueryLimitMax)
+    .default(catalogPluginsCatalogGetQueryLimitDefault),
+  scope: zod
+    .enum(['all', 'personal', 'builtin'])
+    .default(catalogPluginsCatalogGetQueryScopeDefault),
+})
+
+export const CatalogPluginsCatalogGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const catalogPluginsCatalogGetResponseItemsItemConnectorsItemConfigIdRegExp = new RegExp(
+  '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'
+)
+export const catalogPluginsCatalogGetResponseItemsItemConnectorsItemConfigCommandOneMax = 4096
+
+export const catalogPluginsCatalogGetResponseItemsItemConnectorsItemConfigArgsDefault = []
+export const catalogPluginsCatalogGetResponseItemsItemConnectorsItemConfigArgsMax = 128
+
+export const catalogPluginsCatalogGetResponseItemsItemConnectorsItemConfigUrlOneMax = 4096
+
+export const catalogPluginsCatalogGetResponseItemsItemConnectorsItemConfigStartupTimeoutSecondsDefault = 10
+export const catalogPluginsCatalogGetResponseItemsItemConnectorsItemConfigStartupTimeoutSecondsExclusiveMin = 0
+export const catalogPluginsCatalogGetResponseItemsItemConnectorsItemConfigStartupTimeoutSecondsMax = 120
+
+export const catalogPluginsCatalogGetResponseItemsItemConnectorsItemConfigCallTimeoutSecondsDefault = 60
+export const catalogPluginsCatalogGetResponseItemsItemConnectorsItemConfigCallTimeoutSecondsExclusiveMin = 0
+export const catalogPluginsCatalogGetResponseItemsItemConnectorsItemConfigCallTimeoutSecondsMax = 600
+
+export const catalogPluginsCatalogGetResponseItemsItemConnectorsItemToolPolicyEnabledToolsOneMax = 4096
+
+export const catalogPluginsCatalogGetResponseItemsItemConnectorsItemToolPolicyDisabledToolsDefault =
+  []
+export const catalogPluginsCatalogGetResponseItemsItemConnectorsItemToolPolicyDisabledToolsMax = 4096
+
+export const CatalogPluginsCatalogGetResponse = zod.object({
+  items: zod.array(
+    zod.object({
+      id: zod.string(),
+      generation: zod.union([zod.number(), zod.null()]),
+      package_id: zod.string(),
+      name: zod.string(),
+      description: zod.string(),
+      overview: zod.string(),
+      version: zod.string(),
+      publisher: zod.union([zod.string(), zod.null()]),
+      builtin: zod.boolean(),
+      enabled: zod.boolean(),
+      status: zod.enum([
+        'builtin',
+        'disabled',
+        'quarantined',
+        'unavailable',
+        'needs_connection',
+        'configured',
+        'ready',
+        'error',
+        'disconnected',
+        'unsupported',
+      ]),
+      connectors: zod.array(
+        zod.object({
+          id: zod.string(),
+          config: zod.object({
+            id: zod
+              .string()
+              .regex(catalogPluginsCatalogGetResponseItemsItemConnectorsItemConfigIdRegExp),
+            transport: zod.enum(['stdio', 'http']),
+            command: zod
+              .union([
+                zod
+                  .string()
+                  .max(catalogPluginsCatalogGetResponseItemsItemConnectorsItemConfigCommandOneMax),
+                zod.null(),
+              ])
+              .optional(),
+            args: zod
+              .array(zod.string())
+              .max(catalogPluginsCatalogGetResponseItemsItemConnectorsItemConfigArgsMax)
+              .default(catalogPluginsCatalogGetResponseItemsItemConnectorsItemConfigArgsDefault),
+            url: zod
+              .union([
+                zod
+                  .string()
+                  .max(catalogPluginsCatalogGetResponseItemsItemConnectorsItemConfigUrlOneMax),
+                zod.null(),
+              ])
+              .optional(),
+            env: zod.record(zod.string(), zod.string()).optional(),
+            env_refs: zod.record(zod.string(), zod.string()).optional(),
+            startup_timeout_seconds: zod
+              .number()
+              .gt(
+                catalogPluginsCatalogGetResponseItemsItemConnectorsItemConfigStartupTimeoutSecondsExclusiveMin
+              )
+              .max(
+                catalogPluginsCatalogGetResponseItemsItemConnectorsItemConfigStartupTimeoutSecondsMax
+              )
+              .default(
+                catalogPluginsCatalogGetResponseItemsItemConnectorsItemConfigStartupTimeoutSecondsDefault
+              ),
+            call_timeout_seconds: zod
+              .number()
+              .gt(
+                catalogPluginsCatalogGetResponseItemsItemConnectorsItemConfigCallTimeoutSecondsExclusiveMin
+              )
+              .max(
+                catalogPluginsCatalogGetResponseItemsItemConnectorsItemConfigCallTimeoutSecondsMax
+              )
+              .default(
+                catalogPluginsCatalogGetResponseItemsItemConnectorsItemConfigCallTimeoutSecondsDefault
+              ),
+          }),
+          connection_id: zod.union([zod.string(), zod.null()]),
+          revision: zod.union([zod.number(), zod.null()]),
+          status: zod.union([
+            zod.enum(['configured', 'ready', 'disconnected', 'error', 'unsupported']),
+            zod.literal('not_connected'),
+          ]),
+          error_code: zod.union([zod.string(), zod.null()]),
+          next_action: zod.union([
+            zod.enum(['connect', 'refresh', 'reconnect', 'configure', 'retry', 'upgrade']),
+            zod.null(),
+          ]),
+          account_label: zod.string(),
+          has_credentials: zod.boolean(),
+          approval_mode: zod.enum(['prompt', 'writes', 'approve']),
+          tool_policy: zod.object({
+            enabled_tools: zod
+              .union([
+                zod
+                  .array(zod.string())
+                  .max(
+                    catalogPluginsCatalogGetResponseItemsItemConnectorsItemToolPolicyEnabledToolsOneMax
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            disabled_tools: zod
+              .array(zod.string())
+              .max(
+                catalogPluginsCatalogGetResponseItemsItemConnectorsItemToolPolicyDisabledToolsMax
+              )
+              .default(
+                catalogPluginsCatalogGetResponseItemsItemConnectorsItemToolPolicyDisabledToolsDefault
+              ),
+            tool_approval_modes: zod
+              .record(zod.string(), zod.enum(['prompt', 'writes', 'approve']))
+              .optional(),
+          }),
+        })
+      ),
+      skills: zod.array(
+        zod.object({
+          id: zod.string(),
+          name: zod.string(),
+          description: zod.string(),
+        })
+      ),
+    })
+  ),
+  total: zod.number(),
+  next_offset: zod.union([zod.number(), zod.null()]),
+  local_execution_allowed: zod.boolean(),
+})
+
+/**
+ * @summary Installation
+ */
+export const InstallationPluginsInstallationsInstallationIdGetParams = zod.object({
+  installation_id: zod.string(),
+})
+
+export const InstallationPluginsInstallationsInstallationIdGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const installationPluginsInstallationsInstallationIdGetResponseConnectorsItemConfigIdRegExp =
+  new RegExp('^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')
+export const installationPluginsInstallationsInstallationIdGetResponseConnectorsItemConfigCommandOneMax = 4096
+
+export const installationPluginsInstallationsInstallationIdGetResponseConnectorsItemConfigArgsDefault =
+  []
+export const installationPluginsInstallationsInstallationIdGetResponseConnectorsItemConfigArgsMax = 128
+
+export const installationPluginsInstallationsInstallationIdGetResponseConnectorsItemConfigUrlOneMax = 4096
+
+export const installationPluginsInstallationsInstallationIdGetResponseConnectorsItemConfigStartupTimeoutSecondsDefault = 10
+export const installationPluginsInstallationsInstallationIdGetResponseConnectorsItemConfigStartupTimeoutSecondsExclusiveMin = 0
+export const installationPluginsInstallationsInstallationIdGetResponseConnectorsItemConfigStartupTimeoutSecondsMax = 120
+
+export const installationPluginsInstallationsInstallationIdGetResponseConnectorsItemConfigCallTimeoutSecondsDefault = 60
+export const installationPluginsInstallationsInstallationIdGetResponseConnectorsItemConfigCallTimeoutSecondsExclusiveMin = 0
+export const installationPluginsInstallationsInstallationIdGetResponseConnectorsItemConfigCallTimeoutSecondsMax = 600
+
+export const installationPluginsInstallationsInstallationIdGetResponseConnectorsItemToolPolicyEnabledToolsOneMax = 4096
+
+export const installationPluginsInstallationsInstallationIdGetResponseConnectorsItemToolPolicyDisabledToolsDefault =
+  []
+export const installationPluginsInstallationsInstallationIdGetResponseConnectorsItemToolPolicyDisabledToolsMax = 4096
+
+export const InstallationPluginsInstallationsInstallationIdGetResponse = zod.object({
+  id: zod.string(),
+  generation: zod.union([zod.number(), zod.null()]),
+  package_id: zod.string(),
+  name: zod.string(),
+  description: zod.string(),
+  overview: zod.string(),
+  version: zod.string(),
+  publisher: zod.union([zod.string(), zod.null()]),
+  builtin: zod.boolean(),
+  enabled: zod.boolean(),
+  status: zod.enum([
+    'builtin',
+    'disabled',
+    'quarantined',
+    'unavailable',
+    'needs_connection',
+    'configured',
+    'ready',
+    'error',
+    'disconnected',
+    'unsupported',
+  ]),
+  connectors: zod.array(
+    zod.object({
+      id: zod.string(),
+      config: zod.object({
+        id: zod
+          .string()
+          .regex(
+            installationPluginsInstallationsInstallationIdGetResponseConnectorsItemConfigIdRegExp
+          ),
+        transport: zod.enum(['stdio', 'http']),
+        command: zod
+          .union([
+            zod
+              .string()
+              .max(
+                installationPluginsInstallationsInstallationIdGetResponseConnectorsItemConfigCommandOneMax
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        args: zod
+          .array(zod.string())
+          .max(installationPluginsInstallationsInstallationIdGetResponseConnectorsItemConfigArgsMax)
+          .default(
+            installationPluginsInstallationsInstallationIdGetResponseConnectorsItemConfigArgsDefault
+          ),
+        url: zod
+          .union([
+            zod
+              .string()
+              .max(
+                installationPluginsInstallationsInstallationIdGetResponseConnectorsItemConfigUrlOneMax
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        env: zod.record(zod.string(), zod.string()).optional(),
+        env_refs: zod.record(zod.string(), zod.string()).optional(),
+        startup_timeout_seconds: zod
+          .number()
+          .gt(
+            installationPluginsInstallationsInstallationIdGetResponseConnectorsItemConfigStartupTimeoutSecondsExclusiveMin
+          )
+          .max(
+            installationPluginsInstallationsInstallationIdGetResponseConnectorsItemConfigStartupTimeoutSecondsMax
+          )
+          .default(
+            installationPluginsInstallationsInstallationIdGetResponseConnectorsItemConfigStartupTimeoutSecondsDefault
+          ),
+        call_timeout_seconds: zod
+          .number()
+          .gt(
+            installationPluginsInstallationsInstallationIdGetResponseConnectorsItemConfigCallTimeoutSecondsExclusiveMin
+          )
+          .max(
+            installationPluginsInstallationsInstallationIdGetResponseConnectorsItemConfigCallTimeoutSecondsMax
+          )
+          .default(
+            installationPluginsInstallationsInstallationIdGetResponseConnectorsItemConfigCallTimeoutSecondsDefault
+          ),
+      }),
+      connection_id: zod.union([zod.string(), zod.null()]),
+      revision: zod.union([zod.number(), zod.null()]),
+      status: zod.union([
+        zod.enum(['configured', 'ready', 'disconnected', 'error', 'unsupported']),
+        zod.literal('not_connected'),
+      ]),
+      error_code: zod.union([zod.string(), zod.null()]),
+      next_action: zod.union([
+        zod.enum(['connect', 'refresh', 'reconnect', 'configure', 'retry', 'upgrade']),
+        zod.null(),
+      ]),
+      account_label: zod.string(),
+      has_credentials: zod.boolean(),
+      approval_mode: zod.enum(['prompt', 'writes', 'approve']),
+      tool_policy: zod.object({
+        enabled_tools: zod
+          .union([
+            zod
+              .array(zod.string())
+              .max(
+                installationPluginsInstallationsInstallationIdGetResponseConnectorsItemToolPolicyEnabledToolsOneMax
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        disabled_tools: zod
+          .array(zod.string())
+          .max(
+            installationPluginsInstallationsInstallationIdGetResponseConnectorsItemToolPolicyDisabledToolsMax
+          )
+          .default(
+            installationPluginsInstallationsInstallationIdGetResponseConnectorsItemToolPolicyDisabledToolsDefault
+          ),
+        tool_approval_modes: zod
+          .record(zod.string(), zod.enum(['prompt', 'writes', 'approve']))
+          .optional(),
+      }),
+    })
+  ),
+  skills: zod.array(
+    zod.object({
+      id: zod.string(),
+      name: zod.string(),
+      description: zod.string(),
+    })
+  ),
+})
+
+/**
+ * @summary Set Enabled
+ */
+export const SetEnabledPluginsInstallationsInstallationIdPatchParams = zod.object({
+  installation_id: zod.string(),
+})
+
+export const SetEnabledPluginsInstallationsInstallationIdPatchHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const SetEnabledPluginsInstallationsInstallationIdPatchBody = zod.object({
+  expected_generation: zod.number().min(1),
+  enabled: zod.boolean(),
+})
+
+export const setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemConfigIdRegExp =
+  new RegExp('^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')
+export const setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemConfigCommandOneMax = 4096
+
+export const setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemConfigArgsDefault =
+  []
+export const setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemConfigArgsMax = 128
+
+export const setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemConfigUrlOneMax = 4096
+
+export const setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemConfigStartupTimeoutSecondsDefault = 10
+export const setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemConfigStartupTimeoutSecondsExclusiveMin = 0
+export const setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemConfigStartupTimeoutSecondsMax = 120
+
+export const setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemConfigCallTimeoutSecondsDefault = 60
+export const setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemConfigCallTimeoutSecondsExclusiveMin = 0
+export const setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemConfigCallTimeoutSecondsMax = 600
+
+export const setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemToolPolicyEnabledToolsOneMax = 4096
+
+export const setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemToolPolicyDisabledToolsDefault =
+  []
+export const setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemToolPolicyDisabledToolsMax = 4096
+
+export const SetEnabledPluginsInstallationsInstallationIdPatchResponse = zod.object({
+  id: zod.string(),
+  generation: zod.union([zod.number(), zod.null()]),
+  package_id: zod.string(),
+  name: zod.string(),
+  description: zod.string(),
+  overview: zod.string(),
+  version: zod.string(),
+  publisher: zod.union([zod.string(), zod.null()]),
+  builtin: zod.boolean(),
+  enabled: zod.boolean(),
+  status: zod.enum([
+    'builtin',
+    'disabled',
+    'quarantined',
+    'unavailable',
+    'needs_connection',
+    'configured',
+    'ready',
+    'error',
+    'disconnected',
+    'unsupported',
+  ]),
+  connectors: zod.array(
+    zod.object({
+      id: zod.string(),
+      config: zod.object({
+        id: zod
+          .string()
+          .regex(
+            setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemConfigIdRegExp
+          ),
+        transport: zod.enum(['stdio', 'http']),
+        command: zod
+          .union([
+            zod
+              .string()
+              .max(
+                setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemConfigCommandOneMax
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        args: zod
+          .array(zod.string())
+          .max(setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemConfigArgsMax)
+          .default(
+            setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemConfigArgsDefault
+          ),
+        url: zod
+          .union([
+            zod
+              .string()
+              .max(
+                setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemConfigUrlOneMax
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        env: zod.record(zod.string(), zod.string()).optional(),
+        env_refs: zod.record(zod.string(), zod.string()).optional(),
+        startup_timeout_seconds: zod
+          .number()
+          .gt(
+            setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemConfigStartupTimeoutSecondsExclusiveMin
+          )
+          .max(
+            setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemConfigStartupTimeoutSecondsMax
+          )
+          .default(
+            setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemConfigStartupTimeoutSecondsDefault
+          ),
+        call_timeout_seconds: zod
+          .number()
+          .gt(
+            setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemConfigCallTimeoutSecondsExclusiveMin
+          )
+          .max(
+            setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemConfigCallTimeoutSecondsMax
+          )
+          .default(
+            setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemConfigCallTimeoutSecondsDefault
+          ),
+      }),
+      connection_id: zod.union([zod.string(), zod.null()]),
+      revision: zod.union([zod.number(), zod.null()]),
+      status: zod.union([
+        zod.enum(['configured', 'ready', 'disconnected', 'error', 'unsupported']),
+        zod.literal('not_connected'),
+      ]),
+      error_code: zod.union([zod.string(), zod.null()]),
+      next_action: zod.union([
+        zod.enum(['connect', 'refresh', 'reconnect', 'configure', 'retry', 'upgrade']),
+        zod.null(),
+      ]),
+      account_label: zod.string(),
+      has_credentials: zod.boolean(),
+      approval_mode: zod.enum(['prompt', 'writes', 'approve']),
+      tool_policy: zod.object({
+        enabled_tools: zod
+          .union([
+            zod
+              .array(zod.string())
+              .max(
+                setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemToolPolicyEnabledToolsOneMax
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        disabled_tools: zod
+          .array(zod.string())
+          .max(
+            setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemToolPolicyDisabledToolsMax
+          )
+          .default(
+            setEnabledPluginsInstallationsInstallationIdPatchResponseConnectorsItemToolPolicyDisabledToolsDefault
+          ),
+        tool_approval_modes: zod
+          .record(zod.string(), zod.enum(['prompt', 'writes', 'approve']))
+          .optional(),
+      }),
+    })
+  ),
+  skills: zod.array(
+    zod.object({
+      id: zod.string(),
+      name: zod.string(),
+      description: zod.string(),
+    })
+  ),
+})
+
+/**
+ * @summary Uninstall
+ */
+export const UninstallPluginsInstallationsInstallationIdDeleteParams = zod.object({
+  installation_id: zod.string(),
+})
+
+export const UninstallPluginsInstallationsInstallationIdDeleteQueryParams = zod.object({
+  expected_generation: zod.number().min(1),
+})
+
+export const UninstallPluginsInstallationsInstallationIdDeleteHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const UninstallPluginsInstallationsInstallationIdDeleteResponse = zod.void()
+
+/**
+ * @summary Connections
+ */
+export const connectionsPluginsConnectionsGetQueryConnectorIdOneMax = 128
+
+export const connectionsPluginsConnectionsGetQueryQDefault = ``
+export const connectionsPluginsConnectionsGetQueryQMax = 256
+
+export const connectionsPluginsConnectionsGetQueryOffsetDefault = 0
+export const connectionsPluginsConnectionsGetQueryOffsetMin = 0
+
+export const connectionsPluginsConnectionsGetQueryLimitDefault = 50
+export const connectionsPluginsConnectionsGetQueryLimitMax = 100
+
+export const ConnectionsPluginsConnectionsGetQueryParams = zod.object({
+  connector_id: zod
+    .union([zod.string().max(connectionsPluginsConnectionsGetQueryConnectorIdOneMax), zod.null()])
+    .optional(),
+  q: zod
+    .string()
+    .max(connectionsPluginsConnectionsGetQueryQMax)
+    .default(connectionsPluginsConnectionsGetQueryQDefault),
+  offset: zod
+    .number()
+    .min(connectionsPluginsConnectionsGetQueryOffsetMin)
+    .default(connectionsPluginsConnectionsGetQueryOffsetDefault),
+  limit: zod
+    .number()
+    .min(1)
+    .max(connectionsPluginsConnectionsGetQueryLimitMax)
+    .default(connectionsPluginsConnectionsGetQueryLimitDefault),
+})
+
+export const ConnectionsPluginsConnectionsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const connectionsPluginsConnectionsGetResponseItemsItemToolPolicyEnabledToolsOneMax = 4096
+
+export const connectionsPluginsConnectionsGetResponseItemsItemToolPolicyDisabledToolsDefault = []
+export const connectionsPluginsConnectionsGetResponseItemsItemToolPolicyDisabledToolsMax = 4096
+
+export const ConnectionsPluginsConnectionsGetResponse = zod.object({
+  items: zod.array(
+    zod.object({
+      id: zod.string(),
+      revision: zod.number(),
+      connector_id: zod.string(),
+      account_label: zod.string(),
+      transport: zod.enum(['stdio', 'http']),
+      status: zod.enum(['configured', 'ready', 'disconnected', 'error', 'unsupported']),
+      error_code: zod.union([zod.string(), zod.null()]),
+      next_action: zod.union([
+        zod.enum(['connect', 'refresh', 'reconnect', 'configure', 'retry', 'upgrade']),
+        zod.null(),
+      ]),
+      enabled: zod.boolean(),
+      approval_mode: zod.enum(['prompt', 'writes', 'approve']),
+      tool_policy: zod.object({
+        enabled_tools: zod
+          .union([
+            zod
+              .array(zod.string())
+              .max(connectionsPluginsConnectionsGetResponseItemsItemToolPolicyEnabledToolsOneMax),
+            zod.null(),
+          ])
+          .optional(),
+        disabled_tools: zod
+          .array(zod.string())
+          .max(connectionsPluginsConnectionsGetResponseItemsItemToolPolicyDisabledToolsMax)
+          .default(connectionsPluginsConnectionsGetResponseItemsItemToolPolicyDisabledToolsDefault),
+        tool_approval_modes: zod
+          .record(zod.string(), zod.enum(['prompt', 'writes', 'approve']))
+          .optional(),
+      }),
+    })
+  ),
+  total: zod.number(),
+  next_offset: zod.union([zod.number(), zod.null()]),
+})
+
+/**
+ * @summary Install
+ */
+export const InstallPluginsInstallationsPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const installPluginsInstallationsPostBodyManifestSchemaVersionDefault = 1
+export const installPluginsInstallationsPostBodyManifestPackageIdRegExp = new RegExp(
+  '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'
+)
+export const installPluginsInstallationsPostBodyManifestNameMax = 256
+
+export const installPluginsInstallationsPostBodyManifestVersionMax = 128
+
+export const installPluginsInstallationsPostBodyManifestDescriptionDefault = ``
+export const installPluginsInstallationsPostBodyManifestDescriptionMax = 4096
+
+export const installPluginsInstallationsPostBodyManifestOverviewDefault = ``
+export const installPluginsInstallationsPostBodyManifestOverviewMax = 16000
+
+export const installPluginsInstallationsPostBodyManifestPublisherOneMax = 256
+
+export const installPluginsInstallationsPostBodyManifestConnectorsItemIdRegExp = new RegExp(
+  '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'
+)
+export const installPluginsInstallationsPostBodyManifestConnectorsItemCommandOneMax = 4096
+
+export const installPluginsInstallationsPostBodyManifestConnectorsItemArgsDefault = []
+export const installPluginsInstallationsPostBodyManifestConnectorsItemArgsMax = 128
+
+export const installPluginsInstallationsPostBodyManifestConnectorsItemUrlOneMax = 4096
+
+export const installPluginsInstallationsPostBodyManifestConnectorsItemStartupTimeoutSecondsDefault = 10
+export const installPluginsInstallationsPostBodyManifestConnectorsItemStartupTimeoutSecondsExclusiveMin = 0
+export const installPluginsInstallationsPostBodyManifestConnectorsItemStartupTimeoutSecondsMax = 120
+
+export const installPluginsInstallationsPostBodyManifestConnectorsItemCallTimeoutSecondsDefault = 60
+export const installPluginsInstallationsPostBodyManifestConnectorsItemCallTimeoutSecondsExclusiveMin = 0
+export const installPluginsInstallationsPostBodyManifestConnectorsItemCallTimeoutSecondsMax = 600
+
+export const installPluginsInstallationsPostBodyManifestConnectorsDefault = []
+export const installPluginsInstallationsPostBodyManifestConnectorsMax = 64
+
+export const installPluginsInstallationsPostBodyManifestSkillsItemIdRegExp = new RegExp(
+  '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'
+)
+export const installPluginsInstallationsPostBodyManifestSkillsItemPathMax = 1024
+
+export const installPluginsInstallationsPostBodyManifestSkillsItemNameDefault = ``
+export const installPluginsInstallationsPostBodyManifestSkillsItemNameMax = 256
+
+export const installPluginsInstallationsPostBodyManifestSkillsItemDescriptionDefault = ``
+export const installPluginsInstallationsPostBodyManifestSkillsItemDescriptionMax = 4096
+
+export const installPluginsInstallationsPostBodyManifestSkillsDefault = []
+export const installPluginsInstallationsPostBodyManifestSkillsMax = 256
+
+export const InstallPluginsInstallationsPostBody = zod.object({
+  manifest: zod.object({
+    schema_version: zod
+      .number()
+      .default(installPluginsInstallationsPostBodyManifestSchemaVersionDefault),
+    package_id: zod.string().regex(installPluginsInstallationsPostBodyManifestPackageIdRegExp),
+    name: zod.string().min(1).max(installPluginsInstallationsPostBodyManifestNameMax),
+    version: zod.string().min(1).max(installPluginsInstallationsPostBodyManifestVersionMax),
+    description: zod
+      .string()
+      .max(installPluginsInstallationsPostBodyManifestDescriptionMax)
+      .default(installPluginsInstallationsPostBodyManifestDescriptionDefault),
+    overview: zod
+      .string()
+      .max(installPluginsInstallationsPostBodyManifestOverviewMax)
+      .default(installPluginsInstallationsPostBodyManifestOverviewDefault),
+    publisher: zod
+      .union([
+        zod.string().max(installPluginsInstallationsPostBodyManifestPublisherOneMax),
+        zod.null(),
+      ])
+      .optional(),
+    connectors: zod
+      .array(
+        zod.object({
+          id: zod.string().regex(installPluginsInstallationsPostBodyManifestConnectorsItemIdRegExp),
+          transport: zod.enum(['stdio', 'http']),
+          command: zod
+            .union([
+              zod
+                .string()
+                .max(installPluginsInstallationsPostBodyManifestConnectorsItemCommandOneMax),
+              zod.null(),
+            ])
+            .optional(),
+          args: zod
+            .array(zod.string())
+            .max(installPluginsInstallationsPostBodyManifestConnectorsItemArgsMax)
+            .default(installPluginsInstallationsPostBodyManifestConnectorsItemArgsDefault),
+          url: zod
+            .union([
+              zod.string().max(installPluginsInstallationsPostBodyManifestConnectorsItemUrlOneMax),
+              zod.null(),
+            ])
+            .optional(),
+          env: zod.record(zod.string(), zod.string()).optional(),
+          env_refs: zod.record(zod.string(), zod.string()).optional(),
+          startup_timeout_seconds: zod
+            .number()
+            .gt(
+              installPluginsInstallationsPostBodyManifestConnectorsItemStartupTimeoutSecondsExclusiveMin
+            )
+            .max(installPluginsInstallationsPostBodyManifestConnectorsItemStartupTimeoutSecondsMax)
+            .default(
+              installPluginsInstallationsPostBodyManifestConnectorsItemStartupTimeoutSecondsDefault
+            ),
+          call_timeout_seconds: zod
+            .number()
+            .gt(
+              installPluginsInstallationsPostBodyManifestConnectorsItemCallTimeoutSecondsExclusiveMin
+            )
+            .max(installPluginsInstallationsPostBodyManifestConnectorsItemCallTimeoutSecondsMax)
+            .default(
+              installPluginsInstallationsPostBodyManifestConnectorsItemCallTimeoutSecondsDefault
+            ),
+        })
+      )
+      .max(installPluginsInstallationsPostBodyManifestConnectorsMax)
+      .default(installPluginsInstallationsPostBodyManifestConnectorsDefault),
+    skills: zod
+      .array(
+        zod.object({
+          id: zod.string().regex(installPluginsInstallationsPostBodyManifestSkillsItemIdRegExp),
+          path: zod
+            .string()
+            .min(1)
+            .max(installPluginsInstallationsPostBodyManifestSkillsItemPathMax),
+          name: zod
+            .string()
+            .max(installPluginsInstallationsPostBodyManifestSkillsItemNameMax)
+            .default(installPluginsInstallationsPostBodyManifestSkillsItemNameDefault),
+          description: zod
+            .string()
+            .max(installPluginsInstallationsPostBodyManifestSkillsItemDescriptionMax)
+            .default(installPluginsInstallationsPostBodyManifestSkillsItemDescriptionDefault),
+        })
+      )
+      .max(installPluginsInstallationsPostBodyManifestSkillsMax)
+      .default(installPluginsInstallationsPostBodyManifestSkillsDefault),
+  }),
+})
+
+export const installPluginsInstallationsPostResponseConnectorsItemConfigIdRegExp = new RegExp(
+  '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'
+)
+export const installPluginsInstallationsPostResponseConnectorsItemConfigCommandOneMax = 4096
+
+export const installPluginsInstallationsPostResponseConnectorsItemConfigArgsDefault = []
+export const installPluginsInstallationsPostResponseConnectorsItemConfigArgsMax = 128
+
+export const installPluginsInstallationsPostResponseConnectorsItemConfigUrlOneMax = 4096
+
+export const installPluginsInstallationsPostResponseConnectorsItemConfigStartupTimeoutSecondsDefault = 10
+export const installPluginsInstallationsPostResponseConnectorsItemConfigStartupTimeoutSecondsExclusiveMin = 0
+export const installPluginsInstallationsPostResponseConnectorsItemConfigStartupTimeoutSecondsMax = 120
+
+export const installPluginsInstallationsPostResponseConnectorsItemConfigCallTimeoutSecondsDefault = 60
+export const installPluginsInstallationsPostResponseConnectorsItemConfigCallTimeoutSecondsExclusiveMin = 0
+export const installPluginsInstallationsPostResponseConnectorsItemConfigCallTimeoutSecondsMax = 600
+
+export const installPluginsInstallationsPostResponseConnectorsItemToolPolicyEnabledToolsOneMax = 4096
+
+export const installPluginsInstallationsPostResponseConnectorsItemToolPolicyDisabledToolsDefault =
+  []
+export const installPluginsInstallationsPostResponseConnectorsItemToolPolicyDisabledToolsMax = 4096
+
+export const InstallPluginsInstallationsPostResponse = zod.object({
+  id: zod.string(),
+  generation: zod.union([zod.number(), zod.null()]),
+  package_id: zod.string(),
+  name: zod.string(),
+  description: zod.string(),
+  overview: zod.string(),
+  version: zod.string(),
+  publisher: zod.union([zod.string(), zod.null()]),
+  builtin: zod.boolean(),
+  enabled: zod.boolean(),
+  status: zod.enum([
+    'builtin',
+    'disabled',
+    'quarantined',
+    'unavailable',
+    'needs_connection',
+    'configured',
+    'ready',
+    'error',
+    'disconnected',
+    'unsupported',
+  ]),
+  connectors: zod.array(
+    zod.object({
+      id: zod.string(),
+      config: zod.object({
+        id: zod.string().regex(installPluginsInstallationsPostResponseConnectorsItemConfigIdRegExp),
+        transport: zod.enum(['stdio', 'http']),
+        command: zod
+          .union([
+            zod
+              .string()
+              .max(installPluginsInstallationsPostResponseConnectorsItemConfigCommandOneMax),
+            zod.null(),
+          ])
+          .optional(),
+        args: zod
+          .array(zod.string())
+          .max(installPluginsInstallationsPostResponseConnectorsItemConfigArgsMax)
+          .default(installPluginsInstallationsPostResponseConnectorsItemConfigArgsDefault),
+        url: zod
+          .union([
+            zod.string().max(installPluginsInstallationsPostResponseConnectorsItemConfigUrlOneMax),
+            zod.null(),
+          ])
+          .optional(),
+        env: zod.record(zod.string(), zod.string()).optional(),
+        env_refs: zod.record(zod.string(), zod.string()).optional(),
+        startup_timeout_seconds: zod
+          .number()
+          .gt(
+            installPluginsInstallationsPostResponseConnectorsItemConfigStartupTimeoutSecondsExclusiveMin
+          )
+          .max(installPluginsInstallationsPostResponseConnectorsItemConfigStartupTimeoutSecondsMax)
+          .default(
+            installPluginsInstallationsPostResponseConnectorsItemConfigStartupTimeoutSecondsDefault
+          ),
+        call_timeout_seconds: zod
+          .number()
+          .gt(
+            installPluginsInstallationsPostResponseConnectorsItemConfigCallTimeoutSecondsExclusiveMin
+          )
+          .max(installPluginsInstallationsPostResponseConnectorsItemConfigCallTimeoutSecondsMax)
+          .default(
+            installPluginsInstallationsPostResponseConnectorsItemConfigCallTimeoutSecondsDefault
+          ),
+      }),
+      connection_id: zod.union([zod.string(), zod.null()]),
+      revision: zod.union([zod.number(), zod.null()]),
+      status: zod.union([
+        zod.enum(['configured', 'ready', 'disconnected', 'error', 'unsupported']),
+        zod.literal('not_connected'),
+      ]),
+      error_code: zod.union([zod.string(), zod.null()]),
+      next_action: zod.union([
+        zod.enum(['connect', 'refresh', 'reconnect', 'configure', 'retry', 'upgrade']),
+        zod.null(),
+      ]),
+      account_label: zod.string(),
+      has_credentials: zod.boolean(),
+      approval_mode: zod.enum(['prompt', 'writes', 'approve']),
+      tool_policy: zod.object({
+        enabled_tools: zod
+          .union([
+            zod
+              .array(zod.string())
+              .max(
+                installPluginsInstallationsPostResponseConnectorsItemToolPolicyEnabledToolsOneMax
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        disabled_tools: zod
+          .array(zod.string())
+          .max(installPluginsInstallationsPostResponseConnectorsItemToolPolicyDisabledToolsMax)
+          .default(
+            installPluginsInstallationsPostResponseConnectorsItemToolPolicyDisabledToolsDefault
+          ),
+        tool_approval_modes: zod
+          .record(zod.string(), zod.enum(['prompt', 'writes', 'approve']))
+          .optional(),
+      }),
+    })
+  ),
+  skills: zod.array(
+    zod.object({
+      id: zod.string(),
+      name: zod.string(),
+      description: zod.string(),
+    })
+  ),
+})
+
+/**
+ * Bounded archive ingress; package validation never executes its contents.
+ * @summary Install Package
+ */
+export const InstallPackagePluginsPackagesPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const installPackagePluginsPackagesPostResponseConnectorsItemConfigIdRegExp = new RegExp(
+  '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'
+)
+export const installPackagePluginsPackagesPostResponseConnectorsItemConfigCommandOneMax = 4096
+
+export const installPackagePluginsPackagesPostResponseConnectorsItemConfigArgsDefault = []
+export const installPackagePluginsPackagesPostResponseConnectorsItemConfigArgsMax = 128
+
+export const installPackagePluginsPackagesPostResponseConnectorsItemConfigUrlOneMax = 4096
+
+export const installPackagePluginsPackagesPostResponseConnectorsItemConfigStartupTimeoutSecondsDefault = 10
+export const installPackagePluginsPackagesPostResponseConnectorsItemConfigStartupTimeoutSecondsExclusiveMin = 0
+export const installPackagePluginsPackagesPostResponseConnectorsItemConfigStartupTimeoutSecondsMax = 120
+
+export const installPackagePluginsPackagesPostResponseConnectorsItemConfigCallTimeoutSecondsDefault = 60
+export const installPackagePluginsPackagesPostResponseConnectorsItemConfigCallTimeoutSecondsExclusiveMin = 0
+export const installPackagePluginsPackagesPostResponseConnectorsItemConfigCallTimeoutSecondsMax = 600
+
+export const installPackagePluginsPackagesPostResponseConnectorsItemToolPolicyEnabledToolsOneMax = 4096
+
+export const installPackagePluginsPackagesPostResponseConnectorsItemToolPolicyDisabledToolsDefault =
+  []
+export const installPackagePluginsPackagesPostResponseConnectorsItemToolPolicyDisabledToolsMax = 4096
+
+export const InstallPackagePluginsPackagesPostResponse = zod.object({
+  id: zod.string(),
+  generation: zod.union([zod.number(), zod.null()]),
+  package_id: zod.string(),
+  name: zod.string(),
+  description: zod.string(),
+  overview: zod.string(),
+  version: zod.string(),
+  publisher: zod.union([zod.string(), zod.null()]),
+  builtin: zod.boolean(),
+  enabled: zod.boolean(),
+  status: zod.enum([
+    'builtin',
+    'disabled',
+    'quarantined',
+    'unavailable',
+    'needs_connection',
+    'configured',
+    'ready',
+    'error',
+    'disconnected',
+    'unsupported',
+  ]),
+  connectors: zod.array(
+    zod.object({
+      id: zod.string(),
+      config: zod.object({
+        id: zod
+          .string()
+          .regex(installPackagePluginsPackagesPostResponseConnectorsItemConfigIdRegExp),
+        transport: zod.enum(['stdio', 'http']),
+        command: zod
+          .union([
+            zod
+              .string()
+              .max(installPackagePluginsPackagesPostResponseConnectorsItemConfigCommandOneMax),
+            zod.null(),
+          ])
+          .optional(),
+        args: zod
+          .array(zod.string())
+          .max(installPackagePluginsPackagesPostResponseConnectorsItemConfigArgsMax)
+          .default(installPackagePluginsPackagesPostResponseConnectorsItemConfigArgsDefault),
+        url: zod
+          .union([
+            zod
+              .string()
+              .max(installPackagePluginsPackagesPostResponseConnectorsItemConfigUrlOneMax),
+            zod.null(),
+          ])
+          .optional(),
+        env: zod.record(zod.string(), zod.string()).optional(),
+        env_refs: zod.record(zod.string(), zod.string()).optional(),
+        startup_timeout_seconds: zod
+          .number()
+          .gt(
+            installPackagePluginsPackagesPostResponseConnectorsItemConfigStartupTimeoutSecondsExclusiveMin
+          )
+          .max(
+            installPackagePluginsPackagesPostResponseConnectorsItemConfigStartupTimeoutSecondsMax
+          )
+          .default(
+            installPackagePluginsPackagesPostResponseConnectorsItemConfigStartupTimeoutSecondsDefault
+          ),
+        call_timeout_seconds: zod
+          .number()
+          .gt(
+            installPackagePluginsPackagesPostResponseConnectorsItemConfigCallTimeoutSecondsExclusiveMin
+          )
+          .max(installPackagePluginsPackagesPostResponseConnectorsItemConfigCallTimeoutSecondsMax)
+          .default(
+            installPackagePluginsPackagesPostResponseConnectorsItemConfigCallTimeoutSecondsDefault
+          ),
+      }),
+      connection_id: zod.union([zod.string(), zod.null()]),
+      revision: zod.union([zod.number(), zod.null()]),
+      status: zod.union([
+        zod.enum(['configured', 'ready', 'disconnected', 'error', 'unsupported']),
+        zod.literal('not_connected'),
+      ]),
+      error_code: zod.union([zod.string(), zod.null()]),
+      next_action: zod.union([
+        zod.enum(['connect', 'refresh', 'reconnect', 'configure', 'retry', 'upgrade']),
+        zod.null(),
+      ]),
+      account_label: zod.string(),
+      has_credentials: zod.boolean(),
+      approval_mode: zod.enum(['prompt', 'writes', 'approve']),
+      tool_policy: zod.object({
+        enabled_tools: zod
+          .union([
+            zod
+              .array(zod.string())
+              .max(
+                installPackagePluginsPackagesPostResponseConnectorsItemToolPolicyEnabledToolsOneMax
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        disabled_tools: zod
+          .array(zod.string())
+          .max(installPackagePluginsPackagesPostResponseConnectorsItemToolPolicyDisabledToolsMax)
+          .default(
+            installPackagePluginsPackagesPostResponseConnectorsItemToolPolicyDisabledToolsDefault
+          ),
+        tool_approval_modes: zod
+          .record(zod.string(), zod.enum(['prompt', 'writes', 'approve']))
+          .optional(),
+      }),
+    })
+  ),
+  skills: zod.array(
+    zod.object({
+      id: zod.string(),
+      name: zod.string(),
+      description: zod.string(),
+    })
+  ),
+})
+
+/**
+ * @summary Rollback
+ */
+export const RollbackPluginsInstallationsInstallationIdRollbackPostParams = zod.object({
+  installation_id: zod.string(),
+})
+
+export const RollbackPluginsInstallationsInstallationIdRollbackPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const RollbackPluginsInstallationsInstallationIdRollbackPostBody = zod.object({
+  expected_generation: zod.number().min(1),
+})
+
+export const rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemConfigIdRegExp =
+  new RegExp('^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')
+export const rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemConfigCommandOneMax = 4096
+
+export const rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemConfigArgsDefault =
+  []
+export const rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemConfigArgsMax = 128
+
+export const rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemConfigUrlOneMax = 4096
+
+export const rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemConfigStartupTimeoutSecondsDefault = 10
+export const rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemConfigStartupTimeoutSecondsExclusiveMin = 0
+export const rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemConfigStartupTimeoutSecondsMax = 120
+
+export const rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemConfigCallTimeoutSecondsDefault = 60
+export const rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemConfigCallTimeoutSecondsExclusiveMin = 0
+export const rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemConfigCallTimeoutSecondsMax = 600
+
+export const rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemToolPolicyEnabledToolsOneMax = 4096
+
+export const rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemToolPolicyDisabledToolsDefault =
+  []
+export const rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemToolPolicyDisabledToolsMax = 4096
+
+export const RollbackPluginsInstallationsInstallationIdRollbackPostResponse = zod.object({
+  id: zod.string(),
+  generation: zod.union([zod.number(), zod.null()]),
+  package_id: zod.string(),
+  name: zod.string(),
+  description: zod.string(),
+  overview: zod.string(),
+  version: zod.string(),
+  publisher: zod.union([zod.string(), zod.null()]),
+  builtin: zod.boolean(),
+  enabled: zod.boolean(),
+  status: zod.enum([
+    'builtin',
+    'disabled',
+    'quarantined',
+    'unavailable',
+    'needs_connection',
+    'configured',
+    'ready',
+    'error',
+    'disconnected',
+    'unsupported',
+  ]),
+  connectors: zod.array(
+    zod.object({
+      id: zod.string(),
+      config: zod.object({
+        id: zod
+          .string()
+          .regex(
+            rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemConfigIdRegExp
+          ),
+        transport: zod.enum(['stdio', 'http']),
+        command: zod
+          .union([
+            zod
+              .string()
+              .max(
+                rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemConfigCommandOneMax
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        args: zod
+          .array(zod.string())
+          .max(
+            rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemConfigArgsMax
+          )
+          .default(
+            rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemConfigArgsDefault
+          ),
+        url: zod
+          .union([
+            zod
+              .string()
+              .max(
+                rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemConfigUrlOneMax
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        env: zod.record(zod.string(), zod.string()).optional(),
+        env_refs: zod.record(zod.string(), zod.string()).optional(),
+        startup_timeout_seconds: zod
+          .number()
+          .gt(
+            rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemConfigStartupTimeoutSecondsExclusiveMin
+          )
+          .max(
+            rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemConfigStartupTimeoutSecondsMax
+          )
+          .default(
+            rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemConfigStartupTimeoutSecondsDefault
+          ),
+        call_timeout_seconds: zod
+          .number()
+          .gt(
+            rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemConfigCallTimeoutSecondsExclusiveMin
+          )
+          .max(
+            rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemConfigCallTimeoutSecondsMax
+          )
+          .default(
+            rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemConfigCallTimeoutSecondsDefault
+          ),
+      }),
+      connection_id: zod.union([zod.string(), zod.null()]),
+      revision: zod.union([zod.number(), zod.null()]),
+      status: zod.union([
+        zod.enum(['configured', 'ready', 'disconnected', 'error', 'unsupported']),
+        zod.literal('not_connected'),
+      ]),
+      error_code: zod.union([zod.string(), zod.null()]),
+      next_action: zod.union([
+        zod.enum(['connect', 'refresh', 'reconnect', 'configure', 'retry', 'upgrade']),
+        zod.null(),
+      ]),
+      account_label: zod.string(),
+      has_credentials: zod.boolean(),
+      approval_mode: zod.enum(['prompt', 'writes', 'approve']),
+      tool_policy: zod.object({
+        enabled_tools: zod
+          .union([
+            zod
+              .array(zod.string())
+              .max(
+                rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemToolPolicyEnabledToolsOneMax
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        disabled_tools: zod
+          .array(zod.string())
+          .max(
+            rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemToolPolicyDisabledToolsMax
+          )
+          .default(
+            rollbackPluginsInstallationsInstallationIdRollbackPostResponseConnectorsItemToolPolicyDisabledToolsDefault
+          ),
+        tool_approval_modes: zod
+          .record(zod.string(), zod.enum(['prompt', 'writes', 'approve']))
+          .optional(),
+      }),
+    })
+  ),
+  skills: zod.array(
+    zod.object({
+      id: zod.string(),
+      name: zod.string(),
+      description: zod.string(),
+    })
+  ),
+})
+
+/**
+ * @summary Configure
+ */
+export const ConfigurePluginsInstallationsInstallationIdConnectorsConnectorIdPutParams = zod.object(
+  {
+    installation_id: zod.string(),
+    connector_id: zod.string(),
+  }
+)
+
+export const ConfigurePluginsInstallationsInstallationIdConnectorsConnectorIdPutHeader = zod.object(
+  {
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  }
+)
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneConfigIdRegExp =
+  new RegExp('^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneConfigCommandOneMax = 4096
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneConfigArgsDefault =
+  []
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneConfigArgsMax = 128
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneConfigUrlOneMax = 4096
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneConfigStartupTimeoutSecondsDefault = 10
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneConfigStartupTimeoutSecondsExclusiveMin = 0
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneConfigStartupTimeoutSecondsMax = 120
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneConfigCallTimeoutSecondsDefault = 60
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneConfigCallTimeoutSecondsExclusiveMin = 0
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneConfigCallTimeoutSecondsMax = 600
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneAccountLabelDefault = ``
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneAccountLabelMax = 256
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneAccessTokenOneMax = 16384
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneApprovalModeDefault = `prompt`
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneToolPolicyOneEnabledToolsOneMax = 4096
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneToolPolicyOneDisabledToolsDefault =
+  []
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneToolPolicyOneDisabledToolsMax = 4096
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConfigIdRegExp =
+  new RegExp('^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConfigCommandOneMax = 4096
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConfigArgsDefault =
+  []
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConfigArgsMax = 128
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConfigUrlOneMax = 4096
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConfigStartupTimeoutSecondsDefault = 10
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConfigStartupTimeoutSecondsExclusiveMin = 0
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConfigStartupTimeoutSecondsMax = 120
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConfigCallTimeoutSecondsDefault = 60
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConfigCallTimeoutSecondsExclusiveMin = 0
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConfigCallTimeoutSecondsMax = 600
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoAccountLabelDefault = ``
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoAccountLabelMax = 256
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoAccessTokenOneMax = 16384
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoApprovalModeDefault = `prompt`
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoToolPolicyOneEnabledToolsOneMax = 4096
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoToolPolicyOneDisabledToolsDefault =
+  []
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoToolPolicyOneDisabledToolsMax = 4096
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConnectionIdMax = 128
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyThreeConnectionIdMax = 128
+
+export const ConfigurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBody = zod.union([
+  zod.object({
+    expected_installation_generation: zod.number().min(1),
+    config: zod.object({
+      id: zod
+        .string()
+        .regex(
+          configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneConfigIdRegExp
+        ),
+      transport: zod.enum(['stdio', 'http']),
+      command: zod
+        .union([
+          zod
+            .string()
+            .max(
+              configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneConfigCommandOneMax
+            ),
+          zod.null(),
+        ])
+        .optional(),
+      args: zod
+        .array(zod.string())
+        .max(
+          configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneConfigArgsMax
+        )
+        .default(
+          configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneConfigArgsDefault
+        ),
+      url: zod
+        .union([
+          zod
+            .string()
+            .max(
+              configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneConfigUrlOneMax
+            ),
+          zod.null(),
+        ])
+        .optional(),
+      env: zod.record(zod.string(), zod.string()).optional(),
+      env_refs: zod.record(zod.string(), zod.string()).optional(),
+      startup_timeout_seconds: zod
+        .number()
+        .gt(
+          configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneConfigStartupTimeoutSecondsExclusiveMin
+        )
+        .max(
+          configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneConfigStartupTimeoutSecondsMax
+        )
+        .default(
+          configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneConfigStartupTimeoutSecondsDefault
+        ),
+      call_timeout_seconds: zod
+        .number()
+        .gt(
+          configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneConfigCallTimeoutSecondsExclusiveMin
+        )
+        .max(
+          configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneConfigCallTimeoutSecondsMax
+        )
+        .default(
+          configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneConfigCallTimeoutSecondsDefault
+        ),
+    }),
+    account_label: zod
+      .string()
+      .max(
+        configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneAccountLabelMax
+      )
+      .default(
+        configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneAccountLabelDefault
+      ),
+    access_token: zod
+      .union([
+        zod
+          .string()
+          .min(1)
+          .max(
+            configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneAccessTokenOneMax
+          ),
+        zod.null(),
+      ])
+      .optional(),
+    approval_mode: zod
+      .enum(['prompt', 'writes', 'approve'])
+      .default(
+        configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneApprovalModeDefault
+      ),
+    tool_policy: zod
+      .union([
+        zod.object({
+          enabled_tools: zod
+            .union([
+              zod
+                .array(zod.string())
+                .max(
+                  configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneToolPolicyOneEnabledToolsOneMax
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          disabled_tools: zod
+            .array(zod.string())
+            .max(
+              configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneToolPolicyOneDisabledToolsMax
+            )
+            .default(
+              configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyOneToolPolicyOneDisabledToolsDefault
+            ),
+          tool_approval_modes: zod
+            .record(zod.string(), zod.enum(['prompt', 'writes', 'approve']))
+            .optional(),
+        }),
+        zod.null(),
+      ])
+      .optional(),
+    action: zod.literal('create'),
+  }),
+  zod.object({
+    expected_installation_generation: zod.number().min(1),
+    config: zod.object({
+      id: zod
+        .string()
+        .regex(
+          configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConfigIdRegExp
+        ),
+      transport: zod.enum(['stdio', 'http']),
+      command: zod
+        .union([
+          zod
+            .string()
+            .max(
+              configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConfigCommandOneMax
+            ),
+          zod.null(),
+        ])
+        .optional(),
+      args: zod
+        .array(zod.string())
+        .max(
+          configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConfigArgsMax
+        )
+        .default(
+          configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConfigArgsDefault
+        ),
+      url: zod
+        .union([
+          zod
+            .string()
+            .max(
+              configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConfigUrlOneMax
+            ),
+          zod.null(),
+        ])
+        .optional(),
+      env: zod.record(zod.string(), zod.string()).optional(),
+      env_refs: zod.record(zod.string(), zod.string()).optional(),
+      startup_timeout_seconds: zod
+        .number()
+        .gt(
+          configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConfigStartupTimeoutSecondsExclusiveMin
+        )
+        .max(
+          configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConfigStartupTimeoutSecondsMax
+        )
+        .default(
+          configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConfigStartupTimeoutSecondsDefault
+        ),
+      call_timeout_seconds: zod
+        .number()
+        .gt(
+          configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConfigCallTimeoutSecondsExclusiveMin
+        )
+        .max(
+          configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConfigCallTimeoutSecondsMax
+        )
+        .default(
+          configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConfigCallTimeoutSecondsDefault
+        ),
+    }),
+    account_label: zod
+      .string()
+      .max(
+        configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoAccountLabelMax
+      )
+      .default(
+        configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoAccountLabelDefault
+      ),
+    access_token: zod
+      .union([
+        zod
+          .string()
+          .min(1)
+          .max(
+            configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoAccessTokenOneMax
+          ),
+        zod.null(),
+      ])
+      .optional(),
+    approval_mode: zod
+      .enum(['prompt', 'writes', 'approve'])
+      .default(
+        configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoApprovalModeDefault
+      ),
+    tool_policy: zod
+      .union([
+        zod.object({
+          enabled_tools: zod
+            .union([
+              zod
+                .array(zod.string())
+                .max(
+                  configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoToolPolicyOneEnabledToolsOneMax
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          disabled_tools: zod
+            .array(zod.string())
+            .max(
+              configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoToolPolicyOneDisabledToolsMax
+            )
+            .default(
+              configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoToolPolicyOneDisabledToolsDefault
+            ),
+          tool_approval_modes: zod
+            .record(zod.string(), zod.enum(['prompt', 'writes', 'approve']))
+            .optional(),
+        }),
+        zod.null(),
+      ])
+      .optional(),
+    action: zod.literal('update'),
+    connection_id: zod
+      .string()
+      .min(1)
+      .max(
+        configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyTwoConnectionIdMax
+      ),
+    expected_revision: zod.number().min(1),
+  }),
+  zod.object({
+    expected_installation_generation: zod.number().min(1),
+    action: zod.literal('bind'),
+    connection_id: zod
+      .string()
+      .min(1)
+      .max(
+        configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutBodyThreeConnectionIdMax
+      ),
+    expected_revision: zod.number().min(1),
+  }),
+])
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemConfigIdRegExp =
+  new RegExp('^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemConfigCommandOneMax = 4096
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemConfigArgsDefault =
+  []
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemConfigArgsMax = 128
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemConfigUrlOneMax = 4096
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemConfigStartupTimeoutSecondsDefault = 10
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemConfigStartupTimeoutSecondsExclusiveMin = 0
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemConfigStartupTimeoutSecondsMax = 120
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemConfigCallTimeoutSecondsDefault = 60
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemConfigCallTimeoutSecondsExclusiveMin = 0
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemConfigCallTimeoutSecondsMax = 600
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemToolPolicyEnabledToolsOneMax = 4096
+
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemToolPolicyDisabledToolsDefault =
+  []
+export const configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemToolPolicyDisabledToolsMax = 4096
+
+export const ConfigurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponse =
+  zod.object({
+    id: zod.string(),
+    generation: zod.union([zod.number(), zod.null()]),
+    package_id: zod.string(),
+    name: zod.string(),
+    description: zod.string(),
+    overview: zod.string(),
+    version: zod.string(),
+    publisher: zod.union([zod.string(), zod.null()]),
+    builtin: zod.boolean(),
+    enabled: zod.boolean(),
+    status: zod.enum([
+      'builtin',
+      'disabled',
+      'quarantined',
+      'unavailable',
+      'needs_connection',
+      'configured',
+      'ready',
+      'error',
+      'disconnected',
+      'unsupported',
+    ]),
+    connectors: zod.array(
+      zod.object({
+        id: zod.string(),
+        config: zod.object({
+          id: zod
+            .string()
+            .regex(
+              configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemConfigIdRegExp
+            ),
+          transport: zod.enum(['stdio', 'http']),
+          command: zod
+            .union([
+              zod
+                .string()
+                .max(
+                  configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemConfigCommandOneMax
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          args: zod
+            .array(zod.string())
+            .max(
+              configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemConfigArgsMax
+            )
+            .default(
+              configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemConfigArgsDefault
+            ),
+          url: zod
+            .union([
+              zod
+                .string()
+                .max(
+                  configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemConfigUrlOneMax
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          env: zod.record(zod.string(), zod.string()).optional(),
+          env_refs: zod.record(zod.string(), zod.string()).optional(),
+          startup_timeout_seconds: zod
+            .number()
+            .gt(
+              configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemConfigStartupTimeoutSecondsExclusiveMin
+            )
+            .max(
+              configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemConfigStartupTimeoutSecondsMax
+            )
+            .default(
+              configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemConfigStartupTimeoutSecondsDefault
+            ),
+          call_timeout_seconds: zod
+            .number()
+            .gt(
+              configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemConfigCallTimeoutSecondsExclusiveMin
+            )
+            .max(
+              configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemConfigCallTimeoutSecondsMax
+            )
+            .default(
+              configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemConfigCallTimeoutSecondsDefault
+            ),
+        }),
+        connection_id: zod.union([zod.string(), zod.null()]),
+        revision: zod.union([zod.number(), zod.null()]),
+        status: zod.union([
+          zod.enum(['configured', 'ready', 'disconnected', 'error', 'unsupported']),
+          zod.literal('not_connected'),
+        ]),
+        error_code: zod.union([zod.string(), zod.null()]),
+        next_action: zod.union([
+          zod.enum(['connect', 'refresh', 'reconnect', 'configure', 'retry', 'upgrade']),
+          zod.null(),
+        ]),
+        account_label: zod.string(),
+        has_credentials: zod.boolean(),
+        approval_mode: zod.enum(['prompt', 'writes', 'approve']),
+        tool_policy: zod.object({
+          enabled_tools: zod
+            .union([
+              zod
+                .array(zod.string())
+                .max(
+                  configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemToolPolicyEnabledToolsOneMax
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          disabled_tools: zod
+            .array(zod.string())
+            .max(
+              configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemToolPolicyDisabledToolsMax
+            )
+            .default(
+              configurePluginsInstallationsInstallationIdConnectorsConnectorIdPutResponseConnectorsItemToolPolicyDisabledToolsDefault
+            ),
+          tool_approval_modes: zod
+            .record(zod.string(), zod.enum(['prompt', 'writes', 'approve']))
+            .optional(),
+        }),
+      })
+    ),
+    skills: zod.array(
+      zod.object({
+        id: zod.string(),
+        name: zod.string(),
+        description: zod.string(),
+      })
+    ),
+  })
+
+/**
+ * @summary Refresh
+ */
+export const RefreshPluginsInstallationsInstallationIdRefreshPostParams = zod.object({
+  installation_id: zod.string(),
+})
+
+export const RefreshPluginsInstallationsInstallationIdRefreshPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const RefreshPluginsInstallationsInstallationIdRefreshPostResponse = zod.unknown()
+
+/**
+ * @summary Disconnect
+ */
+export const DisconnectPluginsConnectionsConnectionIdDeleteParams = zod.object({
+  connection_id: zod.string(),
+})
+
+export const DisconnectPluginsConnectionsConnectionIdDeleteQueryParams = zod.object({
+  expected_revision: zod.number().min(1),
+})
+
+export const DisconnectPluginsConnectionsConnectionIdDeleteHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const DisconnectPluginsConnectionsConnectionIdDeleteResponse = zod.void()
+
+/**
  * @summary Upload Csv
  */
 export const UploadCsvImportsCsvPostHeader = zod.object({
@@ -29051,7 +30833,7 @@ export const uploadCsvImportsCsvPostBodyInitializationOnlyDefault = false
 export const uploadCsvImportsCsvPostBodyAiEnabledDefault = false
 
 export const UploadCsvImportsCsvPostBody = zod.object({
-  file: zod.instanceof(File).describe('Transaction CSV file'),
+  file: zod.instanceof(File),
   initialization_only: zod
     .boolean()
     .default(uploadCsvImportsCsvPostBodyInitializationOnlyDefault)

@@ -184,6 +184,44 @@ async def test_scheduler_blocks_tool_after_nonretryable_reported_failure() -> No
 
 
 @pytest.mark.asyncio
+async def test_duplicate_writes_in_one_batch_observe_uncertain_outcome() -> None:
+    from vestry.orchestrator.tool_outcome import ToolOutcome
+    from vestry.orchestrator.tool_scheduler import SchedulerToolResult, ToolSchedulerV2
+
+    commits = 0
+
+    async def write(_arguments, *, call_id):
+        nonlocal commits
+        assert call_id == "write-0"
+        commits += 1
+        await asyncio.sleep(0)
+        return ToolOutcome.execution_uncertain(tool_name="write_record")
+
+    result = await ToolSchedulerV2(tool_runtime_state=ToolRuntimeState()).execute_turn(
+        tuple(
+            _buffered_call(
+                index=index,
+                call_id=f"write-{index}",
+                tool_name="write_record",
+                handler=write,
+                execution_mode=ExecutionMode.EXTERNAL_WRITE,
+            )
+            for index in range(2)
+        ),
+        session_id="session-1",
+    )
+    outcomes = [
+        event.outcome
+        for event in result.events
+        if isinstance(event, SchedulerToolResult)
+    ]
+    assert commits == 1
+    assert outcomes[0].kind.value == "execution_uncertain"
+    assert outcomes[1].kind.value == "blocked"
+    assert outcomes[1].response_action.value == "reconcile"
+
+
+@pytest.mark.asyncio
 async def test_scheduler_surfaces_value_error_as_domain_rejection() -> None:
     from vestry.orchestrator.tool_scheduler import SchedulerToolResult, ToolSchedulerV2
 

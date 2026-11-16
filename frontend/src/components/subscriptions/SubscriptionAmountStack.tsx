@@ -1,21 +1,23 @@
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { cn } from '@/lib/utils'
 import '@/components/ui/holdings-table.css'
-import type { MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
+import type { MarketQuote } from '@/shared/api/generated/model'
 import { convertDisplayMoneyAmount, normalizeCurrencyCode } from './currency'
 
 const PAYMENT_MONEY_OPTIONS = { minimumFractionDigits: 0, maximumFractionDigits: 2 } as const
 
+export type SubscriptionAmount = { amount: number | string; currency: string }
+
 export interface SubscriptionAmountDisplay {
-  mainAmount: number
+  mainAmount: number | string
   mainCurrency: string
-  originalAmount: number
+  originalAmount: number | string
   originalCurrency: string
   showOriginal: boolean
 }
 
 export function resolveSubscriptionAmountDisplay(
-  subscription: Pick<SubscriptionResponse, 'amount' | 'currency'>,
+  subscription: SubscriptionAmount,
   baseCurrency: string,
   fxRates: MarketQuote[] | undefined
 ): SubscriptionAmountDisplay {
@@ -35,7 +37,7 @@ export function resolveSubscriptionAmountDisplay(
   }
 
   const convertedAmount = convertDisplayMoneyAmount(
-    subscription.amount,
+    Number(subscription.amount),
     originalCurrency,
     mainCurrency,
     fxRates
@@ -56,7 +58,7 @@ export function SubscriptionAmountStack({
   fxRates,
   presentation = 'inline',
 }: {
-  subscription: Pick<SubscriptionResponse, 'amount' | 'currency'>
+  subscription: SubscriptionAmount
   baseCurrency: string
   fxRates: MarketQuote[] | undefined
   presentation?: 'inline' | 'tag'

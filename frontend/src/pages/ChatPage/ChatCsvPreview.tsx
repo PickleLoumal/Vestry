@@ -140,7 +140,7 @@ export function ChatSourceAttachment({ file }: { file: ChatWorkspaceFile }) {
         </span>
       </span>
       {'proposals' in file && (
-        <div className="flex shrink-0 items-center gap-2" role="group" aria-label="Approval status">
+        <fieldset className="flex shrink-0 items-center gap-2" aria-label="Approval status">
           {[...new Set(file.proposals.map(({ proposalGroup }) => proposalGroup.status))].map((status) =>
             status === 'pending' || status === 'approved' || status === 'rejected' ? (
               <VestryDecisionPill
@@ -155,7 +155,7 @@ export function ChatSourceAttachment({ file }: { file: ChatWorkspaceFile }) {
               </span>
             )
           )}
-        </div>
+        </fieldset>
       )}
       {workspace && (csv || workspaceFileIcon(file) === 'pdf') && (
         <Button
@@ -511,14 +511,6 @@ function ChatWorkspace({
     window.addEventListener('keydown', handleEscape)
     return () => window.removeEventListener('keydown', handleEscape)
   }, [hide, summaryOpen, visible])
-  const copy = async (value: string) => {
-    try {
-      await navigator.clipboard.writeText(value)
-      toast.success('Copied', { icon: toastIcons.copy })
-    } catch {
-      toast.error('Could not copy. Try again.')
-    }
-  }
   const artifactRows = () =>
     sources.map((file) => (
       <WorkspaceRow

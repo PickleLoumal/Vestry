@@ -1,18 +1,19 @@
 // @refresh reset
 // This controller consumer also needs fresh hook state after development edits.
 import { ChatApprovalModeControl } from './ChatApprovalModeControl'
-import type { ChatTurnSendPayload } from '@/components/chat/chatTurnQueue'
 import { cn } from '@/lib/utils'
 import { ChatInput } from '@/pages/ChatPage/ChatInput'
 import { useChatPageController } from '@/pages/ChatPage/useChatPageController'
-import { useCallback } from 'react'
-import { useNavigate } from 'react-router'
 
 export function FloatingChatInputDock({ className }: { className?: string }) {
-  const navigate = useNavigate()
   const {
     input,
     setInput,
+    images,
+    setImages,
+    files,
+    setFiles,
+    composerDraftKey,
     mentions,
     setMentions,
     isProcessing,
@@ -26,6 +27,7 @@ export function FloatingChatInputDock({ className }: { className?: string }) {
     handleSteerQueuedTurn,
     handleRetryQueuedTurn,
     handleResumeQueuedTurns,
+    handleCheckSubmissionStatus,
     handleReorderQueuedTurns,
     handleDeleteQueuedTurn,
     handleEditQueuedTurn,
@@ -33,19 +35,7 @@ export function FloatingChatInputDock({ className }: { className?: string }) {
     handleQueueingPreferenceChange,
     handleSend,
     handleCancelMessageEdit,
-  } = useChatPageController()
-
-  const handleDockSend = useCallback(
-    async (payload?: ChatTurnSendPayload) => {
-      const query = payload?.query ?? input
-      if (!query.trim() && !payload?.images?.length && !payload?.files?.length) {
-        return
-      }
-      await handleSend(payload)
-      navigate('/chat')
-    },
-    [handleSend, input, navigate]
-  )
+  } = useChatPageController({ navigateOnSend: true })
 
   return (
     <div
@@ -60,20 +50,26 @@ export function FloatingChatInputDock({ className }: { className?: string }) {
       />
       <div className="relative z-[1] w-full">
         <ChatInput
-            key={sessionId}
+          key={sessionId}
           approvalModeControl={<ChatApprovalModeControl />}
           sessionId={sessionId}
+          images={images}
+          setImages={setImages}
+          files={files}
+          setFiles={setFiles}
+          draftKey={composerDraftKey}
           input={input}
           setInput={setInput}
           mentions={mentions}
           setMentions={setMentions}
           isProcessing={isProcessing}
-          handleSend={handleDockSend}
+          handleSend={handleSend}
           onStopGeneration={abortActiveStream}
           turnQueue={turnQueueSnapshot}
           onSteerQueuedTurn={handleSteerQueuedTurn}
           onRetryQueuedTurn={handleRetryQueuedTurn}
           onResumeQueuedTurns={handleResumeQueuedTurns}
+            onCheckSubmissionStatus={handleCheckSubmissionStatus}
           onReorderQueuedTurns={handleReorderQueuedTurns}
           onDeleteQueuedTurn={handleDeleteQueuedTurn}
           onEditQueuedTurn={handleEditQueuedTurn}

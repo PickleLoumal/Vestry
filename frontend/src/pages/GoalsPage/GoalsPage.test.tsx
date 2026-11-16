@@ -950,9 +950,10 @@ describe('Goals library', () => {
     expect(screen.getByText('Target')).toBeInTheDocument()
     expect(screen.getByLabelText('28,627.00 HKD')).toHaveClass('vestry-type-money')
     expect(screen.getByLabelText('110,000.00 HKD')).toBeInTheDocument()
-    expect(
+    expect(Number(
       screen.getByRole('progressbar', { name: 'Funding progress for 汇丰One(3197)' })
-    ).toHaveAttribute('aria-valuenow', '26')
+        .getAttribute('aria-valuenow')
+    )).toBeCloseTo(28627 / 110000 * 100, 8)
     expect(screen.getByRole('button', { name: 'Deposit' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Withdraw' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Change binding' })).toBeInTheDocument()

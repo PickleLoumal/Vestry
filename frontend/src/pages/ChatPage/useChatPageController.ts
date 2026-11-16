@@ -1,5 +1,10 @@
 import { useChatStream } from '@/components/chat/ChatStreamProvider'
-import type { ChatTurnSendPayload, ChatTurnSubmission } from '@/components/chat/chatTurnQueue'
+import type {
+  ChatFileAttachment,
+  ChatImageAttachment,
+  ChatTurnSendPayload,
+  ChatTurnSubmission,
+} from '@/components/chat/chatTurnQueue'
 import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { toastIcons } from '@/components/ui/toast-icons'
 import { useUserAuth } from '@/contexts/UserAuthContext'
@@ -8,11 +13,21 @@ import { requestBetaFeedback } from '@/lib/betaFeedback'
 import { useVisibleExternalStore } from '@/lib/pageVisibility'
 import { getVestryPlugin } from '@/pages/PluginsPage/catalog'
 import { ApiError, customFetch } from '@/shared/api'
+import { discardChatAttachments } from '@/shared/api/chatAttachments'
 import type { SessionReadStateResponse } from '@/shared/api/generated/model'
 import { ChatWsRequestError } from '@/shared/api/ws'
 import { CHAT_DRAFT_STORAGE_PREFIX } from '@/shared/userStorage'
 import { useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  type Dispatch,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { migrateStoredDeepSeekModelPreference } from './chatModelPreferenceMigration'
@@ -88,8 +103,16 @@ function chatLocationPrefill(search: string) {
 }
 
 function chatLocationPrefillMentions(search: string): ChatMention[] {
-  const plugin = getVestryPlugin(new URLSearchParams(search).get('plugin') ?? undefined)
-  return plugin ? [mentionFromPlugin(plugin)] : []
+  const params = new URLSearchParams(search)
+  const id = params.get('plugin') ?? ''
+  const plugin = getVestryPlugin(id)
+  if (plugin) return [mentionFromPlugin(plugin)]
+  // Server resolves this actor-owned installation to canonical metadata. The
+  // URL supplies a display snapshot only, never tools or execution authority.
+  if (/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id)) {
+    return [{ type: 'plugin', id, label_snapshot: (params.get('pluginName') || id).slice(0, 256) }]
+  }
+  return []
 }
 
 export function chatLocationSessionId(search: string) {
@@ -102,8 +125,7 @@ function draftStorageKey(sessionId: string, userId: string | null | undefined) {
 }
 
 type EditingMessageDraft = {
-  messageId: number
-  originalContent: string
+  turnId: string
 }
 
 type QueuedEditDraft = {
@@ -125,42 +147,19 @@ function editedQueueOrder(currentIds: readonly string[], draft: QueuedEditDraft)
   return ids
 }
 
-async function removeProvisionalSideThread(
-  sideThreadId: string,
-  clientUserMessageId: string,
-  removeQueuedTurn: (
-    threadId: string,
-    messageId: string
-  ) => Promise<{ index: number; submission: ChatTurnSubmission } | null>
-): Promise<unknown> {
-  await removeQueuedTurn(sideThreadId, clientUserMessageId)
-  try {
-    await customFetch(`/agents/sessions/${encodeURIComponent(sideThreadId)}`, {
-      method: 'DELETE',
-    })
-    return null
-  } catch (error) {
-    return error
-  }
-}
-
-function sideChatRollbackDescription(error: unknown, cleanupError: unknown): string {
-  if (cleanupError instanceof Error) {
-    return `${cleanupError.message}. The queued message was restored.`
-  }
-  return error instanceof Error ? error.message : 'The queued message was restored.'
-}
-
 export interface UseChatPageControllerOptions {
   /** A server-owned session that guided flows may not replace or expose in history. */
   fixedSessionId?: string | null
   /** Called after a runtime turn completes so guided flows can refresh their side data. */
   onSessionSettled?: () => void
+  /** Entry-point composers open the canonical chat after their send is admitted. */
+  navigateOnSend?: boolean
 }
 
 export function useChatPageController({
   fixedSessionId = null,
   onSessionSettled,
+  navigateOnSend = false,
 }: UseChatPageControllerOptions = {}) {
   const queryClient = useQueryClient()
   const location = useLocation()
@@ -172,12 +171,12 @@ export function useChatPageController({
     turnQueue,
     connect,
     submitTurn,
-    forkThread,
     steerQueuedTurn,
     retryQueuedTurn,
     resumeQueuedTurns,
     reorderQueuedTurns,
     restoreQueuedTurn,
+    reconcileThread,
     removeQueuedTurn,
     deleteQueuedTurn,
     setQueueingPreference,
@@ -191,16 +190,45 @@ export function useChatPageController({
     [userId]
   )
 
-  const [input, setInput] = useState('')
+  const composerOperation = useRef({
+    revision: 0,
+    pendingRevision: -1,
+    key: '',
+    pending: null as Promise<boolean> | null,
+  })
+  const [input, updateInput] = useState('')
+  const setInput = useCallback<Dispatch<SetStateAction<string>>>((value) => {
+    composerOperation.current.revision += 1
+    updateInput(value)
+  }, [])
   const [mentions, setMentions] = useState<ChatMention[]>([])
+  const [images, updateImages] = useState<ChatImageAttachment[]>([])
+  const [files, updateFiles] = useState<ChatFileAttachment[]>([])
+  const setImages = useCallback<Dispatch<SetStateAction<ChatImageAttachment[]>>>((value) => {
+    composerOperation.current.revision += 1
+    updateImages(value)
+  }, [])
+  const setFiles = useCallback<Dispatch<SetStateAction<ChatFileAttachment[]>>>((value) => {
+    composerOperation.current.revision += 1
+    updateFiles(value)
+  }, [])
   const [editingMessageDraft, setEditingMessageDraft] = useState<EditingMessageDraft | null>(null)
   const [queuedEditDraft, setQueuedEditDraft] = useState<QueuedEditDraft | null>(null)
   const [composerFocusKey, setComposerFocusKey] = useState(0)
   const setComposerMentions = useCallback((nextMentions: ChatMention[]) => {
+    composerOperation.current.revision += 1
     setMentions((currentMentions) =>
       chatMentionsEqual(currentMentions, nextMentions) ? currentMentions : nextMentions
     )
   }, [])
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Auth changes invalidate pending fork completions.
+  useEffect(
+    () => () => {
+      composerOperation.current.revision += 1
+    },
+    [userId]
+  )
 
   const [modelPreference, setModelPreference] = useState<string>(() => {
     const stored = migrateStoredDeepSeekModelPreference({
@@ -283,6 +311,9 @@ export function useChatPageController({
   const handleResumeQueuedTurns = useCallback(() => {
     void resumeQueuedTurns(sessionId)
   }, [resumeQueuedTurns, sessionId])
+  const handleCheckSubmissionStatus = useCallback(() => {
+    void reconcileThread(sessionId)
+  }, [reconcileThread, sessionId])
 
   const handleReorderQueuedTurns = useCallback(
     (orderedIds: readonly string[]) => {
@@ -298,8 +329,25 @@ export function useChatPageController({
     [deleteQueuedTurn, sessionId]
   )
 
+  const releaseUnsubmittedAttachments = useCallback(() => {
+    const reserved = new Set(
+      [
+        ...(queuedEditDraft?.submission.images ?? []),
+        ...(queuedEditDraft?.submission.files ?? []),
+      ].map((file) => file.sourceId)
+    )
+    const abandoned = [...images, ...files].filter((file) => !reserved.has(file.sourceId))
+    if (abandoned.length)
+      void discardChatAttachments(sessionId, abandoned).catch((error: unknown) => {
+        toast.error('Could not discard draft files', {
+          description: error instanceof Error ? error.message : 'Please try again.',
+        })
+      })
+  }, [files, images, queuedEditDraft, sessionId])
+
   const handleEditQueuedTurn = useCallback(
     async (clientUserMessageId: string) => {
+      const revision = ++composerOperation.current.revision
       if (queuedEditDraft) {
         await restoreQueuedTurn(
           queuedEditDraft.threadId,
@@ -309,6 +357,11 @@ export function useChatPageController({
       }
       const removed = await removeQueuedTurn(sessionId, clientUserMessageId)
       if (!removed) return
+      if (composerOperation.current.revision !== revision) {
+        await restoreQueuedTurn(sessionId, removed.index, removed.submission)
+        return
+      }
+      releaseUnsubmittedAttachments()
       const items = turnQueue.snapshot(sessionId).items
       const { index, submission } = removed
       setQueuedEditDraft({
@@ -321,14 +374,20 @@ export function useChatPageController({
       setEditingMessageDraft(null)
       setInput(submission.query)
       setComposerMentions(submission.mentions)
+      setImages(submission.images ?? [])
+      setFiles(submission.files ?? [])
       setComposerFocusKey((key) => key + 1)
     },
     [
       queuedEditDraft,
+      releaseUnsubmittedAttachments,
       removeQueuedTurn,
       restoreQueuedTurn,
       sessionId,
       setComposerMentions,
+      setInput,
+      setImages,
+      setFiles,
       turnQueue,
     ]
   )
@@ -347,6 +406,7 @@ export function useChatPageController({
 
   const setActiveSession = useCallback(
     (id: string) => {
+      composerOperation.current.revision += 1
       setSessionId(id)
       if (!fixedSessionId) setStorageItem(activeSessionStorageKey, id)
     },
@@ -357,30 +417,49 @@ export function useChatPageController({
     setStorageItem(MODEL_STORAGE_KEY, modelPreference)
   }, [modelPreference])
 
-  const pendingDraftSave = useRef<(() => void) | null>(null)
+  const pendingDraftSave = useRef<{ save: () => void; timeoutId: number } | null>(null)
   const restoringDraft = useRef(false)
   useEffect(() => {
     restoringDraft.current = true
     const flush = () => {
-      pendingDraftSave.current?.()
+      const pending = pendingDraftSave.current
+      if (pending) {
+        window.clearTimeout(pending.timeoutId)
+        pending.save()
+      }
       pendingDraftSave.current = null
     }
     const raw = getStorageItem(draftStorageKey(sessionId, userId))
     if (!raw) {
       setInput('')
       setMentions([])
+      setImages([])
+      setFiles([])
+      setEditingMessageDraft(null)
       return flush
     }
     try {
-      const parsed = JSON.parse(raw) as { input?: unknown; mentions?: unknown }
+      const parsed = JSON.parse(raw) as {
+        input?: unknown
+        mentions?: unknown
+        images?: ChatImageAttachment[]
+        files?: ChatFileAttachment[]
+        edit?: EditingMessageDraft
+      }
       setInput(typeof parsed.input === 'string' ? parsed.input : '')
       setMentions(Array.isArray(parsed.mentions) ? (parsed.mentions as ChatMention[]) : [])
+      setImages(Array.isArray(parsed.images) ? parsed.images : [])
+      setFiles(Array.isArray(parsed.files) ? parsed.files : [])
+      setEditingMessageDraft(typeof parsed.edit?.turnId === 'string' ? parsed.edit : null)
     } catch {
       setInput('')
       setMentions([])
+      setImages([])
+      setFiles([])
+      setEditingMessageDraft(null)
     }
     return flush
-  }, [sessionId, userId])
+  }, [sessionId, setInput, setImages, setFiles, userId])
 
   useEffect(() => {
     // The restore effect has just changed ownership; this render still carries
@@ -390,50 +469,44 @@ export function useChatPageController({
       return
     }
     const save = () => {
-      setStorageItem(draftStorageKey(sessionId, userId), JSON.stringify({ input, mentions }))
+      setStorageItem(
+        draftStorageKey(sessionId, userId),
+        JSON.stringify({
+          input,
+          mentions,
+          images: images.map(({ previewUrl: Preview, ...image }) => image),
+          files,
+          edit: editingMessageDraft,
+        })
+      )
     }
-    pendingDraftSave.current = save
-    const timeoutId = window.setTimeout(save, CHAT_DRAFT_PERSIST_DELAY_MS)
+    const timeoutId = window.setTimeout(() => {
+      if (pendingDraftSave.current?.save !== save) return
+      save()
+      pendingDraftSave.current = null
+    }, CHAT_DRAFT_PERSIST_DELAY_MS)
+    pendingDraftSave.current = { save, timeoutId }
     return () => window.clearTimeout(timeoutId)
-  }, [input, mentions, sessionId, userId])
+  }, [input, mentions, images, files, editingMessageDraft, sessionId, userId])
 
   const [sessionRefreshTrigger, setSessionRefreshTrigger] = useState(0)
 
-  const handleThreadForked = useCallback(
-    (threadId: string) => {
+  const activateSession = useCallback(
+    (threadId: string, options: { fresh?: boolean } = {}) => {
+      if (options.fresh) {
+        setModelPreference(defaultChatModelRef.current)
+        store.reset(threadId)
+      }
       setActiveSession(threadId)
+      setEditingMessageDraft(null)
       connect(threadId)
+      if (!fixedSessionId) {
+        handledSessionLinkRef.current = threadId
+        navigate(`/chat?session=${encodeURIComponent(threadId)}`)
+      }
       invalidateChatSessionList()
     },
-    [connect, setActiveSession]
-  )
-
-  const handleOpenQueuedTurnInSideChat = useCallback(
-    async (clientUserMessageId: string) => {
-      const removed = await removeQueuedTurn(sessionId, clientUserMessageId)
-      if (!removed) return
-      const { index, submission } = removed
-      let sideThreadId: string | null = null
-      try {
-        sideThreadId = await forkThread(sessionId)
-        const outcome = await submitTurn(sideThreadId, submission)
-        if (outcome !== 'start') throw new Error('Failed to start the side chat')
-        handleThreadForked(sideThreadId)
-      } catch (error) {
-        const cleanupError = sideThreadId
-          ? await removeProvisionalSideThread(
-              sideThreadId,
-              submission.clientUserMessageId,
-              removeQueuedTurn
-            )
-          : null
-        await restoreQueuedTurn(sessionId, index, submission)
-        toast.error('Could not open side chat', {
-          description: sideChatRollbackDescription(error, cleanupError),
-        })
-      }
-    },
-    [forkThread, handleThreadForked, removeQueuedTurn, restoreQueuedTurn, sessionId, submitTurn]
+    [connect, fixedSessionId, navigate, setActiveSession, store]
   )
 
   const {
@@ -441,18 +514,16 @@ export function useChatPageController({
     handleSend: runSend,
     handleFollowUp,
     handleEditMessage: runEditMessage,
-    handleRegenerate,
+    handleRegenerate: runRegenerate,
+    forkAndSubmitTurn,
     handleToolPermissionDecision,
     handleAskUserQuestionSubmit,
   } = useAgentAnalyzeStream({
     input,
-    setInput,
     mentions,
-    setMentions: setComposerMentions,
     sessionId,
     currentRoute: location.pathname,
     modelPreference,
-    onThreadForked: handleThreadForked,
   })
 
   const {
@@ -499,7 +570,7 @@ export function useChatPageController({
     setEditingMessageDraft(null)
     setActiveSession(nextSessionId)
     bindSession(nextSessionId, { fresh: !stored })
-  }, [activeSessionStorageKey, bindSession, fixedSessionId, setActiveSession, userId])
+  }, [activeSessionStorageKey, bindSession, fixedSessionId, setActiveSession, setInput, userId])
 
   // Initial bind (once). Restore an existing session (cold replay) or start a
   // fresh one (?new=1 or no stored session).
@@ -550,6 +621,7 @@ export function useChatPageController({
     setActiveSession,
     setComposerMentions,
     fixedSessionId,
+    setInput,
   ])
 
   // Legacy "New session" deep-link (?new=1). Older product surfaces can invoke
@@ -594,6 +666,7 @@ export function useChatPageController({
     setComposerMentions,
     fixedSessionId,
     userId,
+    setInput,
   ])
 
   // Persist the exact sequence of the latest rendered attention record. The
@@ -671,6 +744,7 @@ export function useChatPageController({
       if (!message?.interactionId) {
         return
       }
+      releaseUnsubmittedAttachments()
       if (queuedEditDraft) {
         void restoreQueuedTurn(
           queuedEditDraft.threadId,
@@ -681,16 +755,27 @@ export function useChatPageController({
       }
       setInput(message.content)
       setComposerMentions(message.mentions ?? [])
+      setImages(message.images ?? [])
+      setFiles(message.files ?? [])
       setEditingMessageDraft({
-        messageId,
-        originalContent: message.content,
+        turnId: message.interactionId,
       })
       setComposerFocusKey((prev) => prev + 1)
     },
-    [queuedEditDraft, readMessages, restoreQueuedTurn, setComposerMentions]
+    [
+      queuedEditDraft,
+      releaseUnsubmittedAttachments,
+      readMessages,
+      restoreQueuedTurn,
+      setComposerMentions,
+      setInput,
+      setImages,
+      setFiles,
+    ]
   )
 
   const handleCancelMessageEdit = useCallback(() => {
+    releaseUnsubmittedAttachments()
     const queuedDraft = queuedEditDraft
     if (queuedDraft) {
       void restoreQueuedTurn(queuedDraft.threadId, queuedDraft.index, queuedDraft.submission)
@@ -699,75 +784,214 @@ export function useChatPageController({
     setEditingMessageDraft(null)
     setInput('')
     setComposerMentions([])
-  }, [queuedEditDraft, restoreQueuedTurn, setComposerMentions])
+    setImages([])
+    setFiles([])
+  }, [
+    queuedEditDraft,
+    releaseUnsubmittedAttachments,
+    restoreQueuedTurn,
+    setComposerMentions,
+    setInput,
+    setImages,
+    setFiles,
+  ])
 
   const submitQueuedEdit = useCallback(
-    async (draft: QueuedEditDraft, query: string, queryMentions: ChatMention[]): Promise<void> => {
-      setQueuedEditDraft(null)
-      setInput('')
-      setComposerMentions([])
+    async (draft: QueuedEditDraft, payload: ChatTurnSendPayload): Promise<boolean> => {
       const selectedModel = getModelById(modelPreference)
       const selectedEffort = chatModelReasoningEffort(modelPreference)
       const updated = {
         ...draft.submission,
-        query,
-        mentions: queryMentions,
+        ...payload,
+        clientUserMessageId: crypto.randomUUID(),
         model: selectedModel.providerModel,
         effort: selectedEffort === 'off' ? 'none' : selectedEffort,
       }
       try {
         const outcome = await submitTurn(sessionId, updated)
-        if (outcome === 'failed') throw new Error('Failed to update the queued message')
-        const currentIds = turnQueue
-          .snapshot(sessionId)
-          .items.map((item) => item.submission.clientUserMessageId)
-        await reorderQueuedTurns(sessionId, editedQueueOrder(currentIds, draft))
+        // A failed admission is already retained by the queue. Restoring another
+        // copy or keeping it in the composer would introduce a second retry owner.
+        if (outcome === 'failed') return false
       } catch (error) {
         await restoreQueuedTurn(sessionId, draft.index, updated)
         toast.error('Could not update queued message', {
           description: error instanceof Error ? error.message : 'The message was restored.',
         })
+        return false
       }
+      try {
+        const currentIds = turnQueue
+          .snapshot(sessionId)
+          .items.map((item) => item.submission.clientUserMessageId)
+        await reorderQueuedTurns(
+          sessionId,
+          editedQueueOrder(currentIds, { ...draft, submission: updated })
+        )
+      } catch (error) {
+        // Admission already succeeded; an ordering failure cannot undo it or
+        // justify restoring a second copy of an active submission.
+        toast.error('Could not reorder queued messages', {
+          description: error instanceof Error ? error.message : 'Please try again.',
+        })
+      }
+      return true
     },
-    [
-      modelPreference,
-      reorderQueuedTurns,
-      restoreQueuedTurn,
-      sessionId,
-      setComposerMentions,
-      submitTurn,
-      turnQueue,
-    ]
+    [modelPreference, reorderQueuedTurns, restoreQueuedTurn, sessionId, submitTurn, turnQueue]
+  )
+
+  const submitComposerOperation = useCallback(
+    (
+      key: string,
+      start: () => Promise<{ accepted: boolean; threadId?: string } | null>,
+      consumeDraft: boolean,
+      errorTitle: string
+    ): Promise<boolean> => {
+      const operation = composerOperation.current
+      if (
+        operation.pending &&
+        operation.key === key &&
+        operation.pendingRevision === operation.revision
+      )
+        return operation.pending
+      const revision = ++operation.revision
+      const pending = Promise.resolve()
+        .then(start)
+        .then((result) => {
+          if (!result || operation.revision !== revision) return false
+          if (consumeDraft) {
+            // Session-switch cleanup must not flush the pre-submit draft back over
+            // the consumed value while React batches these state changes.
+            if (pendingDraftSave.current) window.clearTimeout(pendingDraftSave.current.timeoutId)
+            pendingDraftSave.current = null
+            setStorageItem(
+              draftStorageKey(sessionId, userId),
+              JSON.stringify({ input: '', mentions: [] })
+            )
+            setInput('')
+            setComposerMentions([])
+            setImages([])
+            setFiles([])
+            setEditingMessageDraft(null)
+            setQueuedEditDraft(null)
+          }
+          if (result.threadId) activateSession(result.threadId)
+          return result.accepted
+        })
+        .catch((error: unknown) => {
+          if (operation.revision !== revision) return false
+          toast.error(errorTitle, {
+            description: error instanceof Error ? error.message : 'Please try again.',
+          })
+          return false
+        })
+        .finally(() => {
+          if (operation.pending === pending) operation.pending = null
+        })
+      operation.key = key
+      operation.pendingRevision = revision
+      operation.pending = pending
+      return pending
+    },
+    [activateSession, sessionId, setComposerMentions, setInput, setImages, setFiles, userId]
+  )
+
+  const handleOpenQueuedTurnInSideChat = useCallback(
+    async (clientUserMessageId: string): Promise<void> => {
+      await submitComposerOperation(
+        `side-chat:${clientUserMessageId}`,
+        async () => {
+          const removed = await removeQueuedTurn(sessionId, clientUserMessageId)
+          if (!removed) return null
+          const { index, submission } = removed
+          try {
+            return await forkAndSubmitTurn(submission)
+          } catch (error) {
+            try {
+              await restoreQueuedTurn(sessionId, index, submission)
+            } catch (restoreError) {
+              throw new AggregateError(
+                [error, restoreError],
+                'Could not restore the queued message after side chat failed.'
+              )
+            }
+            throw error
+          }
+        },
+        false,
+        'Could not open side chat'
+      )
+    },
+    [forkAndSubmitTurn, removeQueuedTurn, restoreQueuedTurn, sessionId, submitComposerOperation]
+  )
+
+  const handleRegenerate = useCallback(
+    async (messageId: number): Promise<void> => {
+      await submitComposerOperation(
+        `regenerate:${messageId}`,
+        async () => {
+          return runRegenerate(messageId)
+        },
+        false,
+        'Could not regenerate the answer'
+      )
+    },
+    [runRegenerate, submitComposerOperation]
   )
 
   const handleSend = useCallback(
     async (payload?: ChatTurnSendPayload) => {
-      const query = payload?.query ?? input
-      const queryMentions = payload?.mentions ?? mentions
+      const submission = payload ?? { query: input, mentions, images, files }
+      if (!submission.query.trim() && !submission.images?.length && !submission.files?.length)
+        return false
       const queuedDraft = queuedEditDraft
       if (queuedDraft) {
-        if (!query.trim()) return
-        await submitQueuedEdit(queuedDraft, query, queryMentions)
-        return
+        return submitComposerOperation(
+          `queue:${queuedDraft.submission.clientUserMessageId}`,
+          async () => {
+            const accepted = await submitQueuedEdit(queuedDraft, submission)
+            return { accepted, ...(accepted && navigateOnSend ? { threadId: sessionId } : {}) }
+          },
+          true,
+          'Could not update queued message'
+        )
       }
       if (!editingMessageDraft) {
-        await runSend(payload)
-        return
+        return submitComposerOperation(
+          'send',
+          async () => {
+            const outcome = await runSend(submission)
+            if (!outcome) return null
+            return {
+              accepted: outcome !== 'failed',
+              ...(outcome !== 'failed' && navigateOnSend ? { threadId: sessionId } : {}),
+            }
+          },
+          true,
+          'Could not send message'
+        )
       }
-      if (!query.trim()) {
-        return
-      }
-      const targetMessageId = editingMessageDraft.messageId
-      setEditingMessageDraft(null)
-      await runEditMessage(targetMessageId, query)
+      const targetTurnId = editingMessageDraft.turnId
+      return submitComposerOperation(
+        `edit:${targetTurnId}`,
+        async () => {
+          return runEditMessage(targetTurnId, submission)
+        },
+        true,
+        'Could not send edited message'
+      )
     },
     [
       editingMessageDraft,
       input,
       mentions,
+      images,
+      files,
+      navigateOnSend,
+      sessionId,
       queuedEditDraft,
       runEditMessage,
       runSend,
+      submitComposerOperation,
       submitQueuedEdit,
     ]
   )
@@ -866,21 +1090,19 @@ export function useChatPageController({
     // interrupt the in-flight run — the actor owns it and keeps streaming into
     // the store. We just re-point the socket and re-subscribe.
     async (id: string) => {
-      setActiveSession(id)
-      bindSession(id)
+      activateSession(id)
       scrollTranscriptToBottom()
     },
-    [bindSession, scrollTranscriptToBottom, setActiveSession]
+    [activateSession, scrollTranscriptToBottom]
   )
 
   const handleNewSession = useCallback(() => {
     const newId = crypto.randomUUID()
-    setActiveSession(newId)
-    bindSession(newId, { fresh: true })
+    activateSession(newId, { fresh: true })
     setInput('')
     setComposerMentions([])
     setEditingMessageDraft(null)
-  }, [bindSession, setActiveSession, setComposerMentions])
+  }, [activateSession, setComposerMentions, setInput])
 
   const handleSessionDeleted = useCallback(
     (deletedId: string) => {
@@ -888,14 +1110,13 @@ export function useChatPageController({
         return
       }
       const newId = crypto.randomUUID()
-      setActiveSession(newId)
-      bindSession(newId, { fresh: true })
+      activateSession(newId, { fresh: true })
       setInput('')
       setComposerMentions([])
       setEditingMessageDraft(null)
       setSessionRefreshTrigger((prev) => prev + 1)
     },
-    [sessionId, bindSession, setActiveSession, setComposerMentions]
+    [sessionId, activateSession, setComposerMentions, setInput]
   )
 
   const applyProposalGroupFromApi = useCallback(
@@ -1236,6 +1457,11 @@ export function useChatPageController({
     setInput,
     mentions,
     setMentions: setComposerMentions,
+    images,
+    setImages,
+    files,
+    setFiles,
+    composerDraftKey: `${composerFocusKey}:${editingMessageDraft?.turnId ?? queuedEditDraft?.submission.clientUserMessageId ?? 'new'}`,
     isEditingMessage: editingMessageDraft !== null || queuedEditDraft !== null,
     composerFocusKey,
     modelPreference,
@@ -1255,6 +1481,7 @@ export function useChatPageController({
     handleSteerQueuedTurn,
     handleRetryQueuedTurn,
     handleResumeQueuedTurns,
+    handleCheckSubmissionStatus,
     handleReorderQueuedTurns,
     handleDeleteQueuedTurn,
     handleEditQueuedTurn,

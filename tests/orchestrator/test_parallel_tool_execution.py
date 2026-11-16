@@ -225,7 +225,7 @@ async def test_tool_result_waits_for_provider_terminal_commit() -> None:
 
 
 @pytest.mark.asyncio
-async def test_idempotent_run_checkpoint_streams_without_claiming_read_only() -> None:
+async def test_idempotent_run_checkpoint_waits_for_commit_and_final_answer() -> None:
     from vestry.orchestrator.tool_contract import (
         ExecutionMode,
         ResourceClaim,
@@ -242,6 +242,7 @@ async def test_idempotent_run_checkpoint_streams_without_claiming_read_only() ->
     checkpoint_written = asyncio.Event()
     provider_waiting = asyncio.Event()
     release_provider = asyncio.Event()
+    provider_completed = False
 
     class _GatedClient:
         turn = 0
@@ -250,6 +251,7 @@ async def test_idempotent_run_checkpoint_streams_without_claiming_read_only() ->
             self.turn += 1
 
             async def _generator():
+                nonlocal provider_completed
                 if self.turn == 1:
                     yield ResponseToolCall(
                         call_id="checkpoint-1",
@@ -258,8 +260,10 @@ async def test_idempotent_run_checkpoint_streams_without_claiming_read_only() ->
                     )
                     provider_waiting.set()
                     await asyncio.wait_for(release_provider.wait(), timeout=1)
+                    provider_completed = True
                     yield ResponseCompleted(response_id="resp-1", usage={})
                     return
+                assert checkpoint_written.is_set()
                 for event in assistant_message_events("done"):
                     yield event
                 yield ResponseCompleted(response_id="resp-2", usage={})
@@ -272,6 +276,7 @@ async def test_idempotent_run_checkpoint_streams_without_claiming_read_only() ->
         assert call_id == "checkpoint-1"
         assert arguments == {"row": "r0"}
         assert release_provider.is_set()
+        assert provider_completed
         checkpoint_written.set()
         return {"ok": True}
 
@@ -317,7 +322,6 @@ async def test_idempotent_run_checkpoint_streams_without_claiming_read_only() ->
             ).run(
                 model="gemini-test",
                 input=[{"role": "user", "content": "checkpoint"}],
-                tool_goal_complete=checkpoint_written.is_set,
             )
         ]
 
@@ -328,7 +332,7 @@ async def test_idempotent_run_checkpoint_streams_without_claiming_read_only() ->
     _ = await asyncio.wait_for(consumer, timeout=1)
 
     assert checkpoint_written.is_set()
-    assert client.turn == 1
+    assert client.turn == 2
 
 
 @pytest.mark.asyncio

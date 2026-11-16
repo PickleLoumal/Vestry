@@ -615,7 +615,14 @@ class AnalysisWorkspaceStore:
         source_session_scope_id: str,
         target_session_scope_id: str,
         source_ids: frozenset[str],
+        selected_source_ids: frozenset[str] = frozenset(),
     ) -> tuple[AnalysisDataBinding, ...]:
+        """Fork retained history and explicitly selected next-input attachments.
+
+        History must resolve from committed data. A selected attachment may
+        still be staged in the source session; cloning never commits or moves
+        that source draft. Both sets publish as one immutable target snapshot.
+        """
         with self._locked_sessions(
             source_session_scope_id,
             target_session_scope_id,
@@ -623,33 +630,54 @@ class AnalysisWorkspaceStore:
             target_root = self._workspace_path(target_session_scope_id)
             if target_root.exists():
                 raise AnalysisWorkspaceError("fork target data already exists")
-            available = {
+            source_root = self._workspace_path(source_session_scope_id)
+            committed = {
                 item.source_id: item
-                for item in self._data_bindings_from_directory(
-                    self._workspace_path(source_session_scope_id) / "data"
-                )
+                for item in self._data_bindings_from_directory(source_root / "data")
             }
-            if missing := source_ids.difference(available):
+            staged = (
+                {
+                    item.source_id: item
+                    for item in self._data_bindings_from_directory(
+                        source_root / "staging"
+                    )
+                }
+                if selected_source_ids
+                else {}
+            )
+            missing = source_ids.difference(committed) | selected_source_ids.difference(
+                committed, staged
+            )
+            if missing:
                 raise AnalysisWorkspaceError(
                     "fork attachment snapshot is missing sources: "
                     + ", ".join(sorted(missing))
                 )
-            source_bindings = tuple(
-                available[source_id] for source_id in sorted(source_ids)
-            )
+            for source_id in selected_source_ids.intersection(committed, staged):
+                if committed[source_id] != staged[source_id]:
+                    raise AnalysisWorkspaceError(
+                        "staged attachment identity changed during fork"
+                    )
+            committed_ids = source_ids | selected_source_ids.intersection(committed)
+            staged_ids = selected_source_ids.difference(committed)
             temporary_root = Path(tempfile.mkdtemp(prefix=".clone-", dir=self.root))
             try:
                 target_data_dir = temporary_root / "data"
                 target_data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-                bindings = self._project_bound_data_files(
-                    source_data_dir=(
-                        self._workspace_path(source_session_scope_id) / "data"
-                    ),
-                    container=temporary_root,
-                    data_dir=target_data_dir,
-                    existing={},
-                    source_bindings=source_bindings,
-                )
+                existing: dict[str, AnalysisDataBinding] = {}
+                for directory, available, selected in (
+                    ("data", committed, committed_ids),
+                    ("staging", staged, staged_ids),
+                ):
+                    bindings = self._project_bound_data_files(
+                        source_data_dir=source_root / directory,
+                        container=temporary_root,
+                        data_dir=target_data_dir,
+                        existing=existing,
+                        source_bindings=tuple(
+                            available[source_id] for source_id in sorted(selected)
+                        ),
+                    )
                 self._write_data_manifest(target_data_dir, bindings)
                 os.replace(temporary_root, target_root)
                 return bindings

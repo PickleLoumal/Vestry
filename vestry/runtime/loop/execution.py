@@ -203,7 +203,6 @@ from vestry.runtime.loop.models import (
     VerificationRecord,
     VestryLoopServices,
     thaw_json_object,
-    thaw_json_value,
 )
 from vestry.runtime.loop.source_evidence import (
     current_turn_evidence_sources,
@@ -1708,6 +1707,7 @@ def _transcript_compaction_plan(
     developer_context: tuple[dict[str, Any], ...] = (),
     attribution_snapshot: AttributionRunSnapshot,
     policy: ContextCompactionPolicy,
+    request_overhead: ContextBudget | None = None,
 ) -> _TranscriptCompactionPlan:
     provider_input = (
         ContextAssembler(
@@ -1757,7 +1757,7 @@ def _transcript_compaction_plan(
         provider_input[-1],
     ]
     fixed_prefill_tokens = estimate_provider_input_budget(
-        fixed_provider_input
+        fixed_provider_input, request_overhead=request_overhead
     ).estimated_tokens
     if fixed_prefill_tokens >= policy.max_prompt_tokens:
         raise ContextCompactionLimitError(
@@ -1773,7 +1773,9 @@ def _transcript_compaction_plan(
         compactable_history=provider_input[history_start:-1],
         verification_context=verification_context,
         fixed_prefill_tokens=fixed_prefill_tokens,
-        input_budget=estimate_provider_input_budget(provider_input),
+        input_budget=estimate_provider_input_budget(
+            provider_input, request_overhead=request_overhead
+        ),
     )
 
 
@@ -2289,8 +2291,6 @@ def _durable_checkpoint_metadata(
     admitted = tuple(admitted_tool_names)
     if admitted:
         metadata[_ADMITTED_TOOL_NAMES_METADATA_KEY] = list(admitted)
-    metadata.pop("intent_resume", None)
-    metadata.pop("tool_permission_resume", None)
     metadata.pop("intent_lease_id", None)
     return metadata
 
@@ -2427,6 +2427,8 @@ class _LoopInput:
     previous_response_id: str | None = None
     continuation_state: dict[str, Any] | None = None
     loop_state: dict[str, Any] | None = None
+    full_context_replay: bool = False
+    frontier_index: int | None = None
 
 
 def _loop_input_from_resume(
@@ -2458,6 +2460,8 @@ def _loop_input_from_resume(
         loop_state=(
             dict(raw_loop_state) if isinstance(raw_loop_state, Mapping) else None
         ),
+        full_context_replay=payload.get("compacted") is True,
+        frontier_index=payload.get("frontier_index"),
     )
 
 
@@ -2857,8 +2861,15 @@ class AgentTurnExecutor:
                     if tool.catalog.namespace == "memories"
                 ),
             )
-        tool_registry = compile_tool_snapshot_for_turn(
+        from vestry.plugins.platform.runtime import get_plugin_platform
+
+        actor_tool_registry = await get_plugin_platform().extend_snapshot(
             self._tool_registry,
+            turn_context.actor or turn_context.user_id or "anonymous",
+            scope_id=turn_context.active_ledger_id or "personal",
+        )
+        tool_registry = compile_tool_snapshot_for_turn(
+            actor_tool_registry,
             request_metadata=turn_context.to_metadata(),
             request_ctx=request_tool_pool,
         )
@@ -2873,7 +2884,7 @@ class AgentTurnExecutor:
                 enabled_tool_names=frozenset(admitted_tool_names),
             )
             tool_registry = compile_tool_snapshot_for_turn(
-                self._tool_registry,
+                actor_tool_registry,
                 request_metadata=turn_context.to_metadata(),
                 request_ctx=request_tool_pool,
             )
@@ -2914,9 +2925,7 @@ class AgentTurnExecutor:
             context=context,
             intent_payload=admitted.resume.intent_payload,
             tool_snapshot_id=tool_snapshot_id,
-            resume_contract_id=(
-                admitted.tool_registry.resume_contract_id
-            ),
+            resume_contract_id=(admitted.tool_registry.resume_contract_id),
         )
         system_prompt = (
             contract_snapshot.system_prompt
@@ -2975,9 +2984,7 @@ class AgentTurnExecutor:
             tool_snapshot_id=tool_snapshot_id,
             provider=context.provider.name.value,
             provider_model=context.provider.model,
-            resume_contract_id=(
-                admitted.tool_registry.resume_contract_id
-            ),
+            resume_contract_id=(admitted.tool_registry.resume_contract_id),
         )
         return _PreparedAttribution(
             run=attribution_run,
@@ -3136,6 +3143,7 @@ class AgentTurnExecutor:
         admitted: _AdmittedTurn,
         attribution: _PreparedAttribution,
         activity: _TurnActivityPublisher,
+        request_overhead: ContextBudget | None = None,
     ) -> _LoopInput:
         if admitted.resume.is_resume:
             resumed = _loop_input_from_resume(admitted.resume.payload)
@@ -3179,16 +3187,7 @@ class AgentTurnExecutor:
                 evidence_catalog=attribution.initial_evidence_catalog,
                 attribution_snapshot=attribution.initial_snapshot,
                 tool_snapshot_id=admitted.tool_registry.snapshot_id,
-                request_overhead_tokens=estimate_provider_input_budget(
-                    [
-                        {
-                            "tools": thaw_json_value(admitted.tool_registry.wire_tools),
-                            "text": ModelAnswer.response_format()
-                            if admitted.tool_registry.request.mode == "chat"
-                            else None,
-                        }
-                    ]
-                ).estimated_tokens,
+                request_overhead=request_overhead,
                 publish_compaction_activity=activity.compaction,
             )
         context_snapshot = ContextAssembler(
@@ -3355,7 +3354,9 @@ class AgentTurnExecutor:
 
         source_snapshot_tasks: ToolResultProofTaskRegistry = {}
         runtime_handlers = build_runtime_tool_handlers(
-            custom_tool_handlers=dict(tool_registry.handlers),
+            custom_tool_handlers=tool_registry.registry.handlers,
+            registry=tool_registry.registry,
+            request_ctx=tool_registry.request,
             attribution_run=attribution_run,
             tool_defs=tool_registry.tool_defs,
             intent_store=checkpoint_store,
@@ -3473,11 +3474,17 @@ class AgentTurnExecutor:
             metadata={"evidence_count": attribution_run.evidence_count},
         )
 
+        answer_format = (
+            ModelAnswer.response_format()
+            if tool_registry.request.mode == "chat"
+            else None
+        )
         loop_input = await self._build_loop_input(
             context=context,
             admitted=admitted,
             attribution=attribution,
             activity=activity,
+            request_overhead=loop.request_overhead(text=answer_format),
         )
         provider_metadata, runtime_metadata = _turn_runtime_metadata(
             context=context,
@@ -3508,11 +3515,7 @@ class AgentTurnExecutor:
             loop.run(
                 model=context.provider.model,
                 input=loop_input.items,
-                text=(
-                    ModelAnswer.response_format()
-                    if tool_registry.request.mode == "chat"
-                    else None
-                ),
+                text=answer_format,
                 temperature=self._temperature,
                 max_output_tokens=self._provider_output_token_budget(
                     context, admitted.turn_context
@@ -3527,6 +3530,12 @@ class AgentTurnExecutor:
                 previous_response_id=loop_input.previous_response_id,
                 continuation_state=loop_input.continuation_state,
                 resume_state=loop_input.loop_state,
+                full_context_replay=loop_input.full_context_replay,
+                resume_frontier_index=loop_input.frontier_index,
+                recovering_admission=(
+                    admitted.resume.intent_payload is not None
+                    and not admitted.resume.is_resume
+                ),
                 fresh_chain_fallback_models=self._fresh_chain_fallback_models(
                     context, admitted.turn_context
                 ),
@@ -3736,9 +3745,11 @@ class AgentTurnExecutor:
         pending_input = [
             dict(item)
             for item in (
-                state.next_input[: -state.recorded_next_input_count]
+                state.next_input[
+                    state.replayed_next_input_count : -state.recorded_next_input_count
+                ]
                 if state.recorded_next_input_count
-                else state.next_input
+                else state.next_input[state.replayed_next_input_count :]
             )
             if not (
                 item.get("type") == "function_call_output"
@@ -3747,7 +3758,9 @@ class AgentTurnExecutor:
         ]
         loop_state = state.loop_state
         exact_provider_input = normalize_codex_provider_history(
-            [
+            state.next_input
+            if state.replayed_next_input_count
+            else [
                 *[dict(item) for item in loop_state.compaction_initial_input],
                 *[dict(item) for item in rollout_input],
                 *pending_input,
@@ -3796,7 +3809,9 @@ class AgentTurnExecutor:
                 provider_model=state.provider_model,
             ),
         )
-        input_budget = estimate_provider_input_budget(exact_provider_input)
+        input_budget = estimate_provider_input_budget(
+            exact_provider_input, request_overhead=state.request_overhead
+        )
         attempt = _CompactionAttempt(
             input_tokens_before=input_budget.estimated_tokens,
             publisher=publish_compaction_activity,
@@ -3892,7 +3907,9 @@ class AgentTurnExecutor:
         next_input = provider_input_from_response_items(
             validate_response_item(item) for item in provider_replacement
         )
-        replacement_budget = estimate_provider_input_budget(next_input)
+        replacement_budget = estimate_provider_input_budget(
+            next_input, request_overhead=state.request_overhead
+        )
         if replacement_budget.estimated_tokens >= policy.max_prompt_tokens:
             attempt.fail()
             raise ContextCompactionLimitError(
@@ -3933,7 +3950,7 @@ class AgentTurnExecutor:
         developer_context: tuple[dict[str, Any], ...] = (),
         attribution_snapshot: AttributionRunSnapshot,
         tool_snapshot_id: str,
-        request_overhead_tokens: int = 0,
+        request_overhead: ContextBudget | None = None,
         publish_compaction_activity: CompactionActivityPublisher | None = None,
     ) -> CompactionTranscriptStore:
         if (
@@ -3952,12 +3969,6 @@ class AgentTurnExecutor:
             enabled=True,
             reserved_output_tokens=self._compaction_output_reserve(context),
         )
-        policy = replace(
-            policy,
-            max_prompt_tokens=max(
-                0, policy.max_prompt_tokens - request_overhead_tokens
-            ),
-        )
         plan = _transcript_compaction_plan(
             context=context,
             transcript_store=transcript_store,
@@ -3966,6 +3977,7 @@ class AgentTurnExecutor:
             developer_context=developer_context,
             attribution_snapshot=attribution_snapshot,
             policy=policy,
+            request_overhead=request_overhead,
         )
         compactor = ContextCompactor(
             policy=policy,
@@ -4052,7 +4064,9 @@ class AgentTurnExecutor:
             developer_context=developer_context,
             verification_context=verification_context,
         )
-        replacement_budget = estimate_provider_input_budget(compacted_provider_input)
+        replacement_budget = estimate_provider_input_budget(
+            compacted_provider_input, request_overhead=request_overhead
+        )
         if replacement_budget.estimated_tokens >= policy.max_prompt_tokens:
             attempt.fail()
             raise ContextCompactionLimitError(

@@ -14,6 +14,42 @@ from vestry.runtime.durable_intent import IntentContractSnapshot
 
 
 @pytest.mark.asyncio
+async def test_unchanged_receipt_skips_disk_write_and_failed_save_retries(
+    tmp_path, monkeypatch
+):
+    sync = proxy(tmp_path, lambda _: httpx.Response(503))
+    reporter = receipts.PromptReporter(sync)
+    try:
+        reporter.payload("owner")
+        persisted = reporter.path.read_bytes()
+        replace = receipts.os.replace
+        calls = []
+
+        def fail(_source, target):
+            calls.append(target)
+            raise OSError("synthetic disk error")
+
+        monkeypatch.setattr(receipts.os, "replace", fail)
+        reporter.payload("owner")
+        assert calls == []
+        sync.last_error = "synthetic transport failure"
+        with pytest.raises(OSError):
+            reporter.payload("owner")
+        assert reporter.path.read_bytes() == persisted
+        monkeypatch.setattr(receipts.os, "replace", replace)
+        reporter.payload("owner")
+        assert (
+            json.loads(reporter.path.read_text())["users"]["owner"]["pending"][
+                "sync_error"
+            ]
+            == sync.last_error
+        )
+    finally:
+        await reporter.client.aclose()
+        await sync.client.aclose()
+
+
+@pytest.mark.asyncio
 async def test_retry_restart_rollback_and_account_isolation(tmp_path):
     sync = proxy(tmp_path, lambda _: httpx.Response(503))
     sync.bundle = release(2)

@@ -9,8 +9,10 @@ from mcp.shared.memory import create_connected_server_and_client_session
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 from pydantic import ValidationError
 
+from vestry.infrastructure.credentials import CredentialError
+
 from .contracts import CATALOG, Result
-from .credentials import GmailError
+from .errors import GmailError
 from .service import GmailService
 
 
@@ -39,7 +41,7 @@ def create_server(service: GmailService) -> Server:
     async def call_tool(name: str, arguments: dict):
         try:
             return await service.execute(name, arguments)
-        except GmailError as exc:
+        except (GmailError, CredentialError) as exc:
             return CallToolResult(
                 isError=True, content=[TextContent(type="text", text=exc.code)]
             )

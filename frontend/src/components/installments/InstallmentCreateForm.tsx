@@ -46,6 +46,7 @@ type FormState = {
   currency: string
   frequency: Frequency
   installmentsTotal: string
+  adjustmentDate: string
   startDate: string
   firstPaymentDate: string
   accountId: string
@@ -179,6 +180,7 @@ function initialState(initialValue?: Partial<InstallmentPreviewInput> | null): F
     frequency: initialValue?.frequency ?? 'monthly',
     installmentsTotal:
       initialValue?.installments_total != null ? String(initialValue.installments_total) : '6',
+    adjustmentDate: initialValue?.adjustment_date ?? '',
     startDate: initialValue?.start_date ?? '',
     firstPaymentDate: initialValue?.first_payment_date ?? '',
     accountId: initialValue?.account_id ?? '',
@@ -364,14 +366,15 @@ export function InstallmentCreateForm({
       installments_total: installmentsTotal,
       installments_paid: mode === 'edit' ? (initialValue?.installments_paid ?? 0) : 0,
       start_date: form.startDate,
+      ...(mode === 'create' ? { adjustment_date: form.adjustmentDate || undefined } : {}),
       first_payment_date: mode === 'create' ? form.firstPaymentDate || undefined : undefined,
       account_id: accountId,
       category_id:
         form.categoryId && form.categoryId !== NO_CATEGORY_VALUE ? form.categoryId : null,
       source_transaction_id: form.sourceTransactionId.trim() || undefined,
       auto_post: form.autoPost,
-      exclude_from_budget: form.excludeFromBudget || Boolean(form.sourceTransactionId.trim()),
-      exclude_from_ei: form.excludeFromEi || Boolean(form.sourceTransactionId.trim()),
+      exclude_from_budget: form.excludeFromBudget,
+      exclude_from_ei: form.excludeFromEi,
       tags: [
         ...new Set(
           form.tags
@@ -577,6 +580,27 @@ export function InstallmentCreateForm({
                   </Field>
                 ) : null}
               </div>
+              {mode === 'create' ? (
+                <Field>
+                  <FieldLabel
+                    htmlFor="installment-adjustment-date"
+                    className={workspaceFormLabelClassName}
+                  >
+                    Conversion date
+                  </FieldLabel>
+                  <Input
+                    id="installment-adjustment-date"
+                    type="date"
+                    value={form.adjustmentDate}
+                    onChange={(event) => update('adjustmentDate', event.target.value)}
+                    className={workspaceAccountFormControlClassName}
+                  />
+                  <FieldDescription>
+                    When the bank converted the principal. Leave blank for today; the preview shows
+                    the date used.
+                  </FieldDescription>
+                </Field>
+              ) : null}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field>
                   <FieldLabel

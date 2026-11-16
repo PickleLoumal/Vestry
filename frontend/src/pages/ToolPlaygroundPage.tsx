@@ -270,6 +270,7 @@ function mapCatalogItem(raw: Record<string, unknown>): ToolCatalogItem {
 function mapExecuteResponse(raw: Record<string, unknown>): ToolExecuteResponse {
   const rawProof = isJsonObject(raw.proof) ? raw.proof : {}
   const proofStatus = rawProof.status
+  const lastErrorType = rawProof[WIRE.lastErrorType]
   return {
     toolName: String(raw[WIRE.toolName] ?? ''),
     runId: String(raw[WIRE.runId] ?? ''),
@@ -285,7 +286,7 @@ function mapExecuteResponse(raw: Record<string, unknown>): ToolExecuteResponse {
         proofStatus === 'available' || proofStatus === 'missing' ? proofStatus : 'not_required',
       attempts: Number(rawProof.attempts ?? 0),
       lastErrorType:
-        typeof rawProof[WIRE.lastErrorType] === 'string' ? rawProof[WIRE.lastErrorType] : null,
+        typeof lastErrorType === 'string' ? lastErrorType : null,
     },
     attributionToken: String(raw[WIRE.attributionToken] ?? ''),
   }

@@ -5,10 +5,10 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { SentryEventPolicy, sentryFailureIdentity } from '../../../packages/telemetry/sentry-event-policy'
 import { ChatWsClient } from '@/shared/api/ws'
 
-const bridge = vi.hoisted(() => ({ capture: (..._args: unknown[]): unknown => undefined, recover: (_family: string) => {} }))
+const bridge = vi.hoisted(() => ({ capture: (..._args: unknown[]): unknown => undefined, recover: (_family: string, _sessionId?: string) => {} }))
 vi.mock('@/lib/telemetry', () => ({
   captureTelemetryError: (...args: unknown[]) => bridge.capture(...args),
-  recoverTelemetryFailure: (family: string) => bridge.recover(family),
+  recoverTelemetryFailure: (family: string, sessionId?: string) => bridge.recover(family, sessionId),
 }))
 vi.mock('@/lib/supabaseClient', () => ({ getSupabaseAccessToken: async () => 'synthetic-token' }))
 vi.mock('@/shared/api/runtime', () => ({ getApiBaseUrl: () => 'http://localhost:8000', isLocalAppMode: () => false }))
@@ -51,7 +51,7 @@ function sdk(dedupe = false, policy = new SentryEventPolicy()) {
   const scope = new Scope()
   scope.setClient(client)
   scope.setUser({ id: 'audit-user', username: 'synthetic-user' })
-  bridge.recover = family => policy.recovered(family)
+  bridge.recover = (family, sessionId) => policy.recovered(family, sessionId)
   bridge.capture = (error, code, context) => scope.captureException(error, {
     captureContext: { tags: { error_code: String(code) }, contexts: { operation: context as Record<string, unknown> } },
   })
@@ -180,6 +180,48 @@ it('persists claims across SDK reconstruction and interleaved windows; new relea
   expect(new SentryEventPolicy(storage).beforeSend(event('restart'))).toBeNull()
   expect(second.beforeSend(event('new-release', 'release-2'))).not.toBeNull()
   expect(saved).not.toContain('same failure')
+})
+
+it('reports independent session outages through the SDK and recovers only the matching session', async () => {
+  const sent = sdk()
+  const capture = (sessionId: string) => {
+    const error = new Error('Chat WebSocket disconnected')
+    error.stack = 'Error: Chat WebSocket disconnected\n    at onclose (http://localhost/app.js:10:2)'
+    sent.scope.captureException(error, {
+      captureContext: { tags: { error_code: 'chat_ws_disconnected' }, contexts: { operation: { session_id: sessionId } } },
+    })
+  }
+  try {
+    capture('session-a')
+    capture('session-b')
+    await sent.client.flush()
+    expect(sent.count()).toBe(2)
+    capture('session-a')
+    capture('session-b')
+    await sent.client.flush()
+    expect(sent.count()).toBe(2)
+    sent.policy.recovered('chat_ws_disconnected', 'session-a')
+    capture('session-a')
+    capture('session-b')
+    await sent.client.flush()
+    expect(sent.count()).toBe(3)
+  } finally {
+    await sent.client.close()
+  }
+})
+
+it('persists independent session outage claims across windows', () => {
+  let saved: string | null = null
+  const storage = { read: () => saved, write: (value: string) => { saved = value } }
+  const first = new SentryEventPolicy(storage)
+  const second = new SentryEventPolicy(storage)
+  const event = (session: string) => ({ message: 'Disconnected', tags: { error_code: 'chat_ws_disconnected', session_id: session } })
+  expect(first.beforeSend(event('session-a'))).not.toBeNull()
+  expect(second.beforeSend(event('session-b'))).not.toBeNull()
+  expect(first.beforeSend(event('session-b'))).toBeNull()
+  second.recovered('chat_ws_disconnected', 'session-a')
+  expect(first.beforeSend(event('session-b'))).toBeNull()
+  expect(new SentryEventPolicy(storage).beforeSend(event('session-a'))).not.toBeNull()
 })
 
 it('does not make volatile IDs into new errors, but preserves distinct stack and validation failures', () => {

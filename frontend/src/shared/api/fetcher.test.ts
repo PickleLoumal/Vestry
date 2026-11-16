@@ -115,7 +115,10 @@ describe('customFetch', () => {
       }),
       []
     )
-    expect(JSON.stringify(captureTelemetryErrorMock.mock.calls.at(-1)?.[2])).toContain('never-log')
+    const diagnostics = captureTelemetryErrorMock.mock.calls.at(-1)?.[2]
+    expect(diagnostics.request_body).toEqual({ password: '[Filtered]' })
+    expect(JSON.stringify(diagnostics)).not.toContain('never-log')
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({ password: 'never-log' })
   })
 
   let storage: Map<string, string>

@@ -220,7 +220,7 @@ async def sync_memory(runtime, user_id, memories):
             user_id,
         )
         next_cursor, events = await asyncio.to_thread(memory_batch, root, cursor)
-        if next_cursor is None:
+        if next_cursor is None or (next_cursor == cursor and not events):
             return
         for event in events:
             await insert_event(conn, user_id, event)
@@ -375,6 +375,15 @@ async def sync_history(runtime, user_id, memories):
                             AND fx.ledger_id=t.ledger_id
                         WHERE l.owner_user_id IS NOT DISTINCT FROM :owner
                             AND t.id::text > :cursor
+                            -- Outbox-owned occurrences are live notifications. A
+                            -- concurrent history pass must not mark them read.
+                            AND NOT EXISTS (
+                                SELECT 1 FROM automation_event_outbox o
+                                WHERE o.ledger_id=t.ledger_id
+                                    AND o.user_id=:user_id
+                                    AND o.event_type='notification.recurring_posted'
+                                    AND o.source_ref=t.id::text
+                            )
                             AND ((t.source_type='subscription'
                                 AND t.entry_kind='subscription_charge')
                                 OR (t.source_type='installment'
@@ -388,6 +397,7 @@ async def sync_history(runtime, user_id, memories):
                     """),
                                 {
                                     "owner": get_ledger_owner_user_id(),
+                                    "user_id": user_id,
                                     "cursor": cursor or "",
                                 },
                             )

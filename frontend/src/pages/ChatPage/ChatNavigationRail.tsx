@@ -29,7 +29,7 @@ interface NavigationItem {
 function messageLabel(message: ChatMessage): string {
   return (
     message.content.trim() ||
-    message.files?.map((file) => file.filename).join(', ') ||
+    message.files?.map((file) => file.name).join(', ') ||
     (message.images?.length ? 'Image attachment' : '(No content)')
   )
 }
@@ -196,7 +196,8 @@ function NavigationRail({
       )
       const first = turnIds.findIndex((id) => visibleIds.has(id))
       if (first < 0) return
-      const last = turnIds.findLastIndex((id) => visibleIds.has(id))
+      let last = turnIds.length - 1
+      while (!visibleIds.has(turnIds[last])) last--
       const next = new Set(turnIds.slice(first, last + 1))
       setActiveIds((previous) =>
         previous.size === next.size && [...previous].every((id) => next.has(id)) ? previous : next

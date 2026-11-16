@@ -14,6 +14,7 @@ import {
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { PluginLogo } from '@/components/plugins/PluginLogo'
 import { VESTRY_PLUGINS, type VestryPlugin } from '@/pages/PluginsPage/catalog'
+import { pluginView, usePluginCatalog } from '@/pages/PluginsPage/platformApi'
 import { type AccountResponse, useListAccountsAccountsGet } from '@/shared/api'
 import { SchoolTieIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -229,6 +230,11 @@ export function ChatMentionPlugin({
   } = useListAccountsAccountsGet()
   const accounts = accountsRes?.data ?? []
   const [trigger, setTrigger] = useState<TriggerState | null>(null)
+  const { page: installedPluginPage } = usePluginCatalog(
+    trigger?.query || '',
+    0,
+    Boolean(trigger) && !disabled
+  )
   const triggerRef = useRef(trigger)
   triggerRef.current = trigger
   const dismissedTrigger = useRef<string | null>(null)
@@ -292,10 +298,16 @@ export function ChatMentionPlugin({
 
   const pluginCandidates = useMemo(() => {
     const needle = trigger?.query.trim().toLowerCase() ?? ''
-    return VESTRY_PLUGINS.filter((plugin) =>
+    const plugins = [
+      ...VESTRY_PLUGINS,
+      ...(installedPluginPage?.items || [])
+        .filter((item) => item.enabled && item.status !== 'quarantined')
+        .map(pluginView),
+    ]
+    return plugins.filter((plugin) =>
       `${plugin.name} ${plugin.description}`.toLowerCase().includes(needle)
     )
-  }, [trigger?.kind, trigger?.query])
+  }, [trigger?.kind, trigger?.query, installedPluginPage])
 
   const candidates = useMemo<MentionCandidate[]>(
     () => [

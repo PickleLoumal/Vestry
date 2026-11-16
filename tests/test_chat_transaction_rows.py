@@ -11,6 +11,7 @@ from tests.support.vql_commands import command_harness, patch_command_dependency
 from vestry.application.services.ledger_commands import support as command_support
 from vestry.application.services.proposals import ProposalService
 from vestry.application.services.proposals_store import InMemoryProposalStore
+from vestry.orchestrator.tool_contract import ToolInputContractError
 
 ACCOUNT = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 CATEGORY = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
@@ -126,17 +127,23 @@ async def test_adjustment_rows_preserves_semantics_without_posting(runtime):
 )
 async def test_invalid_last_row_does_not_publish_partial_batch(runtime, changes):
     items = [row() for _ in range(1000)] + [row(**changes)]
-    expected = "Row 1001" if "idempotency_key" in changes else r"rows\.1000"
-    with pytest.raises(ValueError, match=expected):
-        await runtime.propose({"rows": items}, session_id="chat", actor="actor")
+    if "idempotency_key" in changes:
+        with pytest.raises(ValueError, match="Row 1001"):
+            await runtime.propose({"rows": items}, session_id="chat", actor="actor")
+    else:
+        with pytest.raises(ToolInputContractError) as rejected:
+            await runtime.propose({"rows": items}, session_id="chat", actor="actor")
+        assert rejected.value.cause.errors()[0]["loc"][:2] == ("rows", 1000)
     runtime.writer.assert_not_awaited()
 
 
 async def test_explicit_input_contract_and_uncapped_rows(runtime):
-    with pytest.raises(ValueError, match="Extra inputs"):
+    with pytest.raises(ToolInputContractError) as rejected:
         await runtime.propose(
             {"rows": [row()], "items_artifact": {}}, session_id="chat", actor="actor"
         )
+    assert rejected.value.cause.errors()[0]["type"] == "extra_forbidden"
+    assert rejected.value.cause.errors()[0]["loc"] == ("items_artifact",)
     items = [row(description=f"row-{i}") for i in range(10001)]
     result = await runtime.propose({"rows": items}, session_id="chat", actor="actor")
     assert len(result["proposal_group"]["items"]) == 10001

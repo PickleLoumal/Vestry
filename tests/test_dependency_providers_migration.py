@@ -53,8 +53,13 @@ def test_runtime_composition_has_one_owner_without_rag() -> None:
     runtime = SimpleNamespace()
     try:
         with (
-            patch("vestry.config.get_settings", return_value=SimpleNamespace(default_user_id="owner-1")),
-            patch("vestry.infrastructure.runtime_store.RuntimeStore", return_value=runtime) as runtime_cls,
+            patch(
+                "vestry.config.get_settings",
+                return_value=SimpleNamespace(default_user_id="owner-1"),
+            ),
+            patch(
+                "vestry.infrastructure.runtime_store.RuntimeStore", return_value=runtime
+            ) as runtime_cls,
         ):
             assert providers.get_runtime_store() is runtime
             assert providers.get_runtime_store() is runtime
@@ -110,23 +115,42 @@ def test_production_tool_registry_requires_feature_owners(
         _clear_provider_caches()
 
 
-def test_native_memory_composition_uses_canonical_history_and_configuration(tmp_path) -> None:
+def test_native_memory_composition_uses_canonical_history_and_configuration(
+    tmp_path,
+) -> None:
     _clear_provider_caches()
     from vestry.memories.config import MemoryConfig
+
     runtime, registry, native = SimpleNamespace(), SimpleNamespace(), SimpleNamespace()
     online_user_ids = Mock(return_value=())
     config = MemoryConfig()
     try:
         with (
-            patch("vestry.config.get_settings", return_value=SimpleNamespace(memory_root=str(tmp_path), memories=config)),
+            patch(
+                "vestry.config.get_settings",
+                return_value=SimpleNamespace(
+                    memory_root=str(tmp_path), memories=config
+                ),
+            ),
             patch.object(providers, "get_runtime_store", return_value=runtime),
             patch.object(providers, "get_provider_registry", return_value=registry),
-            patch.object(providers, "get_app_update_bus", return_value=SimpleNamespace(online_user_ids=online_user_ids)),
+            patch.object(
+                providers,
+                "get_app_update_bus",
+                return_value=SimpleNamespace(online_user_ids=online_user_ids),
+            ),
             patch("vestry.memories.service.Memories", return_value=native) as owner,
         ):
             assert providers.get_memories() is native
             assert providers.get_memories() is native
-        owner.assert_called_once_with(root=tmp_path, runtime=runtime, control=ANY, providers=registry, config=config, online_user_ids=online_user_ids)
+        owner.assert_called_once_with(
+            root=tmp_path,
+            runtime=runtime,
+            control=ANY,
+            providers=registry,
+            config=config,
+            online_user_ids=online_user_ids,
+        )
     finally:
         _clear_provider_caches()
 
@@ -362,12 +386,7 @@ async def test_app_shutdown_closes_the_vestry_runtime_owner() -> None:
         patch.object(app_module, "close_ledger_engine", close_ledger),
     ):
         application = app_module.create_app()
-        shutdown = next(
-            handler
-            for handler in application.router.on_shutdown
-            if handler.__name__ == "shutdown_event"
-        )
-        await shutdown()
+        await app_module._shutdown(application)
 
     close_runtime.assert_awaited_once_with()
     close_ledger.assert_awaited_once_with()
@@ -461,7 +480,9 @@ def test_get_session_history_service_wraps_memory_service():
             service = providers.get_session_history_service()
 
         assert service is history_service
-        mock_history_cls.assert_called_once_with(runtime_store=memory_service, memories=ANY)
+        mock_history_cls.assert_called_once_with(
+            runtime_store=memory_service, memories=ANY
+        )
     finally:
         _clear_provider_caches()
 

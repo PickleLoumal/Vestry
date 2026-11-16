@@ -9,7 +9,7 @@ from sqlalchemy import Column, MetaData, Numeric, String, Table, event, select
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from vestry.postgres_relations import PostgresRelations
-from vestry.relational import filter_relation
+from vestry.relational import filter_relation, unicode_lower
 from vestry.vql.contracts import Predicate
 
 
@@ -24,6 +24,95 @@ async def database():
     async with engine.begin() as connection:
         yield connection
     await engine.dispose()
+
+
+async def test_unicode_contract_migrates_transactionally_on_supported_postgres(
+    database,
+):
+    import importlib.util
+    from pathlib import Path
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from sqlalchemy import text
+
+    path = (
+        Path(__file__).parents[2] / "alembic/versions/20261116_0134_vql_unicode_text.py"
+    )
+    spec = importlib.util.spec_from_file_location("vql_unicode_migration", path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    def round_trip(connection):
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            migration.upgrade()
+
+    transaction = await database.begin_nested()
+    try:
+        await database.run_sync(round_trip)
+        row = (
+            await database.execute(
+                text(
+                    "SELECT collprovider::text, "
+                    "public.vestry_text_lower('ÉCOLE 中文') AS folded "
+                    "FROM pg_collation WHERE collname='vestry_unicode'"
+                )
+            )
+        ).one()
+        expected = "b" if database.dialect.server_version_info >= (17,) else "i"
+        assert row.collprovider == expected
+        assert row.folded == "école 中文"
+    finally:
+        await transaction.rollback()
+
+
+@pytest.mark.parametrize("bound_values", [False, True])
+async def test_unicode_contains_uses_database_contract_and_binary_extrema(
+    database, bound_values
+):
+    from sqlalchemy import column, values
+
+    names = [
+        "ÉCOLE 中文",
+        "école 中文",
+        "MÜNCHEN",
+        "МОДЕЛЬ",
+        "ΩΜΕΓΑ",
+        "東京",
+        "100%_plan",
+    ]
+    plan = PostgresRelations()
+    if bound_values:
+        table = plan.bind_values("names", {"name": (ibis.dtype("string"), names)})
+    else:
+        source = values(column("name", String), name="names_input").data(
+            [(name,) for name in names]
+        )
+        table = plan.bind("names", select(source))
+    for needle, expected in (
+        ("école", names[:2]),
+        ("münchen", [names[2]]),
+        ("модель", [names[3]]),
+        ("ωμεγα", [names[4]]),
+        ("東京", [names[5]]),
+        ("%_", [names[6]]),
+    ):
+        selected = filter_relation(
+            table,
+            [Predicate(field="name", op="contains", value=needle)],
+            {"name": table.name},
+        )
+        actual = await plan.execute(database, selected.order_by("name"))
+        assert [row["name"] for row in actual] == expected
+    folded = table.select(name=unicode_lower(table.name)).aggregate(
+        low=lambda t: t.name.min(), high=lambda t: t.name.max()
+    )
+    (extrema,) = await plan.execute(database, folded)
+    assert extrema == {
+        "low": min(name.lower() for name in names),
+        "high": max(name.lower() for name in names),
+    }
 
 
 @pytest.mark.asyncio
@@ -165,6 +254,41 @@ async def test_native_parameters_retain_types_and_do_not_collide_between_sources
     assert "different:" not in sql
 
 
+def test_source_compilation_does_not_load_an_unused_database_driver(monkeypatch):
+    import builtins
+    from uuid import UUID
+
+    from sqlalchemy import literal
+    from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+    from sqlalchemy.dialects.postgresql import UUID as PGUUID
+
+    original_import = builtins.__import__
+
+    def import_active_driver(name, *args, **kwargs):
+        if name.split(".")[0] in {"psycopg", "psycopg2"}:
+            raise AssertionError("VQL must compile for the active asyncpg driver")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", import_active_driver)
+    plan = PostgresRelations()
+    source = plan.bind(
+        "typed_source",
+        select(
+            literal({"enabled": True}, JSONB).label("payload"),
+            literal(["one", "two"], ARRAY(String)).label("tags"),
+            literal(UUID(int=1), PGUUID).label("identity"),
+            literal(Decimal("258.25"), Numeric).label("amount"),
+        ),
+    )
+    assert list(source.columns) == ["payload", "tags", "identity", "amount"]
+    assert list(plan.parameters.values()) == [
+        {"enabled": True},
+        ["one", "two"],
+        UUID(int=1),
+        Decimal("258.25"),
+    ]
+
+
 @pytest.mark.asyncio
 async def test_member_propagation_does_not_materialize_unselected_source(database):
     from vestry.vql.contracts import View
@@ -227,8 +351,12 @@ async def test_member_propagation_does_not_materialize_unselected_source(databas
         if node.get("Relation Name") == table.name
     ]
     assert scans
-    print({"source_scan_rows": [node["Actual Rows"] for node in scans],
-           "execution_ms": explain["Execution Time"]})
+    print(
+        {
+            "source_scan_rows": [node["Actual Rows"] for node in scans],
+            "execution_ms": explain["Execution Time"],
+        }
+    )
     # Check actual source output, not only final row count or SQL spelling.
     assert all(node["Actual Rows"] <= 20 for node in scans), explain
     result = await plan.execute(database, ["total"])

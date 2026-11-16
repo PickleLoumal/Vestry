@@ -565,8 +565,9 @@ async def test_native_output_selection_preserves_all_field_evidence():
                 index.evidence_for_reference(cell["ref"]).model_dump(mode="json"),
             )
             expected.pop("citation_marker", None)
+            expected.pop("value_marker", None)
             # Model rows now carry raw scalars; the source owns display formatting.
-            expected.pop("value")
+            expected.pop("value", None)
             expected.pop("label", None)
             cell.pop("value")
             assert cell == expected

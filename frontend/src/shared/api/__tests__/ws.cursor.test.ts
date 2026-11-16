@@ -351,7 +351,7 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     socket.open()
     await flush()
     expect(onBootstrapError).toHaveBeenCalledWith(error, true)
-    socket.close()
+    expect(client.getStatus()).toBe('closed')
     await vi.advanceTimersByTimeAsync(500)
     expect(FakeWebSocket.instances).toHaveLength(2)
     client.close()

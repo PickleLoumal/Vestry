@@ -4064,6 +4064,164 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/plugins/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Catalog */
+        get: operations["catalog_plugins_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/installations/{installation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Installation */
+        get: operations["installation_plugins_installations__installation_id__get"];
+        put?: never;
+        post?: never;
+        /** Uninstall */
+        delete: operations["uninstall_plugins_installations__installation_id__delete"];
+        options?: never;
+        head?: never;
+        /** Set Enabled */
+        patch: operations["set_enabled_plugins_installations__installation_id__patch"];
+        trace?: never;
+    };
+    "/plugins/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Connections */
+        get: operations["connections_plugins_connections_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/installations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Install */
+        post: operations["install_plugins_installations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/packages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install Package
+         * @description Bounded archive ingress; package validation never executes its contents.
+         */
+        post: operations["install_package_plugins_packages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/installations/{installation_id}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rollback */
+        post: operations["rollback_plugins_installations__installation_id__rollback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/installations/{installation_id}/connectors/{connector_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Configure */
+        put: operations["configure_plugins_installations__installation_id__connectors__connector_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/installations/{installation_id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh */
+        post: operations["refresh_plugins_installations__installation_id__refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/connections/{connection_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Disconnect */
+        delete: operations["disconnect_plugins_connections__connection_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/imports/csv": {
         parameters: {
             query?: never;
@@ -6135,11 +6293,24 @@ export interface components {
             triggers?: components["schemas"]["AutomationTriggerExpression"] | null;
             execution_config?: components["schemas"]["AutomationExecutionConfig"] | null;
         };
+        /** BindConnectionRequest */
+        BindConnectionRequest: {
+            /** Expected Installation Generation */
+            expected_installation_generation: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "bind";
+            /** Connection Id */
+            connection_id: string;
+            /** Expected Revision */
+            expected_revision: number;
+        };
         /** Body_upload_chat_attachment_agents_sessions__session_id__attachments_post */
         Body_upload_chat_attachment_agents_sessions__session_id__attachments_post: {
             /**
              * File
-             * Format: binary
              * @description Chat workspace file
              */
             file: string;
@@ -6148,7 +6319,6 @@ export interface components {
         Body_upload_csv_imports_csv_post: {
             /**
              * File
-             * Format: binary
              * @description Transaction CSV file
              */
             file: string;
@@ -6167,10 +6337,7 @@ export interface components {
         };
         /** Body_upload_user_avatar_auth_me_avatar_post */
         Body_upload_user_avatar_auth_me_avatar_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** BookkeepingActivityDay */
@@ -6860,13 +7027,6 @@ export interface components {
          * @description Save a complete budget plan snapshot.
          */
         BudgetPlanSaveRequest: {
-            /**
-             * Scope
-             * @enum {string}
-             */
-            scope: "this_month" | "from_month";
-            /** Month */
-            month: string;
             /** Total Amount */
             total_amount: number | string;
             /** Currency */
@@ -6875,6 +7035,13 @@ export interface components {
             allocations?: components["schemas"]["BudgetPlanCategoryAllocation"][];
             /** Tag Allocations */
             tag_allocations?: components["schemas"]["BudgetPlanTagAllocation"][];
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "this_month" | "from_month";
+            /** Month */
+            month: string;
         };
         /** BudgetPlanSubcategorySpend */
         BudgetPlanSubcategorySpend: {
@@ -7155,6 +7322,20 @@ export interface components {
              */
             semantic_role: "observation" | "goal_threshold" | "policy_threshold" | "formula_constant" | "conversion_factor";
         };
+        /** CapabilityPolicy */
+        CapabilityPolicy: {
+            /** Enabled Tools */
+            enabled_tools?: string[] | null;
+            /**
+             * Disabled Tools
+             * @default []
+             */
+            disabled_tools: string[];
+            /** Tool Approval Modes */
+            tool_approval_modes?: {
+                [key: string]: "prompt" | "writes" | "approve";
+            };
+        };
         /**
          * CashFlowItem
          * @description Single month cash flow entry.
@@ -7190,6 +7371,17 @@ export interface components {
              * @description Posted income/expense transaction count in this period
              */
             transaction_count: number;
+        };
+        /** CatalogPage */
+        CatalogPage: {
+            /** Items */
+            items: components["schemas"]["PluginView"][];
+            /** Total */
+            total: number;
+            /** Next Offset */
+            next_offset: number | null;
+            /** Local Execution Allowed */
+            local_execution_allowed: boolean;
         };
         /**
          * CategoryBulkDeleteRequest
@@ -7744,6 +7936,78 @@ export interface components {
             /** Assignments */
             assignments: components["schemas"]["EntityAssignment"][];
         };
+        /** ConnectionPage */
+        ConnectionPage: {
+            /** Items */
+            items: components["schemas"]["SavedConnectionView"][];
+            /** Total */
+            total: number;
+            /** Next Offset */
+            next_offset: number | null;
+        };
+        /** ConnectorSpec */
+        ConnectorSpec: {
+            /** Id */
+            id: string;
+            /**
+             * Transport
+             * @enum {string}
+             */
+            transport: "stdio" | "http";
+            /** Command */
+            command?: string | null;
+            /**
+             * Args
+             * @default []
+             */
+            args: string[];
+            /** Url */
+            url?: string | null;
+            /** Env */
+            env?: {
+                [key: string]: string;
+            };
+            /** Env Refs */
+            env_refs?: {
+                [key: string]: string;
+            };
+            /**
+             * Startup Timeout Seconds
+             * @default 10
+             */
+            startup_timeout_seconds: number;
+            /**
+             * Call Timeout Seconds
+             * @default 60
+             */
+            call_timeout_seconds: number;
+        };
+        /** ConnectorView */
+        ConnectorView: {
+            /** Id */
+            id: string;
+            config: components["schemas"]["ConnectorSpec"];
+            /** Connection Id */
+            connection_id: string | null;
+            /** Revision */
+            revision: number | null;
+            /** Status */
+            status: ("configured" | "ready" | "disconnected" | "error" | "unsupported") | "not_connected";
+            /** Error Code */
+            error_code: string | null;
+            /** Next Action */
+            next_action: ("connect" | "refresh" | "reconnect" | "configure" | "retry" | "upgrade") | null;
+            /** Account Label */
+            account_label: string;
+            /** Has Credentials */
+            has_credentials: boolean;
+            /**
+             * Approval Mode
+             * @enum {string}
+             */
+            approval_mode: "prompt" | "writes" | "approve";
+            tool_policy: components["schemas"]["CapabilityPolicy"];
+        };
         /** ConsumedPromptRequest */
         ConsumedPromptRequest: {
             /** Title */
@@ -7752,6 +8016,31 @@ export interface components {
             prompt: string;
             /** Id */
             id: string;
+        };
+        /** CreateConnectionRequest */
+        CreateConnectionRequest: {
+            /** Expected Installation Generation */
+            expected_installation_generation: number;
+            config: components["schemas"]["ConnectorSpec"];
+            /**
+             * Account Label
+             * @default
+             */
+            account_label: string;
+            /** Access Token */
+            access_token?: string | null;
+            /**
+             * Approval Mode
+             * @default prompt
+             * @enum {string}
+             */
+            approval_mode: "prompt" | "writes" | "approve";
+            tool_policy?: components["schemas"]["CapabilityPolicy"] | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "create";
         };
         /** CredentialStatusResponse */
         CredentialStatusResponse: {
@@ -9551,6 +9840,13 @@ export interface components {
             /** Content Markdown */
             content_markdown: string;
         };
+        /** EnabledRequest */
+        EnabledRequest: {
+            /** Expected Generation */
+            expected_generation: number;
+            /** Enabled */
+            enabled: boolean;
+        };
         /** EntityAssignment */
         EntityAssignment: {
             /**
@@ -10425,7 +10721,7 @@ export interface components {
             default_tools_approval_mode: "auto" | "prompt" | "writes" | "approve";
             /** Tools */
             tools?: {
-                [key: string]: components["schemas"]["vestry__plugins__messages__policy__ToolPreference"];
+                [key: string]: components["schemas"]["ToolPreference"];
             };
         };
         /** GmailSettingsResponse */
@@ -12019,6 +12315,15 @@ export interface components {
              */
             stale: boolean;
         };
+        /** InstallRequest */
+        InstallRequest: {
+            manifest: components["schemas"]["PluginManifest"];
+        };
+        /** InstallationMutation */
+        InstallationMutation: {
+            /** Expected Generation */
+            expected_generation: number;
+        };
         /**
          * InstallmentAmountBasis
          * @description Meaning of the user-supplied installment amount.
@@ -12092,6 +12397,11 @@ export interface components {
             exclude_from_ei: boolean;
             /** Notes */
             notes?: string | null;
+            /**
+             * Adjustment Date
+             * @description Date the principal is converted out of the card balance; defaults to today's ledger business date, independently of the first due date.
+             */
+            adjustment_date?: string | null;
             /** Idempotency Key */
             idempotency_key: string;
         };
@@ -12248,6 +12558,11 @@ export interface components {
             exclude_from_ei: boolean;
             /** Notes */
             notes?: string | null;
+            /**
+             * Adjustment Date
+             * @description Date the principal is converted out of the card balance; defaults to today's ledger business date, independently of the first due date.
+             */
+            adjustment_date?: string | null;
         };
         /** InstallmentPreviewResponse */
         InstallmentPreviewResponse: {
@@ -12295,6 +12610,11 @@ export interface components {
              * Format: date
              */
             start_date: string;
+            /**
+             * Adjustment Date
+             * Format: date
+             */
+            adjustment_date: string;
             /** Next Due Date */
             next_due_date?: string | null;
             /** First Payment Date */
@@ -12338,6 +12658,8 @@ export interface components {
         InstallmentResponse: {
             /** Id */
             id: string;
+            /** Adjustment Date */
+            adjustment_date?: string | null;
             /** Name */
             name: string;
             /** Amount Basis */
@@ -13383,7 +13705,7 @@ export interface components {
             tags?: string[];
             /** Auto Post */
             auto_post: boolean;
-            schedule: components["schemas"]["vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"];
+            schedule: components["schemas"]["SubscriptionScheduleRevisionResponse"];
             /** Source Url */
             source_url?: string | null;
             /** Active */
@@ -13443,9 +13765,9 @@ export interface components {
             amount: number;
             /** Currency */
             currency: string;
-            schedule: components["schemas"]["vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"];
+            schedule: components["schemas"]["SubscriptionScheduleRevisionResponse"];
             /** Schedule Revisions */
-            schedule_revisions: components["schemas"]["vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"][];
+            schedule_revisions: components["schemas"]["SubscriptionScheduleRevisionResponse"][];
             /** Next Due Date */
             next_due_date: string | null;
             /** Next Due Occurrence Key */
@@ -13455,9 +13777,9 @@ export interface components {
             /** Posted Occurrence Keys */
             posted_occurrence_keys: string[];
             /** Occurrence Bindings */
-            occurrence_bindings: components["schemas"]["vestry__presentation__schemas__subscriptions__SubscriptionOccurrenceBindingResponse"][];
+            occurrence_bindings: components["schemas"]["SubscriptionOccurrenceBindingResponse"][];
             /** Pause Intervals */
-            pause_intervals: components["schemas"]["vestry__presentation__schemas__subscriptions__SubscriptionPauseIntervalResponse"][];
+            pause_intervals: components["schemas"]["SubscriptionPauseIntervalResponse"][];
             /**
              * As Of
              * Format: date
@@ -13909,7 +14231,7 @@ export interface components {
             default_tools_approval_mode: "auto" | "prompt" | "writes" | "approve";
             /** Tools */
             tools?: {
-                [key: string]: components["schemas"]["vestry__plugins__messages__policy__ToolPreference"];
+                [key: string]: components["schemas"]["ToolPreference"];
             };
             /**
              * Read Access Policy
@@ -14366,6 +14688,96 @@ export interface components {
             inputs: [
                 components["schemas"]["EvidenceDerivationInput"]
             ];
+        };
+        /** PluginManifest */
+        PluginManifest: {
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: 1;
+            /** Package Id */
+            package_id: string;
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Overview
+             * @default
+             */
+            overview: string;
+            /** Publisher */
+            publisher?: string | null;
+            /**
+             * Connectors
+             * @default []
+             */
+            connectors: components["schemas"]["ConnectorSpec"][];
+            /**
+             * Skills
+             * @default []
+             */
+            skills: components["schemas"]["SkillComponent"][];
+        };
+        /** PluginValidationDetail */
+        PluginValidationDetail: {
+            /**
+             * Code
+             * @constant
+             */
+            code: "invalid_plugin_request";
+            /** Issues */
+            issues: components["schemas"]["PluginValidationIssue"][];
+        };
+        /** PluginValidationErrorResponse */
+        PluginValidationErrorResponse: {
+            detail: components["schemas"]["PluginValidationDetail"];
+        };
+        /** PluginValidationIssue */
+        PluginValidationIssue: {
+            /** Location */
+            location: (string | number)[];
+            /** Type */
+            type: string;
+        };
+        /** PluginView */
+        PluginView: {
+            /** Id */
+            id: string;
+            /** Generation */
+            generation: number | null;
+            /** Package Id */
+            package_id: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Overview */
+            overview: string;
+            /** Version */
+            version: string;
+            /** Publisher */
+            publisher: string | null;
+            /** Builtin */
+            builtin: boolean;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "builtin" | "disabled" | "quarantined" | "unavailable" | "needs_connection" | "configured" | "ready" | "error" | "disconnected" | "unsupported";
+            /** Connectors */
+            connectors: components["schemas"]["ConnectorView"][];
+            /** Skills */
+            skills: components["schemas"]["SkillView"][];
         };
         PositiveDecimalString: string;
         /** PostHocCitationVerification */
@@ -15652,6 +16064,39 @@ export interface components {
          * @enum {string}
          */
         RunwayState: "finite" | "not_depleting" | "depleted" | "unavailable";
+        /** SavedConnectionView */
+        SavedConnectionView: {
+            /** Id */
+            id: string;
+            /** Revision */
+            revision: number;
+            /** Connector Id */
+            connector_id: string;
+            /** Account Label */
+            account_label: string;
+            /**
+             * Transport
+             * @enum {string}
+             */
+            transport: "stdio" | "http";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "configured" | "ready" | "disconnected" | "error" | "unsupported";
+            /** Error Code */
+            error_code: string | null;
+            /** Next Action */
+            next_action: ("connect" | "refresh" | "reconnect" | "configure" | "retry" | "upgrade") | null;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Approval Mode
+             * @enum {string}
+             */
+            approval_mode: "prompt" | "writes" | "approve";
+            tool_policy: components["schemas"]["CapabilityPolicy"];
+        };
         /** SemanticCheckResult */
         SemanticCheckResult: {
             /** Check Id */
@@ -15985,6 +16430,23 @@ export interface components {
             /** Items */
             items: components["schemas"]["SkillCatalogItem"][];
         };
+        /** SkillComponent */
+        SkillComponent: {
+            /** Id */
+            id: string;
+            /** Path */
+            path: string;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+        };
         /** SkillSourceFileResponse */
         SkillSourceFileResponse: {
             /** Skill Id */
@@ -15996,6 +16458,15 @@ export interface components {
              * @default
              */
             markdown: string;
+        };
+        /** SkillView */
+        SkillView: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
         };
         /** StoreCredentialRequest */
         StoreCredentialRequest: {
@@ -16095,6 +16566,13 @@ export interface components {
             /** Auto Post */
             auto_post?: boolean;
         };
+        /** SubscriptionOccurrenceBindingResponse */
+        SubscriptionOccurrenceBindingResponse: {
+            /** Occurrence Key */
+            occurrence_key: string;
+            /** Transaction Id */
+            transaction_id: string;
+        };
         /** SubscriptionOccurrenceListResponse */
         SubscriptionOccurrenceListResponse: {
             /** Items */
@@ -16141,6 +16619,16 @@ export interface components {
             /** Tags */
             tags: string[];
         };
+        /** SubscriptionPauseIntervalResponse */
+        SubscriptionPauseIntervalResponse: {
+            /**
+             * Paused From
+             * Format: date
+             */
+            paused_from: string;
+            /** Resumed On */
+            resumed_on: string | null;
+        };
         /** SubscriptionRecurringReviewDetails */
         SubscriptionRecurringReviewDetails: {
             /** Name */
@@ -16170,9 +16658,9 @@ export interface components {
             amount: number;
             /** Currency */
             currency: string;
-            schedule: components["schemas"]["vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"];
+            schedule: components["schemas"]["SubscriptionScheduleRevisionResponse"];
             /** Schedule Revisions */
-            schedule_revisions: components["schemas"]["vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"][];
+            schedule_revisions: components["schemas"]["SubscriptionScheduleRevisionResponse"][];
             /** Next Due Date */
             next_due_date: string | null;
             /** Next Due Occurrence Key */
@@ -16182,9 +16670,9 @@ export interface components {
             /** Posted Occurrence Keys */
             posted_occurrence_keys: string[];
             /** Occurrence Bindings */
-            occurrence_bindings: components["schemas"]["vestry__presentation__schemas__subscriptions__SubscriptionOccurrenceBindingResponse"][];
+            occurrence_bindings: components["schemas"]["SubscriptionOccurrenceBindingResponse"][];
             /** Pause Intervals */
-            pause_intervals: components["schemas"]["vestry__presentation__schemas__subscriptions__SubscriptionPauseIntervalResponse"][];
+            pause_intervals: components["schemas"]["SubscriptionPauseIntervalResponse"][];
             /**
              * As Of
              * Format: date
@@ -16227,6 +16715,30 @@ export interface components {
             subscription_date?: string;
             /** Timezone */
             timezone: string;
+        };
+        /** SubscriptionScheduleRevisionResponse */
+        SubscriptionScheduleRevisionResponse: {
+            /** Revision Id */
+            revision_id: string;
+            /**
+             * Frequency
+             * @enum {string}
+             */
+            frequency: "weekly" | "monthly" | "quarterly" | "yearly";
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /** Effective Until */
+            effective_until: string | null;
+            /** Timezone */
+            timezone: string;
+            /**
+             * Subscription Date
+             * Format: date
+             */
+            subscription_date: string;
         };
         /** SubscriptionUpdateRequest */
         SubscriptionUpdateRequest: {
@@ -16493,6 +17005,16 @@ export interface components {
             proof: components["schemas"]["ToolProofStatus"];
             /** Attribution Token */
             attribution_token: string;
+        };
+        /** ToolPreference */
+        ToolPreference: {
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Approval Mode */
+            approval_mode?: ("auto" | "prompt" | "writes" | "approve") | null;
         };
         /**
          * ToolProofStatus
@@ -17233,6 +17755,35 @@ export interface components {
              */
             unresolved_reason: "input_evidence_not_materialized";
         };
+        /** UpdateConnectionRequest */
+        UpdateConnectionRequest: {
+            /** Expected Installation Generation */
+            expected_installation_generation: number;
+            config: components["schemas"]["ConnectorSpec"];
+            /**
+             * Account Label
+             * @default
+             */
+            account_label: string;
+            /** Access Token */
+            access_token?: string | null;
+            /**
+             * Approval Mode
+             * @default prompt
+             * @enum {string}
+             */
+            approval_mode: "prompt" | "writes" | "approve";
+            tool_policy?: components["schemas"]["CapabilityPolicy"] | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "update";
+            /** Connection Id */
+            connection_id: string;
+            /** Expected Revision */
+            expected_revision: number;
+        };
         /** UpdateMappingAction */
         UpdateMappingAction: {
             /**
@@ -17309,6 +17860,10 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+            /** Input */
+            input?: unknown;
+            /** Context */
+            ctx?: Record<string, never>;
         };
         /**
          * VerifiableDerivationObservation
@@ -17593,57 +18148,6 @@ export interface components {
             body: string;
             /** Aliases */
             aliases?: string[];
-        };
-        /** ToolPreference */
-        vestry__plugins__messages__policy__ToolPreference: {
-            /**
-             * Enabled
-             * @default true
-             */
-            enabled: boolean;
-            /** Approval Mode */
-            approval_mode?: ("auto" | "prompt" | "writes" | "approve") | null;
-        };
-        /** SubscriptionScheduleRevisionResponse */
-        vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse: {
-            /** Revision Id */
-            revision_id: string;
-            /**
-             * Frequency
-             * @enum {string}
-             */
-            frequency: "weekly" | "monthly" | "quarterly" | "yearly";
-            /**
-             * Effective From
-             * Format: date
-             */
-            effective_from: string;
-            /** Effective Until */
-            effective_until: string | null;
-            /** Timezone */
-            timezone: string;
-            /**
-             * Subscription Date
-             * Format: date
-             */
-            subscription_date: string;
-        };
-        /** SubscriptionOccurrenceBindingResponse */
-        vestry__presentation__schemas__subscriptions__SubscriptionOccurrenceBindingResponse: {
-            /** Occurrence Key */
-            occurrence_key: string;
-            /** Transaction Id */
-            transaction_id: string;
-        };
-        /** SubscriptionPauseIntervalResponse */
-        vestry__presentation__schemas__subscriptions__SubscriptionPauseIntervalResponse: {
-            /**
-             * Paused From
-             * Format: date
-             */
-            paused_from: string;
-            /** Resumed On */
-            resumed_on: string | null;
         };
     };
     responses: never;
@@ -26796,6 +27300,414 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    catalog_plugins_catalog_get: {
+        parameters: {
+            query?: {
+                q?: string;
+                offset?: number;
+                limit?: number;
+                scope?: "all" | "personal" | "builtin";
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogPage"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginValidationErrorResponse"];
+                };
+            };
+        };
+    };
+    installation_plugins_installations__installation_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                installation_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginView"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginValidationErrorResponse"];
+                };
+            };
+        };
+    };
+    uninstall_plugins_installations__installation_id__delete: {
+        parameters: {
+            query: {
+                expected_generation: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                installation_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginValidationErrorResponse"];
+                };
+            };
+        };
+    };
+    set_enabled_plugins_installations__installation_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                installation_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnabledRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginView"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginValidationErrorResponse"];
+                };
+            };
+        };
+    };
+    connections_plugins_connections_get: {
+        parameters: {
+            query?: {
+                connector_id?: string | null;
+                q?: string;
+                offset?: number;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionPage"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginValidationErrorResponse"];
+                };
+            };
+        };
+    };
+    install_plugins_installations_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginView"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginValidationErrorResponse"];
+                };
+            };
+        };
+    };
+    install_package_plugins_packages_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/zip": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginView"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginValidationErrorResponse"];
+                };
+            };
+        };
+    };
+    rollback_plugins_installations__installation_id__rollback_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                installation_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallationMutation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginView"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginValidationErrorResponse"];
+                };
+            };
+        };
+    };
+    configure_plugins_installations__installation_id__connectors__connector_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                installation_id: string;
+                connector_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateConnectionRequest"] | components["schemas"]["UpdateConnectionRequest"] | components["schemas"]["BindConnectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginView"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginValidationErrorResponse"];
+                };
+            };
+        };
+    };
+    refresh_plugins_installations__installation_id__refresh_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                installation_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginValidationErrorResponse"];
+                };
+            };
+        };
+    };
+    disconnect_plugins_connections__connection_id__delete: {
+        parameters: {
+            query: {
+                expected_revision: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                connection_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginValidationErrorResponse"];
                 };
             };
         };

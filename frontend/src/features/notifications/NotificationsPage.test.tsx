@@ -18,9 +18,7 @@ vi.mock('@/components/transactions/api', () => ({
   useTransactionsList: () => ({ data: { transactions: [] }, isPending: false }),
   useTransactionsInfiniteList: () => ({ data: { pages: [] }, isPending: false }),
   useTransactionAccounts: () => ({ data: { source_accounts: [] } }),
-}))
-vi.mock('@/shared/api/generated/endpoints/transactions/transactions', () => ({
-  useGetTransactionTransactionsTransactionIdGet: () => ({ data: undefined }),
+  useTransaction: () => ({ data: undefined }),
 }))
 
 const first: Notification = {

@@ -4,7 +4,7 @@ import type {
   SubscriptionResponse,
 } from '@/shared/api/generated/model'
 
-type PaymentAmount = { paymentDate: string; amount: number; currency: string }
+type PaymentAmount = { paymentDate: string; amount: number | string; currency: string }
 export type OverviewPayment = PaymentAmount &
   (
     | { kind: 'subscription'; subscription: SubscriptionResponse }

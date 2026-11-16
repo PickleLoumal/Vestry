@@ -32,6 +32,7 @@ vi.mock('@/shared/api/fetcher', () => ({ customFetch: mocks.customFetch }))
 import {
   useArchiveGoal,
   useBindGoalFunding,
+  useCreateGoal,
   useGoalFactorCatalog,
   useGoalHealthSeries,
   useGoalHealthSeriesBatch,
@@ -63,6 +64,17 @@ function generatedJsonRequest(body: unknown) {
 
 describe('Goal API', () => {
   beforeEach(() => mocks.customFetch.mockReset())
+
+  it('keeps React Query mutation context out of HTTP request options', async () => {
+    const request = {
+      idempotency_key: 'goal-create-test',
+      definition: { title: 'Save', effective_from: '2026-11-16' },
+    }
+    mocks.customFetch.mockResolvedValue({})
+    const { result } = renderHook(() => useCreateGoal(), { wrapper: createWrapper() })
+    await act(() => result.current.mutateAsync(request))
+    expect(mocks.customFetch).toHaveBeenCalledWith('/goals', generatedJsonRequest(request))
+  })
 
   it('uses the canonical portfolio and factor catalog routes', async () => {
     mocks.customFetch.mockResolvedValueOnce({ goals: [] }).mockResolvedValueOnce({ factors: [] })

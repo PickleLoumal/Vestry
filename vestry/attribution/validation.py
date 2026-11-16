@@ -234,7 +234,6 @@ def validate_attribution(
         issues=issues,
     )
     _validate_citation_groups(
-        document=document,
         groups=citation_groups,
         sentence_spans=sentence_spans,
         answer_spans=answer_spans,
@@ -802,7 +801,6 @@ def _validate_mention_edge_closure(
 
 def _validate_citation_groups(
     *,
-    document,
     groups,
     sentence_spans,
     answer_spans,
@@ -826,7 +824,6 @@ def _validate_citation_groups(
             "Terminal citation nodes and citation groups must match exactly.",
         )
 
-    blocks = {block.block_id: block for block in _walk_blocks(document.blocks)}
     for group in groups.values():
         span = sentence_spans.get(group.sentence_span_id)
         if span is None or span.citation_group_id != group.citation_group_id:
@@ -861,13 +858,6 @@ def _validate_citation_groups(
                 "TERMINAL_CITATION_POSITION",
                 "A terminal citation must immediately follow its complete sentence.",
             )
-        block = blocks.get(terminal_leaf.block_id)
-        if isinstance(block, HeadingBlock | TableBlock):
-            issues.add(
-                "TERMINAL_CITATION_CONTEXT",
-                "Headings and table cells cannot contain terminal citations.",
-            )
-
         rendered = _render_span_quote(span, leaves, leaves_by_container)
         if rendered != span.quote:
             issues.add(

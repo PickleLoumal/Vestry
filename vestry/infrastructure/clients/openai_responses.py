@@ -497,7 +497,7 @@ class OpenAIResponsesClient:
                 )
                 if delay is None:
                     raise
-                logger.warning(
+                logger.info(
                     "openai_non_stream_retry",
                     provider=self.provider,
                     attempt=attempt,
@@ -702,7 +702,7 @@ class OpenAIResponsesClient:
                     }
                 return
             except APIStatusError as exc:
-                logger.warning(
+                logger.info(
                     "openai_request_rejected",
                     provider=self.provider,
                     transport_host=exc.request.url.host,

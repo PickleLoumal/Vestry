@@ -182,7 +182,7 @@ export class SidecarManager {
     lastError: null,
   }
   private readyResolvers: Array<(status: SidecarStatus) => void> = []
-  private restartPromise: Promise<void> | null = null
+  private dataOperationActive = false
 
   constructor(
     private readonly paths: RuntimePaths,
@@ -209,6 +209,8 @@ export class SidecarManager {
       this.ownedSessionId !== null
     )
   }
+
+  isDataOperationActive(): boolean { return this.dataOperationActive }
 
   preferredApiPort(): number {
     return this.apiPort
@@ -513,12 +515,7 @@ export class SidecarManager {
       await this.waitUntilReady(remaining())
       return
     }
-    if (this.ownedSessionId !== null) {
-      if (!await waitForSessionToExit(this.paths.python, this.ownedSessionId, remaining())) {
-        throw new Error('Previous runtime still owns processes; refusing to start a second backend')
-      }
-      this.clearOwnedRuntime(this.ownedSessionId)
-    }
+    await this.waitForOwnedRuntimeExit(remaining())
     if (performance.now() >= deadline) throw new Error('Runtime recovery deadline exceeded')
     // The previous owned runtime has exited. Bind failures are reported by the
     // new child; recovery must never scan/kill a foreign listener on this port.
@@ -530,30 +527,29 @@ export class SidecarManager {
    * No session-wide SIGTERM/SIGKILL on the normal update path. */
   async stopGracefully(timeoutMs: number): Promise<void> {
     const child = this.child
-    const sessionId = this.ownedSessionId
     const deadline = performance.now() + timeoutMs
-    if (!child || !this.ownsChild) {
-      if (sessionId !== null) {
-        if (!await waitForSessionToExit(this.paths.python, sessionId, Math.max(0, deadline - performance.now()))) {
-          throw new Error('Owned runtime processes have not exited')
-        }
-        this.clearOwnedRuntime(sessionId)
+    const remaining = () => Math.max(0, deadline - performance.now())
+    if (child && this.ownsChild) {
+      this.stopRequestedChildren.add(child)
+      signalOwnedChild(child, false, 'SIGTERM')
+      if (!await waitForChildToExit(child, remaining())) {
+        throw new Error('Backend did not finish its graceful shutdown')
       }
-      return
+      if (child.exitCode !== 0) this.appendLog(`--- shutdown completed with code=${child.exitCode} signal=${child.signalCode} ---\n`)
     }
-    this.stopRequestedChildren.add(child)
-    signalOwnedChild(child, false, 'SIGTERM')
-    await waitForChildToExit(child, Math.max(0, deadline - performance.now()))
-    if (child.exitCode === null && child.signalCode === null) throw new Error('Backend did not finish its graceful shutdown')
-    if (sessionId !== null) {
-      if (!await waitForSessionToExit(this.paths.python, sessionId, Math.max(0, deadline - performance.now()))) {
-        throw new Error('Owned runtime processes have not exited')
-      }
-      this.clearOwnedRuntime(sessionId)
-    }
-    // Exit status is diagnostic, not proof of a live runtime. Once the child
-    // and its session are gone, neither Quit nor update handoff should restart it.
-    if (child.exitCode !== 0) this.appendLog(`--- shutdown completed with code=${child.exitCode} signal=${child.signalCode} ---\n`)
+    await this.waitForOwnedRuntimeExit(remaining())
+  }
+
+  private async waitForOwnedRuntimeExit(timeoutMs: number): Promise<void> {
+    const sessionId = this.ownedSessionId
+    const groupId = this.ownedProcessGroupId
+    const ownerId = sessionId ?? groupId
+    if (ownerId === null) return
+    const exited = sessionId !== null
+      ? await waitForSessionToExit(this.paths.python, sessionId, timeoutMs)
+      : await waitForProcessGroupToExit(ownerId, timeoutMs)
+    if (!exited) throw new Error('Owned runtime processes have not exited')
+    this.clearOwnedRuntime(ownerId)
   }
 
   async stop(timeoutMs = 25_000): Promise<void> {
@@ -609,31 +605,6 @@ export class SidecarManager {
     }
   }
 
-  isRestarting(): boolean { return this.restartPromise !== null }
-
-  restart(secretsEnv: Record<string, string | undefined>, backendRoot?: string): Promise<void> {
-    if (this.restartPromise) {
-      if (backendRoot) return Promise.reject(new Error('Backend restart already in progress'))
-      return this.restartPromise
-    }
-    this.restartPromise = (async () => {
-      await this.stopOwnedOrKillPort()
-      this.transition({
-        state: 'stopped',
-        apiPort: null,
-        pgPort: null,
-        pid: null,
-        lastError: null,
-      })
-      if (backendRoot) this.paths.backendRoot = backendRoot
-      this.start(secretsEnv)
-      await this.waitUntilReady()
-    })().finally(() => {
-      this.restartPromise = null
-    })
-    return this.restartPromise
-  }
-
   async exportEncryptedBackup(
     destination: string,
     passphrase: string,
@@ -643,19 +614,22 @@ export class SidecarManager {
     if (this.status.state !== 'ready') {
       throw new Error('The local database must be running before it can be backed up')
     }
-    await this.runBackupHelper(
-      'export',
-      [
-        '--home',
-        this.dataHome,
-        '--app-version',
-        appVersion,
-        '--output',
-        destination,
-      ],
-      passphrase,
-      onProgress
-    )
+    this.dataOperationActive = true
+    try {
+      await this.runBackupHelper(
+        'export',
+        [
+          '--home',
+          this.dataHome,
+          '--app-version',
+          appVersion,
+          '--output',
+          destination,
+        ],
+        passphrase,
+        onProgress
+      )
+    } finally { this.dataOperationActive = false }
   }
 
   async verifyEncryptedBackup(
@@ -677,44 +651,29 @@ export class SidecarManager {
     secretsEnv: Record<string, string | undefined>,
     onProgress?: (stage: DesktopBackupStage) => void
   ): Promise<void> {
-    onProgress?.('verifying')
-    await this.verifyEncryptedBackup(source, passphrase, appVersion)
-    if (!this.child || !this.ownsChild) {
-      throw new Error('Restore is only available while Vestry owns its local database')
+    if (!this.child || !this.ownsChild || this.stopRequestedChildren.has(this.child)) {
+      throw new Error('Restore is only available while Vestry owns its running local database')
     }
-
-    onProgress?.('stopping')
-    await this.stop()
-    this.transition({
-      state: 'stopped',
-      apiPort: null,
-      pgPort: null,
-      pid: null,
-      lastError: null,
-    })
-
+    this.dataOperationActive = true
     let restoreError: unknown = null
     try {
-      await this.runBackupHelper(
-        'restore',
-        [
-          '--home',
-          this.dataHome,
-          '--app-version',
-          appVersion,
-          '--input',
-          source,
-        ],
-        passphrase,
-        onProgress
-      )
-    } catch (error) {
-      restoreError = error
-    }
-
-    onProgress?.('restarting')
-    this.start(secretsEnv)
-    await this.waitUntilReady()
+      onProgress?.('stopping')
+      await this.stop()
+      this.transition({ state: 'stopped', apiPort: null, pgPort: null, pid: null, lastError: null })
+      try {
+        // The helper authenticates and validates the backup before replacing
+        // data, and owns rollback. Do not run another preflight after confirmation.
+        await this.runBackupHelper(
+          'restore',
+          ['--home', this.dataHome, '--app-version', appVersion, '--input', source],
+          passphrase,
+          onProgress
+        )
+      } catch (error) { restoreError = error }
+      onProgress?.('restarting')
+      this.start(secretsEnv)
+    } finally { this.dataOperationActive = false }
+    await this.waitUntilReady(25_000)
     if (restoreError) throw restoreError
   }
 
@@ -760,17 +719,22 @@ export class SidecarManager {
       child.stderr?.on('data', (chunk: Buffer) => {
         stderr = appendBounded(stderr, chunk)
       })
-      child.once('error', reject)
+      let failure: Error | null = null
+      child.once('error', error => { failure = error })
       const timer = setTimeout(
         () => {
+          failure = new Error('Desktop backup operation timed out')
           child.kill('SIGKILL')
-          reject(new Error('Desktop backup operation timed out'))
         },
         15 * 60 * 1000
       )
       child.once('close', (code) => {
         lines?.close()
         clearTimeout(timer)
+        if (failure) {
+          reject(failure)
+          return
+        }
         let result: BackupHelperResult | null = null
         try {
           result = JSON.parse(stdout.trim().split('\n').at(-1) ?? '')
@@ -792,34 +756,6 @@ export class SidecarManager {
       })
       child.stdin?.end(JSON.stringify({ passphrase }))
     })
-  }
-
-  /** Force-stop an owned child, or a positively identified Vestry dev sidecar. */
-  private async stopOwnedOrKillPort(): Promise<void> {
-    if (
-      (this.child && this.ownsChild) ||
-      this.ownedProcessGroupId !== null ||
-      this.ownedSessionId !== null
-    ) {
-      await this.stop()
-      return
-    }
-    const port = this.status.apiPort ?? this.preferredApiPort()
-    if (this.socketPath) {
-      const pids = await findManagedSidecarPids(port, this.dataHome)
-      for (const pid of pids) await terminateOwnedSession(this.paths.python, pid, 10_000)
-      return
-    }
-    // An exited backend has no listener to identify or stop. Still refuse to
-    // terminate another application's process if the port has been reused.
-    if (!(await isPortListening(port))) return
-    const probe = await probeSidecar(`http://127.0.0.1:${port}/health`)
-    if (!probe.isVestry || probe.protocol !== DESKTOP_SIDECAR_PROTOCOL) {
-      throw new Error(`Refusing to stop an unidentified process on port ${port}`)
-    }
-    await killListenersOnPort(port)
-    this.child = null
-    this.ownsChild = false
   }
 
   private clearOwnedRuntime(ownerId: number): void {
@@ -1117,8 +1053,8 @@ async function waitForSessionToExit(
   sessionId: number,
   timeoutMs: number
 ): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
+  const deadline = performance.now() + timeoutMs
+  while (performance.now() < deadline) {
     if ((await readSessionProcessGroups(python, sessionId)).length === 0) return true
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
@@ -1219,8 +1155,8 @@ async function waitForProcessGroupToExit(
   processGroupId: number,
   timeoutMs: number
 ): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
+  const deadline = performance.now() + timeoutMs
+  while (performance.now() < deadline) {
     if (!processGroupExists(processGroupId)) return true
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
@@ -1311,8 +1247,8 @@ async function waitForProcessesToExit(
   pids: number[],
   timeoutMs: number
 ): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
+  const deadline = performance.now() + timeoutMs
+  while (performance.now() < deadline) {
     if (pids.every((pid) => !processExists(pid))) return true
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
@@ -1388,8 +1324,8 @@ function isManagedSidecarCommand(command: string, dataHome: string, port: number
 }
 
 async function waitForPortToClose(port: number, timeoutMs: number): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
+  const deadline = performance.now() + timeoutMs
+  while (performance.now() < deadline) {
     if (!(await isPortListening(port))) return true
     await new Promise((resolve) => setTimeout(resolve, 100))
   }

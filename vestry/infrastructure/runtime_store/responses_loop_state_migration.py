@@ -225,9 +225,14 @@ def _upgrade_progress_state(payload: dict) -> dict:
     del state["seen_frontier_fingerprints"]
     del state["repeated_frontier_count"]
     state.update(schema_version=16, empty_response_count=0)
+    validated = ResponsesLoopState.model_validate(state).to_payload()
+    # This historical migration still emits its original v16 contract. The
+    # current reader can upgrade it without rewriting an existing row/hash.
+    validated["schema_version"] = 16
+    validated.pop("consumed_input_ordinal", None)
     return {
         **payload,
-        "loop_state": ResponsesLoopState.model_validate(state).to_payload(),
+        "loop_state": validated,
     }
 
 
@@ -276,7 +281,7 @@ async def migrate_responses_loop_state_v14(memory: RuntimeStore) -> bool:
     )
 
 
-def responses_loop_state_live_check(*, column: str, version: int = 16) -> str:
+def responses_loop_state_live_check(*, column: str, version: int = 17) -> str:
     """One SQL contract for fresh tables and upgraded recovery rows."""
     closeout_check = (
         f"AND jsonb_typeof({column} #> "
@@ -303,9 +308,16 @@ def responses_loop_state_live_check(*, column: str, version: int = 16) -> str:
     answer_check = (
         f"AND NOT ({column}->'loop_state' ? 'answer_draft')" if version >= 15 else ""
     )
+    version_check = f"{column} #> '{{loop_state,schema_version}}' = '{version}'::jsonb"
+    if version == 17:
+        version_check = f"""{column} #> '{{loop_state,schema_version}}'
+             IN ('16'::jsonb, '17'::jsonb)
+        AND ({column} #> '{{loop_state,schema_version}}' = '16'::jsonb
+             OR (jsonb_typeof({column} #> '{{loop_state,consumed_input_ordinal}}')
+                    IN ('null', 'number')))"""
     state_check = f"""(
         jsonb_typeof({column}->'loop_state') = 'object'
-        AND {column} #> '{{loop_state,schema_version}}' = '{version}'::jsonb
+        AND {version_check}
         AND jsonb_typeof(
             {column} #> '{{loop_state,visible_evidence_ids}}'
         ) = 'array'
@@ -328,6 +340,60 @@ def responses_loop_state_live_check(*, column: str, version: int = 16) -> str:
         ))"""
     return (
         f"CHECK (status NOT IN ('pending', 'resolved', 'claimed') OR ({state_check}))"
+    )
+
+
+async def migrate_responses_loop_state_v17(memory: RuntimeStore) -> bool:
+    """Admit v17 writers while preserving v16 live payloads, leases and hashes."""
+    name = "20261115-responses-loop-state-v17-input-consumption"
+    async with memory._connection() as conn, conn.transaction():
+        await conn.execute("SET LOCAL lock_timeout = '10s'")
+        await conn.execute(
+            "SELECT set_config('statement_timeout', $1, true)",
+            f"{MIGRATION_STATEMENT_TIMEOUT_SECONDS}s",
+        )
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", name
+        )
+        if await conn.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM chat_schema_migrations WHERE name = $1)", name
+        ):
+            return False
+        await conn.execute(
+            "LOCK TABLE rag_intent_checkpoints, rag_tool_continuations "
+            "IN ACCESS EXCLUSIVE MODE"
+        )
+        for table, column in (
+            ("rag_intent_checkpoints", "checkpoint"),
+            ("rag_tool_continuations", "snapshot"),
+        ):
+            for version in (16, 17):
+                await conn.execute(
+                    f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS "
+                    f"{table}_loop_state_v{version}_live"
+                )
+            await conn.execute(
+                f"ALTER TABLE {table} ADD CONSTRAINT {table}_loop_state_v17_live "
+                + responses_loop_state_live_check(column=column)
+            )
+        await conn.execute(
+            "INSERT INTO chat_schema_migrations (name) VALUES ($1)", name
+        )
+        return True
+
+
+async def migrate_responses_loop_writer_capability(memory: RuntimeStore) -> bool:
+    path = (
+        Path(__file__).resolve().parents[3]
+        / "supabase"
+        / "migrations"
+        / "20261116020605_responses_loop_writer_capability.sql"
+    )
+    return await _migrate_responses_loop_state(
+        memory,
+        migration_name="20261116-responses-loop-writer-capability",
+        migration_sql=lambda: _migration_section(path, marker="writer-capability"),
+        advisory_lock="vestry:responses-loop-writer-capability",
     )
 
 
@@ -451,6 +517,7 @@ __all__ = [
     "migrate_responses_loop_state_v14",
     "migrate_responses_loop_state_v15",
     "migrate_responses_loop_state_v16",
+    "migrate_responses_loop_state_v17",
     "responses_loop_state_hardcut_sql",
     "responses_loop_state_live_check",
     "responses_loop_state_v11_hardcut_sql",

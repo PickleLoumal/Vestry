@@ -75,6 +75,7 @@ def test_compaction_retains_structured_user_text_and_source_identity() -> None:
                 "role": "user",
                 "run_id": "original-turn",
                 "client_user_message_id": "input-1",
+                "item_id": "run:user:1",
                 "content": [
                     {"type": "input_text", "text": "Keep my constraint."},
                     {"type": "input_image", "image_url": "data:image/png;base64,AA=="},
@@ -89,6 +90,7 @@ def test_compaction_retains_structured_user_text_and_source_identity() -> None:
     assert history[0].content == "Keep my constraint.\nUse August only."
     assert history[0].run_id == "original-turn"
     assert history[0].client_user_message_id == "input-1"
+    assert history[0].item_id == "run:user:1"
     assert history[-1].run_id == "current-turn"
 
 

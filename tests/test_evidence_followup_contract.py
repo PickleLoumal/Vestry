@@ -248,7 +248,7 @@ def test_followup_restores_answer_citations_and_remaps_tool_refs_by_identity():
     )
     assert tool["evidence"][0]["ref"] == amount_ref
     assert tool["evidence"][1]["ref"] == source_ref
-    assert "citation_marker" not in tool["evidence"][1]
+    assert tool["evidence"][1]["citation_marker"] == f"[cite:{source_ref}]"
     assert {
         item.evidence_id for item in origin.evidence
     } == evidence_ids_referenced_by_provider_input(target, history)
@@ -281,8 +281,10 @@ def test_followup_rebuilds_canonical_numeric_display_before_deduplication():
     )
     amount = projected["evidence"][0]
     assert amount["ref"] == "v2"
-    assert amount["value"] == origin.evidence[0].display_value
-    assert "value_marker" not in amount
+    assert amount["value_marker"] == value_anchor(
+        "v2", origin.evidence[0].display_value
+    )
+    assert "value" not in amount
     assert "display_value" not in amount
     assert "formula_value" not in amount
     assert store.records[2].event["output"] == output_json
@@ -568,7 +570,7 @@ def test_followup_restores_heading_and_table_context_at_original_claims():
     answer = _compile_answer_for_delivery(
         draft=draft, snapshot=origin, visibility="user"
     )
-    assert not answer.attribution.citation_groups
+    assert len(answer.attribution.citation_groups) == 3
     original_document = answer.document.model_dump_json()
     original_graph = answer.attribution.model_dump_json()
     durable = model_visible_answer_text(answer.document, answer.attribution)

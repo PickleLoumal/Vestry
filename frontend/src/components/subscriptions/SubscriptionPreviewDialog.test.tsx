@@ -79,8 +79,8 @@ describe('SubscriptionPreviewDialog', () => {
     expect(screen.getByText('Account')).toBeInTheDocument()
     expect(screen.getByText('Tags')).toBeInTheDocument()
     expect(screen.getByLabelText('1 recurring charge this year')).toHaveClass(
-      'bg-emerald-50',
-      'text-emerald-700'
+      'bg-emerald-soft',
+      'text-emerald-ink'
     )
     expect(screen.queryByText('Recent transactions')).not.toBeInTheDocument()
     expect(screen.getAllByText(/HSBC Visa/).length).toBeGreaterThan(0)

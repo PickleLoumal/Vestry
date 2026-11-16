@@ -1,3 +1,5 @@
+import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
+import { subscriptionKeys } from './queryKeys'
 import { ApiError, customFetch } from '@/shared/api/fetcher'
 import type {
   SubscriptionAppStoreLookupResponse,
@@ -10,15 +12,7 @@ import type {
 import { ListSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse } from '@/shared/api/generated/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-export const subscriptionKeys = {
-  all: ['subscriptions'] as const,
-  list: (activeOnly: boolean, asOf: string) =>
-    [...subscriptionKeys.all, 'list', activeOnly, asOf] as const,
-  occurrences: (start: string, end: string, asOf: string) =>
-    [...subscriptionKeys.all, 'occurrences', start, end, asOf] as const,
-  appStoreLookup: (sourceUrl?: string | null) =>
-    [...subscriptionKeys.all, 'app-store-lookup', sourceUrl] as const,
-}
+export { subscriptionKeys } from './queryKeys'
 
 export function getSubscriptionsListUrl(activeOnly: boolean, asOf: string): string {
   const params = new URLSearchParams()
@@ -162,7 +156,7 @@ export function useCreateSubscription() {
         body: request,
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
+      void invalidateLedgerDerivedQueries(queryClient)
     },
   })
 }
@@ -177,11 +171,13 @@ export function useUpdateSubscription() {
         body: request,
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
+      void invalidateLedgerDerivedQueries(queryClient)
     },
     onError: (error) => {
       if (error instanceof ApiError && error.status === 409) {
-        return queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
+        return queryClient.invalidateQueries({
+          queryKey: subscriptionKeys.all,
+        })
       }
     },
   })
@@ -199,7 +195,7 @@ export function useDeleteSubscription() {
         }
       ),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
+      void invalidateLedgerDerivedQueries(queryClient)
     },
   })
 }

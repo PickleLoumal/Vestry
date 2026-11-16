@@ -209,7 +209,7 @@ export interface MonthlyBurnPoint {
 }
 
 function looksLikeSubscriptionCharge(tx: TransactionResponse): boolean {
-  return tx.entry_kind === SUBSCRIPTION_CHARGE_ENTRY_KIND
+  return tx.entry_kind === 'subscription_charge'
 }
 
 function offsetMonth(monthKey: string, offset: number): string {

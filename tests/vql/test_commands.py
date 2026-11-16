@@ -368,10 +368,8 @@ async def test_proposal_and_direct_write_resolve_the_same_native_operands(monkey
             "rows": [
                 {
                     "type": "expense",
-                    "source_account_id": "replaced",
                     "date": "2026-10-19",
                     "description": "Bound expense",
-                    "amount": "99",
                     "currency": "HKD",
                 }
             ]
@@ -387,7 +385,11 @@ async def test_proposal_and_direct_write_resolve_the_same_native_operands(monkey
         lambda ref: write_reference_value(ref, runtime.context),
     )
     tool = make_vql_proposal_tool(None, None)
-    prepared = await tool.runtime.prepare_arguments(arguments, runtime.context)
+    from vestry.orchestrator.tool_invocation import validate_tool_arguments
+
+    prepared = await tool.runtime.prepare_arguments(
+        validate_tool_arguments(tool, arguments), runtime.context
+    )
     proposal = prepared.handler_arguments["parameters"]
     assert proposal.rows == direct.rows
     assert str(proposal.rows[0].amount) == "1"

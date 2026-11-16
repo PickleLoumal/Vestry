@@ -16,6 +16,7 @@ from vestry.presentation.routers.agents import (
 )
 from vestry.presentation.schemas.ws import CLIENT_MESSAGE_ADAPTER
 from vestry.runtime.chat_turn_control import InMemoryChatTurnControl
+from vestry.runtime.session_actor import SessionSubscriber
 
 
 def populated_control(count, thread="thread"):
@@ -262,6 +263,9 @@ async def test_history_read_does_not_block_interrupt_and_is_cancelled_on_disconn
         async def accept(self, **_kwargs):
             pass
 
+        async def send_json(self, _message):
+            pass
+
         async def receive_text(self):
             message = next(messages, None)
             if message is not None:
@@ -285,7 +289,7 @@ async def test_history_read_does_not_block_interrupt_and_is_cancelled_on_disconn
         elif request.method == "turn/interrupt":
             interrupted.set()
 
-    subscriber = SimpleNamespace(queue=asyncio.Queue(), responses=asyncio.Queue())
+    subscriber = SessionSubscriber()
     actor = SimpleNamespace(attach=Mock(return_value=subscriber), detach=Mock())
     monkeypatch.setattr(module, "_accepted_ws_subprotocol", lambda _ws: "vestry.v2")
     monkeypatch.setattr(module, "_has_bearer_subprotocol", lambda _ws: False)

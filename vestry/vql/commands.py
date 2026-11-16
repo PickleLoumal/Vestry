@@ -6,7 +6,7 @@ from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
 from vestry.query_session import remember_results, writing_scope
-from vestry.vql.contracts import MutationProgram, Write, WriteRequest
+from vestry.vql.contracts import CommandInputError, MutationProgram, Write, WriteRequest
 from vestry.vql.coordinates import RESULT_POINTER_PATTERN
 from vestry.vql.results import CapturedSource, scalar_value, seal_result
 
@@ -34,13 +34,16 @@ class CommandExecutor:
         self.commands = {(c.domain, c.action): c for c in commands}
         self.transaction_scope = transaction_scope
 
-    def bind(self, request, resolve_reference):
+    def resolve(self, request):
         try:
-            command = self.commands[request.domain, request.action]
+            return self.commands[request.domain, request.action]
         except KeyError as exc:
-            raise ValueError(
+            raise CommandInputError(
                 f"Unknown VQL command: {request.domain}.{request.action}"
             ) from exc
+
+    def bind(self, request, resolve_reference):
+        command = self.resolve(request)
         return (
             request,
             command,
@@ -116,7 +119,7 @@ class CommandExecutor:
         steps = {step.name: step for step in program.commands}
         owners = {}
         for step in program.commands:
-            command = self.commands[step.domain, step.action]
+            command = self.resolve(step)
             owners[step.name] = step.name
             owners.update(
                 (f"{step.name}_{name}", step.name) for name in command.results

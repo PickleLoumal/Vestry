@@ -5,6 +5,7 @@ import { PluginDetailPage, PluginsPage } from './index'
 
 vi.mock('./GmailPluginActions', () => ({ GmailPluginActions: () => null }))
 vi.mock('./MessagesPluginActions', () => ({ MessagesPluginActions: () => null }))
+vi.mock('@/contexts/UserAuthContext', () => ({ useUserAuth: () => ({ status: 'authed', me: { id: 'owner' } }) }))
 
 function ChatDestination() {
   const location = useLocation()

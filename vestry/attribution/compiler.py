@@ -570,7 +570,6 @@ class _MarkdownAttributionCompiler:
                             block_id,
                             [_RawInline(type="text", text=token.content)],
                             container_id=block_id,
-                            terminal_citations=True,
                         ),
                     )
                 )
@@ -685,9 +684,7 @@ class _MarkdownAttributionCompiler:
         def flush():
             if not segment:
                 return
-            inlines = self._bind_claims(
-                block_id, segment, container_id=block_id, terminal_citations=True
-            )
+            inlines = self._bind_claims(block_id, segment, container_id=block_id)
             if inlines:
                 blocks.append(ParagraphBlock(block_id=block_id, inlines=inlines))
             segment.clear()
@@ -843,9 +840,7 @@ class _MarkdownAttributionCompiler:
             blocks.append(
                 ParagraphBlock(
                     block_id=block_id,
-                    inlines=self._bind_claims(
-                        block_id, raw, container_id=block_id, terminal_citations=True
-                    ),
+                    inlines=self._bind_claims(block_id, raw, container_id=block_id),
                 )
             )
         return blocks
@@ -1016,9 +1011,7 @@ class _MarkdownAttributionCompiler:
             )
             if kind in {"artifact", "proposal"}:
                 if not block_references:
-                    raise AttributionContractError(
-                        f"[{kind}:…] belongs in a paragraph"
-                    )
+                    raise AttributionContractError(f"[{kind}:…] belongs in a paragraph")
                 result.append(_RawInline(type=kind, text=match.group("ids").strip()))
             elif kind in {"value", "fact"}:
                 evidence = (
@@ -1084,15 +1077,14 @@ class _MarkdownAttributionCompiler:
         raw: list[_RawInline],
         *,
         container_id: str,
-        terminal_citations: bool,
     ) -> tuple[InlineNode, ...]:
         output: list[InlineNode] = []
         for sentence in _segment_sentences(raw):
             trailing_break = bool(sentence and sentence[-1].type == "hard_break")
             sentence_content = sentence[:-1] if trailing_break else sentence
             sentence_nodes: list[InlineNode] = []
-            sentence_claim_ids: list[str] = []
-            sentence_edge_ids: list[str] = []
+            citation_claim_ids: list[str] = []
+            citation_edge_ids: list[str] = []
 
             for segment in _segment_atomic_claims(sentence_content):
                 visible_text = _raw_visible_text(
@@ -1146,7 +1138,6 @@ class _MarkdownAttributionCompiler:
                     edge_id=edge_id,
                 )
                 sentence_nodes.extend(typed)
-                sentence_claim_ids.append(claim_id)
 
                 start, end, quote = _span_for_typed_segment(
                     block_id,
@@ -1278,7 +1269,21 @@ class _MarkdownAttributionCompiler:
                         ),
                     )
                     self.state.edges.append(edge)
-                    sentence_edge_ids.append(edge_id)
+                    # Numeric value nodes already expose their own evidence.
+                    # Explicit citations and bound literal text need a terminal
+                    # entry in every container, including headings and tables.
+                    bound_value_ids = {
+                        value_id for ids in value_nodes.values() for value_id in ids
+                    }
+                    if any(
+                        item.type == "citation" and item.evidence_ids
+                        for item in segment
+                    ) or any(
+                        isinstance(node, TextInline) and node.node_id in bound_value_ids
+                        for node in typed
+                    ):
+                        citation_claim_ids.append(claim_id)
+                        citation_edge_ids.append(edge_id)
 
                     if opaque_derivation:
                         status = "unverifiable"
@@ -1333,7 +1338,7 @@ class _MarkdownAttributionCompiler:
                         )
                     )
 
-            if terminal_citations and sentence_edge_ids and sentence_nodes:
+            if citation_edge_ids and sentence_nodes:
                 group_id = self.state.next_id("citation_group")
                 start, end, quote = _span_for_typed_segment(
                     block_id,
@@ -1356,8 +1361,8 @@ class _MarkdownAttributionCompiler:
                         citation_group_id=group_id,
                         ordinal=len(self.state.citation_groups),
                         sentence_span_id=sentence_span_id,
-                        claim_ids=tuple(sentence_claim_ids),
-                        edge_ids=tuple(sentence_edge_ids),
+                        claim_ids=tuple(citation_claim_ids),
+                        edge_ids=tuple(citation_edge_ids),
                     )
                 )
                 # Span anchors exclude trailing whitespace. Place the citation
@@ -1395,7 +1400,6 @@ class _MarkdownAttributionCompiler:
             block_id,
             raw,
             container_id=container_id,
-            terminal_citations=False,
         )
 
     def _bind_heading(
@@ -1419,7 +1423,6 @@ class _MarkdownAttributionCompiler:
             block_id,
             raw,
             container_id=block_id,
-            terminal_citations=False,
         )
 
     def _materialize_structural(

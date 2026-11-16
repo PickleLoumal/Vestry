@@ -721,6 +721,19 @@ class ChatProtocolProjector:
 
         if event_name == "answer_document":
             identity = _required_final_response_identity(payload)
+            attribution = payload.get("attribution")
+            if (
+                record.user_id != user_id
+                or record.session_id != thread_id
+                or payload.get("run_id") != record.run_id
+                or not isinstance(attribution, dict)
+                or attribution.get("run_id") != record.run_id
+                or attribution.get("session_id") != record.session_id
+            ):
+                raise ChatTurnControlError(
+                    "INVALID_FINAL_RESPONSE_IDENTITY",
+                    "Answer document does not identify its authoring session and turn",
+                )
             document = payload.get("document")
             text = document.get("plain_text") if isinstance(document, dict) else None
             if not isinstance(text, str):
@@ -987,6 +1000,23 @@ def protocol_record_notification(record: ChatProtocolRecord) -> dict[str, Any] |
         params = dict(payload["params"])
         if method == "vestry/answer/document":
             params = upgrade_persisted_answer_payload(params)
+            # Attribution identifies where the answer was authored; a fork
+            # inherits that immutable graph. Delivery membership comes from
+            # the authenticated, thread-owned record, never from its payload.
+            if (
+                params.get("run_id") != record.turn_id
+                or params.get("attribution", {}).get("run_id") != record.turn_id
+            ):
+                raise ChatTurnControlError(
+                    "INVALID_FINAL_RESPONSE_IDENTITY",
+                    "Answer document does not identify its owning turn",
+                )
+            return {
+                "method": method,
+                "params": params,
+                "seq": record.sequence,
+                "scope": {"threadId": record.thread_id, "turnId": record.turn_id},
+            }
         elif method == "vestry/evidence/frontierUpdated":
             params = upgrade_persisted_frontier_event(params)
         return {"method": method, "params": params, "seq": record.sequence}

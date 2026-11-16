@@ -753,10 +753,17 @@ async def test_retry_and_checkpoint_resume_next_frontier_without_repeating_tool(
 
 
 @pytest.mark.asyncio
-async def test_frontier_keeps_estimated_prefill_when_usage_is_unreported() -> None:
+async def test_frontier_keeps_estimated_prefill_when_usage_is_unreported(
+    monkeypatch,
+) -> None:
     from vestry.runtime.loop.compaction import estimate_provider_input_budget
     from vestry.runtime.loop.model_loop import ModelToolLoop
-    from vestry.runtime.loop_state import CompactionPrefill
+    from vestry.runtime.loop_state import CompactionPrefill, ResponsesLoopState
+
+    def forbid_history_round_trip(_self):
+        pytest.fail("Frontier construction must not serialize all historical items")
+
+    monkeypatch.setattr(ResponsesLoopState, "to_payload", forbid_history_round_trip)
 
     client = _FakeResponsesClient(
         streams=[
@@ -806,10 +813,12 @@ async def test_frontier_keeps_estimated_prefill_when_usage_is_unreported() -> No
     ]
 
     assert committed[0].active_context_tokens is None
+    assert committed[0].frontier_index == 1
     assert committed[0].loop_state.compaction_prefill == CompactionPrefill(
         source="estimated",
         input_tokens=estimate_provider_input_budget(
-            [{"role": "user", "content": "lookup"}]
+            [{"role": "user", "content": "lookup"}],
+            request_overhead=committed[0].request_overhead,
         ).estimated_tokens,
     )
 
@@ -875,18 +884,25 @@ async def test_frontier_active_context_matches_codex_server_total_and_local_item
 
 
 @pytest.mark.asyncio
-async def test_frontier_compaction_checkpoint_reaches_durable_commit_sink() -> None:
+async def test_frontier_compaction_checkpoint_reaches_durable_commit_sink(
+    monkeypatch,
+) -> None:
     from vestry.runtime.durable_intent import (
         IntentFrontierCompaction,
         stable_payload_sha256,
     )
     from vestry.runtime.loop.model_loop import ModelToolLoop
-    from vestry.runtime.loop_state import CompactionPrefill
+    from vestry.runtime.loop_state import CompactionPrefill, ResponsesLoopState
     from vestry.runtime.transcript_items import (
         ContextCheckpointCapsule,
         ContextCheckpointItem,
         response_item_from_message,
     )
+
+    def forbid_history_round_trip(_self):
+        pytest.fail("Compacted frontier must not serialize and rebuild all its items")
+
+    monkeypatch.setattr(ResponsesLoopState, "to_payload", forbid_history_round_trip)
 
     client = _FakeResponsesClient(
         streams=[
@@ -976,6 +992,7 @@ async def test_frontier_compaction_checkpoint_reaches_durable_commit_sink() -> N
     assert client.create_calls[1]["input"] == [{"role": "user", "content": "summary"}]
     assert len(committed) == 1
     assert committed[0].compacted is True
+    assert committed[0].frontier_index == 1
     assert committed[0].compaction_checkpoint == checkpoint
     assert committed[0].loop_state.compaction_prefill == CompactionPrefill(
         source="estimated",
@@ -1008,6 +1025,35 @@ def test_compaction_prefill_state_round_trips_and_rejects_old_schema() -> None:
         ResponsesLoopState.from_payload({"schema_version": 8})
     with pytest.raises(ValueError, match="Field required"):
         ResponsesLoopState.from_payload({"schema_version": 9})
+
+
+def test_loop_state_updates_share_typed_history_and_validate_changes(monkeypatch):
+    from vestry.runtime.loop_state import ResponsesLoopState
+
+    original = ResponsesLoopState.create(
+        response_items=tuple(
+            {"type": "message", "role": "user", "content": f"input-{index}"}
+            for index in range(1000)
+        )
+    )
+
+    def no_json_round_trip(*_args, **_kwargs):
+        pytest.fail("An in-memory state update serialized the transcript")
+
+    monkeypatch.setattr(ResponsesLoopState, "to_payload", no_json_round_trip)
+    updated = original.updated(consumed_input_ordinal=7)
+    assert original.consumed_input_ordinal == 0
+    assert updated.consumed_input_ordinal == 7
+    assert all(
+        before is after
+        for before, after in zip(
+            original.response_items, updated.response_items, strict=True
+        )
+    )
+    with pytest.raises(ValueError):
+        original.updated(consumed_input_ordinal=-1)
+    with pytest.raises(ValueError):
+        original.updated(response_items=({"type": "invalid"},))
 
 
 @pytest.mark.asyncio
