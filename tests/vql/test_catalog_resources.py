@@ -102,7 +102,9 @@ def test_generated_python_program_has_canonical_fields_and_requiredness():
             name for name, field in native.model_fields.items() if field.is_required()
         }
         if description := native.model_json_schema().get("description"):
-            assert generated.__doc__.strip() == description
+            from inspect import cleandoc
+
+            assert cleandoc(generated.__doc__) == description
     request = ledger_client.Program(
         queries=[ledger_client.Query(name="rows", domain="transaction")],
         views=[

@@ -106,7 +106,7 @@ def rows(model, name):
 
 
 @pytest.mark.asyncio
-async def test_row_metadata_preserves_every_cell_and_entity_exception():
+async def test_row_metadata_and_raw_values_preserve_every_selected_cell():
     from vestry.attribution.references import (
         ModelEvidenceReferenceIndex,
         model_evidence_cell,
@@ -138,8 +138,13 @@ async def test_row_metadata_preserves_every_cell_and_entity_exception():
     bundle, snapshot, model = await project_source("account", ["default"], payload)
     index = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
     assert model["items"]["default"]["row_evidence"]
-    for row in rows(model, "default"):
-        for cell in row.values():
+    for source, row, raw in zip(
+        payload["accounts"],
+        rows(model, "default"),
+        model["items"]["default"]["rows"],
+        strict=True,
+    ):
+        for field, cell in row.items():
             if "ref" not in cell:
                 assert cell == {"state": "unavailable"}
                 continue
@@ -149,7 +154,13 @@ async def test_row_metadata_preserves_every_cell_and_entity_exception():
             )
             expected["scope"] = payload["query_scope"]
             expected.pop("label", None)
-            assert cell == expected
+            for key in ("value_marker", "citation_marker", "value"):
+                expected.pop(key, None)
+            assert {
+                key: value for key, value in cell.items() if key != "value"
+            } == expected
+            if field in source:
+                assert raw[field] == source[field]
     assert payload["accounts"][1]["is_liquid"] is False
     assert bundle["sources"]
 
