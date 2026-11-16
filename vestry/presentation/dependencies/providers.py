@@ -462,19 +462,23 @@ def get_runtime_background_tasks() -> set[asyncio.Task]:
 async def close_vestry_runtime() -> None:
     """Close the process-owned Vestry Loop and every resource it owns."""
 
+    async def close_cached(factory, method):
+        # A failed startup may never acquire this owner. Shutdown must not
+        # construct a new service just to close it.
+        if factory.cache_info().currsize:
+            await getattr(factory(), method)()
+            factory.cache_clear()
+
     try:
         try:
-            await get_memories().close()
+            await close_cached(get_memories, "close")
         finally:
-            await get_execution_runtime().close()
-            get_execution_runtime.cache_clear()
+            await close_cached(get_execution_runtime, "close")
     finally:
         try:
-            if get_typesafe_client.cache_info().currsize:
-                await get_typesafe_client().aclose()
-                get_typesafe_client.cache_clear()
+            await close_cached(get_typesafe_client, "aclose")
         finally:
-            await get_analysis_workspace_service().aclose()
+            await close_cached(get_analysis_workspace_service, "aclose")
 
 
 @lru_cache(maxsize=1)

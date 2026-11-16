@@ -118,18 +118,23 @@ async def start_prompt_sync(app: FastAPI, settings) -> None:
 
 
 async def stop_prompt_sync(app: FastAPI) -> None:
-    receipt_task = getattr(app.state, "prompt_receipt_task", None)
-    if receipt_task is not None:
-        receipt_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await receipt_task
-        app.state.prompt_receipt_task = None
-        from vestry.prompts.receipts import reset_reporter
+    from vestry.prompts.receipts import reset_reporter
 
-        reset_reporter()
-    task = getattr(app.state, "prompt_sync_task", None)
-    if task is not None:
+    tasks = [
+        task
+        for name in ("prompt_receipt_task", "prompt_sync_task")
+        if (task := getattr(app.state, name, None)) is not None
+    ]
+    for task in tasks:
         task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
+    try:
+        # Cancel both producers before joining either. gather distinguishes
+        # cancelled children from cancellation of this lifespan owner.
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        for result in results:
+            if isinstance(result, Exception):
+                raise result
+    finally:
+        app.state.prompt_receipt_task = None
         app.state.prompt_sync_task = None
+        reset_reporter()

@@ -333,6 +333,421 @@ async def _recurring_auto_post_loop() -> None:
     await worker.run()
 
 
+@contextlib.asynccontextmanager
+async def _application_lifespan(app: FastAPI):
+    from vestry.prompts.lifecycle import start_prompt_sync
+
+    try:
+        # Prompt transport is background-only; this reads the persistent cache.
+        await start_prompt_sync(app, settings)
+        if settings.is_public_site_runtime:
+            await initialize_ledger_engine()
+            if not await health_check_ledger_db():
+                raise RuntimeError("Vestry PostgreSQL is unavailable")
+            app.state.startup_complete = True
+            app.state.runtime_schema_ok = True
+        else:
+            await _start_services(app)
+        yield
+    finally:
+        # Starlette does not run shutdown events when startup fails. The same
+        # lifespan owner releases acquired resources on every exit path.
+        await _shutdown(app)
+
+
+async def _start_services(app: FastAPI):
+    """Warm local services and start non-blocking provider transport prewarm."""
+    from vestry.analysis_runtime.sandbox import (
+        resolve_native_analysis_sandbox,
+    )
+    from vestry.presentation.dependencies.providers import (
+        get_analysis_workspace_service,
+    )
+
+    # Only the full product runtime exposes the persistent analysis
+    # workspace. Public-site, migration, and worker processes share the
+    # image but must not require a sandbox they cannot use.
+    native_sandbox = await asyncio.to_thread(resolve_native_analysis_sandbox)
+    analysis_workspace_service = get_analysis_workspace_service()
+    await analysis_workspace_service.initialize(native_sandbox)
+    app.state.startup_complete = False
+    app.state.runtime_schema_ok = False
+    logger.info("startup_prewarm_begin")
+    app.state.provider_transport_prewarm_task = asyncio.create_task(
+        _prewarm_provider_transports(),
+        name="provider-transport-prewarm",
+    )
+    try:
+        from vestry.plugins.platform.runtime import get_plugin_platform
+
+        await get_plugin_platform().start()
+        await initialize_ledger_engine()
+        db_ok = await health_check_ledger_db()
+        if not db_ok:
+            raise RuntimeError("Ledger database is unavailable")
+        from vestry.presentation.dependencies.providers import (
+            get_automation_service,
+            get_session_manager,
+            initialize_runtime_store,
+        )
+
+        # These constructors bind process-owned services; they do not read
+        # runtime tables. Bind shared owners on this thread before starting
+        # schema compilation, then overlap it with required store I/O.
+
+        try:
+            session_manager = get_session_manager()
+            app.state.session_manager = session_manager
+            automation_service = get_automation_service()
+
+            from vestry.presentation.dependencies.providers import (
+                get_execution_runtime,
+                prepare_execution_runtime,
+            )
+
+            app.state.execution_runtime = get_execution_runtime()
+
+            async def prepare_execution() -> None:
+                try:
+                    await prepare_execution_runtime()
+                except Exception:
+                    logger.exception("execution_runtime_startup_failed")
+                    raise
+
+            app.state.execution_startup_task = asyncio.create_task(
+                prepare_execution(), name="execution-runtime-startup"
+            )
+        except Exception as exc:
+            raise RuntimeError("chat runtime startup failed") from exc
+
+        await initialize_runtime_store()
+        app.state.runtime_schema_ok = True
+        from vestry.presentation.dependencies.providers import (
+            get_app_update_bus,
+        )
+
+        app_updates = get_app_update_bus()
+        if app_updates is None:
+            raise RuntimeError("Application update transport is unavailable")
+        await app_updates.verify_transport()
+        app.state.recurring_auto_post_task = asyncio.create_task(
+            _recurring_auto_post_loop(),
+            name="account-maintenance",
+        )
+        # VES-168: start the resident WS session-manager eviction loop.
+        try:
+            from vestry.presentation.dependencies.providers import (
+                get_financial_mission_service,
+                get_market_data_engine,
+            )
+
+            if session_manager is not None:
+                session_manager.set_background_availability(app_updates.online_user_ids)
+                app.state.session_eviction_task = session_manager.start_eviction_loop()
+                if automation_service is not None:
+                    from vestry.automation.chat_bridge import (
+                        build_automation_event_listener,
+                        build_automation_heartbeat,
+                    )
+                    from vestry.automation.event_relay import AutomationEventRelay
+                    from vestry.automation.scheduler import AutomationScheduler
+                    from vestry.notifications.store import NotificationStore
+                    from vestry.presentation.dependencies.providers import (
+                        get_memories,
+                        get_runtime_store,
+                    )
+
+                    session_manager.set_event_listener(
+                        build_automation_event_listener(automation_service)
+                    )
+                    session_manager.set_automation_heartbeat(
+                        build_automation_heartbeat(automation_service)
+                    )
+                    app.state.automation_stop_event = asyncio.Event()
+                    from vestry.automation.insight_worker import AutomationInsightWorker
+
+                    insight_worker = AutomationInsightWorker(
+                        service=automation_service,
+                        market_data=get_market_data_engine(),
+                        memories=get_memories(),
+                    )
+
+                    async def dispatch_user_automation(request):
+                        await prepare_execution_runtime()
+                        return await session_manager.dispatch_automation_turn(request)
+
+                    automation_scheduler = AutomationScheduler(
+                        service=automation_service,
+                        dispatcher=dispatch_user_automation,
+                        system_dispatcher=insight_worker.dispatch,
+                        worker_id=f"api:{uuid.uuid4()}",
+                        event_relay=AutomationEventRelay(
+                            service=automation_service,
+                            notification_store=NotificationStore(get_runtime_store()),
+                            market_data_provider=get_market_data_engine(),
+                        ).run_once,
+                        max_dispatches_per_cycle=1,
+                        dispatch_batch_delay_seconds=1.0,
+                        online_user_ids=app_updates.online_user_ids,
+                    )
+                    app_updates.set_event_relay_listener(automation_scheduler.wake)
+                    app.state.automation_scheduler = automation_scheduler
+                    insight_worker.on_finished = automation_scheduler.wake
+                    app.state.insight_worker = insight_worker
+                    from vestry.presentation.dependencies.providers import (
+                        get_chat_suggestion_service,
+                        get_memories,
+                    )
+
+                    memories = get_memories()
+                    suggestions = get_chat_suggestion_service()
+
+                    async def background_presence_changed(
+                        user_id: str, online: bool
+                    ) -> None:
+                        await suggestions.set_online(user_id, online)
+                        if online:
+                            from vestry.application.services.profiles import (
+                                ProfileService,
+                            )
+                            from vestry.ledger.tenancy import ledger_owner_scope
+
+                            with ledger_owner_scope(user_id):
+                                profile = await ProfileService().get_by_auth_user_id(
+                                    user_id
+                                )
+                                if profile is not None:
+                                    await automation_service.ensure_overview_insights(
+                                        user_id=user_id,
+                                        timezone_name=profile.timezone,
+                                    )
+                            await session_manager.recover_durable_intents(
+                                user_id=user_id, automation_only=True
+                            )
+                        else:
+                            await session_manager.suspend_automations(user_id)
+                        await memories.set_online(user_id, online)
+                        automation_scheduler.wake()
+
+                    app_updates.set_presence_listener(background_presence_changed)
+                    app.state.memory_maintenance_task = asyncio.create_task(
+                        memories.run_forever(stop=app.state.automation_stop_event),
+                        name="memory-maintenance",
+                    )
+
+                    async def run_automation_scheduler() -> None:
+                        await automation_scheduler.run_forever(
+                            stop=app.state.automation_stop_event
+                        )
+
+                    app.state.automation_scheduler_task = asyncio.create_task(
+                        run_automation_scheduler(),
+                        name="automation-scheduler",
+                    )
+                else:
+                    logger.info(
+                        "automation_scheduler_skipped",
+                        reason="automation_service_unavailable",
+                    )
+
+                if settings.financial_missions_enabled:
+                    mission_service = get_financial_mission_service()
+                    if mission_service is None:
+                        raise RuntimeError(
+                            "required Financial Mission services are unavailable"
+                        )
+                    from vestry.mission.ledger_invalidation_projector import (
+                        LedgerMissionInvalidationProjector,
+                    )
+
+                    ledger_invalidation_projector = LedgerMissionInvalidationProjector(
+                        consumer=mission_service,
+                    )
+                    app.state.ledger_invalidation_projector = (
+                        ledger_invalidation_projector
+                    )
+                    app.state.ledger_invalidation_projector_stop = asyncio.Event()
+                    app.state.ledger_invalidation_projector_task = asyncio.create_task(
+                        _run_ledger_invalidation_projector(
+                            ledger_invalidation_projector,
+                            stop=app.state.ledger_invalidation_projector_stop,
+                        ),
+                        name="ledger-invalidation-projector",
+                    )
+            else:
+                raise RuntimeError("required chat session manager is unavailable")
+        except Exception as exc:
+            raise RuntimeError("chat runtime startup failed") from exc
+        logger.info("startup_prewarm_complete", ledger_db_ok=db_ok)
+    except BaseException as e:
+        # Required ledger and RuntimeStore initialization owns readiness.
+        # Let Uvicorn fail startup instead of advertising a process that can
+        # only return 500/503 for every product route.
+        if not isinstance(e, asyncio.CancelledError):
+            logger.exception("startup_prewarm_failed", error=str(e))
+        raise
+    app.state.startup_complete = True
+    if settings.runtime_mode == "local_app":
+        from vestry.presentation.dependencies.providers import (
+            get_chat_suggestion_service,
+        )
+
+        app.state.chat_suggestions_task = asyncio.create_task(
+            get_chat_suggestion_service().run_forever(),
+            name="chat-suggestions",
+        )
+        api_port = os.environ.get("VESTRY_DESKTOP_API_PORT")
+        if api_port:
+            started_at = os.environ.get("VESTRY_DESKTOP_STARTED_AT_MONOTONIC")
+            if started_at is not None:
+                with contextlib.suppress(ValueError):
+                    elapsed_ms = max(
+                        0,
+                        round((time.monotonic() - float(started_at)) * 1000),
+                    )
+                    print(
+                        f"VESTRY_DESKTOP_STAGE stage=app_ready elapsed_ms={elapsed_ms}",
+                        flush=True,
+                    )
+    app.state.durable_recovery_task = asyncio.create_task(
+        _recover_durable_intents_after_ready(session_manager),
+        name="durable-intent-recovery",
+    )
+
+
+async def _shutdown(app: FastAPI):
+    from vestry.desktop.lifecycle import (
+        DATABASE_SHUTDOWN_RESERVE_SECONDS,
+        admission,
+    )
+
+    if settings.runtime_mode == "local_app" and not admission.draining:
+        admission.begin_shutdown()
+    deadline = None
+    if admission.deadline:
+        # Leave time for the launcher to close its PostgreSQL child last.
+        remaining = max(
+            0.0,
+            admission.deadline - time.monotonic() - DATABASE_SHUTDOWN_RESERVE_SECONDS,
+        )
+        deadline = asyncio.get_running_loop().time() + remaining
+    await _shutdown_resources(app, deadline=deadline)
+
+
+async def settle_shutdown_task(task):
+    try:
+        await task
+    except asyncio.CancelledError:
+        # Suppress cancellation of the child, never the enclosing deadline.
+        current = asyncio.current_task()
+        if current is not None and current.cancelling():
+            raise
+
+
+async def _shutdown_resources(app: FastAPI, *, deadline: float | None):
+    """Stop producers before their services, providers and database pools."""
+    from vestry.desktop.lifecycle import admission
+    from vestry.imports.review_resolution_events import (
+        get_csv_review_resolution_event_bus,
+    )
+    from vestry.presentation.dependencies.providers import (
+        close_vestry_runtime,
+        get_app_update_bus,
+    )
+    from vestry.prompts.lifecycle import stop_prompt_sync
+
+    app.state.startup_complete = False
+    app.state.runtime_schema_ok = False
+    logger.info("shutdown_cleanup_begin")
+    from vestry.plugins.gmail.runtime import close_gmail_logins
+    from vestry.plugins.platform.runtime import close_plugin_platform
+    from vestry.runtime.chatgpt_auth import close_login_attempts
+
+    async def close_resource(name, operation):
+        try:
+            # Every owner gets the same absolute deadline, never a fresh budget.
+            # Failure or timeout of one owner must not skip independent cleanup.
+            async with asyncio.timeout_at(deadline):
+                await operation()
+        except Exception as exc:
+            # One failed component must not skip the remaining owners.
+            admission.shutdown_failed = True
+            logger.warning("shutdown_resource_failed", resource=name, error=str(exc))
+
+    if settings.is_public_site_runtime:
+        await close_resource("prompts", lambda: stop_prompt_sync(app))
+        await close_resource("ledger", close_ledger_engine)
+        return
+
+    for name in ("automation_stop_event", "ledger_invalidation_projector_stop"):
+        stop = getattr(app.state, name, None)
+        if stop is not None:
+            stop.set()
+    # Signal every producer before awaiting any one of them. In particular,
+    # Memory's periodic sleep must not consume the whole shutdown budget.
+    tasks = []
+    for name in (
+        "recurring_auto_post_task",
+        "chat_suggestions_task",
+        "durable_recovery_task",
+        "provider_transport_prewarm_task",
+        "automation_scheduler_task",
+        "memory_maintenance_task",
+        "ledger_invalidation_projector_task",
+        "execution_startup_task",
+    ):
+        task = getattr(app.state, name, None)
+        if task is not None:
+            task.cancel()
+            tasks.append((name, task))
+    await asyncio.gather(
+        close_resource("prompts", lambda: stop_prompt_sync(app)),
+        *(
+            close_resource(name, lambda task=task: settle_shutdown_task(task))
+            for name, task in tasks
+        ),
+    )
+
+    insight_worker = getattr(app.state, "insight_worker", None)
+    if insight_worker is not None:
+        await close_resource("insight_worker", lambda: insight_worker.close())
+    session_manager = getattr(app.state, "session_manager", None)
+    if session_manager is not None:
+        # SessionActor owns cancellation, durable interruption and event flush.
+        await close_resource("sessions", lambda: session_manager.shutdown())
+
+    background = getattr(app.state, "background_tasks", ())
+    pending = [task for task in list(background) if not task.done()]
+    for task in pending:
+        task.cancel()
+    await asyncio.gather(
+        *(
+            close_resource("background", lambda task=task: settle_shutdown_task(task))
+            for task in pending
+        )
+    )
+
+    await close_resource("chatgpt_logins", close_login_attempts)
+    await close_resource("gmail_logins", close_gmail_logins)
+    await close_resource("plugin_platform", close_plugin_platform)
+
+    # This owner closes Memory, the execution runtime/provider registry and
+    # analysis processes; do not duplicate its preparation or shutdown here.
+    await close_resource("vestry_runtime", close_vestry_runtime)
+    await close_resource(
+        "csv_events", lambda: get_csv_review_resolution_event_bus().close()
+    )
+
+    async def close_app_updates():
+        app_updates = get_app_update_bus()
+        if app_updates is not None:
+            await app_updates.close()
+
+    await close_resource("app_updates", close_app_updates)
+    await close_resource("ledger", close_ledger_engine)
+    logger.info("shutdown_cleanup_complete")
+
+
 def create_app() -> FastAPI:
     """
     Create and configure the FastAPI application.
@@ -341,6 +756,7 @@ def create_app() -> FastAPI:
         Configured FastAPI application instance.
     """
     app = FastAPI(
+        lifespan=_application_lifespan,
         title="Vestry Brain",
         description="AI-powered personal finance intelligence API",
         version="0.2.0",
@@ -363,18 +779,6 @@ def create_app() -> FastAPI:
     app.middleware("http")(_logging_middleware)
     app.middleware("http")(_user_session_middleware)
 
-    # Prompt transport is background-only; startup reads the persistent cache,
-    # never waits for Langfuse or a desktop network connection.
-    from vestry.prompts.lifecycle import start_prompt_sync, stop_prompt_sync
-
-    @app.on_event("startup")
-    async def prompt_startup() -> None:
-        await start_prompt_sync(app, settings)
-
-    @app.on_event("shutdown")
-    async def prompt_shutdown() -> None:
-        await stop_prompt_sync(app)
-
     # Include routers
     from vestry.presentation.routers import account
 
@@ -383,18 +787,6 @@ def create_app() -> FastAPI:
     if settings.is_public_site_runtime:
         app.include_router(landing.router, tags=["Landing"])
         app.include_router(landing.admin_router, tags=["Admin"])
-
-        @app.on_event("startup")
-        async def public_site_startup_event() -> None:
-            await initialize_ledger_engine()
-            if not await health_check_ledger_db():
-                raise RuntimeError("Vestry PostgreSQL is unavailable")
-            app.state.startup_complete = True
-            app.state.runtime_schema_ok = True
-
-        @app.on_event("shutdown")
-        async def public_site_shutdown_event() -> None:
-            await close_ledger_engine()
 
         logger.info("public_site_runtime_configured")
         return app
@@ -472,413 +864,6 @@ def create_app() -> FastAPI:
 
     app.state.background_tasks = get_runtime_background_tasks()
 
-    @app.on_event("startup")
-    async def startup_event():
-        """Warm local services and start non-blocking provider transport prewarm."""
-        from vestry.analysis_runtime.sandbox import (
-            resolve_native_analysis_sandbox,
-        )
-        from vestry.presentation.dependencies.providers import (
-            get_analysis_workspace_service,
-        )
-
-        # Only the full product runtime exposes the persistent analysis
-        # workspace. Public-site, migration, and worker processes share the
-        # image but must not require a sandbox they cannot use.
-        native_sandbox = await asyncio.to_thread(resolve_native_analysis_sandbox)
-        analysis_workspace_service = get_analysis_workspace_service()
-        await analysis_workspace_service.initialize(native_sandbox)
-        app.state.startup_complete = False
-        app.state.runtime_schema_ok = False
-        logger.info("startup_prewarm_begin")
-        app.state.provider_transport_prewarm_task = asyncio.create_task(
-            _prewarm_provider_transports(),
-            name="provider-transport-prewarm",
-        )
-        try:
-            from vestry.plugins.platform.runtime import get_plugin_platform
-
-            await get_plugin_platform().start()
-            await initialize_ledger_engine()
-            db_ok = await health_check_ledger_db()
-            if not db_ok:
-                raise RuntimeError("Ledger database is unavailable")
-            from vestry.presentation.dependencies.providers import (
-                get_automation_service,
-                get_session_manager,
-                initialize_runtime_store,
-            )
-
-            # These constructors bind process-owned services; they do not read
-            # runtime tables. Bind shared owners on this thread before starting
-            # schema compilation, then overlap it with required store I/O.
-
-            try:
-                session_manager = get_session_manager()
-                automation_service = get_automation_service()
-
-                from vestry.presentation.dependencies.providers import (
-                    get_execution_runtime,
-                    prepare_execution_runtime,
-                )
-
-                app.state.execution_runtime = get_execution_runtime()
-
-                async def prepare_execution() -> None:
-                    try:
-                        await prepare_execution_runtime()
-                    except Exception:
-                        logger.exception("execution_runtime_startup_failed")
-                        raise
-
-                app.state.execution_startup_task = asyncio.create_task(
-                    prepare_execution(), name="execution-runtime-startup"
-                )
-            except Exception as exc:
-                raise RuntimeError("chat runtime startup failed") from exc
-
-            await initialize_runtime_store()
-            app.state.runtime_schema_ok = True
-            from vestry.presentation.dependencies.providers import (
-                get_app_update_bus,
-            )
-
-            app_updates = get_app_update_bus()
-            if app_updates is None:
-                raise RuntimeError("Application update transport is unavailable")
-            await app_updates.verify_transport()
-            app.state.recurring_auto_post_task = asyncio.create_task(
-                _recurring_auto_post_loop(), name="account-maintenance",
-            )
-            # VES-168: start the resident WS session-manager eviction loop.
-            try:
-                from vestry.presentation.dependencies.providers import (
-                    get_financial_mission_service,
-                    get_market_data_engine,
-                )
-
-                if session_manager is not None:
-                    session_manager.set_background_availability(
-                        app_updates.online_user_ids
-                    )
-                    app.state.session_manager = session_manager
-                    app.state.session_eviction_task = (
-                        session_manager.start_eviction_loop()
-                    )
-                    if automation_service is not None:
-                        from vestry.automation.chat_bridge import (
-                            build_automation_event_listener,
-                            build_automation_heartbeat,
-                        )
-                        from vestry.automation.event_relay import AutomationEventRelay
-                        from vestry.automation.scheduler import AutomationScheduler
-                        from vestry.notifications.store import NotificationStore
-                        from vestry.presentation.dependencies.providers import (
-                            get_memories,
-                            get_runtime_store,
-                        )
-
-                        session_manager.set_event_listener(
-                            build_automation_event_listener(automation_service)
-                        )
-                        session_manager.set_automation_heartbeat(
-                            build_automation_heartbeat(automation_service)
-                        )
-                        app.state.automation_stop_event = asyncio.Event()
-                        from vestry.automation.insight_worker import AutomationInsightWorker
-
-                        insight_worker = AutomationInsightWorker(
-                            service=automation_service, market_data=get_market_data_engine(),
-                            memories=get_memories(),
-                        )
-                        async def dispatch_user_automation(request):
-                            await prepare_execution_runtime()
-                            return await session_manager.dispatch_automation_turn(request)
-
-                        automation_scheduler = AutomationScheduler(
-                            service=automation_service,
-                            dispatcher=dispatch_user_automation,
-                            system_dispatcher=insight_worker.dispatch,
-                            worker_id=f"api:{uuid.uuid4()}",
-                            event_relay=AutomationEventRelay(
-                                service=automation_service,
-                                notification_store=NotificationStore(get_runtime_store()),
-                                market_data_provider=get_market_data_engine(),
-                            ).run_once,
-                            max_dispatches_per_cycle=1,
-                            dispatch_batch_delay_seconds=1.0,
-                            online_user_ids=app_updates.online_user_ids,
-                        )
-                        app_updates.set_event_relay_listener(automation_scheduler.wake)
-                        app.state.automation_scheduler = automation_scheduler
-                        insight_worker.on_finished = automation_scheduler.wake
-                        app.state.insight_worker = insight_worker
-                        from vestry.presentation.dependencies.providers import (
-                            get_chat_suggestion_service,
-                            get_memories,
-                        )
-
-                        memories = get_memories()
-                        suggestions = get_chat_suggestion_service()
-
-                        async def background_presence_changed(
-                            user_id: str, online: bool
-                        ) -> None:
-                            await suggestions.set_online(user_id, online)
-                            if online:
-                                from vestry.application.services.profiles import (
-                                    ProfileService,
-                                )
-                                from vestry.ledger.tenancy import ledger_owner_scope
-
-                                with ledger_owner_scope(user_id):
-                                    profile = (
-                                        await ProfileService().get_by_auth_user_id(
-                                            user_id
-                                        )
-                                    )
-                                    if profile is not None:
-                                        await (
-                                            automation_service.ensure_overview_insights(
-                                                user_id=user_id,
-                                                timezone_name=profile.timezone,
-                                            )
-                                        )
-                                await session_manager.recover_durable_intents(
-                                    user_id=user_id, automation_only=True
-                                )
-                            else:
-                                await session_manager.suspend_automations(user_id)
-                            await memories.set_online(user_id, online)
-                            automation_scheduler.wake()
-
-                        app_updates.set_presence_listener(
-                            background_presence_changed
-                        )
-                        app.state.memory_maintenance_task = asyncio.create_task(
-                            memories.run_forever(stop=app.state.automation_stop_event),
-                            name="memory-maintenance",
-                        )
-
-                        async def run_automation_scheduler() -> None:
-                            await automation_scheduler.run_forever(
-                                stop=app.state.automation_stop_event
-                            )
-
-                        app.state.automation_scheduler_task = asyncio.create_task(
-                            run_automation_scheduler(),
-                            name="automation-scheduler",
-                        )
-                    else:
-                        logger.info(
-                            "automation_scheduler_skipped",
-                            reason="automation_service_unavailable",
-                        )
-
-                    if settings.financial_missions_enabled:
-                        mission_service = get_financial_mission_service()
-                        if mission_service is None:
-                            raise RuntimeError(
-                                "required Financial Mission services are unavailable"
-                            )
-                        from vestry.mission.ledger_invalidation_projector import (
-                            LedgerMissionInvalidationProjector,
-                        )
-
-                        ledger_invalidation_projector = (
-                            LedgerMissionInvalidationProjector(
-                                consumer=mission_service,
-                            )
-                        )
-                        app.state.ledger_invalidation_projector = (
-                            ledger_invalidation_projector
-                        )
-                        app.state.ledger_invalidation_projector_stop = asyncio.Event()
-                        app.state.ledger_invalidation_projector_task = (
-                            asyncio.create_task(
-                                _run_ledger_invalidation_projector(
-                                    ledger_invalidation_projector,
-                                    stop=app.state.ledger_invalidation_projector_stop,
-                                ),
-                                name="ledger-invalidation-projector",
-                            )
-                        )
-                else:
-                    raise RuntimeError("required chat session manager is unavailable")
-            except Exception as exc:
-                raise RuntimeError("chat runtime startup failed") from exc
-            logger.info("startup_prewarm_complete", ledger_db_ok=db_ok)
-        except BaseException as e:
-            # Required ledger and RuntimeStore initialization owns readiness.
-            # Let Uvicorn fail startup instead of advertising a process that can
-            # only return 500/503 for every product route.
-            if not isinstance(e, asyncio.CancelledError):
-                logger.exception("startup_prewarm_failed", error=str(e))
-            provider_prewarm_task = getattr(
-                app.state, "provider_transport_prewarm_task", None
-            )
-            if provider_prewarm_task is not None and not provider_prewarm_task.done():
-                provider_prewarm_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await provider_prewarm_task
-            execution_task = getattr(app.state, "execution_startup_task", None)
-            if execution_task is not None:
-                with contextlib.suppress(Exception):
-                    await asyncio.shield(execution_task)
-                with contextlib.suppress(Exception):
-                    await app.state.execution_runtime.close()
-            raise
-        app.state.startup_complete = True
-        if settings.runtime_mode == "local_app":
-            from vestry.presentation.dependencies.providers import (
-                get_chat_suggestion_service,
-            )
-
-            app.state.chat_suggestions_task = asyncio.create_task(
-                get_chat_suggestion_service().run_forever(),
-                name="chat-suggestions",
-            )
-            api_port = os.environ.get("VESTRY_DESKTOP_API_PORT")
-            if api_port:
-                started_at = os.environ.get("VESTRY_DESKTOP_STARTED_AT_MONOTONIC")
-                if started_at is not None:
-                    with contextlib.suppress(ValueError):
-                        elapsed_ms = max(
-                            0,
-                            round((time.monotonic() - float(started_at)) * 1000),
-                        )
-                        print(
-                            "VESTRY_DESKTOP_STAGE "
-                            f"stage=app_ready elapsed_ms={elapsed_ms}",
-                            flush=True,
-                        )
-        app.state.durable_recovery_task = asyncio.create_task(
-            _recover_durable_intents_after_ready(session_manager),
-            name="durable-intent-recovery",
-        )
-
-    @app.on_event("shutdown")
-    async def shutdown_event():
-        from vestry.desktop.lifecycle import (
-            DATABASE_SHUTDOWN_RESERVE_SECONDS,
-            admission,
-        )
-
-        if settings.runtime_mode == "local_app" and not admission.draining:
-            admission.begin_shutdown()
-        if admission.deadline:
-            # Leave time for the launcher to close its PostgreSQL child last.
-            import time
-
-            remaining = max(
-                0.1,
-                admission.deadline - time.monotonic()
-                - DATABASE_SHUTDOWN_RESERVE_SECONDS,
-            )
-            try:
-                async with asyncio.timeout(remaining):
-                    await shutdown_resources()
-            except TimeoutError:
-                admission.shutdown_failed = True
-                logger.error("desktop_shutdown_deadline_exceeded")
-        else:
-            await shutdown_resources()
-
-    async def settle_shutdown_task(task):
-        try:
-            await task
-        except asyncio.CancelledError:
-            # Suppress cancellation of the child, never the enclosing deadline.
-            current = asyncio.current_task()
-            if current is not None and current.cancelling():
-                raise
-
-    async def shutdown_resources():
-        """Stop producers before their services, providers and database pools."""
-        from vestry.desktop.lifecycle import admission
-        from vestry.imports.review_resolution_events import (
-            get_csv_review_resolution_event_bus,
-        )
-        from vestry.presentation.dependencies.providers import (
-            close_vestry_runtime,
-            get_app_update_bus,
-        )
-
-        app.state.startup_complete = False
-        app.state.runtime_schema_ok = False
-        logger.info("shutdown_cleanup_begin")
-        from vestry.plugins.gmail.runtime import close_gmail_logins
-        from vestry.plugins.platform.runtime import close_plugin_platform
-        from vestry.runtime.chatgpt_auth import close_login_attempts
-
-        async def close_resource(name, operation):
-            try:
-                await operation()
-            except Exception as exc:
-                # One failed component must not skip the remaining owners.
-                admission.shutdown_failed = True
-                logger.warning(
-                    "shutdown_resource_failed", resource=name, error=str(exc)
-                )
-
-        for name in ("automation_stop_event", "ledger_invalidation_projector_stop"):
-            stop = getattr(app.state, name, None)
-            if stop is not None:
-                stop.set()
-        await close_resource("chatgpt_logins", close_login_attempts)
-        await close_resource("gmail_logins", close_gmail_logins)
-        await close_resource("plugin_platform", close_plugin_platform)
-
-        # Signal every producer before awaiting any one of them. In particular,
-        # Memory's periodic sleep must not consume the whole shutdown budget.
-        tasks = []
-        for name in (
-            "recurring_auto_post_task", "chat_suggestions_task",
-            "durable_recovery_task", "provider_transport_prewarm_task",
-            "automation_scheduler_task", "memory_maintenance_task",
-            "ledger_invalidation_projector_task",
-        ):
-            task = getattr(app.state, name, None)
-            if task is not None:
-                task.cancel()
-                tasks.append((name, task))
-        await asyncio.gather(*(
-            close_resource(name, lambda task=task: settle_shutdown_task(task))
-            for name, task in tasks
-        ))
-
-        insight_worker = getattr(app.state, "insight_worker", None)
-        if insight_worker is not None:
-            await close_resource("insight_worker", lambda: insight_worker.close())
-        session_manager = getattr(app.state, "session_manager", None)
-        if session_manager is not None:
-            # SessionActor owns cancellation, durable interruption and event flush.
-            await close_resource("sessions", lambda: session_manager.shutdown())
-
-        background = getattr(app.state, "background_tasks", ())
-        pending = [task for task in list(background) if not task.done()]
-        for task in pending:
-            task.cancel()
-        await asyncio.gather(*(
-            close_resource("background", lambda task=task: settle_shutdown_task(task))
-            for task in pending
-        ))
-
-        # This owner closes Memory, the execution runtime/provider registry and
-        # analysis processes; do not duplicate its preparation or shutdown here.
-        await close_resource("vestry_runtime", close_vestry_runtime)
-        await close_resource(
-            "csv_events", lambda: get_csv_review_resolution_event_bus().close()
-        )
-        async def close_app_updates():
-            app_updates = get_app_update_bus()
-            if app_updates is not None:
-                await app_updates.close()
-
-        await close_resource("app_updates", close_app_updates)
-        await close_resource("ledger", close_ledger_engine)
-        logger.info("shutdown_cleanup_complete")
-
     logger.info(
         "application_startup",
         env_summary={
@@ -890,7 +875,9 @@ def create_app() -> FastAPI:
             "ledger_db_dsn_configured": bool(settings.ledger_db_dsn),
             "runtime_db_mode": settings.runtime_db_mode,
             "runtime_db_dsn_configured": _try_runtime_dsn_configured(settings),
-            "runtime_schema_bootstrap_enabled": settings.runtime_schema_bootstrap_enabled,
+            "runtime_schema_bootstrap_enabled": (
+                settings.runtime_schema_bootstrap_enabled
+            ),
             "otel_configured": settings.is_otel_configured,
             "debug": settings.debug,
             "log_level": settings.log_level,

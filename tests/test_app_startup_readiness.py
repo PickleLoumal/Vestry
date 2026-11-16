@@ -111,7 +111,8 @@ async def test_full_app_startup_initializes_the_cached_analysis_service_once(
     )
 
     application = app_module.create_app()
-    startup = application.router.on_startup[-1]
+    lifetime = application.router.lifespan_context(application)
+    startup = lifetime.__aenter__
     with pytest.raises(RuntimeError, match="sandbox initialization failed"):
         await startup()
 
@@ -157,7 +158,8 @@ async def test_desktop_startup_never_announces_ready_without_ledger_and_chat_run
     monkeypatch.setenv("VESTRY_DESKTOP_API_PORT", "8642")
 
     application = app_module.create_app()
-    startup = application.router.on_startup[-1]
+    lifetime = application.router.lifespan_context(application)
+    startup = lifetime.__aenter__
 
     with pytest.raises(RuntimeError, match="Ledger database is unavailable"):
         await startup()
@@ -234,7 +236,8 @@ async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
     )
 
     application = app_module.create_app()
-    startup = application.router.on_startup[-1]
+    lifetime = application.router.lifespan_context(application)
+    startup = lifetime.__aenter__
     startup_task = asyncio.create_task(startup())
     try:
         await asyncio.wait_for(asyncio.shield(startup_task), timeout=0.1)
@@ -258,7 +261,7 @@ async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
         recovery_task = getattr(application.state, "durable_recovery_task", None)
         if recovery_task is not None:
             await recovery_task
-        await application.router.on_shutdown[-1]()
+        await lifetime.__aexit__(None, None, None)
 
 
 @pytest.mark.asyncio
@@ -314,9 +317,10 @@ async def test_execution_build_overlaps_store_io_without_publishing_unchecked_re
         "get_chat_suggestion_service",
         lambda: SimpleNamespace(run_forever=ready),
     )
-    monkeypatch.setattr(providers, "close_vestry_runtime", ready)
+    monkeypatch.setattr(providers, "close_vestry_runtime", owner.close)
     application = app_module.create_app()
-    startup = asyncio.create_task(application.router.on_startup[-1]())
+    lifetime = application.router.lifespan_context(application)
+    startup = asyncio.create_task(lifetime.__aenter__())
     try:
         await asyncio.wait_for(schema_started.wait(), 1)
         await asyncio.wait_for(build_started.wait(), 1)
@@ -343,4 +347,4 @@ async def test_execution_build_overlaps_store_io_without_publishing_unchecked_re
         release_build.set()
         manager.release_recovery.set()
         await asyncio.gather(startup, return_exceptions=True)
-        await application.router.on_shutdown[-1]()
+        await lifetime.__aexit__(None, None, None)
