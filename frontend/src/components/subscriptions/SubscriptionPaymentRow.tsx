@@ -1,11 +1,10 @@
 import type {
   MarketQuote,
-  SubscriptionOccurrenceResponse,
   SubscriptionResponse,
 } from '@/shared/api/generated/model'
 import { RepeatIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { SubscriptionAmountStack } from './SubscriptionAmountStack'
+import { SubscriptionAmountStack, type SubscriptionAmount } from './SubscriptionAmountStack'
 import { SubscriptionBrandMark } from './SubscriptionBrandMark'
 function ordinalDay(day: number): string {
   const remainder100 = day % 100
@@ -39,7 +38,7 @@ export function SubscriptionPaymentRow({
 }: {
   subscription: SubscriptionResponse
   paymentDate: string
-  occurrence?: Pick<SubscriptionOccurrenceResponse, 'amount' | 'currency'>
+  occurrence?: SubscriptionAmount
   baseCurrency: string
   fxRates?: MarketQuote[]
   inert?: boolean

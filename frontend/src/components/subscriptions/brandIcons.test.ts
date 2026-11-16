@@ -76,15 +76,16 @@ describe('subscription brand icons', () => {
     expect(getSubscriptionBrandIconUrl('Codex')).toBe(
       'https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/codex-color.svg'
     )
-    expect(getSubscriptionBrandIconUrl('Uber One')).toBe(
-      'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/uber.svg'
+    expect(getSubscriptionBrandIconUrl('Uber One')).toBeNull()
+    expect(getSubscriptionAppStoreSourceUrl('Uber One')).toBe(
+      'https://apps.apple.com/us/app/uber-request-a-ride/id368677368'
     )
-    expect(getSubscriptionBrandIconUrl('Apple Music')).toBe(
-      'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/apple-music.svg'
-    )
-    expect(getSubscriptionBrandIconUrl('applemusic')).toBe(
-      'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/apple-music.svg'
-    )
+    for (const name of ['Apple Music', 'applemusic']) {
+      expect(getSubscriptionBrandIconUrl(name)).toBeNull()
+      expect(getSubscriptionAppStoreSourceUrl(name)).toBe(
+        'https://apps.apple.com/us/app/apple-music/id1108187390'
+      )
+    }
     expect(getSubscriptionBrandIconUrl('Google One')).toBe(
       'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/google-one.svg'
     )

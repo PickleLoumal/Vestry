@@ -114,6 +114,18 @@ afterEach(() => {
 })
 
 describe('Codex conversation navigation', () => {
+  it('labels attachment-only turns with the canonical attachment name', () => {
+    const uploaded = {
+      ...message(1, 'user', ''),
+      files: [{ id: 'file-1', name: 'statement.pdf', mediaType: 'application/pdf',
+        sourceId: 'source-1', relativePath: 'statement.pdf', sha256: 'a'.repeat(64),
+        byteLength: 100, contentHref: '/files/file-1' }],
+    }
+    expect(chatNavigationItems([uploaded])).toEqual([
+      { id: 1, label: 'statement.pdf', response: '' },
+    ])
+  })
+
   it('indexes user turns and uses canonical answers, excluding reasoning and tools', () => {
     const answer = {
       ...message(2, 'strategist', 'stale preview'),

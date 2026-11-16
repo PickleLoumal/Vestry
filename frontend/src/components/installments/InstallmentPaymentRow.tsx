@@ -2,12 +2,12 @@ import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail
 import { SubscriptionAmountStack } from '@/components/subscriptions/SubscriptionAmountStack'
 import { subscriptionPaymentDateLabel } from '@/components/subscriptions/SubscriptionPaymentRow'
 import type {
-  AccountResponse,
   InstallmentResponse,
   MarketQuote,
 } from '@/shared/api/generated/model'
 import { RepeatIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import type { ComponentProps } from 'react'
 
 export function InstallmentPaymentRow({
   installment,
@@ -22,10 +22,10 @@ export function InstallmentPaymentRow({
   inert = false,
 }: {
   installment: InstallmentResponse
-  account: Pick<AccountResponse, 'id' | 'name' | 'card_network'>
+  account: ComponentProps<typeof AccountCardThumbnail>['account']
   paymentDate: string
   paymentNumber: number | null
-  amount: number
+  amount: number | string
   currency: string
   baseCurrency: string
   fxRates?: MarketQuote[]

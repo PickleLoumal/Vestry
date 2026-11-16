@@ -7,7 +7,6 @@ import {
   calendarEnlargedClassNames,
 } from '@/components/ui/calendar'
 import type {
-  AccountResponse,
   InstallmentResponse,
   SubscriptionResponse,
 } from '@/shared/api/generated/model'
@@ -32,7 +31,7 @@ export type InstallmentCalendarEntry = Pick<
   'id' | 'name'
 > & {
   paymentNumber: number | null
-  account: Pick<AccountResponse, 'id' | 'name' | 'card_network'>
+  account: ComponentProps<typeof AccountCardThumbnail>['account']
 }
 
 type CalendarEntries = {

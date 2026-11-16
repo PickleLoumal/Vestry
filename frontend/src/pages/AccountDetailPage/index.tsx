@@ -682,7 +682,7 @@ export function AccountDetailPage() {
               (transaction) =>
                 transaction.date >= historyRange.start && transaction.date <= historyRange.end
             )
-            .toSorted((a, b) => b.date.localeCompare(a.date))
+            .sort((a, b) => b.date.localeCompare(a.date))
         : accountTransactions,
     [accountTransactions, detailView, historyRange.start, historyRange.end]
   )

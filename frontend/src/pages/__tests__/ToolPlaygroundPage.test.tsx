@@ -220,9 +220,9 @@ describe('ToolPlaygroundPage', () => {
     })
     expect(selectedToolRow).toHaveAttribute('aria-current', 'true')
     expect(selectedToolRow.querySelector('[data-tool-status-marker]')).toHaveClass('bg-emerald-500')
-    expect(unselectedToolRow).toHaveClass('hover:bg-zinc-100/80')
+    expect(unselectedToolRow).toHaveClass('hover:bg-muted/80')
     expect(unselectedToolRow).not.toHaveClass('hover:bg-[#504B04]/[0.05]')
-    expect(unselectedToolRow.querySelector('[data-tool-status-marker]')).toHaveClass('bg-zinc-300')
+    expect(unselectedToolRow.querySelector('[data-tool-status-marker]')).toHaveClass('bg-surface-strong')
 
     fireEvent.click(screen.getByRole('tab', { name: 'Result' }))
     expect(screen.getByText('Emits evidence')).toBeInTheDocument()

@@ -259,7 +259,7 @@ export function StatementBreakdownDialog({
                     <MoneyParts amount={statement.ledger_difference} currency={currencyCode} options={moneyOptions} />
                   } />
                 ) : null}
-                {statement.excluded_carry_amount !== 0 ? (
+                {statement.excluded_carry_amount != null && statement.excluded_carry_amount !== 0 ? (
                   <>
                     <LedgerLine label="Prior balance excluded" amount={
                       <MoneyParts amount={statement.excluded_carry_amount} currency={currencyCode} options={moneyOptions} />

@@ -103,7 +103,7 @@ export default function PdfPreview({ blob, name }: { blob: Blob; name: string })
           standardFontDataUrl: `${assets}standard_fonts/`,
           wasmUrl: `${assets}wasm/`, iccUrl: `${assets}iccs/`,
         })
-        loadingTask.onPassword = (submit, reason) => {
+        loadingTask.onPassword = (submit: (password: string) => void, reason: number) => {
           passwordCallback.current = submit
           setPasswordPrompt(reason === PasswordResponses.INCORRECT_PASSWORD ? 'Incorrect password. Try again.' : 'Enter the PDF password.')
           setLoading(false)
@@ -119,8 +119,9 @@ export default function PdfPreview({ blob, name }: { blob: Blob; name: string })
     // Sidebar motion keeps the viewport size fixed. Its completion commits
     // the final width once; PDF.js then refits without competing with motion.
     const resize = new ResizeObserver(() => {
-      if (viewer?.pdfDocument && ['page-width', 'page-fit', 'auto'].includes(viewer.currentScaleValue))
-        viewer.currentScaleValue = viewer.currentScaleValue
+      const scale = viewer?.currentScaleValue
+      if (viewer?.pdfDocument && scale && ['page-width', 'page-fit', 'auto'].includes(scale))
+        viewer.currentScaleValue = scale
     })
     resize.observe(viewport)
     return () => {
@@ -196,7 +197,7 @@ export default function PdfPreview({ blob, name }: { blob: Blob; name: string })
       </span>
       <WorkspaceButton icon="right" label="Next page" disabled={!document || page >= document.numPages} onClick={() => go(page + 1)} />
       </div>
-      <div className="cw-pdf-search" role="search">
+      <search className="cw-pdf-search">
       <Search size={16} className="shrink-0 text-subtle" aria-hidden="true" />
       <input ref={searchInput} aria-label="Search in PDF" placeholder="Find in document" value={query}
         className="min-w-0 flex-1 bg-transparent outline-none" onChange={event => setQuery(event.target.value)}
@@ -204,13 +205,13 @@ export default function PdfPreview({ blob, name }: { blob: Blob; name: string })
           setQuery(''); runtime.current?.bus.dispatch('findbarclose', {})
         } }} />
       {query && <span className="cw-pdf-search-navigation">
-        <span role="status" className="shrink-0 text-subtle">{matches.current} / {matches.total}</span>
+        <output className="shrink-0 text-subtle">{matches.current} / {matches.total}</output>
         <span className="cw-pdf-search-arrows">
         <WorkspaceButton icon="right" className="[&_.cw-icon]:rotate-180" label="Previous match" disabled={!matches.total} onClick={() => find(true)} />
         <WorkspaceButton icon="right" label="Next match" disabled={!matches.total} onClick={() => find()} />
         </span>
       </span>}
-      </div>
+      </search>
       <div className="cw-pdf-actions">
         <Popover open={zoomOpen} onOpenChange={setZoomOpen}>
           <PopoverTrigger asChild>
@@ -225,7 +226,7 @@ export default function PdfPreview({ blob, name }: { blob: Blob; name: string })
                 if (viewer) viewer.currentScaleValue = String(value / 100)
                 setZoomOpen(false)
               }} />)}
-            <div className="my-1 h-px bg-border" role="separator" />
+            <hr className="my-1 h-px border-0 bg-border" />
             <VestrySelectionMenuOption label="Zoom to fit" selected={zoom === 'page-width'} onSelect={() => {
               const viewer = runtime.current?.viewer
               if (viewer) viewer.currentScaleValue = 'page-width'
@@ -251,17 +252,18 @@ export default function PdfPreview({ blob, name }: { blob: Blob; name: string })
         transition={reducedMotion ? { duration: 0 } : sidebarTransition}
         onAnimationComplete={() => setSidebarReserved(sidebarOpen)}
         style={{ width: sidebarReserved ? `calc(100% - ${sidebarWidth}px)` : '100%' }}>
-        <div ref={container} className="cw-pdf-viewport absolute inset-0 overflow-auto" tabIndex={0}>
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: The scrollable PDF viewport needs keyboard scrolling. */}
+        <section ref={container} aria-label="PDF pages" className="cw-pdf-viewport absolute inset-0 overflow-auto" tabIndex={0}>
           <div ref={pages} className="pdfViewer" />
-        </div>
+        </section>
         {(loading || error || passwordPrompt) && <div className="cw-pdf-status absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background p-6">
           {error ? <><p role="alert">{error}</p><WorkspaceButton label="Retry PDF" onClick={() => setAttempt(attempt + 1)}>Retry</WorkspaceButton></> : passwordPrompt ?
             <form className="flex flex-col gap-3" onSubmit={event => {
               event.preventDefault(); passwordCallback.current?.(password); setPassword(''); setLoading(true); setPasswordPrompt(null)
-            }}><label htmlFor="pdf-password">{passwordPrompt}</label><input id="pdf-password" autoFocus type="password" value={password}
+            }}><label htmlFor="pdf-password">{passwordPrompt}</label><input id="pdf-password" type="password" value={password}
               className="rounded border border-border bg-background px-3 py-2" onChange={event => setPassword(event.target.value)} />
               <WorkspaceButton label="Unlock PDF" type="submit">Unlock</WorkspaceButton></form> :
-            <><RunningSpinner className="size-4" /><span role="status">Loading PDF…</span></>}
+            <><RunningSpinner className="size-4" /><output>Loading PDF…</output></>}
         </div>}
       </motion.div>
     </div>

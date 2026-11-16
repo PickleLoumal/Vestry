@@ -956,7 +956,7 @@ export default function ChatPage({
   ])
   const handleTranscriptScroll = useCallback(
     (event: React.UIEvent<HTMLDivElement>) => {
-      handleScroll(event)
+      handleScroll()
       if (event.currentTarget.scrollTop < 240 && !historyPagination.error) loadPreviousPage()
     },
     [handleScroll, loadPreviousPage, historyPagination.error]
