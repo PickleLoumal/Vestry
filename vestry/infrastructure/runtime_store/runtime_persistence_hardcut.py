@@ -10,14 +10,13 @@ from vestry.infrastructure.runtime_store.migration_contract import (
     MIGRATION_STATEMENT_TIMEOUT_SECONDS,
 )
 
-MIGRATION_NAME = "20261013-runtime-persistence-hardcut-v3"
+MIGRATION_NAME = "20261116-runtime-tool-completion-v4"
 # Keep the same lock as older binaries while upgrading the receipt version.
 _MIGRATION_LOCK = "20260901-runtime-persistence-hardcut-v2"
-_MIGRATION_PATH = (
-    Path(__file__).resolve().parents[3]
-    / "supabase"
-    / "migrations"
-    / "20261013030000_runtime_persistence_hardcut_v3.sql"
+_MIGRATION_ROOT = Path(__file__).resolve().parents[3] / "supabase" / "migrations"
+_MIGRATION_FILES = (
+    "20261013030000_runtime_persistence_hardcut_v3.sql",
+    "20261116070000_runtime_tool_completion_projection.sql",
 )
 
 
@@ -36,14 +35,17 @@ class _Connection(Protocol):
 
 
 def runtime_persistence_hardcut_sql() -> str:
-    source = _MIGRATION_PATH.read_text(encoding="utf-8")
     start_marker = "-- vestry-runtime-persistence-hardcut:core:start"
     end_marker = "-- vestry-runtime-persistence-hardcut:core:end"
-    start = source.find(start_marker)
-    end = source.find(end_marker)
-    if start < 0 or end < 0 or end <= start:
-        raise RuntimeError("runtime persistence hardcut SQL section is missing")
-    return source[start + len(start_marker) : end].strip()
+    migrations = []
+    for name in _MIGRATION_FILES:
+        source = (_MIGRATION_ROOT / name).read_text(encoding="utf-8")
+        start = source.find(start_marker)
+        end = source.find(end_marker)
+        if start < 0 or end < 0 or end <= start:
+            raise RuntimeError("runtime persistence hardcut SQL section is missing")
+        migrations.append(source[start + len(start_marker) : end].strip())
+    return "\n".join(migrations)
 
 
 async def apply_runtime_persistence_hardcut(conn: _Connection) -> None:
@@ -54,8 +56,8 @@ async def apply_runtime_persistence_hardcut(conn: _Connection) -> None:
             "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
             _MIGRATION_LOCK,
         )
-        # V2's marker predates the replay repair; only V3 attests that the
-        # complete current migration and its data checks committed together.
+        # The final receipt covers source outcomes and their canonical item
+        # projection in the same transaction, including previously upgraded DBs.
         complete = await _migration_complete(conn)
         if not complete:
             previous_timeout = await conn.fetchval("SHOW statement_timeout")
@@ -77,7 +79,7 @@ async def apply_runtime_persistence_hardcut(conn: _Connection) -> None:
 async def verify_runtime_persistence_hardcut(conn: _Connection) -> None:
     """Check the committed migration receipt and schema, not historical rows.
 
-    Data checks belong to the atomic migration that issues the V3 receipt.
+    Data checks belong to the atomic migration that issues the final receipt.
     Re-running them at every connection bootstrap scans the entire transcript.
     """
 
@@ -89,15 +91,21 @@ async def verify_runtime_persistence_hardcut(conn: _Connection) -> None:
 
 
 async def _migration_complete(conn: _Connection) -> bool:
-    if await conn.fetchval(
-        "SELECT to_regclass('vestry_runtime_persistence_migrations')"
-    ) is None:
+    if (
+        await conn.fetchval(
+            "SELECT to_regclass('vestry_runtime_persistence_migrations')"
+        )
+        is None
+    ):
         return False
-    return await conn.fetchval(
-        "SELECT EXISTS (SELECT 1 FROM vestry_runtime_persistence_migrations "
-        "WHERE name = $1)",
-        MIGRATION_NAME,
-    ) is True
+    return (
+        await conn.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM vestry_runtime_persistence_migrations "
+            "WHERE name = $1)",
+            MIGRATION_NAME,
+        )
+        is True
+    )
 
 
 async def _verify_runtime_schema(conn: _Connection) -> None:
