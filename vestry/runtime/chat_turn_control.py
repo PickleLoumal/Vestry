@@ -591,6 +591,23 @@ def _protocol_record_from_row(row: Any) -> ChatProtocolRecord:
     )
 
 
+async def decode_protocol_records(
+    rows: Sequence[Any],
+) -> tuple[ChatProtocolRecord, ...]:
+    """Decode bounded batches off-loop after releasing the read connection."""
+    records = []
+    for offset in range(0, len(rows), 256):
+        batch = rows[offset : offset + 256]
+        records.extend(
+            await asyncio.to_thread(
+                lambda batch=batch: tuple(
+                    _protocol_record_from_row(row) for row in batch
+                )
+            )
+        )
+    return tuple(records)
+
+
 def _copy_json_object(payload: dict[str, Any]) -> dict[str, Any]:
     copied = json.loads(json.dumps(payload, ensure_ascii=False))
     if not isinstance(copied, dict):
@@ -1445,6 +1462,27 @@ class PostgresChatTurnControl:
         record_kinds: Sequence[ProtocolRecordKind] | None = None,
         item_id: str | None = None,
     ) -> tuple[ChatProtocolRecord, ...]:
+        parameters: list[Any] = [user_id, thread_id]
+        filters = ["record.user_id=$1", "record.thread_id=$2"]
+        if turn_ids is not None:
+            parameters.append(list(turn_ids))
+            filters.append(f"record.turn_id=ANY(${len(parameters)}::text[])")
+        if after_sequence is not None:
+            parameters.append(after_sequence)
+            filters.append(f"record.sequence > ${len(parameters)}::bigint")
+        if not include_context:
+            filters.extend(
+                ("NOT record.context_only", "record.record_kind != 'context_marker'")
+            )
+        if record_kinds is not None:
+            parameters.append(list(record_kinds))
+            filters.append(f"record.record_kind=ANY(${len(parameters)}::text[])")
+        if item_id is not None:
+            parameters.append(item_id)
+            filters.append(
+                f"(record.payload #>> '{{item,id}}' = ${len(parameters)}::text "
+                f"OR record.payload ->> 'itemId' = ${len(parameters)}::text)"
+            )
         async with self._memory._connection() as conn:
             rows = await conn.fetch(
                 """
@@ -1454,26 +1492,12 @@ class PostgresChatTurnControl:
                   ON turn.user_id = record.user_id
                  AND turn.session_id = record.thread_id
                  AND turn.turn_id = record.turn_id
-                WHERE record.user_id = $1 AND record.thread_id = $2
-                  AND ($3::text[] IS NULL OR record.turn_id = ANY($3::text[]))
-                  AND ($4::bigint IS NULL OR record.sequence > $4)
-                  AND ($5::boolean OR (NOT record.context_only
-                       AND record.record_kind != 'context_marker'))
-                  AND ($6::text[] IS NULL OR record.record_kind = ANY($6::text[]))
-                  AND ($7::text IS NULL
-                       OR record.payload #>> '{item,id}' = $7
-                       OR record.payload ->> 'itemId' = $7)
-                ORDER BY record.sequence
-                """,
-                user_id,
-                thread_id,
-                list(turn_ids) if turn_ids is not None else None,
-                after_sequence,
-                include_context,
-                list(record_kinds) if record_kinds is not None else None,
-                item_id,
+                WHERE """
+                + " AND ".join(filters)
+                + " ORDER BY record.sequence",
+                *parameters,
             )
-            return tuple(_protocol_record_from_row(row) for row in rows)
+        return await decode_protocol_records(rows)
 
     async def model_context_records(
         self, *, user_id, thread_id, after_sequence=0, exclude_turn_id=None
@@ -1511,6 +1535,29 @@ class PostgresChatTurnControl:
         newest_first=False,
         limit=None,
     ):
+        parameters = [user_id, thread_id]
+        filters = [
+            "record.user_id=$1",
+            "record.thread_id=$2",
+            "record.record_kind='context_marker'",
+        ]
+        for expression, value in (
+            ("record.turn_id != ${}::text", exclude_turn_id),
+            ("record.sequence > ${}::bigint", after_sequence),
+            ("record.sequence < ${}::bigint", before_sequence),
+            (
+                "record.payload->>'markerKind' = ANY(${}::text[])",
+                list(marker_kinds) if marker_kinds is not None else None,
+            ),
+            (
+                "record.turn_id = ANY(${}::text[])",
+                list(turn_ids) if turn_ids is not None else None,
+            ),
+        ):
+            if value is not None:
+                parameters.append(value)
+                filters.append(expression.format(len(parameters)))
+        parameters.append(limit)
         async with self._memory._connection() as conn:
             rows = await conn.fetch(
                 """
@@ -1518,27 +1565,14 @@ class PostgresChatTurnControl:
                 JOIN chat_turns AS turn ON turn.user_id = record.user_id
                  AND turn.session_id = record.thread_id
                  AND turn.turn_id = record.turn_id
-                WHERE record.user_id = $1 AND record.thread_id = $2
-                  AND record.record_kind = 'context_marker'
-                  AND ($3::text IS NULL OR record.turn_id != $3)
-                  AND ($4::bigint IS NULL OR record.sequence > $4)
-                  AND ($5::bigint IS NULL OR record.sequence < $5)
-                  AND ($6::text[] IS NULL
-                       OR record.payload->>'markerKind' = ANY($6::text[]))
-                  AND ($7::text[] IS NULL OR record.turn_id = ANY($7::text[]))
-                ORDER BY """
+                WHERE """
+                + " AND ".join(filters)
+                + " ORDER BY "
                 + ("record.sequence DESC" if newest_first else "record.sequence ASC")
-                + " LIMIT $8",
-                user_id,
-                thread_id,
-                exclude_turn_id,
-                after_sequence,
-                before_sequence,
-                list(marker_kinds) if marker_kinds is not None else None,
-                list(turn_ids) if turn_ids is not None else None,
-                limit,
+                + f" LIMIT ${len(parameters)}",
+                *parameters,
             )
-        return tuple(_protocol_record_from_row(row) for row in rows)
+        return await decode_protocol_records(rows)
 
     async def attribution_snapshots(self, *, user_id, frontiers, select_evidence=None):
         from vestry.infrastructure.runtime_store.attribution_records import (

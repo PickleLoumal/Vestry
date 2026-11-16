@@ -197,7 +197,7 @@ async def history_record_pages(
     turn_ids: Sequence[str] | None = None,
 ):
     """Bound payload reads to a stable high-water mark and compact sequence index."""
-    from vestry.runtime.chat_turn_control import _protocol_record_from_row
+    from vestry.runtime.chat_turn_control import decode_protocol_records
 
     if turn_ids is not None and not turn_ids:
         return
@@ -212,7 +212,8 @@ async def history_record_pages(
             )
         if not after_sequence:
             missing = await conn.fetch(
-                """SELECT turn.turn_id FROM chat_turns AS turn
+                """WITH missing_indexes AS MATERIALIZED (
+                   SELECT turn.turn_id,turn.ordinal FROM chat_turns AS turn
                    WHERE turn.user_id=$1 AND turn.session_id=$2"""
                 + (" AND turn.turn_id=ANY($5::text[])" if turn_ids is not None else "")
                 + """
@@ -221,9 +222,10 @@ async def history_record_pages(
                          AND history.thread_id=turn.session_id
                          AND history.turn_id=turn.turn_id
                          AND history.projector_version=$3)
-                     AND EXISTS (SELECT 1 FROM chat_protocol_records AS record
-                       WHERE record.user_id=turn.user_id
-                         AND record.thread_id=turn.session_id
+                   ) SELECT turn.turn_id FROM missing_indexes AS turn
+                   WHERE EXISTS (SELECT 1 FROM chat_protocol_records AS record
+                       WHERE record.user_id=$1
+                         AND record.thread_id=$2
                          AND record.turn_id=turn.turn_id
                          AND record.record_kind='turn_completed'
                          AND record.sequence <= $4)
@@ -312,6 +314,4 @@ async def history_record_pages(
                 selected,
             )
         if rows:
-            yield await asyncio.to_thread(
-                lambda rows=rows: tuple(_protocol_record_from_row(row) for row in rows)
-            )
+            yield await decode_protocol_records(rows)

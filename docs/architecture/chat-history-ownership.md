@@ -53,6 +53,28 @@ different retention, deletion and multi-tenant authorization semantics. Nor does
 omitting response details make the underlying fork constant-time: existing
 canonical record and attachment copying still scales with retained history.
 
+## Read work and cancellation
+
+Codex's model-context reader runs its scan outside the async executor and checks
+the reader's cancellation signal. Vestry uses its existing 256-record page bound
+for decoding full protocol and context-marker reads too. The SQL read releases
+its connection before decoding; cancellation prevents subsequent batches from
+being scheduled. The current batch may finish, so this is bounded cooperative
+cancellation, not a claim that cancelling an async waiter kills a thread.
+
+SQL lookup predicates are emitted only for supplied filters, with values still
+bound as parameters. The existing marker-kind index then remains usable in a
+generic plan. History-index lookup first materializes the set of missing indexes
+before examining raw terminal records; otherwise a prepared generic plan can
+scan token rows even when every requested turn is already indexed.
+
+The regression tests follow PostgreSQL's
+[EXPLAIN EXECUTE guidance](https://www.postgresql.org/docs/16/sql-prepare.html)
+and inspect `pg_prepared_statements` counters. They do not infer generic-plan
+behavior from `EXPLAIN` of a freshly parameterized query. The SQL boundary uses
+[CTE materialization](https://www.postgresql.org/docs/16/queries-with.html#QUERIES-WITH-CTE-MATERIALIZATION),
+not an additional persistent index or application cache.
+
 ## Verification boundaries
 
 `test_chat_fork_read_work.py` exercises the real request handler with 1,000 turn
