@@ -10,6 +10,10 @@ from uuid import uuid4
 
 import asyncpg
 import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from vestry.runtime.app_updates import (
     AppUpdateBus,
@@ -35,7 +39,24 @@ async def ledger_updates():
     spec = importlib.util.spec_from_file_location("ledger_notify_migration", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    await conn.execute(module.UPGRADE_SQL)
+    # Exercise the actual Alembic/SQLAlchemy asyncpg path. Raw asyncpg.execute
+    # accepts multiple commands and would conceal an invalid prepared DDL call.
+    engine = create_async_engine(dsn.replace("postgresql://", "postgresql+asyncpg://"))
+    try:
+        async with engine.begin() as migration_conn:
+            await migration_conn.execute(
+                text(f"SET LOCAL search_path TO {schema}, public")
+            )
+
+            def apply_revisions(sync_conn):
+                with Operations.context(MigrationContext.configure(sync_conn)):
+                    module.upgrade()
+                    module.downgrade()
+                    module.upgrade()
+
+            await migration_conn.run_sync(apply_revisions)
+    finally:
+        await engine.dispose()
     opened = []
 
     @asynccontextmanager

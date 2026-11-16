@@ -7,7 +7,7 @@ down_revision = "20261101_0132"
 branch_labels = None
 depends_on = None
 
-UPGRADE_SQL = """
+CREATE_FUNCTION_SQL = """
 CREATE FUNCTION vestry_notify_ledger_projection() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -36,6 +36,9 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+"""
+
+CREATE_TRIGGER_SQL = """
 CREATE CONSTRAINT TRIGGER trg_ledger_projection_notification
 AFTER INSERT OR UPDATE ON mission_ledger_event_outbox
 DEFERRABLE INITIALLY DEFERRED
@@ -44,7 +47,8 @@ FOR EACH ROW EXECUTE FUNCTION vestry_notify_ledger_projection();
 
 
 def upgrade() -> None:
-    op.execute(UPGRADE_SQL)
+    op.execute(CREATE_FUNCTION_SQL)
+    op.execute(CREATE_TRIGGER_SQL)
 
 
 def downgrade() -> None:
