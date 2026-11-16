@@ -1,6 +1,6 @@
 """Cross-layer proof for explicitly attributed evidence publication.
 
-The fast test runs a registered production tool through ModelToolLoop,
+The fast test runs a synthetic source through the production tool contract,
 AnswerVerifier, and VestryLoop. The integration test adds SessionActor and the
 real PostgreSQL event/proof stores, using a uniquely created disposable
 database.
@@ -24,14 +24,9 @@ from urllib.parse import urlsplit, urlunsplit
 import asyncpg
 import pytest
 
-from tests.support.analysis_runtime import (
-    CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-    CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
-    CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
-    construction_only_proposal_service,
-)
 from tests.support.responses import assistant_message_events
 from vestry.agents.guardian import GuardianAgent
+from vestry.agents.quant.balance_evidence import extract_balance_evidence
 from vestry.attribution.anchors import value_anchor
 from vestry.attribution.source_snapshot import (
     ToolResultProofRef,
@@ -45,11 +40,17 @@ from vestry.infrastructure.runtime_store.models import Interaction
 from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.ledger.repositories.ledger import LedgerReportingContext
 from vestry.orchestrator.prompts.system import build_unified_system_prompt
+from vestry.orchestrator.tool_contract import (
+    ToolDef,
+    ToolDisplaySpec,
+    ToolEvidenceSpec,
+    ToolResultSpec,
+)
 from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
+    ToolRegistry,
     compile_tool_execution_snapshot,
 )
-from vestry.orchestrator.tools.registry import create_tool_registry
 from vestry.prompts.date_header import get_date_header
 from vestry.runtime.chat_protocol import protocol_record_notification
 from vestry.runtime.chat_run_events import (
@@ -89,7 +90,7 @@ CALL_ID = "stage5-balance-call"
 FIXTURE_BUSINESS_DATE = date(2026, 7, 28)
 FIXTURE_AS_OF = FIXTURE_BUSINESS_DATE.isoformat()
 QUERY = (
-    "Call quant_get_balance with include_breakdown=false and report the four "
+    "Call fixture_balance with include_breakdown=false and report the four "
     "exact balance figures."
 )
 FINAL_TEXT = (
@@ -167,7 +168,7 @@ class _ScriptedResponsesClient:
             [
                 ResponseToolCall(
                     call_id=CALL_ID,
-                    tool_name="quant_get_balance",
+                    tool_name="fixture_balance",
                     arguments=('{"as_of":"2026-07-28","include_breakdown":false}'),
                 ),
                 ResponseCompleted(
@@ -266,6 +267,9 @@ class _SnapshotMemorySpy:
     def __init__(self) -> None:
         self.snapshots: list[ToolResultSnapshot] = []
 
+    async def latest_chat_artifact(self, **_kwargs):
+        return None
+
     async def fetch_user_instructions(self, *, user_id: str) -> list[Any]:
         assert user_id == USER_ID
         return []
@@ -296,17 +300,20 @@ class _GatedSnapshotMemorySpy(_SnapshotMemorySpy):
         return saved
 
 
-class _FailingSnapshotMemorySpy(_SnapshotMemorySpy):
-    def __init__(self) -> None:
+class _FailingSnapshotMemorySpy(_GatedSnapshotMemorySpy):
+    def __init__(self, error_type=RuntimeError) -> None:
         super().__init__()
         self.attempts = 0
+        self.error_type = error_type
 
     async def save_tool_result_snapshot(
         self,
         _snapshot: ToolResultSnapshot,
     ) -> ToolResultSnapshot:
+        self.started.set()
+        await self.release.wait()
         self.attempts += 1
-        raise RuntimeError("proof store unavailable")
+        raise self.error_type("proof store unavailable")
 
 
 async def _reporting_context(
@@ -325,19 +332,62 @@ def _build_loop(
     client: _ScriptedResponsesClient,
     memory_service: Any,
 ) -> VestryLoop:
+    async def read_balance(arguments):
+        balance = await repository.get_net_worth(
+            as_of=date.fromisoformat(arguments.get("as_of", FIXTURE_AS_OF))
+        )
+        return {
+            "tool_name": "fixture_balance",
+            "availability": "available",
+            "summary_text": "Synthetic dated balance for runtime publication tests.",
+            "claim_constraints": [
+                "Report only this ledger's balance on the stated date."
+            ],
+            "query_scope": {
+                "ledger_id": LEDGER_ID,
+                "entity_scope": f"ledger:{LEDGER_ID}",
+                "as_of": arguments.get("as_of", FIXTURE_AS_OF),
+                "timezone": "Asia/Hong_Kong",
+            },
+            "balance": {
+                "net_worth": balance["net_worth"],
+                "total_assets": balance["total_assets"],
+                "total_liabilities": balance["total_liabilities"],
+                "reporting_currency": balance["reporting_currency"],
+                "financial_structure": {
+                    key: balance["financial_structure"][key]
+                    for key in ("liquid_assets", "mortgage_debt")
+                },
+            },
+        }
+
     tool_registry = compile_tool_execution_snapshot(
-        create_tool_registry(
-            proposal_service=construction_only_proposal_service(),
-            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
-            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        ToolRegistry(
+            tool_defs=(
+                ToolDef(
+                    name="fixture_balance",
+                    input_schema={
+                        "type": "object",
+                        "properties": {
+                            "as_of": {"type": "string", "format": "date"},
+                            "include_breakdown": {"type": "boolean"},
+                        },
+                        "required": [],
+                        "additionalProperties": False,
+                    },
+                    handler=read_balance,
+                    display=ToolDisplaySpec(capability_kind="read"),
+                    results=ToolResultSpec(model_view="evidence_only"),
+                    evidence=ToolEvidenceSpec(extractors=(extract_balance_evidence,)),
+                ),
+            )
         ),
         ToolPoolRequest(
             provider="glm",
             model="glm-test",
             route="agentic",
             mode="chat",
-            enabled_tool_names=frozenset({"quant_get_balance"}),
+            enabled_tool_names=frozenset({"fixture_balance"}),
         ),
     )
     return VestryLoop(
@@ -521,7 +571,7 @@ async def test_registered_tool_reaches_canonical_visible_answer(
     snapshot = memory.snapshots[0]
     assert snapshot.run_id == RUN_ID
     assert snapshot.call_id == CALL_ID
-    assert snapshot.tool_name == "quant_get_balance"
+    assert snapshot.tool_name == "fixture_balance"
     assert snapshot.ledger_id == LEDGER_ID
     assert snapshot.canonical_arguments == {
         "as_of": FIXTURE_AS_OF,
@@ -530,13 +580,16 @@ async def test_registered_tool_reaches_canonical_visible_answer(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("error_type,attempts", [(RuntimeError, 1), (TimeoutError, 3)])
 async def test_proof_failure_terminalizes_pending_frontier_before_verification(
     monkeypatch: pytest.MonkeyPatch,
+    error_type,
+    attempts,
 ) -> None:
     _freeze_fixture_business_date(monkeypatch)
     repository = _BalanceRepository()
     client = _ScriptedResponsesClient()
-    memory = _FailingSnapshotMemorySpy()
+    memory = _FailingSnapshotMemorySpy(error_type)
     loop = _build_loop(
         repository=repository,
         client=client,
@@ -544,7 +597,14 @@ async def test_proof_failure_terminalizes_pending_frontier_before_verification(
     )
 
     run = loop.start(_turn_request())
-    streamed = [event async for event in run.events()]
+    streamed = []
+    async for event in run.events():
+        streamed.append(event)
+        if (
+            isinstance(event, EvidenceFrontierUpdatedEvent)
+            and event.proof_status == "pending"
+        ):
+            memory.release.set()
     outcome = await run.result()
 
     _assert_pipeline_outcome(
@@ -554,15 +614,15 @@ async def test_proof_failure_terminalizes_pending_frontier_before_verification(
         expected_proof_status="missing",
     )
     assert streamed == list(outcome.events)
-    assert memory.attempts == 3
+    assert memory.attempts == attempts
     frontiers = [
         event
         for event in outcome.events
         if isinstance(event, EvidenceFrontierUpdatedEvent)
     ]
     assert [event.proof_status for event in frontiers] == ["pending", "missing"]
-    assert frontiers[-1].proof_attempts == 3
-    assert frontiers[-1].proof_error_type == "RuntimeError"
+    assert frontiers[-1].proof_attempts == attempts
+    assert frontiers[-1].proof_error_type == error_type.__name__
     verification_index = next(
         index
         for index, event in enumerate(outcome.events)
@@ -618,7 +678,7 @@ class _LoopCoordinator:
                 session_id=request.session_id or SESSION_ID,
                 query=request.query,
                 response_summary=self.outcome.output.document.plain_text,
-                tools_used=["quant_get_balance"],
+                tools_used=["fixture_balance"],
                 document=self.outcome.output.document,
                 attribution=self.outcome.output.attribution,
                 interaction_metadata={"user_id": USER_ID},

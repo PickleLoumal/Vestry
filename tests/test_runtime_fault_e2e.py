@@ -87,7 +87,7 @@ class BalanceRepository(_BalanceRepository):
 def call(arguments, identity):
     return [
         ResponseToolCall(
-            call_id=identity, tool_name="quant_get_balance", arguments=arguments
+            call_id=identity, tool_name="fixture_balance", arguments=arguments
         ),
         ResponseCompleted(response_id=identity, usage={}),
     ]
@@ -463,4 +463,8 @@ async def test_ws_committed_steer_survives_interruption_without_client_message_i
         sum(item.get("content") == "Keep the corrected condition." for item in inputs)
         == 1
     )
-    assert endpoint.repository.balance_reads == 2
+    # Steering supersedes the in-flight response; its uncommitted call is discarded.
+    assert endpoint.repository.balance_reads == 1
+    assert {
+        item["call_id"] for item in inputs if item.get("type") == "function_call_output"
+    } == {"read-before-steer"}
