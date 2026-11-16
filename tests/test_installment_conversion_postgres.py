@@ -127,6 +127,68 @@ def lifecycle(repo):
     return InstallmentLifecycle(repository=repo, market_data_provider=MARKET)
 
 
+@pytest.mark.parametrize("explicit_date", [True, False])
+async def test_vql_positions_keep_converted_debt_before_first_installment(
+    explicit_date,
+):
+    from tests.support.vql_projection import scalar_datasets
+    from vestry.application.services.vql import build_domain_engine
+    from vestry.ledger.business_date import business_date_scope
+
+    async with purchase() as (session, repo, _writer, card, _funds, payload):
+        with ledger_unit_of_work_scope(session):
+            await lifecycle(repo).create(InstallmentCommand.from_mapping(payload))
+            engine = build_domain_engine(MARKET)
+            for day, posted, pending, net_worth in (
+                (date(2026, 11, 14), "0", "0", "10000"),
+                (date(2026, 11, 15), "0", "3099", "6901"),
+                (date(2026, 12, 14), "0", "3099", "6901"),
+                (date(2026, 12, 15), "-258.25", "2840.75", "6901"),
+            ):
+                await repo.run_auto_post(as_of=day)
+                with business_date_scope(day):
+                    result = await engine.execute(
+                        {
+                            "queries": [
+                                {
+                                    "name": "accounts",
+                                    "domain": "account",
+                                    "parameters": {"as_of": day.isoformat()}
+                                    if explicit_date
+                                    else {},
+                                },
+                                {
+                                    "name": "positions",
+                                    "domain": "financial",
+                                    "view": "positions",
+                                    "parameters": {"as_of": day.isoformat()}
+                                    if explicit_date
+                                    else {},
+                                },
+                            ],
+                            "outputs": ["accounts", "positions"],
+                        }
+                    )
+                data = scalar_datasets(result)
+                account = next(
+                    r for r in data["accounts"]["rows"] if r["id"] == str(card.id)
+                )
+                assert Decimal(str(account["posted_balance"])) == Decimal(posted)
+                assert Decimal(
+                    str(account["installment_outstanding_amount"])
+                ) == Decimal(pending)
+                assert Decimal(str(account["current_balance"])) == Decimal(
+                    posted
+                ) - Decimal(pending)
+                assert sum(
+                    (
+                        Decimal(str(p["net_worth_contribution"]))
+                        for p in data["positions"]["rows"]
+                    ),
+                    Decimal(0),
+                ) == Decimal(net_worth)
+
+
 @pytest.mark.parametrize("first_month,conversion_day", [(11, 15), (12, 15), (12, 21)])
 @pytest.mark.parametrize("entrypoint", ["lifecycle", "vql"])
 async def test_conversion_and_all_twelve_statements(

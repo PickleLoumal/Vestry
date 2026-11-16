@@ -174,11 +174,14 @@ async def test_historical_exposure_reconstructs_paid_count_from_payment_events()
         def scalars(self):
             return _Scalars(self._rows)
 
+        def all(self):
+            return self._rows
+
     class _Session:
         def __init__(self):
             self._results = iter(
                 [
-                    _Result([installment]),
+                    _Result([(installment, installment.start_date)]),
                     _Result(payment_events),
                     _Result(
                         [
@@ -258,11 +261,13 @@ async def test_late_recorded_plan_does_not_backdate_unattributed_progress(
 
     class Session:
         def __init__(self):
-            self.rows = iter(([plan], payments, charges))
+            self.rows = iter(([(plan, plan.start_date)], payments, charges))
 
         async def execute(self, _statement):
             values = next(self.rows)
-            return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: values))
+            return SimpleNamespace(
+                all=lambda: values, scalars=lambda: SimpleNamespace(all=lambda: values)
+            )
 
     dates = (date(2026, 2, 28), date(2026, 3, 31), date(2026, 10, 2))
     result = await load_installment_exposure_series(

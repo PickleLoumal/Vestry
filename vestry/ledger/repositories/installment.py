@@ -33,6 +33,10 @@ from vestry.application.services.transaction_write import LedgerTransactionModul
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import currency_quantum
 from vestry.ledger.db import session_scope
+from vestry.ledger.installment_postings import (
+    conversion_occurrence,
+    installment_postings,
+)
 from vestry.ledger.models import (
     AccountModel,
     CategoryModel,
@@ -1031,34 +1035,17 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 first_payment_transaction_id=None,
                 adjustment_date=None,
             )
+        postings = installment_postings(ledger_id).subquery()
         links = (
             await session.execute(
-                select(
-                    TransactionSourceIdentityModel.entity_id,
-                    TransactionSourceIdentityModel.external_id,
-                    CurrentTransactionModel.id,
-                    CurrentTransactionModel.date,
-                )
-                .join(
-                    CurrentTransactionModel,
-                    CurrentTransactionModel.id
-                    == TransactionSourceIdentityModel.transaction_id,
-                )
-                .where(
-                    TransactionSourceIdentityModel.ledger_id == ledger_id,
-                    CurrentTransactionModel.ledger_id == ledger_id,
-                    TransactionSourceIdentityModel.provider == "installment",
-                    TransactionSourceIdentityModel.entity_id.in_(payloads),
+                select(postings).where(
+                    postings.c.installment_id.in_(payloads),
                     or_(
-                        TransactionSourceIdentityModel.external_id.startswith(
-                            "installment_adjustment:"
+                        conversion_occurrence(
+                            postings.c.installment_id, postings.c.occurrence
                         ),
-                        TransactionSourceIdentityModel.external_id
-                        == func.concat(
-                            "installment:",
-                            TransactionSourceIdentityModel.entity_id,
-                            ":1",
-                        ),
+                        postings.c.occurrence
+                        == func.concat("installment:", postings.c.installment_id, ":1"),
                     ),
                 )
             )
