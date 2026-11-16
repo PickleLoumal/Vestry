@@ -46,6 +46,7 @@ dependencies = [
     "pydantic-settings>=2.0.0",
     "jsonschema>=4.25.0,<5.0.0",
     "jsonschema-rs==0.59.0",
+    "jsonpointer==3.12",
     "markdown-it-py>=4.0.0",
     "mdit-py-plugins>=0.5.0,<0.6",
     "regex>=2025.11.3",

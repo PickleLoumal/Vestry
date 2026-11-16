@@ -394,8 +394,8 @@ def _tool_failure_outcome(
             summary=(
                 f"Tool '{tool_name}' needs corrected input: "
                 + "; ".join(f"{issue['path']}: {issue['message']}" for issue in issues)
-                + ". Use known information from the conversation; ask the user for "
-                "missing facts before calling again."
+                + ". Correct these fields using the conversation and available "
+                "tools, then retry."
             ),
             details={
                 "error_type": "tool_contract_validation",
