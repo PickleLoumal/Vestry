@@ -1,5 +1,6 @@
 -- Preserve existing live v16 payloads, decisions, leases and original hashes.
--- Stop all v16 owners before admitting v17 writers; old claimants cannot read v17.
+-- Apply the writer-capability migration before admitting v17 writers.
+-- Old claimants cannot execute v17; the write boundary preserves its frontier.
 BEGIN;
 SET LOCAL search_path = memory, public;
 SET LOCAL lock_timeout = '10s';

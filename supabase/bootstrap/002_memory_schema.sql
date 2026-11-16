@@ -1941,3 +1941,36 @@ create policy rag_posthoc_verifications_owner_all
 on rag_posthoc_verifications
 for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
+
+-- Checkpoint writer compatibility (same canonical trigger as forward migration).
+CREATE OR REPLACE FUNCTION vestry_require_loop_state_writer() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog AS $$
+DECLARE
+    stored_version integer;
+    writer_version integer := COALESCE(
+        NULLIF(current_setting('app.responses_loop_version', true), '')::integer, 16
+    );
+BEGIN
+    IF TG_TABLE_NAME = 'rag_intent_checkpoints' THEN
+        stored_version := (OLD.checkpoint #>> '{loop_state,schema_version}')::integer;
+    ELSE
+        stored_version := (OLD.snapshot #>> '{loop_state,schema_version}')::integer;
+    END IF;
+    IF stored_version > writer_version THEN
+        RAISE EXCEPTION 'Runtime supports loop state %, stored frontier requires %',
+            writer_version, stored_version USING ERRCODE = '0A000';
+    END IF;
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS require_loop_state_writer ON rag_intent_checkpoints;
+CREATE TRIGGER require_loop_state_writer
+BEFORE UPDATE OR DELETE ON rag_intent_checkpoints
+FOR EACH ROW EXECUTE FUNCTION vestry_require_loop_state_writer();
+DROP TRIGGER IF EXISTS require_loop_state_writer ON rag_tool_continuations;
+CREATE TRIGGER require_loop_state_writer
+BEFORE UPDATE OR DELETE ON rag_tool_continuations
+FOR EACH ROW EXECUTE FUNCTION vestry_require_loop_state_writer();

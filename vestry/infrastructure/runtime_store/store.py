@@ -251,6 +251,10 @@ class RuntimeStore:
                     "responses_loop_state_v17_migration_prepared",
                 ),
                 (
+                    loop_state.migrate_responses_loop_writer_capability,
+                    "responses_loop_writer_capability_prepared",
+                ),
+                (
                     goal_automation_capability_migration.migrate_goal_automation_capabilities,
                     "goal_automation_capability_hardcut_prepared",
                 ),
@@ -270,6 +274,22 @@ class RuntimeStore:
             schema_path = Path(notifications.__file__).with_name("schema.sql")
             schema = schema_path.read_text()
             await conn.execute(schema)
+        else:
+            # Hosted schema changes are applied by the migration owner before
+            # writers start. Check once at startup, never on individual claims.
+            installed = await conn.fetchval(
+                """SELECT count(*) = 2 FROM pg_trigger
+                WHERE tgname = 'require_loop_state_writer'
+                  AND tgenabled IN ('O', 'A')
+                  AND tgfoid = to_regprocedure('vestry_require_loop_state_writer()')
+                  AND tgrelid IN (to_regclass('rag_intent_checkpoints'),
+                                 to_regclass('rag_tool_continuations'))"""
+            )
+            if not installed:
+                raise RuntimeError(
+                    "Apply the responses-loop writer-capability migration "
+                    "before starting this runtime"
+                )
         from vestry.infrastructure.runtime_store.response_history_records import (
             migrate_response_histories,
         )
@@ -1695,6 +1715,7 @@ class RuntimeStore:
                         self._pool.acquire() as conn,  # type: ignore[union-attr]
                         conn.transaction(),
                     ):
+                        await self._configure_connection_scope(conn)
                         await conn.execute("SET LOCAL lock_timeout = '30s'")
                         await conn.execute(
                             "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
@@ -1719,18 +1740,19 @@ class RuntimeStore:
     @asynccontextmanager
     async def _connection(self) -> AsyncGenerator[asyncpg.Connection, None]:
         """Acquire a request connection with the active tenant scope."""
-        pool = await self._ready_pool()
-        async with pool.acquire() as conn:
-            owner_user_id = get_ledger_owner_user_id()
-            if owner_user_id:
-                async with conn.transaction():
-                    await conn.execute(
-                        "SELECT set_config('app.current_user_id', $1, true)",
-                        owner_user_id,
-                    )
-                    yield conn
-            else:
-                yield conn
+        async with self._transaction_connection() as conn:
+            yield conn
+
+    @staticmethod
+    async def _configure_connection_scope(conn: asyncpg.Connection) -> None:
+        from vestry.runtime.loop_state import LOOP_STATE_SCHEMA_VERSION
+
+        sql = "SELECT set_config('app.responses_loop_version', $1, true)"
+        args = [str(LOOP_STATE_SCHEMA_VERSION)]
+        if owner_user_id := get_ledger_owner_user_id():
+            sql += ", set_config('app.current_user_id', $2, true)"
+            args.append(owner_user_id)
+        await conn.execute(sql, *args)
 
     @asynccontextmanager
     async def _transaction_connection(
@@ -1742,12 +1764,7 @@ class RuntimeStore:
 
         pool = await self._ready_pool()
         async with pool.acquire() as conn, conn.transaction(isolation=isolation):
-            owner_user_id = get_ledger_owner_user_id()
-            if owner_user_id:
-                await conn.execute(
-                    "SELECT set_config('app.current_user_id', $1, true)",
-                    owner_user_id,
-                )
+            await self._configure_connection_scope(conn)
             yield conn
 
     @asynccontextmanager
@@ -4007,9 +4024,12 @@ class RuntimeStore:
                     FROM combined_activity
                     WHERE NOT EXISTS (
                         SELECT 1 FROM memory.automation_run_attempts AS attempt
-                        JOIN memory.automation_runs AS insight_run ON insight_run.id=attempt.run_id
-                        JOIN memory.automations AS definition ON definition.id=insight_run.automation_id
-                        WHERE attempt.user_id=$2 AND attempt.session_id=combined_activity.session_id
+                        JOIN memory.automation_runs AS insight_run
+                            ON insight_run.id=attempt.run_id
+                        JOIN memory.automations AS definition
+                            ON definition.id=insight_run.automation_id
+                        WHERE attempt.user_id=$2
+                            AND attempt.session_id=combined_activity.session_id
                             AND definition.kind='system'
                     )
                     GROUP BY session_id

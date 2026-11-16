@@ -38,10 +38,13 @@ missing consumption watermark means unknown, never zero. Only provable legacy
 input prefixes can be recovered; ambiguous legacy steers terminate once while
 retaining history. Anonymous initial inputs alone are not ambiguous.
 
-The v17 forward migration permits intact v16 live checkpoints and approvals and
-new v17 writes. Stop all v16 owners before enabling v17 writers. A v16 claimant
-can claim a v17 row, reject its schema and abandon it; mixed-version claimants and
-rollback to v16 are unsafe after v17 checkpoints have been written.
+The v17 forward migration preserves intact v16 checkpoints and approvals. Apply
+the writer-capability migration before admitting new writers. RuntimeStore owns
+one transaction-local schema capability alongside tenant scope; the database
+rejects mutation of a newer frontier before an older worker can claim or abandon
+it. Old workers can continue to handle v16, but cannot execute v17. A rollback
+must retain a compatible worker to finish v17 frontiers; history is never
+rewritten to pretend that an older binary understands the new protocol.
 
 ```text
 admission

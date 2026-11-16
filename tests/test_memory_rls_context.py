@@ -35,7 +35,7 @@ class _FakeConnection:
     async def execute(self, query: str, *args) -> None:
         self.executed.append((query, args))
 
-    def transaction(self):
+    def transaction(self, **_kwargs):
         return _AcquireContext(self)
 
 
@@ -56,9 +56,20 @@ async def test_memory_connection_sets_transaction_local_rls_user_context() -> No
         assert yielded is conn
 
     assert (
-        "SELECT set_config('app.current_user_id', $1, true)",
-        ("auth-user-1",),
+        "SELECT set_config('app.responses_loop_version', $1, true), "
+        "set_config('app.current_user_id', $2, true)",
+        ("17", "auth-user-1"),
     ) in conn.executed
+
+
+@pytest.mark.asyncio
+async def test_hosted_runtime_requires_writer_migration_before_readiness():
+    service = RuntimeStore()
+    service._schema_bootstrap_enabled = False
+    connection = AsyncMock()
+    connection.fetchval.return_value = False
+    with pytest.raises(RuntimeError, match="writer-capability migration"):
+        await service._migrate_runtime_data(connection)
 
 
 @pytest.mark.asyncio

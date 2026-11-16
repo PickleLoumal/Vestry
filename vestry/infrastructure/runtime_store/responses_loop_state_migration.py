@@ -385,6 +385,21 @@ async def migrate_responses_loop_state_v17(memory: RuntimeStore) -> bool:
         return True
 
 
+async def migrate_responses_loop_writer_capability(memory: RuntimeStore) -> bool:
+    path = (
+        Path(__file__).resolve().parents[3]
+        / "supabase"
+        / "migrations"
+        / "20261116020605_responses_loop_writer_capability.sql"
+    )
+    return await _migrate_responses_loop_state(
+        memory,
+        migration_name="20261116-responses-loop-writer-capability",
+        migration_sql=lambda: _migration_section(path, marker="writer-capability"),
+        advisory_lock="vestry:responses-loop-writer-capability",
+    )
+
+
 async def _migrate_live_loop_state(
     memory: RuntimeStore,
     *,
