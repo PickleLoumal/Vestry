@@ -10,7 +10,9 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
 
-from .credentials import CredentialStore, GmailError
+from vestry.infrastructure.credentials import CredentialError, CredentialStore
+
+from .errors import GmailError
 from .policy import GmailPreferences, validate_preferences
 
 SCOPE = "https://www.googleapis.com/auth/gmail.modify"
@@ -74,7 +76,7 @@ class GmailAuth:
         available = bool(self.client_id and self.store.cipher)
         try:
             record = self.store.read(actor) if self.store.cipher else None
-        except GmailError:
+        except CredentialError:
             return {"available": available, "status": "reauth_required", "email": None}
         return {
             "available": available,
@@ -193,7 +195,13 @@ class GmailAuth:
             finally:
                 body = message.encode()
                 writer.write(
-                    f"HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode()
+                    (
+                        f"HTTP/1.1 {status}\r\n"
+                        "Content-Type: text/plain; charset=utf-8\r\n"
+                        "Cache-Control: no-store\r\n"
+                        f"Content-Length: {len(body)}\r\n"
+                        "Connection: close\r\n\r\n"
+                    ).encode()
                     + body
                 )
                 try:
@@ -253,7 +261,7 @@ class GmailAuth:
             async with self.lock(attempt.actor):
                 try:
                     old = self.store.read(attempt.actor) or {}
-                except GmailError:
+                except CredentialError:
                     old = {}
                 self.store.write(
                     attempt.actor,
@@ -268,7 +276,7 @@ class GmailAuth:
             attempt.status = "cancelled"
         except TimeoutError:
             attempt.status, attempt.error = "failed", "authorization_expired"
-        except GmailError as exc:
+        except (GmailError, CredentialError) as exc:
             attempt.status, attempt.error = "failed", exc.code
         except Exception:
             attempt.status, attempt.error = "failed", "google_auth_failed"
@@ -305,7 +313,7 @@ class GmailAuth:
         async with self.lock(actor):
             try:
                 record = self.store.read(actor)
-            except GmailError:
+            except CredentialError:
                 record = None
             self.store.delete(actor)
             if not record:

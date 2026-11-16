@@ -20882,6 +20882,964 @@
         }
       }
     },
+    "/plugins/catalog": {
+      "get": {
+        "tags": [
+          "Plugin Platform"
+        ],
+        "summary": "Catalog",
+        "operationId": "catalog_plugins_catalog_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 256,
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "personal",
+                "builtin"
+              ],
+              "type": "string",
+              "default": "all",
+              "title": "Scope"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/plugins/installations/{installation_id}": {
+      "get": {
+        "tags": [
+          "Plugin Platform"
+        ],
+        "summary": "Installation",
+        "operationId": "installation_plugins_installations__installation_id__get",
+        "parameters": [
+          {
+            "name": "installation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Installation Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginView"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Plugin Platform"
+        ],
+        "summary": "Set Enabled",
+        "operationId": "set_enabled_plugins_installations__installation_id__patch",
+        "parameters": [
+          {
+            "name": "installation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Installation Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnabledRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginView"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Plugin Platform"
+        ],
+        "summary": "Uninstall",
+        "operationId": "uninstall_plugins_installations__installation_id__delete",
+        "parameters": [
+          {
+            "name": "installation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Installation Id"
+            }
+          },
+          {
+            "name": "expected_generation",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Expected Generation"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/plugins/connections": {
+      "get": {
+        "tags": [
+          "Plugin Platform"
+        ],
+        "summary": "Connections",
+        "operationId": "connections_plugins_connections_get",
+        "parameters": [
+          {
+            "name": "connector_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Connector Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 256,
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/plugins/installations": {
+      "post": {
+        "tags": [
+          "Plugin Platform"
+        ],
+        "summary": "Install",
+        "operationId": "install_plugins_installations_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginView"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/plugins/packages": {
+      "post": {
+        "tags": [
+          "Plugin Platform"
+        ],
+        "summary": "Install Package",
+        "description": "Bounded archive ingress; package validation never executes its contents.",
+        "operationId": "install_package_plugins_packages_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginView"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/zip": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/plugins/installations/{installation_id}/rollback": {
+      "post": {
+        "tags": [
+          "Plugin Platform"
+        ],
+        "summary": "Rollback",
+        "operationId": "rollback_plugins_installations__installation_id__rollback_post",
+        "parameters": [
+          {
+            "name": "installation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Installation Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallationMutation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginView"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/plugins/installations/{installation_id}/connectors/{connector_id}": {
+      "put": {
+        "tags": [
+          "Plugin Platform"
+        ],
+        "summary": "Configure",
+        "operationId": "configure_plugins_installations__installation_id__connectors__connector_id__put",
+        "parameters": [
+          {
+            "name": "installation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Installation Id"
+            }
+          },
+          {
+            "name": "connector_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Connector Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CreateConnectionRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UpdateConnectionRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/BindConnectionRequest"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "action",
+                  "mapping": {
+                    "create": "#/components/schemas/CreateConnectionRequest",
+                    "update": "#/components/schemas/UpdateConnectionRequest",
+                    "bind": "#/components/schemas/BindConnectionRequest"
+                  }
+                },
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginView"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/plugins/installations/{installation_id}/refresh": {
+      "post": {
+        "tags": [
+          "Plugin Platform"
+        ],
+        "summary": "Refresh",
+        "operationId": "refresh_plugins_installations__installation_id__refresh_post",
+        "parameters": [
+          {
+            "name": "installation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Installation Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/plugins/connections/{connection_id}": {
+      "delete": {
+        "tags": [
+          "Plugin Platform"
+        ],
+        "summary": "Disconnect",
+        "operationId": "disconnect_plugins_connections__connection_id__delete",
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Connection Id"
+            }
+          },
+          {
+            "name": "expected_revision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Expected Revision"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
     "/imports/csv": {
       "post": {
         "tags": [
@@ -27699,11 +28657,45 @@
         "type": "object",
         "title": "AutomationUpdateRequest"
       },
+      "BindConnectionRequest": {
+        "properties": {
+          "expected_installation_generation": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Installation Generation"
+          },
+          "action": {
+            "type": "string",
+            "const": "bind",
+            "title": "Action"
+          },
+          "connection_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Connection Id"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_installation_generation",
+          "action",
+          "connection_id",
+          "expected_revision"
+        ],
+        "title": "BindConnectionRequest"
+      },
       "Body_upload_chat_attachment_agents_sessions__session_id__attachments_post": {
         "properties": {
           "file": {
             "type": "string",
-            "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File",
             "description": "Chat workspace file"
           }
@@ -27718,7 +28710,7 @@
         "properties": {
           "file": {
             "type": "string",
-            "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File",
             "description": "Transaction CSV file"
           },
@@ -27745,7 +28737,7 @@
         "properties": {
           "file": {
             "type": "string",
-            "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           }
         },
@@ -29643,19 +30635,6 @@
       },
       "BudgetPlanSaveRequest": {
         "properties": {
-          "scope": {
-            "type": "string",
-            "enum": [
-              "this_month",
-              "from_month"
-            ],
-            "title": "Scope"
-          },
-          "month": {
-            "type": "string",
-            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
-            "title": "Month"
-          },
           "total_amount": {
             "anyOf": [
               {
@@ -29688,14 +30667,27 @@
             },
             "type": "array",
             "title": "Tag Allocations"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "this_month",
+              "from_month"
+            ],
+            "title": "Scope"
+          },
+          "month": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "title": "Month"
           }
         },
         "type": "object",
         "required": [
-          "scope",
-          "month",
           "total_amount",
-          "currency"
+          "currency",
+          "scope",
+          "month"
         ],
         "title": "BudgetPlanSaveRequest",
         "description": "Save a complete budget plan snapshot."
@@ -30404,6 +31396,49 @@
         "title": "CanonicalQuantity",
         "description": "Exact quantity identity used for validation and derivation.\n\n``decimal_value`` is deliberately a strict ``Decimal`` and serializes as a\ndecimal string. Binary floats are never accepted as canonical identity."
       },
+      "CapabilityPolicy": {
+        "properties": {
+          "enabled_tools": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 4096
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled Tools"
+          },
+          "disabled_tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 4096,
+            "title": "Disabled Tools",
+            "default": []
+          },
+          "tool_approval_modes": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "prompt",
+                "writes",
+                "approve"
+              ]
+            },
+            "type": "object",
+            "title": "Tool Approval Modes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CapabilityPolicy"
+      },
       "CashFlowItem": {
         "properties": {
           "period": {
@@ -30457,6 +31492,44 @@
         ],
         "title": "CashFlowItem",
         "description": "Single month cash flow entry."
+      },
+      "CatalogPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PluginView"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "local_execution_allowed": {
+            "type": "boolean",
+            "title": "Local Execution Allowed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "next_offset",
+          "local_execution_allowed"
+        ],
+        "title": "CatalogPage"
       },
       "CategoryBulkDeleteRequest": {
         "properties": {
@@ -31911,6 +32984,241 @@
         ],
         "title": "ConfirmEntitiesAction"
       },
+      "ConnectionPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SavedConnectionView"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "next_offset"
+        ],
+        "title": "ConnectionPage"
+      },
+      "ConnectorSpec": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "title": "Id"
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "stdio",
+              "http"
+            ],
+            "title": "Transport"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4096
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command"
+          },
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 128,
+            "title": "Args",
+            "default": []
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4096
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Env"
+          },
+          "env_refs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Env Refs"
+          },
+          "startup_timeout_seconds": {
+            "type": "number",
+            "maximum": 120.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Startup Timeout Seconds",
+            "default": 10
+          },
+          "call_timeout_seconds": {
+            "type": "number",
+            "maximum": 600.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Call Timeout Seconds",
+            "default": 60
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "transport"
+        ],
+        "title": "ConnectorSpec"
+      },
+      "ConnectorView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "config": {
+            "$ref": "#/components/schemas/ConnectorSpec"
+          },
+          "connection_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connection Id"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "configured",
+                  "ready",
+                  "disconnected",
+                  "error",
+                  "unsupported"
+                ]
+              },
+              {
+                "type": "string",
+                "const": "not_connected"
+              }
+            ],
+            "title": "Status"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "next_action": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "connect",
+                  "refresh",
+                  "reconnect",
+                  "configure",
+                  "retry",
+                  "upgrade"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Action"
+          },
+          "account_label": {
+            "type": "string",
+            "title": "Account Label"
+          },
+          "has_credentials": {
+            "type": "boolean",
+            "title": "Has Credentials"
+          },
+          "approval_mode": {
+            "type": "string",
+            "enum": [
+              "prompt",
+              "writes",
+              "approve"
+            ],
+            "title": "Approval Mode"
+          },
+          "tool_policy": {
+            "$ref": "#/components/schemas/CapabilityPolicy"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "config",
+          "connection_id",
+          "revision",
+          "status",
+          "error_code",
+          "next_action",
+          "account_label",
+          "has_credentials",
+          "approval_mode",
+          "tool_policy"
+        ],
+        "title": "ConnectorView"
+      },
       "ConsumedPromptRequest": {
         "properties": {
           "title": {
@@ -31939,6 +33247,72 @@
           "id"
         ],
         "title": "ConsumedPromptRequest"
+      },
+      "CreateConnectionRequest": {
+        "properties": {
+          "expected_installation_generation": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Installation Generation"
+          },
+          "config": {
+            "$ref": "#/components/schemas/ConnectorSpec"
+          },
+          "account_label": {
+            "type": "string",
+            "maxLength": 256,
+            "title": "Account Label",
+            "default": ""
+          },
+          "access_token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16384,
+                "minLength": 1,
+                "format": "password",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Access Token"
+          },
+          "approval_mode": {
+            "type": "string",
+            "enum": [
+              "prompt",
+              "writes",
+              "approve"
+            ],
+            "title": "Approval Mode",
+            "default": "prompt"
+          },
+          "tool_policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapabilityPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "action": {
+            "type": "string",
+            "const": "create",
+            "title": "Action"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_installation_generation",
+          "config",
+          "action"
+        ],
+        "title": "CreateConnectionRequest"
       },
       "CredentialStatusResponse": {
         "properties": {
@@ -37610,6 +38984,26 @@
         "title": "DreamProfileWriteRequest",
         "description": "Replace the current-user Dream profile Markdown document."
       },
+      "EnabledRequest": {
+        "properties": {
+          "expected_generation": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Generation"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_generation",
+          "enabled"
+        ],
+        "title": "EnabledRequest"
+      },
       "EntityAssignment": {
         "properties": {
           "row_id": {
@@ -40158,7 +41552,7 @@
           },
           "tools": {
             "additionalProperties": {
-              "$ref": "#/components/schemas/vestry__plugins__messages__policy__ToolPreference"
+              "$ref": "#/components/schemas/ToolPreference"
             },
             "type": "object",
             "title": "Tools"
@@ -44446,6 +45840,34 @@
         ],
         "title": "InsightItem"
       },
+      "InstallRequest": {
+        "properties": {
+          "manifest": {
+            "$ref": "#/components/schemas/PluginManifest"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "manifest"
+        ],
+        "title": "InstallRequest"
+      },
+      "InstallationMutation": {
+        "properties": {
+          "expected_generation": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Generation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_generation"
+        ],
+        "title": "InstallationMutation"
+      },
       "InstallmentAmountBasis": {
         "type": "string",
         "enum": [
@@ -48539,7 +49961,7 @@
             "title": "Auto Post"
           },
           "schedule": {
-            "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"
+            "$ref": "#/components/schemas/SubscriptionScheduleRevisionResponse"
           },
           "source_url": {
             "anyOf": [
@@ -48713,11 +50135,11 @@
             "title": "Currency"
           },
           "schedule": {
-            "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"
+            "$ref": "#/components/schemas/SubscriptionScheduleRevisionResponse"
           },
           "schedule_revisions": {
             "items": {
-              "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"
+              "$ref": "#/components/schemas/SubscriptionScheduleRevisionResponse"
             },
             "type": "array",
             "title": "Schedule Revisions"
@@ -48761,14 +50183,14 @@
           },
           "occurrence_bindings": {
             "items": {
-              "$ref": "#/components/schemas/vestry__presentation__schemas__subscriptions__SubscriptionOccurrenceBindingResponse"
+              "$ref": "#/components/schemas/SubscriptionOccurrenceBindingResponse"
             },
             "type": "array",
             "title": "Occurrence Bindings"
           },
           "pause_intervals": {
             "items": {
-              "$ref": "#/components/schemas/vestry__presentation__schemas__subscriptions__SubscriptionPauseIntervalResponse"
+              "$ref": "#/components/schemas/SubscriptionPauseIntervalResponse"
             },
             "type": "array",
             "title": "Pause Intervals"
@@ -50066,7 +51488,7 @@
           },
           "tools": {
             "additionalProperties": {
-              "$ref": "#/components/schemas/vestry__plugins__messages__policy__ToolPreference"
+              "$ref": "#/components/schemas/ToolPreference"
             },
             "type": "object",
             "title": "Tools"
@@ -51412,6 +52834,250 @@
         ],
         "title": "PeriodEquivalentDerivationDraft",
         "description": "Explicit recurring-rate conversion; ordinary arithmetic never changes cadence."
+      },
+      "PluginManifest": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schema Version",
+            "default": 1
+          },
+          "package_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "title": "Package Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Version"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 4096,
+            "title": "Description",
+            "default": ""
+          },
+          "overview": {
+            "type": "string",
+            "maxLength": 16000,
+            "title": "Overview",
+            "default": ""
+          },
+          "publisher": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher"
+          },
+          "connectors": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorSpec"
+            },
+            "type": "array",
+            "maxItems": 64,
+            "title": "Connectors",
+            "default": []
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/SkillComponent"
+            },
+            "type": "array",
+            "maxItems": 256,
+            "title": "Skills",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "package_id",
+          "name",
+          "version"
+        ],
+        "title": "PluginManifest"
+      },
+      "PluginValidationDetail": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "const": "invalid_plugin_request",
+            "title": "Code"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/PluginValidationIssue"
+            },
+            "type": "array",
+            "title": "Issues"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "issues"
+        ],
+        "title": "PluginValidationDetail"
+      },
+      "PluginValidationErrorResponse": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/PluginValidationDetail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "PluginValidationErrorResponse"
+      },
+      "PluginValidationIssue": {
+        "properties": {
+          "location": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "location",
+          "type"
+        ],
+        "title": "PluginValidationIssue"
+      },
+      "PluginView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "generation": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generation"
+          },
+          "package_id": {
+            "type": "string",
+            "title": "Package Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "overview": {
+            "type": "string",
+            "title": "Overview"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "publisher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher"
+          },
+          "builtin": {
+            "type": "boolean",
+            "title": "Builtin"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "builtin",
+              "disabled",
+              "quarantined",
+              "unavailable",
+              "needs_connection",
+              "configured",
+              "ready",
+              "error",
+              "disconnected",
+              "unsupported"
+            ],
+            "title": "Status"
+          },
+          "connectors": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorView"
+            },
+            "type": "array",
+            "title": "Connectors"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/SkillView"
+            },
+            "type": "array",
+            "title": "Skills"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "generation",
+          "package_id",
+          "name",
+          "description",
+          "overview",
+          "version",
+          "publisher",
+          "builtin",
+          "enabled",
+          "status",
+          "connectors",
+          "skills"
+        ],
+        "title": "PluginView"
       },
       "PositiveDecimalString": {
         "type": "string",
@@ -54850,6 +56516,106 @@
         "title": "RunwayState",
         "description": "Why a survival-runway month value is present or absent."
       },
+      "SavedConnectionView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "connector_id": {
+            "type": "string",
+            "title": "Connector Id"
+          },
+          "account_label": {
+            "type": "string",
+            "title": "Account Label"
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "stdio",
+              "http"
+            ],
+            "title": "Transport"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "configured",
+              "ready",
+              "disconnected",
+              "error",
+              "unsupported"
+            ],
+            "title": "Status"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "next_action": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "connect",
+                  "refresh",
+                  "reconnect",
+                  "configure",
+                  "retry",
+                  "upgrade"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Action"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "approval_mode": {
+            "type": "string",
+            "enum": [
+              "prompt",
+              "writes",
+              "approve"
+            ],
+            "title": "Approval Mode"
+          },
+          "tool_policy": {
+            "$ref": "#/components/schemas/CapabilityPolicy"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "revision",
+          "connector_id",
+          "account_label",
+          "transport",
+          "status",
+          "error_code",
+          "next_action",
+          "enabled",
+          "approval_mode",
+          "tool_policy"
+        ],
+        "title": "SavedConnectionView"
+      },
       "SemanticCheckResult": {
         "properties": {
           "check_id": {
@@ -55628,6 +57394,40 @@
         ],
         "title": "SkillCatalogResponse"
       },
+      "SkillComponent": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "title": "Id"
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Path"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 256,
+            "title": "Name",
+            "default": ""
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 4096,
+            "title": "Description",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "path"
+        ],
+        "title": "SkillComponent"
+      },
       "SkillSourceFileResponse": {
         "properties": {
           "skill_id": {
@@ -55653,6 +57453,29 @@
           "file_name"
         ],
         "title": "SkillSourceFileResponse"
+      },
+      "SkillView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description"
+        ],
+        "title": "SkillView"
       },
       "StoreCredentialRequest": {
         "properties": {
@@ -55949,6 +57772,24 @@
         "type": "object",
         "title": "SubscriptionMetadataPatch"
       },
+      "SubscriptionOccurrenceBindingResponse": {
+        "properties": {
+          "occurrence_key": {
+            "type": "string",
+            "title": "Occurrence Key"
+          },
+          "transaction_id": {
+            "type": "string",
+            "title": "Transaction Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "occurrence_key",
+          "transaction_id"
+        ],
+        "title": "SubscriptionOccurrenceBindingResponse"
+      },
       "SubscriptionOccurrenceListResponse": {
         "properties": {
           "items": {
@@ -56051,6 +57892,33 @@
           "tags"
         ],
         "title": "SubscriptionOccurrenceResponse"
+      },
+      "SubscriptionPauseIntervalResponse": {
+        "properties": {
+          "paused_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Paused From"
+          },
+          "resumed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resumed On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "paused_from",
+          "resumed_on"
+        ],
+        "title": "SubscriptionPauseIntervalResponse"
       },
       "SubscriptionRecurringReviewDetails": {
         "properties": {
@@ -56173,11 +58041,11 @@
             "title": "Currency"
           },
           "schedule": {
-            "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"
+            "$ref": "#/components/schemas/SubscriptionScheduleRevisionResponse"
           },
           "schedule_revisions": {
             "items": {
-              "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"
+              "$ref": "#/components/schemas/SubscriptionScheduleRevisionResponse"
             },
             "type": "array",
             "title": "Schedule Revisions"
@@ -56221,14 +58089,14 @@
           },
           "occurrence_bindings": {
             "items": {
-              "$ref": "#/components/schemas/vestry__presentation__schemas__subscriptions__SubscriptionOccurrenceBindingResponse"
+              "$ref": "#/components/schemas/SubscriptionOccurrenceBindingResponse"
             },
             "type": "array",
             "title": "Occurrence Bindings"
           },
           "pause_intervals": {
             "items": {
-              "$ref": "#/components/schemas/vestry__presentation__schemas__subscriptions__SubscriptionPauseIntervalResponse"
+              "$ref": "#/components/schemas/SubscriptionPauseIntervalResponse"
             },
             "type": "array",
             "title": "Pause Intervals"
@@ -56339,6 +58207,60 @@
           "timezone"
         ],
         "title": "SubscriptionScheduleInput"
+      },
+      "SubscriptionScheduleRevisionResponse": {
+        "properties": {
+          "revision_id": {
+            "type": "string",
+            "title": "Revision Id"
+          },
+          "frequency": {
+            "type": "string",
+            "enum": [
+              "weekly",
+              "monthly",
+              "quarterly",
+              "yearly"
+            ],
+            "title": "Frequency"
+          },
+          "effective_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective From"
+          },
+          "effective_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Until"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "subscription_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Subscription Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision_id",
+          "frequency",
+          "effective_from",
+          "effective_until",
+          "timezone",
+          "subscription_date"
+        ],
+        "title": "SubscriptionScheduleRevisionResponse"
       },
       "SubscriptionUpdateRequest": {
         "properties": {
@@ -56929,6 +58851,35 @@
         ],
         "title": "ToolExecuteResponse",
         "description": "Read-only tool playground execution response."
+      },
+      "ToolPreference": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "approval_mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "prompt",
+                  "writes",
+                  "approve"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Mode"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ToolPreference"
       },
       "ToolProofStatus": {
         "properties": {
@@ -59328,6 +61279,85 @@
         "title": "UnresolvedDerivationObservation",
         "description": "Exact expression whose inputs are not yet attributable evidence."
       },
+      "UpdateConnectionRequest": {
+        "properties": {
+          "expected_installation_generation": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Installation Generation"
+          },
+          "config": {
+            "$ref": "#/components/schemas/ConnectorSpec"
+          },
+          "account_label": {
+            "type": "string",
+            "maxLength": 256,
+            "title": "Account Label",
+            "default": ""
+          },
+          "access_token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16384,
+                "minLength": 1,
+                "format": "password",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Access Token"
+          },
+          "approval_mode": {
+            "type": "string",
+            "enum": [
+              "prompt",
+              "writes",
+              "approve"
+            ],
+            "title": "Approval Mode",
+            "default": "prompt"
+          },
+          "tool_policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapabilityPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "action": {
+            "type": "string",
+            "const": "update",
+            "title": "Action"
+          },
+          "connection_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Connection Id"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_installation_generation",
+          "config",
+          "action",
+          "connection_id",
+          "expected_revision"
+        ],
+        "title": "UpdateConnectionRequest"
+      },
       "UpdateMappingAction": {
         "properties": {
           "kind": {
@@ -59535,6 +61565,13 @@
           "type": {
             "type": "string",
             "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
           }
         },
         "type": "object",
@@ -60247,134 +62284,6 @@
           "body"
         ],
         "title": "WikiWrite"
-      },
-      "vestry__plugins__messages__policy__ToolPreference": {
-        "properties": {
-          "enabled": {
-            "type": "boolean",
-            "title": "Enabled",
-            "default": true
-          },
-          "approval_mode": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "auto",
-                  "prompt",
-                  "writes",
-                  "approve"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Approval Mode"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "ToolPreference"
-      },
-      "vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse": {
-        "properties": {
-          "revision_id": {
-            "type": "string",
-            "title": "Revision Id"
-          },
-          "frequency": {
-            "type": "string",
-            "enum": [
-              "weekly",
-              "monthly",
-              "quarterly",
-              "yearly"
-            ],
-            "title": "Frequency"
-          },
-          "effective_from": {
-            "type": "string",
-            "format": "date",
-            "title": "Effective From"
-          },
-          "effective_until": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Effective Until"
-          },
-          "timezone": {
-            "type": "string",
-            "title": "Timezone"
-          },
-          "subscription_date": {
-            "type": "string",
-            "format": "date",
-            "title": "Subscription Date"
-          }
-        },
-        "type": "object",
-        "required": [
-          "revision_id",
-          "frequency",
-          "effective_from",
-          "effective_until",
-          "timezone",
-          "subscription_date"
-        ],
-        "title": "SubscriptionScheduleRevisionResponse"
-      },
-      "vestry__presentation__schemas__subscriptions__SubscriptionOccurrenceBindingResponse": {
-        "properties": {
-          "occurrence_key": {
-            "type": "string",
-            "title": "Occurrence Key"
-          },
-          "transaction_id": {
-            "type": "string",
-            "title": "Transaction Id"
-          }
-        },
-        "type": "object",
-        "required": [
-          "occurrence_key",
-          "transaction_id"
-        ],
-        "title": "SubscriptionOccurrenceBindingResponse"
-      },
-      "vestry__presentation__schemas__subscriptions__SubscriptionPauseIntervalResponse": {
-        "properties": {
-          "paused_from": {
-            "type": "string",
-            "format": "date",
-            "title": "Paused From"
-          },
-          "resumed_on": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Resumed On"
-          }
-        },
-        "type": "object",
-        "required": [
-          "paused_from",
-          "resumed_on"
-        ],
-        "title": "SubscriptionPauseIntervalResponse"
       }
     }
   }

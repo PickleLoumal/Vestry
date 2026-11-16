@@ -75,12 +75,12 @@ def _sanitize_chat_mentions(
             "label_snapshot": label_snapshot,
         }
         if mention_type == "plugin":
-            skill_name = _normalize_optional_str(raw.get("skill_name"))
+            skill_ids = _coerce_string_tuple(raw.get("skill_ids"))
             plugin_namespace = _normalize_optional_str(raw.get("plugin_namespace"))
-            if skill_name is None and plugin_namespace is None:
+            if not skill_ids and plugin_namespace is None:
                 continue
-            if skill_name:
-                mention["skill_name"] = skill_name
+            if skill_ids:
+                mention["skill_ids"] = list(skill_ids)
             if plugin_namespace:
                 mention["plugin_namespace"] = plugin_namespace
             out.append(mention)
@@ -729,8 +729,16 @@ class TurnContextSnapshot:
         model_preferences: Any | None = None,
         provider_credentials: Mapping[str, str] | None = None,
     ) -> Iterator[None]:
+        from vestry.plugins.platform.runtime import get_plugin_platform
         from vestry.runtime.model_routing import preferences_scope
         from vestry.runtime.provider_credentials import provider_credentials_scope
+        from vestry.runtime.skills.registry import get_skill_registry
+
+        skill_registry = get_plugin_platform().skill_registry(
+            self.actor or "anonymous",
+            get_skill_registry(builtin_only=True),
+            scope_id=self.active_ledger_id or "personal",
+        )
 
         with (
             set_runtime_identity(
@@ -762,6 +770,7 @@ class TurnContextSnapshot:
             skill_invocation_scope(
                 actor=self.actor or "anonymous",
                 allowed_skill_ids=self.allowed_skill_ids_for_turn(),
+                registry=skill_registry,
             ),
             preferences_scope(model_preferences),
             provider_credentials_scope(provider_credentials or {}),

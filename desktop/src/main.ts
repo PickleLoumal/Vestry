@@ -3,7 +3,7 @@ import { waitForHealth } from './health'
 import { startRendererServer } from './renderer-server'
 import { installRendererRecovery } from './renderer-recovery'
 import { randomBytes } from 'node:crypto'
-import { chatGPTCredentialKey, gmailCredentialKey } from './chatgpt-keystore'
+import { chatGPTCredentialKey, applicationCredentialKey } from './credential-keystore'
 import type { DesktopBackupStatus, DesktopBackupStage } from '../../packages/runtime-contracts/src/desktop-backup'
 import { confirmUpdateBoot } from './update-journal'
 import { parseUpdatePreferences, readUpdatePreferences, writeUpdatePreferences } from './update-preferences'
@@ -253,7 +253,7 @@ let menuBarTray: Tray | null = null
 let menuBarSnapshot: MenuBarSnapshot = EMPTY_MENU_BAR_SNAPSHOT
 let sidecar: SidecarManager | null = null
 let chatgptWrappingKey = ''
-let gmailWrappingKey = ''
+let applicationWrappingKey = ''
 let backendAdmission: Promise<SidecarStatus> | undefined
 let rendererServer: Awaited<ReturnType<typeof startRendererServer>> | undefined
 let pendingNavigationPath: string | null = null
@@ -1011,7 +1011,7 @@ function sidecarEnvironment(): Record<string, string | undefined> {
   const devOrigin = originOf(getDevRendererUrl() ?? '')
   return {
     VESTRY_CHATGPT_CREDENTIAL_KEY: chatgptWrappingKey,
-    VESTRY_GMAIL_CREDENTIAL_KEY: gmailWrappingKey,
+    VESTRY_CREDENTIAL_KEY: applicationWrappingKey,
     VESTRY_GMAIL_OAUTH_CLIENT_ID: appConfig.gmail?.clientId ?? process.env.VESTRY_GMAIL_OAUTH_CLIENT_ID,
     VESTRY_GMAIL_OAUTH_CLIENT_SECRET: appConfig.gmail?.clientSecret ?? process.env.VESTRY_GMAIL_OAUTH_CLIENT_SECRET,
     VESTRY_DESKTOP_BUILD_ID: app.isPackaged ? app.getVersion() : 'dev',
@@ -1281,7 +1281,7 @@ async function boot(): Promise<void> {
     : path.join(app.getPath('appData'), app.isPackaged ? 'Vestry' : 'Vestry-Dev')
   desktopStartupToken = ensureDesktopStartupToken(dataHome)
   chatgptWrappingKey = chatGPTCredentialKey(dataHome)
-  gmailWrappingKey = gmailCredentialKey(dataHome)
+  applicationWrappingKey = applicationCredentialKey(dataHome)
   const backendLogFile = path.join(app.getPath('logs'), 'vestry-backend.log')
   const preferredApiPort = app.isPackaged
     ? await resolvePackagedApiPort(dataHome, backendLogFile)

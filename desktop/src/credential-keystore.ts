@@ -4,12 +4,14 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 
 // Main process only. This wrapping key is deliberately excluded from portable
-// backups and from renderer IPC. The database contains only AES-GCM ciphertext.
+// backups and from renderer IPC. Credential records contain only AES-GCM ciphertext.
 export function chatGPTCredentialKey(dataHome: string): string {
   return credentialKey(dataHome, 'chatgpt_credential_key.enc')
 }
 
-export function gmailCredentialKey(dataHome: string): string {
+export function applicationCredentialKey(dataHome: string): string {
+  // This OS-protected slot already wraps installed account credentials. Its
+  // filename is a persistent identity; changing it would replace their key.
   return credentialKey(dataHome, 'gmail_credential_key.enc')
 }
 

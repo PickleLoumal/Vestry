@@ -531,6 +531,7 @@ class ChatSuggestionService:
             ):
                 try:
                     from vestry.infrastructure.ai_usage import ai_usage_scope
+                    from vestry.plugins.platform.runtime import get_plugin_platform
                     from vestry.presentation.dependencies.providers import (
                         get_analysis_workspace_service,
                         prepare_execution_runtime,
@@ -547,6 +548,7 @@ class ChatSuggestionService:
                     from vestry.runtime.provider_credentials import (
                         load_actor_provider_credentials,
                     )
+                    from vestry.runtime.skills.registry import get_skill_registry
 
                     # Start research with clean scratch files.
                     session_id = f"chat-suggestions:{actor}:{path}"
@@ -596,6 +598,11 @@ class ChatSuggestionService:
                         },
                     )
                     snapshot = TurnContextSnapshot.from_turn_request(request)
+                    await get_plugin_platform().prepare_skills(
+                        snapshot.actor or "anonymous",
+                        get_skill_registry(builtin_only=True),
+                        scope_id=snapshot.active_ledger_id or "personal",
+                    )
                     with (
                         snapshot.install_runtime_scopes(
                             model_preferences=prefs, provider_credentials=credentials
@@ -673,6 +680,7 @@ class ChatSuggestionService:
             extract_response_delta_text,
         )
         from vestry.infrastructure.clients.responses_types import ResponseCompleted
+        from vestry.plugins.platform.runtime import get_plugin_platform
         from vestry.presentation.dependencies.providers import get_provider_registry
         from vestry.runtime.loop.context import TurnContextSnapshot
         from vestry.runtime.loop.models import TurnRequest
@@ -682,6 +690,7 @@ class ChatSuggestionService:
             resolve_provider_client,
         )
         from vestry.runtime.provider_credentials import load_actor_provider_credentials
+        from vestry.runtime.skills.registry import get_skill_registry
 
         binding = resolve(ModelSlot.CHAT_SUGGESTIONS, prefs=prefs)
         credentials = await load_actor_provider_credentials(actor)
@@ -700,6 +709,11 @@ class ChatSuggestionService:
             },
         )
         snapshot = TurnContextSnapshot.from_turn_request(request)
+        await get_plugin_platform().prepare_skills(
+            snapshot.actor or "anonymous",
+            get_skill_registry(builtin_only=True),
+            scope_id=snapshot.active_ledger_id or "personal",
+        )
         with (
             snapshot.install_runtime_scopes(
                 model_preferences=prefs, provider_credentials=credentials

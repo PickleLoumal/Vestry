@@ -58,13 +58,40 @@ def test_registry_refresh_rejects_corruption_and_recovers(tmp_path, monkeypatch)
     try:
         assert registry_module.get_skill_registry().get("demo") is not None
         _write_skill(tmp_path, "demo", extra="enabled_by_default: true\n")
+        # Production lookups reuse a bounded-TTL snapshot. Explicit refresh
+        # represents installation/development change notification.
+        with pytest.raises(ValueError, match="enabled_by_default"):
+            registry_module.get_skill_registry(refresh=True)
+        # A known-broken refresh must not fall back to the previously valid
+        # snapshot for the rest of the TTL.
         with pytest.raises(ValueError, match="enabled_by_default"):
             registry_module.get_skill_registry()
         _write_skill(tmp_path, "demo")
         assert registry_module.get_skill_registry().get("demo") is not None
         path.unlink()
         with pytest.raises(ValueError, match=r"SKILL\.md"):
+            registry_module.get_skill_registry(refresh=True)
+    finally:
+        registry_module.clear_skill_registry_cache()
+
+
+def test_registry_ttl_refresh_fails_closed_and_recovers(tmp_path, monkeypatch):
+    _write_skill(tmp_path, "demo")
+    monkeypatch.setattr(loader, "_LIBRARY_ROOT", tmp_path)
+    clock = [100.0]
+    monkeypatch.setattr(registry_module, "monotonic", lambda: clock[0])
+    registry_module.clear_skill_registry_cache()
+    try:
+        registry = registry_module.get_skill_registry()
+        _write_skill(tmp_path, "demo", extra="enabled_by_default: true\n")
+        assert registry_module.get_skill_registry() is registry
+        clock[0] += registry_module.SKILL_REGISTRY_RECHECK_SECONDS
+        with pytest.raises(ValueError, match="enabled_by_default"):
             registry_module.get_skill_registry()
+        with pytest.raises(ValueError, match="enabled_by_default"):
+            registry_module.get_skill_registry()
+        _write_skill(tmp_path, "demo")
+        assert registry_module.get_skill_registry().get("demo") is not None
     finally:
         registry_module.clear_skill_registry_cache()
 

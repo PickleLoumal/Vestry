@@ -103,8 +103,16 @@ function chatLocationPrefill(search: string) {
 }
 
 function chatLocationPrefillMentions(search: string): ChatMention[] {
-  const plugin = getVestryPlugin(new URLSearchParams(search).get('plugin') ?? undefined)
-  return plugin ? [mentionFromPlugin(plugin)] : []
+  const params = new URLSearchParams(search)
+  const id = params.get('plugin') ?? ''
+  const plugin = getVestryPlugin(id)
+  if (plugin) return [mentionFromPlugin(plugin)]
+  // Server resolves this actor-owned installation to canonical metadata. The
+  // URL supplies a display snapshot only, never tools or execution authority.
+  if (/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id)) {
+    return [{ type: 'plugin', id, label_snapshot: (params.get('pluginName') || id).slice(0, 256) }]
+  }
+  return []
 }
 
 export function chatLocationSessionId(search: string) {

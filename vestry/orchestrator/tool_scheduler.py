@@ -44,6 +44,7 @@ from vestry.orchestrator.tool_runtime_context import (
     set_active_tool_runtime_state,
 )
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+from vestry.runtime.durable_intent import stable_payload_sha256
 
 logger = get_logger(__name__)
 
@@ -764,19 +765,6 @@ class ToolSchedulerV2:
                 **_tool_code_location(raw_result.call.handler),
                 exc_info=(type(exc), exc, exc.__traceback__) if exc else None,
             )
-        if (
-            isinstance(canonical_output, Mapping)
-            and canonical_output.get("error") is True
-            and canonical_output.get("retryable") is False
-        ):
-            self._tool_runtime_state.record_nonretryable_tool_failure(
-                tool_name=raw_result.call.effective_tool_name,
-                error_code=str(
-                    canonical_output.get("error_code")
-                    or outcome.error_code
-                    or "tool_reported_failure"
-                ),
-            )
         if self._record_discovery_grants is not None:
             self._record_discovery_grants(raw_result.call, outcome)
 
@@ -997,16 +985,23 @@ class ToolSchedulerV2:
     ) -> _RawToolExecution:
         started_at = time.perf_counter()
         effective_arguments = dict(call.arguments)
-
-        prior_error_code = self._tool_runtime_state.nonretryable_failure_for(
-            call.effective_tool_name
+        operation_key = _operation_key(call)
+        scope: Literal["operation", "tool"] = "operation"
+        prior_error_code = self._tool_runtime_state.uncertain_tool_operations.get(
+            operation_key
         )
+        if prior_error_code is None:
+            scope = "tool"
+            prior_error_code = self._tool_runtime_state.nonretryable_failure_for(
+                call.effective_tool_name
+            )
         if prior_error_code is not None:
             return _RawToolExecution(
                 call=call,
                 outcome=ToolOutcome.nonretryable_retry_blocked(
                     tool_name=call.effective_tool_name,
                     prior_error_code=prior_error_code,
+                    scope=scope,
                 ),
                 duration_ms=0,
                 execution_group=execution_group,
@@ -1087,6 +1082,18 @@ class ToolSchedulerV2:
                     execution_mode=_execution_mode(call),
                 )
 
+        barrier_scope = outcome.retry_barrier_scope
+        if barrier_scope is not None:
+            assert outcome.error_code is not None
+            if barrier_scope == "operation":
+                self._tool_runtime_state.record_uncertain_operation(
+                    operation_key, outcome.error_code
+                )
+            else:
+                self._tool_runtime_state.record_nonretryable_tool_failure(
+                    tool_name=call.effective_tool_name,
+                    error_code=outcome.error_code,
+                )
         duration_ms = int((time.perf_counter() - started_at) * 1000)
         return _RawToolExecution(
             call=call,
@@ -1152,6 +1159,13 @@ def _is_proposal_call(call: BufferedToolCall) -> bool:
 
 
 def _claims_conflict(left: BufferedToolCall, right: BufferedToolCall) -> bool:
+    if (
+        _execution_mode(left) is not ExecutionMode.READ
+        and left.effective_tool_name == right.effective_tool_name
+        and left.arguments == right.arguments
+    ):
+        # A second identical write must observe the first call's certainty.
+        return True
     for left_claim in left.resource_claims:
         for right_claim in right.resource_claims:
             if left_claim.resource_type != right_claim.resource_type:
@@ -1166,6 +1180,12 @@ def _claims_conflict(left: BufferedToolCall, right: BufferedToolCall) -> bool:
             ):
                 return True
     return False
+
+
+def _operation_key(call: BufferedToolCall) -> str:
+    # MCP wire names incorporate the canonical capability and connection.
+    # Exclude provider turn/call IDs: they change when the model retries.
+    return f"{call.effective_tool_name}:{stable_payload_sha256(call.arguments)}"
 
 
 def _interrupt_behavior(call: BufferedToolCall) -> Literal["cancel", "block"]:

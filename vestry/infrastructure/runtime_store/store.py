@@ -813,6 +813,17 @@ class RuntimeStore:
                 user_id, session_id, run_id, tool_name, semantic_key
             )
         """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_intent_tool_execution_unresolved_operation
+            ON rag_intent_tool_executions (
+                user_id, session_id, run_id, tool_name, arguments_hash
+            )
+            WHERE execution_mode <> 'read'
+              AND (
+                  status IN ('executing', 'uncertain')
+                  OR output->>'side_effect_state' = 'uncertain'
+              )
+        """)
 
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS rag_intent_tool_execution_attempts (

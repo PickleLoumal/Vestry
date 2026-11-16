@@ -2863,8 +2863,15 @@ class AgentTurnExecutor:
                     if tool.catalog.namespace == "memories"
                 ),
             )
-        tool_registry = compile_tool_snapshot_for_turn(
+        from vestry.plugins.platform.runtime import get_plugin_platform
+
+        actor_tool_registry = await get_plugin_platform().extend_snapshot(
             self._tool_registry,
+            turn_context.actor or turn_context.user_id or "anonymous",
+            scope_id=turn_context.active_ledger_id or "personal",
+        )
+        tool_registry = compile_tool_snapshot_for_turn(
+            actor_tool_registry,
             request_metadata=turn_context.to_metadata(),
             request_ctx=request_tool_pool,
         )
@@ -2879,7 +2886,7 @@ class AgentTurnExecutor:
                 enabled_tool_names=frozenset(admitted_tool_names),
             )
             tool_registry = compile_tool_snapshot_for_turn(
-                self._tool_registry,
+                actor_tool_registry,
                 request_metadata=turn_context.to_metadata(),
                 request_ctx=request_tool_pool,
             )
@@ -3349,7 +3356,9 @@ class AgentTurnExecutor:
 
         source_snapshot_tasks: ToolResultProofTaskRegistry = {}
         runtime_handlers = build_runtime_tool_handlers(
-            custom_tool_handlers=dict(tool_registry.handlers),
+            custom_tool_handlers=tool_registry.registry.handlers,
+            registry=tool_registry.registry,
+            request_ctx=tool_registry.request,
             attribution_run=attribution_run,
             tool_defs=tool_registry.tool_defs,
             intent_store=checkpoint_store,

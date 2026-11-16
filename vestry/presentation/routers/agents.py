@@ -1142,7 +1142,7 @@ async def _resolve_chat_mentions(
     resolved: list[dict[str, Any]] = []
     for mention_type, mention_id in requested:
         if mention_type == "plugin":
-            definition = get_plugin_mention(mention_id)
+            definition = get_plugin_mention(mention_id, actor=actor)
             if definition is None:
                 raise _WsRequestError(
                     code=-32602,
@@ -1154,7 +1154,7 @@ async def _resolve_chat_mentions(
                     "type": "plugin",
                     "id": definition.plugin_id,
                     "label_snapshot": definition.label,
-                    "skill_name": definition.skill_name,
+                    "skill_ids": list(definition.skill_ids),
                     "plugin_namespace": definition.plugin_namespace,
                 }
             )

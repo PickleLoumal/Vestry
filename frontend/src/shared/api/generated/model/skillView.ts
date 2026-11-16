@@ -6,7 +6,8 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export interface VestryPresentationSchemasSubscriptionsSubscriptionPauseIntervalResponse {
-  paused_from: string
-  resumed_on: string | null
+export interface SkillView {
+  id: string
+  name: string
+  description: string
 }

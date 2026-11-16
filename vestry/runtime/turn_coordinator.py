@@ -74,6 +74,7 @@ from vestry.orchestrator.tool_scheduler import (
     SchedulerToolStart,
     ToolSchedulerV2,
 )
+from vestry.plugins.platform import runtime as plugin_runtime
 from vestry.runtime import (
     ArtifactEvent,
     ArtifactPayload,
@@ -135,6 +136,7 @@ from vestry.runtime.provider_credentials import (
 from vestry.runtime.provider_transport import responses_transport_scope
 from vestry.runtime.providers.contracts import ProviderName
 from vestry.runtime.run_usage import run_usage_registry
+from vestry.runtime.skills.registry import get_skill_registry
 
 if TYPE_CHECKING:
     from vestry.runtime.loop.engine import VestryLoop
@@ -895,6 +897,11 @@ class TurnCoordinator:
                         (time.monotonic_ns() - preparation_started_at_ns) // 1_000_000,
                     ),
                 )
+                await plugin_runtime.get_plugin_platform().prepare_skills(
+                    turn_context.actor or "anonymous",
+                    get_skill_registry(builtin_only=True),
+                    scope_id=turn_context.active_ledger_id or "personal",
+                )
                 with turn_context.install_runtime_scopes(
                     model_preferences=model_preferences,
                     provider_credentials=provider_credentials,
@@ -1219,7 +1226,7 @@ class TurnCoordinator:
             extra_metadata=resume_metadata,
         )
         request_metadata = turn_context.to_metadata()
-        tool_registry = self._tool_registry_for_turn(
+        tool_registry = await self._tool_registry_for_turn(
             turn_context,
             request_metadata,
             request_ctx=tool_pool_request_from_payload(pending.tool_pool_request),
@@ -1356,7 +1363,12 @@ class TurnCoordinator:
 
             resumed_batch: _ResumedToolCallCompleted | None = None
             if execute_current or pending.deferred_calls:
-                async for tool_update in self._execute_resumed_tool_call(
+                await plugin_runtime.get_plugin_platform().prepare_skills(
+                    turn_context.actor or "anonymous",
+                    get_skill_registry(builtin_only=True),
+                    scope_id=turn_context.active_ledger_id or "personal",
+                )
+                tool_updates = self._execute_resumed_tool_call(
                     pending=pending,
                     tool_registry=tool_registry,
                     tool_runtime_state=tool_runtime_state,
@@ -1370,16 +1382,36 @@ class TurnCoordinator:
                     intent_run_id=run_id,
                     intent_lease_id=_intent_lease_id,
                     snapshot_ledger_id=turn_context.active_ledger_id,
-                ):
-                    if isinstance(tool_update, _ResumedToolCallCompleted):
-                        resumed_batch = tool_update
-                        prepared_outputs.extend(
-                            dict(output) for output in tool_update.pending_tool_outputs
-                        )
-                        continue
-                    queued_tool_event = await emitter.queue.get()
-                    assert queued_tool_event is tool_update
-                    yield tool_update
+                )
+                try:
+                    while True:
+                        # Install the actor's plugin skills for both permission
+                        # preparation and scheduler task creation. Exit before
+                        # yielding: consumers may advance the stream in another
+                        # task, where ContextVar tokens cannot be reset.
+                        with turn_context.install_runtime_scopes(
+                            model_preferences=model_preferences,
+                            provider_credentials=provider_credentials,
+                        ):
+                            tool_update = await anext(tool_updates, None)
+                        if tool_update is None:
+                            break
+                        if isinstance(tool_update, _ResumedToolCallCompleted):
+                            resumed_batch = tool_update
+                            prepared_outputs.extend(
+                                dict(output)
+                                for output in tool_update.pending_tool_outputs
+                            )
+                            continue
+                        queued_tool_event = await emitter.queue.get()
+                        assert queued_tool_event is tool_update
+                        yield tool_update
+                finally:
+                    with turn_context.install_runtime_scopes(
+                        model_preferences=model_preferences,
+                        provider_credentials=provider_credentials,
+                    ):
+                        await tool_updates.aclose()
 
             attribution_snapshot = attribution_run.freeze()
             loop_state = _loop_state_with_tool_outputs(
@@ -1553,6 +1585,11 @@ class TurnCoordinator:
             request = resumed_context.to_turn_request()
             completed_event: RunCompletedEvent | None = None
 
+            await plugin_runtime.get_plugin_platform().prepare_skills(
+                resumed_context.actor or "anonymous",
+                get_skill_registry(builtin_only=True),
+                scope_id=resumed_context.active_ledger_id or "personal",
+            )
             with resumed_context.install_runtime_scopes(
                 model_preferences=model_preferences,
                 provider_credentials=provider_credentials,
@@ -1721,7 +1758,7 @@ class TurnCoordinator:
             assert queued_failure is failure_event
             yield failure_event
 
-    def _tool_registry_for_turn(
+    async def _tool_registry_for_turn(
         self,
         turn_context: TurnContextSnapshot,
         request_metadata: Mapping[str, Any],
@@ -1736,8 +1773,13 @@ class TurnCoordinator:
             )
         from vestry.runtime.loop.execution import compile_tool_snapshot_for_turn
 
-        return compile_tool_snapshot_for_turn(
+        snapshot = await plugin_runtime.get_plugin_platform().extend_snapshot(
             self._tool_registry_factory(request_ctx),
+            turn_context.actor or turn_context.user_id or "anonymous",
+            scope_id=turn_context.active_ledger_id or "personal",
+        )
+        return compile_tool_snapshot_for_turn(
+            snapshot,
             request_metadata=request_metadata,
             request_ctx=request_ctx,
         )
@@ -1786,7 +1828,9 @@ class TurnCoordinator:
             )
 
         runtime_handlers = build_runtime_tool_handlers(
-            custom_tool_handlers=dict(tool_registry.handlers),
+            custom_tool_handlers=tool_registry.registry.handlers,
+            registry=tool_registry.registry,
+            request_ctx=tool_registry.request,
             attribution_run=attribution_run,
             tool_defs=tool_registry.tool_defs,
             intent_store=self._intent_store,
@@ -1853,7 +1897,14 @@ class TurnCoordinator:
             raw_arguments=pending.raw_arguments,
         )
         calls: list[BufferedToolCall] = [call] if execute_current else []
-        policy_engine = build_default_tool_policy_engine()
+        from vestry.orchestrator.tool_policy import AutomationToolPolicyEngine
+
+        policy_engine = (
+            AutomationToolPolicyEngine()
+            if tool_registry.request.automation_id is not None
+            or tool_registry.request.mode == "automation"
+            else build_default_tool_policy_engine()
+        )
         request_ctx = tool_registry.request
         for deferred in pending.deferred_calls:
             deferred_handler = runtime_handlers.get(deferred.effective_tool_name)

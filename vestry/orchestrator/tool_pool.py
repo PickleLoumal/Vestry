@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable, Mapping
+from collections import OrderedDict
+from collections.abc import Iterable, Mapping, Reversible
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
+from itertools import chain
+from threading import Lock
 from types import MappingProxyType
 from typing import Any, cast
 
@@ -13,6 +16,7 @@ from jsonschema.exceptions import SchemaError
 from vestry.orchestrator.schema_validation import check_tool_schema
 from vestry.orchestrator.tool_contract import (
     ExecutionMode,
+    LazyToolHandlerBindings,
     ToolDef,
     ToolHandler,
     is_runtime_tool_handler_wrapper,
@@ -28,6 +32,8 @@ from vestry.runtime.provider_tool_projection import (
 
 _SEARCH_PROTOCOL_TOOL_NAMES = frozenset({"tool_search"})
 _MODEL_AUTHORED_AUTOMATION_FINALIZER = "automation_finalize"
+MAX_ACTIVE_SEARCHABLE_TOOLS = 64
+MAX_ACTIVE_SEARCHABLE_SCHEMA_BYTES = 128 * 1024
 
 
 @lru_cache(maxsize=512)
@@ -47,25 +53,15 @@ def _validate_json_schema(schema: dict[str, Any]) -> None:
 
 
 def _catalog_revision(tool_defs: tuple[ToolDef, ...]) -> str:
-    manifest = [
-        {
-            "tool_ref": tool_def.tool_ref,
-            "schema_digest": tool_def.schema_digest,
-            "contract_digest": tool_def.contract_digest,
-            "exposure": tool_def.catalog.exposure,
-            "namespace": tool_def.catalog.namespace,
-            "provider_compatibility": tool_def.catalog.provider_compatibility,
-            "permission_class": tool_def.catalog.permission_class,
-            "readiness": tool_def.catalog.readiness,
-        }
-        for tool_def in sorted(tool_defs, key=lambda item: item.tool_ref)
-    ]
-    encoded = json.dumps(
-        manifest,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-    return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
+    # Each frozen contract already covers its schema and discovery metadata.
+    # Frame individual identities to avoid allocating a catalog-sized JSON blob.
+    digest = hashlib.sha256()
+    for tool_def in sorted(tool_defs, key=lambda item: item.tool_ref):
+        reference = tool_def.tool_ref.encode("utf-8")
+        digest.update(len(reference).to_bytes(8, "big"))
+        digest.update(reference)
+        digest.update(tool_def.contract_digest.encode("ascii"))
+    return f"sha256:{digest.hexdigest()}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +145,21 @@ class ToolRegistry:
         compare=False,
     )
 
+    _search_index: Any = field(default=None, init=False, repr=False, compare=False)
+    _provider_declarations: Any = field(
+        default_factory=OrderedDict, init=False, repr=False, compare=False
+    )
+    _validated: bool = field(default=False, init=False, repr=False, compare=False)
+    _validation_lock: Any = field(
+        default_factory=Lock, init=False, repr=False, compare=False
+    )
+    _handlers: Mapping[str, ToolHandler] = field(init=False, repr=False, compare=False)
+    _direct_defs: tuple[ToolDef, ...] = field(init=False, repr=False, compare=False)
+    _terminal_defs: tuple[ToolDef, ...] = field(init=False, repr=False, compare=False)
+    _required_snapshot_names: tuple[str, ...] = field(
+        init=False, repr=False, compare=False
+    )
+
     def __post_init__(self) -> None:
         frozen_tool_defs = tuple(
             tool_def.freeze_contract() for tool_def in self.tool_defs
@@ -179,6 +190,59 @@ class ToolRegistry:
                 by_name[alias] = tool_def
         object.__setattr__(self, "_by_name", MappingProxyType(by_name))
         object.__setattr__(self, "_by_ref", MappingProxyType(by_ref))
+        capability_ids: dict[str, list[ToolDef]] = {}
+        for tool_def in self.tool_defs:
+            if tool_def.catalog.capability_id:
+                capability_ids.setdefault(tool_def.catalog.capability_id, []).append(
+                    tool_def
+                )
+        for capability_id, versions in capability_ids.items():
+            existing = by_name.get(capability_id)
+            if existing is not None and (
+                len(versions) != 1 or existing is not versions[0]
+            ):
+                raise ValueError("capability identity collides with another tool")
+            # Multiple pinned versions are addressed by exact ref, never by
+            # silently choosing a version for an ambiguous unversioned id.
+            if len(versions) == 1:
+                by_name[capability_id] = versions[0]
+        object.__setattr__(
+            self,
+            "_handlers",
+            MappingProxyType(
+                {
+                    tool.name: handler
+                    for tool in self.tool_defs
+                    if (handler := tool.custom_handler) is not None
+                }
+            ),
+        )
+        object.__setattr__(
+            self,
+            "_direct_defs",
+            tuple(
+                tool for tool in self.tool_defs if tool.catalog.exposure != "searchable"
+            ),
+        )
+        object.__setattr__(
+            self,
+            "_terminal_defs",
+            tuple(
+                tool
+                for tool in self.tool_defs
+                if tool.results.automation_completion_resolver is not None
+            ),
+        )
+        object.__setattr__(
+            self,
+            "_required_snapshot_names",
+            tuple(
+                tool.name
+                for tool in self.tool_defs
+                if tool.custom_handler is not None
+                and tool.results.snapshot_policy.value == "required"
+            ),
+        )
         revision = _catalog_revision(self.tool_defs)
         object.__setattr__(self, "_catalog_revision", revision)
         discovery_defs = tuple(
@@ -196,6 +260,30 @@ class ToolRegistry:
             if len(discovery_defs) != len(self.tool_defs)
             else revision,
         )
+
+    def validate_contracts(self) -> None:
+        """Validate one immutable revision once; request admission stays live."""
+        if self._validated:
+            return
+        with self._validation_lock:
+            if not self._validated:
+                for tool in self.tool_defs:
+                    if not tool._execution_contract_validated:
+                        _validate_execution_contract(tool)
+                        object.__setattr__(tool, "_execution_contract_validated", True)
+                object.__setattr__(self, "_validated", True)
+
+    @property
+    def handlers(self) -> Mapping[str, ToolHandler]:
+        return self._handlers
+
+    @property
+    def definitions_by_name(self) -> Mapping[str, ToolDef]:
+        return self._by_name
+
+    @property
+    def required_snapshot_names(self) -> tuple[str, ...]:
+        return self._required_snapshot_names
 
     def get(self, name: str) -> ToolDef | None:
         return self._by_name.get(name)
@@ -272,60 +360,123 @@ class ToolExecutionSnapshot:
         return self.handlers.get(tool_def.name)
 
     def provider_tools(
-        self, discovered_refs: Iterable[str] = ()
+        self,
+        discovered_refs: Iterable[str] = (),
+        *,
+        pinned_refs: Iterable[str] = (),
+        max_active_tools: int = MAX_ACTIVE_SEARCHABLE_TOOLS,
+        max_schema_bytes: int = MAX_ACTIVE_SEARCHABLE_SCHEMA_BYTES,
     ) -> list[dict[str, Any]]:
+        """Expose a bounded recent working set, retaining all discovery history.
+
+        Removing a schema from this view does not delete its execution identity:
+        buffered calls and permission resumes continue to resolve their pinned
+        immutable contract. Explicit pins must fit or fail visibly.
+        """
+        if max_active_tools < 1 or max_schema_bytes < 1:
+            raise ValueError("active tool budgets must be positive")
         tools = [
             cast(dict[str, Any], thaw_json_value(tool)) for tool in self.rendered_tools
         ]
-        tools.extend(
-            tool_def.render_tool(self.request)
-            for tool_def in self._discovered_tool_defs(discovered_refs)
+        pins = tuple(dict.fromkeys(pinned_refs))
+        if len(pins) > max_active_tools:
+            raise ToolContractCompilationError(
+                "pinned capabilities exceed active schema budget"
+            )
+        recent_refs = reversed(
+            discovered_refs
+            if isinstance(discovered_refs, Reversible)
+            else tuple(discovered_refs)
         )
-        return tools
-
-    def _discovered_tool_defs(
-        self, discovered_refs: Iterable[str]
-    ) -> Iterable[ToolDef]:
-        for reference in discovered_refs:
+        selected: list[dict[str, Any]] = []
+        selected_bytes = 0
+        pin_set = frozenset(pins)
+        seen: set[str] = set()
+        for reference in chain(pins, recent_refs):
+            if len(selected) >= max_active_tools or len(seen) >= max_active_tools * 4:
+                break
+            if reference in seen:
+                continue
+            seen.add(reference)
             tool_def = self.registry.resolve_ref(reference)
-            if (
+            if not (
                 tool_def is not None
                 and tool_def.catalog.exposure == "searchable"
-                and tool_def.catalog.readiness == "ready"
-                and is_tool_admitted(
-                    tool_def,
-                    self.request,
-                    ignore_enabled_name_allowlist=(
-                        self.request.mode == "chat"
-                        and self.request.automation_id is None
-                    ),
-                )
+                and is_discoverable_tool_admitted(tool_def, self.request)
             ):
-                yield tool_def
+                if reference in pin_set:
+                    raise ToolContractCompilationError(
+                        "pinned capability is not admitted"
+                    )
+                continue
+            # Callable descriptions can depend on the request; only static
+            # descriptors are cached by provider in the immutable registry.
+            cacheable = (
+                isinstance(tool_def.description_builder, str) and not tool_def.is_native
+            )
+            cache_key = (
+                reference,
+                self.request.provider,
+                self.request.provider_tool_variant,
+            )
+            cache = self.registry._provider_declarations
+            cached = cache.get(cache_key) if cacheable else None
+            if cached is None:
+                declaration = tool_def.render_tool(self.request)
+                projected = project_provider_tools(
+                    self.request.provider,
+                    (declaration,),
+                    gemini_vertex=self.request.provider_tool_variant == "vertex",
+                )
+                if not projected.declarations:
+                    continue
+                size = len(
+                    json.dumps(
+                        projected.mutable_declarations(),
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ).encode("utf-8")
+                )
+                cached = (freeze_json_value(declaration), size)
+                if cacheable:
+                    cache[cache_key] = cached
+                    if len(cache) > MAX_ACTIVE_SEARCHABLE_TOOLS * 4:
+                        cache.popitem(last=False)
+            elif cacheable:
+                cache.move_to_end(cache_key)
+            declaration, size = cached
+            if (
+                len(selected) >= max_active_tools
+                or selected_bytes + size > max_schema_bytes
+            ):
+                if reference in pin_set:
+                    raise ToolContractCompilationError(
+                        "pinned capabilities exceed active schema budget"
+                    )
+                continue
+            selected.append(cast(dict[str, Any], thaw_json_value(declaration)))
+            selected_bytes += size
+        # Keep historical declaration order stable while choosing newest first.
+        tools.extend(reversed(selected))
+        return tools
 
     def prepared_provider_tools(
         self, discovered_refs: Iterable[str] = ()
     ) -> PreparedProviderTools:
-        discovered = tuple(self._discovered_tool_defs(discovered_refs))
+        # Selection and admission have one owner for budget and dispatch alike.
+        refs = tuple(discovered_refs)
         tools = self.rendered_tools
-        if discovered:
-            tools = (
-                *tools,
-                *(
-                    cast(
-                        Mapping[str, Any],
-                        freeze_json_value(tool.render_tool(self.request)),
-                    )
-                    for tool in discovered
-                ),
+        projection = ProviderToolProjection(self.wire_format, self.wire_tools)
+        if refs:
+            tools = tuple(
+                cast(Mapping[str, Any], freeze_json_value(tool))
+                for tool in self.provider_tools(refs)
             )
             projection = project_provider_tools(
                 self.request.provider,
                 tools,
                 gemini_vertex=self.request.provider_tool_variant == "vertex",
             )
-        else:
-            projection = ProviderToolProjection(self.wire_format, self.wire_tools)
         return PreparedProviderTools(
             self.request.provider,
             tools,
@@ -337,6 +488,11 @@ class ToolExecutionSnapshot:
         self,
         handlers: Mapping[str, ToolHandler],
     ) -> ToolExecutionSnapshot:
+        if (
+            isinstance(handlers, LazyToolHandlerBindings)
+            and handlers.origins is self.registry.handlers
+        ):
+            return replace(self, handlers=handlers)
         expected = frozenset(self.handlers)
         received = frozenset(handlers)
         if received != expected:
@@ -471,6 +627,17 @@ def _is_tool_enabled(tool_def: ToolDef, request: ToolPoolRequest) -> bool:
 
     # Searchable declarations join the provider view after discovery.
     return tool_def.catalog.exposure != "searchable"
+
+
+def is_discoverable_tool_admitted(tool_def: ToolDef, request: ToolPoolRequest) -> bool:
+    """Admission shared by capability retrieval and deferred declarations."""
+    return tool_def.catalog.readiness == "ready" and is_tool_admitted(
+        tool_def,
+        request,
+        ignore_enabled_name_allowlist=(
+            request.mode == "chat" and request.automation_id is None
+        ),
+    )
 
 
 def _contract_error(tool_def: ToolDef, message: str) -> ToolContractCompilationError:
@@ -807,9 +974,9 @@ def compile_tool_execution_snapshot(
 ) -> ToolExecutionSnapshot:
     resolved_request = request or ToolPoolRequest()
     if resolved_request.enabled_tool_names and any(
-        tool_def.catalog.exposure == "searchable"
-        and _matches_requested_name(tool_def, resolved_request.enabled_tool_names)
-        for tool_def in registry.tool_defs
+        (tool_def := registry.get(name) or registry.resolve_ref(name)) is not None
+        and tool_def.catalog.exposure == "searchable"
+        for name in resolved_request.enabled_tool_names
     ):
         resolved_request = replace(
             resolved_request,
@@ -822,14 +989,8 @@ def compile_tool_execution_snapshot(
         )
     selected_defs: list[ToolDef] = []
     rendered_tools: list[dict[str, Any]] = []
-    catalog_handlers = {
-        tool_def.name: handler
-        for tool_def in registry.tool_defs
-        if (handler := tool_def.custom_handler) is not None
-    }
-
-    for tool_def in registry.tool_defs:
-        _validate_execution_contract(tool_def)
+    catalog_handlers = registry.handlers
+    registry.validate_contracts()
 
     is_automation_request = (
         resolved_request.mode == "automation"
@@ -838,7 +999,7 @@ def compile_tool_execution_snapshot(
     terminal_tools = (
         tuple(
             tool_def
-            for tool_def in registry.tool_defs
+            for tool_def in registry._terminal_defs
             if tool_def.name != _MODEL_AUTHORED_AUTOMATION_FINALIZER
             and tool_def.results.automation_completion_resolver is not None
             and _is_tool_enabled(tool_def, resolved_request)
@@ -863,7 +1024,7 @@ def compile_tool_execution_snapshot(
             ),
         )
 
-    for tool_def in registry.tool_defs:
+    for tool_def in registry._direct_defs:
         if not _is_tool_enabled(tool_def, resolved_request):
             continue
 
@@ -962,7 +1123,7 @@ def compile_tool_execution_snapshot(
         rendered_tools=tuple(request_tools),
         wire_tools=projection.declarations,
         wire_format=projection.wire_format,
-        handlers=MappingProxyType(catalog_handlers),
+        handlers=catalog_handlers,
         snapshot_id=snapshot_id,
         resume_contract_id=resume_contract_id,
     )

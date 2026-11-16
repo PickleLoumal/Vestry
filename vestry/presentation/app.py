@@ -59,7 +59,6 @@ from vestry.presentation.routers import (
     csv_imports,
     financial_missions,
     gmail,
-    messages,
     goals,
     health,
     installments,
@@ -67,7 +66,9 @@ from vestry.presentation.routers import (
     ledgers,
     market,
     memory,
+    messages,
     onboarding,
+    plugins,
     provider_credentials,
     quant,
     search,
@@ -446,6 +447,7 @@ def create_app() -> FastAPI:
     app.include_router(chatgpt.router)
     app.include_router(gmail.router)
     app.include_router(messages.router)
+    app.include_router(plugins.router)
     app.include_router(csv_imports.router)
     app.include_router(landing.router, tags=["Landing"])
     app.include_router(landing.admin_router, tags=["Admin"])
@@ -494,6 +496,9 @@ def create_app() -> FastAPI:
             name="provider-transport-prewarm",
         )
         try:
+            from vestry.plugins.platform.runtime import get_plugin_platform
+
+            await get_plugin_platform().start()
             await initialize_ledger_engine()
             db_ok = await health_check_ledger_db()
             if not db_ok:
@@ -802,8 +807,9 @@ def create_app() -> FastAPI:
         app.state.startup_complete = False
         app.state.runtime_schema_ok = False
         logger.info("shutdown_cleanup_begin")
-        from vestry.runtime.chatgpt_auth import close_login_attempts
         from vestry.plugins.gmail.runtime import close_gmail_logins
+        from vestry.plugins.platform.runtime import close_plugin_platform
+        from vestry.runtime.chatgpt_auth import close_login_attempts
 
         async def close_resource(name, operation):
             try:
@@ -821,6 +827,7 @@ def create_app() -> FastAPI:
                 stop.set()
         await close_resource("chatgpt_logins", close_login_attempts)
         await close_resource("gmail_logins", close_gmail_logins)
+        await close_resource("plugin_platform", close_plugin_platform)
 
         # Signal every producer before awaiting any one of them. In particular,
         # Memory's periodic sleep must not consume the whole shutdown budget.

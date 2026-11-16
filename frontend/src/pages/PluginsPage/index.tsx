@@ -1,10 +1,9 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { PluginLogo } from '@/components/plugins/PluginLogo'
-import { GmailPluginActions } from './GmailPluginActions'
-import { MessagesPluginActions } from './MessagesPluginActions'
-import { PluginActionsMenu } from './PluginActionsMenu'
 import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
 import { VestrySearchInput } from '@/components/ui/VestrySearchInput'
+import { useUserAuth } from '@/contexts/UserAuthContext'
+import { userClient } from '@/lib/userClient'
 import {
   BubbleChatIcon,
   Knowledge02Icon,
@@ -12,9 +11,14 @@ import {
   Settings02Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { type ReactNode, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
+import { GenericPluginActions, InstallPlugin } from './GenericPluginActions'
+import { GmailPluginActions } from './GmailPluginActions'
+import { MessagesPluginActions } from './MessagesPluginActions'
+import { PluginActionsMenu } from './PluginActionsMenu'
 import { VESTRY_PLUGINS, type VestryPlugin, getVestryPlugin } from './catalog'
+import { PLUGIN_ROOT, type PlatformPlugin, pluginView, usePluginCatalog } from './platformApi'
 import './PluginsPage.css'
 
 const BUTTON_BASE =
@@ -28,6 +32,7 @@ function pluginPromptChatHref(plugin: VestryPlugin, prompt: string) {
     new: '1',
     prefill: `@${plugin.name} ${prompt}`,
     plugin: plugin.id,
+    pluginName: plugin.name,
   })
   return `/chat?${params.toString()}`
 }
@@ -52,17 +57,36 @@ function PluginActions({ compact = false, plugin }: { compact?: boolean; plugin:
 
   if (plugin.id === 'gmail') return <GmailPluginActions compact={compact} onTry={tryNow} />
   if (plugin.id === 'messages') return <MessagesPluginActions compact={compact} onTry={tryNow} />
+  if (plugin.installation)
+    return (
+      <GenericPluginActions
+        plugin={plugin.installation}
+        compact={compact}
+        onTry={tryNow}
+        onChanged={() => window.dispatchEvent(new Event('plugins:changed'))}
+      />
+    )
 
   const menu = (
     <PluginActionsMenu
       name={plugin.name}
       compact={compact}
-      actions={compact ? [
-        { label: 'Try now', icon: <HugeiconsIcon icon={BubbleChatIcon} size={16} strokeWidth={1.6} />, onSelect: tryNow },
-        { label: 'Manage', icon: <HugeiconsIcon icon={Settings02Icon} size={16} strokeWidth={1.6} />, onSelect: () => navigate(`/plugins/${plugin.id}`) },
-      ] : [
-        { label: 'Open in Vestry', onSelect: () => navigate(plugin.appHref) },
-      ]}
+      actions={
+        compact
+          ? [
+              {
+                label: 'Try now',
+                icon: <HugeiconsIcon icon={BubbleChatIcon} size={16} strokeWidth={1.6} />,
+                onSelect: tryNow,
+              },
+              {
+                label: 'Manage',
+                icon: <HugeiconsIcon icon={Settings02Icon} size={16} strokeWidth={1.6} />,
+                onSelect: () => navigate(`/plugins/${plugin.id}`),
+              },
+            ]
+          : [{ label: 'Open in Vestry', onSelect: () => navigate(plugin.appHref) }]
+      }
     />
   )
   if (compact) return menu
@@ -92,8 +116,15 @@ function PluginCard({
       className={`group !cursor-interaction flex flex-col justify-center gap-2.5 rounded-2xl border border-transparent p-2.5 outline-none hover:bg-token-foreground/5 focus-visible:ring-1 focus-visible:ring-token-focus-border ${active ? 'bg-token-foreground/5' : ''}`}
       data-plugin-card={plugin.id}
       data-search-result-active={active ? 'true' : 'false'}
-      onClick={onOpen}
+      onClick={(event) => {
+        if (
+          (event.target as HTMLElement).closest('button, input, textarea, select, [role="dialog"]')
+        )
+          return
+        onOpen()
+      }}
       onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
           onOpen()
@@ -135,8 +166,16 @@ export function PluginsPage() {
   const [query, setQuery] = useState('')
   const [tab, setTab] = useState('Public')
   const [activeIndex, setActiveIndex] = useState(-1)
+  const [offset, setOffset] = useState(0)
+  const { page, error, reload } = usePluginCatalog(query, offset, tab === 'Personal')
+  useEffect(() => {
+    const changed = () => reload()
+    window.addEventListener('plugins:changed', changed)
+    return () => window.removeEventListener('plugins:changed', changed)
+  }, [reload])
 
   const matches = useMemo(() => {
+    if (tab === 'Personal') return (page?.items || []).map(pluginView)
     if (tab !== 'Public') return []
     const normalized = query.trim().toLocaleLowerCase()
     return VESTRY_PLUGINS.filter((plugin) =>
@@ -144,7 +183,7 @@ export function PluginsPage() {
         .toLocaleLowerCase()
         .includes(normalized)
     )
-  }, [query, tab])
+  }, [query, tab, page])
 
   function moveActive(direction: number) {
     if (!matches.length) return
@@ -180,31 +219,42 @@ export function PluginsPage() {
         >
           <h1 className="sr-only">Plugins</h1>
           <div className="mx-auto w-full max-w-[800px]">
-            <fieldset className="flex flex-wrap gap-2">
-              <legend className="sr-only">Filter plugins</legend>
-              {[
-                { label: 'Public', count: VESTRY_PLUGINS.length },
-                { label: 'Workspace', count: 0 },
-                { label: 'Personal', count: 0 },
-              ].map((option) => (
-                <VestryFilterPill
-                  count={option.count}
-                  key={option.label}
-                  label={option.label}
-                  onClick={() => {
-                    setTab(option.label)
-                    setActiveIndex(-1)
-                  }}
-                  selected={tab === option.label}
-                />
-              ))}
-            </fieldset>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <fieldset className="flex flex-wrap gap-2">
+                <legend className="sr-only">Filter plugins</legend>
+                {[
+                  { label: 'Public', count: VESTRY_PLUGINS.length },
+                  { label: 'Workspace', count: 0 },
+                  { label: 'Personal', count: page?.total ?? 0 },
+                ].map((option) => (
+                  <VestryFilterPill
+                    count={option.count}
+                    key={option.label}
+                    label={option.label}
+                    onClick={() => {
+                      setTab(option.label)
+                      setOffset(0)
+                      setActiveIndex(-1)
+                    }}
+                    selected={tab === option.label}
+                  />
+                ))}
+              </fieldset>
+              <InstallPlugin
+                onInstalled={() => {
+                  setTab('Personal')
+                  setOffset(0)
+                  reload()
+                }}
+              />
+            </div>
 
             <VestrySearchInput
               containerClassName="mt-5"
               label="Search plugins"
               onChange={(event) => {
                 setQuery(event.target.value)
+                setOffset(0)
                 setActiveIndex(-1)
               }}
               onKeyDown={(event) => {
@@ -223,15 +273,19 @@ export function PluginsPage() {
               value={query}
             />
 
-            {tab !== 'Public' ? (
-              <EmptyState
-                title={tab === 'Personal' ? 'No personal plugins yet' : 'No workspace plugins yet'}
-              />
-            ) : null}
-            {tab === 'Public' && matches.length === 0 ? (
+            {tab === 'Workspace' ? <EmptyState title="No workspace plugins yet" /> : null}
+            {tab !== 'Workspace' && matches.length === 0 ? (
               <EmptyState title="No plugins found" />
             ) : null}
-            {tab === 'Public' && matches.length > 0 ? (
+            {error && tab === 'Personal' && (
+              <p role="alert" className="mt-4 text-sm">
+                Could not load installed plugins.{' '}
+                <button type="button" onClick={reload}>
+                  Retry
+                </button>
+              </p>
+            )}
+            {tab !== 'Workspace' && matches.length > 0 ? (
               <div className="mt-7 flex min-h-0 flex-col gap-8">
                 <section className="flex flex-col gap-2">
                   <h2 className="px-2 text-lg leading-6 font-medium text-token-foreground">
@@ -252,6 +306,27 @@ export function PluginsPage() {
                 </section>
               </div>
             ) : null}
+            {tab === 'Personal' && page && (offset > 0 || page.next_offset !== null) && (
+              <div className="mt-5 flex items-center gap-3">
+                <button
+                  type="button"
+                  disabled={offset === 0}
+                  onClick={() => setOffset(Math.max(0, offset - 50))}
+                >
+                  Previous
+                </button>
+                <span>
+                  {offset + 1}–{offset + page.items.length} of {page.total}
+                </span>
+                <button
+                  type="button"
+                  disabled={page.next_offset === null}
+                  onClick={() => setOffset(page.next_offset ?? offset)}
+                >
+                  Next
+                </button>
+              </div>
+            )}
           </div>
         </main>
       </div>
@@ -317,7 +392,48 @@ function InformationRow({ children, label }: { children: ReactNode; label: strin
 export function PluginDetailPage() {
   const { pluginId } = useParams<{ pluginId: string }>()
   const navigate = useNavigate()
-  const plugin = getVestryPlugin(pluginId)
+  const builtin = getVestryPlugin(pluginId)
+  const { me } = useUserAuth()
+  const owner = me?.id
+  const [installed, setInstalled] = useState<PlatformPlugin | null>(null)
+  const [installedOwner, setInstalledOwner] = useState<string | undefined>(undefined)
+  const [loading, setLoading] = useState(!builtin)
+  useEffect(() => {
+    if (builtin || !pluginId || !owner) return
+    const controller = new AbortController()
+    const load = () => {
+      setLoading(true)
+      void userClient
+        .get<PlatformPlugin>(`${PLUGIN_ROOT}/installations/${encodeURIComponent(pluginId)}`, {
+          signal: controller.signal,
+        })
+        .then((value) => {
+          if (!controller.signal.aborted) {
+            setInstalled(value)
+            setInstalledOwner(owner)
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setInstalled(null)
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false)
+        })
+    }
+    load()
+    window.addEventListener('plugins:changed', load)
+    return () => {
+      controller.abort()
+      window.removeEventListener('plugins:changed', load)
+    }
+  }, [builtin, pluginId, owner])
+  const plugin =
+    builtin ||
+    (installed && owner === installedOwner && installed.id === pluginId
+      ? pluginView(installed)
+      : undefined)
+
+  if (!plugin && loading) return <output className="p-6">Loading plugin…</output>
 
   if (!plugin) {
     return (

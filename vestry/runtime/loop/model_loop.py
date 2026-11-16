@@ -908,6 +908,13 @@ class ModelToolLoop:
                 raise RuntimeError(
                     "Tool snapshot has wire declarations without provider request tools"
                 )
+            self._tool_runtime_state.provider_exposed_tool_refs = frozenset(
+                tool.tool_ref
+                for declaration in prepared
+                if isinstance(declaration.get("name"), str)
+                and (tool := self._execution_snapshot.get_tool_def(declaration["name"]))
+                is not None
+            )
             self._prepared_tools = prepared
             self._prepared_tools_key = key
         return self._prepared_tools

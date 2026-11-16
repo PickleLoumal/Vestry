@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from vestry.orchestrator.tool_policy import PermissionDecision
 
 TOOL_OUTCOME_SCHEMA_VERSION = 2
-TOOL_INVOCATION_PIPELINE_REVISION = "6"
+TOOL_INVOCATION_PIPELINE_REVISION = "7"
 _DURABLE_OUTCOME_KIND = "vestry_tool_outcome"
 
 
@@ -83,7 +83,9 @@ _EXPECTED_EXECUTION_STATES = {
 
 _EXPECTED_RESPONSE_ACTIONS = {
     ToolOutcomeKind.SUCCEEDED: frozenset({ToolResponseAction.CONTINUE}),
-    ToolOutcomeKind.BLOCKED: frozenset({ToolResponseAction.CONTINUE_WITHOUT_RESULT}),
+    ToolOutcomeKind.BLOCKED: frozenset(
+        {ToolResponseAction.CONTINUE_WITHOUT_RESULT, ToolResponseAction.RECONCILE}
+    ),
     ToolOutcomeKind.DEFERRED: frozenset({ToolResponseAction.CONTINUE_WITHOUT_RESULT}),
     ToolOutcomeKind.INPUT_REJECTED: frozenset({ToolResponseAction.REPAIR_CALL}),
     ToolOutcomeKind.PREPARATION_FAILED: frozenset(
@@ -284,6 +286,19 @@ class ToolOutcome:
     def handler_executed(self) -> bool:
         return self.execution_state is not ToolHandlerExecutionState.NOT_STARTED
 
+    @property
+    def retry_barrier_scope(self) -> Literal["operation", "tool"] | None:
+        """Describe the intent-owned retry barrier created by this result."""
+
+        if self.side_effect_state is ToolSideEffectState.UNCERTAIN:
+            return "operation"
+        if (
+            self.kind is ToolOutcomeKind.HANDLER_FAILED
+            and self.details.get("retryable") is False
+        ):
+            return "tool"
+        return None
+
     @classmethod
     def succeeded_result(
         cls,
@@ -358,6 +373,9 @@ class ToolOutcome:
                 _output_json=json.dumps(
                     output, ensure_ascii=False, separators=(",", ":"), allow_nan=False
                 ),
+                details={"retryable": False}
+                if output.get("retryable") is False
+                else {},
             )
         return cls.succeeded_result(
             tool_name=tool_name,
@@ -395,21 +413,31 @@ class ToolOutcome:
         *,
         tool_name: str,
         prior_error_code: str,
+        scope: Literal["operation", "tool"] = "tool",
     ) -> ToolOutcome:
         return cls(
             tool_name=tool_name,
             kind=ToolOutcomeKind.BLOCKED,
             execution_state=ToolHandlerExecutionState.NOT_STARTED,
             side_effect_state=ToolSideEffectState.NONE,
-            response_action=ToolResponseAction.CONTINUE_WITHOUT_RESULT,
+            response_action=(
+                ToolResponseAction.RECONCILE
+                if scope == "operation"
+                else ToolResponseAction.CONTINUE_WITHOUT_RESULT
+            ),
             summary=(
-                f"{tool_name} was not run again because its prior failure was "
+                f"{tool_name} was not run again because the same operation may "
+                "already have completed. Reconcile authoritative state before "
+                "requesting a new operation."
+                if scope == "operation"
+                else f"{tool_name} was not run again because its prior failure was "
                 "declared non-retryable."
             ),
             error_code="tool_nonretryable_retry_blocked",
             details={
                 "retryable": False,
                 "prior_error_code": prior_error_code,
+                "retry_scope": scope,
             },
         )
 

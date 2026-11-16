@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass
 from functools import partial
+from types import MappingProxyType
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -34,6 +35,7 @@ from vestry.orchestrator.mission_tool_outcomes import (
 )
 from vestry.orchestrator.tool_contract import (
     ExecutionMode,
+    LazyToolHandlerBindings,
     PreparedToolArguments,
     ToolDef,
     ToolHandler,
@@ -58,6 +60,7 @@ from vestry.orchestrator.tool_outcome import (
     ToolRuntimeFatalError,
     ToolSideEffectState,
 )
+from vestry.orchestrator.tool_pool import ToolPoolRequest, ToolRegistry
 from vestry.orchestrator.tool_runtime_context import (
     ToolInvocationContext,
     get_active_tool_runtime_state,
@@ -521,7 +524,7 @@ async def publish_tool_result(
 
 def build_runtime_tool_handlers(
     *,
-    custom_tool_handlers: dict[str, ToolHandler],
+    custom_tool_handlers: Mapping[str, ToolHandler],
     attribution_run: AttributionRun,
     tool_defs: tuple[ToolDef, ...],
     intent_store: DurableIntentCheckpointStore | None = None,
@@ -538,7 +541,9 @@ def build_runtime_tool_handlers(
     tool_snapshot_id: str | None = None,
     unlimited: bool = False,
     auto_approval_grant: str | None = None,
-) -> dict[str, RuntimeToolHandler]:
+    registry: ToolRegistry | None = None,
+    request_ctx: ToolPoolRequest | None = None,
+) -> Mapping[str, RuntimeToolHandler]:
     """Bind raw tool handlers to one run's canonical evidence ledger.
 
     The execution adapter must pass the provider ``call_id`` as a keyword for
@@ -546,29 +551,44 @@ def build_runtime_tool_handlers(
     evidence and persistence stay bound to the journal's canonical call ID.
     """
 
-    wrapped: dict[str, RuntimeToolHandler] = {}
     internal_wrapped: dict[str, _InternalRuntimeToolHandler] = {}
     read_flights: dict[str, _ReadFlight] = {}
     query_session = QuerySession(on_invalidate=read_flights.clear)
-    defs_by_name: dict[str, ToolDef] = {}
-    for tool_def in tool_defs:
-        for name in (tool_def.name, *tool_def.semantics.aliases):
-            existing = defs_by_name.get(name)
-            if existing is not None and existing is not tool_def:
-                raise ToolRuntimeFatalError(f"duplicate ToolDef binding for {name!r}")
-            defs_by_name[name] = tool_def
-    missing_definitions = sorted(set(custom_tool_handlers) - set(defs_by_name))
-    if missing_definitions:
-        raise ToolRuntimeFatalError(
-            "runtime tool handlers have missing ToolDef bindings: "
-            + ", ".join(missing_definitions)
+    if registry is not None:
+        # The immutable registry already validated names and owns these indexes.
+        # Requiring its exact handler mapping prevents a lazy view from masking
+        # a replacement handler behind a legitimate capability identity.
+        if custom_tool_handlers is not registry.handlers:
+            raise ToolRuntimeFatalError(
+                "registry-bound handlers require the canonical mapping"
+            )
+        registry.validate_contracts()
+        defs_by_name = registry.definitions_by_name
+        required_snapshot_tools = registry.required_snapshot_names
+    else:
+        custom_tool_handlers = MappingProxyType(dict(custom_tool_handlers))
+        definitions: dict[str, ToolDef] = {}
+        for tool_def in tool_defs:
+            for name in (tool_def.name, *tool_def.semantics.aliases):
+                existing = definitions.get(name)
+                if existing is not None and existing is not tool_def:
+                    raise ToolRuntimeFatalError(
+                        f"duplicate ToolDef binding for {name!r}"
+                    )
+                definitions[name] = tool_def
+        defs_by_name = definitions
+        missing_definitions = sorted(set(custom_tool_handlers) - set(defs_by_name))
+        if missing_definitions:
+            raise ToolRuntimeFatalError(
+                "runtime tool handlers have missing ToolDef bindings: "
+                + ", ".join(missing_definitions)
+            )
+        required_snapshot_tools = sorted(
+            name
+            for name in custom_tool_handlers
+            if defs_by_name[name].results.snapshot_policy
+            is ToolResultSnapshotPolicy.REQUIRED
         )
-    required_snapshot_tools = sorted(
-        name
-        for name in custom_tool_handlers
-        if defs_by_name[name].results.snapshot_policy
-        is ToolResultSnapshotPolicy.REQUIRED
-    )
     if required_snapshot_tools and (
         source_snapshot_sink is None or not snapshot_user_id
     ):
@@ -577,7 +597,12 @@ def build_runtime_tool_handlers(
             + ", ".join(required_snapshot_tools)
         )
 
-    for tool_name, handler in custom_tool_handlers.items():
+    def bind_handler(tool_name: str, handler: ToolHandler) -> ToolHandler:
+        from vestry.orchestrator.tool_search import CapabilitySearchHandler
+
+        origin = handler
+        if isinstance(handler, CapabilitySearchHandler):
+            handler = handler.for_request(request_ctx or ToolPoolRequest())
 
         async def _wrapped(
             arguments: dict[str, Any],
@@ -1217,12 +1242,12 @@ def build_runtime_tool_handlers(
 
         runtime_wrapper = mark_runtime_tool_handler_wrapper(
             _wrapped,
-            origin=handler,
+            origin=origin,
         )
         internal_wrapped[tool_name] = runtime_wrapper
-        wrapped[tool_name] = runtime_wrapper
+        return runtime_wrapper
 
-    return wrapped
+    return LazyToolHandlerBindings(custom_tool_handlers, bind_handler)
 
 
 __all__ = [

@@ -13,9 +13,6 @@ import type { BudgetPlanTagAllocation } from './budgetPlanTagAllocation'
  * Save a complete budget plan snapshot.
  */
 export interface BudgetPlanSaveRequest {
-  scope: BudgetPlanSaveRequestScope
-  /** @pattern ^\d{4}-(0[1-9]|1[0-2])$ */
-  month: string
   total_amount: number | string
   /**
    * @minLength 3
@@ -24,4 +21,7 @@ export interface BudgetPlanSaveRequest {
   currency: string
   allocations?: BudgetPlanCategoryAllocation[]
   tag_allocations?: BudgetPlanTagAllocation[]
+  scope: BudgetPlanSaveRequestScope
+  /** @pattern ^\d{4}-(0[1-9]|1[0-2])$ */
+  month: string
 }

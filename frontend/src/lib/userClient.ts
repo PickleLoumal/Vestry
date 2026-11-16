@@ -1,7 +1,11 @@
 import { captureTelemetryError } from '@/lib/telemetry'
 import { getApiBaseUrl, isLocalAppMode } from '@/shared/api/runtime'
 import { requestBodyDiagnostics } from '../../../packages/telemetry/sentry'
-import { getSupabaseAccessToken, getSupabaseAccessContext, getSupabaseStoredUserId } from './supabaseClient'
+import {
+  getSupabaseAccessContext,
+  getSupabaseAccessToken,
+  getSupabaseStoredUserId,
+} from './supabaseClient'
 
 const USER_UNAUTHORIZED_EVENT = 'user:unauthorized' as const
 
@@ -64,6 +68,7 @@ export function apiErrorMessage(status: number, body: unknown): string {
 function serializeUserFetchBody(body: unknown): BodyInit | undefined {
   if (body === undefined || body === null) return undefined
   if (typeof FormData !== 'undefined' && body instanceof FormData) return body
+  if (typeof Blob !== 'undefined' && body instanceof Blob) return body
   if (typeof body === 'string') return body
   return JSON.stringify(body)
 }
@@ -150,7 +155,15 @@ export async function userFetch<T>(url: string, options: UserFetchOptions = {}) 
     }
   } catch (error) {
     if (!(error instanceof Error && error.name === 'AbortError')) {
-      const input = await requestBodyDiagnostics(options.body)
+      // Plugin manifests can contain arbitrary environment variable names and
+      // uploaded skill files. Field-name redaction alone cannot safely inspect
+      // this configuration; never attach it to failure telemetry.
+      const pluginConfiguration = /\/plugins\/(?:packages|installations)(?:\/|\?|$)/.test(
+        requestUrl
+      )
+      const input = await requestBodyDiagnostics(
+        pluginConfiguration ? { redacted: 'plugin_configuration' } : options.body
+      )
       captureTelemetryError(
         error,
         'api_request_failed',
