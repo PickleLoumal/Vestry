@@ -331,6 +331,9 @@ def _build_loop(
     repository: _BalanceRepository,
     client: _ScriptedResponsesClient,
     memory_service: Any,
+    provider_registry=None,
+    provider="glm",
+    provider_model="glm-test",
 ) -> VestryLoop:
     async def read_balance(arguments):
         balance = await repository.get_net_worth(
@@ -383,8 +386,8 @@ def _build_loop(
             )
         ),
         ToolPoolRequest(
-            provider="glm",
-            model="glm-test",
+            provider=provider,
+            model=provider_model,
             route="agentic",
             mode="chat",
             enabled_tool_names=frozenset({"fixture_balance"}),
@@ -402,7 +405,7 @@ def _build_loop(
             guardian_agent=GuardianAgent(),
             reporting_currency_provider=_reporting_context,
         ),
-        provider_registry=_StaticProviderRegistry(client),  # type: ignore[arg-type]
+        provider_registry=provider_registry or _StaticProviderRegistry(client),  # type: ignore[arg-type]
     )
 
 
@@ -923,3 +926,72 @@ async def test_postgres_persists_canonical_events_frontier_and_tool_proof(
         )
         await admin.execute(f'DROP DATABASE IF EXISTS "{database}"')
         await admin.close()
+
+
+@pytest.mark.skipif(
+    not os.getenv("VESTRY_TEST_LIVE_DEEPSEEK"), reason="Opt-in real provider calls"
+)
+@pytest.mark.parametrize("effort", ["none", "high"])
+async def test_live_deepseek_publishes_verified_evidence(monkeypatch, effort):
+    from dataclasses import replace
+
+    from vestry.config import settings
+    from vestry.infrastructure.clients.deepseek_responses import DeepSeekResponsesClient
+    from vestry.ledger.db import close_ledger_engine
+    from vestry.runtime.providers import ProviderRegistry
+
+    _freeze_fixture_business_date(monkeypatch)
+    client = DeepSeekResponsesClient(api_key=settings.deepseek_api_key, timeout=90)
+    providers = ProviderRegistry(deepseek_factory=lambda: client)
+    memory = _SnapshotMemorySpy()
+    repository = _BalanceRepository()
+    loop = _build_loop(
+        repository=repository,
+        client=client,
+        memory_service=memory,
+        provider_registry=providers,
+        provider="deepseek",
+        provider_model=settings.deepseek_model,
+    )
+    request = _turn_request()
+    request = replace(
+        request,
+        provider=ProviderName.DEEPSEEK,
+        provider_model=settings.deepseek_model,
+        query=(
+            "Read fixture_balance as of 2026-07-28. Return exactly four lines: "
+            "Net Worth, Total Assets, Total Liabilities, Liquid Assets. Use the tool's "
+            "published value markers for each amount, with the ledger and date scope. "
+            "No calculations, charts or other metrics are needed."
+        ),
+        metadata={
+            **request.metadata,
+            "provider_options": {
+                "thinking": effort != "none",
+                "reasoning_effort": effort,
+            },
+        },
+    )
+    try:
+        run = loop.start(request)
+        events = [event async for event in run.events()]
+        outcome = await run.result()
+        assert outcome.status is TurnStatus.COMPLETED, outcome.error
+        assert repository.balance_reads == 1
+        assert memory.snapshots
+        assert (
+            len([event for event in events if isinstance(event, AnswerDocumentEvent)])
+            == 1
+        )
+        assert (
+            len([event for event in events if isinstance(event, VerificationEvent)])
+            == 1
+        )
+        text = outcome.output.document.plain_text
+        for amount in ("12,345.67", "20,000.00", "7,654.33", "5,000.00"):
+            assert text.count(amount) == 1, text
+        assert "[value:" not in text
+        assert "{{value:" not in text
+    finally:
+        await providers.close()
+        await close_ledger_engine()
