@@ -7507,6 +7507,7 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
         item('Handle interruption and context pressure consistently', 'Provider requests share one context budget, and recovery retains which inputs have already been consumed. Stop remains available while history loads; recovered provider attempts no longer appear as terminal conversation failures.'),
         item('Recover notification and usage reads', 'Abandoned requests are cancelled when their view changes. Notification details retain available snapshots and offer a retry after a failed read; automation errors preserve the underlying capability explanation.'),
         item('Finish desktop shutdown in resource order', 'Restore helpers remain owned until their processes close. Startup failure and normal exit share ordered cleanup with one shutdown deadline, avoiding duplicate lifecycle paths.'),
+        item('Run JavaScript analysis without a separate installation', 'Analysis commands and generated views use the JavaScript runtime included with Vestry, so a missing or broken local Node installation does not interrupt them.'),
         item('Preserve budget forecast precision', 'Forecast threshold calculations retain currency precision until display formatting, including currencies with zero or three decimal places.'),
       ]),
     ]

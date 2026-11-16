@@ -161,7 +161,11 @@ def _read_only_roots(
     *,
     shell: Path,
 ) -> tuple[Path, ...]:
+    from vestry.runtime.native import bundled_node_bin
+
+    node_bin = bundled_node_bin()
     candidates = [
+        *([node_bin] if node_bin else []),
         *(Path(value) for value in _PLATFORM_READ_ROOTS),
         Path(sys.prefix),
         Path(sys.base_prefix),
