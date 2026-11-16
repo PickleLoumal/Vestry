@@ -75,6 +75,48 @@ behavior from `EXPLAIN` of a freshly parameterized query. The SQL boundary uses
 [CTE materialization](https://www.postgresql.org/docs/16/queries-with.html#QUERIES-WITH-CTE-MATERIALIZATION),
 not an additional persistent index or application cache.
 
+## Continuation and context projections
+
+Execution continuation and durable turn context have different owners.
+`TurnContextSnapshot.to_metadata` transports the active continuation to the
+in-process request. `to_resume_snapshot` persists only context; the checkpoint
+already stores the loop state and attribution frontier. Provider metadata uses
+that context projection without traversing a continuation that it will discard.
+Both normal and permission recovery follow this rule. Checkpoint call sites no
+longer serialize a continuation and then remove it with `pop`.
+
+This follows the separation of durable progress and working context in
+Anthropic's [long-running agent harness guidance](https://www.anthropic.com/research/effective-harnesses-for-long-running-agents).
+It does not turn that coding-agent example into a second Vestry state machine.
+Initial cold-resume payload construction still uses JSON; this change removes
+repeated embedding of that payload, not every serialization in recovery.
+
+## Derived attribution indexes and startup
+
+Codex's [history materializer](https://github.com/openai/codex/blob/b7056f3408522716b6643c8b3e23ce7c9b53b041/codex-rs/thread-store/src/local/thread_history_materialization.rs)
+builds a requested thread's projection in bounded batches from its canonical
+history and committed cursor. Vestry similarly derives access metadata from
+immutable attribution records. Startup installs the index schema without reading
+every run's payload into Python. Selective recovery materializes requested run
+prefixes; committed index ordinals serve as cursors, and one batch query checks
+all requested prefixes. There is no additional directory or readiness cache.
+
+Normal checkpoint writes append only new records and index rows in their owning
+transaction. Bulk INSERT uses bounded arrays, since PostgreSQL
+[does not support COPY FROM for tables with row-level security](https://www.postgresql.org/docs/16/sql-copy.html).
+The primary key handles concurrent publication of the same derived row. A failed
+batch rolls back the entire projection transaction. This is an index, not a
+second proof authority: archived ordinal gaps are preserved, and canonical
+record validation stays in the existing read boundary.
+
+Cold projection still holds the requested run's dependency metadata in memory;
+bounded SQL batches do not make total per-run memory constant. The native JSON
+expression index remains because selective-query plan tests need it. Its first
+creation still scans PostgreSQL data. Completed local bootstrap commits a schema
+revision receipt in the existing migration table, so later processes skip the
+same DDL and data migrations. Advance that revision whenever local bootstrap DDL
+or migration requirements change. Hosted migrations keep their external owner.
+
 ## Verification boundaries
 
 `test_chat_fork_read_work.py` exercises the real request handler with 1,000 turn

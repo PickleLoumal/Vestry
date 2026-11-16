@@ -556,7 +556,8 @@ class TurnContextSnapshot:
             metadata_keys=None,
         )
 
-    def to_metadata(self) -> dict[str, JsonValue]:
+    def _context_metadata(self) -> dict[str, JsonValue]:
+        """Project turn context without embedding its execution continuation."""
         metadata: dict[str, JsonValue] = dict(self.extra_metadata)
         self._set_if_present(metadata, "session_id", self.session_id)
         self._set_if_present(metadata, "actor", self.actor)
@@ -586,6 +587,11 @@ class TurnContextSnapshot:
             metadata["web_search_enabled"] = self.web_search_enabled
         if self.tool_runtime_state is not None:
             metadata["tool_runtime_state"] = thaw_json_value(self.tool_runtime_state)
+        return metadata
+
+    def to_metadata(self) -> dict[str, JsonValue]:
+        """Project the current in-process request, including its continuation."""
+        metadata = self._context_metadata()
         if self.tool_permission_resume is not None:
             metadata["tool_permission_resume"] = thaw_json_value(
                 self.tool_permission_resume
@@ -605,9 +611,9 @@ class TurnContextSnapshot:
         )
 
     def to_resume_snapshot(self) -> dict[str, JsonValue]:
-        """Serialize the complete non-transient context needed after a pause."""
+        """Serialize context; the checkpoint owns continuation state separately."""
 
-        snapshot = self.to_metadata()
+        snapshot = self._context_metadata()
         snapshot["turn_resume_schema_version"] = TURN_RESUME_SCHEMA_VERSION
         snapshot["provider"] = self.provider
         if self.provider_model is not None:
@@ -623,7 +629,7 @@ class TurnContextSnapshot:
     ) -> dict[str, str]:
         metadata = {
             key: value
-            for key, value in self.to_metadata().items()
+            for key, value in self._context_metadata().items()
             if isinstance(value, str) and key not in _PROVIDER_METADATA_KEYS
         }
         metadata.setdefault("surface", "chat")

@@ -2291,8 +2291,6 @@ def _durable_checkpoint_metadata(
     admitted = tuple(admitted_tool_names)
     if admitted:
         metadata[_ADMITTED_TOOL_NAMES_METADATA_KEY] = list(admitted)
-    metadata.pop("intent_resume", None)
-    metadata.pop("tool_permission_resume", None)
     metadata.pop("intent_lease_id", None)
     return metadata
 
