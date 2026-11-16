@@ -14,6 +14,7 @@ from vestry.analysis_runtime.sandbox import (
     SandboxLayout,
     sterile_environment,
 )
+from vestry.runtime.native import bundled_node_bin
 
 SANDBOX_EXEC = Path("/usr/bin/sandbox-exec")
 
@@ -149,6 +150,14 @@ def build_seatbelt_launch(
         "TMP_DIR": layout.tmp_dir.resolve(strict=True),
     }
     policy = _BASE_POLICY
+    if node_bin := bundled_node_bin():
+        parameters["NODE_BIN"] = node_bin
+        policy += (
+            "\n(allow file-read* file-test-existence file-map-executable "
+            '(subpath (param "NODE_BIN")))'
+            "\n(allow file-read-metadata file-test-existence "
+            '(path-ancestors (param "NODE_BIN")))'
+        )
     if layout.network:
         policy += "\n(allow network*)"
     elif layout.ledger_socket is not None:

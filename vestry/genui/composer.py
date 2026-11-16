@@ -19,6 +19,7 @@ from vestry.runtime.contracts import ArtifactPayload, InlineArtifactContent
 from vestry.runtime.json_types import thaw_json_value
 from vestry.runtime.model_routing.catalog import ModelSlot
 from vestry.runtime.model_routing.resolver import resolve
+from vestry.runtime.native import bundled_node_bin
 
 
 def _recipes(
@@ -114,8 +115,8 @@ async def compose_events(
     worker = module.with_name("worker.cjs")
     if not worker.exists():
         worker = module.parents[2] / "frontend/scripts/genui-worker.mjs"
-    bundled_node = module.parents[3] / "node/bin/node"
-    node = str(bundled_node) if bundled_node.is_file() else shutil.which("node")
+    node_bin = bundled_node_bin()
+    node = str(node_bin / "node") if node_bin else shutil.which("node")
     if node is None:
         raise RuntimeError("GenUI requires Node.js")
     process = await asyncio.create_subprocess_exec(

@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import shutil
 import sys
 import tempfile
 import uuid
@@ -191,24 +190,21 @@ PY"""
         if cancelled.status != "cancelled":
             raise RuntimeError("analysis termination probe failed")
 
-        node_status = "unavailable"
-        if shutil.which("node") is not None:
-            node = await _terminal_result(
-                service,
-                await service.analysis_exec(
-                    AnalysisExecRequest(
-                        workspace_scope=scope,
-                        command="node -e 'console.log(6 * 7)'",
-                    )
-                ),
-            )
-            node_status = node.status
-            if node.status != "succeeded" or node.stdout.text.strip() != "42":
-                raise RuntimeError(
-                    "installed JavaScript runtime probe failed: "
-                    f"status={node.status}, exit_code={node.exit_code}, "
-                    f"stdout={node.stdout.text!r}, stderr={node.stderr.text!r}"
+        node = await _terminal_result(
+            service,
+            await service.analysis_exec(
+                AnalysisExecRequest(
+                    workspace_scope=scope,
+                    command="node -e 'console.log(6 * 7)'",
                 )
+            ),
+        )
+        if node.status != "succeeded" or node.stdout.text.strip() != "42":
+            raise RuntimeError(
+                "installed JavaScript runtime probe failed: "
+                f"status={node.status}, exit_code={node.exit_code}, "
+                f"stdout={node.stdout.text!r}, stderr={node.stderr.text!r}"
+            )
 
         return {
             "artifact_bytes": len(payload),
@@ -220,7 +216,7 @@ PY"""
             ),
             "terminate_status": cancelled.status,
             "chart_status": chart.status,
-            "javascript_status": node_status,
+            "javascript_status": node.status,
             "ok": True,
             "shell_status": persistent.status,
         }
