@@ -1,6 +1,6 @@
 """Real PostgreSQL proof for durable tool execution audit semantics.
 
-Set ``VESTRY_TEST_RAG_POSTGRES_DSN`` to a disposable pgvector PostgreSQL
+Set ``VESTRY_TEST_RAG_POSTGRES_DSN`` to a disposable PostgreSQL
 database. The test creates and drops a uniquely named database so it never
 touches application rows in the supplied database.
 """
@@ -11,6 +11,7 @@ import asyncio
 import json
 import os
 import uuid
+from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 import asyncpg
@@ -66,6 +67,15 @@ async def test_postgres_audit_distinguishes_logical_dedupe_replay_and_physical()
         await service.initialize()
         async with service._pool.acquire() as conn:  # type: ignore[union-attr]
             await service._create_table_if_needed(conn)
+            migration = (
+                Path(__file__).parents[1]
+                / "supabase/migrations/20261115000100_unresolved_tool_operations.sql"
+            ).read_text()
+            await conn.execute(migration)
+            await conn.execute(migration)
+            assert await conn.fetchval(
+                "SELECT to_regclass('idx_intent_tool_execution_unresolved_operation')"
+            ) is not None
         service._table_ensured = True
 
         user_id = "audit-integration-user"
@@ -217,6 +227,54 @@ async def test_postgres_audit_distinguishes_logical_dedupe_replay_and_physical()
         assert completed["outcome"] == "success"
         deduplicated = next(row for row in rows if row["stage"] == "deduplicated")
         assert deduplicated["related_attempt_id"] is not None
+
+        # A completed journal receipt can still have an unknown physical outcome.
+        # Its operation barrier survives a fresh wrapper and a new provider turn,
+        # while distinct writes and known-success repeats continue normally.
+        remote_commits = 0
+
+        async def remote_write(arguments):
+            nonlocal remote_commits
+            remote_commits += 1
+            if arguments["record"] == "unknown":
+                return ToolOutcome.execution_uncertain(tool_name="remote_write")
+            return {"record": arguments["record"]}
+
+        remote_def = ToolDef(
+            name="remote_write",
+            input_schema={
+                "type": "object",
+                "properties": {"record": {"type": "string"}},
+                "required": ["record"],
+                "additionalProperties": False,
+            },
+            handler=remote_write,
+            runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
+        )
+        for turn, record in enumerate(("unknown", "unknown", "known", "known")):
+            wrapped = build_runtime_tool_handlers(
+                custom_tool_handlers={remote_def.name: remote_write},
+                tool_defs=(remote_def,),
+                attribution_run=AttributionRun.open(
+                    run_id=run_id, session_id=session_id
+                ),
+                intent_store=DurableIntentCheckpointStore(memory=service),
+                intent_user_id=user_id,
+                intent_session_id=session_id,
+                intent_run_id=run_id,
+                intent_lease_id=lease_id,
+            )[remote_def.name]
+            result = await wrapped(
+                {"record": record},
+                call_id=f"remote-write-{turn}",
+                _provider_turn=turn,
+            )
+            if record == "unknown":
+                assert result.response_action.value == "reconcile"
+                assert remote_commits == 1
+            else:
+                assert result.succeeded
+                assert remote_commits == turn
 
         # Preparation can fail after admission but before a physical operation.
         # The durable receipt must say not_started, never leave executing behind.
@@ -463,6 +521,7 @@ async def test_postgres_audit_distinguishes_logical_dedupe_replay_and_physical()
         uncertain_outcome = await recovered_write(
             write_arguments,
             call_id="provider-write-after-takeover",
+            _provider_turn=1,
         )
         uncertain = uncertain_outcome.public_payload()
         assert uncertain_outcome.execution_state.value == "uncertain"

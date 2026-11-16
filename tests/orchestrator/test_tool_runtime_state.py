@@ -1,5 +1,49 @@
 from __future__ import annotations
 
+from vestry.orchestrator.tool_runtime_state import (
+    DiscoveredCapability,
+    ToolRuntimeState,
+    merge_tool_runtime_state_payloads,
+)
+
+
+def test_discovery_recency_survives_resume_and_session_merge() -> None:
+    def grant(name: str, turn: int) -> DiscoveredCapability:
+        return DiscoveredCapability(name, "schema", "catalog", turn, "bm25")
+
+    first = ToolRuntimeState()
+    first.grant_capability(grant("z-tool", 1))
+    first.grant_capability(grant("a-tool", 2))
+    first.grant_capability(grant("z-tool", 3))
+    restored = ToolRuntimeState.from_dict(first.to_dict())
+    assert list(restored.discovered_capabilities) == ["a-tool", "z-tool"]
+
+    next_state = ToolRuntimeState()
+    next_state.grant_capability(grant("a-tool", 4))
+    merged = ToolRuntimeState.from_dict(
+        merge_tool_runtime_state_payloads((restored.to_dict(), next_state.to_dict()))
+    )
+    assert list(merged.discovered_capabilities) == ["z-tool", "a-tool"]
+    assert merged.discovered_capabilities["a-tool"].discovered_at_turn == 4
+
+
+def test_uncertain_operation_is_durable_but_does_not_cross_user_intents() -> None:
+    state = ToolRuntimeState()
+    state.record_uncertain_operation("connection:tool:arguments", "write_timeout")
+    assert state.has_persisted_state
+    assert not state.is_empty
+    assert ToolRuntimeState.from_dict(state.to_dict()).uncertain_tool_operations == {
+        "connection:tool:arguments": "write_timeout"
+    }
+    assert state.to_session_dict() is None
+    state.permission_overrides["call-1"] = "allow"
+    projected = state.to_session_dict()
+    assert projected is not None
+    assert "uncertain_tool_operations" not in projected
+    assert not ToolRuntimeState.from_dict(
+        merge_tool_runtime_state_payloads((state.to_dict(),))
+    ).uncertain_tool_operations
+
 
 def _sample_ref():
     from vestry.orchestrator.tool_runtime_state import ToolResultRef

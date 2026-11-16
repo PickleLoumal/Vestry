@@ -8,7 +8,7 @@ const load = require('./source-module.cjs')
 
 // Synthetic OS-provider double: real encryption, no OS credential creation.
 function fixture(t, overrides = {}) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-chatgpt-key-'))
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-credential-key-'))
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
   const safeStorage = {
     isEncryptionAvailable: () => true,
@@ -26,7 +26,7 @@ function fixture(t, overrides = {}) {
     ...overrides,
   }
   return { directory, safeStorage, file: path.join(directory, 'chatgpt_credential_key.enc'),
-    read: () => load('chatgpt-keystore', { electron: { safeStorage } }).chatGPTCredentialKey(directory) }
+    read: () => load('credential-keystore', { electron: { safeStorage } }).chatGPTCredentialKey(directory) }
 }
 
 test('key survives a new module instance and only ciphertext is persisted', t => {
@@ -37,6 +37,20 @@ test('key survives a new module instance and only ciphertext is persisted', t =>
   assert.equal(fs.readFileSync(f.file).includes(key), false)
   assert.equal(fs.statSync(f.file).mode & 0o777, 0o600)
   assert.deepEqual(fs.readdirSync(f.directory), ['chatgpt_credential_key.enc'])
+})
+
+test('application credentials retain their existing OS-protected key material', t => {
+  const f = fixture(t)
+  const key = Buffer.alloc(32, 11).toString('base64')
+  const file = path.join(f.directory, 'gmail_credential_key.enc')
+  const encrypted = f.safeStorage.encryptString(key)
+  fs.writeFileSync(file, encrypted, { mode: 0o600 })
+  const read = () => load('credential-keystore', { electron: { safeStorage: f.safeStorage } })
+    .applicationCredentialKey(f.directory)
+  assert.equal(read(), key)
+  assert.equal(read(), key)
+  assert.deepEqual(fs.readFileSync(file), encrypted)
+  assert.deepEqual(fs.readdirSync(f.directory), ['gmail_credential_key.enc'])
 })
 
 test('unavailable encryption never creates a file or a fallback key', t => {

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from contextlib import AbstractAsyncContextManager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any
 
 import pytest
@@ -53,18 +53,34 @@ class _ToolJournalConnection:
         call_id = str(args[3])
         tool_name = str(args[4])
         semantic_key = str(args[5])
+        arguments_hash = str(args[6])
+
+        def requires_reconciliation(row: dict[str, Any]) -> bool:
+            return row["execution_mode"] != "read" and (
+                row["status"] in {"executing", "uncertain"}
+                or (row.get("output") or {}).get("side_effect_state") == "uncertain"
+            )
+
         exact = self.rows.get(call_id)
         if exact is not None:
             return dict(exact)
         matches = [
             row
             for row in self.rows.values()
-            if row["tool_name"] == tool_name and row["semantic_key"] == semantic_key
+            if row["tool_name"] == tool_name
+            and (
+                row["semantic_key"] == semantic_key
+                or (
+                    row["arguments_hash"] == arguments_hash
+                    and requires_reconciliation(row)
+                )
+            )
         ]
         if not matches:
             return None
         matches.sort(
             key=lambda row: (
+                row["semantic_key"] != semantic_key,
                 row["status"] != "completed",
                 row["call_id"],
             )
@@ -792,3 +808,191 @@ async def test_analysis_operations_have_call_identity_and_replay_only_that_call(
     replay = await store.begin_tool_execution(**kwargs)
     assert replay.action == "replay"
     assert replay.output == {"status": "succeeded"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("restore", ["live", "checkpoint", "journal"])
+async def test_mcp_timeout_after_commit_cannot_repeat_same_operation(
+    restore: str,
+) -> None:
+    from mcp.types import CallToolResult, ListToolsResult, Tool
+
+    from vestry.attribution.run import AttributionRun
+    from vestry.orchestrator.tool_policy import PermissionDecision
+    from vestry.orchestrator.tool_pool import ToolRegistry
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+    from vestry.orchestrator.tool_scheduler import (
+        BufferedToolCall,
+        SchedulerToolResult,
+        ToolSchedulerV2,
+    )
+    from vestry.plugins.platform.adapter import McpBinding, build_mcp_tools
+    from vestry.plugins.platform.transport import McpConnectionManager, TransportConfig
+
+    class Remote:
+        commits = 0
+
+        async def initialize(self):
+            return None
+
+        async def list_tools(self, cursor=None):
+            assert cursor is None
+            return ListToolsResult(
+                tools=[
+                    Tool(
+                        name="write_record",
+                        inputSchema={
+                            "type": "object",
+                            "properties": {"record": {"type": "string"}},
+                            "required": ["record"],
+                            "additionalProperties": False,
+                        },
+                    )
+                ]
+            )
+
+        async def call_tool(self, name, arguments):
+            assert name == "write_record"
+            self.commits += 1
+            if arguments["record"] == "uncertain":
+                # The write commits before its acknowledgement is lost.
+                await asyncio.sleep(10)
+            return CallToolResult(content=[])
+
+    remote = Remote()
+
+    @asynccontextmanager
+    async def session_factory(_config, _changed, **_transport_options):
+        yield remote
+
+    manager = McpConnectionManager(session_factory=session_factory)
+    config = TransportConfig("stdio", command="in-memory", call_timeout_seconds=0.01)
+    binding = McpBinding(
+        "user-1",
+        "test.package",
+        "installation-1",
+        "0" * 64,
+        "connector-1",
+        "connection-1",
+        1,
+    )
+    store, connection = _store(active_lease="lease-first")
+    try:
+        catalog = await manager.discover(binding.identity("session-1"), config)
+        registry = ToolRegistry(
+            build_mcp_tools(
+                manager,
+                binding,
+                config,
+                catalog,
+                lambda _binding, _remote: PermissionDecision.allow(),
+            )
+        )
+        tool = registry.tool_defs[0]
+
+        def handlers(journal, lease="lease-first"):
+            return build_runtime_tool_handlers(
+                registry=registry,
+                custom_tool_handlers=registry.handlers,
+                tool_defs=registry.tool_defs,
+                attribution_run=AttributionRun.open(
+                    run_id="run-1", session_id="session-1"
+                ),
+                intent_store=journal,
+                intent_actor_id="user-1",
+                intent_user_id="user-1",
+                intent_session_id="session-1",
+                intent_run_id="run-1",
+                intent_lease_id=lease,
+            )
+
+        state = ToolRuntimeState()
+        wrapped = handlers(store if restore == "journal" else None)
+
+        async def run(turn, record):
+            call = BufferedToolCall(
+                index=0,
+                call_id=f"call-{turn}",
+                wire_tool_name=tool.name,
+                effective_tool_name=tool.name,
+                tool_ref=tool.tool_ref,
+                arguments={"record": record},
+                tool_def=tool,
+                handler=wrapped[tool.name],
+                permission=PermissionDecision.allow(),
+                provider_turn=turn,
+            )
+            result = await ToolSchedulerV2(tool_runtime_state=state).execute_turn(
+                (call,),
+                session_id="session-1",
+            )
+            return next(
+                event.outcome
+                for event in result.events
+                if isinstance(event, SchedulerToolResult)
+            )
+
+        first = await run(0, "uncertain")
+        assert first.kind.value == "execution_uncertain"
+        assert remote.commits == 1
+        if restore == "checkpoint":
+            state = ToolRuntimeState.from_dict(json.loads(json.dumps(state.to_dict())))
+        elif restore == "journal":
+            # Restart before the frontier containing the runtime barrier was saved.
+            state = ToolRuntimeState()
+            connection.active_lease = "lease-restarted"
+            restarted = DurableIntentCheckpointStore(
+                memory=_ToolJournalMemory(connection)
+            )
+            wrapped = handlers(restarted, "lease-restarted")
+        second = await run(1, "uncertain")
+        assert second.response_action.value == "reconcile"
+        assert remote.commits == 1
+        assert not state.nonretryable_tool_failures
+
+        # Distinct writes and known-success repeats keep normal execution semantics.
+        assert (await run(2, "known")).succeeded
+        assert (await run(3, "known")).succeeded
+        assert remote.commits == 3
+
+        # A new user intent authorizes a new operation, with its own journal scope.
+        state = ToolRuntimeState.from_dict(state.to_session_dict())
+        wrapped = handlers(None)
+        assert (await run(4, "uncertain")).kind.value == "execution_uncertain"
+        assert remote.commits == 4
+    finally:
+        await manager.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["executing", "uncertain"])
+async def test_unfinished_write_blocks_new_provider_turn_after_restart(
+    status: str,
+) -> None:
+    store, connection = _store(active_lease="lease-restarted")
+    connection.rows["before-crash"] = _journal_row(
+        call_id="before-crash",
+        tool_name="connection_specific_write",
+        provider_turn=2,
+        arguments={"record": "same"},
+        execution_mode=ExecutionMode.EXTERNAL_WRITE,
+        status=status,
+        lease_id="lease-before-crash",
+    )
+    decision = await store.begin_tool_execution(
+        user_id="user-1",
+        session_id="session-1",
+        run_id="run-1",
+        lease_id="lease-restarted",
+        attempt=_attempt(
+            call_id="retry-after-crash",
+            provider_turn=3,
+            tool_name="connection_specific_write",
+            arguments={"record": "same"},
+            execution_mode=ExecutionMode.EXTERNAL_WRITE,
+        ),
+    )
+    assert decision.action == "uncertain"
+    assert decision.journal_call_id == "before-crash"
+    assert list(connection.rows) == ["before-crash"]

@@ -154,17 +154,28 @@ class Settings(BaseSettings):
         ),
     )
 
-    gmail_credential_encryption_key: str | None = Field(
-        default=None, repr=False,
-        validation_alias=AliasChoices("gmail_credential_encryption_key", "VESTRY_GMAIL_CREDENTIAL_KEY"),
+    credential_encryption_key: str | None = Field(
+        default=None,
+        repr=False,
+        validation_alias=AliasChoices(
+            "credential_encryption_key", "VESTRY_CREDENTIAL_KEY"
+        ),
+        description=(
+            "Application credential wrapping key supplied by the desktop OS keystore"
+        ),
     )
     gmail_oauth_client_id: str | None = Field(
         default=None,
-        validation_alias=AliasChoices("gmail_oauth_client_id", "VESTRY_GMAIL_OAUTH_CLIENT_ID"),
+        validation_alias=AliasChoices(
+            "gmail_oauth_client_id", "VESTRY_GMAIL_OAUTH_CLIENT_ID"
+        ),
     )
     gmail_oauth_client_secret: str | None = Field(
-        default=None, repr=False,
-        validation_alias=AliasChoices("gmail_oauth_client_secret", "VESTRY_GMAIL_OAUTH_CLIENT_SECRET"),
+        default=None,
+        repr=False,
+        validation_alias=AliasChoices(
+            "gmail_oauth_client_secret", "VESTRY_GMAIL_OAUTH_CLIENT_SECRET"
+        ),
     )
 
     openai_api_key: str | None = None

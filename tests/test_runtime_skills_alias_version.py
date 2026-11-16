@@ -48,7 +48,10 @@ def test_cached_default_registry_refreshes_when_skill_files_change(
         second_dir.mkdir()
         (second_dir / "SKILL.md").write_text("second", encoding="utf-8")
 
-        refreshed_registry = registry_module.get_skill_registry()
+        # Request hot paths keep the immutable snapshot. Package/development
+        # changes explicitly refresh, or become visible after the rescan TTL.
+        assert registry_module.get_skill_registry() is first_registry
+        refreshed_registry = registry_module.get_skill_registry(refresh=True)
         assert refreshed_registry.get("second-skill") is not None
         assert refreshed_registry is not first_registry
     finally:

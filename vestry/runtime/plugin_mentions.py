@@ -20,7 +20,7 @@ class PluginMentionDefinition:
     label: str
     description: str
     overview: str
-    skill_name: str | None = None
+    skill_ids: tuple[str, ...] = ()
     plugin_namespace: str | None = None
 
 
@@ -31,7 +31,7 @@ PLUGIN_MENTION_DEFINITIONS: Final = MappingProxyType(
             label=entry["name"],
             description=entry["description"],
             overview=entry["overview"],
-            skill_name=entry["skillName"],
+            skill_ids=tuple(entry["skillNames"]),
             plugin_namespace=entry["pluginNamespace"],
         )
         for manifest in sorted(
@@ -42,8 +42,38 @@ PLUGIN_MENTION_DEFINITIONS: Final = MappingProxyType(
 )
 
 
-def get_plugin_mention(plugin_id: str) -> PluginMentionDefinition | None:
-    return PLUGIN_MENTION_DEFINITIONS.get(plugin_id)
+def get_plugin_mention(
+    plugin_id: str, *, actor: str | None = None
+) -> PluginMentionDefinition | None:
+    builtin = PLUGIN_MENTION_DEFINITIONS.get(plugin_id)
+    if builtin is not None:
+        return builtin
+    from vestry.plugins.platform.models import PluginPlatformError
+    from vestry.plugins.platform.runtime import get_plugin_platform
+    from vestry.runtime.skills.context import get_skill_invocation_context
+
+    context = get_skill_invocation_context()
+    owner = actor or (context.actor if context else None)
+    if not owner or owner == "anonymous":
+        return None
+    platform = get_plugin_platform()
+    try:
+        installation = platform.store.get_installation(owner, plugin_id)
+        if not installation.enabled or installation.status != "installed":
+            return None
+        manifest = platform.store.get_revision(installation.revision_id).manifest
+    except PluginPlatformError:
+        return None
+    return PluginMentionDefinition(
+        plugin_id=installation.id,
+        label=manifest.name,
+        description=manifest.description,
+        overview=manifest.overview,
+        skill_ids=tuple(
+            f"plugin:{installation.id}:{skill.id}" for skill in manifest.skills
+        ),
+        plugin_namespace=installation.id if manifest.connectors else None,
+    )
 
 
 def render_plugin_mention_context(plugin_ids: Iterable[str]) -> str | None:
@@ -57,21 +87,18 @@ def render_plugin_mention_context(plugin_ids: Iterable[str]) -> str | None:
         return None
     lines = ["Referenced plugins:"]
     for definition in definitions:
-        lines.extend(
-            [
-                f"- [{definition.label}](plugin://{definition.plugin_id}): "
-                f"{definition.description}. "
-                f"{definition.overview}",
-                (
-                    f"  Runtime skill: `{definition.skill_name}` (load with Skill)."
-                    if definition.skill_name
-                    else (
-                        "  Native tools: tool_search namespace "
-                        f"`{definition.plugin_namespace}`."
-                    )
-                ),
-            ]
+        lines.append(
+            f"- [{definition.label}](plugin://{definition.plugin_id}): "
+            f"{definition.description}. {definition.overview}"
         )
+        lines.extend(
+            f"  Runtime skill: `{skill_id}` (load with Skill)."
+            for skill_id in definition.skill_ids
+        )
+        if definition.plugin_namespace:
+            lines.append(
+                f"  Tools: tool_search namespace `{definition.plugin_namespace}`."
+            )
     return "\n".join(lines)
 
 

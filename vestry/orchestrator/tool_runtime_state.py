@@ -225,6 +225,10 @@ class ToolRuntimeState:
     automation_finalization: AutomationFinalizationDraft | None = None
     financial_mission_binding: FinancialMissionBinding | None = None
     nonretryable_tool_failures: dict[str, str] = field(default_factory=dict)
+    uncertain_tool_operations: dict[str, str] = field(default_factory=dict)
+    # Model-step admission only. Never persisted or merged into discovery history:
+    # each provider request replaces it from its actual declaration set.
+    provider_exposed_tool_refs: frozenset[str] | None = None
     _content_replacements: dict[str, ContentReplacementRecord] = field(
         default_factory=dict,
         init=False,
@@ -294,6 +298,7 @@ class ToolRuntimeState:
             or self.automation_finalization is not None
             or self.financial_mission_binding is not None
             or self.nonretryable_tool_failures
+            or self.uncertain_tool_operations
             or self._content_replacements
             or self._tool_result_refs
         )
@@ -310,6 +315,7 @@ class ToolRuntimeState:
             or self.automation_finalization is not None
             or self.financial_mission_binding is not None
             or self.nonretryable_tool_failures
+            or self.uncertain_tool_operations
             or self._tool_result_refs
             or self._content_replacements
         )
@@ -375,7 +381,14 @@ class ToolRuntimeState:
     def nonretryable_failure_for(self, tool_name: str) -> str | None:
         return self.nonretryable_tool_failures.get(tool_name.strip())
 
+    def record_uncertain_operation(self, operation_key: str, error_code: str) -> None:
+        """Retain a write's uncertainty until this durable intent ends."""
+
+        self.uncertain_tool_operations.setdefault(operation_key, error_code)
+
     def grant_capability(self, grant: DiscoveredCapability) -> None:
+        # Rediscovery refreshes recency without dropping historical capabilities.
+        self.discovered_capabilities.pop(grant.tool_ref, None)
         self.discovered_capabilities[grant.tool_ref] = grant
 
     def replace_discovered_capabilities(
@@ -453,11 +466,7 @@ class ToolRuntimeState:
     def to_dict(self) -> dict[str, Any]:
         payload = {
             "discovered_capabilities": [
-                grant.to_dict()
-                for grant in sorted(
-                    self.discovered_capabilities.values(),
-                    key=lambda item: item.tool_ref,
-                )
+                grant.to_dict() for grant in self.discovered_capabilities.values()
             ],
             "permission_overrides": dict(self.permission_overrides),
             "invoked_skills": [dict(x) for x in self.invoked_skills],
@@ -482,6 +491,8 @@ class ToolRuntimeState:
             payload["nonretryable_tool_failures"] = dict(
                 self.nonretryable_tool_failures
             )
+        if self.uncertain_tool_operations:
+            payload["uncertain_tool_operations"] = dict(self.uncertain_tool_operations)
         return payload
 
     def to_session_dict(self) -> dict[str, Any] | None:
@@ -494,6 +505,7 @@ class ToolRuntimeState:
         payload.pop("automation_finalization", None)
         payload.pop("financial_mission_binding", None)
         payload.pop("nonretryable_tool_failures", None)
+        payload.pop("uncertain_tool_operations", None)
         return payload
 
     @classmethod
@@ -537,6 +549,11 @@ class ToolRuntimeState:
             ),
             nonretryable_tool_failures=(
                 dict(payload.get("nonretryable_tool_failures") or {})
+                if isinstance(payload, dict)
+                else {}
+            ),
+            uncertain_tool_operations=(
+                dict(payload.get("uncertain_tool_operations") or {})
                 if isinstance(payload, dict)
                 else {}
             ),
@@ -585,7 +602,9 @@ def merge_tool_runtime_state_payloads(
             continue
 
         found_state = True
-        discovered_capabilities.update(next_state.discovered_capabilities)
+        for tool_ref, grant in next_state.discovered_capabilities.items():
+            discovered_capabilities.pop(tool_ref, None)
+            discovered_capabilities[tool_ref] = grant
         permission_overrides.update(next_state.permission_overrides)
         merged_invoked.extend(dict(x) for x in next_state.invoked_skills)
         for replacement in next_state.content_replacements:

@@ -425,6 +425,13 @@ def resolve_effective_tool_call(
                 f"Discover {tool_def.name!r} with tool_search before calling it.",
                 details={"tool_ref": tool_ref},
             )
+        exposed_refs = runtime_state.provider_exposed_tool_refs
+        if exposed_refs is not None and tool_ref not in exposed_refs:
+            raise ToolInvocationResolutionError(
+                "search_required",
+                f"Reactivate {tool_def.name!r} with tool_search before calling it.",
+                details={"tool_ref": tool_ref},
+            )
         provenance = grant.to_dict()
 
     if tool_def.catalog.readiness != "ready":

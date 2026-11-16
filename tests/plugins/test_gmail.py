@@ -14,6 +14,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from vestry.infrastructure.credentials import CredentialError, CredentialStore
 from vestry.orchestrator.tool_policy import (
     ToolPermissionContext,
     build_default_tool_policy_engine,
@@ -21,7 +22,7 @@ from vestry.orchestrator.tool_policy import (
 from vestry.orchestrator.tool_pool import ToolPoolRequest, ToolRegistry
 from vestry.orchestrator.tools.gmail import gmail_evidence, make_gmail_tools
 from vestry.plugins.gmail.contracts import CATALOG, MimePayload
-from vestry.plugins.gmail.credentials import CredentialStore, GmailError
+from vestry.plugins.gmail.errors import GmailError
 from vestry.plugins.gmail.mcp import call, create_server
 from vestry.plugins.gmail.oauth import SCOPE, GmailAuth
 from vestry.plugins.gmail.policy import GmailPreferences, requires_approval
@@ -130,19 +131,6 @@ def email_raw(identifier="a", *, text="Receipt £25", labels=None):
             "body": {"size": len(text.encode()), "data": encode(text.encode())},
         },
     }
-
-
-def test_credentials_ciphertext_owner_binding_and_unavailable_storage(tmp_path):
-    auth = auth_fixture(tmp_path)
-    path = next(tmp_path.iterdir())
-    assert b"synthetic" not in path.read_bytes()
-    assert path.stat().st_mode & 0o777 == 0o600
-    assert auth.store.read("other") is None
-    auth.store._path("other").write_bytes(path.read_bytes())
-    with pytest.raises(GmailError, match="credentials_unreadable"):
-        auth.store.read("other")
-    with pytest.raises(GmailError, match="secure_storage_unavailable"):
-        CredentialStore(tmp_path, "").write("owner", {})
 
 
 @pytest.mark.asyncio
@@ -783,3 +771,80 @@ async def test_router_does_not_return_credentials_and_isolates_login(
         assert "synthetic-access" not in response.text
         response = await client.get("/plugins/gmail/login/unknown")
         assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_unreadable_credentials_are_sanitized_by_mcp_and_batch_results(tmp_path):
+    auth = auth_fixture(tmp_path)
+    auth.store._path("owner").write_bytes(b"private damaged ciphertext")
+    service = GmailService(auth, "owner", "chat", None)
+    with pytest.raises(GmailError, match=r"^credentials_unreadable$"):
+        await call(service, "read_email", {"message_id": "a"})
+    result = await call(service, "batch_read_email", {"message_ids": ["a", "b"]})
+    assert [failure["code"] for failure in result["errors"]] == [
+        "credentials_unreadable",
+        "credentials_unreadable",
+    ]
+    assert "private" not in json.dumps(result)
+    assert auth.status("owner")["status"] == "reauth_required"
+
+
+def test_unreadable_credentials_deny_native_tool_permission(tmp_path, monkeypatch):
+    auth = auth_fixture(tmp_path)
+    auth.store._path("owner").write_bytes(b"private damaged ciphertext")
+    monkeypatch.setattr("vestry.orchestrator.tools.gmail.get_gmail_auth", lambda: auth)
+    tool = next(
+        item for item in make_gmail_tools(None) if item.name == "gmail_send_email"
+    )
+    decision = build_default_tool_policy_engine().evaluate(
+        ToolPermissionContext(
+            "call", tool.name, {}, tool, ToolPoolRequest(), actor_id="owner"
+        )
+    )
+    assert decision.decision == "deny"
+    assert decision.rule_id == "gmail-credentials-unavailable"
+
+
+@pytest.mark.asyncio
+async def test_unreadable_credentials_are_sanitized_at_http_boundaries(
+    tmp_path, monkeypatch
+):
+    from uuid import UUID
+
+    from vestry.presentation.dependencies.auth import CurrentUser, get_current_user
+    from vestry.presentation.routers import gmail
+
+    user = CurrentUser(
+        id=UUID(int=1),
+        username="owner",
+        display_name=None,
+        avatar_url=None,
+        is_admin=False,
+    )
+    auth = auth_fixture(tmp_path)
+    auth.store._path(user.actor).write_bytes(b"private damaged ciphertext")
+    monkeypatch.setattr(gmail, "get_gmail_auth", lambda: auth)
+    app = FastAPI()
+    app.include_router(gmail.router)
+    app.dependency_overrides[get_current_user] = lambda: user
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app), base_url="http://test"
+    ) as client:
+        for method, path in (
+            ("GET", "/plugins/gmail/settings"),
+            ("GET", "/plugins/gmail/messages/a"),
+            ("PUT", "/plugins/gmail/settings"),
+        ):
+            response = await client.request(
+                method, path, json={} if method == "PUT" else None
+            )
+            assert response.status_code == 409
+            assert response.json() == {"detail": {"code": "credentials_unreadable"}}
+
+        def fail_delete(_actor):
+            raise CredentialError("secure_storage_unavailable")
+
+        monkeypatch.setattr(auth.store, "delete", fail_delete)
+        response = await client.delete("/plugins/gmail")
+        assert response.status_code == 409
+        assert response.json() == {"detail": {"code": "secure_storage_unavailable"}}

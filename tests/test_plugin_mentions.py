@@ -11,6 +11,8 @@ from vestry.runtime.loop.execution import (
 )
 from vestry.runtime.plugin_mentions import (
     PLUGIN_MENTION_DEFINITIONS,
+    get_plugin_mention,
+    render_plugin_mention_context,
 )
 from vestry.runtime.skills.registry import SkillRegistry
 from vestry.runtime.transcript_items import provider_message_content_from_chat_input
@@ -21,9 +23,9 @@ def test_every_mentionable_plugin_maps_to_installed_capabilities() -> None:
 
     assert PLUGIN_MENTION_DEFINITIONS
     for definition in PLUGIN_MENTION_DEFINITIONS.values():
-        if definition.skill_name:
-            assert registry.get(definition.skill_name) is not None
-        else:
+        for skill_id in definition.skill_ids:
+            assert registry.get(skill_id) is not None
+        if definition.plugin_namespace:
             from vestry.orchestrator.tools.gmail import make_gmail_tools
             from vestry.orchestrator.tools.messages import make_messages_tools
 
@@ -62,7 +64,7 @@ def test_plugin_mention_round_trip_supplies_description_and_workflow(
                 "type": "plugin",
                 "id": plugin_id,
                 "label_snapshot": label,
-                "skill_name": skill,
+                "skill_ids": [skill],
             }
         ],
     )
@@ -156,3 +158,78 @@ def test_plugin_and_file_are_distinct_in_multimodal_input() -> None:
     assert "Attached workspace files:" in text
     assert "sourceId=source-pdf" in text
     assert sum(part["type"] == "input_image_ref" for part in content) == 1
+
+
+def test_compound_plugin_mention_exposes_all_skills_and_tool_namespace(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from vestry.plugins.platform.models import (
+        ConnectorSpec,
+        PluginManifest,
+        SkillComponent,
+    )
+    from vestry.plugins.platform.store import PluginStore
+    from vestry.runtime.skills.context import skill_invocation_scope
+
+    store = PluginStore(tmp_path)
+    revision = store.packages.prepare(
+        PluginManifest(
+            package_id="example.research",
+            name="Research Workbench",
+            version="1",
+            connectors=(
+                ConnectorSpec(id="api", transport="http", url="https://example.test"),
+            ),
+            skills=(
+                SkillComponent(id="research", path="research/SKILL.md"),
+                SkillComponent(id="publish", path="publish/SKILL.md"),
+            ),
+        ),
+        files={
+            f"{name}/SKILL.md": (
+                f"---\nname: {name}\ndescription: {name} workflow\n---\nFollow {name}."
+            ).encode()
+            for name in ("research", "publish")
+        },
+    )
+    installation = store.install_revision("alice", revision.revision_id)
+    monkeypatch.setattr(
+        "vestry.plugins.platform.runtime.get_plugin_platform",
+        lambda: SimpleNamespace(store=store),
+    )
+    definition = get_plugin_mention(installation.id, actor="alice")
+    expected_skills = tuple(
+        f"plugin:{installation.id}:{name}" for name in ("research", "publish")
+    )
+    assert definition.skill_ids == expected_skills
+    assert definition.plugin_namespace == installation.id
+    assert get_plugin_mention(installation.id, actor="bob") is None
+    with skill_invocation_scope(actor="alice"):
+        text = render_plugin_mention_context((installation.id,))
+    for skill_id in expected_skills:
+        assert f"Runtime skill: `{skill_id}`" in text
+    assert f"tool_search namespace `{installation.id}`" in text
+    context = TurnContextSnapshot.from_chat_stream(
+        run_id="compound",
+        query="Research",
+        provider="openai",
+        provider_model=None,
+        session_id="chat",
+        actor="alice",
+        mentions=[
+            {
+                "type": "plugin",
+                "id": installation.id,
+                "label_snapshot": definition.label,
+                "skill_ids": list(definition.skill_ids),
+                "plugin_namespace": definition.plugin_namespace,
+            }
+        ],
+    )
+    assert (
+        TurnContextSnapshot.from_turn_request(context.to_turn_request()).mentions
+        == context.mentions
+    )
+    assert context.mentions[0]["skill_ids"] == list(expected_skills)

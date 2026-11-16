@@ -4548,6 +4548,164 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/plugins/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Catalog */
+        get: operations["catalog_plugins_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/installations/{installation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Installation */
+        get: operations["installation_plugins_installations__installation_id__get"];
+        put?: never;
+        post?: never;
+        /** Uninstall */
+        delete: operations["uninstall_plugins_installations__installation_id__delete"];
+        options?: never;
+        head?: never;
+        /** Set Enabled */
+        patch: operations["set_enabled_plugins_installations__installation_id__patch"];
+        trace?: never;
+    };
+    "/plugins/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Connections */
+        get: operations["connections_plugins_connections_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/installations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Install */
+        post: operations["install_plugins_installations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/packages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install Package
+         * @description Bounded archive ingress; package validation never executes its contents.
+         */
+        post: operations["install_package_plugins_packages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/installations/{installation_id}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rollback */
+        post: operations["rollback_plugins_installations__installation_id__rollback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/installations/{installation_id}/connectors/{connector_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Configure */
+        put: operations["configure_plugins_installations__installation_id__connectors__connector_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/installations/{installation_id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh */
+        post: operations["refresh_plugins_installations__installation_id__refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/connections/{connection_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Disconnect */
+        delete: operations["disconnect_plugins_connections__connection_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -17645,6 +17803,336 @@ export interface components {
             /** Resumed On */
             resumed_on: string | null;
         };
+        /** BindConnectionRequest */
+        BindConnectionRequest: {
+            /** Expected Installation Generation */
+            expected_installation_generation: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "bind";
+            /** Connection Id */
+            connection_id: string;
+            /** Expected Revision */
+            expected_revision: number;
+        };
+        /** CapabilityPolicy */
+        CapabilityPolicy: {
+            /** Enabled Tools */
+            enabled_tools?: string[] | null;
+            /**
+             * Disabled Tools
+             * @default []
+             */
+            disabled_tools: string[];
+            /** Tool Approval Modes */
+            tool_approval_modes?: {
+                [key: string]: "prompt" | "writes" | "approve";
+            };
+        };
+        /** CatalogPage */
+        CatalogPage: {
+            /** Items */
+            items: components["schemas"]["PluginView"][];
+            /** Total */
+            total: number;
+            /** Next Offset */
+            next_offset: number | null;
+            /** Local Execution Allowed */
+            local_execution_allowed: boolean;
+        };
+        /** ConnectionPage */
+        ConnectionPage: {
+            /** Items */
+            items: components["schemas"]["SavedConnectionView"][];
+            /** Total */
+            total: number;
+            /** Next Offset */
+            next_offset: number | null;
+        };
+        /** ConnectorSpec */
+        ConnectorSpec: {
+            /** Id */
+            id: string;
+            /**
+             * Transport
+             * @enum {string}
+             */
+            transport: "stdio" | "http";
+            /** Command */
+            command?: string | null;
+            /**
+             * Args
+             * @default []
+             */
+            args: string[];
+            /** Url */
+            url?: string | null;
+            /** Env */
+            env?: {
+                [key: string]: string;
+            };
+            /** Env Refs */
+            env_refs?: {
+                [key: string]: string;
+            };
+            /**
+             * Startup Timeout Seconds
+             * @default 10
+             */
+            startup_timeout_seconds: number;
+            /**
+             * Call Timeout Seconds
+             * @default 60
+             */
+            call_timeout_seconds: number;
+        };
+        /** ConnectorView */
+        ConnectorView: {
+            /** Id */
+            id: string;
+            config: components["schemas"]["ConnectorSpec"];
+            /** Connection Id */
+            connection_id: string | null;
+            /** Revision */
+            revision: number | null;
+            /** Status */
+            status: ("configured" | "ready" | "disconnected" | "error" | "unsupported") | "not_connected";
+            /** Error Code */
+            error_code: string | null;
+            /** Next Action */
+            next_action: ("connect" | "refresh" | "reconnect" | "configure" | "retry" | "upgrade") | null;
+            /** Account Label */
+            account_label: string;
+            /** Has Credentials */
+            has_credentials: boolean;
+            /**
+             * Approval Mode
+             * @enum {string}
+             */
+            approval_mode: "prompt" | "writes" | "approve";
+            tool_policy: components["schemas"]["CapabilityPolicy"];
+        };
+        /** CreateConnectionRequest */
+        CreateConnectionRequest: {
+            /** Expected Installation Generation */
+            expected_installation_generation: number;
+            config: components["schemas"]["ConnectorSpec"];
+            /**
+             * Account Label
+             * @default
+             */
+            account_label: string;
+            /** Access Token */
+            access_token?: string | null;
+            /**
+             * Approval Mode
+             * @default prompt
+             * @enum {string}
+             */
+            approval_mode: "prompt" | "writes" | "approve";
+            tool_policy?: components["schemas"]["CapabilityPolicy"] | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "create";
+        };
+        /** EnabledRequest */
+        EnabledRequest: {
+            /** Expected Generation */
+            expected_generation: number;
+            /** Enabled */
+            enabled: boolean;
+        };
+        /** InstallRequest */
+        InstallRequest: {
+            manifest: components["schemas"]["PluginManifest"];
+        };
+        /** InstallationMutation */
+        InstallationMutation: {
+            /** Expected Generation */
+            expected_generation: number;
+        };
+        /** PluginManifest */
+        PluginManifest: {
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: 1;
+            /** Package Id */
+            package_id: string;
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Overview
+             * @default
+             */
+            overview: string;
+            /** Publisher */
+            publisher?: string | null;
+            /**
+             * Connectors
+             * @default []
+             */
+            connectors: components["schemas"]["ConnectorSpec"][];
+            /**
+             * Skills
+             * @default []
+             */
+            skills: components["schemas"]["SkillComponent"][];
+        };
+        /** PluginValidationDetail */
+        PluginValidationDetail: {
+            /**
+             * Code
+             * @constant
+             */
+            code: "invalid_plugin_request";
+            /** Issues */
+            issues: components["schemas"]["PluginValidationIssue"][];
+        };
+        /** PluginValidationErrorResponse */
+        PluginValidationErrorResponse: {
+            detail: components["schemas"]["PluginValidationDetail"];
+        };
+        /** PluginValidationIssue */
+        PluginValidationIssue: {
+            /** Location */
+            location: (string | number)[];
+            /** Type */
+            type: string;
+        };
+        /** PluginView */
+        PluginView: {
+            /** Id */
+            id: string;
+            /** Generation */
+            generation: number | null;
+            /** Package Id */
+            package_id: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Overview */
+            overview: string;
+            /** Version */
+            version: string;
+            /** Publisher */
+            publisher: string | null;
+            /** Builtin */
+            builtin: boolean;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "builtin" | "disabled" | "quarantined" | "unavailable" | "needs_connection" | "configured" | "ready" | "error" | "disconnected" | "unsupported";
+            /** Connectors */
+            connectors: components["schemas"]["ConnectorView"][];
+            /** Skills */
+            skills: components["schemas"]["SkillView"][];
+        };
+        /** SavedConnectionView */
+        SavedConnectionView: {
+            /** Id */
+            id: string;
+            /** Revision */
+            revision: number;
+            /** Connector Id */
+            connector_id: string;
+            /** Account Label */
+            account_label: string;
+            /**
+             * Transport
+             * @enum {string}
+             */
+            transport: "stdio" | "http";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "configured" | "ready" | "disconnected" | "error" | "unsupported";
+            /** Error Code */
+            error_code: string | null;
+            /** Next Action */
+            next_action: ("connect" | "refresh" | "reconnect" | "configure" | "retry" | "upgrade") | null;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Approval Mode
+             * @enum {string}
+             */
+            approval_mode: "prompt" | "writes" | "approve";
+            tool_policy: components["schemas"]["CapabilityPolicy"];
+        };
+        /** SkillComponent */
+        SkillComponent: {
+            /** Id */
+            id: string;
+            /** Path */
+            path: string;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+        };
+        /** SkillView */
+        SkillView: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+        };
+        /** UpdateConnectionRequest */
+        UpdateConnectionRequest: {
+            /** Expected Installation Generation */
+            expected_installation_generation: number;
+            config: components["schemas"]["ConnectorSpec"];
+            /**
+             * Account Label
+             * @default
+             */
+            account_label: string;
+            /** Access Token */
+            access_token?: string | null;
+            /**
+             * Approval Mode
+             * @default prompt
+             * @enum {string}
+             */
+            approval_mode: "prompt" | "writes" | "approve";
+            tool_policy?: components["schemas"]["CapabilityPolicy"] | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "update";
+            /** Connection Id */
+            connection_id: string;
+            /** Expected Revision */
+            expected_revision: number;
+        };
     };
     responses: never;
     parameters: never;
@@ -27927,6 +28415,414 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    catalog_plugins_catalog_get: {
+        parameters: {
+            query?: {
+                q?: string;
+                offset?: number;
+                limit?: number;
+                scope?: "all" | "personal" | "builtin";
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogPage"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginValidationErrorResponse"];
+                };
+            };
+        };
+    };
+    installation_plugins_installations__installation_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                installation_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginView"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginValidationErrorResponse"];
+                };
+            };
+        };
+    };
+    uninstall_plugins_installations__installation_id__delete: {
+        parameters: {
+            query: {
+                expected_generation: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                installation_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginValidationErrorResponse"];
+                };
+            };
+        };
+    };
+    set_enabled_plugins_installations__installation_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                installation_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnabledRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginView"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginValidationErrorResponse"];
+                };
+            };
+        };
+    };
+    connections_plugins_connections_get: {
+        parameters: {
+            query?: {
+                connector_id?: string | null;
+                q?: string;
+                offset?: number;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionPage"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginValidationErrorResponse"];
+                };
+            };
+        };
+    };
+    install_plugins_installations_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginView"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginValidationErrorResponse"];
+                };
+            };
+        };
+    };
+    install_package_plugins_packages_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/zip": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginView"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginValidationErrorResponse"];
+                };
+            };
+        };
+    };
+    rollback_plugins_installations__installation_id__rollback_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                installation_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallationMutation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginView"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginValidationErrorResponse"];
+                };
+            };
+        };
+    };
+    configure_plugins_installations__installation_id__connectors__connector_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                installation_id: string;
+                connector_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateConnectionRequest"] | components["schemas"]["UpdateConnectionRequest"] | components["schemas"]["BindConnectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginView"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginValidationErrorResponse"];
+                };
+            };
+        };
+    };
+    refresh_plugins_installations__installation_id__refresh_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                installation_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginValidationErrorResponse"];
+                };
+            };
+        };
+    };
+    disconnect_plugins_connections__connection_id__delete: {
+        parameters: {
+            query: {
+                expected_revision: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                connection_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginValidationErrorResponse"];
                 };
             };
         };

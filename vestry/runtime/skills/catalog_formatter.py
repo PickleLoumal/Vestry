@@ -43,10 +43,8 @@ def format_skill_catalog_markdown(
     if not visible:
         return "(No skills are available in this context.)"
 
-    # Adaptive budgeting (mirrors Claude Code formatCommandsWithinBudget):
-    # never drop a skill — shrink per-entry descriptions to fit, and degrade
-    # to a names-only listing only when descriptions can't fit at all. Every
-    # skill therefore stays discoverable regardless of how many are installed.
+    # Keep small catalogs complete, but make the prompt budget a hard boundary.
+    # Omitted entries remain discoverable through Skill(action="search").
     def _full_entry(m: SkillManifest) -> str:
         return f"- `{m.id}`: {m.listing_line(max_chars=MAX_LISTING_ENTRY_CHARS)}"
 
@@ -66,13 +64,16 @@ def format_skill_catalog_markdown(
     max_desc_len = available_for_descs // len(visible)
 
     if max_desc_len < MIN_LISTING_DESC_CHARS:
+        names_only = "\n".join(_name_only_entry(m) for m in visible)
+        if len(names_only) > budget:
+            return _bounded_catalog(visible, budget=budget)
         logger.info(
             "skill_catalog_names_only",
             visible=len(visible),
             budget=budget,
             max_desc_len=max_desc_len,
         )
-        return "\n".join(_name_only_entry(m) for m in visible)
+        return names_only
 
     entry_cap = min(MAX_LISTING_ENTRY_CHARS, max_desc_len)
     truncated_lines = [
@@ -85,6 +86,30 @@ def format_skill_catalog_markdown(
         max_desc_len=max_desc_len,
     )
     return "\n".join(truncated_lines)
+
+
+def _bounded_catalog(visible, *, budget: int) -> str:
+    def notice(omitted: int) -> str:
+        return (
+            f"({omitted} additional skills omitted from this prompt. "
+            'Use Skill with action="search" and query to discover them; '
+            "offset/limit browse further pages.)"
+        )
+
+    remaining = budget - len(notice(len(visible))) - 2
+    lines = []
+    for manifest in visible:
+        line = (
+            f"- `{manifest.id}`: "
+            f"{manifest.listing_line(max_chars=MIN_LISTING_DESC_CHARS)}"
+        )
+        cost = len(line) + bool(lines)
+        if cost > remaining:
+            continue
+        lines.append(line)
+        remaining -= cost
+    result = "\n".join(lines)
+    return result + ("\n\n" if result else "") + notice(len(visible) - len(lines))
 
 
 def _recommended_block(recommended_ids: list[str] | tuple[str, ...] | None) -> str:
@@ -132,6 +157,10 @@ user's objective.
 ### Available skills (discovery only)
 
 {catalog_markdown}
+
+Use **`Skill`** with `action="search"` and a task query to discover protocols not
+shown here. Search returns metadata only; load the exact returned skill id before
+using its protocol. Use `offset`/`limit` to browse further results.
 
 {recommended_block}
 """

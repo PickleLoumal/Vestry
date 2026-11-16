@@ -15,9 +15,8 @@ export function PluginMentionPill({ mention }: { mention: PluginChatMention }) {
         onClick={(event) => {
           event.preventDefault()
           event.stopPropagation()
-          if (plugin) navigate(`/plugins/${encodeURIComponent(plugin.id)}`)
+          navigate(`/plugins/${encodeURIComponent(mention.id)}`)
         }}
-        disabled={!plugin}
         className="inline-flex max-w-full items-baseline gap-1 rounded-md bg-transparent px-0.5 align-baseline text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong disabled:cursor-default disabled:opacity-70"
         style={{ font: 'inherit', color: plugin?.promptAccent }}
         data-plugin-mention-id={mention.id}

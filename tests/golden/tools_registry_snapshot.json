@@ -158,7 +158,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:4956ec4cf7998d151393dcf64564a31c87639202567e89c868f9b994eb40e3f4",
+        "schema_digest": "sha256:fdbc504c5586b477d0aa065be3a70112e2d8dd9e6bcd8994e23ec156a6c34e30",
         "tool_ref": "Skill@2"
       },
       "display": {
@@ -191,27 +191,60 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Load a Vestry runtime Skill protocol by id, then read its companion Markdown resources on demand through the same tool. Call this before applying a skill-specific workflow; instructions arrive in tool results, not in the system discovery list.",
+        "description": "Discover or load a runtime Skill. Use action=search with query to find skills omitted from the initial catalog, or omit query to browse a bounded page. Then load an exact returned skill id with skill; read companion Markdown resources on demand with resource. Load before applying a skill's workflow.",
         "name": "Skill",
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "action": {
+              "enum": [
+                "load",
+                "search"
+              ],
+              "type": "string"
+            },
             "args": {
-              "description": "Optional opaque args for the skill (often empty).",
+              "maxLength": 4000,
+              "type": "string"
+            },
+            "installation_id": {
+              "description": "Optional exact installation ID filter for search.",
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "limit": {
+              "maximum": 25,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "offset": {
+              "maximum": 1000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "package_id": {
+              "description": "Optional exact package ID filter for search.",
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "query": {
+              "maxLength": 1000,
               "type": "string"
             },
             "resource": {
-              "description": "Optional relative companion Markdown path advertised by the initial Skill result. Load the skill entry point first.",
+              "maxLength": 1024,
+              "minLength": 1,
               "type": "string"
             },
             "skill": {
-              "description": "Copy the exact skill id from the runtime discovery list. Do not reconstruct it from the display name.",
+              "description": "Exact skill id from discovery; required for load (default action).",
+              "maxLength": 512,
+              "minLength": 1,
               "type": "string"
             }
           },
-          "required": [
-            "skill"
-          ],
           "type": "object"
         },
         "strict": false,
@@ -4386,7 +4419,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:344cd195e85cba0df2fda665e1ba9601072e63d10f1c9fbc55c3866d4cc59a5d",
+        "schema_digest": "sha256:963b2528c7f6d34f0fe599262e2ded0d064f3fbc439b5913eb58630c3a31550b",
         "tool_ref": "tool_search@1"
       },
       "display": {
@@ -4424,8 +4457,20 @@
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "connection_id": {
+              "description": "Optional exact plugin connection_id filter.",
+              "type": "string"
+            },
+            "connector_id": {
+              "description": "Optional exact plugin connector_id filter.",
+              "type": "string"
+            },
             "exact": {
               "description": "Optional exact tool_ref, canonical name, or alias lookup.",
+              "type": "string"
+            },
+            "installation_id": {
+              "description": "Optional exact plugin installation_id filter.",
               "type": "string"
             },
             "limit": {
@@ -4444,6 +4489,10 @@
               "description": "Catalog browse/search pagination offset.",
               "minimum": 0,
               "type": "integer"
+            },
+            "package_id": {
+              "description": "Optional exact plugin package_id filter.",
+              "type": "string"
             },
             "query": {
               "description": "BM25 query over capability names, aliases, descriptions, namespaces, and parameter names.",
@@ -4465,7 +4514,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:baad15334d9048e6cd6c587e0a48322a6b85c17a67be3f49038da9862edc7294",
+        "schema_digest": "sha256:2d910917c37c8f082ab50cb6f5a83b499dfda500154a907d20706428669176ce",
         "tool_ref": "vql_propose@2"
       },
       "display": {
@@ -4535,7 +4584,6 @@
                       "type": "number"
                     },
                     {
-                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     }
                   ],
@@ -4686,7 +4734,6 @@
                       "type": "number"
                     },
                     {
-                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     }
                   ],
@@ -4934,7 +4981,6 @@
                       "type": "number"
                     },
                     {
-                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     },
                     {
@@ -5007,7 +5053,6 @@
                       "type": "number"
                     },
                     {
-                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     }
                   ],
@@ -5033,7 +5078,6 @@
                       "type": "number"
                     },
                     {
-                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     }
                   ],
@@ -5317,7 +5361,6 @@
                       "type": "number"
                     },
                     {
-                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     },
                     {
@@ -5373,7 +5416,6 @@
                       "type": "number"
                     },
                     {
-                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     },
                     {
@@ -5424,7 +5466,6 @@
                       "type": "number"
                     },
                     {
-                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     }
                   ],
@@ -5436,7 +5477,6 @@
                       "type": "number"
                     },
                     {
-                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     }
                   ],
@@ -6609,7 +6649,6 @@
                       "type": "number"
                     },
                     {
-                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     }
                   ],
@@ -6716,7 +6755,6 @@
                       "type": "number"
                     },
                     {
-                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     },
                     {
@@ -6879,7 +6917,6 @@
                       "type": "number"
                     },
                     {
-                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     }
                   ],
@@ -6907,7 +6944,6 @@
                       "type": "number"
                     },
                     {
-                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     },
                     {
@@ -7013,7 +7049,6 @@
                       "type": "number"
                     },
                     {
-                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     },
                     {
@@ -7056,7 +7091,6 @@
                       "type": "number"
                     },
                     {
-                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     },
                     {
@@ -7193,7 +7227,6 @@
                       "type": "number"
                     },
                     {
-                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     }
                   ],
@@ -7295,7 +7328,6 @@
                       "type": "number"
                     },
                     {
-                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     },
                     {
@@ -7313,7 +7345,6 @@
                       "type": "number"
                     },
                     {
-                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     },
                     {
@@ -7387,7 +7418,6 @@
                       "type": "number"
                     },
                     {
-                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     },
                     {
@@ -7419,7 +7449,6 @@
                       "type": "number"
                     },
                     {
-                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     },
                     {
@@ -7868,7 +7897,6 @@
                           "type": "number"
                         },
                         {
-                          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                           "type": "string"
                         },
                         {
@@ -7889,7 +7917,6 @@
                           "type": "number"
                         },
                         {
-                          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                           "type": "string"
                         },
                         {
@@ -8222,7 +8249,6 @@
                           "type": "number"
                         },
                         {
-                          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                           "type": "string"
                         }
                       ],
@@ -8271,7 +8297,6 @@
                           "type": "number"
                         },
                         {
-                          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                           "type": "string"
                         },
                         {
@@ -8355,7 +8380,6 @@
                           "type": "number"
                         },
                         {
-                          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                           "type": "string"
                         },
                         {

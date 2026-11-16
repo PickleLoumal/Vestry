@@ -440,15 +440,18 @@ async def test_direct_route_skips_dynamic_context_and_full_tool_schema(
 
 
 @pytest.mark.asyncio
-async def test_preloaded_protocol_is_active_before_first_tool_call(monkeypatch):
+async def test_restored_skill_revision_is_active_before_first_tool_call(monkeypatch):
     from vestry.orchestrator.tool_runtime_context import (
         reset_active_tool_runtime_state,
         set_active_tool_runtime_state,
     )
     from vestry.runtime.loop import execution
     from vestry.runtime.skills.context import skill_invocation_scope
+    from vestry.runtime.skills.registry import get_skill_registry
     from vestry.runtime.skills.skill_tool import skill_tool_handler
 
+    manifest = get_skill_registry(builtin_only=True).get("pf-savings-goals")
+    assert manifest is not None
     results = []
 
     class Loop(ModelToolLoop):
@@ -460,10 +463,10 @@ async def test_preloaded_protocol_is_active_before_first_tool_call(monkeypatch):
             token = set_active_tool_runtime_state(self.state)
             try:
                 with skill_invocation_scope(actor="test-actor"):
-                    results.append(await skill_tool_handler({"skill": "fact-citation"}))
+                    results.append(await skill_tool_handler({"skill": manifest.id}))
                     results.append(
                         await skill_tool_handler(
-                            {"skill": "fact-citation", "args": "reload"}
+                            {"skill": manifest.id, "args": "reload"}
                         )
                     )
             finally:
@@ -480,7 +483,18 @@ async def test_preloaded_protocol_is_active_before_first_tool_call(monkeypatch):
         tool_registry=_empty_tool_snapshot(),
         system_prompt_builder=lambda **_: "system",
     )
-    await executor(_execution_context())
+    await executor(
+        _execution_context(
+            extra_metadata={
+                "tool_runtime_state": {
+                    "active_skills": [manifest.id],
+                    "invoked_skills": [
+                        {"skill_id": manifest.id, "version": manifest.version}
+                    ],
+                }
+            }
+        )
+    )
     assert results[0]["already_active"] is True
     assert "protocol_markdown" not in results[0]
     assert results[1]["protocol_markdown"]

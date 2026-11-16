@@ -219,7 +219,18 @@ def test_prepared_output_discovery_grants_require_matching_tool_search_call() ->
 async def test_permission_resume_rebuilds_current_call_scheduler_contract(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+
     captured_calls = []
+    captured_requests = []
+
+    def runtime_handlers(**kwargs):
+        captured_requests.append(kwargs["request_ctx"])
+        return build_runtime_tool_handlers(**kwargs)
+
+    monkeypatch.setattr(
+        "vestry.runtime.turn_coordinator.build_runtime_tool_handlers", runtime_handlers
+    )
 
     class _Scheduler:
         def __init__(self, **_kwargs: object) -> None:
@@ -310,6 +321,42 @@ async def test_permission_resume_rebuilds_current_call_scheduler_contract(
     assert call.tool_def is snapshot.get_tool_def_by_ref(tool_def.tool_ref)
     assert call.tool_def.execution_mode is ExecutionMode.EXTERNAL_WRITE
     assert call.provider_turn == 4
+    assert captured_requests == [snapshot.request]
+
+
+@pytest.mark.asyncio
+async def test_permission_registry_awaits_actor_snapshot_extension(monkeypatch):
+    from vestry.runtime.loop.context import TurnContextSnapshot
+
+    context = TurnContextSnapshot.from_turn_request(
+        TurnRequest(
+            run_id="run-1",
+            session_id="session-1",
+            query="Continue workspace action",
+            provider="openai",
+            metadata={"actor": "alice", "active_ledger_id": "workspace-1"},
+        )
+    )
+    request = context.tool_pool_request()
+    snapshot = compile_tool_execution_snapshot(ToolRegistry(()), request)
+    extend_snapshot = AsyncMock(return_value=snapshot)
+    monkeypatch.setattr(
+        "vestry.plugins.platform.runtime.get_plugin_platform",
+        lambda: SimpleNamespace(extend_snapshot=extend_snapshot),
+    )
+    coordinator = TurnCoordinator(
+        loop=SimpleNamespace(),
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+        tool_registry_factory=lambda _request: snapshot,
+        intent_checkpoint_store=NullDurableIntentCheckpointStore(),
+    )
+    result = await coordinator._tool_registry_for_turn(
+        context, context.to_metadata(), request_ctx=request
+    )
+    extend_snapshot.assert_awaited_once_with(
+        snapshot, "alice", scope_id="workspace-1"
+    )
+    assert result.request == request
 
 
 class _FakeVestryLoop:
