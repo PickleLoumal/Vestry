@@ -9,6 +9,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatStreamProvider, useChatStream } from '../ChatStreamProvider'
 import { ChatWindowCoordinator } from '../chatWindowCoordinator'
 
+const authMock = vi.hoisted(() => ({ actorId: 'user-1' }))
+
 const telemetryMocks = vi.hoisted(() => ({ captureTelemetryEvent: vi.fn() }))
 
 vi.mock('@/lib/telemetry', () => telemetryMocks)
@@ -173,7 +175,7 @@ vi.mock('@/shared/api/ws', async (importOriginal) => {
 })
 
 vi.mock('@/contexts/UserAuthContext', () => ({
-  useUserAuth: () => ({ me: { id: 'user-1' }, status: 'authed' }),
+  useUserAuth: () => ({ me: { id: authMock.actorId }, status: 'authed' }),
 }))
 
 const wrapper = ({ children }: { children: ReactNode }) => (
@@ -233,6 +235,40 @@ const runInterrupted = (runId: string): RuntimeStreamEvent =>
   }) as RuntimeStreamEvent
 
 describe('ChatStreamProvider (event-sourced store)', () => {
+  it('closes the resident socket when its ownership lease is released', async () => {
+    const election = vi.spyOn(ChatWindowCoordinator.prototype, 'ensureThreadRole')
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+    act(() => result.current.connect('session-1'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest?.connect).toHaveBeenCalled())
+    const client = wsMocks.FakeChatWsClient.latest
+    const coordinator = election.mock.contexts[0]
+    if (!client || !coordinator) throw new Error('missing owner')
+    await act(async () => { await coordinator.releaseThread('session-1') })
+    expect(client.close).toHaveBeenCalled()
+    election.mockRestore()
+  })
+
+  it('closes resident transports when the authenticated actor changes', async () => {
+    const { result, rerender } = renderHook(() => useChatStream(), { wrapper })
+    act(() => result.current.connect('session-1'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest?.connect).toHaveBeenCalled())
+    const old = wsMocks.FakeChatWsClient.latest
+    if (!old) throw new Error('missing client')
+    const oldStore = result.current.store
+    const oldQueue = result.current.turnQueue
+    authMock.actorId = 'user-2'
+    rerender()
+    await waitFor(() => expect(old.close).toHaveBeenCalled())
+    expect(old.status).toBe('closed')
+    expect(result.current.store).not.toBe(oldStore)
+    expect(result.current.turnQueue).not.toBe(oldQueue)
+    act(() => old.emitEnvelope(env(runStarted('old-actor-turn'))))
+    expect(result.current.store.getSnapshot('session-1').isProcessing).toBe(false)
+    act(() => result.current.connect('session-2'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBe(old))
+    expect(wsMocks.FakeChatWsClient.latest?.connect).toHaveBeenCalledWith('session-2', 0)
+  })
+
   it('loads an older history page through the owner without replaying live lifecycle effects', async () => {
     const { result } = renderHook(() => useChatStream(), { wrapper })
     act(() => result.current.connect('session-1'))
@@ -371,6 +407,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
   })
 
   beforeEach(() => {
+    authMock.actorId = 'user-1'
     wsMocks.FakeChatWsClient.latest = null
     wsMocks.FakeChatWsClient.instances = []
     telemetryMocks.captureTelemetryEvent.mockReset()

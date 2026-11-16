@@ -568,7 +568,7 @@ async def _bootstrap_ws_send_loop(
         from vestry.infrastructure.sentry_event_policy import recovered
 
         recovered("ws_session_bootstrap_failed", session_id)
-    except asyncio.CancelledError:
+    except (asyncio.CancelledError, WebSocketDisconnect):
         ready.set()
         raise
     except Exception as exc:
@@ -656,6 +656,26 @@ async def _reject_ws_subscription(
     await websocket.close(code=1011)
 
 
+class _WebSocketWriter:
+    """Serialize the independent replay and RPC lanes through Starlette's API."""
+
+    def __init__(self, websocket: WebSocket) -> None:
+        self.websocket = websocket
+        self.lock = asyncio.Lock()
+        self.closed = False
+
+    async def send_json(self, message) -> None:
+        async with self.lock:
+            if self.closed:
+                raise WebSocketDisconnect(code=1000)
+            await self.websocket.send_json(message)
+
+    async def close(self, *, code: int) -> None:
+        async with self.lock:
+            self.closed = True
+            await self.websocket.close(code=code)
+
+
 class _WsConnectionEnded(Exception):
     """A connection-owned lane finished and ends its sibling tasks."""
 
@@ -676,6 +696,7 @@ async def _run_ws_connection(
 ) -> None:
     from vestry.runtime.session_actor import SessionSubscriberClosed
 
+    writer = _WebSocketWriter(websocket)
     params = first_request.params
     mutations: asyncio.Queue[ClientRequest] = asyncio.Queue(
         maxsize=_WS_REQUEST_QUEUE_MAXSIZE
@@ -689,7 +710,7 @@ async def _run_ws_connection(
 
     async def notifications() -> None:
         await _bootstrap_ws_send_loop(
-            websocket,
+            writer,
             actor_handle,
             subscriber,
             session_id=params.session_id,
@@ -730,7 +751,7 @@ async def _run_ws_connection(
     try:
         async with asyncio.TaskGroup() as tasks:
             tasks.create_task(
-                _ws_response_send_loop(websocket, subscriber),
+                _ws_response_send_loop(writer, subscriber),
                 name=f"ws-responses-{params.session_id}",
             )
             send_task = tasks.create_task(
@@ -755,7 +776,7 @@ async def _run_ws_connection(
                 except Exception as exc:
                     request_id = _ws_request_id(raw)
                     if request_id is None:
-                        await websocket.close(code=4400)
+                        await writer.close(code=4400)
                         raise _WsConnectionEnded() from exc
                     subscriber.put(
                         {
@@ -805,7 +826,7 @@ async def _run_ws_connection(
         pass
     except* SessionSubscriberClosed:
         with suppress(WebSocketDisconnect, RuntimeError):
-            await websocket.close(code=subscriber.close_code)
+            await writer.close(code=subscriber.close_code)
 
 
 @router.websocket("/ws")
@@ -917,7 +938,7 @@ async def agents_ws(
     except WebSocketDisconnect:
         pass
     except Exception as exc:
-        logger.warning("agents_ws_failed", error=repr(exc))
+        logger.warning("agents_ws_failed", error=repr(exc), exc_info=exc)
         if isinstance(first_request, SubscribeRequestModel) and subscriber is None:
             await _reject_ws_subscription(websocket, first_request.id, exc)
         elif subscriber is not None:
