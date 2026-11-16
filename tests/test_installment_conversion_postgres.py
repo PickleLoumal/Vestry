@@ -247,6 +247,24 @@ async def test_conversion_and_all_twelve_statements(
                 owner_user_id=repo._owner_user_id,
                 market_data_provider=MARKET,
             )
+            conversion_activity = await statements.list_statements(
+                str(card.id), as_of=date.fromisoformat(payload["adjustment_date"])
+            )
+            credit_id = plan["adjustment_transaction_id"]
+            credits = [
+                bill
+                for bill in conversion_activity
+                if credit_id in bill["credit_transaction_ids"]
+            ]
+            assert len(credits) == 1
+            assert abs(credits[0]["activity_amounts"][credit_id]) == Decimal("3099")
+            assert (
+                sum(
+                    payload["source_transaction_id"] in bill["charge_transaction_ids"]
+                    for bill in conversion_activity
+                )
+                == 1
+            )
             if first_month == 12:
                 november = await statements.list_statements(
                     str(card.id), as_of=date(2026, 11, 25)
@@ -277,6 +295,9 @@ async def test_conversion_and_all_twelve_statements(
                 assert (
                     plan["remaining_amount"]
                     == Decimal(3099) - Decimal("258.25") * number
+                )
+                assert len(bill["charge_transaction_ids"]) == (
+                    2 if first_month == 11 and number == 1 else 1
                 )
                 assert plan["first_payment_transaction_id"]
                 first = await writer.get(plan["first_payment_transaction_id"])
