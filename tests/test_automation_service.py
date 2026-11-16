@@ -916,3 +916,83 @@ async def test_resume_after_failure_pause_resets_consecutive_failure_counter() -
 
     assert resumed.status == "active"
     assert resumed.consecutive_failures == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("enabled", "reason"),
+    [
+        (["retired_tool"], "unknown Automation capabilities: retired_tool"),
+        (["offline_tool"], "unavailable Automation capabilities: offline_tool"),
+        ("read_balance", "enabled_tool_names must be an array"),
+        ([42], "enabled_tool_names entries must be strings"),
+    ],
+)
+async def test_invalid_capabilities_preserve_reason_and_fail_closed_across_paths(
+    enabled: object, reason: str
+) -> None:
+    store = InMemoryAutomationStore()
+    service = AutomationService(
+        store=store,
+        capability_catalog_provider=lambda: AutomationCapabilityCatalog(
+            (
+                AutomationCapability(name="read_balance"),
+                AutomationCapability(name="offline_tool", is_executable=False),
+            )
+        ),
+    )
+    definition = {
+        "user_id": "user-1",
+        "name": "Balance brief",
+        "instruction": "Summarize my balances.",
+        "triggers": schedule_trigger(
+            {"kind": "cron", "expression": "0 9 * * *", "timezone": "UTC"}
+        ),
+    }
+    with pytest.raises(ValueError) as create_error:
+        await service.create_automation(
+            **definition, execution_config={"enabled_tool_names": enabled}
+        )
+    assert str(create_error.value) == reason
+    assert store.automations == {}
+
+    created = await service.create_automation(
+        **definition, execution_config={"enabled_tool_names": ["read_balance"]}
+    )
+    with pytest.raises(ValueError) as update_error:
+        await service.update_automation(
+            user_id="user-1",
+            automation_id=created.id,
+            changes={"execution_config": {"enabled_tool_names": enabled}},
+        )
+    assert str(update_error.value) == reason
+    assert store.automations[created.id] == created
+
+    # Simulate a persisted definition from another runtime or an older release.
+    persisted = replace(
+        created,
+        execution_config={**created.execution_config, "enabled_tool_names": enabled},
+    )
+    store.automations[created.id] = persisted
+    for action, verb in (
+        (service.run_now, "running"),
+        (service.resume_automation, "resuming"),
+    ):
+        with pytest.raises(AutomationConflictError) as conflict:
+            await action(user_id="user-1", automation_id=created.id)
+        assert str(conflict.value) == (
+            "Automation capability configuration is invalid; "
+            f"update it before {verb}: {reason}"
+        )
+        assert store.automations[created.id] == persisted
+        assert store.runs == []
+
+    repaired = await service.update_automation(
+        user_id="user-1",
+        automation_id=created.id,
+        changes={"execution_config": {"enabled_tool_names": ["read_balance"]}},
+    )
+    queued = await service.run_now(user_id="user-1", automation_id=created.id)
+    assert queued.config_snapshot == repaired.execution_config
+    assert queued.config_snapshot["enabled_tool_names"] == ["read_balance"]
+    assert queued.grants_snapshot == ()

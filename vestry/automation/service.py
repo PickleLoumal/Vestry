@@ -904,7 +904,7 @@ class AutomationService:
         except AutomationCapabilityConfigurationError as exc:
             raise AutomationConflictError(
                 "Automation capability configuration is invalid; "
-                "update it before resuming"
+                f"update it before resuming: {exc}"
             ) from exc
         now = self._clock().astimezone(timezone.utc)
         next_run_at = compute_next_schedule_match(automation.triggers, after=now)
@@ -950,7 +950,7 @@ class AutomationService:
         except AutomationCapabilityConfigurationError as exc:
             raise AutomationConflictError(
                 "Automation capability configuration is invalid; "
-                "update it before running"
+                f"update it before running: {exc}"
             ) from exc
         now = self._clock().astimezone(timezone.utc)
         run_id = self._id_factory()
