@@ -415,6 +415,8 @@ jobs:
           VESTRY_PG_BIN="$PWD/desktop/resources/pg/bin" \
             PYTHONPATH="$release_test_site" \
             desktop/resources/python/bin/python3 -m pytest -q \
+            tests/analysis_runtime/test_bundled_node.py \
+            tests/analysis_runtime/test_native_sandbox.py \
             tests/test_ai_usage.py \
             tests/test_desktop_backups.py \
             tests/test_desktop_serve.py \
