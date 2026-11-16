@@ -719,17 +719,22 @@ export class SidecarManager {
       child.stderr?.on('data', (chunk: Buffer) => {
         stderr = appendBounded(stderr, chunk)
       })
-      child.once('error', reject)
+      let failure: Error | null = null
+      child.once('error', error => { failure = error })
       const timer = setTimeout(
         () => {
+          failure = new Error('Desktop backup operation timed out')
           child.kill('SIGKILL')
-          reject(new Error('Desktop backup operation timed out'))
         },
         15 * 60 * 1000
       )
       child.once('close', (code) => {
         lines?.close()
         clearTimeout(timer)
+        if (failure) {
+          reject(failure)
+          return
+        }
         let result: BackupHelperResult | null = null
         try {
           result = JSON.parse(stdout.trim().split('\n').at(-1) ?? '')
@@ -1048,8 +1053,8 @@ async function waitForSessionToExit(
   sessionId: number,
   timeoutMs: number
 ): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
+  const deadline = performance.now() + timeoutMs
+  while (performance.now() < deadline) {
     if ((await readSessionProcessGroups(python, sessionId)).length === 0) return true
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
@@ -1150,8 +1155,8 @@ async function waitForProcessGroupToExit(
   processGroupId: number,
   timeoutMs: number
 ): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
+  const deadline = performance.now() + timeoutMs
+  while (performance.now() < deadline) {
     if (!processGroupExists(processGroupId)) return true
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
@@ -1242,8 +1247,8 @@ async function waitForProcessesToExit(
   pids: number[],
   timeoutMs: number
 ): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
+  const deadline = performance.now() + timeoutMs
+  while (performance.now() < deadline) {
     if (pids.every((pid) => !processExists(pid))) return true
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
@@ -1319,8 +1324,8 @@ function isManagedSidecarCommand(command: string, dataHome: string, port: number
 }
 
 async function waitForPortToClose(port: number, timeoutMs: number): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
+  const deadline = performance.now() + timeoutMs
+  while (performance.now() < deadline) {
     if (!(await isPortListening(port))) return true
     await new Promise((resolve) => setTimeout(resolve, 100))
   }

@@ -184,3 +184,58 @@ test('restore restarts the backend before returning a helper failure', async () 
   assert.deepEqual(calls, ['stop', 'restore', 'start', 'ready'])
   assert.deepEqual(stages, ['stopping', 'restarting'])
 })
+
+for (const failure of ['timeout', 'spawn-error']) {
+  test(`restore keeps ownership until helper close after ${failure}`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const f = sidecarFixture()
+    const calls = []
+    f.manager.child = {}; f.manager.ownsChild = true
+    f.manager.stop = async () => { calls.push('stop') }
+    f.manager.start = () => { calls.push('start') }
+    f.manager.waitUntilReady = async () => { calls.push('ready') }
+    let settled = false
+    const result = f.manager.restoreEncryptedBackup('synthetic', passphrase, '0.0.0', {})
+      .then(() => { settled = true; return null }, error => { settled = true; return error })
+    await Promise.resolve()
+    const child = f.child()
+    const signals = []
+    child.kill = signal => { signals.push(signal); return true }
+    if (failure === 'timeout') t.mock.timers.tick(15 * 60 * 1000)
+    else child.emit('error', new Error('Synthetic spawn failure'))
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve()
+    assert.equal(settled, false)
+    assert.equal(f.manager.isDataOperationActive(), true)
+    assert.deepEqual(calls, ['stop'])
+    assert.deepEqual(signals, failure === 'timeout' ? ['SIGKILL'] : [])
+    child.emit('close', null)
+    assert.match((await result).message, failure === 'timeout' ? /timed out/ : /Synthetic spawn failure/)
+    assert.equal(f.manager.isDataOperationActive(), false)
+    assert.deepEqual(calls, ['stop', 'start', 'ready'])
+    t.mock.timers.tick(15 * 60 * 1000)
+    assert.deepEqual(signals, failure === 'timeout' ? ['SIGKILL'] : [])
+  })
+}
+
+for (const [name, dependency, alive] of [
+  ['waitForSessionToExit', 'readSessionProcessGroups', async () => [1]],
+  ['waitForProcessGroupToExit', 'processGroupExists', () => true],
+  ['waitForProcessesToExit', 'processExists', () => true],
+  ['waitForPortToClose', 'isPortListening', async () => true],
+]) {
+  test(`${name} expires independently of wall-clock changes`, async () => {
+    const source = readFileSync(path.join(__dirname, '../src/sidecar.ts'), 'utf8')
+    const compiled = { exports: {} }
+    let elapsed = 0
+    new Function('module', 'exports', 'performance', 'Date', 'setTimeout', dependency,
+      compile(`export async ${functionSource(source, name)}`))(
+      compiled, compiled.exports, { now: () => { elapsed += 5; return elapsed } },
+      { now: () => assert.fail('shutdown deadlines must not depend on wall time') },
+      callback => callback(), alive,
+    )
+    const args = name === 'waitForSessionToExit' ? ['fixture', 1, 20]
+      : name === 'waitForProcessesToExit' ? [[1], 20] : [1, 20]
+    assert.equal(await compiled.exports[name](...args), false)
+    assert.ok(elapsed >= 20 && elapsed < 100)
+  })
+}
