@@ -20,6 +20,7 @@ from vestry.application.services.installments import (
     InstallmentLifecycle,
 )
 from vestry.application.services.transaction_write import LedgerTransactionModule
+from vestry.ledger.business_date import business_date_scope
 from vestry.ledger.db import (
     close_ledger_engine,
     ledger_unit_of_work_scope,
@@ -31,6 +32,7 @@ from vestry.ledger.models import (
     CurrentTransactionModel,
     InstallmentModel,
 )
+from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.credit_card_statement import (
     CreditCardStatementRepository,
 )
@@ -133,7 +135,6 @@ async def test_vql_positions_keep_converted_debt_before_first_installment(
 ):
     from tests.support.vql_projection import scalar_datasets
     from vestry.application.services.vql import build_domain_engine
-    from vestry.ledger.business_date import business_date_scope
 
     async with purchase() as (session, repo, _writer, card, _funds, payload):
         with ledger_unit_of_work_scope(session):
@@ -241,6 +242,11 @@ async def test_conversion_and_all_twelve_statements(
             statements = CreditCardStatementRepository(
                 ledger_id=str(card.ledger_id), owner_user_id=repo._owner_user_id
             )
+            accounts = LedgerAccountRepository(
+                ledger_id=str(card.ledger_id),
+                owner_user_id=repo._owner_user_id,
+                market_data_provider=MARKET,
+            )
             if first_month == 12:
                 november = await statements.list_statements(
                     str(card.id), as_of=date(2026, 11, 25)
@@ -258,6 +264,11 @@ async def test_conversion_and_all_twelve_statements(
                 posted = await repo.run_auto_post(as_of=due)
                 assert posted["posted_count"] == 1 and posted["failure_count"] == 0
                 assert (await repo.run_auto_post(as_of=due))["posted_count"] == 0
+                with business_date_scope(due):
+                    account = await accounts.get_account_by_id(str(card.id))
+                assert account["credit_card"]["next_statement_amount"] == Decimal(
+                    "258.25"
+                )
                 bills = await statements.list_statements(str(card.id), as_of=closed)
                 bill = next(b for b in bills if b["closing_date"] == closed.isoformat())
                 assert Decimal(str(bill["statement_balance"])) == Decimal("258.25")
