@@ -46,6 +46,26 @@ def test_missing_forecast_preserves_actuals_without_synthetic_projection():
 
 
 @pytest.mark.parametrize(
+    "currency,spent", [("HKD", "199.999"), ("JPY", "199.9"), ("KWD", "199.9999")]
+)
+def test_display_rounding_does_not_erase_future_budget_crossing(currency, spent):
+    result = budget_plan_progress(
+        period_start=date(2026, 10, 1),
+        period_end=date(2026, 10, 31),
+        as_of_date=date(2026, 10, 2),
+        budget=Decimal(200),
+        spent=Decimal(spent),
+        daily_spend=[Decimal(0), Decimal(spent)],
+        projected_amount=Decimal(310),
+        currency=currency,
+    )
+    assert result["cumulative_spend"][-1] == Decimal(200)
+    assert 2 < result["exhaustion_day"] < 3
+    assert result["exhaustion_date"] == "2026-10-03"
+    assert result["projected_cumulative_spend"][-1] == Decimal(310)
+
+
+@pytest.mark.parametrize(
     "as_of,daily", [(date(2026, 9, 30), []), (date(2026, 11, 1), ["1"] * 31)]
 )
 def test_future_and_closed_periods_do_not_draw_a_future_line(as_of, daily):
