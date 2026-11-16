@@ -16,7 +16,7 @@ import sqlglot
 from ibis.backends.sql.compilers.postgres import compiler
 from ibis.backends.sql.datatypes import PostgresType
 from ibis.expr import datatypes as dt
-from sqlalchemy import bindparam, text
+from sqlalchemy import bindparam, select, text
 from sqlalchemy.dialects.postgresql import asyncpg
 from sqlalchemy.sql.sqltypes import TupleType
 
@@ -78,6 +78,18 @@ class PostgresRelations:
                 for column in statement.selected_columns
             },
             name=name,
+        )
+        # Native and captured relations share bytewise text comparison. The
+        # connection's default locale must not change order, joins or extrema
+        # when the same evidence is replayed from captured values.
+        source = statement.subquery()
+        statement = select(
+            *(
+                column.collate("C").label(column.key)
+                if relation[column.key].type().is_string()
+                else column
+                for column in source.c
+            )
         )
         compiled = statement.compile(dialect=dialect)
         expanded = compiled.construct_expanded_state()
@@ -175,18 +187,6 @@ class PostgresRelations:
         return self._statement(self.compile(expression))
 
     def _statement(self, query):
-        # A ledger created with LC_CTYPE=C only lowercases ASCII. Case-insensitive
-        # predicates use the UTF-8 locale, while source ordering stays bytewise
-        # for independently replayable literal extrema.
-        query = query.copy()
-        for lower in query.find_all(sqlglot.exp.Lower):
-            lower.set(
-                "this",
-                sqlglot.exp.Collate(
-                    this=lower.this,
-                    expression=sqlglot.exp.to_identifier("C.UTF-8", quoted=True),
-                ),
-            )
         # SQLAlchemy text binds use colons. These are already compiled SQL
         # literals (including notes and time zones), not new bind parameters.
         sql = query.sql(dialect="postgres").replace(":", r"\:")

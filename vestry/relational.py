@@ -8,6 +8,11 @@ from ibis.common.annotations import SignatureValidationError
 from ibis.expr import operations as ops
 
 
+@ibis.udf.scalar.builtin(name="vestry_text_lower", database="public")
+def unicode_lower(value: str) -> str:
+    """Database-owned Unicode classification for VQL text predicates."""
+
+
 def filter_relation(table, predicates, fields):
     def compile_predicate(predicate):
         if predicate.op in {"and", "or"}:
@@ -52,7 +57,7 @@ def filter_relation(table, predicates, fields):
             case "contains":
                 try:
                     expression = ops.StringContains(
-                        ops.Lowercase(column), ops.Lowercase(ibis.literal(value))
+                        unicode_lower(column), unicode_lower(ibis.literal(value))
                     ).to_expr()
                 except SignatureValidationError as exc:
                     raise ValueError(
