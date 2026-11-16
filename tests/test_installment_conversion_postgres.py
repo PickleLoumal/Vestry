@@ -213,6 +213,48 @@ async def test_conversion_and_all_twelve_statements(
                         plan["first_payment_transaction_id"]
                         in bill["charge_transaction_ids"]
                     )
+                    if entrypoint == "vql":
+                        from tests.support.vql_projection import scalar_datasets
+                        from vestry.application.services.vql import build_domain_engine
+
+                        future = await build_domain_engine(MARKET).execute(
+                            {
+                                "queries": [
+                                    {
+                                        "name": "schedule",
+                                        "domain": "installment",
+                                        "view": "schedule",
+                                    }
+                                ],
+                                "views": [
+                                    {
+                                        "name": "remaining",
+                                        "source": "schedule",
+                                        "columns": ["sequence", "due_date", "total"],
+                                        "where": [
+                                            {
+                                                "field": "sequence",
+                                                "op": "gt",
+                                                "value": 1,
+                                            }
+                                        ],
+                                        "order_by": [{"field": "sequence"}],
+                                    }
+                                ],
+                                "outputs": ["remaining"],
+                            }
+                        )
+                        remaining = scalar_datasets(future)["remaining"]["rows"]
+                        assert [Decimal(r["sequence"]) for r in remaining] == list(
+                            range(2, 13)
+                        )
+                        assert all(
+                            Decimal(r["total"]) == Decimal("258.25") for r in remaining
+                        )
+                        assert sum(Decimal(r["total"]) for r in remaining) == Decimal(
+                            "2840.75"
+                        )
+                        assert all(r["due_date"] > due.isoformat() for r in remaining)
                 await writer.create(
                     {
                         "type": "transfer",
