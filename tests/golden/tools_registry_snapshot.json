@@ -4432,14 +4432,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "3",
+        "contract_version": "4",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:d9fc779596e92ecd9148e86e9934dd10b1f91a7e768b1b7f9a2b386e99b3c33b",
-        "tool_ref": "vql_propose@3"
+        "schema_digest": "sha256:569dcdf1e92a07257da77b3b509b2ea3fc1070269f57ad5363416b1781d7d90b",
+        "tool_ref": "vql_propose@4"
       },
       "display": {
         "activity_surface": "work",
@@ -7238,19 +7238,6 @@
                   "description": "Destination account ID (optional, used for transfers)",
                   "title": "Destination Account Id"
                 },
-                "entry_kind": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "default": null,
-                  "description": "Optional journal kind. Omit to derive purchase/income/transfer and foreign_purchase/fx_exchange from type and currencies.",
-                  "title": "Entry Kind"
-                },
                 "exclude_from_budget": {
                   "default": false,
                   "description": "Exclude this transaction from budget calculations",
@@ -7312,35 +7299,6 @@
                   ],
                   "default": null,
                   "title": "Fx Fee Currency"
-                },
-                "fx_rate_source": {
-                  "anyOf": [
-                    {
-                      "maxLength": 64,
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "default": null,
-                  "description": "Source used for executed FX settlement",
-                  "title": "Fx Rate Source"
-                },
-                "idempotency_key": {
-                  "anyOf": [
-                    {
-                      "maxLength": 255,
-                      "minLength": 8,
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "default": null,
-                  "description": "Retry-safe write key. Reusing the key with the same payload returns the original transaction; a different payload is rejected.",
-                  "title": "Idempotency Key"
                 },
                 "notes": {
                   "anyOf": [

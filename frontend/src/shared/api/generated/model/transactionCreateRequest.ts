@@ -17,8 +17,6 @@ export interface TransactionCreateRequest {
   amount: number | string
   /** Currency of amount. When different from the account currency, the ledger preserves the original amount and resolves dated FX settlement. Provide settled_amount for an actual recorded settlement. */
   currency?: string | null
-  /** Optional journal kind. Omit to derive purchase/income/transfer and foreign_purchase/fx_exchange from type and currencies. */
-  entry_kind?: string | null
   /** Original foreign/billing amount before settlement */
   original_amount?: number | string | null
   original_currency?: string | null
@@ -30,8 +28,6 @@ export interface TransactionCreateRequest {
   /** Optional FX fee/spread amount in account currency */
   fx_fee_amount?: number | string | null
   fx_fee_currency?: string | null
-  /** Source used for executed FX settlement */
-  fx_rate_source?: string | null
   /**
    * @minLength 1
    * @maxLength 500
@@ -53,6 +49,10 @@ export interface TransactionCreateRequest {
   exclude_from_ei?: boolean
   /** Full source/user notes, preserved with the journal revision */
   notes?: string | null
+  /** Optional journal kind. Omit to derive purchase/income/transfer and foreign_purchase/fx_exchange from type and currencies. */
+  entry_kind?: string | null
+  /** Source used for executed FX settlement */
+  fx_rate_source?: string | null
   /** Retry-safe write key. Reusing the key with the same payload returns the original transaction; a different payload is rejected. */
   idempotency_key?: string | null
 }

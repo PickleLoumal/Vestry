@@ -42,7 +42,6 @@ from vestry.ledger.services.credit_card_statements import (
 from .context import CommandRequestContext
 from .models import PreparedCommand
 from .support import (
-    _FORBIDDEN_USER_TRANSACTION_FIELDS,
     _account_display_name,
     _budget_plan_baseline_from_plan,
     _budget_plan_display_content,
@@ -101,12 +100,6 @@ class LedgerCommandPreparer:
         *,
         batch: _TransactionBatchReferences | None,
     ) -> dict[str, Any]:
-        forbidden = sorted(_FORBIDDEN_USER_TRANSACTION_FIELDS & txn_arguments.keys())
-        if forbidden:
-            raise ValueError(
-                "Transaction proposals cannot set internal ledger fields: "
-                + ", ".join(forbidden)
-            )
         batch = batch or _TransactionBatchReferences()
         resolved_arguments = await _normalize_transaction_payload(
             txn_arguments, market_data_provider=self.provider, batch=batch

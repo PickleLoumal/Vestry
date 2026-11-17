@@ -59184,18 +59184,6 @@
             "title": "Currency",
             "description": "Currency of amount. When different from the account currency, the ledger preserves the original amount and resolves dated FX settlement. Provide settled_amount for an actual recorded settlement."
           },
-          "entry_kind": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Entry Kind",
-            "description": "Optional journal kind. Omit to derive purchase/income/transfer and foreign_purchase/fx_exchange from type and currencies."
-          },
           "original_amount": {
             "anyOf": [
               {
@@ -59303,19 +59291,6 @@
             ],
             "title": "Fx Fee Currency"
           },
-          "fx_rate_source": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 64
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fx Rate Source",
-            "description": "Source used for executed FX settlement"
-          },
           "description": {
             "type": "string",
             "maxLength": 500,
@@ -59388,6 +59363,31 @@
             ],
             "title": "Notes",
             "description": "Full source/user notes, preserved with the journal revision"
+          },
+          "entry_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Kind",
+            "description": "Optional journal kind. Omit to derive purchase/income/transfer and foreign_purchase/fx_exchange from type and currencies."
+          },
+          "fx_rate_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Rate Source",
+            "description": "Source used for executed FX settlement"
           },
           "idempotency_key": {
             "anyOf": [

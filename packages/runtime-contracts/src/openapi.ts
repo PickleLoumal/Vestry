@@ -17112,11 +17112,6 @@ export interface components {
              */
             currency?: string | null;
             /**
-             * Entry Kind
-             * @description Optional journal kind. Omit to derive purchase/income/transfer and foreign_purchase/fx_exchange from type and currencies.
-             */
-            entry_kind?: string | null;
-            /**
              * Original Amount
              * @description Original foreign/billing amount before settlement
              */
@@ -17142,11 +17137,6 @@ export interface components {
             fx_fee_amount?: number | string | null;
             /** Fx Fee Currency */
             fx_fee_currency?: string | null;
-            /**
-             * Fx Rate Source
-             * @description Source used for executed FX settlement
-             */
-            fx_rate_source?: string | null;
             /** Description */
             description: string;
             /**
@@ -17192,6 +17182,16 @@ export interface components {
              * @description Full source/user notes, preserved with the journal revision
              */
             notes?: string | null;
+            /**
+             * Entry Kind
+             * @description Optional journal kind. Omit to derive purchase/income/transfer and foreign_purchase/fx_exchange from type and currencies.
+             */
+            entry_kind?: string | null;
+            /**
+             * Fx Rate Source
+             * @description Source used for executed FX settlement
+             */
+            fx_rate_source?: string | null;
             /**
              * Idempotency Key
              * @description Retry-safe write key. Reusing the key with the same payload returns the original transaction; a different payload is rejected.

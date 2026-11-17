@@ -4946,12 +4946,12 @@ export const createTransactionTransactionsPostBodyFxFeeAmountTwoRegExp = new Reg
 export const createTransactionTransactionsPostBodyFxFeeCurrencyOneMin = 3
 export const createTransactionTransactionsPostBodyFxFeeCurrencyOneMax = 3
 
-export const createTransactionTransactionsPostBodyFxRateSourceOneMax = 64
-
 export const createTransactionTransactionsPostBodyDescriptionMax = 500
 
 export const createTransactionTransactionsPostBodyExcludeFromBudgetDefault = false
 export const createTransactionTransactionsPostBodyExcludeFromEiDefault = false
+export const createTransactionTransactionsPostBodyFxRateSourceOneMax = 64
+
 export const createTransactionTransactionsPostBodyIdempotencyKeyOneMin = 8
 export const createTransactionTransactionsPostBodyIdempotencyKeyOneMax = 255
 
@@ -4977,12 +4977,6 @@ export const CreateTransactionTransactionsPostBody = zod
       .optional()
       .describe(
         'Currency of amount. When different from the account currency, the ledger preserves the original amount and resolves dated FX settlement. Provide settled_amount for an actual recorded settlement.'
-      ),
-    entry_kind: zod
-      .union([zod.string(), zod.null()])
-      .optional()
-      .describe(
-        'Optional journal kind. Omit to derive purchase/income/transfer and foreign_purchase/fx_exchange from type and currencies.'
       ),
     original_amount: zod
       .union([
@@ -5045,13 +5039,6 @@ export const CreateTransactionTransactionsPostBody = zod
         zod.null(),
       ])
       .optional(),
-    fx_rate_source: zod
-      .union([
-        zod.string().max(createTransactionTransactionsPostBodyFxRateSourceOneMax),
-        zod.null(),
-      ])
-      .optional()
-      .describe('Source used for executed FX settlement'),
     description: zod.string().min(1).max(createTransactionTransactionsPostBodyDescriptionMax),
     date: zod.iso.date().describe('Transaction date'),
     source_account_id: zod.string().describe('Source account ID'),
@@ -5076,6 +5063,19 @@ export const CreateTransactionTransactionsPostBody = zod
       .union([zod.string(), zod.null()])
       .optional()
       .describe('Full source/user notes, preserved with the journal revision'),
+    entry_kind: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe(
+        'Optional journal kind. Omit to derive purchase/income/transfer and foreign_purchase/fx_exchange from type and currencies.'
+      ),
+    fx_rate_source: zod
+      .union([
+        zod.string().max(createTransactionTransactionsPostBodyFxRateSourceOneMax),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Source used for executed FX settlement'),
     idempotency_key: zod
       .union([
         zod
