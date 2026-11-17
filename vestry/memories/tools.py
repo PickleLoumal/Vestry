@@ -43,8 +43,8 @@ from .wiki import (
 
 
 def _read_evidence(output):
-    content = output["content"].strip()
-    if not content:
+    content = output["content"]
+    if not content.strip():
         return []
     return [
         EvidenceObservation(
@@ -183,12 +183,13 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
             "organize",
             MemoryArguments,
             "Organize memory from new or recent conversations after an explicit "
-            "user request. Uses the same background organization job as Memory "
+            "user request. Starts now using the same organization pipeline as Memory "
             "settings: extracts unprocessed conversations, consolidates topics, "
-            "then publishes. Returns its current job status; queued or preparing "
-            "does not mean completed. Call once; do not poll or manually scan old "
-            "session snapshots and save pages in parallel. For one specific "
-            "correction use save_page instead.",
+            "then publishes. Waits for the result and returns actual updated topics "
+            "and failures. Report that result, not a promise of a later notification. "
+            "This processes conversations, not a fresh ledger query; use VQL for "
+            "current transactions. Do not start a parallel scan/save loop. For one "
+            "specific correction use save_page instead.",
         ),
         (
             "save_page",
@@ -243,7 +244,7 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
             ):
                 raise RuntimeError("Memory use is disabled in your settings")
             if operation == "organize":
-                return service.schedule_consolidation(user_id).model_dump()
+                return (await service.start_organization(user_id)).model_dump()
             if operation == "save_page":
                 request = WikiWrite.model_validate(
                     parsed.model_dump(exclude={"page_id"})
@@ -332,10 +333,10 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
                 catalog=ToolCatalogSpec(
                     namespace="memories",
                     permission_class="read",
-                    contract_version="3"
-                    if name in {"read", "save_page"}
-                    else "1"
-                    if name == "organize"
+                    contract_version="4"
+                    if name == "read"
+                    else "3"
+                    if name == "save_page"
                     else "2",
                     resource_claims=(
                         lambda _: (

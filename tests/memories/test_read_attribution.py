@@ -3,6 +3,8 @@
 import json
 from types import SimpleNamespace
 
+import pytest
+
 from vestry.attribution.contracts import EvidenceDraft
 from vestry.attribution.posthoc_verification import verify_answer_snapshot
 from vestry.attribution.references import ModelEvidenceReferenceIndex
@@ -15,7 +17,8 @@ from vestry.orchestrator.tool_evidence_runtime import materialize_tool_evidence
 from vestry.runtime.loop.execution import _compile_answer_for_delivery
 
 
-def test_read_exposes_one_inline_source_and_preserves_memory_line_contract():
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_read_exposes_one_inline_source_and_preserves_memory_line_contract(newline):
     tool = next(
         t
         for t in memory_tools(
@@ -27,8 +30,8 @@ def test_read_exposes_one_inline_source_and_preserves_memory_line_contract():
         "path": "knowledge/finance/preferences.md",
         "start_line_number": 9,
         "content": (
-            "The user excludes this service from cuts.\n"
-            "The previous goal status was below target.\n"
+            f"The user excludes this service from cuts.  {newline}"
+            f"The previous goal status was below target.{newline}"
         ),
         "truncated": False,
     }
@@ -57,6 +60,7 @@ def test_read_exposes_one_inline_source_and_preserves_memory_line_contract():
     refs = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
     item = snapshot.evidence[0]
     assert item.source_authority == "historical_profile" and item.quantity is None
+    assert item.literal.lexical_value == payload["content"]
     output["evidence"] = [
         MaterializedToolEvidence(
             model_ref=refs.reference_for_evidence_id(item.evidence_id),

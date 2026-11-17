@@ -20,6 +20,133 @@ USER = "lifecycle-test-owner"
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("cancel", [False, True])
+async def test_explicit_chat_organization_publishes_without_updates_socket(
+    memory, monkeypatch, cancel
+):
+    from vestry.memories.store import PHASE2
+    from vestry.memories.tools import memory_tools
+    from vestry.orchestrator.runtime_context import set_runtime_identity
+
+    memory._online_user_ids = lambda: ()
+    monkeypatch.setattr(memory, "extract_changes", AsyncMock(return_value=[]))
+    entered, finish = asyncio.Event(), asyncio.Event()
+
+    async def worker(*, root, **_kwargs):
+        entered.set()
+        await finish.wait()
+        write_summary(root, "Explicitly updated memory")
+
+    monkeypatch.setattr("vestry.memories.worker.consolidate", worker)
+    tool = next(
+        tool for tool in memory_tools(memory) if tool.name == "memories_organize"
+    )
+    with set_runtime_identity(user_id=USER, session_id="chat"):
+        call = asyncio.create_task(tool.custom_handler({}))
+    try:
+        await asyncio.wait_for(entered.wait(), 1)
+        assert not call.done()
+        assert memory.organization(USER).started_at is not None
+        await memory.set_online(USER, False)
+        assert not call.done()
+        assert (
+            "Original memory"
+            in (memory.files(USER).root / "memory_summary.md").read_text()
+        )
+        if cancel:
+            call.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await call
+            assert memory.organization(USER).stage == "cancelled"
+            assert memory.store(USER).job(PHASE2, "global")["ownership_token"] is None
+            assert (
+                "Original memory"
+                in (memory.files(USER).root / "memory_summary.md").read_text()
+            )
+            return
+        finish.set()
+        result = await asyncio.wait_for(call, 5)
+        assert result["stage"] == "completed"
+        assert result["updated_topics"] == ["Current memory"]
+        assert (
+            "Explicitly updated memory"
+            in (memory.files(USER).root / "memory_summary.md").read_text()
+        )
+    finally:
+        finish.set()
+        await memory.close()
+        await asyncio.gather(call, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["sign_in", "connection"])
+async def test_explicit_chat_organization_returns_connection_failure_instead_of_queue(
+    memory, monkeypatch, failure
+):
+    import vestry.memories.service as module
+    from vestry.memories.store import PHASE2
+    from vestry.memories.tools import memory_tools
+    from vestry.orchestrator.runtime_context import set_runtime_identity
+    from vestry.runtime.online_session import OnlineSessionRequired
+
+    memory._online_user_ids = lambda: ()
+    monkeypatch.setattr(memory, "extract_changes", AsyncMock(return_value=[]))
+
+    async def credentials(_owner):
+        if failure == "connection":
+            raise ConnectionError("Connection unavailable")
+        raise OnlineSessionRequired()
+
+    monkeypatch.setattr(module, "load_actor_provider_credentials", credentials)
+    tool = next(
+        tool for tool in memory_tools(memory) if tool.name == "memories_organize"
+    )
+    with set_runtime_identity(user_id=USER, session_id="chat"):
+        result = await asyncio.wait_for(tool.custom_handler({}), 5)
+    assert result["stage"] == "failed"
+    assert "connection" in result["detail"]
+    assert result["updated_topics"] == []
+    assert memory.store(USER).job(PHASE2, "global")["status"] == "error"
+    assert (
+        "Original memory" in (memory.files(USER).root / "memory_summary.md").read_text()
+    )
+
+
+@pytest.mark.asyncio
+async def test_explicit_organization_finishes_publication_conflict_in_same_request(
+    memory, monkeypatch
+):
+    import vestry.memories.service as module
+
+    monkeypatch.setattr(memory, "extract_changes", AsyncMock(return_value=[]))
+    original_publish = module.publish
+    conflicted = False
+
+    def publish(*args, **kwargs):
+        nonlocal conflicted
+        if not conflicted and not any(
+            path.startswith("knowledge/") for path in kwargs["paths"]
+        ):
+            conflicted = True
+            raise module.PublicationConflict("Source revision changed")
+        return original_publish(*args, **kwargs)
+
+    async def worker(*, root, **_kwargs):
+        write_summary(root, "Completed after concurrent update")
+
+    monkeypatch.setattr(module, "publish", publish)
+    monkeypatch.setattr("vestry.memories.worker.consolidate", worker)
+    result = await asyncio.wait_for(memory.start_organization(USER), 5)
+    assert conflicted
+    assert result.stage == "completed"
+    assert result.updated_topics == ["Current memory"]
+    assert (
+        "Completed after concurrent update"
+        in (memory.files(USER).root / "memory_summary.md").read_text()
+    )
+
+
+@pytest.mark.asyncio
 async def test_empty_committed_history_finishes_without_model_call(memory, monkeypatch):
     import vestry.memories.service as module
     from vestry.memories.history import MemoryHistory
@@ -348,9 +475,12 @@ async def test_sandbox_scratch_does_not_enter_evidence_or_publication(
     assert (
         published / "sessions/test.jsonl"
     ).read_text() == "Original fixture evidence\n"
-    assert "Reviewed knowledge" in memory.files(USER).read(
-        ReadArguments(path="knowledge/topics/current.md")
-    )["content"]
+    assert (
+        "Reviewed knowledge"
+        in memory.files(USER).read(ReadArguments(path="knowledge/topics/current.md"))[
+            "content"
+        ]
+    )
 
 
 @pytest.mark.asyncio
@@ -372,7 +502,8 @@ async def test_real_source_changes_remain_rejected_with_hash_diagnostics(
     monkeypatch.setattr("vestry.memories.worker.consolidate", worker)
     assert await memory.consolidate(USER, user_requested=True) == "failed"
     source_change = next(
-        change for change in failures[0]["protected_changes"]
+        change
+        for change in failures[0]["protected_changes"]
         if change["path"] == "sessions/test.jsonl"
     )
     assert source_change["before"] != source_change["after"]
@@ -382,9 +513,12 @@ async def test_real_source_changes_remain_rejected_with_hash_diagnostics(
     assert (
         published / "sessions/test.jsonl"
     ).read_text() == "Original fixture evidence\n"
-    assert "Original memory" in memory.files(USER).read(
-        ReadArguments(path="knowledge/topics/current.md")
-    )["content"]
+    assert (
+        "Original memory"
+        in memory.files(USER).read(ReadArguments(path="knowledge/topics/current.md"))[
+            "content"
+        ]
+    )
 
 
 @pytest.mark.asyncio
@@ -527,8 +661,10 @@ async def test_open_online_memory_resumes_after_disconnect_without_failed_state(
             await asyncio.Event().wait()
 
     monkeypatch.setattr("vestry.memories.worker.consolidate", worker)
-    organization = memory.schedule_consolidation(USER)
+    memory.store(USER).enqueue_consolidation()
+    memory.start(USER, "background-maintenance")
     await asyncio.wait_for(entered.wait(), 5)
+    organization = memory.organization(USER)
     online.clear()
     await memory.set_online(USER, False)
     assert organization.stage == "queued"
@@ -543,8 +679,10 @@ async def test_open_online_memory_resumes_after_disconnect_without_failed_state(
     )
     online.append(USER)
     await memory.set_online(USER, True)
-    await asyncio.wait_for(memory._tasks[(USER, "knowledge-organization")], 5)
-    assert organization.stage == "completed"
+    assert set(memory._tasks) == {(USER, "maintenance")}
+    await asyncio.wait_for(memory._tasks[(USER, "maintenance")], 5)
+    assert memory.organization(USER).stage == "completed"
+    assert memory.organization(USER) is not organization
     assert len(calls) == 2
     assert (memory.files(USER).root / "memory_summary.md").read_text() == summary(
         "Corrected memory"
@@ -1103,7 +1241,7 @@ async def test_memory_waits_for_online_session_without_failing_lease(
         await memory._extract(USER, {"thread_id": "thread"}, claim.ownership_token)
         job = memory.store(USER).job(STAGE1, "thread")
     else:
-        assert await memory.consolidate(USER, user_requested=True) == "pending"
+        assert await memory.consolidate(USER) == "pending"
         assert memory.organization(USER).stage == "queued"
         job = memory.store(USER).job(PHASE2, "global")
     assert job["status"] == "pending"

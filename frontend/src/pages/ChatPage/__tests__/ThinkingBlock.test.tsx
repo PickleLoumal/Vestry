@@ -150,6 +150,28 @@ describe('ThinkingBlock', () => {
     expect(screen.queryByRole('button', { name: /^Preview / })).not.toBeInTheDocument()
   })
 
+  it('shows organization in progress until the awaited publication completes', () => {
+    const step = { type: 'log' as const, agent: 'orchestrator', action: 'Calling memories_organize', metadata: { tool: 'memories_organize' } }
+    const { rerender } = render(<ToolActivityRow step={step} isActive />)
+    expect(screen.getByText('Organizing memories')).toBeInTheDocument()
+    expect(screen.queryByText('Scheduling memory update')).not.toBeInTheDocument()
+    expect(screen.queryByText('Organized memories')).not.toBeInTheDocument()
+
+    rerender(<ToolActivityRow step={step} details={{ status: 'success', output: { id: 'job-id', stage: 'completed', updated_topics: ['goals/trip'] } }} />)
+    expect(screen.getByText('Organized memories')).toBeInTheDocument()
+    expect(screen.queryByText('Organizing memories')).not.toBeInTheDocument()
+  })
+
+  it('shows a failed organization result even when the tool returned normally', () => {
+    const detail = 'Memory update stopped because the connection failed'
+    render(<ToolActivityRow step={{ type: 'log', agent: 'orchestrator', action: 'Completed memories_organize', metadata: { tool: 'memories_organize' } }}
+      details={{ status: 'success', output: { id: 'job-id', stage: 'failed', detail } }} />)
+    expect(screen.getByText('Memory update failed')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(detail)
+    expect(screen.queryByText('Memory update queued')).not.toBeInTheDocument()
+    expect(screen.queryByText('Organized memories')).not.toBeInTheDocument()
+  })
+
   it('describes a multi-conversation user-message query without exposing JSON syntax', () => {
     render(<ToolActivityRow step={{ type: 'log', agent: 'orchestrator', action: 'Completed memories_search', metadata: { tool: 'memories_search' } }}
       details={{ status: 'success', output: { path: ['sessions/first.jsonl', 'sessions/second.jsonl'], role: 'user', queries: [], matches: [

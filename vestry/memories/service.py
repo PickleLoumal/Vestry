@@ -145,16 +145,14 @@ class Memories:
     async def set_online(self, user_id: str, online: bool) -> None:
         if online:
             self.store(user_id).recover_abandoned_jobs()
-            organization = self.organization(user_id)
-            if organization is not None and organization.stage == "queued":
-                self.schedule_consolidation(user_id)
-            else:
-                self.start(user_id, "memory-maintenance")
+            self.start(user_id, "memory-maintenance")
             return
-        tasks = [task for (owner, _), task in self._tasks.items() if owner == user_id]
-        for task in tasks:
+        # Presence controls automatic maintenance. Explicit organization belongs
+        # to its request, not to the independent updates socket.
+        task = self._tasks.get((user_id, "maintenance"))
+        if task is not None:
             task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+            await asyncio.gather(task, return_exceptions=True)
 
     async def run_forever(
         self, *, stop: asyncio.Event, poll_interval_seconds: float = 60
@@ -639,35 +637,22 @@ class Memories:
     def organization(self, user_id: str) -> wiki.WikiOrganization | None:
         return self._organizations.get(user_id)
 
-    def schedule_consolidation(self, user_id: str) -> wiki.WikiOrganization:
-        """UI organization is background work owned by the existing task lifecycle."""
+    def start_organization(self, user_id: str) -> asyncio.Task[wiki.WikiOrganization]:
+        """Own one explicit organization task shared by chat and settings."""
         key = (user_id, "knowledge-organization")
         if key in self._tasks and not self._tasks[key].done():
-            return self._organizations[user_id]
+            return self._tasks[key]
         background = self._tasks.get((user_id, "maintenance"))
         if background is not None and not background.done():
             background.cancel()
-            organization = None
-        else:
-            organization = self._organizations.get(user_id)
-        if organization is not None and organization.stage in {
-            "preparing",
-            "organizing",
-            "reviewing",
-            "publishing",
-        }:
-            return organization
-        if organization is None or organization.stage != "queued":
-            organization = wiki.WikiOrganization(id=str(uuid4()))
-            self.store(user_id).enqueue_consolidation()
+        organization = wiki.WikiOrganization(id=str(uuid4()))
+        self.store(user_id).enqueue_consolidation()
         self._organizations[user_id] = organization
-        if not self.is_online(user_id):
-            organization.detail = "Waiting for Vestry to be open and online"
-            organization.updated_at = time.time()
-            return organization
         organization.detail = "Waiting to start"
         organization.updated_at = time.time()
-        task = asyncio.create_task(self.organize(user_id, organization))
+        task = asyncio.create_task(
+            self._organize(user_id, organization), name=f"memory-organization-{user_id}"
+        )
         self._tasks[key] = task
 
         def finished(task):
@@ -678,14 +663,8 @@ class Memories:
                 "failed",
                 "cancelled",
             }:
-                organization.stage = (
-                    "cancelled" if self.is_online(user_id) else "queued"
-                )
-                organization.detail = (
-                    "Memory organization stopped"
-                    if self.is_online(user_id)
-                    else "Waiting for Vestry to be open and online"
-                )
+                organization.stage = "cancelled"
+                organization.detail = "Memory organization stopped"
                 organization.updated_at = time.time()
             elif not task.cancelled() and (error := task.exception()) is not None:
                 organization.stage = "failed"
@@ -698,33 +677,36 @@ class Memories:
                 )
 
         task.add_done_callback(finished)
-        return organization
+        return task
 
-    async def organize(self, user_id: str, organization: wiki.WikiOrganization) -> str:
+    async def _organize(
+        self, user_id: str, organization: wiki.WikiOrganization
+    ) -> wiki.WikiOrganization:
         """Manual organization includes unextracted conversation changes."""
+        organization.stage = "preparing"
+        organization.detail = "Reading new conversation details"
+        organization.started_at = organization.updated_at = time.time()
         background = self._tasks.get((user_id, "maintenance"))
         if background is not None:
             await asyncio.gather(background, return_exceptions=True)
-        organization.stage = "preparing"
-        organization.detail = "Reading new conversation details"
-        organization.updated_at = time.time()
         with ledger_owner_scope(user_id):
             history = self.history(user_id)
             candidates = await history.enabled_threads()
             pending = await self.extract_changes(
                 user_id, candidates, organization=organization
             )
-            result = await self.consolidate(
-                user_id, user_requested=True, organization=organization
-            )
+            while True:
+                result = await self.consolidate(
+                    user_id, user_requested=True, organization=organization
+                )
+                if result != "pending":
+                    break
             if _report_pending_sources(organization, pending):
-                if organization.started_at is not None:
-                    await asyncio.to_thread(
-                        self.store(user_id).record_organization,
-                        organization.model_dump(),
-                    )
-                return "partial"
-            return result
+                await asyncio.to_thread(
+                    self.store(user_id).record_organization,
+                    organization.model_dump(),
+                )
+            return organization
 
     async def consolidate(
         self,
@@ -794,7 +776,9 @@ class Memories:
                 organization = wiki.WikiOrganization(id=run_id)
             self._organizations[user_id] = organization
             organization.progress = None
-            organization.started_at = organization.updated_at = time.time()
+            organization.updated_at = time.time()
+            if organization.started_at is None:
+                organization.started_at = organization.updated_at
             await asyncio.to_thread(
                 store.record_organization, organization.model_dump()
             )
@@ -1270,7 +1254,7 @@ class Memories:
                 # current revision without refunding the logical job's budget.
                 store.save_checkpoint(token, None)
                 store.release_job(PHASE2, "global", token)
-                organization.stage = "queued"
+                organization.stage = "preparing" if user_requested else "queued"
                 organization.detail = "Reading updated topics before retrying"
                 organization.updated_at = time.time()
                 return "pending"
@@ -1278,11 +1262,13 @@ class Memories:
                 store.release_job(PHASE2, "global", token)
                 if organization:
                     organization.stage = (
-                        "cancelled" if self.is_online(user_id) else "queued"
+                        "cancelled"
+                        if user_requested or self.is_online(user_id)
+                        else "queued"
                     )
                     organization.detail = (
                         "Memory organization stopped"
-                        if self.is_online(user_id)
+                        if organization.stage == "cancelled"
                         else "Waiting for Vestry to be open and online"
                     )
                     organization.updated_at = time.time()
@@ -1293,22 +1279,26 @@ class Memories:
                 TimeoutError,
                 OnlineSessionRequired,
             ) as exc:
-                store.release_job(PHASE2, "global", token)
+                if user_requested:
+                    store.fail_phase2(token, str(exc))
+                else:
+                    store.release_job(PHASE2, "global", token)
                 if organization:
-                    organization.stage = "queued"
+                    organization.stage = "failed" if user_requested else "queued"
                     organization.detail = (
-                        "Waiting for your online sign-in to refresh"
+                        "Memory update needs an active signed-in connection"
                         if isinstance(exc, OnlineSessionRequired)
-                        else "Waiting for the connection to return"
+                        else "Memory update stopped because the connection failed"
                     )
                     organization.updated_at = time.time()
                 logger.info(
-                    "memory_consolidation_waiting_for_session"
-                    if isinstance(exc, OnlineSessionRequired)
-                    else "memory_consolidation_waiting_for_connection",
+                    "memory_consolidation_connection_unavailable",
                     user_id=user_id,
+                    user_requested=user_requested,
+                    status="failed" if user_requested else "pending",
+                    requires_sign_in=isinstance(exc, OnlineSessionRequired),
                 )
-                return "pending"
+                return "failed" if user_requested else "pending"
             except Exception as exc:
                 if isinstance(exc, MemoryBudgetExceeded):
                     logger.info(
