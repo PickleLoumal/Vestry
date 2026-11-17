@@ -257,6 +257,15 @@ reconciled with the finalized answer through one stable answer identity.
 - A failed critic/verification dependency must not leave the run permanently
   active; apply the fail-soft policy in `citation-provenance.md`.
 
+Event persistence has three outcomes: committed, explicitly rejected, and
+unresolved. An explicitly rejected value/contract leaves the pending queue and
+enters the shared failed-turn cleanup. Connection loss, cancellation, and
+transient SQL failures retain source identities for reconciliation. A resumed
+executor drains that queue before allocating new event sequences. An exact
+append retry returns the original committed records so the canonical projector
+can deliver once, including when the original commit acknowledgement was lost.
+Do not retry the failed append from the exception cleanup itself.
+
 ## Context Compaction
 
 Compaction is part of the durable intent, not a new user turn.

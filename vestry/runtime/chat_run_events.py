@@ -133,6 +133,30 @@ class ChatRunPostTerminalAppendError(ChatRunEventInvariantError):
     """New rollout state was submitted after the run became terminal."""
 
 
+def is_permanent_event_write_failure(exc: BaseException) -> bool:
+    """A rejected value/contract cannot succeed by resending the same event.
+
+    Connection loss and cancellation do not establish a commit outcome. Keep
+    those records for identity-based replay, as well as transient SQL failures
+    such as serialization conflicts and resource contention.
+    """
+    if isinstance(
+        exc, (ChatRunEventInvariantError, ValueError, TypeError, OverflowError)
+    ):
+        return True
+    import asyncpg
+
+    return isinstance(exc, asyncpg.PostgresError) and (exc.sqlstate or "")[:2] in {
+        "0A",
+        "21",
+        "22",
+        "23",
+        "42",
+        "44",
+        "54",
+    }
+
+
 class ChatRunEventStore:
     """Append/replay store for chat-run runtime events.
 
