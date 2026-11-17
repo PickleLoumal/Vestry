@@ -52,7 +52,7 @@ async def dispose_engine():
 
 
 @asynccontextmanager
-async def purchase(*, commit=False):
+async def purchase(*, commit=False, opening_balance=Decimal(0), statement_day=20):
     owner = f"conversion-test-{uuid4().hex}"
     with ledger_owner_scope(owner):
         async with session_scope() as session:
@@ -66,7 +66,7 @@ async def purchase(*, commit=False):
                         name="Synthetic card",
                         type="credit_card",
                         currency="HKD",
-                        opening_balance=Decimal(0),
+                        opening_balance=opening_balance,
                         opening_balance_as_of=date(2026, 10, 1),
                         created_at=datetime(2026, 10, 1),
                     )
@@ -82,7 +82,9 @@ async def purchase(*, commit=False):
                     await session.flush()
                     session.add(
                         CreditCardProfileModel(
-                            account_id=card.id, statement_day=20, payment_due_day=10
+                            account_id=card.id,
+                            statement_day=statement_day,
+                            payment_due_day=10,
                         )
                     )
                     await session.flush()
@@ -127,6 +129,95 @@ async def purchase(*, commit=False):
 
 def lifecycle(repo):
     return InstallmentLifecycle(repository=repo, market_data_provider=MARKET)
+
+
+async def test_conversion_preserves_prior_bill_due_through_payment_preview_and_commit():
+    from tests.support.vql_projection import scalar_datasets
+    from vestry.application.services.credit_card_payment import CreditCardPaymentService
+    from vestry.application.services.vql import build_domain_engine
+
+    async with purchase(opening_balance=Decimal("-7181.67"), statement_day=11) as (
+        session,
+        repo,
+        _writer,
+        card,
+        funds,
+        payload,
+    ):
+        with (
+            ledger_unit_of_work_scope(session),
+            business_date_scope(date(2026, 11, 17)),
+        ):
+            payload.update(adjustment_date="2026-11-17", start_date="2026-11-15")
+            plan = await lifecycle(repo).create(
+                InstallmentCommand.from_mapping(payload)
+            )
+            statements = CreditCardStatementRepository(
+                ledger_id=str(card.ledger_id), owner_user_id=repo._owner_user_id
+            )
+            old = next(
+                b
+                for b in await statements.list_statements(str(card.id))
+                if b["closing_date"] == "2026-11-11"
+            )
+            payments = CreditCardPaymentService(
+                ledger_id=str(card.ledger_id),
+                owner_user_id=repo._owner_user_id,
+                market_data_provider=MARKET,
+            )
+            paid = await payments.pay_statement(
+                account_id=str(card.id),
+                statement_id=old["id"],
+                funding_account_id=str(funds.id),
+                mode="custom",
+                custom_amount=Decimal(3000),
+                payment_date=date(2026, 11, 14),
+                idempotency_key=f"part-{uuid4().hex}",
+            )
+            old = paid["statement"]
+            assert old["statement_balance"] == Decimal("7181.67")
+            assert old["settled_amount"] == old["cash_paid_amount"] == Decimal(3000)
+            assert old["remaining_due"] == Decimal("4181.67")
+            assert old["spending_progress"]["cumulative_payments"][-1] == 3000
+            assert (
+                plan["adjustment_transaction_id"] not in old["credit_transaction_ids"]
+            )
+            result = await build_domain_engine(MARKET).execute(
+                {
+                    "queries": [
+                        {
+                            "name": "options",
+                            "domain": "account",
+                            "view": "payment_options",
+                            "parameters": {"account_id": str(card.id)},
+                        }
+                    ],
+                    "outputs": ["options"],
+                }
+            )
+            options = scalar_datasets(result)["options"]["rows"]
+            assert len(options) == 1
+            assert Decimal(options[0]["remaining_due"]) == Decimal("4181.67")
+            assert Decimal(options[0]["settled_amount"]) == Decimal(3000)
+            preview = await payments.preview_payment(
+                account_id=str(card.id),
+                statement_id=old["id"],
+                mode="full",
+                funding_account_id=str(funds.id),
+            )
+            assert preview["payment_amount"] == "4181.67"
+            final = await payments.pay_statement(
+                account_id=str(card.id),
+                statement_id=old["id"],
+                mode="full",
+                funding_account_id=str(funds.id),
+                payment_date=date(2026, 11, 17),
+                expected_snapshot_fingerprint=preview["snapshot_fingerprint"],
+                approved_payment_amount=Decimal(preview["payment_amount"]),
+                idempotency_key=f"full-{uuid4().hex}",
+            )
+            assert final["statement"]["remaining_due"] == 0
+            assert final["statement"]["settled_amount"] == Decimal("7181.67")
 
 
 @pytest.mark.parametrize("explicit_date", [True, False])

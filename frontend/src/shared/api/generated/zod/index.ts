@@ -5769,7 +5769,7 @@ export const GetAccountPreviewAccountsAccountIdPreviewGetResponse = zod
               next_statement_previous_balance: zod.union([zod.number(), zod.null()]).optional(),
               next_statement_payments_credits: zod.union([zod.number(), zod.null()]).optional(),
               next_statement_balance: zod.union([zod.number(), zod.null()]).optional(),
-              next_statement_paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+              next_statement_settled_amount: zod.union([zod.number(), zod.null()]).optional(),
               next_statement_excluded_carry_amount: zod
                 .union([zod.number(), zod.null()])
                 .optional(),
@@ -5952,7 +5952,7 @@ export const ReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGe
           previous_balance: zod.union([zod.number(), zod.null()]).optional(),
           payments_credits: zod.union([zod.number(), zod.null()]).optional(),
           statement_balance: zod.union([zod.number(), zod.null()]).optional(),
-          paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+          settled_amount: zod.union([zod.number(), zod.null()]).optional(),
           excluded_carry_amount: zod.union([zod.number(), zod.null()]).optional(),
           balance_correction_amount: zod.union([zod.number(), zod.null()]).optional(),
           cycle_start: zod.union([zod.iso.date(), zod.null()]).optional(),
@@ -5970,7 +5970,7 @@ export const ReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGe
               statement_balance: zod.number(),
               remaining_due: zod.number(),
               minimum_payment_due: zod.number(),
-              paid_amount: zod.number(),
+              settled_amount: zod.number(),
               status: zod.string(),
               source: zod.string(),
               is_confirmed: zod.boolean(),
@@ -6046,10 +6046,22 @@ export const ReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetRes
           closing_date: zod.iso.date(),
           due_date: zod.iso.date(),
           statement_balance: zod.number(),
-          remaining_due: zod.number(),
+          remaining_due: zod
+            .number()
+            .describe(
+              'Unsettled portion of the statement balance after payments, credits and corrections allocated to that bill; excluded old debt is not paid twice'
+            ),
           minimum_payment_due: zod.number(),
-          paid_amount: zod.number(),
-          cash_paid_amount: zod.number(),
+          settled_amount: zod
+            .number()
+            .describe(
+              'Debt reduction allocated to this statement after closing, including cash payments, applicable credits and statement corrections; capped at its balance. A purchase conversion applies only to bills containing that purchase'
+            ),
+          cash_paid_amount: zod
+            .number()
+            .describe(
+              'Cash payments after closing, in card currency; used to satisfy the minimum payment'
+            ),
           is_confirmed: zod.boolean(),
           cycle_state: zod.enum(['open', 'naturally_closed']),
           obligation_state: zod.enum(['forecast', 'unpaid', 'partially_paid']),
@@ -6096,11 +6108,6 @@ export const ListCreditCardStatementsAccountsAccountIdStatementsGetHeader = zod.
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressPaidPercentMin = 0
-export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressPaidPercentMax = 100
-
-export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressOverpaidPercentOneMin = 0
-
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseCarryForwardDisabledDefault = false
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseExcludedCarryAmountDefault = 0
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseExcludedCarrySettlementAmountDefault = 0
@@ -6122,13 +6129,12 @@ export const ListCreditCardStatementsAccountsAccountIdStatementsGetResponseItem 
   payments_credits: zod.number(),
   statement_balance: zod.number(),
   minimum_payment_due: zod.number(),
-  paid_amount: zod
+  settled_amount: zod
     .number()
     .describe('Post-closing settlement, capped at the positive statement balance.'),
   minimum_remaining_due: zod.number(),
   full_payment_available: zod.boolean(),
   minimum_payment_available: zod.boolean(),
-  later_applied_amount: zod.number(),
   previous_balance_display: zod.number(),
   closing_balance_display: zod.number(),
   closing_balance_kind: zod.enum(['owing', 'overpaid', 'settled']),
@@ -6178,30 +6184,9 @@ export const ListCreditCardStatementsAccountsAccountIdStatementsGetResponseItem 
     .describe(
       'Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable.'
     ),
-  planned_payment_amount: zod.number(),
   statement_credit_amount: zod.number(),
   balance_correction_amount: zod.number(),
   remaining_due: zod.number(),
-  payment_progress_label: zod.string(),
-  payment_progress_kind: zod.enum(['paid', 'overpaid']),
-  payment_progress_paid_percent: zod
-    .number()
-    .min(
-      listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressPaidPercentMin
-    )
-    .max(
-      listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressPaidPercentMax
-    ),
-  payment_progress_overpaid_percent: zod
-    .union([
-      zod
-        .number()
-        .min(
-          listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressOverpaidPercentOneMin
-        ),
-      zod.null(),
-    ])
-    .optional(),
   status: zod.string(),
   timeline_node_state: zod
     .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
@@ -6420,11 +6405,6 @@ export const PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
     .optional(),
 })
 
-export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressPaidPercentMin = 0
-export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressPaidPercentMax = 100
-
-export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressOverpaidPercentOneMin = 0
-
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementCarryForwardDisabledDefault = false
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementExcludedCarryAmountDefault = 0
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementExcludedCarrySettlementAmountDefault = 0
@@ -6448,13 +6428,12 @@ export const PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
       payments_credits: zod.number(),
       statement_balance: zod.number(),
       minimum_payment_due: zod.number(),
-      paid_amount: zod
+      settled_amount: zod
         .number()
         .describe('Post-closing settlement, capped at the positive statement balance.'),
       minimum_remaining_due: zod.number(),
       full_payment_available: zod.boolean(),
       minimum_payment_available: zod.boolean(),
-      later_applied_amount: zod.number(),
       previous_balance_display: zod.number(),
       closing_balance_display: zod.number(),
       closing_balance_kind: zod.enum(['owing', 'overpaid', 'settled']),
@@ -6506,30 +6485,9 @@ export const PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
         .describe(
           'Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable.'
         ),
-      planned_payment_amount: zod.number(),
       statement_credit_amount: zod.number(),
       balance_correction_amount: zod.number(),
       remaining_due: zod.number(),
-      payment_progress_label: zod.string(),
-      payment_progress_kind: zod.enum(['paid', 'overpaid']),
-      payment_progress_paid_percent: zod
-        .number()
-        .min(
-          payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressPaidPercentMin
-        )
-        .max(
-          payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressPaidPercentMax
-        ),
-      payment_progress_overpaid_percent: zod
-        .union([
-          zod
-            .number()
-            .min(
-              payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressOverpaidPercentOneMin
-            ),
-          zod.null(),
-        ])
-        .optional(),
       status: zod.string(),
       timeline_node_state: zod
         .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
@@ -6622,11 +6580,6 @@ export const UpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
       .optional(),
   })
 
-export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressPaidPercentMin = 0
-export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressPaidPercentMax = 100
-
-export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressOverpaidPercentOneMin = 0
-
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseCarryForwardDisabledDefault = false
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseExcludedCarryAmountDefault = 0
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseExcludedCarrySettlementAmountDefault = 0
@@ -6649,13 +6602,12 @@ export const UpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
     payments_credits: zod.number(),
     statement_balance: zod.number(),
     minimum_payment_due: zod.number(),
-    paid_amount: zod
+    settled_amount: zod
       .number()
       .describe('Post-closing settlement, capped at the positive statement balance.'),
     minimum_remaining_due: zod.number(),
     full_payment_available: zod.boolean(),
     minimum_payment_available: zod.boolean(),
-    later_applied_amount: zod.number(),
     previous_balance_display: zod.number(),
     closing_balance_display: zod.number(),
     closing_balance_kind: zod.enum(['owing', 'overpaid', 'settled']),
@@ -6707,30 +6659,9 @@ export const UpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
       .describe(
         'Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable.'
       ),
-    planned_payment_amount: zod.number(),
     statement_credit_amount: zod.number(),
     balance_correction_amount: zod.number(),
     remaining_due: zod.number(),
-    payment_progress_label: zod.string(),
-    payment_progress_kind: zod.enum(['paid', 'overpaid']),
-    payment_progress_paid_percent: zod
-      .number()
-      .min(
-        updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressPaidPercentMin
-      )
-      .max(
-        updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressPaidPercentMax
-      ),
-    payment_progress_overpaid_percent: zod
-      .union([
-        zod
-          .number()
-          .min(
-            updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressOverpaidPercentOneMin
-          ),
-        zod.null(),
-      ])
-      .optional(),
     status: zod.string(),
     timeline_node_state: zod
       .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
@@ -6822,11 +6753,6 @@ export const UpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
       .optional(),
   })
 
-export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressPaidPercentMin = 0
-export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressPaidPercentMax = 100
-
-export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressOverpaidPercentOneMin = 0
-
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseCarryForwardDisabledDefault = false
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseExcludedCarryAmountDefault = 0
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseExcludedCarrySettlementAmountDefault = 0
@@ -6849,13 +6775,12 @@ export const UpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
     payments_credits: zod.number(),
     statement_balance: zod.number(),
     minimum_payment_due: zod.number(),
-    paid_amount: zod
+    settled_amount: zod
       .number()
       .describe('Post-closing settlement, capped at the positive statement balance.'),
     minimum_remaining_due: zod.number(),
     full_payment_available: zod.boolean(),
     minimum_payment_available: zod.boolean(),
-    later_applied_amount: zod.number(),
     previous_balance_display: zod.number(),
     closing_balance_display: zod.number(),
     closing_balance_kind: zod.enum(['owing', 'overpaid', 'settled']),
@@ -6907,30 +6832,9 @@ export const UpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
       .describe(
         'Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable.'
       ),
-    planned_payment_amount: zod.number(),
     statement_credit_amount: zod.number(),
     balance_correction_amount: zod.number(),
     remaining_due: zod.number(),
-    payment_progress_label: zod.string(),
-    payment_progress_kind: zod.enum(['paid', 'overpaid']),
-    payment_progress_paid_percent: zod
-      .number()
-      .min(
-        updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressPaidPercentMin
-      )
-      .max(
-        updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressPaidPercentMax
-      ),
-    payment_progress_overpaid_percent: zod
-      .union([
-        zod
-          .number()
-          .min(
-            updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressOverpaidPercentOneMin
-          ),
-        zod.null(),
-      ])
-      .optional(),
     status: zod.string(),
     timeline_node_state: zod
       .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
@@ -7008,11 +6912,6 @@ export const UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchBody 
   expected_due_date: zod.iso.date(),
 })
 
-export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponsePaymentProgressPaidPercentMin = 0
-export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponsePaymentProgressPaidPercentMax = 100
-
-export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponsePaymentProgressOverpaidPercentOneMin = 0
-
 export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseCarryForwardDisabledDefault = false
 export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseExcludedCarryAmountDefault = 0
 export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseExcludedCarrySettlementAmountDefault = 0
@@ -7035,13 +6934,12 @@ export const UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchRespo
     payments_credits: zod.number(),
     statement_balance: zod.number(),
     minimum_payment_due: zod.number(),
-    paid_amount: zod
+    settled_amount: zod
       .number()
       .describe('Post-closing settlement, capped at the positive statement balance.'),
     minimum_remaining_due: zod.number(),
     full_payment_available: zod.boolean(),
     minimum_payment_available: zod.boolean(),
-    later_applied_amount: zod.number(),
     previous_balance_display: zod.number(),
     closing_balance_display: zod.number(),
     closing_balance_kind: zod.enum(['owing', 'overpaid', 'settled']),
@@ -7093,30 +6991,9 @@ export const UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchRespo
       .describe(
         'Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable.'
       ),
-    planned_payment_amount: zod.number(),
     statement_credit_amount: zod.number(),
     balance_correction_amount: zod.number(),
     remaining_due: zod.number(),
-    payment_progress_label: zod.string(),
-    payment_progress_kind: zod.enum(['paid', 'overpaid']),
-    payment_progress_paid_percent: zod
-      .number()
-      .min(
-        updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponsePaymentProgressPaidPercentMin
-      )
-      .max(
-        updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponsePaymentProgressPaidPercentMax
-      ),
-    payment_progress_overpaid_percent: zod
-      .union([
-        zod
-          .number()
-          .min(
-            updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponsePaymentProgressOverpaidPercentOneMin
-          ),
-        zod.null(),
-      ])
-      .optional(),
     status: zod.string(),
     timeline_node_state: zod
       .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
@@ -7367,7 +7244,7 @@ export const GetAccountAccountsAccountIdGetResponse = zod
           next_statement_previous_balance: zod.union([zod.number(), zod.null()]).optional(),
           next_statement_payments_credits: zod.union([zod.number(), zod.null()]).optional(),
           next_statement_balance: zod.union([zod.number(), zod.null()]).optional(),
-          next_statement_paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+          next_statement_settled_amount: zod.union([zod.number(), zod.null()]).optional(),
           next_statement_excluded_carry_amount: zod.union([zod.number(), zod.null()]).optional(),
           next_statement_balance_correction_amount: zod
             .union([zod.number(), zod.null()])
@@ -7764,7 +7641,7 @@ export const UpdateAccountAccountsAccountIdPutResponse = zod
                   next_statement_previous_balance: zod.union([zod.number(), zod.null()]).optional(),
                   next_statement_payments_credits: zod.union([zod.number(), zod.null()]).optional(),
                   next_statement_balance: zod.union([zod.number(), zod.null()]).optional(),
-                  next_statement_paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+                  next_statement_settled_amount: zod.union([zod.number(), zod.null()]).optional(),
                   next_statement_excluded_carry_amount: zod
                     .union([zod.number(), zod.null()])
                     .optional(),
@@ -8051,7 +7928,7 @@ export const ListAccountsAccountsGetResponse = zod
                 next_statement_previous_balance: zod.union([zod.number(), zod.null()]).optional(),
                 next_statement_payments_credits: zod.union([zod.number(), zod.null()]).optional(),
                 next_statement_balance: zod.union([zod.number(), zod.null()]).optional(),
-                next_statement_paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+                next_statement_settled_amount: zod.union([zod.number(), zod.null()]).optional(),
                 next_statement_excluded_carry_amount: zod
                   .union([zod.number(), zod.null()])
                   .optional(),
@@ -8465,7 +8342,7 @@ export const CreateAccountAccountsPostResponse = zod
                   next_statement_previous_balance: zod.union([zod.number(), zod.null()]).optional(),
                   next_statement_payments_credits: zod.union([zod.number(), zod.null()]).optional(),
                   next_statement_balance: zod.union([zod.number(), zod.null()]).optional(),
-                  next_statement_paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+                  next_statement_settled_amount: zod.union([zod.number(), zod.null()]).optional(),
                   next_statement_excluded_carry_amount: zod
                     .union([zod.number(), zod.null()])
                     .optional(),
@@ -8732,7 +8609,7 @@ export const ArchiveAccountAccountsAccountIdArchivePostResponse = zod
               next_statement_previous_balance: zod.union([zod.number(), zod.null()]).optional(),
               next_statement_payments_credits: zod.union([zod.number(), zod.null()]).optional(),
               next_statement_balance: zod.union([zod.number(), zod.null()]).optional(),
-              next_statement_paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+              next_statement_settled_amount: zod.union([zod.number(), zod.null()]).optional(),
               next_statement_excluded_carry_amount: zod
                 .union([zod.number(), zod.null()])
                 .optional(),
@@ -8997,7 +8874,7 @@ export const RestoreAccountAccountsAccountIdRestorePostResponse = zod
               next_statement_previous_balance: zod.union([zod.number(), zod.null()]).optional(),
               next_statement_payments_credits: zod.union([zod.number(), zod.null()]).optional(),
               next_statement_balance: zod.union([zod.number(), zod.null()]).optional(),
-              next_statement_paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+              next_statement_settled_amount: zod.union([zod.number(), zod.null()]).optional(),
               next_statement_excluded_carry_amount: zod
                 .union([zod.number(), zod.null()])
                 .optional(),
@@ -9628,7 +9505,7 @@ export const readUpcomingPaymentsLedgersUpcomingPaymentsGetResponseObligationsIt
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const readUpcomingPaymentsLedgersUpcomingPaymentsGetResponseObligationsItemThreeDetailSnapshotMinimumPaymentDueOneRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const readUpcomingPaymentsLedgersUpcomingPaymentsGetResponseObligationsItemThreeDetailSnapshotPaidAmountOneRegExp =
+export const readUpcomingPaymentsLedgersUpcomingPaymentsGetResponseObligationsItemThreeDetailSnapshotSettledAmountOneRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const readUpcomingPaymentsLedgersUpcomingPaymentsGetResponseSourceCurrencyTotalsItemAmountRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
@@ -9843,12 +9720,12 @@ export const ReadUpcomingPaymentsLedgersUpcomingPaymentsGetResponse = zod.object
               zod.null(),
             ])
             .optional(),
-          paid_amount: zod
+          settled_amount: zod
             .union([
               zod
                 .string()
                 .regex(
-                  readUpcomingPaymentsLedgersUpcomingPaymentsGetResponseObligationsItemThreeDetailSnapshotPaidAmountOneRegExp
+                  readUpcomingPaymentsLedgersUpcomingPaymentsGetResponseObligationsItemThreeDetailSnapshotSettledAmountOneRegExp
                 ),
               zod.null(),
             ])

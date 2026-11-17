@@ -751,7 +751,7 @@ const StatementSnapshotRows = ({ item }: { item: EvidenceItem }) => {
   const closingDate = metadataString(item, 'closing_date')
   const statementBalance = evidenceAmountDisplay(item, 'statement_balance')
   const minimumPaymentDue = evidenceAmountDisplay(item, 'minimum_payment_due')
-  const paidAmount = evidenceAmountDisplay(item, 'paid_amount')
+  const settledAmount = evidenceAmountDisplay(item, 'settled_amount')
 
   return (
     <>
@@ -782,13 +782,13 @@ const StatementSnapshotRows = ({ item }: { item: EvidenceItem }) => {
           <MoneyDisplayParts value={minimumPaymentDue} />
         </DetailPropertyRow>
       ) : null}
-      {paidAmount !== null && currency ? (
+      {settledAmount !== null && currency ? (
         <DetailPropertyRow
-          label="Paid"
+          label="Settled"
           icon={<HugeiconsIcon icon={SecurityCheckIcon} size={14} strokeWidth={1.7} />}
           className="min-h-[30px]"
         >
-          <MoneyDisplayParts value={paidAmount} />
+          <MoneyDisplayParts value={settledAmount} />
         </DetailPropertyRow>
       ) : null}
     </>

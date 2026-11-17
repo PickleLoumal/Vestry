@@ -1,6 +1,5 @@
 import { CompactMoney } from '@/components/common/CompactMoney'
 import { CurrencyFlag } from '@/components/common/CurrencyFlag'
-import { InstallmentProgressRing } from '@/components/installments/InstallmentProgressRing'
 import type { AccountResponse } from '@/shared/api'
 import { Invoice02Icon, Layers01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -8,6 +7,7 @@ import { useQuery } from '@tanstack/react-query'
 import { InlineCardNetworkLogo } from './InlineCardNetworkLogo'
 import { ACCOUNT_KIND_OPTIONS, CARD_NETWORK_OPTIONS } from './accountClassification'
 import { accountStatementsQueryOptions, currentAccountStatement } from './accountStatementsQuery'
+import { StatementPaymentProgress, statementPaymentProgress } from './StatementPaymentProgress'
 
 function CurrentStatementPayment({ account, loadData }: { account: AccountResponse; loadData: boolean }) {
   const query = useQuery({
@@ -41,20 +41,24 @@ function CurrentStatementPayment({ account, loadData }: { account: AccountRespon
     return (
       <p className="text-[11px] text-[var(--session-hover-description)]">No current statement.</p>
     )
+  const payment = statementPaymentProgress(
+    statement.spending_progress?.cumulative_payments ?? [],
+    statement.statement_balance
+  )
   return (
     <div
       className="flex items-center gap-2 tabular-nums"
-      aria-label={`Current statement payment: ${statement.payment_progress_label}`}
+      aria-label={`Current statement payment: ${payment.percent == null ? 'unavailable' : `${payment.label} paid`}`}
     >
-      <InstallmentProgressRing
-        current={statement.payment_progress_paid_percent}
-        total={100}
+      <StatementPaymentProgress
+        progress={payment}
+        className="inline-flex items-center gap-2"
         size={16}
         radius={6}
         indicatorClassName="stroke-indigo-ink"
       />
+      {' '}
       <span className="inline-flex items-center gap-1 whitespace-nowrap">
-        {statement.payment_progress_paid_percent}%{' '}
         <span className="text-[var(--session-hover-description)]">of</span>{' '}
         <HugeiconsIcon
           icon={Invoice02Icon}

@@ -249,7 +249,7 @@ def _payment_options_result(
     statement_balance: str = "1000.00",
     remaining_due: str = "900.00",
     minimum_payment_due: str = "200.00",
-    paid_amount: str = "100.00",
+    settled_amount: str = "100.00",
     snapshot_fingerprint: str = "a" * 64,
 ) -> dict[str, object]:
     scope = _payment_options_scope()
@@ -275,11 +275,11 @@ def _payment_options_result(
                         "statement_balance": Decimal(statement_balance),
                         "remaining_due": Decimal(remaining_due),
                         "minimum_payment_due": Decimal(minimum_payment_due),
-                        "paid_amount": Decimal(paid_amount),
-                        "cash_paid_amount": Decimal(paid_amount),
+                        "settled_amount": Decimal(settled_amount),
+                        "cash_paid_amount": Decimal(settled_amount),
                         "cycle_state": "naturally_closed",
                         "obligation_state": "unpaid"
-                        if Decimal(paid_amount) == 0
+                        if Decimal(settled_amount) == 0
                         else "partially_paid",
                         "payment_attribution_basis": "posting_date",
                         "reminder_state": "actionable",
@@ -791,7 +791,9 @@ async def test_credit_card_proposal_accepts_partial_payment_without_extra_policy
         session_id="session-card-payment",
         actor="dev-token",
         source=_payment_options_result(
-            remaining_due="1000.00", paid_amount="0.00", snapshot_fingerprint="b" * 64
+            remaining_due="1000.00",
+            settled_amount="0.00",
+            snapshot_fingerprint="b" * 64,
         ),
     )
     from tests.support.tool_evidence import materialize_configured_evidence

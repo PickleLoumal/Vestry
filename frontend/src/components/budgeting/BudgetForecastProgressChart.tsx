@@ -1,5 +1,5 @@
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
-import { InstallmentProgressRing } from '@/components/installments/InstallmentProgressRing'
+import { StatementPaymentProgress, statementPaymentProgress } from '@/components/accounts/StatementPaymentProgress'
 import type { BudgetPlanCategoryItem, BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import { currencyMinorUnits } from '@/shared/currencyMoney'
 import {
@@ -328,19 +328,17 @@ export function BudgetForecastProgressChart({
     activeDay != null && activeDay > forecast.observed
       ? (projected[activeDay - forecast.observed - 1] ?? null)
       : null
+  const referenceAmount = forecast.hasBudget
+    ? referenceSeries && activeDay != null
+      ? (referenceSeries.balances[activeDay - 1] ??
+        (activeDay > referenceSeries.balances.length ? referenceEndAmount : null))
+      : category.allocated_amount
+    : null
+  const payment = statementPaymentProgress(payments?.cumulative ?? [], referenceAmount, activeDay)
   const values = {
-    budget: forecast.hasBudget
-      ? referenceSeries && activeDay != null
-        ? (referenceSeries.balances[activeDay - 1] ??
-          (activeDay > referenceSeries.balances.length
-            ? referenceEndAmount
-            : null))
-        : category.allocated_amount
-      : null,
+    budget: referenceAmount,
     projected: payments
-      ? activeDay == null
-        ? (payments.cumulative.at(-1) ?? null)
-        : (payments.cumulative[activeDay - 1] ?? null)
+      ? payment.amount
       : activeDay == null
         ? forecast.projected
         : activeProjected,
@@ -399,10 +397,6 @@ export function BudgetForecastProgressChart({
     setActive({ day: Math.max(1, Math.min(forecast.days, next)) })
   }
 
-  const paymentPercent =
-    payments && values.projected != null && values.budget != null && values.budget > 0
-      ? (values.projected / values.budget) * 100
-      : null
   const legend = (
     <dl className="budget-progress-legend">
       {(['budget', 'projected', 'spent'] as const).map((series) => (
@@ -428,22 +422,11 @@ export function BudgetForecastProgressChart({
               />
             )}
             {payments && series === 'projected' && (
-              <span
+              <StatementPaymentProgress
+                progress={payment}
                 className="budget-progress-payment-share"
-                aria-label="Payment as percentage of statement amount"
-                title="Cycle payments / statement amount"
-              >
-                <InstallmentProgressRing
-                  current={paymentPercent ?? 0}
-                  total={100}
-                  size={14}
-                  radius={5.5}
-                  indicatorClassName="stroke-[var(--budget-progress-projected)]"
-                />
-                {paymentPercent == null
-                  ? '—'
-                  : `${paymentPercent.toLocaleString('en-HK', { maximumFractionDigits: 1 })}%`}
-              </span>
+                indicatorClassName="stroke-[var(--budget-progress-projected)]"
+              />
             )}
           </dd>
         </div>

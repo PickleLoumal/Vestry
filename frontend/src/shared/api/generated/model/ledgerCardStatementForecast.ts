@@ -12,7 +12,7 @@ export interface LedgerCardStatementForecast {
   previous_balance?: number | null
   payments_credits?: number | null
   statement_balance?: number | null
-  paid_amount?: number | null
+  settled_amount?: number | null
   excluded_carry_amount?: number | null
   balance_correction_amount?: number | null
   cycle_start?: string | null

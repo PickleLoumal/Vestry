@@ -22,7 +22,7 @@ async def test_payment_receipt_does_not_republish_statement_activity(
         "id": "bill",
         "account_id": "card",
         "remaining_due": Decimal("0"),
-        "paid_amount": Decimal("100"),
+        "settled_amount": Decimal("100"),
         "manually_closed": True,
         "manual_close_note": "Handled",
         "carry_forward_disabled": False,

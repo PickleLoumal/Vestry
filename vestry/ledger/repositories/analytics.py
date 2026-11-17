@@ -1594,8 +1594,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     custom_amount=None,
                     minimum_due=statement.minimum_payment_due,
                     statement_balance=statement.statement_balance,
-                    paid_amount=statement.paid_amount,
-                    minimum_paid_amount=statement.settlement_cash_payments,
+                    settled_amount=statement.settled_amount,
+                    cash_paid_amount=statement.cash_paid_amount,
                     currency=card.currency,
                 )
                 if remaining_minimum > 0:

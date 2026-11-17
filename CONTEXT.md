@@ -371,8 +371,16 @@ Repayment assigned to excluded debt cannot also pay the new segment. This is
 Vestry's planning allocation, not a claim about an issuer's interest-rate or
 statutory payment allocation.
 
+Purchase conversion credits reduce the card balance on their posting date, but
+settle only statement snapshots containing the linked source purchase. They do
+not pay an earlier unrelated bill. An unlinked conversion changes account debt
+without establishing a statement settlement. The same eligibility rule governs
+excluded-carry allocation. `settled_amount` is allocated post-closing debt reduction;
+`cash_paid_amount` is post-closing cash repayment; `remaining_due` is the remaining
+statement obligation. Payment charts and rings share the dated cash-payment series.
+
 `excluded_carry_amount` is already removed from the derived closing snapshot;
-never subtract it again from `remaining_due` or `planned_payment_amount`.
+never subtract it again from `remaining_due`.
 `excluded_carry_settlement_amount` preserves the in-cycle add-back for raw
 payments/credits applied to excluded debt, so the breakdown reconciles without
 hiding posted transactions. Restoring carry recomputes from original postings

@@ -190,8 +190,8 @@ class LedgerCommandPreparer:
             else Decimal(str(custom_amount)),
             minimum_due=Decimal(str(statement["minimum_payment_due"])),
             statement_balance=Decimal(str(statement["statement_balance"])),
-            paid_amount=Decimal(str(statement["paid_amount"])),
-            minimum_paid_amount=Decimal(str(statement["cash_paid_amount"])),
+            settled_amount=Decimal(str(statement["settled_amount"])),
+            cash_paid_amount=Decimal(str(statement["cash_paid_amount"])),
             currency=card_currency,
         )
         if resolved_amount <= Decimal("0"):
@@ -200,7 +200,7 @@ class LedgerCommandPreparer:
             raise ValueError("Payment amount must be greater than zero")
         remaining_due = Decimal(str(statement["remaining_due"]))
         payment_kind = classify_payment(
-            paid_amount=resolved_amount,
+            payment_amount=resolved_amount,
             statement_balance=remaining_due,
             currency=card_currency,
         )

@@ -38,6 +38,7 @@ import {
 } from '@/components/accounts/CreditCardRepaymentDialog'
 import { StatementBreakdownDialog } from '@/components/accounts/StatementBreakdownDialog'
 import { StatementStatusIcon } from '@/components/accounts/StatementStatusIcon'
+import { statementPaymentProgress } from '@/components/accounts/StatementPaymentProgress'
 import { StatementStatusPill } from '@/components/accounts/StatementStatusPill'
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import { AccountTransactionDetailSidebar } from '@/components/transactions/AccountTransactionDetailSidebar'
@@ -1256,7 +1257,10 @@ export function AccountDetailPage() {
                                             <div className="flex flex-wrap items-center gap-2">
                                               <StatementStatusIcon
                                                 progressPercent={
-                                                  statement.payment_progress_paid_percent
+                                                  statementPaymentProgress(
+                                                    statement.spending_progress?.cumulative_payments ?? [],
+                                                    statement.statement_balance
+                                                  ).percent ?? 0
                                                 }
                                                 status={statementDisplayStatus}
                                               />

@@ -395,7 +395,7 @@ def project_card_statement_obligation(
             "remaining_due": remaining,
             "statement_balance": _optional_decimal(row.get("statement_balance")),
             "minimum_payment_due": _optional_decimal(row.get("minimum_payment_due")),
-            "paid_amount": _optional_decimal(row.get("paid_amount")),
+            "settled_amount": _optional_decimal(row.get("settled_amount")),
             "closing_date": closing_date.isoformat()
             if closing_date is not None
             else None,

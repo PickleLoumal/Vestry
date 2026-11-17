@@ -8233,8 +8233,8 @@ export interface components {
             next_statement_payments_credits?: number | null;
             /** Next Statement Balance */
             next_statement_balance?: number | null;
-            /** Next Statement Paid Amount */
-            next_statement_paid_amount?: number | null;
+            /** Next Statement Settled Amount */
+            next_statement_settled_amount?: number | null;
             /** Next Statement Excluded Carry Amount */
             next_statement_excluded_carry_amount?: number | null;
             /** Next Statement Balance Correction Amount */
@@ -8379,18 +8379,16 @@ export interface components {
             /** Minimum Payment Due */
             minimum_payment_due: number;
             /**
-             * Paid Amount
+             * Settled Amount
              * @description Post-closing settlement, capped at the positive statement balance.
              */
-            paid_amount: number;
+            settled_amount: number;
             /** Minimum Remaining Due */
             minimum_remaining_due: number;
             /** Full Payment Available */
             full_payment_available: boolean;
             /** Minimum Payment Available */
             minimum_payment_available: boolean;
-            /** Later Applied Amount */
-            later_applied_amount: number;
             /** Previous Balance Display */
             previous_balance_display: number;
             /** Closing Balance Display */
@@ -8432,25 +8430,12 @@ export interface components {
              * @description Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable.
              */
             ledger_difference: number | null;
-            /** Planned Payment Amount */
-            planned_payment_amount: number;
             /** Statement Credit Amount */
             statement_credit_amount: number;
             /** Balance Correction Amount */
             balance_correction_amount: number;
             /** Remaining Due */
             remaining_due: number;
-            /** Payment Progress Label */
-            payment_progress_label: string;
-            /**
-             * Payment Progress Kind
-             * @enum {string}
-             */
-            payment_progress_kind: "paid" | "overpaid";
-            /** Payment Progress Paid Percent */
-            payment_progress_paid_percent: number;
-            /** Payment Progress Overpaid Percent */
-            payment_progress_overpaid_percent?: number | null;
             /** Status */
             status: string;
             /** Timeline Node State */
@@ -12982,8 +12967,8 @@ export interface components {
             payments_credits?: number | null;
             /** Statement Balance */
             statement_balance?: number | null;
-            /** Paid Amount */
-            paid_amount?: number | null;
+            /** Settled Amount */
+            settled_amount?: number | null;
             /** Excluded Carry Amount */
             excluded_carry_amount?: number | null;
             /** Balance Correction Amount */
@@ -13011,8 +12996,8 @@ export interface components {
             statement_balance?: string | null;
             /** Minimum Payment Due */
             minimum_payment_due?: string | null;
-            /** Paid Amount */
-            paid_amount?: string | null;
+            /** Settled Amount */
+            settled_amount?: string | null;
             /** Closing Date */
             closing_date?: string | null;
             /** Is Confirmed */
@@ -13221,13 +13206,22 @@ export interface components {
             due_date: string;
             /** Statement Balance */
             statement_balance: number;
-            /** Remaining Due */
+            /**
+             * Remaining Due
+             * @description Unsettled portion of the statement balance after payments, credits and corrections allocated to that bill; excluded old debt is not paid twice
+             */
             remaining_due: number;
             /** Minimum Payment Due */
             minimum_payment_due: number;
-            /** Paid Amount */
-            paid_amount: number;
-            /** Cash Paid Amount */
+            /**
+             * Settled Amount
+             * @description Debt reduction allocated to this statement after closing, including cash payments, applicable credits and statement corrections; capped at its balance. A purchase conversion applies only to bills containing that purchase
+             */
+            settled_amount: number;
+            /**
+             * Cash Paid Amount
+             * @description Cash payments after closing, in card currency; used to satisfy the minimum payment
+             */
             cash_paid_amount: number;
             /** Is Confirmed */
             is_confirmed: boolean;
@@ -13564,8 +13558,8 @@ export interface components {
             remaining_due: number;
             /** Minimum Payment Due */
             minimum_payment_due: number;
-            /** Paid Amount */
-            paid_amount: number;
+            /** Settled Amount */
+            settled_amount: number;
             /** Status */
             status: string;
             /** Source */

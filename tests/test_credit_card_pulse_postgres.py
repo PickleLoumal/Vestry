@@ -22,6 +22,7 @@ from vestry.application.services.ledger_commands import service as command_servi
 from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.application.services.vql import build_catalog
 from vestry.attribution.compiler import AnswerAttributor
+from vestry.ledger.business_date import business_date_scope
 from vestry.ledger.db import close_ledger_engine, session_scope
 from vestry.ledger.models import (
     AccountModel,
@@ -50,16 +51,9 @@ CSV = json.loads(
 
 
 @pytest.fixture
-async def pulse_case(monkeypatch):
-    for module in [
-        "vestry.ledger.repositories.credit_card_statement",
-        "vestry.ledger.repositories.account",
-        "vestry.application.services.transaction_write",
-        "vestry.application.services.credit_card_statement_control",
-    ]:
-        monkeypatch.setattr(module + ".ledger_business_date", lambda: TODAY)
+async def pulse_case():
     owner = str(uuid.uuid4())
-    with ledger_owner_scope(owner):
+    with ledger_owner_scope(owner), business_date_scope(TODAY):
         ledger = await LedgerRepository(owner_user_id=owner).ensure_primary_ledger()
         try:
             async with session_scope() as db:
@@ -212,8 +206,7 @@ async def test_csv_multi_cycle_close_carry_restore_and_fx_payment(pulse_case):
     assert len(rows) == 5
     june, september, october = (rows[f"2026-{m}-14"] for m in ("06", "09", "10"))
     assert june["statement_balance"] == 282
-    assert june["paid_amount"] == 0
-    assert june["payment_progress_paid_percent"] == 0
+    assert june["settled_amount"] == 0
     assert september["statement_balance"] == 212
     assert september["remaining_due"] == 96
     assert september["cash_paid_amount"] == 116
@@ -240,10 +233,6 @@ async def test_csv_multi_cycle_close_carry_restore_and_fx_payment(pulse_case):
         current = (await http.get(url)).json()[0]
         assert D(str(current["remaining_due"])) == D("1981.3") - expected_exclusion
         assert current["excluded_carry_amount"] == expected_exclusion
-        assert (
-            D(str(current["planned_payment_amount"]))
-            == D("1981.3") - expected_exclusion
-        )
     for closed in (True, False, True, False):
         result = await http.patch(
             f"{url}/{september['id']}/manual-close", json={"closed": closed}
@@ -303,7 +292,7 @@ async def test_csv_statement_tools_preserve_evidence_through_lifecycle(
                         ),
                     }
                 ],
-                "outputs": ["details"],
+                "outputs": ["details", "statements", "payments"],
             },
             market_data_provider=PROVIDER,
             run_id=f"csv-card-{stage}",
@@ -322,10 +311,10 @@ async def test_csv_statement_tools_preserve_evidence_through_lifecycle(
             original = next(
                 row
                 for row in options["cards"][0]["payable_statements"]
-                if row["statement_id"] == statement["statement_id"]["value"]
+                if row["statement_id"] == statement["statement_id"]
             )
             for field in (
-                "paid_amount",
+                "settled_amount",
                 "cash_paid_amount",
                 "remaining_due",
                 "minimum_payment_due",
@@ -366,39 +355,51 @@ async def test_csv_statement_tools_preserve_evidence_through_lifecycle(
         if not closed:
             september = options["2026-09-14"]
             assert (
-                D(september["paid_amount"]) == D(september["cash_paid_amount"]) == 116
+                D(september["settled_amount"])
+                == D(september["cash_paid_amount"])
+                == 116
             )
-            assert D(september["remaining_due"]) == 378
+            # June's 282 is excluded before this bill is projected.
+            assert D(september["remaining_due"]) == 96
             assert september["recommendation_allowed"]
         history = {row["closing_date"]: row for row in preview["statements"]}
         assert ("2026-09-14" in history) is not closed
         if not closed:
             assert D(history["2026-09-14"]["cash_paid_amount"]) == 116
-        assert D(history["2026-10-14"]["statement_balance"]) == D("1981.30")
+        assert D(history["2026-10-14"]["statement_balance"]) == D("1603.30")
     for disabled in (True, False):
         response = await http.patch(
             f"{control_url}/carry-forward", json={"disabled": disabled}
         )
         assert response.status_code == 200, response.text
         options, preview = await read(f"carry-{disabled}")
-        assert D(options["2026-10-14"]["remaining_due"]) == D("1981.30")
+        assert "2026-10-14" not in options  # Open forecasts are not payable bills.
         history = {row["closing_date"]: row for row in preview["statements"]}
+        assert D(history["2026-10-14"]["remaining_due"]) == (
+            D("1603.30") if disabled else D("1699.30")
+        )
         assert history["2026-09-14"]["carry_forward_disabled"] is disabled
         assert D(history["2026-10-14"]["excluded_carry_amount"]) == (
-            378 if disabled else 0
+            378 if disabled else 282
         )
     await accounts.update_account(
         card, credit_card={"statement_day": 6, "payment_due_day": 2}
     )
-    options, _ = await read("calendar-6-2")
-    september = options["2026-09-06"]
-    october = options["2026-10-06"]
-    assert september["statement_id"] == september_id
+    options, preview = await read("calendar-6-2")
+    expected = {row["id"]: row for row in await repo.list_statements(card, as_of=TODAY)}
+    september = next(row for row in preview["statements"] if row["id"] == september_id)
+    # The newly issued October bill owns payment eligibility; September remains
+    # readable history, not another payment target for the same carried debt.
+    assert september_id not in {row["statement_id"] for row in options.values()}
+    assert september["closing_date"] == expected[september_id]["closing_date"]
     assert D(september["cash_paid_amount"]) == 116
-    assert D(september["remaining_due"]) == 4
-    assert D(october["paid_amount"]) == D(october["cash_paid_amount"]) == 0
-    assert D(october["remaining_due"]) == D("1981.30")
+    assert D(september["remaining_due"]) == expected[september_id]["remaining_due"]
+    october = options["2026-10-06"]
     assert october["due_date"] == "2026-11-02"
+    assert (
+        D(october["remaining_due"])
+        == expected[october["statement_id"]]["remaining_due"]
+    )
     await repo.create_confirmed_statement(
         account_id=card,
         statement_balance=D("2069.10"),
@@ -538,9 +539,9 @@ async def test_late_import_changes_ledger_gap_without_rewriting_bank_snapshot(
 async def test_chat_statement_controls_use_approval_and_preserve_csv_money(
     pulse_case, monkeypatch
 ):
+    from tests.support.tool_evidence import materialize_configured_evidence
     from vestry.config import settings
     from vestry.ledger.tenancy import get_ledger_owner_user_id
-    from tests.support.tool_evidence import materialize_configured_evidence
 
     repo, accounts, card, _http = pulse_case
     monkeypatch.setattr(settings, "proposal_store_backend", "postgres")
@@ -553,7 +554,7 @@ async def test_chat_statement_controls_use_approval_and_preserve_csv_money(
     statement_id = september["id"]
     money_fields = (
         "statement_balance",
-        "paid_amount",
+        "settled_amount",
         "cash_paid_amount",
         "remaining_due",
     )
@@ -595,7 +596,7 @@ async def test_chat_statement_controls_use_approval_and_preserve_csv_money(
             )
             assert "obligation_state" not in cell
             assert "remaining_due" not in cell
-            assert cell["citation_marker"]
+            assert cell["ref"] == "v1"
         return result["proposal_group"]
 
     for control, enabled in (
@@ -706,18 +707,19 @@ async def test_closed_statement_blocks_chat_payment_preparation_and_pending_appr
     args = {
         "account_id": card,
         "statement_id": september["id"],
-        "as_of": TODAY.isoformat(),
         "payment_date": TODAY.isoformat(),
         "mode": "custom",
         "custom_amount": "1.00",
         "funding_amount": "1.17",
         "funding_account_id": options["funding_accounts"][0]["account_id"],
-        "scope_fingerprint": options["scope_fingerprint"],
     }
 
     async def propose():
         return await handlers["payment.pay_statement"](
-            args, session_id=str(uuid.uuid4()), actor=owner
+            args,
+            session_id=str(uuid.uuid4()),
+            actor=owner,
+            source=await read.credit_card_payment_options(account_id=card, as_of=TODAY),
         )
 
     assert september["manually_closed"]
@@ -747,11 +749,11 @@ async def test_closed_statement_blocks_chat_payment_preparation_and_pending_appr
 async def test_csv_partial_and_full_payment_evidence_keep_settlement_state(
     pulse_case, monkeypatch
 ):
+    from tests.support.tool_evidence import materialize_configured_evidence
     from vestry.application.services.ledger_reads import LedgerReadService
     from vestry.attribution.references import model_evidence_cell
     from vestry.config import settings
     from vestry.ledger.tenancy import get_ledger_owner_user_id
-    from tests.support.tool_evidence import materialize_configured_evidence
 
     repo, accounts, card, _http = pulse_case
     monkeypatch.setattr(settings, "proposal_store_backend", "postgres")
@@ -777,8 +779,6 @@ async def test_csv_partial_and_full_payment_evidence_keep_settlement_state(
             {
                 "account_id": card,
                 "statement_id": selected["statement_id"],
-                "as_of": TODAY.isoformat(),
-                "scope_fingerprint": options["scope_fingerprint"],
                 "mode": "custom",
                 "custom_amount": amount,
                 "funding_amount": debit,
@@ -787,8 +787,11 @@ async def test_csv_partial_and_full_payment_evidence_keep_settlement_state(
             },
             session_id=session,
             actor=owner,
+            source=options,
         )
-        proposal_evidence = materialize_configured_evidence("vql_propose", result)["evidence"]
+        proposal_evidence = materialize_configured_evidence("vql_propose", result)[
+            "evidence"
+        ]
         for item in proposal_evidence:
             cell = model_evidence_cell("v1", item)
             assert cell["payment_kind"] == kind
@@ -850,7 +853,7 @@ async def test_csv_partial_and_full_payment_evidence_keep_settlement_state(
         assert settled["obligation_state"] == "paid"
         assert settled["reminder_state"] == "resolved"
         assert D(str(settled["remaining_due"])) == 0
-        assert D(str(settled["paid_amount"])) == D("1977.30")
+        assert D(str(settled["settled_amount"])) == D("1977.30")
         assert (await accounts.get_account_by_id(card))["current_balance"] == -4
 
 
@@ -875,6 +878,9 @@ async def test_handled_csv_statements_are_absent_from_tool_and_evidence(pulse_ca
             await repo.update_carry_forward(
                 account_id=card, statement_id=row["id"], disabled=True
             )
+    # Carry controls intentionally change later projections; reads must preserve
+    # the resulting money, not the state from before those commands.
+    before = await repo.list_statements(card)
     reads = LedgerReadService(
         market_data_provider=PROVIDER, today_provider=lambda: TODAY
     )
@@ -912,13 +918,10 @@ async def test_handled_csv_statements_are_absent_from_tool_and_evidence(pulse_ca
         market_data_provider=PROVIDER,
     )
     selected = next(
-        row
-        for row in model["items"]["account_state"]["rows"]
-        if row["id"]["value"] == card
+        row for row in model["items"]["account_state"]["rows"] if row["id"] == card
     )
-    assert selected["current_balance"]["value"] == "-1,981.30 CNY"
-    assert selected["statement_payment_status"]["value"] == "no_payment_required"
-    assert selected["current_balance"]["value_marker"].startswith("[value:")
+    assert D(selected["current_balance"]) == D("-1981.30")
+    assert selected["statement_payment_status"] == "no_payment_required"
     assert any(
         e.quantity and e.quantity.decimal_value == D("-1981.30")
         for e in evidence.evidence
@@ -933,7 +936,7 @@ async def test_handled_csv_statements_are_absent_from_tool_and_evidence(pulse_ca
     assert all(statement_id not in serialized for statement_id in handled_ids)
     assert "1981.30" not in serialized and "1981.3" not in serialized
     after = await repo.list_statements(card)
-    money = ("statement_balance", "paid_amount", "cash_paid_amount", "remaining_due")
+    money = ("statement_balance", "settled_amount", "cash_paid_amount", "remaining_due")
     assert [{k: r[k] for k in money} for r in before] == [
         {k: r[k] for k in money} for r in after
     ]

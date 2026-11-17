@@ -33991,7 +33991,7 @@
             ],
             "title": "Next Statement Balance"
           },
-          "next_statement_paid_amount": {
+          "next_statement_settled_amount": {
             "anyOf": [
               {
                 "type": "number"
@@ -34000,7 +34000,7 @@
                 "type": "null"
               }
             ],
-            "title": "Next Statement Paid Amount"
+            "title": "Next Statement Settled Amount"
           },
           "next_statement_excluded_carry_amount": {
             "anyOf": [
@@ -34432,9 +34432,9 @@
             "type": "number",
             "title": "Minimum Payment Due"
           },
-          "paid_amount": {
+          "settled_amount": {
             "type": "number",
-            "title": "Paid Amount",
+            "title": "Settled Amount",
             "description": "Post-closing settlement, capped at the positive statement balance."
           },
           "minimum_remaining_due": {
@@ -34448,10 +34448,6 @@
           "minimum_payment_available": {
             "type": "boolean",
             "title": "Minimum Payment Available"
-          },
-          "later_applied_amount": {
-            "type": "number",
-            "title": "Later Applied Amount"
           },
           "previous_balance_display": {
             "type": "number",
@@ -34542,10 +34538,6 @@
             "title": "Ledger Difference",
             "description": "Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable."
           },
-          "planned_payment_amount": {
-            "type": "number",
-            "title": "Planned Payment Amount"
-          },
           "statement_credit_amount": {
             "type": "number",
             "title": "Statement Credit Amount"
@@ -34557,36 +34549,6 @@
           "remaining_due": {
             "type": "number",
             "title": "Remaining Due"
-          },
-          "payment_progress_label": {
-            "type": "string",
-            "title": "Payment Progress Label"
-          },
-          "payment_progress_kind": {
-            "type": "string",
-            "enum": [
-              "paid",
-              "overpaid"
-            ],
-            "title": "Payment Progress Kind"
-          },
-          "payment_progress_paid_percent": {
-            "type": "integer",
-            "maximum": 100.0,
-            "minimum": 0.0,
-            "title": "Payment Progress Paid Percent"
-          },
-          "payment_progress_overpaid_percent": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Payment Progress Overpaid Percent"
           },
           "status": {
             "type": "string",
@@ -34828,11 +34790,10 @@
           "payments_credits",
           "statement_balance",
           "minimum_payment_due",
-          "paid_amount",
+          "settled_amount",
           "minimum_remaining_due",
           "full_payment_available",
           "minimum_payment_available",
-          "later_applied_amount",
           "previous_balance_display",
           "closing_balance_display",
           "closing_balance_kind",
@@ -34843,13 +34804,9 @@
           "cycle_cash_payments",
           "balance_basis_adjustment",
           "ledger_difference",
-          "planned_payment_amount",
           "statement_credit_amount",
           "balance_correction_amount",
           "remaining_due",
-          "payment_progress_label",
-          "payment_progress_kind",
-          "payment_progress_paid_percent",
           "status",
           "source",
           "is_confirmed",
@@ -47908,7 +47865,7 @@
             ],
             "title": "Statement Balance"
           },
-          "paid_amount": {
+          "settled_amount": {
             "anyOf": [
               {
                 "type": "number"
@@ -47917,7 +47874,7 @@
                 "type": "null"
               }
             ],
-            "title": "Paid Amount"
+            "title": "Settled Amount"
           },
           "excluded_carry_amount": {
             "anyOf": [
@@ -48033,7 +47990,7 @@
             ],
             "title": "Minimum Payment Due"
           },
-          "paid_amount": {
+          "settled_amount": {
             "anyOf": [
               {
                 "type": "string",
@@ -48043,7 +48000,7 @@
                 "type": "null"
               }
             ],
-            "title": "Paid Amount"
+            "title": "Settled Amount"
           },
           "closing_date": {
             "anyOf": [
@@ -48648,19 +48605,22 @@
           },
           "remaining_due": {
             "type": "number",
-            "title": "Remaining Due"
+            "title": "Remaining Due",
+            "description": "Unsettled portion of the statement balance after payments, credits and corrections allocated to that bill; excluded old debt is not paid twice"
           },
           "minimum_payment_due": {
             "type": "number",
             "title": "Minimum Payment Due"
           },
-          "paid_amount": {
+          "settled_amount": {
             "type": "number",
-            "title": "Paid Amount"
+            "title": "Settled Amount",
+            "description": "Debt reduction allocated to this statement after closing, including cash payments, applicable credits and statement corrections; capped at its balance. A purchase conversion applies only to bills containing that purchase"
           },
           "cash_paid_amount": {
             "type": "number",
-            "title": "Cash Paid Amount"
+            "title": "Cash Paid Amount",
+            "description": "Cash payments after closing, in card currency; used to satisfy the minimum payment"
           },
           "is_confirmed": {
             "type": "boolean",
@@ -48720,7 +48680,7 @@
           "statement_balance",
           "remaining_due",
           "minimum_payment_due",
-          "paid_amount",
+          "settled_amount",
           "cash_paid_amount",
           "is_confirmed",
           "cycle_state",
@@ -49537,9 +49497,9 @@
             "type": "number",
             "title": "Minimum Payment Due"
           },
-          "paid_amount": {
+          "settled_amount": {
             "type": "number",
-            "title": "Paid Amount"
+            "title": "Settled Amount"
           },
           "status": {
             "type": "string",
@@ -49564,7 +49524,7 @@
           "statement_balance",
           "remaining_due",
           "minimum_payment_due",
-          "paid_amount",
+          "settled_amount",
           "status",
           "source",
           "is_confirmed"

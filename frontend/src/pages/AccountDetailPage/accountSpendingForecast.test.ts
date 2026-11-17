@@ -9,7 +9,7 @@ const charges = [{ id: 'charge', date: '2026-10-02', type: 'expense', amount: 99
 const statement = {
   cycle_start_date: '2026-10-01', closing_date: '2026-10-31',
   charge_transaction_ids: ['charge'], activity_amounts: { charge: 100 },
-  statement_balance: 70, paid_amount: 0,
+  statement_balance: 70, settled_amount: 0,
 } as CreditCardStatementResponse
 
 describe('monthly spending window', () => {
@@ -29,7 +29,7 @@ describe('monthly spending window', () => {
     expect(result.months[5]).toEqual({ date: '2026-10', actual: 150, projected: 150 })
     expect(result.projectedSpending).toBe(300)
     expect(monthlySpendingForecast(account, txs, '2026-10-15', cycles.map(cycle => ({
-      ...cycle, statement_balance: -500, paid_amount: 1000,
+      ...cycle, statement_balance: -500, settled_amount: 1000,
     }))).projectedSpending).toBe(300)
     const exceeded = monthlySpendingForecast(account, txs, '2026-10-15', [
       ...cycles.slice(0, 2), { ...cycles[2], activity_amounts: { 'oct-after-close': 500 } },

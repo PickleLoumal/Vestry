@@ -38,7 +38,7 @@ class CreditCardStatementProjection:
 def project_credit_card_statement(
     *,
     statement_balance: Decimal,
-    paid_amount: Decimal,
+    settled_amount: Decimal,
     closing_date: date,
     due_date: date,
     manual_close_date: date | None,
@@ -48,9 +48,9 @@ def project_credit_card_statement(
     """Classify one statement using settlement after its closing date."""
 
     balance = quantize_currency_amount(Decimal(statement_balance), currency)
-    paid = quantize_currency_amount(Decimal(paid_amount), currency)
+    paid = quantize_currency_amount(Decimal(settled_amount), currency)
     remaining = remaining_statement_due(
-        statement_balance=balance, paid_amount=paid, currency=currency
+        statement_balance=balance, settled_amount=paid, currency=currency
     )
 
     manually_closed = manual_close_date is not None and manual_close_date <= as_of

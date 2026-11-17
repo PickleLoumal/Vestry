@@ -93,12 +93,12 @@ async def test_hundred_cards_share_projection_basis(card_case):
         )
         for identifier, amount in expected_balances.items():
             current = next(draft for draft in projected[identifier] if draft.is_open)
-            assert current.statement_balance - current.paid_amount == amount
+            assert current.statement_balance - current.settled_amount == amount
             assert current.payments_credits == 0
         current = next(
             draft for draft in projected[UUID(case["card"])] if draft.is_open
         )
-        assert current.statement_balance - current.paid_amount == 800
+        assert current.statement_balance - current.settled_amount == 800
         assert current.payments_credits == 200
         # Scalar callers consume the same batch API and complete projections.
         for card in (

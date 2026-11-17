@@ -1902,13 +1902,12 @@ def extract_card_statement_read_evidence(
         "new_charges": "cycle_new_charges",
         "payments_credits": "cycle_payment_and_credit_activity",
         "statement_balance": "statement_balance",
-        "paid_amount": "post_closing_settlement_amount",
+        "settled_amount": "post_closing_settlement_amount",
         "cash_paid_amount": "post_closing_cash_payment_amount",
         "remaining_due": "settlement_remaining_due",
         "minimum_payment_due": "minimum_payment_due",
         "excluded_carry_amount": "excluded_carry_amount",
         "excluded_carry_settlement_amount": "excluded_carry_settlement_amount",
-        "planned_payment_amount": "planned_payment_amount",
         "balance_correction_amount": "balance_correction_amount",
         "cycle_cash_payments": "cycle_cash_payments",
         "statement_credit_amount": "statement_credit_amount",
@@ -2199,7 +2198,7 @@ def extract_credit_card_payment_options_evidence(
                     "minimum_payment_due",
                 ),
                 (
-                    "paid_amount",
+                    "settled_amount",
                     "post-closing settlement including credits and corrections",
                     "post_closing_settlement_amount",
                 ),
@@ -2462,7 +2461,9 @@ def extract_upcoming_payments_read_evidence(
                     "minimum_payment_due": _nested_value(
                         obligation, detail, "minimum_payment_due"
                     ),
-                    "paid_amount": _nested_value(obligation, detail, "paid_amount"),
+                    "settled_amount": _nested_value(
+                        obligation, detail, "settled_amount"
+                    ),
                     "is_confirmed": _nested_value(obligation, detail, "is_confirmed"),
                     "amount_kind": _nested_value(obligation, detail, "amount_kind"),
                     "raw_fields_binding": "source_record",
@@ -2492,7 +2493,7 @@ def extract_upcoming_payments_read_evidence(
             "remaining_due",
             "statement_balance",
             "minimum_payment_due",
-            "paid_amount",
+            "settled_amount",
         }
         count_fields = {
             "payment_number",

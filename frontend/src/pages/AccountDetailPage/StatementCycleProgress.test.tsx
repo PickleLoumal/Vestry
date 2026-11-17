@@ -10,7 +10,7 @@ const statement = {
   due_date: '2026-11-08',
   new_charges: 60,
   statement_balance: 900,
-  paid_amount: 700,
+  settled_amount: 700,
   timeline_node_state: 'active',
   is_open: true,
   spending_progress: {
@@ -131,8 +131,10 @@ describe('active statement cycle progress', () => {
     const chart = screen.getByRole('slider')
     fireEvent.keyDown(chart, { key: 'Home' })
     expect(container.querySelector('[data-series="budget"] dd')).toHaveTextContent('855 HKD')
+    expect(screen.getByLabelText('Payment as percentage of statement amount')).toHaveTextContent('0%')
     fireEvent.keyDown(chart, { key: 'ArrowRight' })
     expect(container.querySelector('[data-series="budget"] dd')).toHaveTextContent('870 HKD')
+    expect(screen.getByLabelText('Payment as percentage of statement amount')).toHaveTextContent('0.6%')
     fireEvent.keyDown(chart, { key: 'ArrowRight' })
     expect(container.querySelector('[data-series="budget"] dd')).toHaveTextContent('900 HKD')
     fireEvent.keyDown(chart, { key: 'End' })
@@ -140,6 +142,7 @@ describe('active statement cycle progress', () => {
       'aria-valuetext',
       expect.stringContaining('Statement amount 900')
     )
+    expect(screen.getByLabelText('Payment as percentage of statement amount')).toHaveTextContent('—')
     const paymentPath = container.querySelector('path.budget-progress-payment')!.getAttribute('d')!
     const dot = screen.getByLabelText('Sep 16: Cumulative payment 5 HKD')
     expect(dot).toHaveAttribute('cx', `${(2 / 55) * 325}`)

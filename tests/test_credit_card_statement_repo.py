@@ -38,8 +38,8 @@ def _draft(row, **changes):
             statement_balance=Decimal("1500"),
             minimum_payment_due=Decimal("400"),
             is_open=False,
-            paid_amount=Decimal("500"),
-            settlement_cash_payments=Decimal("500"),
+            settled_amount=Decimal("500"),
+            cash_paid_amount=Decimal("500"),
             statement_credits=Decimal("50"),
         ),
         **changes,
@@ -47,12 +47,16 @@ def _draft(row, **changes):
 
 
 def _timeline_draft(
-    closing_date, *, due_date=None, statement_balance=Decimal(0), paid_amount=Decimal(0)
+    closing_date,
+    *,
+    due_date=None,
+    statement_balance=Decimal(0),
+    settled_amount=Decimal(0),
 ):
     return _draft(
         _record(closing_date, due_date=due_date),
         statement_balance=statement_balance,
-        paid_amount=paid_amount,
+        settled_amount=settled_amount,
     )
 
 
@@ -63,17 +67,17 @@ def test_identity_write_never_saves_projected_money(confirmed):
     row.confirmed_previous_balance = Decimal(900) if confirmed else None
     row.updated_at = datetime(2026, 5, 1)
     before = dict(row.__dict__)
-    draft = _draft(row, paid_amount=Decimal(1200), statement_balance=Decimal(3000))
+    draft = _draft(row, settled_amount=Decimal(1200), statement_balance=Decimal(3000))
     actual = CreditCardStatementRepository()._statement_record(
         row, SimpleNamespace(id=row.account_id), draft
     )
     assert actual is row
     assert row.__dict__ == before
-    assert not hasattr(row, "paid_amount")
+    assert not hasattr(row, "settled_amount")
     payload = CreditCardStatementRepository()._statement_to_dict(
         row, activity=draft, is_open=False, as_of=date(2026, 5, 20), currency="HKD"
     )
-    assert payload["paid_amount"] == 1200
+    assert payload["settled_amount"] == 1200
     assert payload["remaining_due"] == 1800
     assert payload["previous_balance"] == (900 if confirmed else 1000)
 
@@ -104,9 +108,8 @@ def test_serialization_uses_projection_and_preserves_controls(as_of, status, is_
     )
     assert payload["id"] == str(row.id)
     assert payload["statement_balance"] == 1500
-    assert payload["paid_amount"] == payload["cash_paid_amount"] == 500
+    assert payload["settled_amount"] == payload["cash_paid_amount"] == 500
     assert payload["remaining_due"] == 1000
-    assert payload["payment_progress_label"] == "33% paid"
     assert payload["carry_forward_disabled"] and payload["manually_closed"]
     assert payload["status"] == status
     assert payload["is_open"] is is_open
@@ -116,7 +119,9 @@ def test_negative_projected_balance_is_card_credit():
     row = _record()
     payload = CreditCardStatementRepository()._statement_to_dict(
         row,
-        activity=_draft(row, statement_balance=Decimal(-100), paid_amount=Decimal(0)),
+        activity=_draft(
+            row, statement_balance=Decimal(-100), settled_amount=Decimal(0)
+        ),
         is_open=False,
         as_of=date(2026, 5, 20),
         currency="HKD",
@@ -130,7 +135,7 @@ def test_negative_projected_balance_is_card_credit():
 async def test_manual_close_and_restore_preserve_projection(monkeypatch, as_of):
     row = _record(date(2026, 8, 3), due_date=date(2026, 8, 18))
     row.cycle_start_date = date(2026, 7, 3)
-    draft = _draft(row, statement_balance=Decimal(282), paid_amount=Decimal(0))
+    draft = _draft(row, statement_balance=Decimal(282), settled_amount=Decimal(0))
     repo = CreditCardStatementRepository(owner_user_id="user-1")
     _patch_statement_update_session(monkeypatch, row, repo, draft)
     for closed in (True, False, True):
@@ -142,7 +147,7 @@ async def test_manual_close_and_restore_preserve_projection(monkeypatch, as_of):
             as_of=as_of,
         )
         assert payload["statement_balance"] == 282
-        assert payload["paid_amount"] == 0
+        assert payload["settled_amount"] == 0
         assert payload["manually_closed"] is closed
         assert payload["closing_date"] == "2026-08-03"
         assert payload["cycle_state"] == (
@@ -220,6 +225,7 @@ async def test_statement_flows_use_card_posting_amount_and_currency() -> None:
                     record_kind=None,
                     settlement_closing_date=None,
                     payment_statement_id=None,
+                    converted_purchase_date=date(2026, 4, 19),
                     date=date(2026, 4, 20),
                     amount_signed=Decimal("384.25"),
                     currency="HKD",
@@ -246,6 +252,7 @@ async def test_statement_flows_use_card_posting_amount_and_currency() -> None:
             "record_kind": None,
             "settlement_closing_date": None,
             "payment_statement_id": None,
+            "converted_purchase_date": date(2026, 4, 19),
             "date": date(2026, 4, 20),
             "card_amount_signed": Decimal("384.25"),
             "card_currency": "HKD",
@@ -372,13 +379,13 @@ def test_timeline_state_advances_past_settled_due_statement() -> None:
             date(2026, 5, 14),
             due_date=date(2026, 6, 8),
             statement_balance=Decimal("2524.38"),
-            paid_amount=Decimal("2524.38"),
+            settled_amount=Decimal("2524.38"),
         ),
         _timeline_draft(
             date(2026, 4, 14),
             due_date=date(2026, 5, 8),
             statement_balance=Decimal("100.00"),
-            paid_amount=Decimal("100.00"),
+            settled_amount=Decimal("100.00"),
         ),
     ]
 
@@ -404,13 +411,13 @@ def test_timeline_state_keeps_unpaid_past_due_statement_active() -> None:
             date(2026, 5, 14),
             due_date=date(2026, 6, 8),
             statement_balance=Decimal("2524.38"),
-            paid_amount=Decimal("1000.00"),
+            settled_amount=Decimal("1000.00"),
         ),
         _timeline_draft(
             date(2026, 4, 14),
             due_date=date(2026, 5, 8),
             statement_balance=Decimal("100.00"),
-            paid_amount=Decimal("100.00"),
+            settled_amount=Decimal("100.00"),
         ),
     ]
 
@@ -434,7 +441,7 @@ def test_status_for_draft_open_cycle_is_open() -> None:
         statement_balance=Decimal("500.00"),
         minimum_payment_due=Decimal("500.00"),
         is_open=True,
-        paid_amount=Decimal("0.00"),
+        settled_amount=Decimal("0.00"),
     )
     assert repo._status_for_draft(draft, date(2026, 5, 31), currency="HKD") == "open"
 
@@ -447,7 +454,7 @@ def test_status_for_draft_closed_cycle_delegates_to_derived() -> None:
 
 def _closed_status_draft(
     statement_balance: Decimal,
-    paid_amount: Decimal,
+    settled_amount: Decimal,
     *,
     due_date: date = date(2026, 6, 8),
 ) -> DraftStatement:
@@ -459,11 +466,11 @@ def _closed_status_draft(
         ),
         previous_balance=Decimal("0.00"),
         new_charges=statement_balance,
-        payments_credits=paid_amount,
+        payments_credits=settled_amount,
         statement_balance=statement_balance,
         minimum_payment_due=Decimal("0.00"),
         is_open=False,
-        paid_amount=paid_amount,
+        settled_amount=settled_amount,
     )
 
 

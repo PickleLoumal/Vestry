@@ -817,7 +817,7 @@ async def test_card_statement_preview_uses_pure_forecast() -> None:
                     "next_statement_previous_balance": 1000.0,
                     "next_statement_payments_credits": 0.0,
                     "next_statement_balance": 1300.0,
-                    "next_statement_paid_amount": 100.0,
+                    "next_statement_settled_amount": 100.0,
                     "next_statement_cycle_start": "2026-05-18",
                     "next_statement_cycle_end": "2026-06-18",
                 },
@@ -833,7 +833,7 @@ async def test_card_statement_preview_uses_pure_forecast() -> None:
         + forecast["new_charges"]
         - forecast["payments_credits"]
     ) == forecast["statement_balance"]
-    assert forecast["statement_balance"] - forecast["paid_amount"] == 1200.0
+    assert forecast["statement_balance"] - forecast["settled_amount"] == 1200.0
     assert out["cards"][0]["pending_statement"] is None
     assert out["cards"][0]["card_network"] == "visa"
     assert out["cards"][0]["card_last4"] == "4242"
@@ -1227,7 +1227,7 @@ async def test_upcoming_payments_keeps_naturally_closed_active_statement() -> No
                     "due_date": "2026-06-08",
                     "statement_balance": 282.0,
                     "minimum_payment_due": 282.0,
-                    "paid_amount": 0.0,
+                    "settled_amount": 0.0,
                     "remaining_due": 282.0,
                     "source": "derived",
                     "is_confirmed": False,
@@ -1244,7 +1244,7 @@ async def test_upcoming_payments_keeps_naturally_closed_active_statement() -> No
                     "due_date": "2026-06-15",
                     "statement_balance": 382.0,
                     "minimum_payment_due": 20.0,
-                    "paid_amount": 0.0,
+                    "settled_amount": 0.0,
                     "remaining_due": 382.0,
                     "source": "derived",
                     "is_confirmed": True,
@@ -1274,7 +1274,7 @@ async def test_upcoming_payments_keeps_naturally_closed_active_statement() -> No
         "remaining_due": 282.0,
         "statement_balance": 282.0,
         "minimum_payment_due": 282.0,
-        "paid_amount": 0.0,
+        "settled_amount": 0.0,
         "closing_date": "2026-05-18",
         "is_confirmed": False,
         "cycle_state": "naturally_closed",
@@ -1665,7 +1665,7 @@ def test_credit_card_payment_options_contract_accepts_its_own_json_dump() -> Non
                         "statement_balance": Decimal("3200.50"),
                         "remaining_due": Decimal("3200.50"),
                         "minimum_payment_due": Decimal("0.00"),
-                        "paid_amount": Decimal("0.00"),
+                        "settled_amount": Decimal("0.00"),
                         "cash_paid_amount": Decimal("0.00"),
                         "cycle_state": "open",
                         "obligation_state": "forecast",
@@ -1856,7 +1856,7 @@ async def test_payment_options_preserve_known_cards_with_missing_calendar(
         "remaining_due": "100",
         "cash_paid_amount": "0",
         "minimum_payment_due": "10",
-        "paid_amount": "0",
+        "settled_amount": "0",
         "is_confirmed": True,
         "cycle_state": "naturally_closed",
         "obligation_state": "unpaid",
@@ -1888,15 +1888,13 @@ async def test_assistant_statement_scope_omits_user_handled_and_excluded_forecas
             "manually_closed": True,
             "cycle_state": "naturally_closed",
             "remaining_due": Decimal("507.85"),
-            "planned_payment_amount": Decimal("507.85"),
         },
         {
             "id": "excluded-forecast",
             "closing_date": "2026-11-18",
             "manually_closed": False,
             "cycle_state": "open",
-            "remaining_due": Decimal("507.85"),
-            "planned_payment_amount": Decimal("0"),
+            "remaining_due": Decimal("0"),
         },
         {
             "id": "active",
@@ -1904,7 +1902,6 @@ async def test_assistant_statement_scope_omits_user_handled_and_excluded_forecas
             "manually_closed": False,
             "cycle_state": "naturally_closed",
             "remaining_due": Decimal("120.88"),
-            "planned_payment_amount": Decimal("120.88"),
         },
         {
             "id": "new-forecast",
@@ -1912,7 +1909,6 @@ async def test_assistant_statement_scope_omits_user_handled_and_excluded_forecas
             "manually_closed": False,
             "cycle_state": "open",
             "remaining_due": Decimal("12"),
-            "planned_payment_amount": Decimal("12"),
         },
     ]
     service = object.__new__(LedgerReadService)
