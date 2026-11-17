@@ -15,6 +15,8 @@
  */
 
 import { useQueryClient } from '@tanstack/react-query'
+import { MaterializedToolEvidenceSchema } from '@vestry/runtime-contracts'
+import { resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePost } from '@/shared/api/generated/endpoints/agents/agents'
 import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import {
@@ -318,6 +320,24 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
     storeRef.current.projectionVersion !== CHAT_TRANSCRIPT_PROJECTION_VERSION) {
     replacedStoreRef.current = storeRef.current
     storeRef.current = new ChatTranscriptStore({
+      resolveEvidence: (sessionId, runId, version, references) =>
+        queryClient.fetchQuery({
+          queryKey: ['chat-evidence', actorId, sessionId, runId, version, references],
+          staleTime: Infinity,
+          queryFn: async () => {
+            const result = await resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePost(
+              sessionId,
+              runId,
+              { frontier_version: version, references }
+            )
+            return Object.fromEntries(
+              Object.entries(result.evidence).map(([ref, value]) => [
+                ref,
+                MaterializedToolEvidenceSchema.parse(value),
+              ])
+            )
+          },
+        }),
       createReplayEffects: () => {
         const missions = createFinancialMissionReplay()
         let changedScope: 'ledger' | 'all' | undefined

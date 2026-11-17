@@ -176,7 +176,49 @@ class ChatRunEventStore:
             item_kind=item_kind,
             payloads=payloads,
             seqs=[int(getattr(event, "sequence", 0) or 0) for event in events],
+            attribution_snapshots=tuple(
+                event.snapshot
+                for event in events
+                if getattr(event, "snapshot", None) is not None
+                and event.event == "evidence_frontier_updated"
+            ),
         )
+
+    async def resolve_evidence(
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        run_id: str,
+        frontier_version: int,
+        references: Sequence[str],
+    ):
+        """Resolve an owner-authorized visible turn's immutable claim check."""
+        from vestry.infrastructure.runtime_store.attribution_records import (
+            read_presentation_evidence,
+        )
+
+        async with self._memory._connection() as conn:
+            raw = await conn.fetchval(
+                "SELECT e.event->'frontier' FROM chat_run_events e "
+                "JOIN chat_turns t ON t.user_id=e.user_id AND t.turn_id=e.run_id "
+                "WHERE t.user_id=$1 AND t.session_id=$2 AND t.turn_id=$3 "
+                "AND e.item_kind='emitted_event' AND e.seq=$4 "
+                "AND e.event->>'event'='evidence_frontier_updated'",
+                user_id,
+                session_id,
+                run_id,
+                frontier_version,
+            )
+            if raw is None:
+                raise KeyError(run_id)
+            frontier = self._memory._parse_jsonb(raw)
+            return await read_presentation_evidence(
+                conn,
+                frontier,
+                user_id=user_id,
+                references=references,
+            )
 
     async def append_response_items(
         self,
@@ -654,6 +696,7 @@ class ChatRunEventStore:
         item_kind: str,
         payloads: Sequence[dict[str, Any]],
         seqs: Sequence[int],
+        attribution_snapshots: Sequence[Any] = (),
     ) -> list[ChatRunEventRecord]:
         if len(payloads) != len(seqs):
             raise ValueError("payloads and seqs must have the same length")
@@ -692,12 +735,19 @@ class ChatRunEventStore:
 
             if terminals:
                 if not new_seqs:
-                    return []
+                    return existing
                 raise ChatRunPostTerminalAppendError(
                     f"run {run_id!r} rejected {item_kind!r} state after terminal"
                 )
             if not new_seqs:
-                return []
+                return existing
+            if attribution_snapshots:
+                from vestry.infrastructure.runtime_store.attribution_records import (
+                    append_snapshot,
+                )
+
+                for snapshot in attribution_snapshots:
+                    await append_snapshot(conn, snapshot, user_id=user_id)
             records = await self._append_payloads_on_connection(
                 conn,
                 run_id=run_id,
@@ -711,7 +761,7 @@ class ChatRunEventStore:
                 raise ChatRunEventInvariantError(
                     f"run {run_id!r} {item_kind!r} append lost its sequence CAS"
                 )
-            return records
+            return sorted([*existing, *records], key=lambda record: record.seq)
 
     @staticmethod
     async def _lock_run_lifecycle(conn: asyncpg.Connection, *, run_id: str) -> None:
@@ -1026,20 +1076,7 @@ class ChatRunEventStore:
     @staticmethod
     def _event_payload(event: RuntimeStreamEvent | Any) -> dict[str, Any]:
         if hasattr(event, "model_dump"):
-            # Source scope and field definitions belong to the canonical proof;
-            # live evidence carries its identities, values and presentation.
-            exclude = (
-                {
-                    "added": {
-                        "__all__": {
-                            "item": {"metadata": {"scope_payload", "field_origins"}}
-                        }
-                    }
-                }
-                if getattr(event, "event", None) == "evidence_frontier_updated"
-                else None
-            )
-            payload = event.model_dump(mode="json", exclude_none=True, exclude=exclude)
+            payload = event.model_dump(mode="json", exclude_none=True)
             if payload.get("event") in {
                 "assistant_message_started",
                 "assistant_message_delta",

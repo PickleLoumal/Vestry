@@ -24,6 +24,8 @@ import type {
 import type {
   BodyUploadChatAttachmentAgentsSessionsSessionIdAttachmentsPost,
   ChatAttachmentReferenceModel,
+  EvidenceResolveRequest,
+  EvidenceResolveResponse,
   GetSessionHistoryAgentsSessionsSessionIdHistoryGet200Item,
   GetSessionHistoryAgentsSessionsSessionIdHistoryGetParams,
   GetSessionsAgentsSessionsGetParams,
@@ -2149,6 +2151,104 @@ export const useLookupSessionTitlesAgentsSessionTitlesPost = <
 > => {
   return useMutation(
     getLookupSessionTitlesAgentsSessionTitlesPostMutationOptions(options),
+    queryClient
+  )
+}
+export const getResolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostUrl = (
+  sessionId: string,
+  runId: string
+) => {
+  return `/agents/sessions/${sessionId}/runs/${runId}/evidence`
+}
+
+/**
+ * @summary Resolve Run Evidence
+ */
+export const resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePost = async (
+  sessionId: string,
+  runId: string,
+  evidenceResolveRequest: EvidenceResolveRequest,
+  options?: RequestInit
+): Promise<EvidenceResolveResponse> => {
+  return customFetch<EvidenceResolveResponse>(
+    getResolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostUrl(sessionId, runId),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(evidenceResolveRequest),
+    }
+  )
+}
+
+export const getResolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePost>>,
+    TError,
+    { sessionId: string; runId: string; data: EvidenceResolveRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePost>>,
+  TError,
+  { sessionId: string; runId: string; data: EvidenceResolveRequest },
+  TContext
+> => {
+  const mutationKey = ['resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePost>>,
+    { sessionId: string; runId: string; data: EvidenceResolveRequest }
+  > = (props) => {
+    const { sessionId, runId, data } = props ?? {}
+
+    return resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePost(sessionId, runId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type ResolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostMutationResult =
+  NonNullable<
+    Awaited<ReturnType<typeof resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePost>>
+  >
+export type ResolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostMutationBody =
+  EvidenceResolveRequest
+export type ResolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Resolve Run Evidence
+ */
+export const useResolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePost>>,
+      TError,
+      { sessionId: string; runId: string; data: EvidenceResolveRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePost>>,
+  TError,
+  { sessionId: string; runId: string; data: EvidenceResolveRequest },
+  TContext
+> => {
+  return useMutation(
+    getResolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostMutationOptions(options),
     queryClient
   )
 }

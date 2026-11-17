@@ -16,6 +16,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    InstanceOf,
     JsonValue,
     PlainSerializer,
     StringConstraints,
@@ -921,28 +922,48 @@ class ToolResultEvent(RuntimeEventBase):
 
 
 class EvidenceFrontierUpdatedEvent(RuntimeEventBase):
-    """One durable projection of the run-owned canonical evidence frontier.
+    """A claim check over the canonical record store, never a copied catalog.
 
-    ``added`` contains only evidence first exposed by the causal tool result.
-    Proof availability may advance in a later event without duplicating those
-    items. ``frontier_version`` is the run-local state-transition revision (and
-    therefore advances for proof-only transitions); its one-to-one mapping to
-    the durable run sequence makes live delivery and replay idempotent.
-    Source proofs and the final answer graph own attribution; a progress event
-    carries no second whole-run digest.
+    The event store commits `snapshot` and this notification atomically. The
+    private snapshot is excluded from JSON and schemas; readers resolve only
+    the references they display, within the advertised immutable frontier.
     """
 
     event: Literal["evidence_frontier_updated"] = "evidence_frontier_updated"
     frontier_version: int = Field(ge=0)
     frontier_size: int = Field(ge=0)
     cause_call_id: str = Field(min_length=1)
-    added: tuple[MaterializedToolEvidence, ...] = ()
+    frontier: FrozenJsonObject = Field(default_factory=dict)
+    # Read persisted 0.5.26 envelopes. Never write the retired inline payload.
+    added: SkipJsonSchema[tuple[MaterializedToolEvidence, ...]] = Field(
+        default=(),
+        exclude=True,
+        repr=False,
+    )
+    snapshot: SkipJsonSchema[InstanceOf[AttributionRunSnapshot] | None] = Field(
+        default=None,
+        exclude=True,
+        repr=False,
+    )
     proof_status: Literal["pending", "available", "missing"]
     proof_attempts: int = Field(default=0, ge=0)
     proof_error_type: str | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
     def validate_frontier_version(self) -> EvidenceFrontierUpdatedEvent:
+        if self.snapshot is not None:
+            from vestry.infrastructure.runtime_store.attribution_records import (
+                snapshot_frontier,
+            )
+
+            if (
+                self.snapshot.run_id != self.run_id
+                or self.frontier_size != len(self.snapshot.evidence)
+                or self.frontier != snapshot_frontier(self.snapshot)
+            ):
+                raise ValueError(
+                    "evidence notification must identify its canonical snapshot"
+                )
         if self.frontier_version != self.sequence:
             raise ValueError("evidence frontier version must equal its run sequence")
         if self.proof_status == "pending" and self.proof_attempts != 0:

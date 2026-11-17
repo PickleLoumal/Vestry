@@ -127,6 +127,8 @@ from vestry.presentation.dependencies.auth import (
 from vestry.presentation.dependencies.providers import prepare_execution_runtime
 from vestry.presentation.schemas.agents import (
     AccountingJobKindSummaryResponse,
+    EvidenceResolveRequest,
+    EvidenceResolveResponse,
     InteractionFeedbackRequest,
     InteractionFeedbackResponse,
     ProposalApproveAllRequest,
@@ -198,6 +200,7 @@ from vestry.runtime.accounting_barrier import (
     AccountingBarrierNotFound,
     accounting_barrier_store_for,
 )
+from vestry.runtime.chat_run_events import ChatRunEventStore
 from vestry.runtime.json_types import thaw_json_value
 from vestry.runtime.model_routing import (
     MODEL_OPTIONS,
@@ -2476,6 +2479,34 @@ async def lookup_session_titles(
             detail="Session title lookup unavailable",
         ) from exc
     return SessionTitleLookupResponse(titles=titles, statuses=statuses)
+
+
+@router.post(
+    "/sessions/{session_id}/runs/{run_id}/evidence",
+    response_model=EvidenceResolveResponse,
+)
+async def resolve_run_evidence(
+    session_id: str,
+    run_id: str,
+    body: EvidenceResolveRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    memory_service: Annotated[RuntimeStore | None, Depends(get_runtime_store)],
+) -> EvidenceResolveResponse:
+    if memory_service is None:
+        raise HTTPException(status_code=503, detail="Runtime store unavailable")
+    try:
+        evidence = await ChatRunEventStore(memory=memory_service).resolve_evidence(
+            user_id=current_user.actor,
+            session_id=session_id,
+            run_id=run_id,
+            frontier_version=body.frontier_version,
+            references=body.references,
+        )
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=404, detail="Evidence frontier not found"
+        ) from exc
+    return EvidenceResolveResponse(evidence=evidence)
 
 
 @router.get(

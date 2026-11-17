@@ -15863,6 +15863,99 @@
         }
       }
     },
+    "/agents/sessions/{session_id}/runs/{run_id}/evidence": {
+      "post": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Resolve Run Evidence",
+        "operationId": "resolve_run_evidence_agents_sessions__session_id__runs__run_id__evidence_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvidenceResolveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceResolveResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agents/runs/{run_id}/accounting-barrier": {
       "get": {
         "tags": [
@@ -39860,6 +39953,47 @@
         ],
         "title": "EvidencePresentation",
         "description": "Server-derived display; immutable source text and identity stay separate."
+      },
+      "EvidenceResolveRequest": {
+        "properties": {
+          "frontier_version": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Frontier Version"
+          },
+          "references": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 128,
+            "minItems": 1,
+            "title": "References"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "frontier_version",
+          "references"
+        ],
+        "title": "EvidenceResolveRequest"
+      },
+      "EvidenceResolveResponse": {
+        "properties": {
+          "evidence": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MaterializedToolEvidence"
+            },
+            "type": "object",
+            "title": "Evidence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "evidence"
+        ],
+        "title": "EvidenceResolveResponse"
       },
       "ExpenseChartAverages": {
         "properties": {

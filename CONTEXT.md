@@ -142,6 +142,16 @@ verification therefore resolves proofs from each evidence item's stable origin
 identity, never from the answer's current interaction ID. Proof resolution is
 limited to the exact origin-run/call closure referenced by the answer graph.
 
+Live evidence notifications are claim checks over the existing immutable
+attribution records. Commit the record suffix and its frontier event atomically
+under the run lifecycle lock; checkpoints acquire that same lock before their
+row lock. Never serialize the full evidence catalog into the notification.
+Live and replayed messages resolve only displayed references through an
+owner-authorized turn membership and the advertised frontier. Presentation reads
+omit proof manifests and calculation inputs; verification still reads the full
+dependency closure. Historical inline events are read at the history boundary;
+new events have only frontier metadata and proof readiness.
+
 ## Cross-turn evidence
 
 Cross-turn evidence is canonical evidence reused by a later answer without

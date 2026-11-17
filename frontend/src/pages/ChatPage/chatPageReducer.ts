@@ -57,6 +57,11 @@ export type ChatPageAction =
       revealOrigin: AnswerRevealOrigin
     }
   | { type: 'retract_canonical_assistant_item'; messageId: number; itemId: string }
+  | {
+      type: 'set_evidence_frontier'
+      messageId: number
+      frontier: NonNullable<ChatMessage['evidenceFrontier']>
+    }
   | { type: 'upsert_artifact'; messageId: number; artifact: ArtifactPayload }
   | { type: 'upsert_proposal_group'; messageId: number; group: ProposalGroupView }
   | { type: 'upsert_tool_permission'; messageId: number; permission: ToolPermissionState }
@@ -235,7 +240,13 @@ const upsertLiveEvidence = (
 ): MaterializedToolEvidence[] => {
   if (incoming.length === 0) return existing ?? []
   const byEvidenceId = new Map((existing ?? []).map((entry) => [entry.item.evidence_id, entry]))
-  incoming.forEach((entry) => byEvidenceId.set(entry.item.evidence_id, entry))
+  incoming.forEach((entry) => {
+    const previous = byEvidenceId.get(entry.item.evidence_id)
+    byEvidenceId.set(entry.item.evidence_id, {
+      ...entry,
+      references: [...new Set([...(previous?.references ?? []), ...(entry.references ?? [])])],
+    })
+  })
   return Array.from(byEvidenceId.values()).sort(
     (left, right) => Number(left.model_ref.slice(1)) - Number(right.model_ref.slice(1))
   )
@@ -350,6 +361,14 @@ export const chatPageActions = {
     type: 'upsert_tool_permission',
     messageId,
     permission,
+  }),
+  setEvidenceFrontier: (
+    messageId: number,
+    frontier: NonNullable<ChatMessage['evidenceFrontier']>
+  ): ChatPageAction => ({
+    type: 'set_evidence_frontier',
+    messageId,
+    frontier,
   }),
   upsertLiveEvidence: (
     messageId: number,
@@ -549,6 +568,12 @@ export const chatPageReducer = (
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
         toolPermissions: upsertToolPermissions(message.toolPermissions, action.permission),
+      }))
+
+    case 'set_evidence_frontier':
+      return updateMessageById(state, action.messageId, (message) => ({
+        ...message,
+        evidenceFrontier: action.frontier,
       }))
 
     case 'upsert_live_evidence':

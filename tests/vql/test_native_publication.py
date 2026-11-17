@@ -289,7 +289,7 @@ async def test_native_publication_reaches_event_frontier_without_outer_evidence_
     ]
     assert len(frontiers) == 2
     assert all(event.proof_status == "available" for event in frontiers)
-    assert {e.item.evidence_id for event in frontiers for e in event.added} == {
+    assert {e.evidence_id for event in frontiers for e in event.snapshot.evidence} == {
         e.evidence_id for e in runtime.run.freeze().evidence
     }
     assert {event.cause_call_id for event in frontiers} == {

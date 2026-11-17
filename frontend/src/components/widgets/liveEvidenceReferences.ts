@@ -45,6 +45,7 @@ export const createLiveEvidenceIndex = (
     }
   })()
   for (const entry of evidence) {
+    for (const reference of entry.references ?? []) index.set(reference, entry)
     index.set(entry.model_ref, entry)
     index.set(entry.handle.alias, entry)
     const manifest = entry.item.metadata.vql_result as unknown as ResultManifest | undefined

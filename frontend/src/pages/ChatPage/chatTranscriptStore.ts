@@ -12,6 +12,9 @@
  * {@link ChatTranscriptStore.subscribe} / {@link ChatTranscriptStore.getSnapshot}.
  */
 
+import { LIVE_EVIDENCE_MARKER } from '@/components/widgets/answerMarkdown'
+import { createLiveEvidenceIndex } from '@/components/widgets/liveEvidenceReferences'
+import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
 import type { ChatFileAttachment, ChatImageAttachment } from '@/components/chat/chatTurnQueue'
 import { annotateFailure } from '../../../../packages/telemetry/sentry'
 import {
@@ -78,7 +81,7 @@ import type {
   ToolActivityDetails,
 } from './types'
 
-export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 8
+export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 9
 
 export type TranscriptHydrationSource = 'pending' | 'events'
 
@@ -395,8 +398,20 @@ export class ChatTranscriptStore {
     runId: string
   ) => void
 
+  private readonly resolveEvidence?: (
+    sessionId: string,
+    runId: string,
+    version: number,
+    references: string[]
+  ) => Promise<Record<string, MaterializedToolEvidence>>
+  private evidenceReads = new WeakMap<
+    SessionRuntime,
+    Map<number, { runId: string; attempted: Map<string, number>; running: boolean }>
+  >()
+
   constructor(
     options: {
+      resolveEvidence?: ChatTranscriptStore['resolveEvidence']
       createReplayEffects?: () => ChatReplayEffects
       onDataChanged?: (scope?: 'all') => void
       maxSessions?: number
@@ -409,6 +424,7 @@ export class ChatTranscriptStore {
       ) => void
     } = {}
   ) {
+    this.resolveEvidence = options.resolveEvidence
     this.createReplayEffects = options.createReplayEffects
     this.onDataChanged = options.onDataChanged
     this.maxSessions = options.maxSessions ?? DEFAULT_MAX_SESSIONS
@@ -615,6 +631,76 @@ export class ChatTranscriptStore {
     if (runtime)
       runtime.materializationId = `${this.materializationEpoch}:${++this.materializationSequence}`
     this.pendingSessions.add(sessionId)
+    if (!this.buildingReplay && this.resolveEvidence) {
+      const ids =
+        changedIds ??
+        nextSnapshot.messages.filter((row) => row.evidenceFrontier).map((row) => row.id)
+      for (const id of ids) queueMicrotask(() => this.hydrateEvidence(sessionId, id))
+    }
+  }
+
+  private hydrateEvidence(sessionId: string, messageId: number): void {
+    const runtime = this.runtimes.get(sessionId)
+    const message = this.getMessage(sessionId, messageId)
+    const frontier = message?.evidenceFrontier
+    if (!runtime || !message || !frontier || !this.resolveEvidence) return
+    let reads = this.evidenceReads.get(runtime)
+    if (!reads) {
+      reads = new Map()
+      this.evidenceReads.set(runtime, reads)
+    }
+    let state = reads.get(messageId)
+    if (!state || state.runId !== frontier.runId) {
+      state = { runId: frontier.runId, attempted: new Map(), running: false }
+      reads.set(messageId, state)
+    }
+    if (state.running) return
+    const index = createLiveEvidenceIndex(message.liveEvidence ?? [])
+    const wanted = new Set<string>()
+    const collect = (value: unknown): void => {
+      if (typeof value === 'string') {
+        for (const match of value.matchAll(LIVE_EVIDENCE_MARKER))
+          for (const ref of match[2].split(',')) wanted.add(ref.trim())
+        for (const match of value.matchAll(/\]\((?:value|cite|fact):([^\s)]+)\)/g))
+          for (const ref of match[1].split(',')) wanted.add(ref.trim())
+      } else if (Array.isArray(value)) value.forEach(collect)
+      else if (value && typeof value === 'object') Object.values(value).forEach(collect)
+    }
+    collect([message.content, message.runTimeline, message.toolPermissions])
+    const references = [...wanted]
+      .filter((ref) => !index.get(ref) && (state.attempted.get(ref) ?? -1) < frontier.version)
+      .slice(0, 128)
+    if (!references.length) return
+    references.forEach((ref) => state.attempted.set(ref, frontier.version))
+    state.running = true
+    void this.resolveEvidence(sessionId, frontier.runId, frontier.version, references)
+      .then((result) => {
+        if (this.runtimes.get(sessionId) !== runtime) return
+        const current = this.getMessage(sessionId, messageId)
+        if (current?.evidenceFrontier?.runId !== frontier.runId) return
+        this.dispatch(
+          sessionId,
+          chatPageActions.upsertLiveEvidence(
+            messageId,
+            Object.entries(result).map(([reference, evidence]) => ({
+              ...evidence,
+              references: [reference],
+            }))
+          )
+        )
+      })
+      .catch((error) => {
+        annotateFailure(
+          error,
+          'chat.evidence.resolve',
+          { session_id: sessionId, run_id: frontier.runId },
+          { references }
+        )
+      })
+      .finally(() => {
+        state.running = false
+        if (this.runtimes.get(sessionId) === runtime) this.hydrateEvidence(sessionId, messageId)
+      })
   }
 
   // ── Internal helpers ─────────────────────────────────────────────────────
@@ -2620,7 +2706,17 @@ export class ChatTranscriptStore {
         const previousVersion = run.evidenceFrontierVersionByCall.get(event.cause_call_id) ?? -1
         if (event.frontier_version <= previousVersion) return
         run.evidenceFrontierVersionByCall.set(event.cause_call_id, event.frontier_version)
-        if (event.added.length > 0) {
+        if (event.frontier) {
+          const previous = this.getMessage(sessionId, run.loadingMessageId)?.evidenceFrontier
+          if (!previous || previous.version < event.frontier_version)
+            this.dispatch(
+              sessionId,
+              chatPageActions.setEvidenceFrontier(run.loadingMessageId, {
+                runId: event.run_id,
+                version: event.frontier_version,
+              })
+            )
+        } else if (event.added?.length) {
           this.dispatch(
             sessionId,
             chatPageActions.upsertLiveEvidence(run.loadingMessageId, event.added)

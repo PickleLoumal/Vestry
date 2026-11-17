@@ -135,11 +135,12 @@ def test_owned_evidence_is_formatted_once_before_transport(monkeypatch):
     ] == item.presentation.model_dump(mode="json")
     assert output["evidence"][0]["model_ref"] == "v1"
 
-    from vestry.runtime.loop.execution import _materialized_evidence_from_run
+    from vestry.infrastructure.runtime_store.attribution_records import (
+        snapshot_frontier,
+    )
 
-    projected = _materialized_evidence_from_run(run, 0)
-    assert projected[0].item is item
-    assert projected[0].handle is run.handle_for_id(item.evidence_id)
+    snapshot = run.freeze()
+    assert snapshot.evidence[0] is item
     assert calls == [item.evidence_id]
 
     from vestry.runtime.contracts import EvidenceFrontierUpdatedEvent
@@ -152,10 +153,12 @@ def test_owned_evidence_is_formatted_once_before_transport(monkeypatch):
         frontier_version=emitter.next_sequence,
         frontier_size=run.evidence_count,
         cause_call_id="call",
-        added=projected,
+        snapshot=snapshot,
+        frontier=snapshot_frontier(snapshot),
         proof_status="available",
     )
-    assert event.added[0].item is item
+    assert event.snapshot.evidence[0] is item
+    assert "added" not in event.model_dump(mode="json")
     assert calls == [item.evidence_id]
 
 

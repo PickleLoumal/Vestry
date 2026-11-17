@@ -266,6 +266,7 @@ export const EvidenceHandleSchema = z
  */
 export const MaterializedToolEvidenceSchema = z
   .object({
+    references: z.array(z.string()).optional(),
     model_ref: z.string().regex(/^v[1-9][0-9]*$/),
     locator: OptionalNullableId,
     handle: EvidenceHandleSchema,

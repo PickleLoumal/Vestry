@@ -23840,6 +23840,256 @@ export const LookupSessionTitlesAgentsSessionTitlesPostResponse = zod
   .describe('Custom titles keyed by session_id.')
 
 /**
+ * @summary Resolve Run Evidence
+ */
+export const ResolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostParams = zod.object({
+  session_id: zod.string(),
+  run_id: zod.string(),
+})
+
+export const ResolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostBodyFrontierVersionMin = 0
+
+export const resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostBodyReferencesMax = 128
+
+export const ResolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostBody = zod.object({
+  frontier_version: zod
+    .number()
+    .min(resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostBodyFrontierVersionMin),
+  references: zod
+    .array(zod.string())
+    .min(1)
+    .max(resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostBodyReferencesMax),
+})
+
+export const resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceModelRefRegExp =
+  new RegExp('^v[1-9][0-9]*$')
+
+export const resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceHandleAliasRegExp =
+  new RegExp('^e_[a-f0-9]{20}$')
+
+export const resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemQuantityOneCurrencyOneMin = 3
+export const resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemQuantityOneCurrencyOneMax = 3
+
+export const resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemQuantityOneSemanticRoleDefault = `observation`
+
+export const resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemConfidenceOneMin = 0
+export const resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemConfidenceOneMax = 1
+
+export const resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemPresentationsItemRoundingModeDefault = `ROUND_HALF_EVEN`
+export const resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemPresentationsDefault =
+  []
+
+export const ResolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponse = zod.object({
+  evidence: zod.record(
+    zod.string(),
+    zod
+      .object({
+        model_ref: zod
+          .string()
+          .regex(
+            resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceModelRefRegExp
+          ),
+        locator: zod.union([zod.string().min(1), zod.null()]).optional(),
+        handle: zod
+          .object({
+            alias: zod
+              .string()
+              .regex(
+                resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceHandleAliasRegExp
+              ),
+            evidence_id: zod.string().min(1),
+            display_value: zod.string(),
+          })
+          .describe('Run-local synthesis alias for a canonical evidence item.'),
+        item: zod
+          .object({
+            evidence_id: zod.string().min(1),
+            origin_run_id: zod.string().min(1),
+            origin_call_id: zod.string().min(1),
+            tool_name: zod.string().min(1),
+            source: zod.enum(['quant', 'calc', 'market', 'ledger', 'web', 'user', 'document']),
+            kind: zod.enum(['fact', 'quote', 'observation', 'calculation']),
+            label: zod.string().min(1),
+            display_value: zod.string(),
+            quantity: zod
+              .union([
+                zod
+                  .object({
+                    decimal_value: zod.string(),
+                    dimension: zod.enum([
+                      'currency',
+                      'duration',
+                      'percentage',
+                      'ratio',
+                      'rate',
+                      'count',
+                      'scalar',
+                      'shares',
+                    ]),
+                    canonical_unit: zod.string().min(1),
+                    currency: zod
+                      .union([
+                        zod
+                          .string()
+                          .min(
+                            resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemQuantityOneCurrencyOneMin
+                          )
+                          .max(
+                            resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemQuantityOneCurrencyOneMax
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    per_unit: zod.union([zod.string().min(1), zod.null()]).optional(),
+                    measure: zod.union([zod.string().min(1), zod.null()]).optional(),
+                    entity_scope: zod.union([zod.string().min(1), zod.null()]).optional(),
+                    temporal_scope: zod.union([zod.string().min(1), zod.null()]).optional(),
+                    aggregation: zod.union([zod.string().min(1), zod.null()]).optional(),
+                    scenario_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                    semantic_key: zod
+                      .union([
+                        zod
+                          .object({
+                            metric_id: zod.string().min(1),
+                            entity_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                            period_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                            aggregation: zod.union([zod.string().min(1), zod.null()]).optional(),
+                            scenario_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                            canonical_unit: zod.string().min(1),
+                          })
+                          .describe(
+                            'Producer-owned semantic identity, independent from source provenance.'
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    semantic_role: zod
+                      .enum([
+                        'observation',
+                        'goal_threshold',
+                        'policy_threshold',
+                        'formula_constant',
+                        'conversion_factor',
+                      ])
+                      .default(
+                        resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemQuantityOneSemanticRoleDefault
+                      ),
+                  })
+                  .describe(
+                    'Exact quantity identity used for validation and derivation.\n\n``decimal_value`` is deliberately a strict ``Decimal`` and serializes as a\ndecimal string. Binary floats are never accepted as canonical identity.'
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            literal: zod
+              .union([
+                zod
+                  .object({
+                    lexical_value: zod.string(),
+                    datatype: zod.enum([
+                      'string',
+                      'date',
+                      'datetime',
+                      'boolean',
+                      'identifier',
+                      'null',
+                    ]),
+                    semantic_key: zod
+                      .object({
+                        field_id: zod.string().min(1),
+                        entity_id: zod.string().min(1),
+                        period_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                        scenario_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                      })
+                      .describe('Producer-owned identity for one exact non-quantity source field.'),
+                  })
+                  .describe('Exact typed source value whose lexical form is server-realized.'),
+                zod.null(),
+              ])
+              .optional(),
+            structured: zod
+              .union([
+                zod.record(zod.string(), zod.unknown()),
+                zod.array(zod.unknown()),
+                zod.null(),
+              ])
+              .optional(),
+            source_revision: zod.string().min(1),
+            locator: zod.string().min(1),
+            captured_at: zod.union([zod.string(), zod.null()]).optional(),
+            confidence: zod
+              .union([
+                zod
+                  .number()
+                  .min(
+                    resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemConfidenceOneMin
+                  )
+                  .max(
+                    resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemConfidenceOneMax
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            source_authority: zod
+              .union([
+                zod.enum([
+                  'current_run_live',
+                  'current_run_derivation',
+                  'user_current_turn',
+                  'historical_profile',
+                  'parametric_unattributed',
+                ]),
+                zod.null(),
+              ])
+              .optional(),
+            presentations: zod
+              .array(
+                zod
+                  .object({
+                    transform_id: zod.string().min(1),
+                    operation: zod.enum(['identity', 'quantize']),
+                    display_decimal: zod.string(),
+                    canonical_unit: zod.string().min(1),
+                    quantum: zod.string(),
+                    rounding_mode: zod
+                      .enum(['ROUND_HALF_EVEN', 'ROUND_HALF_UP', 'ROUND_DOWN'])
+                      .default(
+                        resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemPresentationsItemRoundingModeDefault
+                      ),
+                    notation_scale: zod.string().optional(),
+                  })
+                  .describe('One deterministic visible representation of an exact canonical value.')
+              )
+              .default(
+                resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemPresentationsDefault
+              ),
+            source_span_ids: zod.array(zod.string()).min(1),
+            metadata: zod.record(zod.string(), zod.unknown()).optional(),
+            presentation: zod
+              .union([
+                zod
+                  .object({
+                    value: zod.string(),
+                    amounts: zod.record(zod.string(), zod.string()).optional(),
+                  })
+                  .describe(
+                    'Server-derived display; immutable source text and identity stay separate.'
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+          })
+          .describe('Immutable evidence record carried by the runtime and persisted graph.'),
+      })
+      .describe('One model-visible handle paired with its canonical evidence record.')
+  ),
+})
+
+/**
  * Return payload-free post-terminal accounting for this owner's run.
  * @summary Get Run Accounting Barrier
  */

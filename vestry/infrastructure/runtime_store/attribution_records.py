@@ -338,6 +338,10 @@ def snapshot_frontier(snapshot):
 
 
 async def append_snapshot(conn, snapshot, *, user_id):
+    # Events, checkpoints and terminal commits share the existing run lock.
+    from vestry.runtime.chat_run_events import ChatRunEventStore
+
+    await ChatRunEventStore._lock_run_lifecycle(conn, run_id=snapshot.run_id)
     scope = snapshot.session_id, snapshot.run_id
     persisted = await _record_counts(
         conn,
@@ -577,8 +581,8 @@ def _replay_closure_query(frontiers, seeds, *, user_id, queries=None):
     )
 
 
-async def _load_replay_rows(conn, frontiers, *, user_id, selection, decode):
-    """Resolve visible references, traverse narrow keys, then hydrate only once."""
+async def _load_reference_seeds(conn, frontiers, *, user_id, selection, decode):
+    """Resolve handles/native coordinates once for replay and UI reads."""
     from vestry.attribution.contracts import EvidenceHandle
     from vestry.attribution.references import (
         AttributionReplayView,
@@ -651,6 +655,17 @@ async def _load_replay_rows(conn, frontiers, *, user_id, selection, decode):
         remember(rows)
         for row in rows:
             seeds[row["snapshot_index"]].add(decode(row).evidence_id)
+    return records, cached, seeds
+
+
+async def _load_replay_rows(conn, frontiers, *, user_id, selection, decode):
+    records, cached, seeds = await _load_reference_seeds(
+        conn,
+        frontiers,
+        user_id=user_id,
+        selection=selection,
+        decode=decode,
+    )
     query, args = _replay_closure_query(
         frontiers,
         seeds,
@@ -848,3 +863,90 @@ async def load_snapshots(conn, frontiers, *, user_id, select_evidence=None):
             )
             raise
     return tuple(snapshots)
+
+
+async def read_presentation_evidence(conn, frontier, *, user_id, references):
+    """Read selected values, not their potentially unbounded verification closure."""
+    from vestry.attribution.contracts import EvidenceHandle, EvidenceItem
+    from vestry.attribution.references import (
+        ModelEvidenceReferenceIndex,
+        ReplayEvidenceRequest,
+        ReplayEvidenceSelection,
+    )
+    from vestry.attribution.tool_evidence import MaterializedToolEvidence
+
+    selection = ReplayEvidenceSelection(
+        requests={
+            frontier["run_id"]: ReplayEvidenceRequest(
+                references=frozenset(references),
+                aliases=frozenset(),
+                evidence_ids=frozenset(),
+            )
+        },
+        select=lambda _snapshot: (),
+    )
+    models = {"evidence": EvidenceItem, "handles": EvidenceHandle}
+
+    def decode(row):
+        return models[row["kind"]].model_validate_json(row["payload"])
+
+    await _ensure_record_index(conn, (frontier,), user_id=user_id)
+    records, _, seeds = await _load_reference_seeds(
+        conn,
+        (frontier,),
+        user_id=user_id,
+        selection=selection,
+        decode=decode,
+    )
+    rows = await conn.fetch(
+        "SELECT r.kind,r.ordinal,r.payload FROM rag_attribution_record_index i "
+        "JOIN rag_attribution_records r USING(user_id,session_id,run_id,kind,ordinal) "
+        "WHERE i.user_id=$1 AND i.session_id=$2 AND i.run_id=$3 "
+        "AND i.record_key=ANY($4::text[]) "
+        "AND i.ordinal<($5::jsonb->>i.kind)::bigint",
+        user_id,
+        frontier["session_id"],
+        frontier["run_id"],
+        [
+            kind + ":" + identity
+            for identity in seeds[0]
+            for kind in ("evidence", "handles")
+        ],
+        json.dumps(frontier["counts"]),
+    )
+    for row in rows:
+        records[0][row["kind"]][row["ordinal"]] = decode(row)
+    index = ModelEvidenceReferenceIndex.from_records(
+        records[0]["evidence"].values(),
+        records[0]["handles"].values(),
+    )
+    selected = {}
+    for reference in references:
+        item = index.evidence_for_reference(reference)
+        handle = index.handle_for_reference(reference)
+        if item is not None and handle is not None:
+            # Source manifests, input operands and field schemas remain private
+            # proof data. The UI receives only the selected value's presentation.
+            item = item.model_copy(
+                update={
+                    "metadata": {
+                        key: value
+                        for key, value in item.metadata.items()
+                        if key
+                        not in {
+                            "scope_payload",
+                            "field_origins",
+                            "vql_result",
+                            "member_keys",
+                            "state_input_locators",
+                        }
+                    }
+                }
+            )
+            selected[reference] = MaterializedToolEvidence(
+                model_ref=handle.model_reference,
+                locator=item.locator,
+                handle=handle,
+                item=item,
+            )
+    return selected

@@ -31,9 +31,6 @@ from vestry.attribution.source_snapshot import (
     ToolResultSnapshot,
     persist_tool_result_snapshot_with_retry,
 )
-from vestry.attribution.tool_evidence import (
-    MaterializedToolEvidence,
-)
 from vestry.attribution.verification import (
     apply_validation_issues,
     dedupe_attribution_issues,
@@ -491,22 +488,6 @@ def _artifact_payloads_from_tool_output(output: Any) -> tuple[ArtifactPayload, .
     return merge_artifact_payloads(artifacts)
 
 
-def _materialized_evidence_from_run(
-    attribution_run: AttributionRun,
-    offset: int,
-) -> tuple[MaterializedToolEvidence, ...]:
-    """Project new records from their owner, independent of tool transport."""
-    return tuple(
-        MaterializedToolEvidence.model_construct(
-            model_ref=attribution_run.handle_for_id(item.evidence_id).model_reference,
-            locator=item.locator,
-            item=item,
-            handle=attribution_run.handle_for_id(item.evidence_id),
-        )
-        for item in attribution_run.evidence_since(offset)
-    )
-
-
 def _observe_proof_status_publisher(task: asyncio.Task[None]) -> None:
     if not task.cancelled():
         task.exception()
@@ -911,6 +892,7 @@ class _RuntimeEventCollector:
         )
         self._answer_visibility: Literal["user", "transient"] = "user"
         self._published_evidence_count = attribution_run.evidence_count
+        self._published_evidence_snapshot: AttributionRunSnapshot | None = None
         self._announced_proof_call_ids: set[str] = set()
         self._proof_status_publishers: dict[str, asyncio.Task[None]] = {}
         self._assistant_raw_chunks: dict[str, list[str]] = {}
@@ -1309,9 +1291,8 @@ class _RuntimeEventCollector:
             status=result_status,
             outcome=event.outcome.audit_record(),
             summary=event.summary,
-            # The adjacent EvidenceFrontierUpdatedEvent owns materialized
-            # evidence for live UI and replay. Keep business output/proposals
-            # here; the internal tool result remains intact for verification.
+            # Proofs/records own full evidence. UI events carry business output
+            # and an adjacent claim check for references displayed on demand.
             output=project_tool_event_output(
                 event.output,
                 event.tool_def,
@@ -1382,17 +1363,15 @@ class _RuntimeEventCollector:
         )
 
     def _publish_tool_evidence_frontier(self) -> None:
-        materialized = _materialized_evidence_from_run(
-            self._attribution_run, self._published_evidence_count
-        )
+        added = self._attribution_run.evidence_since(self._published_evidence_count)
         self._published_evidence_count = self._attribution_run.evidence_count
-        by_call = {}
-        for evidence in materialized:
-            by_call.setdefault(evidence.item.origin_call_id, []).append(evidence)
-        for call_id, records in by_call.items():
-            self._publish_source_frontier(call_id, tuple(records))
+        if not added:
+            return
+        self._published_evidence_snapshot = self._attribution_run.freeze()
+        for call_id in dict.fromkeys(item.origin_call_id for item in added):
+            self._publish_source_frontier(call_id)
 
-    def _publish_source_frontier(self, cause_call_id, added):
+    def _publish_source_frontier(self, cause_call_id):
         proof_task = self._source_snapshot_tasks.get(cause_call_id)
         if cause_call_id in self._announced_proof_call_ids:
             return
@@ -1400,7 +1379,6 @@ class _RuntimeEventCollector:
         if proof_task is None:
             self._publish_evidence_frontier(
                 cause_call_id=cause_call_id,
-                added=added,
                 proof_status="missing",
                 proof_error_type="ProofTaskUnavailable",
             )
@@ -1409,7 +1387,6 @@ class _RuntimeEventCollector:
             result = proof_task.result()
             self._publish_evidence_frontier(
                 cause_call_id=cause_call_id,
-                added=added,
                 proof_status=result.status,
                 proof_attempts=result.attempts,
                 proof_error_type=result.last_error_type,
@@ -1417,7 +1394,6 @@ class _RuntimeEventCollector:
             return
         self._publish_evidence_frontier(
             cause_call_id=cause_call_id,
-            added=added,
             proof_status="pending",
         )
         publisher = asyncio.create_task(
@@ -1434,18 +1410,24 @@ class _RuntimeEventCollector:
         self,
         *,
         cause_call_id: str,
-        added: tuple[MaterializedToolEvidence, ...],
         proof_status: Literal["pending", "available", "missing"],
         proof_attempts: int = 0,
         proof_error_type: str | None = None,
     ) -> None:
+        from vestry.infrastructure.runtime_store.attribution_records import (
+            snapshot_frontier,
+        )
+
+        snapshot = self._published_evidence_snapshot
+        assert snapshot is not None
         self._context.emitter.emit(
             EvidenceFrontierUpdatedEvent,
             node="agent",
             frontier_version=self._context.emitter.next_sequence,
-            frontier_size=self._attribution_run.evidence_count,
+            frontier_size=len(snapshot.evidence),
             cause_call_id=cause_call_id,
-            added=added,
+            frontier=snapshot_frontier(snapshot),
+            snapshot=snapshot,
             proof_status=proof_status,
             proof_attempts=proof_attempts,
             proof_error_type=proof_error_type,
@@ -1462,7 +1444,6 @@ class _RuntimeEventCollector:
             return
         self._publish_evidence_frontier(
             cause_call_id=cause_call_id,
-            added=(),
             proof_status=result.status,
             proof_attempts=result.attempts,
             proof_error_type=result.last_error_type,
@@ -1489,7 +1470,6 @@ class _RuntimeEventCollector:
             if not self._context.emitter.closed:
                 self._publish_evidence_frontier(
                     cause_call_id=call_id,
-                    added=(),
                     proof_status="missing",
                     proof_error_type=type(result).__name__,
                 )
