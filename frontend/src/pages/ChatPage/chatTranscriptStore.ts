@@ -78,7 +78,7 @@ import type {
   ToolActivityDetails,
 } from './types'
 
-export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 8
+export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 9
 
 export type TranscriptHydrationSource = 'pending' | 'events'
 
@@ -91,6 +91,8 @@ export interface ChatHistoryPagination {
 }
 
 export interface ChatSessionSnapshot {
+  /** Sequence of the last change to the visible history boundary. */
+  historyRevision: number
   historyPagination: ChatHistoryPagination
   messages: ChatMessage[]
   /** Last provider-observed usage for this session's active context window. */
@@ -110,6 +112,7 @@ export interface ChatSessionSnapshot {
 }
 
 export const EMPTY_SESSION_SNAPSHOT: ChatSessionSnapshot = {
+  historyRevision: 0,
   historyPagination: { beforeSequence: null, hasMore: false, isLoading: false, error: null },
   messages: [],
   contextWindowUsage: null,
@@ -1157,11 +1160,13 @@ export class ChatTranscriptStore {
 
   // ── Canonical replay ─────────────────────────────────────────────────────
 
-  beginReplay(sessionId: string): void {
-    const runtime = this.ensure(sessionId)
-    if (runtime.replaying) {
-      return
-    }
+  beginReplay(sessionId: string, historyRevision?: number): void {
+    const currentRevision = this.getInternalSnapshot(sessionId).historyRevision
+    const runtime = historyRevision !== undefined && historyRevision > currentRevision
+      ? this.resetRuntime(sessionId)
+      : this.ensure(sessionId)
+    if (runtime.replaying && historyRevision === undefined) return
+    runtime.pendingSessionState = null
     runtime.replaying = true
     runtime.replayFrames = []
     runtime.replayFrameKeys.clear()
@@ -1169,6 +1174,8 @@ export class ChatTranscriptStore {
     this.patch(sessionId, {
       historyReady: false,
       historyError: null,
+      ...(historyRevision === undefined ? {} : { historyRevision }),
+      historyPagination: EMPTY_SESSION_SNAPSHOT.historyPagination,
       hydrationSource: 'pending',
     })
     this.emit()
@@ -1403,34 +1410,20 @@ export class ChatTranscriptStore {
     this.emit()
   }
 
+  private resetRuntime(sessionId: string): SessionRuntime {
+    const previous = this.runtimes.get(sessionId)
+    if (previous) {
+      flushTurnThrottles(previous.activeRun)
+      for (const turn of previous.detachedTurns.values()) flushTurnThrottles(turn)
+      this.runtimes.delete(sessionId)
+    }
+    return this.ensure(sessionId)
+  }
+
   /** Reset a session to empty (new session / cleared conversation). */
   reset(sessionId: string): void {
-    const runtime = this.ensure(sessionId)
-    flushTurnThrottles(runtime.activeRun)
-    runtime.activeRun = null
-    runtime.replaying = false
-    runtime.replayFrames = []
-    runtime.replayFrameKeys.clear()
-    runtime.seenFrameKeys.clear()
-    runtime.replaySeq = 0
-    runtime.sessionState = null
-    runtime.seenThreadItemIds.clear()
-    runtime.pendingSessionState = null
-    runtime.protocolFailedRunIds.clear()
-    runtime.turnRows.clear()
-    runtime.detachedTurns.clear()
-    runtime.nextMessageId = 1
-    this.patch(sessionId, {
-      messages: [],
-      contextWindowUsage: null,
-      isProcessing: false,
-      historyReady: true,
-      historyError: null,
-      hydrationSource: 'events',
-      activeRunId: null,
-      lastRunOutcome: null,
-      latestAttentionGlobalSeq: 0,
-    })
+    this.resetRuntime(sessionId)
+    this.patch(sessionId, { historyReady: true, hydrationSource: 'events' })
     this.emit()
   }
 
@@ -1574,7 +1567,8 @@ export class ChatTranscriptStore {
   async prependHistoryPage(
     sessionId: string,
     frames: ChatTranscriptFrame[],
-    sessionState: ChatSessionStateMessage
+    sessionState: ChatSessionStateMessage,
+    historyRevision = this.getInternalSnapshot(sessionId).historyRevision
   ): Promise<void> {
     const staging = new ChatTranscriptStore()
     staging.beginReplay(sessionId)
@@ -1587,6 +1581,7 @@ export class ChatTranscriptStore {
     )
     const runtime = this.ensure(sessionId)
     const snapshot = this.getInternalSnapshot(sessionId)
+    if (snapshot.historyRevision !== historyRevision || !snapshot.historyReady) return
     const presentTurns = new Set(snapshot.messages.map((row) => row.interactionId).filter(Boolean))
     const older = staging
       .getSnapshot(sessionId)
@@ -1656,20 +1651,22 @@ export class ChatTranscriptStore {
     if (!replica.historyReady && !replica.snapshot.historyError) return true
     const runtime = this.ensure(sessionId)
     const snapshot = this.getInternalSnapshot(sessionId)
-    if (replica.snapshot.historyError && snapshot.historyReady) {
+    if (replica.snapshot.historyRevision < snapshot.historyRevision) return true
+    const sameHistory = replica.snapshot.historyRevision === snapshot.historyRevision
+    if (sameHistory && replica.snapshot.historyError && snapshot.historyReady) {
       this.failReplay(sessionId, replica.snapshot.historyError, !replica.snapshot.isProcessing)
       return true
     }
-    if (snapshot.historyReady && replica.replaySeq < runtime.replaySeq) return true
+    if (sameHistory && snapshot.historyReady && replica.replaySeq < runtime.replaySeq) return true
     if (
-      snapshot.historyReady &&
+      sameHistory && snapshot.historyReady &&
       !snapshot.historyError &&
       replica.replaySeq === runtime.replaySeq &&
       runtime.activeRun?.runId === null
     )
       return true
     const alreadyRepresented = runtime.materializationId === replica.materializationId
-    if (snapshot.historyReady && alreadyRepresented) {
+    if (sameHistory && snapshot.historyReady && alreadyRepresented) {
       this.patch(sessionId, { historyError: null })
       if (replica.runtime.sessionState) {
         this.applySessionState(sessionId, structuredClone(replica.runtime.sessionState))
@@ -1682,7 +1679,7 @@ export class ChatTranscriptStore {
       if (!incomingRows.has(key)) incomingRows.set(key, row)
     }
     if (
-      runtime.materializationId !== replica.materializationId &&
+      sameHistory && !alreadyRepresented &&
       snapshot.messages.some((message) => {
         if (!message.document) return false
         const incoming = incomingRows.get(`${message.interactionId}:${message.role}`)
@@ -1715,7 +1712,7 @@ export class ChatTranscriptStore {
     const firstIncomingTurn = snapshot.messages.findIndex((row) =>
       incomingTurns.has(row.interactionId)
     )
-    const olderLocal = firstIncomingTurn > 0 ? snapshot.messages.slice(0, firstIncomingTurn) : []
+    const olderLocal = sameHistory && firstIncomingTurn > 0 ? snapshot.messages.slice(0, firstIncomingTurn) : []
     if (olderLocal.length) {
       const localRows = new Map(
         snapshot.messages.map((row) => [`${row.interactionId}:${row.role}`, row.id])

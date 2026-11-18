@@ -60,7 +60,8 @@ export { useChatStream, useOptionalChatStream } from './chatStreamContext'
 type ChatOwnerIntent =
   | { kind: 'submit'; payload: ChatTurnSubmission }
   | { kind: 'history-page'; payload: { beforeSequence: number } }
-  | { kind: 'fork'; payload: { beforeTurnId?: string; attachmentSourceIds?: string[] } }
+  | { kind: 'revert'; payload: { beforeTurnId: string } }
+  | { kind: 'fork'; payload: { attachmentSourceIds: string[] } }
   | { kind: 'interrupt'; payload: Record<string, never> }
   | { kind: 'steer-queued'; payload: { clientUserMessageId: string } }
   | { kind: 'retry-queued'; payload: { clientUserMessageId: string } }
@@ -83,7 +84,6 @@ type ChatThreadFrame =
     }
   | { kind: 'transient'; notification: ChatItemDeltaMessage }
   | { kind: 'sidecar'; envelope: Parameters<ChatTranscriptStore['ingestSidecarEnvelope']>[1] }
-  | { kind: 'session-state'; message: Parameters<ChatTranscriptStore['applySessionState']>[1] }
   | { kind: 'replica'; replica: ChatTranscriptReplica }
   | { kind: 'local-start'; submission: ChatTurnSubmission }
   | { kind: 'local-steer'; submission: ChatTurnSubmission; turnId: string }
@@ -107,6 +107,11 @@ type ChatSteerRoute = Extract<
   Awaited<ReturnType<QueuedFollowUpsStore['routeForTransport']>>,
   { kind: 'steer' }
 >
+
+function localInput(submission: ChatTurnSubmission) {
+  const { clientUserMessageId, query, mentions, images, files } = submission
+  return { requestId: clientUserMessageId, query, mentions, images, files }
+}
 
 const monotonicNow = (): number =>
   typeof performance === 'undefined' ? Date.now() : performance.now()
@@ -173,15 +178,11 @@ function handleTerminalAttention(
   invalidateChatSessionList()
 }
 
-// These errors occur before admission. Transport loss and INTERNAL_ERROR can
-// follow a committed transaction, so they keep the original pending receipt.
-export function isDefiniteStartRejection(error: unknown): boolean {
-  const code = error && typeof error === 'object' && 'code' in error ? error.code : null
-  return typeof code === 'string' && new Set([
-    'CHAT_BOOTSTRAP_FAILED', 'CHAT_SUBSCRIPTION_REJECTED', 'TURN_START_FAILED',
-    'SESSION_CLOSED', 'TURN_QUEUE_FULL', 'CHAT_REQUEST_QUEUE_FULL', 'DUPLICATE_REQUEST_ID', 'EMPTY_INPUT',
-    'ACCOUNT_RESETTING', 'CLIENT_MESSAGE_CONFLICT', 'NO_ACTIVE_TURN', '-32602',
-  ]).has(code)
+// Transport loss or an internal RPC error can follow a committed mutation.
+function mutationOutcomeUnknown(error: unknown): boolean {
+  const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
+  return typeof code !== 'string' || code.startsWith('TRANSPORT_') ||
+    code === 'INTERNAL_ERROR' || code === '-32603' || code === 'REQUEST_FAILED'
 }
 
 function handleStartRequestFailure(
@@ -191,11 +192,8 @@ function handleStartRequestFailure(
   queue: QueuedFollowUpsStore,
   store: ChatTranscriptStore
 ): boolean {
-  if (!isDefiniteStartRejection(error)) {
-    queue.markSubmissionUncertain(sessionId, submission.clientUserMessageId)
-    return true
-  }
   const rejected = queue.rejectStart(sessionId, submission.clientUserMessageId)
+  if (mutationOutcomeUnknown(error)) return true
   if (rejected) {
     store.rejectLocalTurn(
       sessionId,
@@ -221,8 +219,8 @@ export interface ChatStreamContextValue {
     sessionId: string,
     submission: ChatTurnSubmission
   ) => Promise<'start' | 'steer' | 'queued' | 'failed'>
-  forkThread: (sessionId: string, beforeTurnId?: string, attachmentSourceIds?: string[]) => Promise<string>
-  reconcileThread: (sessionId: string) => Promise<void>
+  forkThread: (sessionId: string, attachmentSourceIds?: string[]) => Promise<string>
+  revertThread: (sessionId: string, beforeTurnId: string) => Promise<void>
   interruptTurn: (sessionId: string) => Promise<void>
   steerQueuedTurn: (sessionId: string, clientUserMessageId: string) => Promise<boolean>
   retryQueuedTurn: (sessionId: string, clientUserMessageId: string) => Promise<boolean>
@@ -296,6 +294,7 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
   const recoveringTranscriptsRef = useRef(new Map<string, Promise<void>>())
   const replacedStoreRef = useRef<ChatTranscriptStore | null>(null)
   const connectOwnerRef = useRef<(sessionId: string) => void>(() => undefined)
+  const localReverts = useRef(new Map<string, { beforeTurnId: string; done: Promise<void> }>())
   const activeClientRef = useRef<ChatWsClient | null>(null)
   const storeRef = useRef<ChatTranscriptStore | null>(null)
   const currentSessionIdRef = useRef<string | null>(null)
@@ -312,6 +311,13 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
     new Map()
   )
   const [status, setStatus] = useState<ChatWsStatus>('idle')
+
+  const completeOwnerReplay = useCallback((sessionId: string): void => {
+    const gate = ownerReplayGatesRef.current.get(sessionId)
+    if (!gate) return
+    ownerReplayGatesRef.current.delete(sessionId)
+    gate.resolve()
+  }, [])
 
   if (storeRef.current === null ||
     !(storeRef.current instanceof ChatTranscriptStore) ||
@@ -347,6 +353,7 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
       // LRU eviction closes the matching transport and forgets its cursor so a
       // later revisit rebuilds from a full replay.
       onEvict: (sessionId) => {
+        completeOwnerReplay(sessionId)
         const client = clientsRef.current.get(sessionId)
         client?.resetSessionSeq(sessionId)
         client?.close()
@@ -375,13 +382,6 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
       resolve = done
     })
     ownerReplayGatesRef.current.set(sessionId, { promise, resolve })
-  }, [])
-
-  const completeOwnerReplay = useCallback((sessionId: string): void => {
-    const gate = ownerReplayGatesRef.current.get(sessionId)
-    if (!gate) return
-    ownerReplayGatesRef.current.delete(sessionId)
-    gate.resolve()
   }, [])
 
   const waitForOwnerReplay = useCallback(async (sessionId: string): Promise<void> => {
@@ -457,30 +457,12 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
             return
           }
           store.ingestSidecarEnvelope(sessionId, { ...envelope, event: parsed.data })
-        } else if (frame.kind === 'session-state') {
-          store.applySessionState(sessionId, frame.message)
         } else if (frame.kind === 'replica') {
           void importOrRecoverReplica(sessionId, frame.replica)
         } else if (frame.kind === 'local-start') {
-          store.startLocalTurn(sessionId, {
-            requestId: frame.submission.clientUserMessageId,
-            query: frame.submission.query,
-            mentions: frame.submission.mentions,
-            images: frame.submission.images,
-            files: frame.submission.files,
-          })
+          store.startLocalTurn(sessionId, localInput(frame.submission))
         } else if (frame.kind === 'local-steer') {
-          store.stageLocalSteer(
-            sessionId,
-            {
-              requestId: frame.submission.clientUserMessageId,
-              query: frame.submission.query,
-              mentions: frame.submission.mentions,
-              images: frame.submission.images,
-              files: frame.submission.files,
-            },
-            frame.turnId
-          )
+          store.stageLocalSteer(sessionId, localInput(frame.submission), frame.turnId)
         } else if (frame.kind === 'local-steer-rejected') {
           store.rejectLocalSteer(sessionId, frame.clientUserMessageId)
         } else if (frame.kind === 'local-missing-active-turn') {
@@ -544,6 +526,8 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
         onCanonicalNotification: (message, globalSeq) => {
           if (!windowCoordinatorRef.current.isOwner(sessionId)) return
           storeRef.current?.ingestCanonical(sessionId, message, globalSeq)
+          // Followers receive the whole replay in its committed replica.
+          if (replayingSessionIdsRef.current.has(sessionId)) return
           windowCoordinatorRef.current.publishThreadFrame(sessionId, {
             kind: 'canonical',
             message,
@@ -558,6 +542,12 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
             kind: 'transient', notification,
           } satisfies ChatThreadFrame)
           if (notification.type === 'item/agentMessage/delta') observeFirstAnswerPaint(notification.turnId)
+        },
+        onThreadReverted: (sequence) => {
+          if (!windowCoordinatorRef.current.isOwner(sessionId)) return
+          requireOwnerReplay(sessionId)
+          replayingSessionIdsRef.current.add(sessionId)
+          store.beginReplay(sessionId, sequence)
         },
         onReplayComplete: async (seq, history) => {
           if (!windowCoordinatorRef.current.isOwner(sessionId)) return
@@ -601,25 +591,17 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
             // one refresh after the replay is sufficient regardless of event count.
             invalidateChatSessionList()
           }
-          if (
-            currentSessionIdRef.current !== sessionId &&
-            !activeStore.getSnapshot(sessionId).isProcessing
-          ) {
-            client.close()
-          }
         },
         onSessionState: (message) => {
           if (!windowCoordinatorRef.current.isOwner(sessionId)) return
+          turnQueueRef.current.reconcileActiveTurn(sessionId, message.active_turn_id ?? null)
           storeRef.current?.applySessionState(sessionId, message)
-          windowCoordinatorRef.current.publishThreadFrame(sessionId, {
-            kind: 'session-state',
-            message,
-          } satisfies ChatThreadFrame)
         },
         onItemStarted: (message) => {
           if (!windowCoordinatorRef.current.isOwner(sessionId)) return
           if (message.item.type !== 'userMessage') return
-          turnQueueRef.current.observeTurnStarted(sessionId, message.turnId, message.item.clientId)
+          turnQueueRef.current.observeTurnStarted(sessionId, message.turnId, message.item.clientId,
+            replayingSessionIdsRef.current.has(sessionId))
           const clientTurnId = message.item.clientId
           const timing = clientTurnId ? clientTurnTimingsRef.current.get(clientTurnId) : undefined
           if (clientTurnId && timing?.sessionId === sessionId) {
@@ -633,7 +615,8 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
         },
         onTurnStarted: (message) => {
           if (!windowCoordinatorRef.current.isOwner(sessionId)) return
-          turnQueueRef.current.observeTurnStarted(sessionId, message.turn.id, null)
+          if (!replayingSessionIdsRef.current.has(sessionId))
+            turnQueueRef.current.observeTurnStarted(sessionId, message.turn.id)
           const snapshot = storeRef.current?.getSnapshot(sessionId)
           if (snapshot?.historyReady) {
             const key = `${message.turn.id}:started`
@@ -660,9 +643,9 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
             clientTurnTimingsRef.current
           )
           void turnQueueRef.current
-            .settleForTransport(sessionId, message.turn.id, message.turn.status)
+            .settleForTransport(sessionId, message.turn.id, message.turn.status, replayingSessionIdsRef.current.has(sessionId))
             .then((settlement) => {
-              if (!replayingSessionIdsRef.current.has(sessionId) && settlement?.next) {
+              if (settlement?.next) {
                 void startClaimedSubmissionRef.current(sessionId, settlement.next)
               }
             })
@@ -698,6 +681,10 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
         onStatusChange: (nextStatus) => {
           connectionEpoch += 1
           if (nextStatus === 'connecting') {
+            if (client.getLastSeq() > 0 && !store.getSnapshot(sessionId).historyReady) {
+              client.resetSessionSeq(sessionId)
+              store.beginReplay(sessionId, store.getSnapshot(sessionId).historyRevision)
+            }
             // Every socket open starts with an after_seq replay, including the
             // transport's own automatic reconnects.
             replayingSessionIdsRef.current.add(sessionId)
@@ -777,8 +764,7 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
     const recovery = (async () => {
       requireOwnerReplay(sessionId)
       clientsRef.current.get(sessionId)?.close()
-      clientsRef.current.get(sessionId)?.resetSessionSeq(sessionId)
-      store.beginReplay(sessionId)
+      store.beginReplay(sessionId, store.getSnapshot(sessionId).historyRevision)
       connectOwner(sessionId)
       await waitForOwnerReplay(sessionId)
       return store.exportReplica(sessionId)
@@ -830,7 +816,6 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
         if (previousSessionId && previousSessionId !== sessionId) {
           const previousSnapshot = activeStore.getSnapshot(previousSessionId)
           if (!previousSnapshot.isProcessing) {
-            clientsRef.current.get(previousSessionId)?.close()
             void windowCoordinatorRef.current.releaseThread(previousSessionId)
           }
         }
@@ -852,19 +837,6 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
       })
     },
     [connectOwner, importOrRecoverReplica]
-  )
-
-  const projectStart = useCallback(
-    (sessionId: string, submission: ChatTurnSubmission) => {
-      store.startLocalTurn(sessionId, {
-        requestId: submission.clientUserMessageId,
-        query: submission.query,
-        mentions: submission.mentions,
-        images: submission.images,
-        files: submission.files,
-      })
-    },
-    [store]
   )
 
   const userInput = useCallback(
@@ -940,217 +912,105 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
   const startClaimedSubmission = useCallback(
     async (
       sessionId: string,
-      submission: ChatTurnSubmission,
-      queuedFollowUp = true
+      submission: ChatTurnSubmission
     ): Promise<boolean> => {
-      const send = async (): Promise<boolean> => {
-        await queueReadyRef.current
-        const client = getOrCreateClient(sessionId)
-        projectStart(sessionId, submission)
-        windowCoordinatorRef.current.publishThreadFrame(sessionId, {
-          kind: 'local-start',
-          submission,
-        } satisfies ChatThreadFrame)
-        clientTurnTimingsRef.current.set(submission.clientUserMessageId, {
-          sessionId,
-          startedAt: monotonicNow(),
-        })
-        try {
-          const result = await requestStart(client, sessionId, submission)
-          if (result.replayed) {
-            turnQueueRef.current.acknowledgeInputReceipt(sessionId, submission.clientUserMessageId)
-            void recoverTranscriptRef.current(sessionId)
-            return true
-          }
-          turnQueueRef.current.resolveStart(sessionId, submission, result.turn.id)
+      if (!windowCoordinatorRef.current.isOwner(sessionId)) return false
+      const client = getOrCreateClient(sessionId)
+      store.startLocalTurn(sessionId, localInput(submission))
+      windowCoordinatorRef.current.publishThreadFrame(sessionId, {
+        kind: 'local-start',
+        submission,
+      } satisfies ChatThreadFrame)
+      clientTurnTimingsRef.current.set(submission.clientUserMessageId, {
+        sessionId,
+        startedAt: monotonicNow(),
+      })
+      try {
+        const result = await requestStart(client, sessionId, submission)
+        if (result.replayed) {
+          turnQueueRef.current.acknowledgeInputReceipt(sessionId, submission.clientUserMessageId)
+          void recoverTranscriptRef.current(sessionId)
           return true
-        } catch (error) {
-          const retained = handleStartRequestFailure(
-            sessionId,
-            submission,
-            error,
-            turnQueueRef.current,
-            store
-          )
-          if (retained) void recoverTranscriptRef.current(sessionId)
-          return retained
         }
+        turnQueueRef.current.resolveStart(sessionId, submission, result.turn.id)
+        return true
+      } catch (error) {
+        const retained = handleStartRequestFailure(
+          sessionId,
+          submission,
+          error,
+          turnQueueRef.current,
+          store
+        )
+        if (retained) void recoverTranscriptRef.current(sessionId)
+        return retained
       }
-      return queuedFollowUp
-        ? windowCoordinatorRef.current.withMessageSendLock(
-            sessionId,
-            submission.clientUserMessageId,
-            send
-          )
-        : send()
     },
-    [getOrCreateClient, projectStart, requestStart, store]
+    [getOrCreateClient, requestStart, store]
   )
   startClaimedSubmissionRef.current = startClaimedSubmission
 
-  const restartStaleSteer = useCallback(
-    async (sessionId: string, route: ChatSteerRoute): Promise<boolean> => {
-      const submission = turnQueueRef.current.rerouteSteerAsStart(
-        sessionId,
-        route.submission.clientUserMessageId
-      )
-      store.rejectLocalSteer(sessionId, route.submission.clientUserMessageId)
-      windowCoordinatorRef.current.publishThreadFrame(sessionId, {
-        kind: 'local-steer-rejected',
-        clientUserMessageId: route.submission.clientUserMessageId,
-      } satisfies ChatThreadFrame)
-      store.reconcileMissingActiveTurn(sessionId, route.turnId)
-      windowCoordinatorRef.current.publishThreadFrame(sessionId, {
-        kind: 'local-missing-active-turn',
-        turnId: route.turnId,
-      } satisfies ChatThreadFrame)
-      return submission ? startClaimedSubmission(sessionId, submission, false) : false
-    },
-    [startClaimedSubmission, store]
-  )
-
-  const rebindMismatchedSteer = useCallback(
-    async (sessionId: string, route: ChatSteerRoute, actualTurnId: string): Promise<boolean> => {
-      const rebound = turnQueueRef.current.rebindPendingSteer(
-        sessionId,
-        route.submission.clientUserMessageId,
-        actualTurnId
-      )
-      if (!rebound) return false
-      store.rejectLocalSteer(sessionId, route.submission.clientUserMessageId)
-      store.stageLocalSteer(
-        sessionId,
-        {
-          requestId: route.submission.clientUserMessageId,
-          query: route.submission.query,
-          mentions: route.submission.mentions,
-          images: route.submission.images,
-          files: route.submission.files,
-        },
-        actualTurnId
-      )
-      windowCoordinatorRef.current.publishThreadFrame(sessionId, {
-        kind: 'local-steer-rejected',
-        clientUserMessageId: route.submission.clientUserMessageId,
-      } satisfies ChatThreadFrame)
-      windowCoordinatorRef.current.publishThreadFrame(sessionId, {
-        kind: 'local-steer',
-        submission: route.submission,
-        turnId: actualTurnId,
-      } satisfies ChatThreadFrame)
-      const client = getOrCreateClient(sessionId)
-      try {
-        const result = await client.request<{ turnId: string; replayed?: boolean }>({
-          id: crypto.randomUUID(),
-          method: 'turn/steer',
-          params: {
-            threadId: sessionId,
-            expectedTurnId: actualTurnId,
-            clientUserMessageId: route.submission.clientUserMessageId,
-            input: userInput(route.submission),
-          },
-        })
-        if (result.replayed) {
-          turnQueueRef.current.acknowledgeInputReceipt(sessionId, route.submission.clientUserMessageId)
-          void recoverTranscriptRef.current(sessionId)
-        } else turnQueueRef.current.resolveSteer(sessionId, route.submission.clientUserMessageId)
-        return true
-      } catch (error) {
-        if (isMissingActiveTurnSteerError(error)) {
-          return restartStaleSteer(sessionId, rebound)
-        }
-        if (!isDefiniteStartRejection(error)) {
-          turnQueueRef.current.markSubmissionUncertain(sessionId, route.submission.clientUserMessageId)
-          void recoverTranscriptRef.current(sessionId)
-          return true
-        }
-        turnQueueRef.current.rejectSteer(sessionId, route.submission.clientUserMessageId)
-        store.rejectLocalSteer(sessionId, route.submission.clientUserMessageId)
-        windowCoordinatorRef.current.publishThreadFrame(sessionId, {
-          kind: 'local-steer-rejected',
-          clientUserMessageId: route.submission.clientUserMessageId,
-        } satisfies ChatThreadFrame)
-        return false
-      }
-    },
-    [getOrCreateClient, restartStaleSteer, store, userInput]
-  )
-
-  const recoverSteerAdmissionError = useCallback(
-    async (sessionId: string, route: ChatSteerRoute, error: unknown): Promise<boolean> => {
-      if (isMissingActiveTurnSteerError(error)) {
-        return restartStaleSteer(sessionId, route)
-      }
-      const actualTurnId = mismatchedSteerTurnId(error)
-      if (actualTurnId) {
-        return rebindMismatchedSteer(sessionId, route, actualTurnId)
-      }
-      if (!isDefiniteStartRejection(error)) {
-        turnQueueRef.current.markSubmissionUncertain(sessionId, route.submission.clientUserMessageId)
-        void recoverTranscriptRef.current(sessionId)
-        return true
-      }
-      turnQueueRef.current.rejectSteer(sessionId, route.submission.clientUserMessageId)
-      store.rejectLocalSteer(sessionId, route.submission.clientUserMessageId)
-      windowCoordinatorRef.current.publishThreadFrame(sessionId, {
-        kind: 'local-steer-rejected',
-        clientUserMessageId: route.submission.clientUserMessageId,
-      } satisfies ChatThreadFrame)
-      return false
-    },
-    [rebindMismatchedSteer, restartStaleSteer, store]
-  )
-
   const sendSteer = useCallback(
-    async (sessionId: string, route: ChatSteerRoute, queuedFollowUp = true): Promise<boolean> => {
-      store.stageLocalSteer(
-        sessionId,
-        {
-          requestId: route.submission.clientUserMessageId,
-          query: route.submission.query,
-          mentions: route.submission.mentions,
-          images: route.submission.images,
-          files: route.submission.files,
-        },
-        route.turnId
-      )
-      windowCoordinatorRef.current.publishThreadFrame(sessionId, {
-        kind: 'local-steer',
-        submission: route.submission,
-        turnId: route.turnId,
-      } satisfies ChatThreadFrame)
-      const send = async (): Promise<boolean> => {
-        await queueReadyRef.current
-        const client = getOrCreateClient(sessionId)
+    async (sessionId: string, route: ChatSteerRoute): Promise<boolean> => {
+      const { submission } = route
+      const id = submission.clientUserMessageId
+      const queue = turnQueueRef.current
+      const coordinator = windowCoordinatorRef.current
+      const discardProjection = () => {
+        store.rejectLocalSteer(sessionId, id)
+        coordinator.publishThreadFrame(sessionId, {
+          kind: 'local-steer-rejected', clientUserMessageId: id,
+        } satisfies ChatThreadFrame)
+      }
+      const sendToTurn = async (target: ChatSteerRoute): Promise<boolean> => {
+        if (!coordinator.isOwner(sessionId)) return false
+        store.stageLocalSteer(sessionId, localInput(submission), target.turnId)
+        coordinator.publishThreadFrame(sessionId, {
+          kind: 'local-steer', submission, turnId: target.turnId,
+        } satisfies ChatThreadFrame)
         try {
-          const result = await client.request<{ turnId: string; replayed?: boolean }>({
-            id: crypto.randomUUID(),
-            method: 'turn/steer',
+          const result = await getOrCreateClient(sessionId).request<{ replayed?: boolean }>({
+            id: crypto.randomUUID(), method: 'turn/steer',
             params: {
-              threadId: sessionId,
-              expectedTurnId: route.turnId,
-              clientUserMessageId: route.submission.clientUserMessageId,
-              input: userInput(route.submission),
+              threadId: sessionId, expectedTurnId: target.turnId,
+              clientUserMessageId: id, input: userInput(submission),
             },
           })
           if (result.replayed) {
-            turnQueueRef.current.acknowledgeInputReceipt(sessionId, route.submission.clientUserMessageId)
+            queue.acknowledgeInputReceipt(sessionId, id)
             void recoverTranscriptRef.current(sessionId)
-          } else turnQueueRef.current.resolveSteer(sessionId, route.submission.clientUserMessageId)
+          } else {
+            queue.resolveSteer(sessionId, id)
+          }
           return true
         } catch (error) {
-          return recoverSteerAdmissionError(sessionId, route, error)
+          if (isMissingActiveTurnSteerError(error)) {
+            const next = queue.rerouteSteerAsStart(sessionId, id)
+            discardProjection()
+            store.reconcileMissingActiveTurn(sessionId, target.turnId)
+            coordinator.publishThreadFrame(sessionId, {
+              kind: 'local-missing-active-turn', turnId: target.turnId,
+            } satisfies ChatThreadFrame)
+            return next ? startClaimedSubmission(sessionId, next) : false
+          }
+          const actualTurnId = mismatchedSteerTurnId(error)
+          if (target === route && actualTurnId && actualTurnId !== target.turnId) {
+            const rebound = queue.rebindPendingSteer(sessionId, id, actualTurnId)
+            discardProjection()
+            return rebound ? sendToTurn(rebound) : false
+          }
+          queue.rejectSteer(sessionId, id)
+          if (!actualTurnId && mutationOutcomeUnknown(error)) {
+            void recoverTranscriptRef.current(sessionId)
+            return true
+          }
+          discardProjection()
+          return false
         }
       }
-      return queuedFollowUp
-        ? windowCoordinatorRef.current.withMessageSendLock(
-            sessionId,
-            route.submission.clientUserMessageId,
-            send
-          )
-        : send()
+      return sendToTurn(route)
     },
-    [getOrCreateClient, recoverSteerAdmissionError, store, userInput]
+    [getOrCreateClient, startClaimedSubmission, store, userInput]
   )
   sendSteerRef.current = sendSteer
 
@@ -1167,25 +1027,24 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
       const route = await turnQueueRef.current.routeForTransport(sessionId, submission)
       if (!route) return 'queued'
       if (route.kind === 'start') {
-        const accepted = await startClaimedSubmission(sessionId, submission, false)
+        const accepted = await startClaimedSubmission(sessionId, submission)
         return accepted ? 'start' : 'failed'
       }
       if (route.kind === 'queued') return 'queued'
-      void sendSteer(sessionId, route, false)
+      void sendSteer(sessionId, route)
       return 'steer'
     },
     [sendSteer, startClaimedSubmission, store]
   )
 
   const forkThreadAsOwner = useCallback(
-    async (sessionId: string, beforeTurnId?: string, attachmentSourceIds: string[] = []): Promise<string> => {
+    async (sessionId: string, attachmentSourceIds: string[] = []): Promise<string> => {
       const client = getOrCreateClient(sessionId)
       const result = await client.request<{ thread: { id: string } }>({
         id: crypto.randomUUID(),
         method: 'thread/fork',
         params: {
           threadId: sessionId,
-          ...(beforeTurnId ? { beforeTurnId } : {}),
           attachmentSourceIds,
           excludeTurns: true,
         },
@@ -1361,8 +1220,44 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
         })
       case 'submit':
         return submitTurnAsOwner(sessionId, intent.payload)
+      case 'revert': {
+        const { beforeTurnId } = intent.payload
+        const previous = localReverts.current.get(sessionId)
+        if (previous?.beforeTurnId === beforeTurnId) return previous.done
+        const revert = async () => {
+          const previousRevision = store.getSnapshot(sessionId).historyRevision
+          const { historyRevision } = await getOrCreateClient(sessionId).request<{ historyRevision: number }>({
+            id: crypto.randomUUID(), method: 'thread/revert',
+            params: { threadId: sessionId, beforeTurnId },
+          }).catch(async (error: unknown) => {
+            if (mutationOutcomeUnknown(error)) {
+              if (store.getSnapshot(sessionId).historyRevision > previousRevision)
+                await waitForOwnerReplay(sessionId)
+              else await refreshSnapshotRef.current(sessionId)
+            }
+            throw error
+          })
+          // The RPC reply and the ordered history stream can arrive in either order.
+          while (true) {
+            if (disposedRef.current || !windowCoordinatorRef.current.isOwner(sessionId))
+              throw new Error('Chat ownership changed during edit.')
+            const snapshot = store.getSnapshot(sessionId)
+            if (snapshot.historyError) throw new Error(snapshot.historyError)
+            if (snapshot.historyReady && snapshot.historyRevision >= historyRevision) return
+            requireOwnerReplay(sessionId)
+            await waitForOwnerReplay(sessionId)
+          }
+        }
+        const done = previous ? previous.done.then(revert, revert) : revert()
+        localReverts.current.set(sessionId, { beforeTurnId, done })
+        try {
+          return await done
+        } finally {
+          if (localReverts.current.get(sessionId)?.done === done) localReverts.current.delete(sessionId)
+        }
+      }
       case 'fork':
-        return forkThreadAsOwner(sessionId, intent.payload.beforeTurnId, intent.payload.attachmentSourceIds)
+        return forkThreadAsOwner(sessionId, intent.payload.attachmentSourceIds)
       case 'interrupt':
         return interruptTurnAsOwner(sessionId)
       case 'steer-queued':
@@ -1396,22 +1291,28 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
   )
 
   const loadOlderHistory = useCallback(async (sessionId: string): Promise<void> => {
-    const history = store.getSnapshot(sessionId).historyPagination
-    if (!history.hasMore || history.isLoading || history.beforeSequence === null) return
-    store.setHistoryPagination(sessionId, { ...history, isLoading: true, error: null })
+    const { historyPagination: history, historyRevision, historyReady } = store.getSnapshot(sessionId)
+    if (!historyReady || !history.hasMore || history.isLoading || history.beforeSequence === null) return
+    const loading = { ...history, isLoading: true, error: null }
+    store.setHistoryPagination(sessionId, loading)
+    const isCurrent = () => store.getSnapshot(sessionId).historyPagination === loading
     try {
       const page = await requestOwnerIntent<ChatHistoryPage>(sessionId, {
         kind: 'history-page', payload: { beforeSequence: history.beforeSequence },
       })
+      if (!isCurrent() || page.historyRevision !== historyRevision) return
       await store.prependHistoryPage(
         sessionId,
         ChatWsClient.parseHistoryNotifications(page.notifications),
-        parseChatSessionState(page.sessionState)
+        parseChatSessionState(page.sessionState),
+        historyRevision
       )
+      if (!isCurrent()) return
       store.setHistoryPagination(sessionId, {
         beforeSequence: page.beforeSequence, hasMore: page.hasMore, isLoading: false, error: null,
       })
     } catch (error) {
+      if (!isCurrent()) return
       store.setHistoryPagination(sessionId, {
         ...history, isLoading: false,
         error: error instanceof Error ? error.message : 'Unable to load earlier messages.',
@@ -1426,10 +1327,10 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
           kind: 'submit', payload: submission,
         })
       } catch (error) {
-        if (isDefiniteStartRejection(error) || !me?.id) throw error
+        if (!mutationOutcomeUnknown(error) || !me?.id) throw error
         // A missing owner reply does not prove the operation was rejected.
         // Keep its identity in the same durable queue and replay before retrying.
-        await turnQueueRef.current.retainUnconfirmedSubmission(me.id, sessionId, submission)
+        await turnQueueRef.current.retainFailedSubmission(me.id, sessionId, submission)
         void recoverTranscriptRef.current(sessionId)
         return 'start' as const
       }
@@ -1437,13 +1338,17 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
     [me?.id, requestOwnerIntent]
   )
 
-  const reconcileThread = useCallback((sessionId: string) => recoverTranscriptRef.current(sessionId), [])
+  const revertThread = useCallback(
+    (sessionId: string, beforeTurnId: string) => requestOwnerIntent<void>(sessionId, {
+      kind: 'revert', payload: { beforeTurnId },
+    }), [requestOwnerIntent]
+  )
 
   const forkThread = useCallback(
-    (sessionId: string, beforeTurnId?: string, attachmentSourceIds: string[] = []) =>
+    (sessionId: string, attachmentSourceIds: string[] = []) =>
       requestOwnerIntent<string>(sessionId, {
         kind: 'fork',
-        payload: { ...(beforeTurnId ? { beforeTurnId } : {}), attachmentSourceIds },
+        payload: { attachmentSourceIds },
       }),
     [requestOwnerIntent]
   )
@@ -1565,7 +1470,7 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
       loadOlderHistory,
       submitTurn,
       forkThread,
-      reconcileThread,
+      revertThread,
       interruptTurn,
       steerQueuedTurn,
       retryQueuedTurn,
@@ -1584,7 +1489,7 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
       loadOlderHistory,
       submitTurn,
       forkThread,
-      reconcileThread,
+      revertThread,
       interruptTurn,
       steerQueuedTurn,
       retryQueuedTurn,

@@ -33,8 +33,6 @@ import { toast } from 'sonner'
 import { migrateStoredDeepSeekModelPreference } from './chatModelPreferenceMigration'
 import {
   DEFAULT_CHAT_MODEL_ID,
-  chatModelReasoningEffort,
-  getModelById,
   isAllowedChatModelId,
 } from './chatModelSelection'
 import { type ChatPageAction, chatPageActions } from './chatPageReducer'
@@ -124,27 +122,10 @@ function draftStorageKey(sessionId: string, userId: string | null | undefined) {
   return scopedChatStorageKey(`${CHAT_DRAFT_STORAGE_PREFIX}${sessionId}`, userId)
 }
 
-type EditingMessageDraft = {
-  turnId: string
-}
-
 type QueuedEditDraft = {
   threadId: string
   index: number
-  previousId: string | null
-  nextId: string | null
   submission: ChatTurnSubmission
-}
-
-function editedQueueOrder(currentIds: readonly string[], draft: QueuedEditDraft): string[] {
-  const ids = currentIds.filter((id) => id !== draft.submission.clientUserMessageId)
-  let insertAt = ids.length
-  const nextIndex = draft.nextId ? ids.indexOf(draft.nextId) : -1
-  const previousIndex = draft.previousId ? ids.indexOf(draft.previousId) : -1
-  if (nextIndex >= 0) insertAt = nextIndex
-  else if (previousIndex >= 0) insertAt = previousIndex + 1
-  ids.splice(insertAt, 0, draft.submission.clientUserMessageId)
-  return ids
 }
 
 export interface UseChatPageControllerOptions {
@@ -170,13 +151,12 @@ export function useChatPageController({
     loadOlderHistory,
     turnQueue,
     connect,
-    submitTurn,
+    revertThread,
     steerQueuedTurn,
     retryQueuedTurn,
     resumeQueuedTurns,
     reorderQueuedTurns,
     restoreQueuedTurn,
-    reconcileThread,
     removeQueuedTurn,
     deleteQueuedTurn,
     setQueueingPreference,
@@ -212,7 +192,6 @@ export function useChatPageController({
     composerOperation.current.revision += 1
     updateFiles(value)
   }, [])
-  const [editingMessageDraft, setEditingMessageDraft] = useState<EditingMessageDraft | null>(null)
   const [queuedEditDraft, setQueuedEditDraft] = useState<QueuedEditDraft | null>(null)
   const [composerFocusKey, setComposerFocusKey] = useState(0)
   const setComposerMentions = useCallback((nextMentions: ChatMention[]) => {
@@ -311,10 +290,6 @@ export function useChatPageController({
   const handleResumeQueuedTurns = useCallback(() => {
     void resumeQueuedTurns(sessionId)
   }, [resumeQueuedTurns, sessionId])
-  const handleCheckSubmissionStatus = useCallback(() => {
-    void reconcileThread(sessionId)
-  }, [reconcileThread, sessionId])
-
   const handleReorderQueuedTurns = useCallback(
     (orderedIds: readonly string[]) => {
       void reorderQueuedTurns(sessionId, orderedIds)
@@ -362,16 +337,12 @@ export function useChatPageController({
         return
       }
       releaseUnsubmittedAttachments()
-      const items = turnQueue.snapshot(sessionId).items
       const { index, submission } = removed
       setQueuedEditDraft({
         threadId: sessionId,
         index,
-        previousId: items[index - 1]?.submission.clientUserMessageId ?? null,
-        nextId: items[index]?.submission.clientUserMessageId ?? null,
         submission,
       })
-      setEditingMessageDraft(null)
       setInput(submission.query)
       setComposerMentions(submission.mentions)
       setImages(submission.images ?? [])
@@ -435,7 +406,6 @@ export function useChatPageController({
       setMentions([])
       setImages([])
       setFiles([])
-      setEditingMessageDraft(null)
       return flush
     }
     try {
@@ -444,19 +414,16 @@ export function useChatPageController({
         mentions?: unknown
         images?: ChatImageAttachment[]
         files?: ChatFileAttachment[]
-        edit?: EditingMessageDraft
       }
       setInput(typeof parsed.input === 'string' ? parsed.input : '')
       setMentions(Array.isArray(parsed.mentions) ? (parsed.mentions as ChatMention[]) : [])
       setImages(Array.isArray(parsed.images) ? parsed.images : [])
       setFiles(Array.isArray(parsed.files) ? parsed.files : [])
-      setEditingMessageDraft(typeof parsed.edit?.turnId === 'string' ? parsed.edit : null)
     } catch {
       setInput('')
       setMentions([])
       setImages([])
       setFiles([])
-      setEditingMessageDraft(null)
     }
     return flush
   }, [sessionId, setInput, setImages, setFiles, userId])
@@ -476,7 +443,6 @@ export function useChatPageController({
           mentions,
           images: images.map(({ previewUrl: Preview, ...image }) => image),
           files,
-          edit: editingMessageDraft,
         })
       )
     }
@@ -487,7 +453,7 @@ export function useChatPageController({
     }, CHAT_DRAFT_PERSIST_DELAY_MS)
     pendingDraftSave.current = { save, timeoutId }
     return () => window.clearTimeout(timeoutId)
-  }, [input, mentions, images, files, editingMessageDraft, sessionId, userId])
+  }, [input, mentions, images, files, sessionId, userId])
 
   const [sessionRefreshTrigger, setSessionRefreshTrigger] = useState(0)
 
@@ -498,7 +464,6 @@ export function useChatPageController({
         store.reset(threadId)
       }
       setActiveSession(threadId)
-      setEditingMessageDraft(null)
       connect(threadId)
       if (!fixedSessionId) {
         handledSessionLinkRef.current = threadId
@@ -513,7 +478,6 @@ export function useChatPageController({
     interruptActiveRun,
     handleSend: runSend,
     handleFollowUp,
-    handleEditMessage: runEditMessage,
     handleRegenerate: runRegenerate,
     forkAndSubmitTurn,
     handleToolPermissionDecision,
@@ -567,7 +531,6 @@ export function useChatPageController({
     const nextSessionId = stored ?? crypto.randomUUID()
     setInput('')
     setMentions([])
-    setEditingMessageDraft(null)
     setActiveSession(nextSessionId)
     bindSession(nextSessionId, { fresh: !stored })
   }, [activeSessionStorageKey, bindSession, fixedSessionId, setActiveSession, setInput, userId])
@@ -604,7 +567,6 @@ export function useChatPageController({
     handledSessionLinkRef.current = requestedSessionId
     setInput('')
     setComposerMentions([])
-    setEditingMessageDraft(null)
     setActiveSession(requestedSessionId)
     bindSession(requestedSessionId, { fresh })
     if (fresh) {
@@ -651,7 +613,6 @@ export function useChatPageController({
     bindSession(newId, { fresh: true })
     setInput(prefill)
     setComposerMentions(prefillMentions)
-    setEditingMessageDraft(null)
     if (prefill) setComposerFocusKey((previous) => previous + 1)
     navigate(`/chat?session=${encodeURIComponent(newId)}`, {
       replace: true,
@@ -737,13 +698,24 @@ export function useChatPageController({
   }, [isProcessing, onSessionSettled, requestScrollToActiveMessage, sessionId])
 
   const handleEditMessage = useCallback(
-    (messageId: number) => {
+    async (messageId: number) => {
       const message = readMessages().find(
         (candidate) => candidate.id === messageId && candidate.role === 'user'
       )
       if (!message?.interactionId) {
         return
       }
+      const revision = ++composerOperation.current.revision
+      try {
+        await revertThread(sessionId, message.interactionId)
+      } catch (error) {
+        if (composerOperation.current.revision === revision) {
+          toast.error('Could not edit this message', {
+            description: error instanceof Error ? error.message : undefined,
+          })
+        }
+      }
+      if (composerOperation.current.revision !== revision) return
       releaseUnsubmittedAttachments()
       if (queuedEditDraft) {
         void restoreQueuedTurn(
@@ -757,15 +729,14 @@ export function useChatPageController({
       setComposerMentions(message.mentions ?? [])
       setImages(message.images ?? [])
       setFiles(message.files ?? [])
-      setEditingMessageDraft({
-        turnId: message.interactionId,
-      })
       setComposerFocusKey((prev) => prev + 1)
     },
     [
       queuedEditDraft,
       releaseUnsubmittedAttachments,
       readMessages,
+      sessionId,
+      revertThread,
       restoreQueuedTurn,
       setComposerMentions,
       setInput,
@@ -781,7 +752,6 @@ export function useChatPageController({
       void restoreQueuedTurn(queuedDraft.threadId, queuedDraft.index, queuedDraft.submission)
       setQueuedEditDraft(null)
     }
-    setEditingMessageDraft(null)
     setInput('')
     setComposerMentions([])
     setImages([])
@@ -795,49 +765,6 @@ export function useChatPageController({
     setImages,
     setFiles,
   ])
-
-  const submitQueuedEdit = useCallback(
-    async (draft: QueuedEditDraft, payload: ChatTurnSendPayload): Promise<boolean> => {
-      const selectedModel = getModelById(modelPreference)
-      const selectedEffort = chatModelReasoningEffort(modelPreference)
-      const updated = {
-        ...draft.submission,
-        ...payload,
-        clientUserMessageId: crypto.randomUUID(),
-        model: selectedModel.providerModel,
-        effort: selectedEffort === 'off' ? 'none' : selectedEffort,
-      }
-      try {
-        const outcome = await submitTurn(sessionId, updated)
-        // A failed admission is already retained by the queue. Restoring another
-        // copy or keeping it in the composer would introduce a second retry owner.
-        if (outcome === 'failed') return false
-      } catch (error) {
-        await restoreQueuedTurn(sessionId, draft.index, updated)
-        toast.error('Could not update queued message', {
-          description: error instanceof Error ? error.message : 'The message was restored.',
-        })
-        return false
-      }
-      try {
-        const currentIds = turnQueue
-          .snapshot(sessionId)
-          .items.map((item) => item.submission.clientUserMessageId)
-        await reorderQueuedTurns(
-          sessionId,
-          editedQueueOrder(currentIds, { ...draft, submission: updated })
-        )
-      } catch (error) {
-        // Admission already succeeded; an ordering failure cannot undo it or
-        // justify restoring a second copy of an active submission.
-        toast.error('Could not reorder queued messages', {
-          description: error instanceof Error ? error.message : 'Please try again.',
-        })
-      }
-      return true
-    },
-    [modelPreference, reorderQueuedTurns, restoreQueuedTurn, sessionId, submitTurn, turnQueue]
-  )
 
   const submitComposerOperation = useCallback(
     (
@@ -871,7 +798,6 @@ export function useChatPageController({
             setComposerMentions([])
             setImages([])
             setFiles([])
-            setEditingMessageDraft(null)
             setQueuedEditDraft(null)
           }
           if (result.threadId) activateSession(result.threadId)
@@ -941,59 +867,21 @@ export function useChatPageController({
   const handleSend = useCallback(
     async (payload?: ChatTurnSendPayload) => {
       const submission = payload ?? { query: input, mentions, images, files }
-      if (!submission.query.trim() && !submission.images?.length && !submission.files?.length)
-        return false
-      const queuedDraft = queuedEditDraft
-      if (queuedDraft) {
-        return submitComposerOperation(
-          `queue:${queuedDraft.submission.clientUserMessageId}`,
-          async () => {
-            const accepted = await submitQueuedEdit(queuedDraft, submission)
-            return { accepted, ...(accepted && navigateOnSend ? { threadId: sessionId } : {}) }
-          },
-          true,
-          'Could not update queued message'
-        )
-      }
-      if (!editingMessageDraft) {
-        return submitComposerOperation(
-          'send',
-          async () => {
-            const outcome = await runSend(submission)
-            if (!outcome) return null
-            return {
-              accepted: outcome !== 'failed',
-              ...(outcome !== 'failed' && navigateOnSend ? { threadId: sessionId } : {}),
-            }
-          },
-          true,
-          'Could not send message'
-        )
-      }
-      const targetTurnId = editingMessageDraft.turnId
       return submitComposerOperation(
-        `edit:${targetTurnId}`,
+        'send',
         async () => {
-          return runEditMessage(targetTurnId, submission)
+          const outcome = await runSend(submission)
+          if (!outcome) return null
+          return {
+            accepted: outcome !== 'failed',
+            ...(outcome !== 'failed' && navigateOnSend ? { threadId: sessionId } : {}),
+          }
         },
         true,
-        'Could not send edited message'
+        'Could not send message'
       )
     },
-    [
-      editingMessageDraft,
-      input,
-      mentions,
-      images,
-      files,
-      navigateOnSend,
-      sessionId,
-      queuedEditDraft,
-      runEditMessage,
-      runSend,
-      submitComposerOperation,
-      submitQueuedEdit,
-    ]
+    [input, mentions, images, files, navigateOnSend, sessionId, runSend, submitComposerOperation]
   )
 
   const handleStopGeneration = useCallback(() => {
@@ -1101,7 +989,6 @@ export function useChatPageController({
     activateSession(newId, { fresh: true })
     setInput('')
     setComposerMentions([])
-    setEditingMessageDraft(null)
   }, [activateSession, setComposerMentions, setInput])
 
   const handleSessionDeleted = useCallback(
@@ -1113,7 +1000,6 @@ export function useChatPageController({
       activateSession(newId, { fresh: true })
       setInput('')
       setComposerMentions([])
-      setEditingMessageDraft(null)
       setSessionRefreshTrigger((prev) => prev + 1)
     },
     [sessionId, activateSession, setComposerMentions, setInput]
@@ -1461,8 +1347,8 @@ export function useChatPageController({
     setImages,
     files,
     setFiles,
-    composerDraftKey: `${composerFocusKey}:${editingMessageDraft?.turnId ?? queuedEditDraft?.submission.clientUserMessageId ?? 'new'}`,
-    isEditingMessage: editingMessageDraft !== null || queuedEditDraft !== null,
+    composerDraftKey: `${composerFocusKey}:${queuedEditDraft?.submission.clientUserMessageId ?? 'new'}`,
+    isEditingMessage: queuedEditDraft !== null,
     composerFocusKey,
     modelPreference,
     setModelPreference,
@@ -1481,7 +1367,6 @@ export function useChatPageController({
     handleSteerQueuedTurn,
     handleRetryQueuedTurn,
     handleResumeQueuedTurns,
-    handleCheckSubmissionStatus,
     handleReorderQueuedTurns,
     handleDeleteQueuedTurn,
     handleEditQueuedTurn,

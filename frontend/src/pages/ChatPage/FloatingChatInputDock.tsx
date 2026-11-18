@@ -27,7 +27,6 @@ export function FloatingChatInputDock({ className }: { className?: string }) {
     handleSteerQueuedTurn,
     handleRetryQueuedTurn,
     handleResumeQueuedTurns,
-    handleCheckSubmissionStatus,
     handleReorderQueuedTurns,
     handleDeleteQueuedTurn,
     handleEditQueuedTurn,
@@ -69,7 +68,6 @@ export function FloatingChatInputDock({ className }: { className?: string }) {
           onSteerQueuedTurn={handleSteerQueuedTurn}
           onRetryQueuedTurn={handleRetryQueuedTurn}
           onResumeQueuedTurns={handleResumeQueuedTurns}
-            onCheckSubmissionStatus={handleCheckSubmissionStatus}
           onReorderQueuedTurns={handleReorderQueuedTurns}
           onDeleteQueuedTurn={handleDeleteQueuedTurn}
           onEditQueuedTurn={handleEditQueuedTurn}

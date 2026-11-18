@@ -59,11 +59,11 @@ describe('QueuedFollowUpsStore', () => {
     const actor = crypto.randomUUID()
     await queue.bindActor(actor)
     const pending = submission('uncertain-client', 'preserve this input')
-    await queue.retainUnconfirmedSubmission(actor, 'uncertain-fork', pending)
-    await queue.retainUnconfirmedSubmission(actor, 'uncertain-fork', pending)
+    await queue.retainFailedSubmission(actor, 'uncertain-fork', pending)
+    await queue.retainFailedSubmission(actor, 'uncertain-fork', pending)
     expect(queue.snapshot('uncertain-fork').items).toHaveLength(1)
     expect(queue.recoverAfterReplay('uncertain-fork')).toBeNull()
-    expect(queue.snapshot('uncertain-fork').pausedReason).toBe('awaitingReceipt')
+    expect(queue.snapshot('uncertain-fork').pausedReason).toBe('sendFailed')
     queue.observeTurnStarted('uncertain-fork', 'canonical-turn', pending.clientUserMessageId)
     queue.settle('uncertain-fork', 'canonical-turn', 'completed')
     expect(queue.snapshot('uncertain-fork').items).toEqual([])
@@ -76,26 +76,24 @@ describe('QueuedFollowUpsStore', () => {
     const original = crypto.randomUUID()
     await queue.bindActor(original)
     await queue.bindActor(crypto.randomUUID())
-    await expect(queue.retainUnconfirmedSubmission(original, 'private-fork', submission('old', 'private input')))
+    await expect(queue.retainFailedSubmission(original, 'private-fork', submission('old', 'private input')))
       .rejects.toThrow('Chat account changed')
     expect(queue.snapshot('private-fork').items).toEqual([])
   })
 
-  it('retains multiple unconfirmed inputs and cannot resume them by removing another failed item', async () => {
+  it('keeps independent failed inputs retryable when one item is removed', async () => {
     const queue = new QueuedFollowUpsStore()
     const actor = crypto.randomUUID()
     await queue.bindActor(actor)
-    await queue.retainUnconfirmedSubmission(actor, 'thread', submission('one', 'first unknown'))
-    await queue.retainUnconfirmedSubmission(actor, 'thread', submission('two', 'second unknown'))
+    await queue.retainFailedSubmission(actor, 'thread', submission('one', 'first unknown'))
+    await queue.retainFailedSubmission(actor, 'thread', submission('two', 'second unknown'))
     queue.restoreQueued('thread', 0, submission('failed', 'known rejection'), 'sendFailed')
-    expect(queue.snapshot('thread').pausedReason).toBe('awaitingReceipt')
-    expect(queue.retry('thread', 'failed')).toBeNull()
+    expect(queue.snapshot('thread').pausedReason).toBe('sendFailed')
     queue.takeQueued('thread', 'failed')
-    expect(queue.snapshot('thread').pausedReason).toBe('awaitingReceipt')
-    expect(queue.takeQueued('thread', 'one')).toBeNull()
+    expect(queue.snapshot('thread').pausedReason).toBe('sendFailed')
     expect(queue.recoverAfterReplay('thread')).toBeNull()
     queue.acknowledgeInputReceipt('thread', 'one')
-    expect(queue.snapshot('thread').pausedReason).toBe('awaitingReceipt')
+    expect(queue.snapshot('thread').pausedReason).toBe('sendFailed')
     queue.acknowledgeInputReceipt('thread', 'two')
     expect(queue.snapshot('thread')).toMatchObject({ startPending: false, items: [], pausedReason: null })
   })
@@ -244,7 +242,7 @@ describe('QueuedFollowUpsStore', () => {
     )
   })
 
-  it('uses a new explicit retry identity while preserving the failed input', async () => {
+  it('reuses the original client identity when retrying the same input', async () => {
     const queue = await boundQueue()
     const first = submission('first', 'start')
     queue.route('thread', first)
@@ -258,7 +256,7 @@ describe('QueuedFollowUpsStore', () => {
     )
     const retry = queue.retry('thread', 'first')
     expect(retry).toMatchObject({ kind: 'start', submission: { query: first.query } })
-    expect(retry?.submission.clientUserMessageId).not.toBe('first')
+    expect(retry?.submission.clientUserMessageId).toBe('first')
   })
 
   it('exposes Retry on the queue head when the active turn fails before drain', async () => {
@@ -283,7 +281,7 @@ describe('QueuedFollowUpsStore', () => {
     )
     const retry = queue.retry('thread', 'next')
     expect(retry).toMatchObject({ kind: 'start', submission: { query: 'next queued message' } })
-    expect(retry?.submission.clientUserMessageId).not.toBe('next')
+    expect(retry?.submission.clientUserMessageId).toBe('next')
   })
 
   it('deleting the failed head clears the pause and claims the next exact message', async () => {
@@ -440,13 +438,45 @@ describe('QueuedFollowUpsStore', () => {
     secondWindow.dispose()
   })
 
+  it('claims a forwarded input only once while its start or steer is in flight', async () => {
+    const queue = await boundQueue()
+    const first = submission('first', 'original')
+    expect(queue.route('thread', first).kind).toBe('start')
+    expect(queue.route('thread', first).kind).toBe('queued')
+    expect(queue.snapshot('thread').items).toEqual([])
+    queue.observeTurnStarted('thread', 'active', 'first')
+    queue.setQueueingPreference('thread', 'steer')
+    const next = submission('next', 'follow-up')
+    expect(queue.route('thread', next).kind).toBe('steer')
+    expect(queue.route('thread', next).kind).toBe('queued')
+    expect(queue.snapshot('thread').pendingSteers).toBe(1)
+    queue.resolveSteer('thread', 'next')
+    expect(queue.claimQueuedSteer('thread', 'next')).toBeNull()
+  })
+
+  it('recovers queued input once from the active tip after replaying unrelated terminals', async () => {
+    const queue = await boundQueue()
+    queue.observeTurnStarted('thread', 'current')
+    const next = submission('next', 'send after the active turn')
+    queue.route('thread', next)
+    queue.observeTurnStarted('thread', 'earlier', 'past-input', true)
+    expect(await queue.settleForTransport('thread', 'earlier', 'interrupted', true)).toEqual({ next: null })
+    expect(queue.snapshot('thread')).toMatchObject({ activeTurnId: 'current', pausedReason: null })
+    expect(await queue.settleForTransport('thread', 'current', 'completed', true)).toEqual({ next: null })
+    expect(queue.snapshot('thread').startPending).toBe(false)
+    queue.reconcileActiveTurn('thread', null)
+    expect(await queue.recoverAfterReplayForTransport('thread')).toMatchObject({
+      kind: 'start', submission: { clientUserMessageId: 'next' },
+    })
+  })
+
   it('pauses an unconfirmed pending start when replay has not found its receipt', async () => {
     const queue = await boundQueue()
     const pending = submission('pending-start', 'recover after owner crash')
     queue.route('thread', pending)
 
     expect(queue.recoverAfterReplay('thread')).toBeNull()
-    expect(queue.snapshot('thread').pausedReason).toBe('awaitingReceipt')
+    expect(queue.snapshot('thread').pausedReason).toBe('sendFailed')
 
     queue.observeTurnStarted('thread', 'turn-1', pending.clientUserMessageId)
     expect(queue.recoverAfterReplay('thread')).toBeNull()
@@ -462,7 +492,7 @@ describe('QueuedFollowUpsStore', () => {
     queue.route('thread', pending)
 
     expect(queue.recoverAfterReplay('thread')).toBeNull()
-    expect(queue.snapshot('thread').pausedReason).toBe('awaitingReceipt')
+    expect(queue.snapshot('thread').pausedReason).toBe('sendFailed')
 
     queue.observeTurnStarted('thread', 'turn-1', pending.clientUserMessageId)
     expect(queue.recoverAfterReplay('thread')).toBeNull()

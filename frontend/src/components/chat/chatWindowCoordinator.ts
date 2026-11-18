@@ -43,7 +43,6 @@ interface PendingReply {
 
 const CHANNEL_PREFIX = 'vestry-chat-thread-coordination'
 const OWNER_LOCK_PREFIX = 'vestry-chat-thread-owner'
-const SEND_LOCK_PREFIX = 'vestry-chat-queued-follow-up-send'
 const REPLY_TIMEOUT_MS = 15_000
 const OWNER_HEARTBEAT_MS = 1_500
 const OWNER_UNAVAILABLE_AFTER_MS = 4_500
@@ -247,7 +246,7 @@ export class ChatWindowCoordinator {
       return result as TResult
     } catch (error) {
       this.requireBinding(version)
-      if (!(error instanceof ThreadOwnerUnavailableError)) throw error
+      if (!(error instanceof ThreadOwnerUnavailableError) || intent.kind === 'fork' || intent.kind === 'revert') throw error
       if (this.isOwner(threadId) && this.intentHandler) {
         const result = await this.intentHandler(threadId, intent)
         this.requireBinding(version)
@@ -261,22 +260,6 @@ export class ChatWindowCoordinator {
       this.requireBinding(version)
       return result as TResult
     }
-  }
-
-  async withMessageSendLock<TResult>(
-    threadId: string,
-    messageId: string,
-    action: () => Promise<TResult>
-  ): Promise<TResult> {
-    if (!this.actorId || !this.isOwner(threadId) || !navigator.locks) {
-      throw new Error('Only the thread owner can send a queued follow-up.')
-    }
-    const version = this.lifecycleVersion
-    return navigator.locks.request(
-      `${SEND_LOCK_PREFIX}:${this.actorId}:${threadId}:${messageId}`,
-      { mode: 'exclusive' },
-      () => { this.requireBinding(version); return action() }
-    )
   }
 
   publishThreadFrame(threadId: string, frame: unknown): void {
