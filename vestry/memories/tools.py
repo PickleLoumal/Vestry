@@ -1,5 +1,6 @@
 """Knowledge and source tools on Vestry's existing invocation path."""
 
+import asyncio
 import json
 
 from vestry.attribution.contracts import CanonicalLiteral, LiteralSemanticKey
@@ -244,7 +245,8 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
             ):
                 raise RuntimeError("Memory use is disabled in your settings")
             if operation == "organize":
-                return (await service.start_organization(user_id)).model_dump()
+                organization = await asyncio.shield(service.start_organization(user_id))
+                return organization.model_dump()
             if operation == "save_page":
                 request = WikiWrite.model_validate(
                     parsed.model_dump(exclude={"page_id"})

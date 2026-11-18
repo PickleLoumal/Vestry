@@ -159,11 +159,21 @@ async def test_batched_conversation_paths_keep_suggestion_source_exclusion(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("stale_stage", [None, "queued", "preparing", "publishing"])
+@pytest.mark.parametrize(
+    "stale_stage,cancel_first",
+    [
+        (None, True),
+        (None, False),
+        ("queued", False),
+        ("preparing", False),
+        ("publishing", False),
+    ],
+)
 async def test_chat_organization_joins_the_settings_job_and_waits_for_its_result(
     tmp_path,
     monkeypatch,
     stale_stage,
+    cancel_first,
 ):
     from vestry.memories.wiki import WikiOrganization
 
@@ -201,14 +211,21 @@ async def test_chat_organization_joins_the_settings_job_and_waits_for_its_result
         await asyncio.sleep(0)
         assert not first_call.done()
         assert not second_call.done()
+        if cancel_first:
+            first_call.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await first_call
+            assert not settings_task.done()
         finish.set()
-        first, second = await asyncio.gather(first_call, second_call)
+        second = await second_call
+        if not cancel_first:
+            assert await first_call == second
     finally:
         finish.set()
         await service.close()
         await asyncio.gather(first_call, second_call, return_exceptions=True)
-    assert first["id"] == second["id"] == settings_task.result().id
-    assert first["id"] != "stale"
-    assert first["stage"] == second["stage"] == "completed"
-    assert first["updated_topics"] == ["Writing preferences"]
+    assert second["id"] == settings_task.result().id
+    assert second["id"] != "stale"
+    assert second["stage"] == "completed"
+    assert second["updated_topics"] == ["Writing preferences"]
     assert len(service.store("owner").status()["jobs"]) == 1
