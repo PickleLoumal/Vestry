@@ -160,7 +160,8 @@ def test_explicit_late_payment_preserves_date_owned_cash_and_historical_amount()
     item["date"] = date(2026, 10, 12)
     statements = project([item])
     assert statements[0].cycle_cash_payments == 0
-    assert statements[0].settled_amount == 300
+    assert statements[0].cash_paid_amount == statements[0].settled_amount == 300
+    assert sum(statements[0].daily_payments) == 0
     assert statements[0].statement_balance == statements[1].previous_balance == 1000
     assert statements[1].cycle_cash_payments == 300
     assert statements[1].statement_balance == 700

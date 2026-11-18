@@ -42,7 +42,7 @@ function CurrentStatementPayment({ account, loadData }: { account: AccountRespon
       <p className="text-[11px] text-[var(--session-hover-description)]">No current statement.</p>
     )
   const payment = statementPaymentProgress(
-    statement.spending_progress?.cumulative_payments ?? [],
+    statement.cash_paid_amount,
     statement.statement_balance
   )
   return (

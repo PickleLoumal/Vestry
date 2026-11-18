@@ -161,7 +161,7 @@ export function BudgetForecastProgressChart({
   progressLabel?: string
   observationLabel?: string
   gracePeriod?: { startDay: number; endDay: number }
-  payments?: { daily: number[]; cumulative: number[] }
+  payments?: { cashPaid: number; daily: number[]; cumulative: number[] }
   referenceSeries?: { balances: (number | null)[]; closed: boolean }
   legendAction?: ReactNode
   maxBarWidth?: number
@@ -334,14 +334,13 @@ export function BudgetForecastProgressChart({
         (activeDay > referenceSeries.balances.length ? referenceEndAmount : null))
       : category.allocated_amount
     : null
-  const payment = statementPaymentProgress(payments?.cumulative ?? [], referenceAmount, activeDay)
+  const payment = statementPaymentProgress(
+    (activeDay == null ? payments?.cashPaid : payments?.cumulative[activeDay - 1]) ?? null,
+    referenceAmount
+  )
   const values = {
     budget: referenceAmount,
-    projected: payments
-      ? payment.amount
-      : activeDay == null
-        ? forecast.projected
-        : activeProjected,
+    projected: payments ? payment.amount : activeDay == null ? forecast.projected : activeProjected,
     spent: activeDay == null ? category.spent : (activeActual?.cumulative ?? null),
   }
   const activeX =

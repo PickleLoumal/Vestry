@@ -11,6 +11,7 @@ const statement = {
   new_charges: 60,
   statement_balance: 900,
   settled_amount: 700,
+  cash_paid_amount: 5,
   timeline_node_state: 'active',
   is_open: true,
   spending_progress: {
@@ -196,6 +197,7 @@ describe('active statement cycle progress', () => {
         statement={{
           ...statement,
           is_open: false,
+          cash_paid_amount: 300,
           spending_progress: {
             ...statement.spending_progress!,
             as_of_date: '2026-10-16',

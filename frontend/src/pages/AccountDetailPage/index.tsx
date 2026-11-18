@@ -1258,7 +1258,7 @@ export function AccountDetailPage() {
                                               <StatementStatusIcon
                                                 progressPercent={
                                                   statementPaymentProgress(
-                                                    statement.spending_progress?.cumulative_payments ?? [],
+                                                    statement.cash_paid_amount,
                                                     statement.statement_balance
                                                   ).percent ?? 0
                                                 }

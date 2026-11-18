@@ -61,6 +61,7 @@ export function StatementCycleProgress({
         progressLabel="Statement cycle spending progress"
         summary="Statement amount, payments and spending through the due date"
         payments={{
+          cashPaid: statement.cash_paid_amount,
           daily: progress.daily_payments ?? [],
           cumulative: progress.cumulative_payments ?? [],
         }}

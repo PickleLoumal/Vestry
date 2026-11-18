@@ -1,13 +1,6 @@
 import { InstallmentProgressRing } from '@/components/installments/InstallmentProgressRing'
 
-/** Payment follows the statement's cash-payment series, separately from credits. */
-export function statementPaymentProgress(
-  cumulativePayments: readonly number[],
-  statementAmount: number | null,
-  day: number | null = null
-) {
-  const amount =
-    day == null ? (cumulativePayments.at(-1) ?? null) : (cumulativePayments[day - 1] ?? null)
+export function statementPaymentProgress(amount: number | null, statementAmount: number | null) {
   const percent =
     amount != null && statementAmount != null && statementAmount > 0
       ? (amount / statementAmount) * 100

@@ -25,6 +25,7 @@ const current = {
   account_id: 'card',
   closing_date: '2026-10-14',
   statement_balance: 12345,
+  cash_paid_amount: 6542.85,
   spending_progress: { cumulative_payments: [6542.85] },
 } as CreditCardStatementResponse
 beforeEach(() => vi.mocked(loadStatements).mockReset())
@@ -117,13 +118,13 @@ it.each([
   [7181.67, [0, 8000], '111.4%'],
   [0, [0, 3000], '—'],
   [-100, [0, 3000], '—'],
-  [7181.67, [], '—'],
+  [7181.67, [], '41.8%'],
 ] as const)('shares the detail Payment metric for balance %s and payments %j', (balance, cumulative, label) => {
   const statement = {
     ...current,
     statement_balance: balance,
     settled_amount: 6099,
-    cash_paid_amount: 3000,
+    cash_paid_amount: cumulative.at(-1) ?? 3000,
     cycle_start_date: '2026-09-14',
     due_date: '2026-11-08',
     new_charges: 3419,
