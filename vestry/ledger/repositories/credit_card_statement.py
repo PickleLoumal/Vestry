@@ -13,7 +13,7 @@ from sqlalchemy import String, cast, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
-from vestry.ledger.budget_plan_progress import budget_plan_progress
+from vestry.ledger.spending_curve import spending_curve
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import (
     quantize_currency_amount,
@@ -1348,7 +1348,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 "cumulative_payments": cumulative_payments
                 if activity.daily_payments is not None
                 else None,
-                **budget_plan_progress(
+                **spending_curve(
                     period_start=activity.cycle.cycle_start,
                     period_end=activity.cycle.due_date,
                     as_of_date=min(today, activity.cycle.closing_date),
