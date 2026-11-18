@@ -7,6 +7,7 @@ import crypto from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+import { fetchPublishedZip } from './fetch-published-zip.mjs'
 
 const require = createRequire(import.meta.url)
 const { load } = require('js-yaml')
@@ -35,7 +36,7 @@ if (explicitBaseline && oldVersion !== explicitBaseline) throw new Error('Publis
 const oldZip = `Vestry-${oldVersion}-arm64.zip`
 const zip = `Vestry-${version}-arm64.zip`
 const oldEntry = published.files?.find(file => path.basename(file.url) === oldZip)
-if (!oldEntry?.sha512 || !Number.isSafeInteger(oldEntry.size)) throw new Error('Published baseline has no ZIP integrity metadata')
+if (!oldEntry) throw new Error('Published baseline manifest has no ZIP entry')
 const artifacts = path.join(probe, 'artifacts')
 fs.mkdirSync(artifacts, { recursive: true })
 const digest = async file => {
@@ -43,11 +44,11 @@ const digest = async file => {
   for await (const chunk of fs.createReadStream(file)) hash.update(chunk)
   return hash.digest('base64')
 }
-for (const name of [oldZip, `${oldZip}.blockmap`]) {
-  const file = path.join(artifacts, name)
-  if (!fs.existsSync(file)) execFileSync('curl', ['-fSL', '--retry', '3', '--max-time', '900', '-o', file, `${releases}/v${oldVersion}/${name}`], { stdio: 'inherit' })
-}
-if (fs.statSync(path.join(artifacts, oldZip)).size !== oldEntry.size || await digest(path.join(artifacts, oldZip)) !== oldEntry.sha512) throw new Error('Published baseline ZIP does not match its manifest')
+const publishedCache = fetchPublishedZip(`${releases}/v${oldVersion}/${oldZip}`, path.join(artifacts, oldZip),
+  path.join(releaseRoot, 'cache', 'upgrade-baselines'), oldEntry)
+const oldMap = oldZip + '.blockmap'
+execFileSync('curl', ['-fsSL', '--retry', '3', '--max-time', '90', '-o', path.join(artifacts, oldMap),
+  `${releases}/v${oldVersion}/${oldMap}`], { stdio: 'inherit' })
 for (const name of [zip, `${zip}.blockmap`, 'appcast.xml']) fs.copyFileSync(path.join(candidateDirectory, name), path.join(artifacts, name), fs.constants.COPYFILE_FICLONE)
 const internalInstall = process.env.VESTRY_UPGRADE_INTERNAL_INSTALL === 'true'
 let applications
@@ -98,4 +99,5 @@ if (internalInstall) {
   fs.rmSync(applications, { recursive: true })
   fs.writeFileSync(path.join(probe, 'upgrade-installation.json'), JSON.stringify({ applications, internalInstall, cleaned: true }, null, 2))
 }
+fs.rmSync(publishedCache, { recursive: true })
 console.log(`Published upgrade verified: ${oldVersion} -> ${version}; report: ${probe}/full-update-report.json`)
