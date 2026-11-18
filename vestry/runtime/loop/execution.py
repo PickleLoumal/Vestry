@@ -24,6 +24,7 @@ from vestry.attribution.contracts import (
     SuggestedAction,
 )
 from vestry.attribution.history import read_persisted_run_snapshot
+from vestry.attribution.publication import PublishedAttribution
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import (
     ToolResultProofPersistenceResult,
@@ -892,7 +893,7 @@ class _RuntimeEventCollector:
         )
         self._answer_visibility: Literal["user", "transient"] = "user"
         self._published_evidence_count = attribution_run.evidence_count
-        self._published_evidence_snapshot: AttributionRunSnapshot | None = None
+        self._evidence_publication: PublishedAttribution | None = None
         self._announced_proof_call_ids: set[str] = set()
         self._proof_status_publishers: dict[str, asyncio.Task[None]] = {}
         self._assistant_raw_chunks: dict[str, list[str]] = {}
@@ -1367,7 +1368,7 @@ class _RuntimeEventCollector:
         self._published_evidence_count = self._attribution_run.evidence_count
         if not added:
             return
-        self._published_evidence_snapshot = self._attribution_run.freeze()
+        self._evidence_publication = self._attribution_run.publish_records()
         for call_id in dict.fromkeys(item.origin_call_id for item in added):
             self._publish_source_frontier(call_id)
 
@@ -1418,7 +1419,7 @@ class _RuntimeEventCollector:
             snapshot_frontier,
         )
 
-        snapshot = self._published_evidence_snapshot
+        snapshot = self._evidence_publication
         assert snapshot is not None
         self._context.emitter.emit(
             EvidenceFrontierUpdatedEvent,
@@ -1427,7 +1428,7 @@ class _RuntimeEventCollector:
             frontier_size=len(snapshot.evidence),
             cause_call_id=cause_call_id,
             frontier=snapshot_frontier(snapshot),
-            snapshot=snapshot,
+            evidence_records=snapshot,
             proof_status=proof_status,
             proof_attempts=proof_attempts,
             proof_error_type=proof_error_type,
@@ -3000,7 +3001,7 @@ class AgentTurnExecutor:
                 raise AttributionContractError(
                     "Agentic turns require the canonical transcript store"
                 )
-            # Nested imports share one rollback snapshot for this atomic batch.
+            # Import all selected turns as one atomic batch.
             with attribution_run.transaction():
                 for (
                     previous

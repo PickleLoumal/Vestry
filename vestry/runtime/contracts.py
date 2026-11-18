@@ -37,6 +37,7 @@ from vestry.attribution.contracts import (
     BlockquoteBlock,
     ListBlock,
 )
+from vestry.attribution.publication import PublishedAttribution
 from vestry.attribution.tool_evidence import MaterializedToolEvidence
 from vestry.automation.publication import AutomationPublication
 from vestry.canonical_json import canonical_json_bytes
@@ -924,8 +925,8 @@ class ToolResultEvent(RuntimeEventBase):
 class EvidenceFrontierUpdatedEvent(RuntimeEventBase):
     """A claim check over the canonical record store, never a copied catalog.
 
-    The event store commits `snapshot` and this notification atomically. The
-    private snapshot is excluded from JSON and schemas; readers resolve only
+    The event store commits the evidence records and this notification atomically. The
+    private record prefix is excluded from JSON and schemas; readers resolve only
     the references they display, within the advertised immutable frontier.
     """
 
@@ -940,7 +941,7 @@ class EvidenceFrontierUpdatedEvent(RuntimeEventBase):
         exclude=True,
         repr=False,
     )
-    snapshot: SkipJsonSchema[InstanceOf[AttributionRunSnapshot] | None] = Field(
+    evidence_records: SkipJsonSchema[InstanceOf[PublishedAttribution] | None] = Field(
         default=None,
         exclude=True,
         repr=False,
@@ -951,18 +952,18 @@ class EvidenceFrontierUpdatedEvent(RuntimeEventBase):
 
     @model_validator(mode="after")
     def validate_frontier_version(self) -> EvidenceFrontierUpdatedEvent:
-        if self.snapshot is not None:
+        if self.evidence_records is not None:
             from vestry.infrastructure.runtime_store.attribution_records import (
                 snapshot_frontier,
             )
 
             if (
-                self.snapshot.run_id != self.run_id
-                or self.frontier_size != len(self.snapshot.evidence)
-                or self.frontier != snapshot_frontier(self.snapshot)
+                self.evidence_records.run_id != self.run_id
+                or self.frontier_size != len(self.evidence_records.evidence)
+                or self.frontier != snapshot_frontier(self.evidence_records)
             ):
                 raise ValueError(
-                    "evidence notification must identify its canonical snapshot"
+                    "evidence notification must identify its canonical record prefix"
                 )
         if self.frontier_version != self.sequence:
             raise ValueError("evidence frontier version must equal its run sequence")

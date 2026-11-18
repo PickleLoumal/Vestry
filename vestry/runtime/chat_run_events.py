@@ -201,10 +201,9 @@ class ChatRunEventStore:
             payloads=payloads,
             seqs=[int(getattr(event, "sequence", 0) or 0) for event in events],
             attribution_snapshots=tuple(
-                event.snapshot
+                event.evidence_records
                 for event in events
-                if getattr(event, "snapshot", None) is not None
-                and event.event == "evidence_frontier_updated"
+                if getattr(event, "evidence_records", None) is not None
             ),
         )
 

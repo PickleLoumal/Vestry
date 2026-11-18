@@ -50,7 +50,7 @@ async def database():
         await conn.close()
 
 
-async def query_snapshot(n=1000, aggregate=False):
+async def query_records(n=1000, aggregate=False):
     service, _ = engine(n=n)
     runtime = NativeRuntime(service, run_id="claim-run", session_id="origin-session")
     views = (
@@ -73,7 +73,7 @@ async def query_snapshot(n=1000, aggregate=False):
             "outputs": ["selected" if aggregate else "tx"],
         }
     )
-    return runtime.run.freeze()
+    return runtime.run.publish_records()
 
 
 def notification(snapshot):
@@ -84,7 +84,7 @@ def notification(snapshot):
         frontier_size=len(snapshot.evidence),
         cause_call_id="native-call",
         frontier=snapshot_frontier(snapshot),
-        snapshot=snapshot,
+        evidence_records=snapshot,
         proof_status="available",
         proof_attempts=1,
     )
@@ -96,10 +96,10 @@ async def test_records_and_notification_commit_once_with_selective_authorized_re
     database, aggregate
 ):
     conn, store = database
-    snapshot = await query_snapshot(aggregate=aggregate)
+    snapshot = await query_records(aggregate=aggregate)
     event = notification(snapshot)
     payload = store._event_payload(event)
-    assert "added" not in payload and "snapshot" not in payload
+    assert "added" not in payload and "evidence_records" not in payload
     assert len(json.dumps(payload)) < 1000
     rows = await store.append_batch(
         run_id=snapshot.run_id,
@@ -164,7 +164,7 @@ async def test_records_and_notification_commit_once_with_selective_authorized_re
 @pytest.mark.asyncio
 async def test_rejected_notification_rolls_back_its_records(database):
     conn, store = database
-    snapshot = await query_snapshot(n=2)
+    snapshot = await query_records(n=2)
     await conn.execute(
         "ALTER TABLE chat_run_events ADD CONSTRAINT reject_event CHECK (false)"
     )
@@ -184,10 +184,10 @@ async def test_a_claim_check_cannot_read_evidence_from_a_later_frontier(database
     from vestry.attribution.run import AttributionRun
 
     conn, store = database
-    snapshot = await query_snapshot(n=2)
+    snapshot = await query_records(n=2)
     earlier = AttributionRun.open(
         run_id=snapshot.run_id, session_id=snapshot.session_id
-    ).freeze()
+    ).publish_records()
     await store.append_batch(
         run_id=snapshot.run_id,
         session_id=snapshot.session_id,
@@ -229,7 +229,7 @@ async def test_record_and_event_writers_share_lifecycle_lock_order(database):
     from vestry.infrastructure.runtime_store.attribution_records import append_snapshot
 
     conn, store = database
-    snapshot = await query_snapshot(n=2)
+    snapshot = await query_records(n=2)
     other = await asyncpg.connect(os.environ["VESTRY_TEST_POSTGRES_DSN"])
     schema = await conn.fetchval("SELECT current_schema()")
     await other.execute(f"SET search_path TO {schema}")
@@ -333,7 +333,7 @@ async def test_committed_append_with_lost_ack_is_delivered_once(database):
 @pytest.mark.asyncio
 async def test_native_40000_rows_keep_complete_records_outside_the_event(database):
     conn, store = database
-    snapshot = await query_snapshot(n=40000)
+    snapshot = await query_records(n=40000)
     event = notification(snapshot)
     payload = store._event_payload(event)
     assert len(snapshot.evidence) == 200002

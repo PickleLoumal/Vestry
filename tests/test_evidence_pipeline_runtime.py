@@ -458,7 +458,7 @@ def _assert_pipeline_outcome(
         if isinstance(event, EvidenceFrontierUpdatedEvent)
     ]
     assert frontiers
-    assert len(frontiers[-1].snapshot.evidence) == 5
+    assert len(frontiers[-1].evidence_records.evidence) == 5
     assert frontiers[-1].proof_status == expected_proof_status
     assert all(event.frontier_version == event.sequence for event in frontiers)
     assert all(event.frontier_size == 5 for event in frontiers)
@@ -469,7 +469,7 @@ def _assert_pipeline_outcome(
     assert event_output["query_scope"]["as_of"] == FIXTURE_AS_OF
     assert "evidence" not in event_output
     assert {
-        item.display_value for item in frontiers[-1].snapshot.evidence
+        item.display_value for item in frontiers[-1].evidence_records.evidence
     } == DISPLAY_VALUES
 
     continuation = client.create_calls[1]["input"]
