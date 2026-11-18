@@ -70,19 +70,10 @@ def test_analysis_tools_expose_codex_unified_exec_protocol() -> None:
 
     validator = Draft202012Validator(exec_schema)
     validator.validate({"cmd": "pwd"})
-    validator.validate(
-        {
-            "artifacts": [
-                {
-                    "artifact_id": "plot",
-                    "relative_path": "plot.svg",
-                    "mime_type": "image/svg+xml",
-                }
-            ]
-        }
-    )
+    for obsolete in ({"artifacts": []}, {"cmd": "pwd", "artifacts": []}):
+        assert list(validator.iter_errors(obsolete))
     assert "values" not in exec_schema["properties"]
-    assert "AnalysisValue" not in exec_schema["$defs"]
+    assert "$defs" not in exec_schema
     assert list(validator.iter_errors({}))
     assert list(validator.iter_errors({"cmd": {"values": []}}))
     assert {
@@ -242,23 +233,17 @@ async def test_registered_command_failure_keeps_diagnostics_and_allows_repair(tm
         assert proof_tasks["repaired-command"].done()
         assert proof_tasks["repaired-command"].result().status == "available"
 
-        # A valid heredoc remains valid when a structured artifact recipe is
-        # supplied alongside cmd. Publication must not join the PY delimiter.
         published = await handlers["analysis_exec"](
             {
-                "cmd": (
-                    "python3 <<'PY'\n"
-                    "import os\nfrom pathlib import Path\n"
-                    "Path(os.environ['VESTRY_OUTPUTS_DIR'], 'sample.json')"
-                    ".write_text('{}')\nPY"
-                ),
-                "artifacts": [
-                    {
-                        "artifact_id": "synthetic",
-                        "relative_path": "sample.json",
-                        "mime_type": "application/json",
-                    }
-                ],
+                "cmd": """python3 <<'PYTHON'
+import os, json
+from pathlib import Path
+Path(os.environ['VESTRY_OUTPUTS_DIR'], 'sample.json').write_text('{}')
+Path(os.environ['VESTRY_RESULTS_PATH']).write_text(json.dumps({"artifacts": [
+    {"artifact_id": "synthetic", "relative_path": "sample.json",
+     "mime_type": "application/json"}
+]}))
+PYTHON"""
             },
             call_id="heredoc-artifact",
         )
@@ -449,17 +434,12 @@ def test_structured_results_preserve_the_programs_selected_stdout():
     assert projector(source)["diagnostics"]["stdout"] == source["stdout"]
 
 
-def test_analysis_reference_uses_the_same_write_mode_as_execution():
-    from vestry.orchestrator.tool_pool import ToolPoolRequest
-
+def test_code_tool_provides_compact_instructions_for_installed_sdk():
     tool = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)[0]
-    manual = tool.render_description(ToolPoolRequest(unlimited=False))
-    unlimited = tool.render_description(ToolPoolRequest(unlimited=True))
-    assert "def query(" in manual
-    assert "def write(" not in manual
-    assert "class MutationProgram" not in manual
-    assert "def write(" in unlimited
-    assert "class MutationProgram" in unlimited
+    description = tool.render_description(None)
+    assert "cell.value" in description
+    assert "inspect.getsource" in description
+    assert len(description.encode()) < 2048
 
 
 @pytest.mark.parametrize("status", ["running", "succeeded", "failed"])
