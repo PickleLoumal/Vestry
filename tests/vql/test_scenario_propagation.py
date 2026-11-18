@@ -152,7 +152,7 @@ async def test_unit_conversion_retains_the_source_role_without_inventing_a_scena
             replace(relation, extractors=(extract,))
             if relation is original
             else relation
-            for relation in service.catalog._relations.values()
+            for relation in service.catalog
         ]
     )
     runtime = NativeRuntime(service)

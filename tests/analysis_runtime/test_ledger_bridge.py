@@ -265,22 +265,29 @@ async def test_code_reuses_owned_result_before_tool_receipt_without_another_read
 async def test_native_catalog_describes_executable_contracts_without_financial_reads(
     writable,
 ):
-    from vestry.application.services.vql import build_catalog
-    from vestry.application.services.vql_commands import build_command_executor
-    from vestry.vql.catalog import describe_catalog
+    from vestry.presentation.dependencies.providers import (
+        get_analysis_workspace_service,
+    )
 
-    catalog = build_catalog(None)
-    commands = build_command_executor(None).commands.values()
     bridge = LedgerExecutionBridge(
         domain_write=object() if writable else None,
-        domain_catalog=lambda *, writable, **kwargs: describe_catalog(  # noqa: ARG005
-            catalog, commands if writable else (), **kwargs
-        ),
+        domain_catalog=get_analysis_workspace_service()._domain_catalog,
     )
     index = await exchange(bridge, {"operation": "vql_catalog"})
     assert index["protocol"] == "vql/1"
+    unknown = await exchange(
+        bridge, {"operation": "vql_catalog", "domain": "subscriptions"}
+    )
+    domains = {
+        op["domain"]
+        for op in (*index["relations"].values(), *index["commands"].values())
+    }
+    assert unknown["error"]["message"] == (
+        "Unknown VQL domain 'subscriptions'. Available domains: "
+        + ", ".join(sorted(domains))
+    )
     if not writable:
-        assert index["commands"] == {}
+        assert "account.insert" not in index["commands"]
         assert index["relations"]
         for domain, action in [("subscription", "change"), ("transaction", "insert")]:
             described = await exchange(
@@ -291,10 +298,10 @@ async def test_native_catalog_describes_executable_contracts_without_financial_r
                     "action": action,
                 },
             )
-            assert (
-                described["error"]["message"]
-                == f"Unknown VQL command: {domain}.{action}"
-            )
+            command = described["commands"][f"{domain}.{action}"]
+            assert command["execution"] == "proposal"
+            assert command["tool"] == "vql_propose"
+            assert command["parameters"]["properties"]
             rejected = await exchange(
                 bridge,
                 {

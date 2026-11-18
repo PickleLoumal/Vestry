@@ -82,7 +82,7 @@ def nullable_service(*, population, dynamic, operation):
             )
             if r is original
             else r
-            for r in service.catalog._relations.values()
+            for r in service.catalog
         ]
     )
     return service

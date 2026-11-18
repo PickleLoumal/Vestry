@@ -111,10 +111,10 @@ class RuntimeResult(TypedDict):
 
 
 class RuntimeOperation(TypedDict):
-    """An executable operation's argument schema and result field definitions."""
+    """An operation index entry, with the full contract for an exact selection."""
 
     domain: str
-    parameters: dict[str, Any]
+    parameters: NotRequired[dict[str, Any]]
     """JSON Schema: properties maps argument names to schemas; required lists
     mandatory arguments. Local $defs resolve references within this document.
     """
@@ -135,9 +135,9 @@ class RuntimeOperation(TypedDict):
 
 
 class RuntimeCatalog(TypedDict):
-    """Complete operations keyed by domain.view or domain.action.
+    """Operations keyed by domain.view or domain.action.
 
-    Selectors filter the same qualified keys without introducing nested mappings.
+    Select a view or action for its parameters and result fields.
     """
 
     protocol: Literal["vql/1"]

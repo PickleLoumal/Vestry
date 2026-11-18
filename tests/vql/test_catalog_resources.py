@@ -41,7 +41,7 @@ def references(node):
 def test_all_native_contract_components_are_resolvable(catalog):
     relations, commands = catalog
     operations = [
-        *({"domain": r.domain, "view": r.view} for r in relations._relations.values()),
+        *({"domain": r.domain, "view": r.view} for r in relations),
         *({"domain": c.domain, "action": c.action} for c in commands),
     ]
     for operation in operations:
@@ -67,6 +67,36 @@ def test_proposal_schema_resolves_write_and_parameter_definitions_at_root(catalo
             target = target[component.replace("~1", "/").replace("~0", "~")]
     assert "Identifier" in document["$defs"]
     assert "SourceAddress" in document["$defs"]
+
+
+def test_shared_proposal_envelope_keeps_command_specific_validation():
+    from vestry.application.services.ledger_commands.approval_catalog import (
+        PROPOSAL_COMMANDS,
+    )
+
+    validator = Draft202012Validator(command_schema(PROPOSAL_COMMANDS))
+    row = {
+        "type": "expense",
+        "amount": "10.00",
+        "description": "Fixture",
+        "date": "2026-11-17",
+        "source_account_id": "fixture-account",
+    }
+    command = {
+        "domain": "transaction",
+        "action": "insert",
+        "parameters": {"rows": [row]},
+        "bindings": {"/rows/0/amount": "fixture-field-reference"},
+    }
+    validator.validate(command)
+    for invalid in (
+        {**command, "domain": "subscription"},
+        {**command, "unknown": True},
+        {key: value for key, value in command.items() if key != "parameters"},
+        {**command, "bindings": {"/rows/0/amount": 10}},
+        {**command, "parameters": {"rows": [{**row, "idempotency_key": "external"}]}},
+    ):
+        assert not validator.is_valid(invalid), invalid
 
 
 def test_standard_json_schema_decodes_query_without_external_discovery():
@@ -234,19 +264,19 @@ def test_index_is_complete_and_selection_retains_the_same_operation_path(catalog
     assert "transaction.classification_unresolved" in index["relations"]
     assert "subscription.default" in index["relations"]
     assert set(index) == {"protocol", "relations", "commands"}
-    # Indexing and selecting an operation return the same executable contract.
-    for relation in catalog[0]._relations.values():
-        entry = index["relations"][f"{relation.domain}.{relation.view}"]
-        assert entry == relation.describe()
+    # Discovery can enumerate every operation without constructing a field schema.
+    for relation in catalog[0]:
+        assert index["relations"][f"{relation.domain}.{relation.view}"] == {
+            "domain": relation.domain,
+            "view": relation.view,
+            "meaning": relation.meaning,
+        }
     for command in catalog[1]:
-        entry = index["commands"][f"{command.domain}.{command.action}"]
-        assert entry == command.describe()
-    assert index["relations"]["budget.default"]["parameters"]["required"] == []
-    assert index["relations"]["goal.health_factors"]["parameters"]["required"] == [
-        "goal_ids",
-        "start_date",
-        "end_date",
-    ]
+        assert index["commands"][f"{command.domain}.{command.action}"] == {
+            "domain": command.domain,
+            "action": command.action,
+            "meaning": command.meaning,
+        }
     selected = describe_catalog(*catalog, domain="transaction")
     assert set(selected) == set(index)
     assert {entry["domain"] for entry in selected["relations"].values()} == {
@@ -254,7 +284,6 @@ def test_index_is_complete_and_selection_retains_the_same_operation_path(catalog
     }
     entry = selected["relations"]["transaction.classification_unresolved"]
     assert entry == index["relations"]["transaction.classification_unresolved"]
-    assert entry["parameters"]["required"] == ["items_artifact"]
     assert (
         entry["meaning"]
         == catalog[0].resolve("transaction", "classification_unresolved").meaning
@@ -262,7 +291,7 @@ def test_index_is_complete_and_selection_retains_the_same_operation_path(catalog
     parameters = describe_catalog(
         *catalog, domain="transaction", view="classification_unresolved"
     )["relations"]["transaction.classification_unresolved"]["parameters"]
-    assert parameters == entry["parameters"]
+    assert parameters["required"] == ["items_artifact"]
     assert "$defs" not in index
 
 
@@ -270,12 +299,12 @@ def test_union_commands_describe_wire_parameters_not_pydantic_root(catalog):
     domain = describe_catalog(*catalog, domain="goal")
     for action in ("define", "funding", "transfer"):
         operation = domain["commands"][f"goal.{action}"]
-        assert "root" not in operation["parameters"].get("properties", {})
+        assert "parameters" not in operation
         schema = describe_catalog(*catalog, domain="goal", action=action)["commands"][
             f"goal.{action}"
         ]["parameters"]
         assert schema["oneOf"]
-        assert schema == operation["parameters"]
+        assert "root" not in schema.get("properties", {})
         assert all(
             branch["$ref"].split("/")[-1] in schema["$defs"]
             for branch in schema["oneOf"]
@@ -296,7 +325,7 @@ def test_every_discovered_operation_resolves_one_complete_local_contract(catalog
                 assert set(selected) == set(document)
                 assert set(selected[kind]) == {name}
                 operation = selected[kind][name]
-                assert operation == entry
+                assert {key: operation[key] for key in entry} == entry
                 assert operation["columns"]
                 schema = operation["parameters"]
                 # Nested models/enums resolve without fetching another resource.

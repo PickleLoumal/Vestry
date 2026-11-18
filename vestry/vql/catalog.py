@@ -215,8 +215,8 @@ class Catalog:
                 f"Unknown VQL relation: {domain}.{view}; {choices}"
             ) from exc
 
-    def describe(self):
-        return [relation.describe() for relation in self._relations.values()]
+    def __iter__(self):
+        return iter(self._relations.values())
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -260,23 +260,26 @@ def command_schema(commands):
     """Use the same typed domain catalog for direct and proposal transports."""
     from vestry.vql.contracts import Write
 
+    envelope = Write.model_json_schema()
+    # The closed envelope declares the name; the selected variant defines its type.
+    envelope["properties"]["parameters"] = {}
+    definitions = envelope.setdefault("$defs", {})
     variants = []
-    definitions = {}
     for command in commands:
         parameters = command.parameters.model_json_schema()
         definitions.update(parameters.pop("$defs", {}))
-        shape = Write.model_json_schema()
-        definitions.update(shape.pop("$defs", {}))
-        shape["properties"].update(
+        variants.append(
             {
-                "domain": {"type": "string", "const": command.domain},
-                "action": {"type": "string", "const": command.action},
-                "parameters": parameters,
+                "description": command.meaning,
+                "properties": {
+                    "domain": {"const": command.domain},
+                    "action": {"const": command.action},
+                    "parameters": parameters,
+                },
             }
         )
-        shape["description"] = command.meaning
-        variants.append(shape)
-    return {"type": "object", "anyOf": variants, "$defs": definitions}
+    envelope["anyOf"] = variants
+    return _schema_without_titles(envelope)
 
 
 def describe_catalog(
@@ -293,31 +296,40 @@ def describe_catalog(
     if view is not None and action is not None:
         raise ValueError("Select a read view or a write action")
 
-    relations = tuple(
-        relation
-        for relation in catalog._relations.values()
-        if domain is None or relation.domain == domain
-    )
-    commands = tuple(
-        command for command in commands if domain is None or command.domain == domain
-    )
-    if view is not None:
-        relations, commands = (catalog.resolve(domain, view),), ()
-    if action is not None:
-        commands = tuple(command for command in commands if command.action == action)
-        if not commands:
-            raise ValueError(f"Unknown VQL command: {domain}.{action}")
-        relations = ()
-
     result = {"protocol": "vql/1", "relations": {}, "commands": {}}
+    if view is not None:
+        result["relations"][f"{domain}.{view}"] = catalog.resolve(
+            domain, view
+        ).describe()
+        return result
+    if action is not None:
+        for command in commands:
+            if (command.domain, command.action) == (domain, action):
+                result["commands"][f"{domain}.{action}"] = command.describe()
+                return result
+        raise ValueError(f"Unknown VQL command: {domain}.{action}")
+
+    domains = set()
     for kind, operations, selector in (
-        ("relations", relations, "view"),
+        ("relations", catalog, "view"),
         ("commands", commands, "action"),
     ):
         for operation in operations:
-            result[kind][
-                f"{operation.domain}.{getattr(operation, selector)}"
-            ] = operation.describe()
+            if domain is not None:
+                domains.add(operation.domain)
+                if operation.domain != domain:
+                    continue
+            name = getattr(operation, selector)
+            result[kind][f"{operation.domain}.{name}"] = {
+                "domain": operation.domain,
+                selector: name,
+                "meaning": operation.meaning,
+            }
+    if domain is not None and domain not in domains:
+        raise ValueError(
+            f"Unknown VQL domain {domain!r}. "
+            f"Available domains: {', '.join(sorted(domains))}"
+        )
     return result
 
 

@@ -735,10 +735,7 @@ async def test_currency_conversion_uses_canonical_path_and_replays_every_rate_le
         return data
 
     service.catalog = Catalog(
-        [
-            replace(r, execute=read) if r is relation else r
-            for r in service.catalog._relations.values()
-        ]
+        [replace(r, execute=read) if r is relation else r for r in service.catalog]
     )
     bundle = await service.execute(plan())
     rate = resolve_rate_from_snapshot(

@@ -143,7 +143,7 @@ async def test_selected_currency_composes_with_converted_currency(
             )
             if relation is original
             else relation
-            for relation in service.catalog._relations.values()
+            for relation in service.catalog
         ]
     )
     selector = "transaction_id" if selected in {"t0", "t1"} else "currency"
