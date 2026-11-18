@@ -7512,4 +7512,22 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.5.27',
+    'November 18, 2026',
+    ['Chat', 'Memory', 'Budgets', 'Credit cards'],
+    'Edit earlier messages in place and track statement payments consistently',
+    'Edit an earlier message and continue in the same conversation. Budget views and Chat now use the same spending forecast, and credit-card payment progress follows the selected statement across views.',
+    [
+      group('Highlights', [
+        item('Continue from an earlier message', 'Editing restores the message to the composer in the same conversation. Open a side conversation when you want to keep both paths.'),
+        item('See scheduled spending in forecasts', 'Budget forecasts include upcoming subscriptions and installments. Category forecasts add up to the total, and the budget view and Chat use the same rules for excluded transactions.'),
+        item('See what remains to pay', 'The sidebar, statement detail and payment dialog use the same statement payment figures. An installment conversion credit in a later cycle no longer inflates the payment percentage for an earlier statement.'),
+      ]),
+      group('Fixed', [
+        item('Get a result when updating memory', 'An explicit request to organize memory waits for the update and reports its outcome.'),
+        item('Keep long conversations moving', 'Automatic compaction uses the available space in the outgoing model request. Large queries can publish references to their evidence without putting every value in one chat event.'),
+      ]),
+    ]
+  ),
 ]
