@@ -289,7 +289,7 @@ async def connect(endpoint, thread, *, after_seq=0):
     return ws, replay
 
 
-async def start(ws, thread, query, *, model="glm-5.2"):
+async def start(ws, thread, query, *, model="glm-5.2", wait_for_publication=False):
     await ws.send(
         json.dumps(
             {
@@ -306,7 +306,19 @@ async def start(ws, thread, query, *, model="glm-5.2"):
         )
     )
     events = await receive(ws, lambda e: e.get("id") == "start")
-    return events[-1]["result"]["turn"]["id"]
+    turn_id = events[-1]["result"]["turn"]["id"]
+    if wait_for_publication:
+        # The RPC acknowledges admission. Replay can see the turn only after
+        # its sequenced start, which can arrive either side of the RPC reply.
+        def published(event):
+            return (
+                event.get("method") == "turn/started"
+                and event["params"]["turn"]["id"] == turn_id
+            )
+
+        if not any(published(event) for event in events):
+            await receive(ws, published)
+    return turn_id
 
 
 async def terminal(ws):
@@ -466,7 +478,10 @@ async def test_ws_active_fork_restores_committed_frontier_without_changing_sourc
         )
         assert session_state["activeTurnId"] is None
         child_turn = await start(
-            child, fork["id"], "Continue without another balance read."
+            child,
+            fork["id"],
+            "Continue without another balance read.",
+            wait_for_publication=True,
         )
         await asyncio.wait_for(endpoint.client.entered.wait(), 20)
         snapshot = await endpoint.control.replay_snapshot(
