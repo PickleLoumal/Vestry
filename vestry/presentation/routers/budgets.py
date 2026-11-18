@@ -10,14 +10,16 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
 from vestry.application.services.budget_plan import (
     BudgetHistoryReadResult,
     BudgetPlanAvailable,
     BudgetPlanReadResult,
     BudgetPlanService,
+    SpendingForecastReadResult,
 )
+from vestry.application.services.ledger_read_context import ledger_read_context
 from vestry.presentation.dependencies.ledger import BudgetRepositoryDep
 from vestry.presentation.schemas.budgets import (
     BudgetComparisonResponse,
@@ -30,6 +32,11 @@ from vestry.presentation.schemas.budgets import (
 from vestry.presentation.schemas.financial_wire import financial_wire_type
 
 router = APIRouter()
+
+
+async def budget_read_context():
+    async with ledger_read_context():
+        yield
 
 
 @router.get("", response_model=BudgetListResponse)
@@ -73,7 +80,8 @@ async def upsert_budget(
 
 @router.get(
     "/plan",
-    response_model=financial_wire_type(BudgetPlanReadResult),
+    response_model=financial_wire_type(BudgetPlanReadResult, include_provenance=False),
+    dependencies=[Depends(budget_read_context)],
 )
 async def get_budget_plan(
     repo: BudgetRepositoryDep,
@@ -105,8 +113,30 @@ async def get_budget_plan(
 
 
 @router.get(
+    "/forecast",
+    response_model=financial_wire_type(
+        SpendingForecastReadResult, include_provenance=False
+    ),
+    dependencies=[Depends(budget_read_context)],
+)
+async def get_spending_forecast(
+    repo: BudgetRepositoryDep,
+    as_of_date: date = Query(...),
+    account_id: str | None = Query(None),
+):
+    try:
+        return await BudgetPlanService(repo).get_forecast(
+            as_of_date=as_of_date, account_id=account_id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get(
     "/plan/history",
-    response_model=financial_wire_type(BudgetHistoryReadResult),
+    response_model=financial_wire_type(
+        BudgetHistoryReadResult, include_provenance=False
+    ),
 )
 async def get_budget_history(
     repo: BudgetRepositoryDep,
@@ -144,7 +174,7 @@ async def get_budget_history(
 
 @router.put(
     "/plan",
-    response_model=financial_wire_type(BudgetPlanAvailable),
+    response_model=financial_wire_type(BudgetPlanAvailable, include_provenance=False),
 )
 async def save_budget_plan(
     request: BudgetPlanSaveRequest,

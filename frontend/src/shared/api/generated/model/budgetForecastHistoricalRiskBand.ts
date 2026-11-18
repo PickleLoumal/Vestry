@@ -6,11 +6,11 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type BudgetPlanPaceHistoricalRiskBand =
-  | (typeof BudgetPlanPaceHistoricalRiskBand)[keyof typeof BudgetPlanPaceHistoricalRiskBand]
+export type BudgetForecastHistoricalRiskBand =
+  | (typeof BudgetForecastHistoricalRiskBand)[keyof typeof BudgetForecastHistoricalRiskBand]
   | null
 
-export const BudgetPlanPaceHistoricalRiskBand = {
+export const BudgetForecastHistoricalRiskBand = {
   low: 'low',
   watch: 'watch',
   high: 'high',

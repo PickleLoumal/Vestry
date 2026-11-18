@@ -2896,23 +2896,23 @@ def extract_merchant_spending_summary_evidence(
     return _materialize_observations(rows)
 
 
-def _append_budget_pace_evidence(
-    rows, pace, *, prefix, currency, month, entity_scope, common_metadata
+def _append_budget_forecast_evidence(
+    rows, forecast, *, prefix, currency, month, entity_scope, common_metadata
 ):
     """Bind a calculator output once, at any budget scope, with its same inputs."""
-    from vestry.ledger.budget_pace import BudgetPaceCalculator
+    from vestry.ledger.budget_forecast import FORECAST_OUTPUT_UNITS
 
     def locator(field):
         return f"{prefix}/{field}"
 
-    calculation = pace.get("calculation")
+    calculation = forecast.get("calculation")
     if calculation:
         rows.append(
             {
                 "source": "ledger",
                 "kind": "context",
-                "label": "Budget pace calculation inputs",
-                "display_value": "Captured budget pace inputs",
+                "label": "Budget forecast calculation inputs",
+                "display_value": "Captured budget forecast inputs",
                 "locator": locator("calculation"),
                 "structured": calculation,
                 "metadata": common_metadata,
@@ -2922,23 +2922,23 @@ def _append_budget_pace_evidence(
         "expected_amount": "Expected spend to date",
         "projected_month_end_amount": "Projected month-end spend",
         "projected_remaining_spend": "Projected remaining spend",
-        "eta_date": "Projected budget exhaustion date",
-        "expected_pct": "Expected budget pace",
-        "actual_pct": "Actual budget pace",
-        "delta_pct": "Budget pace variance",
+        "exhaustion_date": "Projected budget exhaustion date",
+        "expected_pct": "Expected budget forecast",
+        "actual_pct": "Actual budget forecast",
+        "delta_pct": "Budget forecast variance",
         "historical_risk_pct": "Budget exhaustion risk",
     }
-    for key, unit in BudgetPaceCalculator.output_units.items():
-        if key not in pace:
+    for key, unit in FORECAST_OUTPUT_UNITS.items():
+        if key not in forecast:
             continue
-        value = pace[key]
+        value = forecast[key]
         common = {
             "label": labels.get(key, key.replace("_", " ").title()),
             "locator": locator(key),
             "source": "calc",
             "kind": "derived" if calculation else "observation",
-            "calculation_method": "Canonical budget pace projection",
-            "group": "budget_plan_pace",
+            "calculation_method": "Canonical budget forecast projection",
+            "group": "budget_plan_forecast",
             "metadata": {**(common_metadata or {}), "metric_type": key},
             "temporal_scope": month or None,
             "entity_scope": entity_scope,
@@ -3208,19 +3208,19 @@ def extract_budget_plan_evidence(
             },
         )
 
-    pace = payload.get("pace")
-    if isinstance(pace, dict):
-        _append_budget_pace_evidence(
+    forecast = payload.get("forecast")
+    if isinstance(forecast, dict):
+        _append_budget_forecast_evidence(
             rows,
-            pace,
-            prefix=locator("pace"),
+            forecast,
+            prefix=locator("forecast"),
             currency=currency,
             month=month,
             entity_scope="budget_plan",
             common_metadata=common_metadata,
         )
 
-        projected = _coerce_decimal(pace.get("projected_month_end_amount"))
+        projected = _coerce_decimal(forecast.get("projected_month_end_amount"))
         budget = _coerce_decimal(payload.get("total_amount"))
         if projected is not None and budget is not None and projected > budget:
             overspend = projected - budget
@@ -3231,9 +3231,9 @@ def extract_budget_plan_evidence(
                 display_value=_fmt_currency(overspend, currency),
                 unit="currency",
                 currency=currency,
-                locator=locator("pace/projected_overspend_amount"),
+                locator=locator("forecast/projected_overspend_amount"),
                 calculation_method="Projected month-end spend - monthly budget",
-                group="budget_plan_pace",
+                group="budget_plan_forecast",
                 source="calc",
                 kind="derived",
                 metadata=metric_metadata("projected_overspend_amount"),
@@ -3244,7 +3244,7 @@ def extract_budget_plan_evidence(
                     "expression": "x0 - x1",
                     "evaluator_version": "decimal-expression-v1",
                     "inputs": (
-                        {"locator": locator("pace/projected_month_end_amount")},
+                        {"locator": locator("forecast/projected_month_end_amount")},
                         {"locator": locator("total_amount")},
                     ),
                 },
@@ -3403,12 +3403,11 @@ def extract_budget_plan_evidence(
                 )
 
             forecast = item.get("forecast") or {}
-            pace = forecast.get("pace")
-            if isinstance(pace, dict):
-                _append_budget_pace_evidence(
+            if isinstance(forecast, dict):
+                _append_budget_forecast_evidence(
                     rows,
-                    pace,
-                    prefix=f"{prefix}/forecast/pace",
+                    forecast,
+                    prefix=f"{prefix}/forecast",
                     currency=currency,
                     month=month,
                     entity_scope=entity_scope,
@@ -3520,6 +3519,62 @@ def extract_budget_plan_evidence(
 
     append_scoped_rows("categories", "category_name")
     append_scoped_rows("tags", "tag")
+    return _materialize_observations(rows)
+
+
+def extract_spending_forecast_evidence(payload):
+    rows = []
+    for index, item in enumerate(payload["items"]):
+        prefix = f"/items/{index}"
+        calculation = item.get("calculation")
+        metadata = {
+            "ledger_id": payload["query_scope"]["ledger_id"],
+            "scope_payload": payload["query_scope"],
+        }
+        if calculation:
+            rows.append(
+                {
+                    "source": "ledger",
+                    "kind": "context",
+                    "label": "Spending forecast inputs",
+                    "display_value": "Captured spending forecast inputs",
+                    "locator": f"{prefix}/calculation",
+                    "structured": calculation,
+                    "metadata": metadata,
+                }
+            )
+        for field, output in (
+            ("actual_spend", "spent"),
+            ("forecast_total_spend", "projected_month_end_amount"),
+            ("forecast_remaining_spend", "projected_remaining_spend"),
+            ("comparable_spend", None),
+        ):
+            value = item.get(field)
+            if value is None:
+                continue
+            _add_scalar_evidence(
+                rows,
+                source="calc" if calculation and output else "ledger",
+                kind="derived" if calculation and output else "observation",
+                label=f"{item['name']} {item['month']} {field}",
+                locator=f"{prefix}/{field}",
+                value=Decimal(str(value)),
+                display_value=_fmt_currency(value, item["currency"]),
+                unit="currency",
+                currency=item["currency"],
+                temporal_scope=item["month"],
+                entity_scope=f"{item['scope']}:{item['identity']}",
+                measure="cash_flow_amount",
+                metadata=metadata,
+                calculation_method="Canonical dated spending forecast",
+                group="spending_forecast",
+                derivation=DomainFunctionDerivationDraft(
+                    inputs=(EvidenceDerivationInput(locator=f"{prefix}/calculation"),),
+                    output_path=output,
+                )
+                if calculation and output
+                else None,
+            )
     return _materialize_observations(rows)
 
 

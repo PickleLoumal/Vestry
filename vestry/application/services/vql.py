@@ -22,6 +22,7 @@ from vestry.application.services.budget_plan import (
     BudgetPlanLeafAllocation,
     BudgetPlanService,
     BudgetPlanTagItem,
+    SpendingForecastRecord,
 )
 from vestry.application.services.goal_assessment import GoalAssessmentService
 from vestry.application.services.ledger_read_contract import (
@@ -61,7 +62,7 @@ from vestry.vql.native_plan import NativeSource
 
 
 def build_domain_engine(market_data_provider, workspace=None):
-    from vestry.application.services.vql_context import ledger_read_context
+    from vestry.application.services.ledger_read_context import ledger_read_context
     from vestry.vql.engine import DomainQueryEngine
 
     return DomainQueryEngine(
@@ -164,6 +165,26 @@ def build_catalog(market_data_provider, workspace=None):
 
     async def budget(args):
         return (await budget_read(args)).model_dump(mode="python")
+
+    async def spending_forecast(args):
+        result = await BudgetPlanService(
+            LedgerBudgetRepository(market_data_provider=market_data_provider)
+        ).get_forecast(as_of_date=args.as_of, account_id=args.account_id)
+        payload = result.model_dump(mode="python")
+        return {
+            "query_scope": payload["query_scope"],
+            "items": [
+                {
+                    **point,
+                    "scope": series["scope"],
+                    "identity": series["identity"] or "",
+                    "name": series["name"],
+                    "currency": payload["currency"],
+                }
+                for series in payload["series"]
+                for point in series["points"]
+            ],
+        }
 
     async def budget_definition(args):
         return (
@@ -748,6 +769,26 @@ def build_catalog(market_data_provider, workspace=None):
             if path
             else (),
         )
+    relation(
+        "budget",
+        "forecast",
+        "budget.forecast",
+        p.SpendingForecast,
+        spending_forecast,
+        provenance.extract_spending_forecast_evidence,
+        "items",
+        "scope identity month",
+        SpendingForecastRecord,
+        "",
+        "scope identity month actual_spend forecast_total_spend "
+        "forecast_remaining_spend currency",
+        "Canonical recorded spending and dated forecasts shared with the UI. "
+        "Six completed months, current month and five future months. "
+        "Category plus other scopes sum to total; tag and category scopes overlap. "
+        "Budget exclusion applies unless account_id selects "
+        "the account spending policy. "
+        "Forecast amounts are estimates, not booked transactions or amounts due.",
+    )
     relations.append(budget_history_relation(market_data_provider))
     from vestry.application.services.vql_goals import (
         goal_definition_relation,

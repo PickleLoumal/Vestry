@@ -1,16 +1,19 @@
-"""Budget pace projection with plan-aware historical trajectories."""
+"""Immutable replay semantics for published v1 financial proofs."""
 
 from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Any, ClassVar
 
-from vestry.ledger.budget_plan_progress import budget_plan_progress
+from pydantic import validate_call
+
 from vestry.ledger.currencies import quantize_currency_amount
+from vestry.ledger.spending_curve import spending_curve
+from vestry.ledger.spending_forecast import SpendingHistoryMonth
 
 BUDGET_PACE_TOLERANCE_PCT = Decimal("2")
 BUDGET_HISTORY_WINDOW_MONTHS = 6
@@ -20,48 +23,12 @@ BUDGET_HISTORY_RECENCY_TAU_MONTHS = 3.0
 
 
 @dataclass(frozen=True)
-class BudgetHistoryMonth:
-    """One complete historical month represented as daily spend buckets."""
-
-    month_start: date
-    daily_total_spend: tuple[Decimal, ...]
-    daily_fixed_spend: tuple[Decimal, ...]
-    categories: dict[str, BudgetHistoryMonth] = field(default_factory=dict)
-    tags: dict[str, BudgetHistoryMonth] = field(default_factory=dict)
-
-    def __post_init__(self) -> None:
-        if not self.daily_total_spend:
-            raise ValueError("daily_total_spend must contain at least one day")
-        if len(self.daily_total_spend) != len(self.daily_fixed_spend):
-            raise ValueError("historical total and fixed series must have equal length")
-
-    @property
-    def day_count(self) -> int:
-        return len(self.daily_total_spend)
-
-    @property
-    def total_spend(self) -> Decimal:
-        return sum(self.daily_total_spend, Decimal("0"))
-
-    @property
-    def daily_variable_spend(self) -> tuple[Decimal, ...]:
-        return tuple(
-            total - fixed
-            for total, fixed in zip(
-                self.daily_total_spend,
-                self.daily_fixed_spend,
-                strict=True,
-            )
-        )
-
-
-@dataclass(frozen=True)
 class _WeightedHistoryMonth:
-    month: BudgetHistoryMonth
+    month: SpendingHistoryMonth
     weight: float
 
 
-class BudgetPaceCalculator:
+class _BudgetFormula:
     """Calculate current budget pace, projection, run-out risk, and headroom."""
 
     output_units: ClassVar[dict[str, str]] = {
@@ -109,7 +76,7 @@ class BudgetPaceCalculator:
         spent: Decimal,
         fixed_allowance: Decimal = Decimal("0"),
         fixed_spend: Decimal = Decimal("0"),
-        history: Sequence[BudgetHistoryMonth] = (),
+        history: Sequence[SpendingHistoryMonth] = (),
         daily_spend: Sequence[Decimal] | None = None,
         variable_daily_rate: Decimal | None = None,
         require_daily_rate: bool = False,
@@ -296,7 +263,7 @@ class BudgetPaceCalculator:
             else None
         )
 
-        progress = budget_plan_progress(
+        eta_date = spending_curve(
             period_start=period_start,
             period_end=period_end,
             as_of_date=as_of_date,
@@ -307,8 +274,7 @@ class BudgetPaceCalculator:
             currency=currency,
             commitments=commitments,
             variable_path=variable_path,
-        )
-        eta_date = progress["exhaustion_date"]
+        )["exhaustion_date"]
         if budget <= 0:
             eta_status = "no_budget"
         elif as_of_date < period_start:
@@ -332,7 +298,7 @@ class BudgetPaceCalculator:
             else "none"
         )
         historical_eta_date = eta_date if projection_method == "historical" else None
-        health = budget_health(
+        health = _health(
             budget=budget,
             spent=actual_spend,
             status=status,
@@ -341,7 +307,6 @@ class BudgetPaceCalculator:
         )
         return {
             "health": health,
-            "progress": progress,
             "status": status,
             "expected_amount": cls._money(expected_amount, currency),
             "expected_pct": cls._pct(expected_pct),
@@ -398,7 +363,7 @@ class BudgetPaceCalculator:
     @classmethod
     def _valid_history(
         cls,
-        history: Sequence[BudgetHistoryMonth],
+        history: Sequence[SpendingHistoryMonth],
         *,
         period_start: date,
     ) -> list[_WeightedHistoryMonth]:
@@ -569,7 +534,7 @@ class BudgetPaceCalculator:
     ) -> Decimal:
         if not daily_values:
             return Decimal("0")
-        clipped = BudgetPaceCalculator._clamp(fraction, 0.0, 1.0)
+        clipped = _BudgetFormula._clamp(fraction, 0.0, 1.0)
         scaled = clipped * len(daily_values)
         completed_days = min(math.floor(scaled), len(daily_values))
         cumulative = sum(daily_values[:completed_days], Decimal("0"))
@@ -596,7 +561,7 @@ class BudgetPaceCalculator:
     def _weighted_median[T: (float, Decimal)](
         values: Sequence[T], weights: Sequence[float]
     ) -> T:
-        return BudgetPaceCalculator._weighted_quantile(values, weights, 0.5)
+        return _BudgetFormula._weighted_quantile(values, weights, 0.5)
 
     @staticmethod
     def _weighted_quantile[T: (float, Decimal)](
@@ -622,7 +587,7 @@ class BudgetPaceCalculator:
             )
             return ordered[index]
         threshold = (
-            BudgetPaceCalculator._clamp(
+            _BudgetFormula._clamp(
                 quantile,
                 0.0,
                 1.0,
@@ -659,17 +624,7 @@ class BudgetPaceCalculator:
         return min(upper, max(lower, value))
 
 
-__all__ = [
-    "BUDGET_HISTORY_EXPECTED_SAMPLES",
-    "BUDGET_HISTORY_RISK_SAMPLES",
-    "BUDGET_HISTORY_WINDOW_MONTHS",
-    "BUDGET_PACE_TOLERANCE_PCT",
-    "BudgetHistoryMonth",
-    "BudgetPaceCalculator",
-]
-
-
-def budget_health(*, budget, spent, status, projected, risk_band):
+def _health(*, budget, spent, status, projected, risk_band):
     """One decision policy; pace deviation is not an exhaustion probability."""
     if budget <= 0:
         return "no_budget"
@@ -689,3 +644,141 @@ def budget_health(*, budget, spent, status, projected, risk_band):
     if projected is None:
         return "unknown"
     return "at_risk" if Decimal(str(projected)) >= budget else "on_track"
+
+
+@validate_call
+def _evaluate_captured_forecast(
+    *,
+    period_start: date,
+    period_end: date,
+    as_of_date: date,
+    allocated: Decimal,
+    spent: Decimal,
+    daily_spend: Sequence[Decimal] | None,
+    currency: str,
+    daily_fixed_spend: Sequence[Decimal] | None = None,
+    commitments: Sequence[dict[str, Any]] | None = (),
+    fixed_allowance: Decimal = Decimal(0),
+    history: Sequence[SpendingHistoryMonth] = (),
+) -> dict[str, Any]:
+    days = (period_end - period_start).days + 1
+    if days <= 0:
+        raise ValueError("budget forecast requires a nonempty period")
+    if not allocated.is_finite() or not spent.is_finite() or allocated < 0:
+        raise ValueError(
+            "budget forecast requires finite amounts and a nonnegative allocation"
+        )
+    state = (
+        "future"
+        if as_of_date < period_start
+        else "past"
+        if as_of_date > period_end
+        else "current"
+    )
+    observed = max(0, min(days, (as_of_date - period_start).days + 1))
+    completed = max(0, observed - 1) if state == "current" else observed
+    remaining_days = days - observed
+    valid_daily = daily_spend is not None and len(daily_spend) == observed
+    if valid_daily:
+        valid_daily = (
+            all(value.is_finite() for value in daily_spend)
+            and sum(daily_spend, Decimal(0)) == spent
+        )
+    daily = list(daily_spend) if valid_daily else None
+
+    fixed = (
+        list(daily_fixed_spend)
+        if daily_fixed_spend is not None
+        else [Decimal(0)] * observed
+    )
+    if len(fixed) != observed or any(not value.is_finite() for value in fixed):
+        raise ValueError("fixed daily spend must match the observed period")
+    unique: dict[str, dict[str, Any]] = {}
+    for item in commitments or ():
+        key = item["occurrence_key"]
+        if key in unique:
+            if unique[key] != item:
+                raise ValueError("conflicting budget commitment identity")
+            continue
+        if (
+            not period_start <= item["due_date"] <= period_end
+            or not item["amount"].is_finite()
+            or item["amount"] < 0
+        ):
+            raise ValueError("invalid budget commitment")
+        unique[key] = item
+    pending = (
+        sum((item["amount"] for item in unique.values()), Decimal(0))
+        if commitments is not None
+        else None
+    )
+    rate = None
+    if daily is not None and completed > 0:
+        rate = max(
+            Decimal(0),
+            sum((daily[i] - fixed[i] for i in range(completed)), Decimal(0))
+            / Decimal(completed),
+        )
+    pace = _BudgetFormula.calculate(
+        period_start=period_start,
+        period_end=period_end,
+        as_of_date=as_of_date,
+        currency=currency,
+        total_amount=allocated,
+        spent=spent,
+        fixed_allowance=fixed_allowance,
+        fixed_spend=sum(fixed, Decimal(0)),
+        fixed_pending=pending or Decimal(0),
+        history=history,
+        daily_spend=daily,
+        variable_daily_rate=rate,
+        require_daily_rate=True,
+        commitments=list(unique.values())
+        if state == "current" and remaining_days > 0
+        else (),
+    )
+    if pending is None and state == "current" and pace["health"] == "on_track":
+        # Missing schedule/FX evidence cannot certify a favorable outcome.
+        pace["health"] = "unknown"
+    return pace
+
+
+def _budget_pace(arguments):
+    return _BudgetFormula.calculate(
+        period_start=date.fromisoformat(arguments["period_start"]),
+        period_end=date.fromisoformat(arguments["period_end"]),
+        as_of_date=date.fromisoformat(arguments["as_of_date"]),
+        currency=arguments["currency"],
+        total_amount=Decimal(arguments["total_amount"]),
+        spent=Decimal(arguments["spent"]),
+        fixed_allowance=Decimal(arguments["fixed_allowance"]),
+        fixed_spend=Decimal(arguments["fixed_spend"]),
+        history=[
+            SpendingHistoryMonth(
+                month_start=date.fromisoformat(month["month_start"]),
+                daily_total_spend=tuple(map(Decimal, month["daily_total_spend"])),
+                daily_fixed_spend=tuple(map(Decimal, month["daily_fixed_spend"])),
+            )
+            for month in arguments["history"]
+        ],
+    )
+
+
+def _budget_forecast(arguments):
+    arguments = dict(arguments)
+    if arguments["commitments"] is not None:
+        arguments["commitments"] = [
+            {
+                **item,
+                "amount": Decimal(item["amount"]),
+                "due_date": date.fromisoformat(item["due_date"]),
+            }
+            for item in arguments["commitments"]
+        ]
+    return _evaluate_captured_forecast(**arguments)
+
+
+CAPTURED_FORMULAS = {
+    "budget-pace-v1": (_budget_pace, _BudgetFormula.output_units),
+    "budget-forecast-v1": (_budget_forecast, _BudgetFormula.output_units),
+}

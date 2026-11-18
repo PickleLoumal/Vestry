@@ -6,9 +6,9 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type BudgetPlanPaceHealth = (typeof BudgetPlanPaceHealth)[keyof typeof BudgetPlanPaceHealth]
+export type BudgetForecastHealth = (typeof BudgetForecastHealth)[keyof typeof BudgetForecastHealth]
 
-export const BudgetPlanPaceHealth = {
+export const BudgetForecastHealth = {
   on_track: 'on_track',
   watch: 'watch',
   at_risk: 'at_risk',
@@ -16,6 +16,5 @@ export const BudgetPlanPaceHealth = {
   exhausted: 'exhausted',
   unknown: 'unknown',
   complete: 'complete',
-  not_started: 'not_started',
   no_budget: 'no_budget',
 } as const

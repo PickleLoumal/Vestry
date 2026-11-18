@@ -6,11 +6,11 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type BudgetCategoryForecastPeriodState =
-  (typeof BudgetCategoryForecastPeriodState)[keyof typeof BudgetCategoryForecastPeriodState]
+export type SpendingForecastPointPeriodState =
+  (typeof SpendingForecastPointPeriodState)[keyof typeof SpendingForecastPointPeriodState]
 
-export const BudgetCategoryForecastPeriodState = {
+export const SpendingForecastPointPeriodState = {
+  complete: 'complete',
   current: 'current',
-  past: 'past',
   future: 'future',
 } as const

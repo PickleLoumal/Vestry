@@ -399,7 +399,7 @@ async def test_budget_domain_contract_keeps_exact_stored_amounts(card_case):
     result = await BudgetPlanService(repo).get_plan(month="2026-10", as_of_date=TODAY)
     assert result.total_amount == amount
     assert result.categories[0].allocated_amount == Decimal("1000.01")
-    assert isinstance(result.pace.expected_amount, Decimal)
+    assert isinstance(result.forecast.expected_amount, Decimal)
     assert result.model_dump(mode="json")["total_amount"] == str(amount)
 
 
@@ -509,7 +509,7 @@ async def test_http_keeps_numeric_budget_and_installment_views(card_case, monkey
         )
         assert response.status_code == 200, response.text
         assert response.json()["total_amount"] == 1000.01
-        assert isinstance(response.json()["pace"]["expected_amount"], (int, float))
+        assert isinstance(response.json()["forecast"]["expected_amount"], (int, float))
         response = await client.post(
             "/installments",
             json={

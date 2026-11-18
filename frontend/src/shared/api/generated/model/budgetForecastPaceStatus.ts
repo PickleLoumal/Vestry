@@ -6,9 +6,10 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type BudgetPlanPaceStatus = (typeof BudgetPlanPaceStatus)[keyof typeof BudgetPlanPaceStatus]
+export type BudgetForecastPaceStatus =
+  (typeof BudgetForecastPaceStatus)[keyof typeof BudgetForecastPaceStatus]
 
-export const BudgetPlanPaceStatus = {
+export const BudgetForecastPaceStatus = {
   on_pace: 'on_pace',
   reserve: 'reserve',
   deficit: 'deficit',

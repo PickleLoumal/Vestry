@@ -749,17 +749,19 @@ async def test_budget_derived_identity_preserves_forecast_uncertainty():
         "month": "2026-07",
         "currency": "HKD",
         "total_amount": 20000,
-        "pace": {"projected_month_end_amount": 28000},
+        "forecast": {"projected_month_end_amount": 28000},
         "query_scope": {"ledger_id": "L1", "as_of": "2026-07-22"},
     }
 
     observations = extract_budget_plan_evidence(source)
     # The source extractor owns a formula, not an extra field in the read model.
-    assert "projected_overspend_amount" not in source["pace"]
+    assert "projected_overspend_amount" not in source["forecast"]
     observed = next(o for o in observations if o.label == "Projected budget overspend")
-    assert observed.locator == "/budget-plan/2026-07/pace/projected_overspend_amount"
+    assert (
+        observed.locator == "/budget-plan/2026-07/forecast/projected_overspend_amount"
+    )
     assert [i.locator for i in observed.derivation.inputs] == [
-        "/budget-plan/2026-07/pace/projected_month_end_amount",
+        "/budget-plan/2026-07/forecast/projected_month_end_amount",
         "/budget-plan/2026-07/total_amount",
     ]
     # Direct evidence publication exercises the shared formula proof path even

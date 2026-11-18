@@ -51,49 +51,24 @@ def test_period_bounds_quarter_normalizes_case() -> None:
     assert end4 == date(2026, 12, 31)
 
 
-def test_budget_period_pacing_reallocates_underspend_to_remaining_days() -> None:
-    pacing = LedgerBudgetRepository._budget_period_pacing(
+def test_budget_plan_response_exposes_dynamic_daily_pacing_fields() -> None:
+    from vestry.ledger.budget_forecast import budget_scope_forecast
+
+    forecast = budget_scope_forecast(
         period_start=date(2026, 1, 1),
         period_end=date(2026, 1, 10),
-        total_amount=Decimal("3000"),
-        remaining=Decimal("2900"),
+        as_of_date=date(2026, 1, 2),
+        allocated=Decimal(3000),
         currency="HKD",
-        as_of=date(2026, 1, 2),
+        components=[
+            {
+                "daily_spend": [Decimal(50)] * 2,
+                "daily_recurring_spend": [Decimal(0)] * 2,
+                "history": [],
+                "commitments": [],
+            }
+        ],
     )
-
-    assert pacing["period_day_count"] == 10
-    assert pacing["elapsed_day_count"] == 1
-    assert pacing["remaining_day_count"] == 9
-    assert pacing["period_daily_budget_amount"] == 300.0
-    assert pacing["daily_budget_amount"] == Decimal("322.22")
-
-
-def test_budget_amount_pacing_uses_canonical_currency_rounding() -> None:
-    pacing = LedgerBudgetRepository._budget_amount_pacing(
-        total_amount=Decimal("1000"),
-        remaining=Decimal("-999.97"),
-        currency="HKD",
-        period_day_count=10,
-        remaining_day_count=2,
-    )
-
-    assert pacing["daily_budget_amount"] == Decimal("-499.99")
-
-
-def test_budget_amount_pacing_uses_four_decimal_currency_quantum() -> None:
-    pacing = LedgerBudgetRepository._budget_amount_pacing(
-        total_amount=Decimal("1.23456"),
-        remaining=Decimal("1.23456"),
-        currency="CLF",
-        period_day_count=2,
-        remaining_day_count=2,
-    )
-
-    assert pacing["period_daily_budget_amount"] == Decimal("0.6173")
-    assert pacing["daily_budget_amount"] == Decimal("0.6173")
-
-
-def test_budget_plan_response_exposes_dynamic_daily_pacing_fields() -> None:
     query_scope = {
         "ledger_id": "ledger-test",
         "entity_scope": "ledger:ledger-test",
@@ -121,6 +96,8 @@ def test_budget_plan_response_exposes_dynamic_daily_pacing_fields() -> None:
             "currency": "HKD",
             "allocated_amount": Decimal("3000.0"),
             "tag_allocated_amount": Decimal("0.0"),
+            "tag_unallocated_amount": Decimal("3000.0"),
+            "tag_unallocated_pct": 100.0,
             "unallocated_amount": Decimal("0.0"),
             "spent": Decimal("100.0"),
             "remaining": Decimal("2900.0"),
@@ -133,39 +110,11 @@ def test_budget_plan_response_exposes_dynamic_daily_pacing_fields() -> None:
             "remaining_day_count": 9,
             "period_daily_budget_amount": Decimal("300.0"),
             "daily_budget_amount": Decimal("322.22"),
-            "pace": {
-                "status": "reserve",
-                "expected_amount": Decimal("300.0"),
-                "expected_pct": 10.0,
-                "actual_pct": 3.33,
-                "delta_pct": -6.67,
-                "reserve_amount": Decimal("200.0"),
-                "deficit_amount": Decimal("0.0"),
-                "expected_basis": "planned",
-                "historical_blend_weight": 0.0,
-                "projected_month_end_amount": Decimal("300.0"),
-                "projected_remaining_spend": Decimal("200.0"),
-                "headroom_ratio": 14.5,
-                "eta_date": None,
-                "eta_status": "lasts_until_month_end",
-                "eta_basis": "current_rate",
-                "projection_method": "current_rate",
-                "historical_risk_pct": None,
-                "historical_risk_band": None,
-                "historical_sample_count": 0,
-                "historical_expected_sample_count": 0,
-                "historical_expected_required_sample_count": 3,
-                "historical_required_sample_count": 5,
-                "historical_effective_sample_count": 0.0,
-                "historical_window_months": 6,
-                "historical_projected_p25_amount": None,
-                "historical_projected_p50_amount": None,
-                "historical_projected_p75_amount": None,
-                "historical_eta_date": None,
-                "historical_unavailable_reason": "insufficient_history",
-            },
+            "forecast": forecast,
+            "other_spending_forecast": forecast,
             "categories": [
                 {
+                    "forecast": forecast,
                     "category_id": "cat-food",
                     "category_name": "Food",
                     "allocated_amount": Decimal("3000.0"),
@@ -185,8 +134,8 @@ def test_budget_plan_response_exposes_dynamic_daily_pacing_fields() -> None:
 
     assert response.remaining_day_count == 9
     assert response.daily_budget_amount == Decimal("322.22")
-    assert response.pace.status == "reserve"
-    assert response.pace.historical_unavailable_reason == "insufficient_history"
+    assert response.forecast.pace_status == "reserve"
+    assert response.forecast.historical_unavailable_reason == "insufficient_history"
     assert response.categories[0].daily_budget_amount == Decimal("322.22")
 
 
@@ -276,7 +225,7 @@ async def test_assume_total_backfills_budget_and_returns_real_spending(
             ]
         ),
     )
-    monkeypatch.setattr(repo, "_budget_pace_history", _pace_history)
+    monkeypatch.setattr(repo, "_spending_history", _pace_history)
     monkeypatch.setattr(
         "vestry.ledger.repositories.budget.LedgerAnalyticsRepository.load_posted_flow_rows",
         AsyncMock(return_value=[]),
@@ -422,7 +371,7 @@ async def test_budget_history_reads_lightweight_points_in_one_session(
     )
     monkeypatch.setattr(
         repo,
-        "_budget_pace_history",
+        "_spending_history",
         AsyncMock(side_effect=AssertionError("history must not build pace history")),
     )
     monkeypatch.setattr(
@@ -527,7 +476,7 @@ async def test_save_plan_rejects_zero_before_opening_a_database_session() -> Non
 
 
 @pytest.mark.asyncio
-async def test_budget_pace_history_builds_daily_fixed_and_variable_series(
+async def test_spending_history_builds_daily_fixed_and_variable_series(
     monkeypatch,
 ) -> None:
     flow_rows_mock = AsyncMock(
@@ -552,20 +501,21 @@ async def test_budget_pace_history_builds_daily_fixed_and_variable_series(
     repo = LedgerBudgetRepository(
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
     )
-    history = await repo._budget_pace_history(
+    history = await repo._spending_history(
         session=object(),
         ledger_id=uuid4(),
         base_currency="HKD",
-        month="2026-01",
         as_of_date=date(2026, 1, 11),
     )
 
-    assert len(history) == 2
+    assert len(history) == 6
+    assert all(h.total_spend == 0 for h in history[:4])
+    history = history[4:]
     assert history[0].month_start == date(2025, 11, 1)
-    assert history[0].daily_fixed_spend[3] == Decimal("100")
-    assert history[0].daily_variable_spend[3] == Decimal("0")
+    assert history[0].daily_fixed_spend[3] == Decimal("0")
+    assert history[0].daily_variable_spend[3] == Decimal("100")
     assert history[1].daily_variable_spend[7] == Decimal("150")
-    assert history[0].tags["Fixed Expenses"].daily_fixed_spend[3] == Decimal("100")
+    assert history[0].tags["Fixed Expenses"].daily_fixed_spend[3] == Decimal("0")
     assert history[1].tags["Daily Expenses"].total_spend == Decimal("150")
     flow_rows_mock.assert_awaited_once()
     call_kwargs = flow_rows_mock.await_args.kwargs
@@ -590,13 +540,11 @@ async def test_plan_spending_caps_current_month_at_as_of_date(
 
     session = AsyncMock()
     session.get.return_value = SimpleNamespace(reporting_currency="HKD")
-    session.execute.return_value = SimpleNamespace(
-        all=lambda: []
-    )
+    session.execute.return_value = SimpleNamespace(all=lambda: [])
     repo = LedgerBudgetRepository(
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
     )
-    monkeypatch.setattr(repo, "_budget_pace_history", AsyncMock(return_value=[]))
+    monkeypatch.setattr(repo, "_spending_history", AsyncMock(return_value=[]))
     await repo._build_plan_payload(
         session=session,
         ledger_id=uuid4(),
@@ -1293,7 +1241,7 @@ async def test_budget_plan_reports_saved_comparison_amount_in_reporting_currency
         "_plan_expense_flow_rows",
         AsyncMock(return_value=[]),
     )
-    monkeypatch.setattr(repo, "_budget_pace_history", AsyncMock(return_value={}))
+    monkeypatch.setattr(repo, "_spending_history", AsyncMock(return_value={}))
 
     payload = await repo._build_plan_payload(
         session=_PlanSession(),
@@ -2281,8 +2229,24 @@ async def test_saved_plan_full_allocation_statistics_share_complete_month_histor
     category_id = uuid4()
     empty_category_id = uuid4()
     roots = [
-        SimpleNamespace(id=category_id, name="Food"),
-        SimpleNamespace(id=empty_category_id, name="Gifts"),
+        SimpleNamespace(
+            id=category_id,
+            name="Food",
+            parent_id=None,
+            is_budgetable=True,
+            archived_at=None,
+            sort_order=0,
+            type="expense",
+        ),
+        SimpleNamespace(
+            id=empty_category_id,
+            name="Gifts",
+            parent_id=None,
+            is_budgetable=True,
+            archived_at=None,
+            sort_order=0,
+            type="expense",
+        ),
     ]
     flows = [
         {
@@ -2299,17 +2263,13 @@ async def test_saved_plan_full_allocation_statistics_share_complete_month_histor
         read_flows,
     )
     session = SimpleNamespace(
-        execute=AsyncMock(
-            return_value=SimpleNamespace(
-                all=lambda: roots
-            )
-        )
+        execute=AsyncMock(return_value=SimpleNamespace(all=lambda: roots))
     )
     repo = LedgerBudgetRepository(
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
     )
     monkeypatch.setattr(repo, "_plan_expense_flow_rows", AsyncMock(return_value=[]))
-    monkeypatch.setattr(repo, "_budget_pace_history", AsyncMock(return_value=[]))
+    monkeypatch.setattr(repo, "_spending_history", AsyncMock(return_value=[]))
     payload = await repo._build_plan_payload(
         session=session,
         ledger_id="ledger-test",
@@ -2405,20 +2365,56 @@ async def test_subcategory_spending_preserves_booked_root_and_refunds(
     )
     root_id, other_id, child_id, moved_id, empty_id = [uuid4() for _ in range(5)]
     roots = [
-        SimpleNamespace(id=root_id, name="Food", type="expense", is_budgetable=True),
-        SimpleNamespace(id=other_id, name="Travel", type="expense", is_budgetable=True),
+        SimpleNamespace(
+            id=root_id,
+            name="Food",
+            type="expense",
+            is_budgetable=True,
+            parent_id=None,
+            archived_at=None,
+            sort_order=0,
+        ),
+        SimpleNamespace(
+            id=other_id,
+            name="Travel",
+            type="expense",
+            is_budgetable=True,
+            parent_id=None,
+            archived_at=None,
+            sort_order=0,
+        ),
     ]
     children = [
-        SimpleNamespace(id=child_id, name="Meals", parent_id=root_id),
-        SimpleNamespace(id=moved_id, name="Moved", parent_id=other_id),
-        SimpleNamespace(id=empty_id, name="Unused", parent_id=root_id),
+        SimpleNamespace(
+            id=child_id,
+            name="Meals",
+            parent_id=root_id,
+            is_budgetable=True,
+            archived_at=None,
+            sort_order=0,
+            type="expense",
+        ),
+        SimpleNamespace(
+            id=moved_id,
+            name="Moved",
+            parent_id=other_id,
+            is_budgetable=True,
+            archived_at=None,
+            sort_order=0,
+            type="expense",
+        ),
+        SimpleNamespace(
+            id=empty_id,
+            name="Unused",
+            parent_id=root_id,
+            is_budgetable=True,
+            archived_at=None,
+            sort_order=0,
+            type="expense",
+        ),
     ]
     session = SimpleNamespace(
-        execute=AsyncMock(
-            return_value=SimpleNamespace(
-                all=lambda: [*roots, *children]
-            )
-        )
+        execute=AsyncMock(return_value=SimpleNamespace(all=lambda: [*roots, *children]))
     )
     flows = [
         {
@@ -2438,7 +2434,7 @@ async def test_subcategory_spending_preserves_booked_root_and_refunds(
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
     )
     monkeypatch.setattr(repo, "_plan_expense_flow_rows", AsyncMock(return_value=flows))
-    monkeypatch.setattr(repo, "_budget_pace_history", AsyncMock(return_value=[]))
+    monkeypatch.setattr(repo, "_spending_history", AsyncMock(return_value=[]))
     monkeypatch.setattr(
         "vestry.ledger.repositories.budget.LedgerAnalyticsRepository.load_posted_flow_rows",
         AsyncMock(return_value=[]),
@@ -2481,13 +2477,17 @@ async def test_category_daily_spend_uses_same_scoped_flows(
         LedgerBudgetRepository, "_monthly_allocation_totals", AsyncMock(return_value=[])
     )
     root_id, leaf_id = uuid4(), uuid4()
-    root = SimpleNamespace(id=root_id, name="Food", type="expense", is_budgetable=True)
+    root = SimpleNamespace(
+        id=root_id,
+        name="Food",
+        type="expense",
+        is_budgetable=True,
+        parent_id=None,
+        archived_at=None,
+        sort_order=0,
+    )
     session = SimpleNamespace(
-        execute=AsyncMock(
-            return_value=SimpleNamespace(
-                all=lambda: [root]
-            )
-        )
+        execute=AsyncMock(return_value=SimpleNamespace(all=lambda: [root]))
     )
     repo = LedgerBudgetRepository(
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
@@ -2518,7 +2518,7 @@ async def test_category_daily_spend_uses_same_scoped_flows(
     )
     flow_read = AsyncMock(return_value=flows)
     monkeypatch.setattr(repo, "_plan_expense_flow_rows", flow_read)
-    monkeypatch.setattr(repo, "_budget_pace_history", AsyncMock(return_value=[]))
+    monkeypatch.setattr(repo, "_spending_history", AsyncMock(return_value=[]))
     monkeypatch.setattr(
         "vestry.ledger.repositories.budget.LedgerAnalyticsRepository.load_posted_flow_rows",
         AsyncMock(return_value=[]),
@@ -2537,10 +2537,15 @@ async def test_category_daily_spend_uses_same_scoped_flows(
     )
     result = BudgetPlanService.validate(payload)
     category = result.categories[0]
-    assert len(category.forecast.daily_spend) == expected_days
-    assert sum(category.forecast.daily_spend) == category.spent
+    daily = [
+        point.actual_spend
+        for point in category.forecast.daily_points
+        if point.actual_spend is not None
+    ]
+    assert len(daily) == expected_days
+    assert sum(daily) == category.spent
     if expected_days:
-        assert category.forecast.daily_spend[:4] == [0, 35.5, -5, 0]
+        assert daily[:4] == [0, 35.5, -5, 0]
     flow_read.assert_awaited_once()
     assert flow_read.call_args.kwargs["end_bound"] == min(as_of, date(2026, 10, 31))
 
@@ -2554,13 +2559,17 @@ async def test_total_progress_includes_uncategorized_fixed_and_refunds(
         LedgerBudgetRepository, "_monthly_allocation_totals", AsyncMock(return_value=[])
     )
     root_id = uuid4()
-    root = SimpleNamespace(id=root_id, name="Food", type="expense", is_budgetable=True)
+    root = SimpleNamespace(
+        id=root_id,
+        name="Food",
+        type="expense",
+        is_budgetable=True,
+        parent_id=None,
+        archived_at=None,
+        sort_order=0,
+    )
     session = SimpleNamespace(
-        execute=AsyncMock(
-            return_value=SimpleNamespace(
-                all=lambda: [root]
-            )
-        )
+        execute=AsyncMock(return_value=SimpleNamespace(all=lambda: [root]))
     )
     flows = [
         {
@@ -2581,7 +2590,7 @@ async def test_total_progress_includes_uncategorized_fixed_and_refunds(
     )
     flow_read = AsyncMock(return_value=flows)
     monkeypatch.setattr(repo, "_plan_expense_flow_rows", flow_read)
-    monkeypatch.setattr(repo, "_budget_pace_history", AsyncMock(return_value=[]))
+    monkeypatch.setattr(repo, "_spending_history", AsyncMock(return_value=[]))
     monkeypatch.setattr(
         "vestry.ledger.repositories.budget.LedgerAnalyticsRepository.load_posted_flow_rows",
         AsyncMock(return_value=[]),
@@ -2601,15 +2610,18 @@ async def test_total_progress_includes_uncategorized_fixed_and_refunds(
     result = BudgetPlanService.validate(payload)
     assert result.spent == 140
     assert result.categories[0].spent == 50
+    points = result.forecast.daily_points
     if missing_date:
-        assert result.progress.daily_spend is None
-        assert result.progress.cumulative_spend is None
-        assert result.progress.projected_cumulative_spend == []
+        assert all(
+            point.actual_spend is None and point.forecast_spend is None
+            for point in points
+        )
+        assert result.forecast.unavailable_reason == "missing_daily_actuals"
     else:
-        assert result.progress.daily_spend[:3] == [50, 90, 0]
-        assert result.progress.cumulative_spend[-1] == result.spent
+        assert [point.actual_spend for point in points[:3]] == [50, 90, 0]
+        assert points[15].actual_cumulative_spend == result.spent
         assert (
-            result.progress.projected_cumulative_spend[-1]
-            == result.pace.projected_month_end_amount
+            points[-1].forecast_cumulative_spend
+            == result.forecast.projected_month_end_amount
         )
     flow_read.assert_awaited_once()

@@ -1,4 +1,4 @@
-"""Bind persisted ledger identity once for the native program's domain reads."""
+"""Bind ledger identity, currency and snapshot once for financial reads."""
 
 from contextlib import asynccontextmanager
 

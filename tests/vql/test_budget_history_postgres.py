@@ -103,7 +103,7 @@ async def test_history_owns_ledger_complete_month_bounds_and_missing_history(
         start_bound=start,
         end_bound=end,
         tx_type="expense",
-        respect_ei_exclusion=True,
+        respect_budget_exclusion=True,
     )
     assert source.scope["ledger_id"] == str(ledger)
     assert source.constants == {"currency": "HKD"}

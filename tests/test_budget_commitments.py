@@ -102,12 +102,16 @@ async def test_leaf_grouping_exact_fx_and_paid_date_dedup_across_revisions(inven
         )
     ]
     result = await read(i)
-    assert {r["business_tag"] for r in result.by_root[str(i.root)]} == {
-        "Fixed Expenses"
-    }
+    assert {
+        r["business_tag"] for r in result.occurrences if r["category_id"] == str(i.root)
+    } == {"Fixed Expenses"}
     assert str(transaction) in result.fixed_transaction_ids
-    assert [r["due_date"].day for r in result.by_root[str(i.root)]] == [8, 15, 22, 29]
-    assert sum(r["amount"] for r in result.by_root[str(i.root)]) == Decimal("624.0")
+    assert [
+        r["due_date"].day for r in result.occurrences if r["category_id"] == str(i.root)
+    ] == [8, 15, 22, 29]
+    assert sum(
+        r["amount"] for r in result.occurrences if r["category_id"] == str(i.root)
+    ) == Decimal("624.0")
     i.fx.get_rate.assert_awaited_once()
     assert i.fx.get_rate.call_args.kwargs["as_of"] == TODAY
 
@@ -117,7 +121,9 @@ async def test_posted_identity_suppresses_pending_even_if_not_bound_yet(inventor
     key = f"subscription:{i.sub}:{i.rev}:2026-10-22"
     i.rows[CurrentTransactionModel] = [Row(id=uuid4(), external_ref=key)]
     result = await read(i)
-    assert 22 not in [r["due_date"].day for r in result.by_root[str(i.root)]]
+    assert 22 not in [
+        r["due_date"].day for r in result.occurrences if r["category_id"] == str(i.root)
+    ]
 
 
 async def test_pause_removes_payable_obligations(inventory):
@@ -126,7 +132,7 @@ async def test_pause_removes_payable_obligations(inventory):
         Row(subscription_id=i.sub, paused_from=date(2026, 10, 10), resumed_on=None)
     ]
     result = await read(i)
-    assert result.by_root == {}
+    assert result.occurrences == []
 
 
 async def test_resume_does_not_resurrect_retired_unpaid_dates(inventory):
@@ -139,21 +145,26 @@ async def test_resume_does_not_resurrect_retired_unpaid_dates(inventory):
         )
     ]
     result = await read(i)
-    assert [r["due_date"].day for r in result.by_root[str(i.root)]] == [22, 29]
+    assert [
+        r["due_date"].day for r in result.occurrences if r["category_id"] == str(i.root)
+    ] == [22, 29]
 
 
 async def test_historical_query_does_not_backfill_current_schedule(inventory):
     result = await read(inventory, date(2026, 10, 10))
     assert not result.available
-    assert result.by_root == {}
+    assert result.occurrences == []
 
 
 async def test_missing_fx_is_unavailable_not_zero(inventory):
     i = inventory
     i.fx.get_rate.side_effect = MissingFxRatesError([{"from": "USD", "to": "HKD"}])
     result = await read(i)
-    assert str(i.root) in result.unavailable_roots
-    assert result.by_root == {}
+    assert result.occurrences
+    assert all(
+        r["category_id"] == str(i.root) and r["amount"] is None and r["due_date"]
+        for r in result.occurrences
+    )
 
 
 async def test_installment_principal_uses_schedule_paid_counter_and_occurrence_identity(
@@ -190,24 +201,37 @@ async def test_installment_principal_uses_schedule_paid_counter_and_occurrence_i
         Row(id=uuid4(), external_ref=f"installment:{installment}:2")
     ]
     result = await read(i)
-    assert len(result.by_root[str(i.root)]) == 1
+    principal = [r for r in result.occurrences if r["category_id"] == str(i.root)]
+    assert len(principal) == 1
+    assert principal[0]["amount"] == 100
+    assert principal[0]["due_date"].day == 21
     assert (
-        result.by_root[str(i.root)][0]["amount"] == 100
-    )  # fee is posted uncategorized
-    assert result.by_root[str(i.root)][0]["due_date"].day == 21
-    assert sum(item["amount"] for item in result.unscoped) == 20
-    assert all(item["business_tag"] is None for item in result.unscoped)
+        sum(
+            item["amount"] for item in result.occurrences if item["category_id"] is None
+        )
+        == 20
+    )
+    assert all(
+        item["business_tag"] is None
+        for item in result.occurrences
+        if item["category_id"] is None
+    )
     i.rows[InstallmentModel][0].exclude_from_budget = True
     excluded = await read(i)
-    assert not excluded.by_root
-    assert sum(item["amount"] for item in excluded.unscoped) == 20
+    assert all(r["category_id"] is None for r in excluded.occurrences)
+    assert sum(item["amount"] for item in excluded.occurrences) == 20
 
 
 async def test_repair_required_schedule_marks_category_unavailable(inventory):
     i = inventory
-    i.rows[InstallmentModel] = [Row(category_id=i.leaf, status="needs_repair")]
+    i.rows[InstallmentModel] = [Row(category_id=i.leaf, status="needs_repair", tags=[])]
     result = await read(i)
-    assert str(i.root) in result.unavailable_roots
+    assert any(
+        r["category_id"] == str(i.root)
+        and r["due_date"] is None
+        and r["amount"] is None
+        for r in result.occurrences
+    )
 
 
 def test_category_identity_never_matches_flat_names_or_cycles(inventory):
@@ -236,7 +260,128 @@ async def test_uncategorized_commitments_remain_in_total_and_keep_business_tag(
     inventory.rows[SubscriptionModel][0].category_id = None
     inventory.rows[SubscriptionModel][0].tags = ["Daily Expenses", "custom-label"]
     result = await read(inventory)
-    assert not result.by_root
-    assert len(result.unscoped) == 5
-    assert {item["business_tag"] for item in result.unscoped} == {"Daily Expenses"}
-    assert sum(item["amount"] for item in result.unscoped) == Decimal("780")
+    assert all(r["category_id"] is None for r in result.occurrences)
+    assert len([r for r in result.occurrences if r["category_id"] is None]) == 5
+    assert {
+        item["business_tag"]
+        for item in result.occurrences
+        if item["category_id"] is None
+    } == {"Daily Expenses"}
+    assert sum(
+        item["amount"] for item in result.occurrences if item["category_id"] is None
+    ) == Decimal("780")
+
+
+async def test_future_horizon_respects_resume_and_installment_end(inventory):
+    i = inventory
+    i.rows[SubscriptionPauseModel] = [
+        Row(
+            subscription_id=i.sub,
+            paused_from=date(2026, 10, 10),
+            resumed_on=date(2026, 11, 15),
+        )
+    ]
+    i.rows[InstallmentModel] = [
+        Row(
+            id=uuid4(),
+            category_id=i.leaf,
+            status="active",
+            installments_paid=0,
+            installments_total=2,
+            currency="HKD",
+            tags=[],
+            exclude_from_budget=False,
+            total_amount=Decimal("516.50"),
+            fee_total=Decimal(0),
+            schedule_snapshot=[
+                {
+                    "sequence": n,
+                    "due_date": f"2026-{month}-15",
+                    "principal": "258.25",
+                    "fee": "0",
+                    "total": "258.25",
+                }
+                for n, month in enumerate(("11", "12"), 1)
+            ],
+        )
+    ]
+    result = await load_budget_commitments(
+        session=Session(i.rows, i.ledger),
+        ledger_id=i.ledger,
+        categories=i.categories,
+        start=date(2026, 10, 1),
+        end=date(2027, 1, 31),
+        as_of=TODAY,
+        current_date=TODAY,
+        currency="HKD",
+        fx_service=i.fx,
+    )
+    assert result.available
+    pending = [r for r in result.occurrences if r["category_id"] == str(i.root)]
+    subscriptions = [x for x in pending if x["source"] == "subscription"]
+    assert subscriptions[0]["due_date"] == date(2026, 11, 19)
+    assert all(x["due_date"] >= date(2026, 11, 15) for x in subscriptions)
+    installments = [x for x in pending if x["source"] == "installment"]
+    assert [x["due_date"] for x in installments] == [
+        date(2026, 11, 15),
+        date(2026, 12, 15),
+    ]
+    assert sum(x["amount"] for x in installments) == Decimal("516.50")
+
+
+async def test_annual_subscription_missing_fx_only_affects_its_month_category_and_tag(
+    inventory,
+):
+    from vestry.ledger.repositories.budget import LedgerBudgetRepository
+    from vestry.ledger.spending_forecast import SpendingHistoryMonth, month_end
+
+    i = inventory
+    revision = i.rows[SubscriptionScheduleRevisionModel][0]
+    revision.effective_from = revision.subscription_date = date(2027, 1, 5)
+    revision.frequency = "yearly"
+    i.fx.get_rate.side_effect = MissingFxRatesError([{"from": "USD", "to": "HKD"}])
+    today = date(2026, 11, 17)
+    commitments = await load_budget_commitments(
+        session=Session(i.rows, i.ledger),
+        ledger_id=i.ledger,
+        categories=i.categories,
+        start=today.replace(day=1),
+        end=date(2027, 4, 30),
+        as_of=today,
+        current_date=today,
+        currency="HKD",
+        fx_service=i.fx,
+    )
+    assert [row["due_date"] for row in commitments.occurrences] == [date(2027, 1, 5)]
+    history = []
+    for month in (8, 9, 10):
+        day = date(2026, month, 1)
+        zeros = (Decimal(0),) * month_end(day).day
+        history.append(SpendingHistoryMonth(day, zeros, zeros))
+    for start, expected in [
+        (date(2026, 12, 1), 0),
+        (date(2027, 1, 1), None),
+        (date(2027, 2, 1), 0),
+    ]:
+        result = LedgerBudgetRepository._forecast_scopes(
+            rows=[],
+            history=history,
+            commitments=commitments,
+            period_start=start,
+            period_end=month_end(start),
+            as_of=today,
+            currency="HKD",
+            category_allocations={str(i.root): Decimal(0)},
+            tag_allocations={
+                "Fixed Expenses": Decimal(0),
+                "Daily Expenses": Decimal(0),
+            },
+            total_allocation=Decimal(0),
+        )
+        for item in [
+            result["total"],
+            result["categories"][str(i.root)],
+            result["tags"]["Fixed Expenses"],
+        ]:
+            assert item["projected_month_end_amount"] == expected
+        assert result["tags"]["Daily Expenses"]["projected_month_end_amount"] == 0

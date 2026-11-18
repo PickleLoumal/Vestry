@@ -10,13 +10,13 @@ from typing import Any, Literal, TypeVar
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from vestry.application.services.budget_plan import (
+    BudgetForecast as _BudgetForecast,
+)
+from vestry.application.services.budget_plan import (
     BudgetPlanAvailable as _BudgetPlanAvailable,
 )
 from vestry.application.services.budget_plan import (
     BudgetPlanCategoryItem as _BudgetPlanCategoryItem,
-)
-from vestry.application.services.budget_plan import (
-    BudgetPlanPace as _BudgetPlanPace,
 )
 from vestry.application.services.budget_plan import (
     BudgetPlanTagItem as _BudgetPlanTagItem,
@@ -30,7 +30,7 @@ BudgetScopeType = Literal["total", "category", "tag"]
 BudgetPlanSaveScope = Literal["this_month", "from_month"]
 TBudgetScopeModel = TypeVar("TBudgetScopeModel", bound=BaseModel)
 BudgetPlanCategoryItem = _BudgetPlanCategoryItem
-BudgetPlanPace = _BudgetPlanPace
+BudgetForecast = _BudgetForecast
 BudgetPlanResponse = _BudgetPlanAvailable
 BudgetPlanTagItem = _BudgetPlanTagItem
 

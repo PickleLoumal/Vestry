@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from vestry.presentation.schemas.financial_wire import financial_wire_type
 
@@ -60,4 +60,25 @@ def test_budget_http_and_native_schemas_share_fields_and_different_numeric_encod
     assert (
         wire["$defs"]["BudgetPlanAvailable"]["properties"]["total_amount"]["type"]
         == "number"
+    )
+
+
+def test_ui_projection_omits_provenance_recursively_without_changing_native_result():
+    class Item(BaseModel):
+        amount: Decimal
+        calculation: dict = Field(json_schema_extra={"x-vql-role": "provenance"})
+
+    class Batch(BaseModel):
+        items: list[Item]
+
+    source = Batch(
+        items=[Item(amount="258.25", calculation={"inputs": ["100", "158.25"]})]
+    )
+    wire = financial_wire_type(Batch, include_provenance=False).model_validate(source)
+    assert wire.model_dump(mode="json") == {"items": [{"amount": 258.25}]}
+    assert source.items[0].calculation == {"inputs": ["100", "158.25"]}
+    assert "calculation" in financial_wire_type(Item).model_fields
+    assert (
+        "calculation"
+        not in financial_wire_type(Item, include_provenance=False).model_fields
     )

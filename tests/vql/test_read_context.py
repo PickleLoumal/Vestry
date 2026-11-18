@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-from vestry.application.services import vql_context
+from vestry.application.services import ledger_read_context
 from vestry.application.services.vql import build_domain_engine
 from vestry.ledger.reporting_context import load_reporting_currency
 from vestry.ledger.repositories.base import LedgerRepositoryBase
@@ -43,8 +43,8 @@ async def test_goal_history_can_persist_but_plain_reads_stay_readonly(
             execute=AsyncMock(return_value=SimpleNamespace(one=lambda: ("HKD", 1)))
         )
 
-    monkeypatch.setattr(vql_context, "session_scope", session)
-    monkeypatch.setattr(vql_context, "ledger_read_snapshot_scope", snapshot)
+    monkeypatch.setattr(ledger_read_context, "session_scope", session)
+    monkeypatch.setattr(ledger_read_context, "ledger_read_snapshot_scope", snapshot)
     for query, readonly in [
         (
             {
@@ -63,7 +63,7 @@ async def test_goal_history_can_persist_but_plain_reads_stay_readonly(
     ]:
         prepared = engine.prepare(Program.model_validate({"queries": [query]}))
         with ledger_owner_scope("synthetic-owner"):
-            async with vql_context.ledger_read_context(prepared.plan.reads):
+            async with ledger_read_context.ledger_read_context(prepared.plan.reads):
                 assert opened[-1] == {"reuse_existing": True, "readonly": readonly}
 
 
@@ -79,7 +79,7 @@ async def test_context_shares_metadata_across_tasks_and_refreshes_after_write(
     async def session():
         yield object()
 
-    monkeypatch.setattr(vql_context, "session_scope", session)
+    monkeypatch.setattr(ledger_read_context, "session_scope", session)
 
     @asynccontextmanager
     async def snapshot(**_kwargs):
@@ -89,7 +89,7 @@ async def test_context_shares_metadata_across_tasks_and_refreshes_after_write(
             )
         )
 
-    monkeypatch.setattr(vql_context, "ledger_read_snapshot_scope", snapshot)
+    monkeypatch.setattr(ledger_read_context, "ledger_read_snapshot_scope", snapshot)
     sql = SimpleNamespace(
         execute=AsyncMock(side_effect=AssertionError("redundant identity read")),
         scalar=AsyncMock(side_effect=AssertionError("redundant currency read")),
@@ -102,7 +102,7 @@ async def test_context_shares_metadata_across_tasks_and_refreshes_after_write(
 
     with ledger_owner_scope("owner"), query_session_scope(QuerySession(), "run"):
         for _ in range(2):
-            async with vql_context.ledger_read_context():
+            async with ledger_read_context.ledger_read_context():
                 assert (
                     await asyncio.gather(*(read() for _ in range(4)))
                     == [(row.id, "HKD")] * 4
@@ -115,7 +115,7 @@ async def test_context_shares_metadata_across_tasks_and_refreshes_after_write(
         assert lookup.await_count == 1
         with writing_scope():
             row.reporting_currency = "USD"
-        async with vql_context.ledger_read_context():
+        async with ledger_read_context.ledger_read_context():
             assert await read() == (row.id, "USD")
         assert lookup.await_count == 2
 
@@ -135,7 +135,7 @@ async def test_read_identity_does_not_cross_actors_or_exception_exit(monkeypatch
         yield object()
 
     monkeypatch.setattr(LedgerRepositoryBase, "_find_existing_ledger", find)
-    monkeypatch.setattr(vql_context, "session_scope", session)
+    monkeypatch.setattr(ledger_read_context, "session_scope", session)
 
     @asynccontextmanager
     async def snapshot(**_kwargs):
@@ -143,14 +143,14 @@ async def test_read_identity_does_not_cross_actors_or_exception_exit(monkeypatch
             execute=AsyncMock(return_value=SimpleNamespace(one=lambda: ("HKD", 1)))
         )
 
-    monkeypatch.setattr(vql_context, "ledger_read_snapshot_scope", snapshot)
+    monkeypatch.setattr(ledger_read_context, "ledger_read_snapshot_scope", snapshot)
     with query_session_scope(QuerySession(), "shared-run"), ledger_owner_scope("alice"):
         with pytest.raises(RuntimeError, match="interrupted"):
-            async with vql_context.ledger_read_context():
+            async with ledger_read_context.ledger_read_context():
                 assert get_resolved_ledger("alice").ledger_id == ledgers["alice"].id
                 with ledger_owner_scope("bob"):
                     assert get_resolved_ledger("bob") is None
-                    async with vql_context.ledger_read_context():
+                    async with ledger_read_context.ledger_read_context():
                         assert get_resolved_ledger("bob").ledger_id == ledgers["bob"].id
                 assert get_resolved_ledger("alice").ledger_id == ledgers["alice"].id
                 raise RuntimeError("interrupted")

@@ -6,12 +6,13 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type BudgetPlanPaceEtaBasis =
-  (typeof BudgetPlanPaceEtaBasis)[keyof typeof BudgetPlanPaceEtaBasis]
+export type BudgetForecastProjectionMethod =
+  (typeof BudgetForecastProjectionMethod)[keyof typeof BudgetForecastProjectionMethod]
 
-export const BudgetPlanPaceEtaBasis = {
+export const BudgetForecastProjectionMethod = {
   actual: 'actual',
   historical: 'historical',
   current_rate: 'current_rate',
+  mixed: 'mixed',
   none: 'none',
 } as const

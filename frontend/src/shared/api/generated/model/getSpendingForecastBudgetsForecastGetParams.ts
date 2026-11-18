@@ -6,4 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type BudgetAllocationStatisticsCalculation = { [key: string]: unknown }
+export type GetSpendingForecastBudgetsForecastGetParams = {
+  as_of_date: string
+  account_id?: string | null
+}

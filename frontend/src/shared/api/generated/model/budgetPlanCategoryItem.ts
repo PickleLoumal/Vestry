@@ -6,7 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { BudgetAllocationStatistics } from './budgetAllocationStatistics'
-import type { BudgetCategoryForecast } from './budgetCategoryForecast'
+import type { BudgetForecast } from './budgetForecast'
 import type { BudgetPlanSubcategorySpend } from './budgetPlanSubcategorySpend'
 
 export interface BudgetPlanCategoryItem {
@@ -22,7 +22,7 @@ export interface BudgetPlanCategoryItem {
   allocation_pct: number
   period_daily_budget_amount: number
   daily_budget_amount: number
-  forecast?: BudgetCategoryForecast | null
+  forecast: BudgetForecast
   allocation_stats?: BudgetAllocationStatistics | null
   subcategories?: BudgetPlanSubcategorySpend[]
 }
