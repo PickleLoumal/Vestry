@@ -354,7 +354,7 @@ async def test_invalid_derived_schema_reads_nothing(field, name, unit, message):
         ("installment", "payments", "due_date"),
         ("payment", "default", "projected_statement_date"),
         ("budget", "default", "period_start"),
-        ("budget", "default", "pace.eta_date"),
+        ("budget", "default", "forecast.exhaustion_date"),
         ("financial", "expenses", "start_date"),
         ("financial", "expense_comparison", "previous_end_date"),
     ],
