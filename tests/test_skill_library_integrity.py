@@ -108,22 +108,19 @@ async def test_every_builtin_is_loadable_and_shares_its_preview_body():
         assert registry.load_source_file_markdown(manifest.id, "SKILL.md") == body
 
 
-def test_static_mandatory_skill_references_resolve():
-    import re
-
-    from vestry.orchestrator.prompts.fragments import PermissionSummary
-    from vestry.orchestrator.prompts.system import build_unified_system_prompt
+def test_specialized_ledger_workflows_are_discoverable_from_their_manifests():
+    from vestry.runtime.skills.catalog_formatter import format_skill_catalog_markdown
 
     registry = SkillRegistry.default()
-    references = re.findall(
-        r"[Ll]oad the `([^`]+)` skill", build_unified_system_prompt(
-            permissions=PermissionSummary(has_propose_tools=True)
-        )
-    )
-    assert "subscription-editor" in references
-    for skill_id in references:
-        assert registry.get(skill_id) is not None, skill_id
-        assert registry.load_body(skill_id), skill_id
+    catalog = format_skill_catalog_markdown(registry)
+    for skill_id in (
+        "subscription-editor",
+        "goal-builder",
+        "installment-plans",
+        "pf-intertemporal-planning",
+    ):
+        assert f"`{skill_id}`" in catalog
+        assert registry.load_body(skill_id)
 
 
 @pytest.mark.asyncio

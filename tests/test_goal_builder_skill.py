@@ -31,7 +31,6 @@ def test_goal_builder_manifest_maps_only_to_real_registry_tools() -> None:
         "analysis_exec",
         "ask_user_question",
         "market_fx_rates",
-        "vql_propose",
     } <= set(manifest.allowed_tools)
 
     files = set(skills.list_source_files("goal-builder"))
@@ -67,7 +66,7 @@ async def test_goal_builder_protocol_loads_without_inlining_companions() -> None
     skill_root = Path(result["skill_root"])
     assert (skill_root / "workflow.md").is_file()
     workflow = (skill_root / "workflow.md").read_text(encoding="utf-8")
-    assert "Read authoritative state" in workflow
+    assert "goal.definitions" in workflow
     assert "active binding" in workflow
     assert "source provenance" in workflow
     assert "goal.archive" in workflow
@@ -93,6 +92,6 @@ async def test_goal_builder_companions_load_through_skill_tool() -> None:
     assert result.get("error") is not True
     assert result["resource"] == "workflow.md"
     assert "Skill companion resource: workflow.md" in result["protocol_markdown"]
-    assert "Read authoritative state" in result["protocol_markdown"]
+    assert "goal.definitions" in result["protocol_markdown"]
     assert traversal.get("error") is True
     assert "Unknown or unreadable companion resource" in traversal["summary"]

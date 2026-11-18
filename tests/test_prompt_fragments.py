@@ -111,7 +111,7 @@ def test_unlimited_changes_command_transport_not_financial_identity():
     unlimited = SystemPromptInputs(permissions=PermissionSummary(unlimited=True))
     assert identity_fragment(normal) == identity_fragment(unlimited)
     assert "fs-financial-plan" in identity_fragment(unlimited)
-    assert "proposal cards" in render_permissions_fragment(unlimited)
+    assert "ledger_client.write" in render_permissions_fragment(unlimited)
     assert "answer_token" not in identity_fragment(unlimited)
 
 

@@ -173,7 +173,13 @@ async def chat_case(monkeypatch):
                                 api_key=settings.deepseek_api_key, timeout=90
                             )
                             model = settings.deepseek_model
-                            instructions = build_unified_system_prompt()
+                            from vestry.runtime.loop.execution import (
+                                _derive_permission_summary,
+                            )
+
+                            instructions = build_unified_system_prompt(
+                                permissions=_derive_permission_summary(runtime_registry)
+                            )
                         events = [
                             event
                             async for event in ModelToolLoop(
@@ -237,6 +243,72 @@ async def chat_case(monkeypatch):
         finally:
             await transaction.rollback()
     await engine.dispose()
+
+
+@pytest.mark.skipif(
+    not os.getenv("VESTRY_TEST_LIVE_DEEPSEEK"), reason="Opt-in real provider calls"
+)
+async def test_live_deepseek_reschedules_selected_subscription(chat_case):
+    from vestry.ledger.models import SubscriptionScheduleRevisionModel
+    from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
+
+    db, owner, run, accounts = chat_case
+    today = date(2026, 11, 17)
+    account = await accounts.create_account(
+        name="Fixture account",
+        currency_code="HKD",
+        opening_balance=Decimal("0"),
+        opening_balance_as_of=today,
+    )
+    repository = LedgerSubscriptionRepository(
+        owner_user_id=owner, market_data_provider=PROVIDER
+    )
+    (plan,) = await repository.apply_changes(
+        [
+            {
+                "action": "create",
+                "name": "Sample Monthly",
+                "amount": "88.00",
+                "currency": "HKD",
+                "account_id": account["id"],
+                "tags": [],
+                "auto_post": False,
+                "schedule": {
+                    "frequency": "monthly",
+                    "subscription_date": date(2026, 11, 18),
+                    "timezone": "Asia/Hong_Kong",
+                },
+            }
+        ],
+        as_of=today,
+    )
+    await run(
+        [None],
+        effort="none",
+        live_query=(
+            f"今天 2026-11-17。订阅 Sample Monthly 的 ID 已核对为 {plan['id']}。"
+            "每月 88.00 HKD。原开始日期 2026-11-18。时区 Asia/Hong_Kong。请将开始日期"
+            "改成 2026-12-20。其余都保持原样。"
+        ),
+    )
+    await db.flush()
+    revision = (
+        await db.scalars(
+            select(SubscriptionScheduleRevisionModel).where(
+                SubscriptionScheduleRevisionModel.subscription_id
+                == UUID(str(plan["id"])),
+                SubscriptionScheduleRevisionModel.effective_until.is_(None),
+            )
+        )
+    ).one()
+    assert revision.subscription_date == date(2026, 12, 20)
+    assert revision.frequency == "monthly"
+    assert revision.timezone == "Asia/Hong_Kong"
+    result = await repository.get_by_id(
+        str(plan["id"]), as_of=revision.subscription_date
+    )
+    assert result["amount"] == Decimal("88.00")
+    assert result["auto_post"] is False
 
 
 FIELD_CASES = [

@@ -150,9 +150,9 @@ def skill_runtime_section(
     return f"""## Runtime skills
 
 Load a user-requested skill with **`Skill`**. Otherwise select the method whose
-scope helps the requested outcome. Read its protocol before applying it to
-user-visible conclusions, then use its applicable method in service of the
-user's objective.
+scope fits the request. Load the matching ledger workflow before preparing a
+specialized change. Read the selected protocol before applying it to
+user-visible conclusions.
 
 ### Available skills (discovery only)
 
