@@ -52,7 +52,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 # Advance this receipt when local bootstrap DDL or data migrations change.
 # Its transaction commits only after the complete runtime schema is ready.
-RUNTIME_SCHEMA_REVISION = f"20261116-runtime-schema-v1:{PERSISTENCE_SCHEMA_REVISION}"
+RUNTIME_SCHEMA_REVISION = f"20261118-thread-revert-v1:{PERSISTENCE_SCHEMA_REVISION}"
 _AUTOMATION_TITLE_SUFFIX_PATTERN = (
     r"([[:space:]]*·[[:space:]]*[0-9]{4}-[0-9]{2}-[0-9]{2}"
     r"[[:space:]]+[0-9]{2}:[0-9]{2}[[:space:]]+[A-Za-z0-9_/+-]+)?"
@@ -1458,6 +1458,32 @@ class RuntimeStore:
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 PRIMARY KEY (user_id, thread_id)
             )
+        """)
+        # Historical evidence remains in its original turn. Readers of the live
+        # transcript, model context and fork prefix share one visibility predicate.
+        await conn.execute("""
+            ALTER TABLE chat_turns ADD COLUMN IF NOT EXISTS reverted_at_sequence BIGINT;
+            CREATE INDEX IF NOT EXISTS idx_chat_turns_reverted_sequence
+              ON chat_turns (user_id, session_id, reverted_at_sequence DESC)
+              WHERE reverted_at_sequence IS NOT NULL;
+            CREATE OR REPLACE VIEW chat_visible_turns WITH (security_invoker=true) AS
+              SELECT * FROM chat_turns WHERE reverted_at_sequence IS NULL;
+            CREATE OR REPLACE VIEW chat_visible_records WITH (security_invoker=true) AS
+              SELECT record.* FROM chat_protocol_records record
+              JOIN chat_visible_turns turn ON turn.user_id=record.user_id
+                AND turn.session_id=record.thread_id AND turn.turn_id=record.turn_id;
+            CREATE OR REPLACE VIEW chat_visible_conversations
+            WITH (security_invoker=true) AS
+              SELECT c.id,c.user_id,c.session_id,c.query,c.response_summary,
+                     c.tools_used,
+                     c.output_schema,c.answer_plain_text,c.thinking_steps,c.thinking_start_ms,
+                     c.interaction_kind,c.interaction_metadata,c.tool_permissions,c.document,
+                     c.attribution,c.success,c.created_at,c.reasoning_text
+              FROM rag_conversations c WHERE NOT EXISTS (
+                SELECT 1 FROM chat_turns t WHERE t.user_id=c.user_id
+                  AND t.session_id=c.session_id AND t.turn_id=c.id
+                  AND t.reverted_at_sequence IS NOT NULL
+              )
         """)
         await conn.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_turns_one_active_thread
@@ -3154,7 +3180,7 @@ class RuntimeStore:
                 """
                 SELECT id, CASE WHEN document IS NULL THEN NULL
                     ELSE left(answer_plain_text, 600) END AS preview_text
-                FROM rag_conversations
+                FROM chat_visible_conversations
                 WHERE session_id = $1 AND user_id = $2
                 ORDER BY created_at DESC, id DESC LIMIT 1
                 """,
@@ -3178,7 +3204,7 @@ class RuntimeStore:
             payload = await conn.fetchval(
                 """
                 SELECT artifact.payload
-                FROM chat_protocol_records AS record
+                FROM chat_visible_records AS record
                 CROSS JOIN LATERAL jsonb_array_elements(
                     COALESCE(record.payload #> '{item,output,artifacts}', '[]'::jsonb)
                 ) WITH ORDINALITY AS artifact(payload, ordinal)
@@ -3220,7 +3246,7 @@ class RuntimeStore:
                 """
                 WITH artifact_owner AS (
                     SELECT record.turn_id, record.sequence
-                    FROM chat_protocol_records AS record
+                    FROM chat_visible_records AS record
                     WHERE record.user_id = $1 AND record.thread_id = $2
                       AND record.record_kind = 'context_marker'
                       AND record.payload->>'markerKind' = 'emitted_event'
@@ -3238,7 +3264,7 @@ class RuntimeStore:
                 FROM artifact_owner AS artifact
                 CROSS JOIN LATERAL (
                     SELECT record.payload
-                    FROM chat_protocol_records AS record
+                    FROM chat_visible_records AS record
                     WHERE record.user_id = $1 AND record.thread_id = $2
                       AND record.turn_id = artifact.turn_id
                       AND record.sequence <= artifact.sequence
@@ -3267,7 +3293,7 @@ class RuntimeStore:
             rows = await conn.fetch(
                 """
                 SELECT interaction_metadata->'tool_runtime_state' AS tool_runtime_state
-                FROM rag_conversations
+                FROM chat_visible_conversations
                 WHERE session_id = $1 AND user_id = $2
                 ORDER BY created_at DESC
                 LIMIT $3
@@ -3325,7 +3351,7 @@ class RuntimeStore:
             rows = await conn.fetch(
                 """
                 SELECT c.*, f.vote AS feedback_vote
-                FROM rag_conversations AS c
+                FROM chat_visible_conversations AS c
                 LEFT JOIN rag_interaction_feedback AS f
                     ON f.interaction_id = c.id
                 WHERE c.session_id = $1 AND c.user_id = $3
@@ -4036,7 +4062,7 @@ class RuntimeStore:
                 """
                 WITH RECURSIVE combined_activity AS (
                     SELECT session_id, created_at AS last_activity
-                    FROM rag_conversations
+                    FROM chat_visible_conversations
                     WHERE user_id = $2
                     UNION ALL
                     SELECT session_id, updated_at AS last_activity
@@ -4128,7 +4154,7 @@ class RuntimeStore:
                     SELECT
                         c.session_id,
                         ARRAY_AGG(DISTINCT proposal_group->>'kind') AS kinds
-                    FROM rag_conversations c
+                    FROM chat_visible_conversations c
                     JOIN activity a ON a.session_id = c.session_id
                     CROSS JOIN LATERAL jsonb_array_elements(
                         COALESCE(c.interaction_metadata->'proposal_groups', '[]'::jsonb)
@@ -4355,7 +4381,7 @@ class RuntimeStore:
             row = await conn.fetchrow(
                 """SELECT query,
                 COALESCE(response_summary, answer_plain_text, '') AS response
-                FROM rag_conversations
+                FROM chat_visible_conversations
                 WHERE session_id = $1 AND user_id = $2
                   AND COALESCE(interaction_kind, 'chat_turn') = 'chat_turn'
                 ORDER BY created_at, id LIMIT 1""",
@@ -4460,7 +4486,7 @@ class RuntimeStore:
                     SELECT
                         c.session_id,
                         MAX(c.created_at) AS last_activity
-                    FROM rag_conversations AS c
+                    FROM chat_visible_conversations AS c
                     LEFT JOIN rag_session_meta AS m
                         ON m.session_id = c.session_id
                     WHERE c.user_id = $2
@@ -4481,7 +4507,7 @@ class RuntimeStore:
                             c.answer_plain_text,
                             ''
                         ) AS assistant_response_excerpt
-                    FROM rag_conversations AS c
+                    FROM chat_visible_conversations AS c
                     JOIN ranked_sessions AS r
                         ON r.session_id = c.session_id
                     WHERE c.user_id = $2

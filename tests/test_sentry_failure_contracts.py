@@ -18,6 +18,7 @@ from sentry_sdk.transport import Transport
 
 from vestry.desktop.sentry import enrich_sentry_event
 from vestry.logging import _wrap_for_formatter
+from vestry.runtime.chat_turn_control import ChatReplaySnapshot
 
 
 @contextmanager
@@ -84,7 +85,7 @@ async def test_history_bootstrap_reports_original_failure_once(
 
     actor = SimpleNamespace(
         replay_snapshot=AsyncMock(
-            return_value=SimpleNamespace(
+            return_value=ChatReplaySnapshot(
                 through_sequence=0,
                 visible_turn_ids=("turn-1",),
                 active_turn_id=None,

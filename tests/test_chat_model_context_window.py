@@ -69,22 +69,14 @@ async def model_window_store(request):
         pytest.skip("Set VESTRY_TEST_RAG_POSTGRES_DSN for the actual SQL window test")
     import asyncpg
 
+    from vestry.infrastructure.runtime_store.store import RuntimeStore
+
     conn = await asyncpg.connect(dsn)
     schema = "model_window_" + uuid.uuid4().hex
     try:
         await conn.execute(f'CREATE SCHEMA "{schema}"')
-        await conn.execute(f'SET search_path TO "{schema}"')
-        await conn.execute("""
-            CREATE TABLE chat_turns (
-                user_id text, session_id text, turn_id text,
-                PRIMARY KEY(user_id,session_id,turn_id)
-            );
-            CREATE TABLE chat_protocol_records (
-                user_id text, thread_id text, turn_id text, sequence bigint,
-                source_key text, source_sequence bigint, record_kind text,
-                payload jsonb, context_only boolean, created_at timestamptz
-            );
-        """)
+        await conn.execute(f'SET search_path TO "{schema}",public')
+        await RuntimeStore()._create_table_if_needed(conn)
 
         @asynccontextmanager
         async def connection():
@@ -98,10 +90,14 @@ async def model_window_store(request):
         async def insert(records):
             for record in records:
                 await conn.execute(
-                    "INSERT INTO chat_turns VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
+                    """INSERT INTO chat_turns (
+                           user_id,session_id,turn_id,ordinal,kind,status,completed_at
+                       ) VALUES ($1,$2,$3,$4,'regular','completed',now())
+                       ON CONFLICT DO NOTHING""",
                     record.user_id,
                     record.thread_id,
                     record.turn_id,
+                    record.sequence,
                 )
                 await conn.execute(
                     "INSERT INTO chat_protocol_records "

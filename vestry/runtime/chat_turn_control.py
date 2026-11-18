@@ -304,6 +304,7 @@ class ChatReplaySnapshot:
     active_turn_id: str | None
     before_sequence: int | None = None
     has_more: bool = False
+    last_revert_sequence: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -507,6 +508,10 @@ class ChatTurnControl(Protocol):
     async def attribution_snapshots(
         self, *, user_id, frontiers, select_evidence=None
     ): ...
+
+    async def revert_thread(
+        self, *, user_id: str, thread_id: str, before_turn_id: str
+    ) -> int: ...
 
     async def fork_thread(
         self,
@@ -1153,7 +1158,7 @@ class PostgresChatTurnControl:
         async with self._memory._connection() as conn:
             row = await conn.fetchrow(
                 """
-                SELECT * FROM chat_turns
+                SELECT * FROM chat_visible_turns
                 WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
                 """,
                 user_id,
@@ -1181,7 +1186,7 @@ class PostgresChatTurnControl:
             rows = await conn.fetch(
                 """
                 SELECT turn_id
-                FROM chat_turns
+                FROM chat_visible_turns
                 WHERE user_id = $1 AND session_id = $2
                 ORDER BY ordinal
                 """,
@@ -1258,23 +1263,6 @@ class PostgresChatTurnControl:
             return ()
         source_ids = _validate_protocol_record_writes(records)
         async with self._memory._connection() as conn, conn.transaction():
-            turn_exists = await conn.fetchval(
-                """
-                SELECT EXISTS (
-                    SELECT 1 FROM chat_turns
-                    WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
-                )
-                """,
-                user_id,
-                thread_id,
-                turn_id,
-            )
-            if not turn_exists:
-                raise ChatTurnControlError(
-                    "TURN_NOT_FOUND",
-                    "protocol record turn does not exist",
-                    data={"turnId": turn_id},
-                )
             await conn.execute(
                 """
                 INSERT INTO chat_protocol_thread_state (
@@ -1300,6 +1288,24 @@ class PostgresChatTurnControl:
                     thread_id,
                 )
             )
+            # Revert reserves its cursor under the same sequence lock. Check
+            # visibility after acquiring it so a late projector cannot publish
+            # an event for a discarded turn into the current subscription.
+            visible = await conn.fetchval(
+                """SELECT reverted_at_sequence IS NULL FROM chat_turns
+                   WHERE user_id=$1 AND session_id=$2 AND turn_id=$3""",
+                user_id,
+                thread_id,
+                turn_id,
+            )
+            if visible is None:
+                raise ChatTurnControlError(
+                    "TURN_NOT_FOUND",
+                    "protocol record turn does not exist",
+                    data={"turnId": turn_id},
+                )
+            if not visible:
+                return ()
             existing_rows = await conn.fetch(
                 """
                 SELECT record.*
@@ -1488,7 +1494,7 @@ class PostgresChatTurnControl:
                 """
                 SELECT record.*
                 FROM chat_protocol_records AS record
-                JOIN chat_turns AS turn
+                JOIN chat_visible_turns AS turn
                   ON turn.user_id = record.user_id
                  AND turn.session_id = record.thread_id
                  AND turn.turn_id = record.turn_id
@@ -1562,7 +1568,7 @@ class PostgresChatTurnControl:
             rows = await conn.fetch(
                 """
                 SELECT record.* FROM chat_protocol_records AS record
-                JOIN chat_turns AS turn ON turn.user_id = record.user_id
+                JOIN chat_visible_turns AS turn ON turn.user_id = record.user_id
                  AND turn.session_id = record.thread_id
                  AND turn.turn_id = record.turn_id
                 WHERE """
@@ -1604,7 +1610,7 @@ class PostgresChatTurnControl:
                 WITH missing_sources AS MATERIALIZED (
                     SELECT event.run_id, event.global_seq
                     FROM chat_run_events AS event
-                    JOIN chat_turns AS turn
+                    JOIN chat_visible_turns AS turn
                       ON turn.user_id = event.user_id
                      AND turn.session_id = $2 AND turn.turn_id = event.run_id
                     WHERE event.user_id = $1 AND event.session_id = $2
@@ -1627,6 +1633,55 @@ class PostgresChatTurnControl:
                 thread_id,
             )
         return [self._event_store.record_from_row(row) for row in rows]
+
+    async def revert_thread(
+        self, *, user_id: str, thread_id: str, before_turn_id: str
+    ) -> int:
+        async with self._memory._connection() as conn, conn.transaction():
+            await self._lock_input_admission(conn, user_id=user_id, thread_id=thread_id)
+            if await conn.fetchval(
+                """SELECT active_turn_id FROM chat_session_turn_state
+                   WHERE user_id=$1 AND session_id=$2""",
+                user_id,
+                thread_id,
+            ):
+                raise ChatTurnControlError(
+                    "ACTIVE_TURN", "Cannot edit during an active turn"
+                )
+            boundary = await conn.fetchval(
+                """SELECT ordinal FROM chat_visible_turns
+                   WHERE user_id=$1 AND session_id=$2 AND turn_id=$3""",
+                user_id,
+                thread_id,
+                before_turn_id,
+            )
+            if boundary is None:
+                raise ChatTurnControlError(
+                    "TURN_NOT_FOUND", "Edit boundary is no longer visible"
+                )
+            # Reserve a publication cursor even when reverting to an empty thread.
+            sequence = await conn.fetchval(
+                """INSERT INTO chat_protocol_thread_state
+                       (user_id, thread_id, next_sequence)
+                   SELECT $1, $2, COALESCE(MAX(sequence), 0) + 2
+                   FROM chat_protocol_records
+                   WHERE user_id=$1 AND thread_id=$2
+                   ON CONFLICT (user_id,thread_id) DO UPDATE
+                   SET next_sequence=chat_protocol_thread_state.next_sequence+1
+                   RETURNING next_sequence-1""",
+                user_id,
+                thread_id,
+            )
+            await conn.execute(
+                """UPDATE chat_turns SET reverted_at_sequence=$4
+                   WHERE user_id=$1 AND session_id=$2 AND ordinal >= $3
+                     AND reverted_at_sequence IS NULL""",
+                user_id,
+                thread_id,
+                boundary,
+                sequence,
+            )
+            return sequence
 
     async def fork_thread(
         self,
@@ -1663,7 +1718,7 @@ class PostgresChatTurnControl:
             )
             rows = await conn.fetch(
                 """
-                SELECT * FROM chat_turns
+                SELECT * FROM chat_visible_turns
                 WHERE user_id = $1 AND session_id = $2
                 ORDER BY ordinal
                 """,
@@ -1897,7 +1952,7 @@ class PostgresChatTurnControl:
                            record.source_key, record.source_sequence,
                            record.record_kind, record.payload,
                            record.context_only, record.created_at
-                    FROM chat_protocol_records AS record
+                    FROM chat_visible_records AS record
                     WHERE record.user_id = $1 AND record.thread_id = $2
                       AND record.turn_id = ANY($4::text[])
                     ORDER BY record.sequence
@@ -1919,14 +1974,14 @@ class PostgresChatTurnControl:
                               history.projector_version,history.through_sequence,
                               history.replay_sequences
                        FROM chat_turn_history AS history
-                       JOIN chat_turns AS turn ON turn.user_id=history.user_id
+                       JOIN chat_visible_turns AS turn ON turn.user_id=history.user_id
                         AND turn.session_id=history.thread_id
                         AND turn.turn_id=history.turn_id
                        WHERE history.user_id=$1 AND history.thread_id=$2
                          AND history.turn_id=ANY($4::text[])
                          AND history.projector_version=$5
                          AND turn.status != 'inProgress'
-                         AND EXISTS (SELECT 1 FROM chat_protocol_records AS record
+                         AND EXISTS (SELECT 1 FROM chat_visible_records AS record
                            WHERE record.user_id=$1 AND record.thread_id=$3
                              AND record.turn_id=history.turn_id
                              AND record.sequence=history.through_sequence
@@ -2522,6 +2577,8 @@ class InMemoryChatTurnControl:
     _turns: dict[tuple[str, str, str], ChatTurn] = field(default_factory=dict)
     _active: dict[tuple[str, str], str] = field(default_factory=dict)
     _thread_turn_ids: dict[tuple[str, str], list[str]] = field(default_factory=dict)
+    _hidden_turns: set[tuple[str, str, str]] = field(default_factory=set)
+    _reverts: dict[tuple[str, str], int] = field(default_factory=dict)
     _forks: dict[tuple[str, str], ChatThreadFork] = field(default_factory=dict)
     _thread_metadata: dict[tuple[str, str], dict[str, Any]] = field(
         default_factory=dict
@@ -2761,7 +2818,8 @@ class InMemoryChatTurnControl:
         turn_id: str,
     ) -> ChatTurn | None:
         async with self._lock:
-            return self._turns.get((user_id, thread_id, turn_id))
+            key = (user_id, thread_id, turn_id)
+            return None if key in self._hidden_turns else self._turns.get(key)
 
     async def active_tip_turn_id(
         self,
@@ -2816,6 +2874,8 @@ class InMemoryChatTurnControl:
             return ()
         source_ids = _validate_protocol_record_writes(records)
         async with self._lock:
+            if (user_id, thread_id, turn_id) in self._hidden_turns:
+                return ()
             if (user_id, thread_id, turn_id) not in self._turns:
                 raise ChatTurnControlError(
                     "TURN_NOT_FOUND",
@@ -2897,6 +2957,8 @@ class InMemoryChatTurnControl:
             )
             visible: dict[str, tuple[int, str | None]] = {}
             for record in records:
+                if (user_id, thread_id, record.turn_id) in self._hidden_turns:
+                    continue
                 first, state = visible.get(record.turn_id, (record.sequence, None))
                 if record.record_kind in {"turn_started", "turn_completed"}:
                     state = record.record_kind
@@ -2910,7 +2972,11 @@ class InMemoryChatTurnControl:
             selected = eligible[-limit:] if limit is not None else eligible
             tip = selected[-1] if selected else None
             return ChatReplaySnapshot(
-                through_sequence=records[-1].sequence if records else 0,
+                through_sequence=max(
+                    records[-1].sequence if records else 0,
+                    self._reverts.get((user_id, thread_id), 0),
+                ),
+                last_revert_sequence=self._reverts.get((user_id, thread_id), 0),
                 visible_turn_ids=tuple(selected),
                 active_turn_id=(
                     tip
@@ -3000,7 +3066,8 @@ class InMemoryChatTurnControl:
                 for record in self._protocol_records.get(
                     (user_id, thread_id), {}
                 ).values()
-                if record.record_kind == "context_marker"
+                if (user_id, thread_id, record.turn_id) not in self._hidden_turns
+                and record.record_kind == "context_marker"
                 and record.turn_id != exclude_turn_id
                 and (after_sequence is None or record.sequence > after_sequence)
                 and (before_sequence is None or record.sequence < before_sequence)
@@ -3044,6 +3111,8 @@ class InMemoryChatTurnControl:
             for sequence, record in sorted(
                 self._protocol_records.get((user_id, thread_id), {}).items()
             ):
+                if (user_id, thread_id, record.turn_id) in self._hidden_turns:
+                    continue
                 if selected is not None and record.turn_id not in selected:
                     continue
                 if not include_context and (
@@ -3065,6 +3134,30 @@ class InMemoryChatTurnControl:
                         )
                     )
             return tuple(records)
+
+    async def revert_thread(
+        self, *, user_id: str, thread_id: str, before_turn_id: str
+    ) -> int:
+        key = (user_id, thread_id)
+        async with self._lock:
+            if self._active.get(key):
+                raise ChatTurnControlError(
+                    "ACTIVE_TURN", "Cannot edit during an active turn"
+                )
+            visible = self._thread_turn_ids.get(key, [])
+            if before_turn_id not in visible:
+                raise ChatTurnControlError(
+                    "TURN_NOT_FOUND", "Edit boundary is no longer visible"
+                )
+            boundary = visible.index(before_turn_id)
+            self._hidden_turns.update(
+                (user_id, thread_id, turn) for turn in visible[boundary:]
+            )
+            del visible[boundary:]
+            sequence = self._protocol_next_sequence.get(key, 1)
+            self._reverts[key] = sequence
+            self._protocol_next_sequence[key] = sequence + 1
+            return sequence
 
     async def fork_thread(
         self,

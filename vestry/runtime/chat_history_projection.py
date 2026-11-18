@@ -127,12 +127,18 @@ async def replay_snapshot(
 
     async with memory._connection() as conn:
         row = await conn.fetchrow(
-            """WITH boundary AS (
-                 SELECT COALESCE(MAX(sequence), 0) AS through_sequence
-                 FROM chat_protocol_records WHERE user_id=$1 AND thread_id=$2
+            """WITH revision AS (
+                 SELECT COALESCE(MAX(reverted_at_sequence),0) AS last_revert_sequence
+                 FROM chat_turns WHERE user_id=$1 AND session_id=$2
+                   AND reverted_at_sequence IS NOT NULL
+               ), boundary AS (
+                 SELECT GREATEST(last_revert_sequence, (SELECT COALESCE(MAX(sequence),0)
+                   FROM chat_protocol_records WHERE user_id=$1 AND thread_id=$2))
+                   AS through_sequence,
+                   last_revert_sequence FROM revision
                ), visible AS MATERIALIZED (
                  SELECT turn.turn_id, first_record.sequence AS first_sequence
-                 FROM chat_turns AS turn CROSS JOIN boundary
+                 FROM chat_visible_turns AS turn CROSS JOIN boundary
                  CROSS JOIN LATERAL (
                    SELECT sequence FROM chat_protocol_records AS record
                    WHERE record.user_id=$1 AND record.thread_id=$2
@@ -142,7 +148,7 @@ async def replay_snapshot(
                  ) AS first_record
                  WHERE turn.user_id=$1 AND turn.session_id=$2
                    AND ($4::bigint IS NULL OR turn.ordinal < (
-                     SELECT cursor.ordinal FROM chat_turns AS cursor
+                     SELECT cursor.ordinal FROM chat_visible_turns AS cursor
                      JOIN chat_protocol_records AS record
                        ON record.user_id=cursor.user_id
                       AND record.thread_id=cursor.session_id
@@ -157,7 +163,7 @@ async def replay_snapshot(
                ), tip AS (
                  SELECT turn_id FROM selected ORDER BY first_sequence DESC LIMIT 1
                )
-               SELECT boundary.through_sequence,
+               SELECT boundary.through_sequence, boundary.last_revert_sequence,
                  ARRAY(SELECT turn_id FROM selected ORDER BY first_sequence)
                    AS visible_turn_ids,
                  ($3::integer IS NOT NULL AND (SELECT count(*) FROM visible) > $3)
@@ -179,6 +185,7 @@ async def replay_snapshot(
         )
     return ChatReplaySnapshot(
         through_sequence=row["through_sequence"],
+        last_revert_sequence=row["last_revert_sequence"],
         visible_turn_ids=tuple(row["visible_turn_ids"]),
         active_turn_id=row["active_turn_id"],
         before_sequence=row["before_sequence"] if row["has_more"] else None,
@@ -205,7 +212,7 @@ async def history_record_pages(
         through = through_sequence
         if through is None:
             through = await conn.fetchval(
-                """SELECT COALESCE(MAX(sequence),0) FROM chat_protocol_records
+                """SELECT COALESCE(MAX(sequence),0) FROM chat_visible_records
                    WHERE user_id=$1 AND thread_id=$2""",
                 user_id,
                 thread_id,
@@ -213,7 +220,7 @@ async def history_record_pages(
         if not after_sequence:
             missing = await conn.fetch(
                 """WITH missing_indexes AS MATERIALIZED (
-                   SELECT turn.turn_id,turn.ordinal FROM chat_turns AS turn
+                   SELECT turn.turn_id,turn.ordinal FROM chat_visible_turns AS turn
                    WHERE turn.user_id=$1 AND turn.session_id=$2"""
                 + (" AND turn.turn_id=ANY($5::text[])" if turn_ids is not None else "")
                 + """
@@ -246,7 +253,7 @@ async def history_record_pages(
     async with memory._connection() as conn:
         if after_sequence:
             sequences = await conn.fetch(
-                """SELECT sequence FROM chat_protocol_records
+                """SELECT sequence FROM chat_visible_records
                    WHERE user_id=$1 AND thread_id=$2
                      AND sequence > $3 AND sequence <= $4 AND NOT context_only"""
                 + (" AND turn_id=ANY($5::text[])" if turn_ids is not None else "")
@@ -262,7 +269,7 @@ async def history_record_pages(
                 """WITH selected_turns AS MATERIALIZED (
                      SELECT turn.turn_id, history.through_sequence,
                             history.replay_sequences
-                     FROM chat_turns AS turn
+                     FROM chat_visible_turns AS turn
                      LEFT JOIN LATERAL (
                        SELECT through_sequence,replay_sequences FROM chat_turn_history
                        WHERE user_id=turn.user_id AND thread_id=turn.session_id
@@ -304,7 +311,7 @@ async def history_record_pages(
             rows = await conn.fetch(
                 """SELECT record.* FROM unnest($3::bigint[]) AS wanted(sequence)
                    CROSS JOIN LATERAL (
-                     SELECT * FROM chat_protocol_records
+                     SELECT * FROM chat_visible_records
                      WHERE user_id=$1 AND thread_id=$2 AND sequence=wanted.sequence
                      LIMIT 1
                    ) AS record

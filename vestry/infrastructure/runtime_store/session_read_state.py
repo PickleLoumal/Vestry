@@ -57,7 +57,7 @@ class PostgresSessionReadStateStore:
                  AND cursor.user_id = $2
                 LEFT JOIN LATERAL (
                     SELECT record.sequence AS global_seq
-                    FROM chat_protocol_records AS record
+                    FROM chat_visible_records AS record
                     WHERE record.thread_id = requested_session.session_id
                       AND record.user_id = $2
                       AND (
@@ -104,7 +104,7 @@ class PostgresSessionReadStateStore:
                 latest_attention AS (
                     SELECT COALESCE((
                     SELECT record.sequence
-                    FROM chat_protocol_records AS record
+                    FROM chat_visible_records AS record
                     WHERE record.thread_id = $1
                       AND record.user_id = $2
                       AND (

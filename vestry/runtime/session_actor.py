@@ -304,6 +304,13 @@ class TurnInterruptOp:
 
 
 @dataclass(frozen=True, slots=True)
+class ThreadRevertOp:
+    kind: Literal["thread/revert"]
+    actor: str
+    before_turn_id: str
+
+
+@dataclass(frozen=True, slots=True)
 class ThreadForkOp:
     kind: Literal["thread/fork"]
     actor: str
@@ -331,7 +338,12 @@ class ToolPermissionOp:
 
 
 SessionOp = (
-    TurnStartOp | TurnSteerOp | TurnInterruptOp | ThreadForkOp | ToolPermissionOp
+    TurnStartOp
+    | TurnSteerOp
+    | TurnInterruptOp
+    | ThreadRevertOp
+    | ThreadForkOp
+    | ToolPermissionOp
 )
 
 
@@ -1023,6 +1035,48 @@ class SessionActor:
             self._assert_actor(op.actor)
             await self._request_interrupt(op.turn_id)
             return {}
+        if isinstance(op, ThreadRevertOp):
+            self._assert_actor(op.actor)
+            active = await self._turn_control.active_turn(
+                user_id=op.actor, thread_id=self.session_id
+            )
+            if active is not None:
+                if (
+                    active.id != op.before_turn_id
+                    and await self._turn_control.get_turn(
+                        user_id=op.actor,
+                        thread_id=self.session_id,
+                        turn_id=op.before_turn_id,
+                    )
+                    is None
+                ):
+                    raise ChatTurnControlError(
+                        "TURN_NOT_FOUND", "Edit boundary is no longer visible"
+                    )
+                executor = self._active_turn
+                try:
+                    await self._request_interrupt(active.id)
+                except ChatTurnControlError as exc:
+                    if exc.code != "NO_ACTIVE_TURN":
+                        raise
+                if executor is not None:
+                    await asyncio.gather(
+                        asyncio.shield(executor), return_exceptions=True
+                    )
+            async with self._turn_admission_lock:
+                sequence = await self._turn_control.revert_thread(
+                    user_id=op.actor,
+                    thread_id=self.session_id,
+                    before_turn_id=op.before_turn_id,
+                )
+            self._last_seq = max(self._last_seq, sequence)
+            self._broadcast(
+                {
+                    "method": "thread/reverted",
+                    "params": {"threadId": self.session_id, "sequence": sequence},
+                }
+            )
+            return {"thread": {"id": self.session_id}, "historyRevision": sequence}
         if isinstance(op, ThreadForkOp):
             self._assert_actor(op.actor)
             if op.attachment_source_ids and self._attachment_workspace is None:
@@ -4142,6 +4196,7 @@ __all__ = [
     "SessionSubscriber",
     "SessionSubscriberClosed",
     "ThreadForkOp",
+    "ThreadRevertOp",
     "ToolPermissionOp",
     "TurnInterruptOp",
     "TurnStartOp",
