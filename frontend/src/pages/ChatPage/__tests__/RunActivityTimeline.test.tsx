@@ -646,6 +646,21 @@ describe('RunActivityTimeline tool groups', () => {
 
 
 describe('mixed tool summaries', () => {
+  it('separates a successful read from a failed report in the same activity group', () => {
+    const command = (callId: string, status: 'succeeded' | 'failed', target: string) => {
+      const item = tool({callId, toolName:'analysis_exec', label:null, collapseKind:'default', capabilityKind:'command'})
+      item.details = {status:'success', output:{
+        status, vql_activity:[{operation:'query', targets:[target]}],
+      }}
+      return item
+    }
+    render(<RunActivityTimeline active={false} messageScopeId="partial-success"
+      items={[command('read','succeeded','transaction'),command('report','failed','budget.definition')]}
+      renderItem={renderTimelineItem}/>)
+    expect(screen.getByRole('button', { name: /queried .*transactions, command failed/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /queried .*budgets/i })).not.toBeInTheDocument()
+  })
+
   it.each([
     ['messages_search_messages', 'Messages', 'Searching messages'],
     ['gmail_search_emails', 'Gmail', 'Searching emails'],

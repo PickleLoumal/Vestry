@@ -895,22 +895,27 @@ export const isRenderableRunTimelineItem = (
 
 type TimelineTool = Extract<RunTimelineItem, { kind: 'tool' }>
 const recordValue = (value: unknown): Record<string, unknown> => (isPlainRecord(value) ? value : {})
-const isAnalysisTool = (item: RunTimelineItem): item is TimelineTool =>
+export const isAnalysisTool = (item: RunTimelineItem): item is TimelineTool =>
   item.kind === 'tool' &&
   ['analysis_exec', 'analysis_write'].includes(item.toolName.split('.').pop() ?? '')
 
-/** Execution status, not the successful return of an exec/poll RPC, owns the visible lifecycle. */
+/** The command can fail or keep running after its exec/poll RPC succeeds. */
+export function analysisExecutionStatus(output: unknown, rpcStatus: unknown) {
+  const status = recordValue(output).status
+  if (status === 'running' || status === 'failed' || status === 'cancelled' || status === 'succeeded') {
+    return status
+  }
+  return rpcStatus === 'success' ? 'succeeded' : rpcStatus === 'error' ? 'failed' : 'running'
+}
+
 export const toolActivityStatus = (
   item: TimelineTool
 ): 'running' | 'success' | 'error' | 'cancelled' => {
-  const output = recordValue(item.details?.output)
-  if (isAnalysisTool(item)) {
-    if (output.status === 'running') return 'running'
-    if (output.status === 'cancelled') return 'cancelled'
-    if (output.status === 'failed') return 'error'
-    if (output.status === 'succeeded') return 'success'
-  }
   const status = item.details?.status ?? item.display?.state ?? item.step.metadata?.status
+  if (isAnalysisTool(item)) {
+    const execution = analysisExecutionStatus(item.details?.output, status)
+    return execution === 'succeeded' ? 'success' : execution === 'failed' ? 'error' : execution
+  }
   return status === 'success' ? 'success' : status === 'error' ? 'error' : 'running'
 }
 

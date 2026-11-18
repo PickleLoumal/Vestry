@@ -1,3 +1,4 @@
+import { analysisExecutionStatus } from './chatStreamUtils'
 import { CommandActivitySummary } from './CommandActivitySummary'
 import { vqlActivity } from './vqlActivity'
 import { Shimmer } from '@/components/ai-elements/shimmer'
@@ -37,18 +38,7 @@ export function AnalysisActivity({
   const recipes = rows(input.values)
   const formulaOnly = recipes.length > 0 && !text(input.cmd)
   const command = formulaOnly ? '' : text(input.cmd) || text(output.command)
-  const activity = vqlActivity(output)
-  const status =
-    output.status === 'running' ||
-    output.status === 'succeeded' ||
-    output.status === 'failed' ||
-    output.status === 'cancelled'
-      ? output.status
-      : details?.status === 'error'
-        ? 'failed'
-        : details?.status === 'success'
-          ? 'succeeded'
-          : 'running'
+  const status = analysisExecutionStatus(output, details?.status)
   const verb =
     status === 'running'
       ? formulaOnly
@@ -99,7 +89,7 @@ export function AnalysisActivity({
           </>
         ) : (
           <CommandActivitySummary
-            activity={activity}
+            activity={vqlActivity(output)}
             command={command}
             status={status}
             expanded={expanded}
