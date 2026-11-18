@@ -115,7 +115,7 @@ vi.mock('recharts', () => ({
     niceTicks?: string
     tickCount?: number
     tickFormatter?: (value: number) => string
-    width?: number
+    width?: number | 'auto'
   }) =>
     hide ? null : (
       <span
@@ -401,7 +401,7 @@ describe('Goals library', () => {
   })
 
   it('defaults the effective date to the profile day after Hong Kong midnight', () => {
-    vi.useFakeTimers()
+    vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-10-21T17:00:00Z'))
     try {
       render(<MemoryRouter><GoalCreatePage /></MemoryRouter>)
@@ -788,7 +788,7 @@ describe('Goals library', () => {
     expect(savingsAxis).toHaveAttribute('data-nice-ticks', 'snap125')
     expect(savingsAxis).toHaveAttribute('data-tick-count', '5')
     expect(savingsAxis).toHaveAttribute('data-tick-fifteen', '15.00%')
-    expect(Number(savingsAxis?.getAttribute('data-width'))).toBeGreaterThan(44)
+    expect(savingsAxis).toHaveAttribute('data-width', 'auto')
     expect(screen.getByText('Baseline')).toBeInTheDocument()
     expect(screen.queryByText('≥')).not.toBeInTheDocument()
     expect(screen.queryByText('≤')).not.toBeInTheDocument()
@@ -824,11 +824,35 @@ describe('Goals library', () => {
     )
     const moneyAxis = document.querySelector('[data-y-axis]')
     expect(moneyAxis).toHaveAttribute('data-tick-one-hundred-ten-thousand', '110,000.00')
-    expect(Number(moneyAxis?.getAttribute('data-width'))).toBeGreaterThan(44)
+    expect(moneyAxis).toHaveAttribute('data-width', 'auto')
     expect(screen.getByRole('button', { name: 'Show Net worth analytics' })).toHaveAttribute(
       'aria-pressed',
       'true'
     )
+  })
+
+  it('keeps a multiline purpose editable while composing and saves it on Enter', () => {
+    render(
+      <MemoryRouter initialEntries={['/goals/goal-one']}>
+        <Routes>
+          <Route path="/goals/:goalId" element={<GoalDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    )
+    const purpose = screen.getByRole('textbox', { name: 'Goal purpose' })
+    const revise = apiMocks.useReviseGoalDefinition().mutateAsync
+    expect(purpose).toBeInstanceOf(HTMLTextAreaElement)
+    purpose.focus()
+    fireEvent.keyDown(purpose, { key: 'Enter', isComposing: true })
+    fireEvent.keyDown(purpose, { key: 'Enter', shiftKey: true })
+    expect(purpose).toHaveFocus()
+    expect(revise).not.toHaveBeenCalled()
+    const text = '建立安全垫。\n按月核对现金流。'
+    fireEvent.change(purpose, { target: { value: text } })
+    fireEvent.keyDown(purpose, { key: 'Enter' })
+    expect(revise).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      definition: expect.objectContaining({ purpose: text }),
+    }))
   })
 
   it('confirms a resumed Goal through Sonner after the lifecycle command succeeds', async () => {
