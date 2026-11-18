@@ -125,7 +125,11 @@ never read or modify the user's real `Application Support/Vestry`.
 
 ## Required N-1 to N update drill
 
-The workflow now runs `verify-published-upgrade.mjs` before publishing any release
+The workflow prepares the unchanged published baseline in the external probe before
+packaging. A stopped download retains completed ranges in the external cache. The
+upgrade drill rechecks the archive against the public manifest before launch.
+
+The workflow runs `verify-published-upgrade.mjs` before publishing any release
 or advancing a channel feed, including a requested 100% rollout. It uses the
 previous channel manifest and its unchanged signed ZIP as the baseline. Both the
 baseline and candidate hashes, versions, and the native installation/data checks
