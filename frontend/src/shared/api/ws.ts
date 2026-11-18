@@ -88,6 +88,11 @@ export type ChatClientRequest =
     }
   | {
       id: string | number
+      method: 'thread/revert'
+      params: { threadId: string; beforeTurnId: string }
+    }
+  | {
+      id: string | number
       method: 'thread/fork'
       params: {
         threadId: string
@@ -284,6 +289,7 @@ export interface ChatWsHandlers {
   onItemCompleted?: (message: ItemCompletedMessage) => void
   onTurnStarted?: (message: TurnLifecycleMessage) => void
   onTurnCompleted?: (message: TurnLifecycleMessage) => void
+  onThreadReverted?: (sequence: number) => void
   onThreadStarted?: (thread: Record<string, unknown>) => void
   /** The sole main-transcript input: one sequenced Codex v2 notification. */
   onCanonicalNotification?: (message: CanonicalChatNotification, globalSeq: number) => void
@@ -320,6 +326,7 @@ export interface ChatHistoryPagination {
 }
 
 export interface ChatHistoryPage extends ChatHistoryPagination {
+  historyRevision: number
   notifications: unknown[]
   sessionState: Record<string, unknown>
 }
@@ -350,6 +357,7 @@ const MAX_BACKOFF_MS = 15_000
 const MAX_QUEUED_OPS = 512
 const UNSEQUENCED_CONTROL_NOTIFICATION_METHODS = new Set([
   'thread/started',
+  'thread/reverted',
   'vestry/replay/completed',
   'vestry/session/state',
 ])
@@ -853,6 +861,17 @@ export class ChatWsClient {
         }
         this.handlers.onSessionState?.(parseChatSessionState(params))
         return
+      case 'thread/reverted': {
+        if (!this.sessionId || params?.threadId !== this.sessionId) return
+        const sequence = params?.sequence
+        if (typeof sequence !== 'number' || !Number.isSafeInteger(sequence) || sequence <= 0) {
+          this.reportProtocolError(new ProtocolViolation('Invalid history revision'), {}, message)
+          return
+        }
+        this.resetSessionSeq(this.sessionId)
+        this.handlers.onThreadReverted?.(sequence)
+        return
+      }
       case 'thread/started': {
         if (!isRecord(params?.thread) || typeof params.thread.id !== 'string') {
           this.reportProtocolError(new ProtocolViolation(`Invalid ${message.method} contract`), {}, message)

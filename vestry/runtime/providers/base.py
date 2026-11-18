@@ -44,25 +44,18 @@ class ProviderDefaults:
     )
 
     def __post_init__(self) -> None:
-        normalized_xai_model = normalize_optional_model(self.xai_model)
-        normalized_gemini_model = normalize_optional_model(self.gemini_model)
-        normalized_glm_model = normalize_optional_model(self.glm_model)
-        normalized_deepseek_model = normalize_optional_model(self.deepseek_model)
-        normalized_qwen_model = normalize_optional_model(self.qwen_model)
-        normalized_openai_model = normalize_optional_model(self.openai_model)
-        if normalized_openai_model is None:
-            raise ValueError("ProviderDefaults.openai_model must not be blank")
-        object.__setattr__(self, "openai_model", normalized_openai_model)
-        if normalized_xai_model is None:
-            raise ValueError("ProviderDefaults.xai_model must not be blank")
-        if normalized_gemini_model is None:
-            raise ValueError("ProviderDefaults.gemini_model must not be blank")
-        if normalized_glm_model is None:
-            raise ValueError("ProviderDefaults.glm_model must not be blank")
-        if normalized_deepseek_model is None:
-            raise ValueError("ProviderDefaults.deepseek_model must not be blank")
-        if normalized_qwen_model is None:
-            raise ValueError("ProviderDefaults.qwen_model must not be blank")
+        for name in (
+            "openai_model",
+            "xai_model",
+            "gemini_model",
+            "glm_model",
+            "deepseek_model",
+            "qwen_model",
+        ):
+            model = normalize_optional_model(getattr(self, name))
+            if model is None:
+                raise ValueError(f"ProviderDefaults.{name} must not be blank")
+            object.__setattr__(self, name, model)
         if self.qwen_context_window_override is not None and (
             isinstance(self.qwen_context_window_override, bool)
             or not isinstance(self.qwen_context_window_override, int)
@@ -76,11 +69,6 @@ class ProviderDefaults:
                 "ProviderDefaults.qwen_context_window_override must be between "
                 f"{QWEN_CONTEXT_WINDOW_MIN} and {QWEN_CONTEXT_WINDOW_MAX}"
             )
-        object.__setattr__(self, "xai_model", normalized_xai_model)
-        object.__setattr__(self, "gemini_model", normalized_gemini_model)
-        object.__setattr__(self, "glm_model", normalized_glm_model)
-        object.__setattr__(self, "deepseek_model", normalized_deepseek_model)
-        object.__setattr__(self, "qwen_model", normalized_qwen_model)
         object.__setattr__(
             self,
             "glm_fresh_chain_fallback_model",

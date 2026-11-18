@@ -135,10 +135,8 @@ function renderChatInput(overrides: Partial<React.ComponentProps<typeof ChatInpu
 }
 
 describe('ChatInput', () => {
-  it('shows uncertain delivery as awaiting confirmation with status-only recovery', () => {
-    const check = vi.fn()
+  it('keeps transport recovery out of the composer', () => {
     renderChatInput({
-      onCheckSubmissionStatus: check,
       turnQueue: {
         activeTurnId: null,
         startPending: true,
@@ -146,13 +144,13 @@ describe('ChatInput', () => {
         queuedMessages: 0,
         interruptPending: false,
         queueingPreference: 'queue',
-        pausedReason: 'awaitingReceipt',
+        pausedReason: null,
         supported: true,
         unsupportedReason: null,
         items: [
           {
             delivery: 'pendingStart',
-            pausedReason: 'awaitingReceipt',
+            pausedReason: null,
             submission: {
               clientUserMessageId: 'unknown',
               query: 'uncertain input',
@@ -164,16 +162,7 @@ describe('ChatInput', () => {
         ],
       },
     })
-    expect(screen.getByText('Awaiting confirmation')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Delete “uncertain input”' })).toBeDisabled()
-    expect(
-      screen.getByRole('button', { name: 'More options for “uncertain input”' })
-    ).toBeDisabled()
-    expect(
-      screen.queryByRole('button', { name: 'Retry “uncertain input”' })
-    ).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Check status' }))
-    expect(check).toHaveBeenCalledOnce()
+    expect(screen.queryByLabelText('Queued chat inputs')).not.toBeInTheDocument()
   })
   it('keeps the draft when sending is disabled after a history failure', async () => {
     const props = renderChatInput({ sendDisabled: true })

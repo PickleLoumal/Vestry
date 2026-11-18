@@ -47,7 +47,6 @@ interface ChatInputQueueProps {
   onEdit: (clientUserMessageId: string) => void
   onOpenInSideChat: (clientUserMessageId: string) => void
   onResume: () => void
-  onCheckStatus: () => void
   onReorder: (orderedIds: readonly string[]) => void
   onQueueingPreferenceChange: (preference: ChatQueueingPreference) => void
 }
@@ -146,9 +145,7 @@ function ChatInputQueueRow({
   const id = submission.clientUserMessageId
   const label = quoted(submission.query)
   const failed = pausedReason === 'sendFailed'
-  const awaitingReceipt = pausedReason === 'awaitingReceipt'
-  const pending = delivery === 'pendingStart' || delivery === 'pendingSteer'
-  const canSteer = !pending && queue.activeTurnId !== null && queue.pausedReason === null
+  const canSteer = queue.activeTurnId !== null && queue.pausedReason === null
   const [menuOpen, setMenuOpen] = useState(false)
   const {
     attributes,
@@ -184,7 +181,7 @@ function ChatInputQueueRow({
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       data-testid="queued-chat-input"
-      data-queue-state={awaitingReceipt ? 'awaitingReceipt' : failed ? 'sendFailed' : delivery}
+      data-queue-state={failed ? 'sendFailed' : delivery}
       initial={reducedMotion ? false : { height: 0, opacity: 0 }}
       animate={{ height: 'auto', opacity: 1 }}
       exit={{ height: 0, opacity: 0 }}
@@ -220,9 +217,6 @@ function ChatInputQueueRow({
           >
             {submission.query}
           </span>
-          {awaitingReceipt ? (
-            <output className="shrink-0 text-muted-foreground">Awaiting confirmation</output>
-          ) : null}
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
@@ -230,7 +224,7 @@ function ChatInputQueueRow({
             <TooltipTrigger asChild>
               <button
                 type="button"
-                disabled={pending || queue.pausedReason === 'awaitingReceipt' || (!failed && !canSteer)}
+                disabled={!failed && !canSteer}
                 className={QUEUE_TEXT_BUTTON}
                 onClick={() => (failed ? onRetry(id) : onSteer(id))}
                 aria-label={`${failed ? 'Retry' : 'Steer'} ${label}`}
@@ -251,7 +245,6 @@ function ChatInputQueueRow({
 
           <button
             type="button"
-            disabled={awaitingReceipt}
             onClick={() => onDelete(id)}
             className={QUEUE_ICON_BUTTON}
             aria-label={`Delete ${label}`}
@@ -263,7 +256,6 @@ function ChatInputQueueRow({
             <PopoverTrigger asChild>
               <button
                 type="button"
-                disabled={awaitingReceipt}
                 className={QUEUE_ICON_BUTTON}
                 aria-label={`More options for ${label}`}
               >
@@ -326,12 +318,12 @@ export function ChatInputQueue({
   onEdit,
   onOpenInSideChat,
   onResume,
-  onCheckStatus,
   onReorder,
   onQueueingPreferenceChange,
 }: ChatInputQueueProps) {
   const reducedMotion = useReducedMotion()
-  const messageIds = queue.items.map((item) => item.submission.clientUserMessageId)
+  const items = queue.items.filter((item) => item.delivery === 'queued')
+  const messageIds = items.map((item) => item.submission.clientUserMessageId)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
 
   const handleDragEnd = ({ active, over }: DragEndEvent) => {
@@ -349,7 +341,7 @@ export function ChatInputQueue({
       </div>
     )
   }
-  if (queue.items.length === 0) return null
+  if (items.length === 0) return null
 
   return (
     <TooltipProvider>
@@ -366,22 +358,6 @@ export function ChatInputQueue({
               </Button>
             </div>
           ) : null}
-          {queue.pausedReason === 'awaitingReceipt' ? (
-            <div className="vestry-type-small flex min-w-0 items-center justify-between gap-2 py-0.5 text-secondary-text">
-              <span className="min-w-0 flex-1">
-                Waiting for confirmation from this conversation
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-7"
-                onClick={onCheckStatus}
-              >
-                Check status
-              </Button>
-            </div>
-          ) : null}
           <DndContext
             sensors={sensors}
             collisionDetection={closestCenter}
@@ -390,12 +366,12 @@ export function ChatInputQueue({
           >
             <SortableContext items={messageIds} strategy={verticalListSortingStrategy}>
               <AnimatePresence initial={false}>
-                {queue.items.map((item) => (
+                {items.map((item) => (
                   <ChatInputQueueRow
                     key={item.submission.clientUserMessageId}
                     item={item}
                     queue={queue}
-                    reorderable={queue.items.length > 1 && queue.pausedReason !== 'awaitingReceipt'}
+                    reorderable={items.length > 1}
                     reducedMotion={reducedMotion}
                     onSteer={onSteer}
                     onRetry={onRetry}

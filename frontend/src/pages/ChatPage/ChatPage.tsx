@@ -365,7 +365,6 @@ export default function ChatPage({
     handleSteerQueuedTurn,
     handleRetryQueuedTurn,
     handleResumeQueuedTurns,
-    handleCheckSubmissionStatus,
     handleReorderQueuedTurns,
     handleDeleteQueuedTurn,
     handleEditQueuedTurn,
@@ -919,10 +918,11 @@ export default function ChatPage({
         onFeedback={handleMessageFeedback}
         onToolPermissionDecision={handleToolPermissionDecision}
         onRegenerate={handleRegenerate}
-        onEditMessage={handleEditMessage}
+        onEditMessage={chatHistory[index]?.interactionId === activeRunId ? undefined : handleEditMessage}
       />
     ),
     [
+      activeRunId,
       chatHistory,
       sessionId,
       transcriptStore,
@@ -1124,7 +1124,6 @@ export default function ChatPage({
             onSteerQueuedTurn={handleSteerQueuedTurn}
             onRetryQueuedTurn={handleRetryQueuedTurn}
             onResumeQueuedTurns={handleResumeQueuedTurns}
-            onCheckSubmissionStatus={handleCheckSubmissionStatus}
             onReorderQueuedTurns={handleReorderQueuedTurns}
             onDeleteQueuedTurn={handleDeleteQueuedTurn}
             onEditQueuedTurn={handleEditQueuedTurn}

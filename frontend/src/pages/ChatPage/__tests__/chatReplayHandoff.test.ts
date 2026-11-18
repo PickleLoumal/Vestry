@@ -241,3 +241,30 @@ it('prepends an older page without replacing text or active turn changed during 
   expect(store.getSnapshot(thread).activeRunId).toBe('live')
   expect(store.exportReplica(thread).replaySeq).toBe(1003)
 })
+
+
+it('discards an old page still folding and an out-of-order checkpoint after rollback', async () => {
+  const { store, socket } = await connect()
+  socket.receive(started('hidden', 1))
+  socket.receive(user('hidden', 2))
+  socket.receive(finished('hidden', 3))
+  socket.receive({ method: 'vestry/replay/completed', params: { seq: 3 } })
+  await flush()
+  const old = store.exportReplica(thread)
+  const follower = new ChatTranscriptStore()
+  expect(follower.importReplica(thread, old)).toBe(true)
+  const page = store.prependHistoryPage(thread,
+    ChatWsClient.parseHistoryNotifications([started('older', 1), user('older', 2), finished('older', 3)]),
+    {})
+  store.beginReplay(thread, 4)
+  expect(store.getSnapshot(thread)).toMatchObject({ messages: [], historyRevision: 4, historyReady: false })
+  store.completeReplay(thread, 4)
+  const current = store.exportReplica(thread)
+  expect(follower.importReplica(thread, current)).toBe(true)
+  expect(follower.importReplica(thread, old)).toBe(true)
+  await page
+  for (const view of [store, follower]) {
+    expect(view.getSnapshot(thread)).toMatchObject({ messages: [], historyRevision: 4, historyReady: true })
+  }
+  follower.clearAll()
+})

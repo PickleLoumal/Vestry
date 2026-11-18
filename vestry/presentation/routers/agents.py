@@ -173,6 +173,7 @@ from vestry.presentation.schemas.ws import (
     LatencyObservationRequestModel,
     SubscribeRequestModel,
     ThreadForkRequestModel,
+    ThreadRevertRequestModel,
     ThreadTurnsListRequestModel,
     ToolPermissionRequestModel,
     TurnInterruptRequestModel,
@@ -418,11 +419,16 @@ async def _ws_send_loop(
     subscriber,
     *,
     after_seq: int,
+    history_revision: int = 0,
 ) -> None:
-    """Drain actor messages as Codex-shaped JSON-RPC notifications."""
+    """Stream the live tail until a revert invalidates this replay cursor."""
     last_seq = after_seq
     while True:
         message = await subscriber.queue.get()
+        if message.get("method") == "thread/reverted":
+            if message["params"]["sequence"] > history_revision:
+                return
+            continue
         message_type = message.get("type")
         if message_type == "protocol_record":
             seq = int(message.get("seq", 0))
@@ -503,6 +509,40 @@ async def _bootstrap_ws_send_loop(
 ) -> None:
     """Materialize replay while the receive loop admits critical turn control."""
 
+    request_id: str | int | None = subscribe_request_id
+    while True:
+        try:
+            replay = await _send_ws_replay(
+                websocket,
+                actor_handle,
+                session_id=session_id,
+                actor=actor,
+                analysis_service=analysis_service,
+                after_seq=after_seq,
+                subscribe_request_id=request_id,
+            )
+        finally:
+            ready.set()
+        if replay is None:
+            return
+        through, history_revision = replay
+        await _ws_send_loop(
+            websocket, subscriber, after_seq=through, history_revision=history_revision
+        )
+        request_id = None
+        after_seq = 0
+
+
+async def _send_ws_replay(
+    websocket: WebSocket,
+    actor_handle,
+    *,
+    session_id: str,
+    analysis_service: AnalysisService,
+    actor: str,
+    after_seq: int,
+    subscribe_request_id: str | int | None,
+) -> tuple[int, int] | None:
     stage = "replay_snapshot"
     record = None
     try:
@@ -512,6 +552,19 @@ async def _bootstrap_ws_send_loop(
             user_id=actor,
             limit=25,
         )
+        if after_seq < snapshot.last_revert_sequence:
+            # This subscriber missed a replacement of the visible history. Its
+            # cached prefix cannot be extended by applying deltas to the old tail.
+            await websocket.send_json(
+                {
+                    "method": "thread/reverted",
+                    "params": {
+                        "threadId": session_id,
+                        "sequence": snapshot.last_revert_sequence,
+                    },
+                }
+            )
+            after_seq = 0
         replay_max = max(after_seq, snapshot.through_sequence)
         replay_turn_ids: dict[str, None] = {}
         stage = "read_history"
@@ -567,12 +620,13 @@ async def _bootstrap_ws_send_loop(
         # active item snapshots; queued live deltas deduplicate by item offset.
         for notification in actor_handle.transient_notifications():
             await websocket.send_json(notification)
-        await websocket.send_json({"id": subscribe_request_id, "result": {}})
+        if subscribe_request_id is not None:
+            await websocket.send_json({"id": subscribe_request_id, "result": {}})
         from vestry.infrastructure.sentry_event_policy import recovered
 
         recovered("ws_session_bootstrap_failed", session_id)
+        return replay_max, snapshot.last_revert_sequence
     except (asyncio.CancelledError, WebSocketDisconnect):
-        ready.set()
         raise
     except Exception as exc:
         from dataclasses import asdict
@@ -610,12 +664,13 @@ async def _bootstrap_ws_send_loop(
             ),
             error=str(exc),
         )
-        await _reject_ws_subscription(websocket, subscribe_request_id, exc)
-        ready.set()
-        return
-
-    ready.set()
-    await _ws_send_loop(websocket, subscriber, after_seq=replay_max)
+        if subscribe_request_id is not None:
+            await _reject_ws_subscription(websocket, subscribe_request_id, exc)
+        else:
+            await websocket.close(
+                code=1011 if _bootstrap_error_retryable(exc) else 4400
+            )
+        return None
 
 
 def _bootstrap_error_retryable(exc: BaseException) -> bool:
@@ -1316,6 +1371,7 @@ async def _execute_ws_request(
     from vestry.runtime.chat_turn_control import new_turn_id
     from vestry.runtime.session_actor import (
         ThreadForkOp,
+        ThreadRevertOp,
         ToolPermissionOp,
         TurnInterruptOp,
         TurnStartOp,
@@ -1329,6 +1385,7 @@ async def _execute_ws_request(
             TurnSteerRequestModel,
             TurnInterruptRequestModel,
             ThreadForkRequestModel,
+            ThreadRevertRequestModel,
             ThreadTurnsListRequestModel,
         ),
     ):
@@ -1395,6 +1452,7 @@ async def _execute_ws_request(
         return _WsExecution(
             result={
                 "notifications": notifications,
+                "historyRevision": snapshot.last_revert_sequence,
                 "sessionState": state,
                 "beforeSequence": snapshot.before_sequence,
                 "hasMore": snapshot.has_more,
@@ -1532,6 +1590,17 @@ async def _execute_ws_request(
             )
         )
         completed = await submission
+        if completed.error is not None:
+            raise completed.error
+        return _WsExecution(completed.result)
+    if isinstance(request, ThreadRevertRequestModel):
+        completed = await actor_handle.submit(
+            ThreadRevertOp(
+                kind="thread/revert",
+                actor=actor,
+                before_turn_id=request.params.before_turn_id,
+            )
+        )
         if completed.error is not None:
             raise completed.error
         return _WsExecution(completed.result)

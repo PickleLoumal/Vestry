@@ -17,6 +17,7 @@ from vestry.application.services.session_history import RuntimeSessionHistoryBac
 from vestry.infrastructure.sentry_event_policy import SentryEventPolicy, before_send
 from vestry.logging import _wrap_for_formatter
 from vestry.presentation.routers.agents import _bootstrap_ws_send_loop
+from vestry.runtime.chat_turn_control import ChatReplaySnapshot
 
 
 @pytest.mark.asyncio
@@ -66,7 +67,7 @@ async def test_repeated_bootstrap_reports_one_original_failure(monkeypatch, tmp_
     history = RuntimeSessionHistoryBackend(SimpleNamespace(retrieve_turn_sidecars=read))
     actor = SimpleNamespace(
         replay_snapshot=AsyncMock(
-            return_value=SimpleNamespace(
+            return_value=ChatReplaySnapshot(
                 through_sequence=0, visible_turn_ids=("run-1",), active_turn_id=None
             )
         ),

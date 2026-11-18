@@ -141,6 +141,13 @@ class TurnInterruptParamsModel(BaseModel):
     turn_id: str = Field(alias="turnId")
 
 
+class ThreadRevertParamsModel(BaseModel):
+    model_config = _WIRE_CONFIG
+
+    thread_id: str = Field(alias="threadId")
+    before_turn_id: str = Field(alias="beforeTurnId", min_length=1)
+
+
 class ThreadForkParamsModel(BaseModel):
     """The Codex v2 thread/fork subset Vestry executes completely."""
 
@@ -218,6 +225,13 @@ class TurnInterruptRequestModel(BaseModel):
     params: TurnInterruptParamsModel
 
 
+class ThreadRevertRequestModel(BaseModel):
+    model_config = _WIRE_CONFIG
+    id: RequestId
+    method: Literal["thread/revert"] = "thread/revert"
+    params: ThreadRevertParamsModel
+
+
 class ThreadForkRequestModel(BaseModel):
     model_config = _WIRE_CONFIG
     id: RequestId
@@ -251,6 +265,7 @@ ClientRequest = Annotated[
     | TurnStartRequestModel
     | TurnSteerRequestModel
     | TurnInterruptRequestModel
+    | ThreadRevertRequestModel
     | ThreadForkRequestModel
     | ThreadTurnsListRequestModel
     | LatencyObservationRequestModel
@@ -272,6 +287,7 @@ __all__ = [
     "SubscribeRequestModel",
     "TextUserInputModel",
     "ThreadForkRequestModel",
+    "ThreadRevertRequestModel",
     "ThreadTurnsListRequestModel",
     "ToolPermissionRequestModel",
     "TurnInterruptRequestModel",

@@ -478,6 +478,11 @@ async def test_fork_without_boundary_freezes_snapshot_without_mutating_source() 
     assert fork.turn_ids == (completed.id, active.id)
     assert fork.turns[-1].thread_id == "thread-fork"
     assert fork.turns[-1].status is ChatTurnStatus.INTERRUPTED
+    child_snapshot = await control.replay_snapshot(
+        user_id="user-1", thread_id="thread-fork"
+    )
+    assert child_snapshot.visible_turn_ids == (completed.id, active.id)
+    assert child_snapshot.active_turn_id is None
     source_active = await control.active_turn(user_id="user-1", thread_id="thread-1")
     assert source_active is not None
     assert source_active.id == active.id

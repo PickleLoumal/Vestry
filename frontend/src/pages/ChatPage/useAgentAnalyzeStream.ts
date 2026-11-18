@@ -1,6 +1,5 @@
 import {
   type ChatStreamContextValue,
-  isDefiniteStartRejection,
   useChatStream,
 } from '@/components/chat/ChatStreamProvider'
 import type { ChatTurnSendPayload, ChatTurnSubmission } from '@/components/chat/chatTurnQueue'
@@ -22,8 +21,8 @@ interface UseAgentAnalyzeStreamOptions {
   modelPreference: string
 }
 
-export interface ForkSubmissionReceipt {
-  threadId: string
+interface SubmissionResult {
+  threadId?: string
   accepted: boolean
 }
 type ForkTurnSubmission = Omit<ChatTurnSubmission, 'clientUserMessageId'>
@@ -35,15 +34,10 @@ interface UseAgentAnalyzeStreamResult {
   handleSend: (
     payload?: ChatTurnSendPayload
   ) => Promise<Awaited<ReturnType<ChatStreamContextValue['submitTurn']>> | null>
-  handleEditMessage: (
-    turnId: string,
-    payload: ChatTurnSendPayload
-  ) => Promise<ForkSubmissionReceipt | null>
-  handleRegenerate: (messageId: number) => Promise<ForkSubmissionReceipt | null>
+  handleRegenerate: (messageId: number) => Promise<SubmissionResult | null>
   forkAndSubmitTurn: (
     submission: ForkTurnSubmission,
-    beforeTurnId?: string
-  ) => Promise<ForkSubmissionReceipt>
+  ) => Promise<SubmissionResult>
   handleToolPermissionDecision: (
     messageId: number,
     permission: ToolPermissionState,
@@ -89,7 +83,7 @@ export function useAgentAnalyzeStream({
 }: UseAgentAnalyzeStreamOptions): UseAgentAnalyzeStreamResult {
   // Session binding (connect / replay) is owned by the controller — it knows
   // fresh-vs-restore and `?new=1`. The hook only sends ops + drives the store.
-  const { store, submitTurn, forkThread, removeQueuedTurn, interruptTurn, sendToolPermission } =
+  const { store, submitTurn, forkThread, revertThread, interruptTurn, sendToolPermission } =
     useChatStream()
   // Read the transcript at call time rather than closing over it: a streaming
   // delta replaces the message array many times per turn, and any handler that
@@ -136,7 +130,6 @@ export function useAgentAnalyzeStream({
     [input, mentions, currentRoute, modelPreference, submitTurn, sessionId]
   )
 
-  const handleSend = useCallback((payload?: ChatTurnSendPayload) => sendTurn(payload), [sendTurn])
   // A suggestion is a new intent, independent of any in-progress composer edit.
   const handleFollowUp = useCallback(
     async (action: SuggestedAction) => {
@@ -146,76 +139,14 @@ export function useAgentAnalyzeStream({
   )
 
   const forkAndSubmitTurn = useCallback(
-    async (input: ForkTurnSubmission, beforeTurnId?: string): Promise<ForkSubmissionReceipt> => {
-      const submission: ChatTurnSubmission = { ...input, clientUserMessageId: crypto.randomUUID() }
-      const forkedThreadId = await forkThread(
-        sessionId,
-        beforeTurnId,
-        [...(submission.images ?? []), ...(submission.files ?? [])].map((file) => file.sourceId)
-      )
-      let rejected = false
-      try {
-        const outcome = await submitTurn(forkedThreadId, submission)
-        if (outcome === 'failed') {
-          rejected = true
-          throw new Error(`Could not submit the message to conversation ${forkedThreadId}.`)
-        }
-        // Accepted and uncertain receipts both belong to this fork's durable queue.
-        // Canonical replay reconciles the original client id; do not resubmit the source.
-        return { threadId: forkedThreadId, accepted: true }
-      } catch (error) {
-        if (rejected || isDefiniteStartRejection(error)) {
-          try {
-            await removeQueuedTurn(forkedThreadId, submission.clientUserMessageId)
-          } catch (cleanupError) {
-            // The target still owns this retry. Returning it to the source as
-            // well would create two actionable copies of the same input.
-            toast.error(`The message remains in conversation ${forkedThreadId}`, {
-              description:
-                cleanupError instanceof Error
-                  ? cleanupError.message
-                  : 'Could not return this message to its source.',
-            })
-            return { threadId: forkedThreadId, accepted: false }
-          }
-        }
-        // The remote fork is intentionally retained. A general DELETE cannot
-        // distinguish a provisional branch from an admitted/completed turn.
-        throw error
-      }
+    async (input: ForkTurnSubmission): Promise<SubmissionResult> => {
+      const threadId = await forkThread(sessionId,
+        [...(input.images ?? []), ...(input.files ?? [])].map((file) => file.sourceId))
+      // Once created, the side conversation owns the input and any retry.
+      const outcome = await submitTurn(threadId, { ...input, clientUserMessageId: crypto.randomUUID() })
+      return { threadId, accepted: outcome !== 'failed' }
     },
-    [forkThread, removeQueuedTurn, sessionId, submitTurn]
-  )
-
-  const handleEditMessage = useCallback(
-    async (turnId: string, payload: ChatTurnSendPayload) => {
-      const query = payload.query.trim()
-      if (
-        !readMessages().some(
-          (message) => message.role === 'user' && message.interactionId === turnId
-        )
-      )
-        return null
-      if (!query && !payload.images?.length && !payload.files?.length) return null
-
-      const selectedModel = getModelById(modelPreference)
-      return forkAndSubmitTurn(
-        {
-          query,
-          mentions: payload.mentions,
-          images: payload.images,
-          files: payload.files,
-          ...(payload.financialMissionIntent
-            ? { financialMissionIntent: payload.financialMissionIntent }
-            : {}),
-          model: selectedModel.providerModel,
-          effort: codexEffort(modelPreference),
-          currentRoute,
-        },
-        turnId
-      )
-    },
-    [currentRoute, modelPreference, forkAndSubmitTurn, readMessages]
+    [forkThread, sessionId, submitTurn]
   )
 
   const handleRegenerate = useCallback(
@@ -235,30 +166,20 @@ export function useAgentAnalyzeStream({
         return null
       }
 
-      let userIndex = targetIndex - 1
-      while (userIndex >= 0 && chatHistory[userIndex]?.role !== 'user') {
-        userIndex -= 1
-      }
-      const userMessage = userIndex >= 0 ? chatHistory[userIndex] : undefined
+      const userMessage = chatHistory.find(message =>
+        message.role === 'user' && message.interactionId === target.interactionId)
       if (!userMessage) {
         return null
       }
 
-      const selectedModel = getModelById(modelPreference)
-      return forkAndSubmitTurn(
-        {
-          query: userMessage.content,
-          mentions: userMessage.mentions ?? [],
-          images: userMessage.images,
-          files: userMessage.files,
-          model: selectedModel.providerModel,
-          effort: codexEffort(modelPreference),
-          currentRoute,
-        },
-        target.interactionId
-      )
+      await revertThread(sessionId, target.interactionId)
+      const result = await sendTurn({
+        query: userMessage.content, mentions: userMessage.mentions ?? [],
+        images: userMessage.images, files: userMessage.files,
+      })
+      return { accepted: result !== null && result !== 'failed' }
     },
-    [currentRoute, forkAndSubmitTurn, modelPreference, readMessages, sessionId]
+    [revertThread, sendTurn, readMessages, sessionId]
   )
 
   // VES-168 B4: the run is long-lived, so the in-process permission waiter is
@@ -298,8 +219,7 @@ export function useAgentAnalyzeStream({
   return {
     interruptActiveRun,
     handleFollowUp,
-    handleSend,
-    handleEditMessage,
+    handleSend: sendTurn,
     handleRegenerate,
     forkAndSubmitTurn,
     handleToolPermissionDecision,

@@ -21,6 +21,7 @@ from vestry.infrastructure.runtime_store.attribution_records import (
     load_snapshots,
 )
 from vestry.infrastructure.runtime_store.store import RuntimeStore
+from vestry.runtime.chat_turn_control import ChatReplaySnapshot
 
 
 def reproduction(sent):
@@ -208,7 +209,7 @@ async def test_bootstrap_attachment_replays_exact_protocol_record(monkeypatch):
 
     actor = SimpleNamespace(
         replay_snapshot=AsyncMock(
-            return_value=SimpleNamespace(
+            return_value=ChatReplaySnapshot(
                 through_sequence=42, visible_turn_ids=("run-1",), active_turn_id=None
             )
         ),

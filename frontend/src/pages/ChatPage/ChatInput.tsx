@@ -169,7 +169,6 @@ interface ChatInputProps {
   onEditQueuedTurn?: (clientUserMessageId: string) => void
   onOpenQueuedTurnInSideChat?: (clientUserMessageId: string) => void
   onResumeQueuedTurns?: () => void
-  onCheckSubmissionStatus?: () => void
   onReorderQueuedTurns?: (orderedIds: readonly string[]) => void
   onQueueingPreferenceChange?: (preference: ChatQueueingPreference) => void
   isEditingMessage?: boolean
@@ -215,7 +214,6 @@ export const ChatInput = memo(function ChatInput({
   onEditQueuedTurn = NOOP_QUEUE_ITEM,
   onOpenQueuedTurnInSideChat = NOOP_QUEUE_ITEM,
   onResumeQueuedTurns = NOOP_QUEUE_RESUME,
-  onCheckSubmissionStatus = NOOP_QUEUE_RESUME,
   onReorderQueuedTurns = NOOP_QUEUE_ORDER,
   onQueueingPreferenceChange = NOOP_QUEUEING_PREFERENCE,
   isEditingMessage = false,
@@ -252,14 +250,11 @@ export const ChatInput = memo(function ChatInput({
   const payloadRef = useRef<ChatTurnSendPayload>({ query: input, mentions, images, files })
   payloadRef.current = { query: input, mentions, images, files }
 
+  const hasDraftContent = Boolean(input.trim()) || images.length > 0 || files.length > 0
+  const canSubmit = !sendDisabled && !isUploading && hasDraftContent
   const submitCurrentPayload = useCallback(() => {
-    if (isUploading || sendDisabled) return
-    const payload = payloadRef.current
-    if (payload.query.trim() || payload.images?.length || payload.files?.length) handleSend(payload)
-  }, [handleSend, isUploading, sendDisabled])
-
-  const handleSendClick = submitCurrentPayload
-  const handleComposerSend = submitCurrentPayload
+    if (canSubmit) handleSend(payloadRef.current)
+  }, [handleSend, canSubmit])
 
   const handlePayloadChange = useCallback(
     (payload: { query: string; mentions: ChatMention[] }) => {
@@ -467,7 +462,6 @@ export const ChatInput = memo(function ChatInput({
                 onEdit={onEditQueuedTurn}
                 onOpenInSideChat={onOpenQueuedTurnInSideChat}
                 onResume={onResumeQueuedTurns}
-                onCheckStatus={onCheckSubmissionStatus}
                 onReorder={onReorderQueuedTurns}
                 onQueueingPreferenceChange={onQueueingPreferenceChange}
               />
@@ -639,11 +633,7 @@ export const ChatInput = memo(function ChatInput({
                 placeholderVariant={composerPlaceholderVariant}
                 placeholderText={composerPlaceholder}
                 disabled={isUploading}
-                canSend={
-                  !sendDisabled &&
-                  !isUploading &&
-                  (Boolean(input.trim()) || images.length > 0 || files.length > 0)
-                }
+                canSend={canSubmit}
                 focusKey={focusKey}
                 mentionMenuOpenKey={mentionMenuOpenKey}
                 onMentionMenuOpenChange={setMentionMenuOpen}
@@ -651,7 +641,7 @@ export const ChatInput = memo(function ChatInput({
                 onPayloadChange={handlePayloadChange}
                 onAddFiles={handleAddFiles}
                 onEnableMission={onMissionArmedChange ? handleEnableMission : undefined}
-                onSend={handleComposerSend}
+                onSend={submitCurrentPayload}
               />
             </div>
           </div>
@@ -716,17 +706,11 @@ export const ChatInput = memo(function ChatInput({
                 <TurnSubmitButton
                   isProcessing={isProcessing}
                   uploading={isUploading}
-                  hasDraft={
-                    Boolean(input.trim()) || isUploading || images.length > 0 || files.length > 0
-                  }
-                  canSend={
-                    !sendDisabled &&
-                    !isUploading &&
-                    (Boolean(input.trim()) || images.length > 0 || files.length > 0)
-                  }
+                  hasDraft={hasDraftContent || isUploading}
+                  canSend={canSubmit}
                   interruptPending={turnQueue?.interruptPending ?? false}
                   queueingPreference={turnQueue?.queueingPreference ?? 'queue'}
-                  onSend={handleSendClick}
+                  onSend={submitCurrentPayload}
                   onStop={onStopGeneration}
                 />
               </div>
