@@ -869,7 +869,11 @@ async def test_durable_frontier_and_context_checkpoint_share_one_transaction(
             order.append("history_tail")
             return []
 
-        async def execute(self, query, *_args):
+        async def execute(self, query, *args):
+            if "pg_advisory_xact_lock" in query:
+                assert args == ("chat-run-lifecycle:run-atomic",)
+                order.append("lock_run")
+                return
             assert "INSERT INTO rag_response_history_records" in query
             order.append("history_append")
 
@@ -946,6 +950,7 @@ async def test_durable_frontier_and_context_checkpoint_share_one_transaction(
     assert saved is True
     assert order == [
         "begin",
+        "lock_run",
         "history_tail",
         "durable_frontier",
         "history_append",
