@@ -40,8 +40,9 @@ from vestry.runtime.loop.compaction import (
     AutoCompactTokenLimitScope,
     ContextCompactor,
     estimate_provider_input_budget,
-    normalize_codex_provider_history,
+    observed_frontier_requires_compaction,
     policy_from_model_info,
+    project_frontier_history,
 )
 from vestry.runtime.loop.model_loop import (
     ModelToolLoop,
@@ -265,6 +266,7 @@ async def consolidate(
     prompt: str,
     parent_policy: Literal["managed", "disabled", "external"],
     model_info,
+    max_output_tokens: int | None = None,
     organization: WikiOrganization | None = None,
     resume: dict | None = None,
     checkpoint=None,
@@ -289,9 +291,10 @@ async def consolidate(
         summary = ""
         async for event in ModelToolLoop(client=client).run(
             model=model,
+            instructions=prompt,
             input=[*messages, {"role": "user", "content": SUMMARIZATION_PROMPT}],
             reasoning={"effort": "low"},
-            max_output_tokens=None,
+            max_output_tokens=max_output_tokens,
             metadata={"purpose": "memory_consolidation_compaction"},
         ):
             if organization:
@@ -304,40 +307,35 @@ async def consolidate(
                 summary = event.text
         return summary
 
-    compactor = ContextCompactor(
-        policy=policy_from_model_info(model_info, enabled=True),
-        summarizer=summarize,
+    policy = policy_from_model_info(
+        model_info, enabled=True, reserved_output_tokens=max_output_tokens or 0
     )
+    compactor = ContextCompactor(policy=policy, summarizer=summarize)
+    instructions = {"role": "system", "content": prompt}
 
     async def compact(state):
+        compaction_required = observed_frontier_requires_compaction(state, policy)
+        if compaction_required is False:
+            return None
         history = provider_input_from_response_items(
             validate_response_item(item) for item in state.loop_state.response_items
         )
-        committed = {
-            item.get("call_id")
-            for item in history
-            if item.get("type") == "function_call_output"
-        }
-        pending = [
-            item
-            for item in state.next_input
-            if not (
-                item.get("type") == "function_call_output"
-                and item.get("call_id") in committed
-            )
-        ]
-        provider_input = normalize_codex_provider_history(
-            [
-                *state.loop_state.compaction_initial_input,
-                *history,
-                *pending,
-            ]
+        provider_input, _ = project_frontier_history(
+            state.loop_state.compaction_initial_input[1:],
+            history,
+            state.next_input,
+            replayed_count=state.replayed_next_input_count,
+            recorded_suffix_count=state.recorded_next_input_count,
         )
         prefill = state.loop_state.compaction_prefill
         result = await compactor.compact_if_needed(
             provider_input,
             provider_input=provider_input,
             reported_active_context_tokens=state.active_context_tokens,
+            compaction_required=compaction_required is True,
+            input_budget=estimate_provider_input_budget(
+                [instructions, *provider_input], request_overhead=state.request_overhead
+            ),
             prefill_input_tokens=prefill.input_tokens if prefill else None,
             token_limit_scope=AutoCompactTokenLimitScope.BODY_AFTER_PREFIX,
             run_id="memory_consolidation",
@@ -356,7 +354,7 @@ async def consolidate(
             response_items=items,
             checkpoint=result.checkpoint,
             prefill_input_tokens=estimate_provider_input_budget(
-                next_input
+                [instructions, *next_input], request_overhead=state.request_overhead
             ).estimated_tokens,
         )
 
@@ -364,40 +362,32 @@ async def consolidate(
         if checkpoint and not commands.sessions:
             await checkpoint(state)
 
+    input_kind = "request"
     if resume:
         state = resume["loop_state"]
         history = provider_input_from_response_items(
             validate_response_item(item) for item in state["response_items"]
         )
-        committed = {
-            item.get("call_id")
-            for item in history
-            if item.get("type") == "function_call_output"
-        }
-        pending = [
-            item
-            for item in resume["input"]
-            if not (
-                item.get("type") == "function_call_output"
-                and item.get("call_id") in committed
+        saved_input = resume["input"]
+        # Older checkpoints already contain the full replacement after compaction.
+        full_input = resume.get("compacted")
+        if full_input is None:
+            full_input = (
+                not state["compaction_initial_input"] and saved_input == history
             )
-        ]
-        resume = {
-            **resume,
-            "input": normalize_codex_provider_history(
-                [
-                    *state["compaction_initial_input"],
-                    *history,
-                    *pending,
-                ]
-            ),
-        }
+        input_kind = "compacted_history" if full_input else "replayed_history"
+        restored_input, _ = project_frontier_history(
+            state["compaction_initial_input"][1:],
+            history,
+            saved_input,
+            replayed_count=len(saved_input) if full_input else 0,
+        )
 
     try:
         async for event in loop.run(
             model=model,
             instructions=prompt,
-            input=resume["input"]
+            input=restored_input
             if resume
             else [
                 {
@@ -407,9 +397,10 @@ async def consolidate(
                 }
             ],
             resume_state=resume.get("loop_state") if resume else None,
+            input_kind=input_kind,
             frontier_checkpoint_sink=save_frontier,
             reasoning={"effort": "low"},
-            max_output_tokens=None,
+            max_output_tokens=max_output_tokens,
             metadata={"purpose": "memory_consolidation"},
             frontier_compactor=compact,
         ):

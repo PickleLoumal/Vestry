@@ -148,8 +148,9 @@ from vestry.runtime.loop.compaction import (
     ContextCompactor,
     estimate_provider_input_budget,
     insert_initial_context_before_last_real_user_or_summary,
-    normalize_codex_provider_history,
+    observed_frontier_requires_compaction,
     policy_from_model_info,
+    project_frontier_history,
 )
 from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop.context_assembly import (
@@ -168,6 +169,7 @@ from vestry.runtime.loop.evidence_catalog import (
     format_evidence_catalog as _format_evidence_catalog,
 )
 from vestry.runtime.loop.model_loop import (
+    LoopInputKind,
     LoopProgressPolicy,
     ModelToolLoop,
     RuntimeAssistantMessage,
@@ -2415,7 +2417,7 @@ class _LoopInput:
     previous_response_id: str | None = None
     continuation_state: dict[str, Any] | None = None
     loop_state: dict[str, Any] | None = None
-    full_context_replay: bool = False
+    input_kind: LoopInputKind = "request"
     frontier_index: int | None = None
 
 
@@ -2448,7 +2450,9 @@ def _loop_input_from_resume(
         loop_state=(
             dict(raw_loop_state) if isinstance(raw_loop_state, Mapping) else None
         ),
-        full_context_replay=payload.get("compacted") is True,
+        input_kind="compacted_history"
+        if payload.get("compacted") is True
+        else "request",
         frontier_index=payload.get("frontier_index"),
     )
 
@@ -3220,7 +3224,12 @@ class AgentTurnExecutor:
                     "content": evidence_catalog,
                 },
             )
-        return _LoopInput(items=items)
+        return _LoopInput(
+            items=items,
+            input_kind="compacted_history"
+            if checkpoint and transcript_store is not admitted.transcript_store
+            else "request",
+        )
 
     async def _materialize_provider_images(
         self,
@@ -3526,7 +3535,7 @@ class AgentTurnExecutor:
                 previous_response_id=loop_input.previous_response_id,
                 continuation_state=loop_input.continuation_state,
                 resume_state=loop_input.loop_state,
-                full_context_replay=loop_input.full_context_replay,
+                input_kind=loop_input.input_kind,
                 resume_frontier_index=loop_input.frontier_index,
                 recovering_admission=(
                     admitted.resume.intent_payload is not None
@@ -3726,16 +3735,8 @@ class AgentTurnExecutor:
         )
         if publish_estimate is not None and state.active_context_tokens is not None:
             publish_estimate(state.active_context_tokens)
-        if (
-            not state.provider_rejected
-            and state.active_context_tokens is not None
-            and not ContextCompactor.needs_compaction(
-                policy,
-                state.active_context_tokens,
-                prefill_input_tokens=prefill_tokens,
-                token_limit_scope=AutoCompactTokenLimitScope.BODY_AFTER_PREFIX,
-            )
-        ):
+        compaction_required = observed_frontier_requires_compaction(state, policy)
+        if compaction_required is False:
             return None
         response_items = tuple(
             validate_response_item(item) for item in state.loop_state.response_items
@@ -3743,35 +3744,13 @@ class AgentTurnExecutor:
         rollout_input = provider_input_from_response_items(
             response_items, provider=context.provider.name.value
         )
-        committed_output_call_ids = {
-            item.get("call_id")
-            for item in rollout_input
-            if item.get("type") == "function_call_output"
-            and isinstance(item.get("call_id"), str)
-        }
-        pending_input = [
-            dict(item)
-            for item in (
-                state.next_input[
-                    state.replayed_next_input_count : -state.recorded_next_input_count
-                ]
-                if state.recorded_next_input_count
-                else state.next_input[state.replayed_next_input_count :]
-            )
-            if not (
-                item.get("type") == "function_call_output"
-                and item.get("call_id") in committed_output_call_ids
-            )
-        ]
         loop_state = state.loop_state
-        exact_provider_input = normalize_codex_provider_history(
-            state.next_input
-            if state.replayed_next_input_count
-            else [
-                *[dict(item) for item in loop_state.compaction_initial_input],
-                *[dict(item) for item in rollout_input],
-                *pending_input,
-            ]
+        exact_provider_input, pending_input = project_frontier_history(
+            loop_state.compaction_initial_input,
+            rollout_input,
+            state.next_input,
+            replayed_count=state.replayed_next_input_count,
+            recorded_suffix_count=state.recorded_next_input_count,
         )
         summarization_prefix = [
             item
@@ -3839,9 +3818,7 @@ class AgentTurnExecutor:
                 input_budget=input_budget,
                 replacement_source_messages=replacement_source_messages,
                 reported_active_context_tokens=state.active_context_tokens,
-                compaction_required=(
-                    state.provider_rejected or state.active_context_tokens is not None
-                ),
+                compaction_required=compaction_required is True,
                 prefill_input_tokens=prefill_tokens,
                 token_limit_scope=AutoCompactTokenLimitScope.BODY_AFTER_PREFIX,
                 run_id=context.request.run_id,

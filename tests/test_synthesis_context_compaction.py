@@ -832,7 +832,7 @@ async def test_resume_preflight_uses_explicit_projection_and_commits_before_disp
     }
     original = copy.deepcopy(persisted)
     loop_input = execution._loop_input_from_resume(persisted)
-    assert loop_input.full_context_replay is full_replay
+    assert loop_input.input_kind == ("compacted_history" if full_replay else "request")
     # Fresh attribution context is an explicit system input, not a reason to
     # deduplicate user text or lose the saved replacement's input semantics.
     loop_input.items.insert(1, {"role": "system", "content": "Fresh evidence catalog."})
@@ -899,8 +899,8 @@ async def test_resume_preflight_uses_explicit_projection_and_commits_before_disp
                 input=loop_input.items,
                 resume_state=loop_input.loop_state,
                 previous_response_id=loop_input.previous_response_id,
-                full_context_replay=loop_input.full_context_replay,
-            resume_frontier_index=loop_input.frontier_index,
+                input_kind=loop_input.input_kind,
+                resume_frontier_index=loop_input.frontier_index,
                 metadata={"run_id": context.request.run_id, "provider": "xai"},
                 pending_input_source=drain,
                 frontier_compactor=compact,

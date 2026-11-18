@@ -29,6 +29,7 @@ from vestry.runtime.transcript_items import (
 )
 
 if TYPE_CHECKING:
+    from vestry.runtime.durable_intent import IntentFrontierState
     from vestry.runtime.provider_tool_projection import PreparedProviderTools
 
 logger = get_logger(__name__)
@@ -189,6 +190,35 @@ def normalize_codex_provider_history(
         if message.get("type") != "function_call_output"
         or message.get("call_id") in function_call_ids
     ]
+
+
+def project_frontier_history(
+    initial_input: Sequence[Mapping[str, Any]],
+    recorded_history: Sequence[Mapping[str, Any]],
+    next_input: Sequence[Mapping[str, Any]],
+    *,
+    replayed_count: int = 0,
+    recorded_suffix_count: int = 0,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return the complete request history and the inputs still owned by its suffix."""
+    committed_outputs = {
+        item["call_id"]
+        for item in recorded_history
+        if item.get("type") == "function_call_output"
+        and isinstance(item.get("call_id"), str)
+    }
+    pending = [
+        dict(item)
+        for item in next_input[replayed_count : len(next_input) - recorded_suffix_count]
+        if not (
+            item.get("type") == "function_call_output"
+            and item.get("call_id") in committed_outputs
+        )
+    ]
+    history = (
+        next_input if replayed_count else [*initial_input, *recorded_history, *pending]
+    )
+    return normalize_codex_provider_history(history), pending
 
 
 def is_context_window_exceeded(exc: Exception) -> bool:
@@ -552,6 +582,23 @@ class ContextCompactor:
             checkpoint=checkpoint,
             projection=projection,
         )
+
+
+def observed_frontier_requires_compaction(
+    state: IntentFrontierState, policy: ContextCompactionPolicy
+) -> bool | None:
+    """Decide from a rejection or a receipt. Only unmeasured requests need projection."""
+    if state.provider_rejected:
+        return True
+    if state.active_context_tokens is None:
+        return None
+    prefill = state.loop_state.compaction_prefill
+    return ContextCompactor.needs_compaction(
+        policy,
+        state.active_context_tokens,
+        prefill_input_tokens=prefill.input_tokens if prefill else None,
+        token_limit_scope=AutoCompactTokenLimitScope.BODY_AFTER_PREFIX,
+    )
 
 
 def policy_from_model_info(

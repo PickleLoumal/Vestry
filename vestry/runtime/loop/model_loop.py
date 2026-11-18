@@ -143,6 +143,7 @@ from vestry.runtime.transcript_items import (
 )
 
 ToolHandler = Callable[[dict[str, Any]], Awaitable[Any]]
+LoopInputKind = Literal["request", "replayed_history", "compacted_history"]
 FrontierCheckpointSink = Callable[[IntentFrontierState], Awaitable[None]]
 FrontierGuard = Callable[[], Awaitable[None]]
 FrontierCompactor = Callable[
@@ -1323,7 +1324,7 @@ class ModelToolLoop:
         previous_response_id: str | None = None,
         continuation_state: dict[str, Any] | None = None,
         resume_state: Mapping[str, Any] | None = None,
-        full_context_replay: bool = False,
+        input_kind: LoopInputKind = "request",
         resume_frontier_index: int | None = None,
         recovering_admission: bool = False,
         restored_tool_results: Sequence[SchedulerToolResult] = (),
@@ -1600,9 +1601,7 @@ class ModelToolLoop:
             input_count if current_previous_response_id is None else 0,
             0,
         )
-        overflow_retry_turn = (
-            turn_index if full_context_replay and current_compaction_window_id else None
-        )
+        last_compacted_turn = turn_index if input_kind == "compacted_history" else None
 
         async def _commit_frontier(
             *,
@@ -1625,7 +1624,7 @@ class ModelToolLoop:
             nonlocal compaction_count, compaction_initial_input
             nonlocal compaction_prefill, rollout_response_items
             nonlocal first_compaction_window_id, current_compaction_window_id
-            nonlocal frontier_index, current_input_ownership
+            nonlocal frontier_index, current_input_ownership, last_compacted_turn
             # Commit each accepted message once with its original identity.
             # Its wire projection is only the pending suffix of this frontier.
             rollout_response_items.extend(accepted_input)
@@ -1729,6 +1728,7 @@ class ModelToolLoop:
             if frontier_compactor is not None and allow_compaction:
                 compacted = await frontier_compactor(state)
                 if compacted is not None:
+                    last_compacted_turn = next_turn_index
                     compaction_count += 1
                     capsule = compacted.checkpoint.capsule
                     if capsule is not None:
@@ -1832,7 +1832,7 @@ class ModelToolLoop:
                     "Provider repeatedly returned no complete action or answer"
                 )
 
-        replayed_input_count = input_count if full_context_replay else 0
+        replayed_input_count = input_count if input_kind != "request" else 0
         if restored_loop_state is not None:
             for event in restored_tool_results:
                 if frontier_guard is not None:
@@ -1866,6 +1866,8 @@ class ModelToolLoop:
             if frontier_guard is not None:
                 await frontier_guard()
             restored_input = await _drain_pending_turn_input(provider_turn=turn_index)
+            if restored_input or compacted_receipts:
+                last_compacted_turn = None
             # Re-admit the restored request through the same budget owner before
             # dispatch. The saved full replacement is distinct from a pending
             # continuation suffix; neither is reconstructed by text matching.
@@ -2785,7 +2787,7 @@ class ModelToolLoop:
                     if queue_kind == "context_rejected":
                         if (
                             frontier_compactor is None
-                            or overflow_retry_turn == turn_index
+                            or last_compacted_turn == turn_index
                         ):
                             raise queue_payload
                         request_rejection = queue_payload
@@ -3127,7 +3129,6 @@ class ModelToolLoop:
             if request_rejection is not None:
                 # The provider rejected admission before yielding any item. Rebuild
                 # the accepted frontier, commit its replacement, then resample once.
-                overflow_retry_turn = turn_index
                 (
                     current_input,
                     current_previous_response_id,

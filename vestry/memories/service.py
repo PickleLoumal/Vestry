@@ -503,6 +503,7 @@ class Memories:
                     client, binding = resolve_provider_client(
                         ModelSlot.MEMORY_EXTRACTION,
                         provider_registry=self.providers,
+                        output_token_limit=self.config.max_request_output_tokens,
                     )
                     client = MemoryClient(
                         client,
@@ -520,8 +521,11 @@ class Memories:
                     )
                     info = resolved.model_info
                     budget = token_limit(
-                        info.resolved_context_window() if info else None,
-                        info.effective_context_window_percent if info else 95,
+                        info.effective_context_window(
+                            reserved_output_tokens=self.config.max_request_output_tokens
+                        )
+                        if info
+                        else None,
                     )
                     contents = serialize_tiered_input(items, budget)
                     stream = await client.create(
@@ -858,6 +862,7 @@ class Memories:
                         client, binding = resolve_provider_client(
                             ModelSlot.MEMORY_CONSOLIDATION,
                             provider_registry=self.providers,
+                            output_token_limit=self.config.max_request_output_tokens,
                         )
                         client = MemoryClient(
                             client,
@@ -953,6 +958,7 @@ class Memories:
                             if frontier is not None:
                                 recovery["frontier"] = {
                                     "input": frontier.next_input,
+                                    "compacted": frontier.compacted,
                                     "loop_state": frontier.loop_state.to_payload(),
                                 }
                             recovery["root"] = str(root)
@@ -981,6 +987,7 @@ class Memories:
                                         prompt=prompt,
                                         parent_policy=self.parent_policy,
                                         model_info=model_info,
+                                        max_output_tokens=self.config.max_request_output_tokens,
                                         organization=organization,
                                         resume=resume,
                                         checkpoint=checkpoint,
