@@ -1,9 +1,10 @@
 import {
-  budgetAllocationStatsGroups,
   type BudgetPlanAllocationStats,
+  budgetAllocationStatsGroups,
 } from '@/components/budgeting/budgetAllocationStats'
-import { currencyMoneyOptions, currencyTolerance } from '@/shared/currencyMoney'
+import { MoneyParts } from '@/components/common/MoneyParts'
 import { Button } from '@/components/ui/Button'
+import { VestryDecisionRequest } from '@/components/ui/VestryDecisionBar'
 import {
   Dialog,
   DialogContent,
@@ -14,15 +15,14 @@ import {
 } from '@/components/ui/dialog'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { cn, formatCurrency } from '@/lib/utils'
+import { currencyMoneyOptions, currencyTolerance } from '@/shared/currencyMoney'
 import { useGSAP } from '@gsap/react'
 import { InformationCircleIcon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { TransactionIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import gsap from 'gsap'
 import { useEffect, useRef, useState } from 'react'
 import type { ProposalItemView } from '../../proposals/types'
-import { MoneyParts } from '@/components/common/MoneyParts'
-import { VestryDecisionRequest } from '@/components/ui/VestryDecisionBar'
-import { TransactionIcon } from '@hugeicons/core-free-icons'
 import {
   type BudgetAllocationPaletteName,
   BudgetAllocationSankey,
@@ -296,6 +296,7 @@ const budgetPlanAllocationStatsByKey = (
             p75Amount: readNumber(obj.p75_amount),
             p90Amount: readNumber(obj.p90_amount),
             p95Amount: readNumber(obj.p95_amount),
+            sampleMonthCount: readNumber(obj.sample_month_count),
             activeMonths: readNumber(obj.active_months),
             zeroMonths: readNumber(obj.zero_months),
           },
@@ -668,7 +669,9 @@ const renderBudgetPlanAllocationTable = (
                 {colorByKey ? (
                   <span
                     className="size-2.5 shrink-0 rounded-[3px]"
-                    style={{ backgroundColor: colorByKey.get(row.key) ?? 'var(--progress-track)' }}
+                    style={{
+                      backgroundColor: colorByKey.get(row.key) ?? 'var(--progress-track)',
+                    }}
                   />
                 ) : null}
                 <span className="truncate">{row.label}</span>
@@ -892,7 +895,14 @@ const AllocationCompositionStrip = ({
         color: colorByKey.get(row.key) ?? TAG_BUFFER_COLOR,
       })),
     ...(bufferAmount !== null && bufferAmount > 0
-      ? [{ key: 'buffer', label: 'Buffer', amount: bufferAmount, color: TAG_BUFFER_COLOR }]
+      ? [
+          {
+            key: 'buffer',
+            label: 'Buffer',
+            amount: bufferAmount,
+            color: TAG_BUFFER_COLOR,
+          },
+        ]
       : []),
   ].sort((a, b) => b.amount - a.amount)
   const total = segments.reduce((sum, segment) => sum + segment.amount, 0)

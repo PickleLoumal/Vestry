@@ -1,7 +1,7 @@
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { OverviewKpiCard, OverviewKpiValueRow } from '@/components/ui/OverviewKpiCard'
 import { cn } from '@/lib/utils'
-import type { BudgetPlanPace, BudgetPlanResponse } from '@/shared/api/budgetPlan'
+import type { BudgetForecast, BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import {
   Alert02Icon,
   Analytics01Icon,
@@ -13,7 +13,10 @@ import type { IconSvgElement } from '@hugeicons/react'
 import type { ReactNode } from 'react'
 import { BudgetHealthStatus } from './BudgetHealthStatus'
 
-const KPI_MONEY_OPTS = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
+const KPI_MONEY_OPTS = {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+} as const
 
 function formatOneDecimalPercent(value: number): string {
   if (!Number.isFinite(value)) return '0.0%'
@@ -21,10 +24,14 @@ function formatOneDecimalPercent(value: number): string {
 }
 
 function getPaceDailyAvailableMeta(
-  pace: BudgetPlanPace,
+  pace: BudgetForecast,
   dailyBudgetAmount: number
 ): { amount: number; ratioLabel: string | null } | null {
-  if (pace.status === 'past' || pace.status === 'future' || pace.status === 'no_budget') {
+  if (
+    pace.pace_status === 'past' ||
+    pace.pace_status === 'future' ||
+    pace.pace_status === 'no_budget'
+  ) {
     return null
   }
   if (pace.headroom_ratio == null) {
@@ -45,23 +52,23 @@ type PaceKpiCard = {
 }
 
 function buildPaceKpiCards(plan: BudgetPlanResponse): PaceKpiCard[] {
-  const pace = plan.pace
+  const pace = plan.forecast
   const projectedAmount =
     pace.projected_month_end_amount != null &&
-    pace.status !== 'past' &&
-    pace.status !== 'future' &&
-    pace.status !== 'no_budget'
+    pace.pace_status !== 'past' &&
+    pace.pace_status !== 'future' &&
+    pace.pace_status !== 'no_budget'
       ? pace.projected_month_end_amount
       : null
   const pacePosition =
-    pace.status === 'reserve'
+    pace.pace_status === 'reserve'
       ? {
           key: 'reserved',
           label: 'Reserved',
           icon: MoneyReceive01Icon,
           amount: pace.reserve_amount,
         }
-      : pace.status === 'deficit'
+      : pace.pace_status === 'deficit'
         ? {
             key: 'deficit',
             label: 'Deficit',
@@ -87,7 +94,7 @@ function buildPaceKpiCards(plan: BudgetPlanResponse): PaceKpiCard[] {
           ),
         }
       : null,
-    pacePosition
+    pacePosition?.amount != null
       ? {
           key: pacePosition.key,
           label: pacePosition.label,

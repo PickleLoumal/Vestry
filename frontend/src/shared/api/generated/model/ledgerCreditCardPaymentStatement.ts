@@ -13,9 +13,12 @@ export interface LedgerCreditCardPaymentStatement {
   closing_date: string
   due_date: string
   statement_balance: number
+  /** Unsettled portion of the statement balance after payments, credits and corrections allocated to that bill; excluded old debt is not paid twice */
   remaining_due: number
   minimum_payment_due: number
-  paid_amount: number
+  /** Debt reduction allocated to this statement after closing, including cash payments, applicable credits and statement corrections; capped at its balance. A purchase conversion applies only to bills containing that purchase */
+  settled_amount: number
+  /** Cash payments after closing, in card currency; used to satisfy the minimum payment */
   cash_paid_amount: number
   is_confirmed: boolean
   cycle_state: LedgerCreditCardPaymentStatementCycleState

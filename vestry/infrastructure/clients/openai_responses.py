@@ -26,7 +26,7 @@ from vestry.infrastructure.ai_usage import normalized_usage_dict, record_ai_usag
 from vestry.infrastructure.clients.inference_transport import (
     check_managed_response,
     inference_http_client,
-    inference_unavailable_message,
+    inference_unavailable_error,
     managed_identity,
     managed_inference,
     route_request,
@@ -336,8 +336,8 @@ class OpenAIResponsesClient:
             return token, identity, profile
         key = self._api_key()
         if not key:
-            raise OpenAIResponseError(
-                inference_unavailable_message("api_key_not_configured")
+            raise inference_unavailable_error(
+                OpenAIResponseError("api_key_not_configured")
             )
         owner = get_ledger_owner_user_id() or "deployment"
         identity = (

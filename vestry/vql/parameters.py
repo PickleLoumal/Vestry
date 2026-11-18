@@ -89,6 +89,11 @@ class Budget(Observation):
     )
 
 
+class SpendingForecast(Observation):
+    temporal_basis = "dated_spending_projection"
+    account_id: str | None = None
+
+
 class BudgetHistory(Observation):
     temporal_basis = "historical_month_ends"
 

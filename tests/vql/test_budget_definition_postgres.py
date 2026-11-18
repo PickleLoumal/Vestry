@@ -40,7 +40,7 @@ async def test_definition_views_share_one_plan_state_without_execution(
     for name in (
         "_plan_expense_flow_rows",
         "_category_commitments",
-        "_budget_pace_history",
+        "_spending_history",
         "_recent_allocation_stats",
     ):
         monkeypatch.setattr(LedgerBudgetRepository, name, forbidden)

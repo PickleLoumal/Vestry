@@ -4,52 +4,11 @@ Output fields share that collection identity. The verifier invokes the function
 once and selects values with their producer-owned types, including null states.
 """
 
-from datetime import date
 from decimal import Decimal
 
-from pydantic import validate_call
-
-from vestry.ledger.budget_forecast import budget_scope_forecast
-from vestry.ledger.budget_pace import BudgetHistoryMonth, BudgetPaceCalculator
+from vestry.attribution.budget_formula_v1 import CAPTURED_FORMULAS
+from vestry.ledger.budget_forecast import FORECAST_OUTPUT_UNITS, replay_budget_forecast
 from vestry.ledger.budget_statistics import BudgetStatistics
-
-
-def _budget_pace(arguments):
-    return BudgetPaceCalculator.calculate(
-        period_start=date.fromisoformat(arguments["period_start"]),
-        period_end=date.fromisoformat(arguments["period_end"]),
-        as_of_date=date.fromisoformat(arguments["as_of_date"]),
-        currency=arguments["currency"],
-        total_amount=Decimal(arguments["total_amount"]),
-        spent=Decimal(arguments["spent"]),
-        fixed_allowance=Decimal(arguments["fixed_allowance"]),
-        fixed_spend=Decimal(arguments["fixed_spend"]),
-        history=[
-            BudgetHistoryMonth(
-                month_start=date.fromisoformat(month["month_start"]),
-                daily_total_spend=tuple(map(Decimal, month["daily_total_spend"])),
-                daily_fixed_spend=tuple(map(Decimal, month["daily_fixed_spend"])),
-            )
-            for month in arguments["history"]
-        ],
-    )
-
-
-_replay_forecast = validate_call(budget_scope_forecast)
-
-
-def _budget_forecast(arguments):
-    arguments = dict(arguments)
-    if arguments["commitments"] is not None:
-        arguments["commitments"] = [
-            {
-                **item,
-                "amount": Decimal(item["amount"]),
-                "due_date": date.fromisoformat(item["due_date"]),
-            }
-            for item in arguments["commitments"]
-        ]
-    return _replay_forecast(**arguments)["pace"]
 
 
 def _budget_statistics(arguments):
@@ -63,8 +22,8 @@ def _budget_statistics(arguments):
 
 
 FUNCTIONS = {
-    "budget-pace-v1": (_budget_pace, BudgetPaceCalculator.output_units),
-    "budget-forecast-v1": (_budget_forecast, BudgetPaceCalculator.output_units),
+    **CAPTURED_FORMULAS,
+    "budget-forecast-v2": (replay_budget_forecast, FORECAST_OUTPUT_UNITS),
     "budget-statistics-v1": (_budget_statistics, BudgetStatistics.output_units),
 }
 

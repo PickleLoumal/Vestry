@@ -38,6 +38,7 @@ from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 from vestry.runtime.chat_protocol import (
     ChatProtocolProjector,
+    ProjectionRejection,
     fold_protocol_items,
     protocol_record_notification,
 )
@@ -46,6 +47,7 @@ from vestry.runtime.chat_run_events import (
     ChatRunEventInvariantError,
     ChatRunEventRecord,
     ChatRunEventStore,
+    is_permanent_event_write_failure,
 )
 from vestry.runtime.chat_turn_control import (
     TURN_ABORTED_CONTEXT_MARKER,
@@ -304,6 +306,13 @@ class TurnInterruptOp:
 
 
 @dataclass(frozen=True, slots=True)
+class ThreadRevertOp:
+    kind: Literal["thread/revert"]
+    actor: str
+    before_turn_id: str
+
+
+@dataclass(frozen=True, slots=True)
 class ThreadForkOp:
     kind: Literal["thread/fork"]
     actor: str
@@ -331,7 +340,12 @@ class ToolPermissionOp:
 
 
 SessionOp = (
-    TurnStartOp | TurnSteerOp | TurnInterruptOp | ThreadForkOp | ToolPermissionOp
+    TurnStartOp
+    | TurnSteerOp
+    | TurnInterruptOp
+    | ThreadRevertOp
+    | ThreadForkOp
+    | ToolPermissionOp
 )
 
 
@@ -1023,6 +1037,48 @@ class SessionActor:
             self._assert_actor(op.actor)
             await self._request_interrupt(op.turn_id)
             return {}
+        if isinstance(op, ThreadRevertOp):
+            self._assert_actor(op.actor)
+            active = await self._turn_control.active_turn(
+                user_id=op.actor, thread_id=self.session_id
+            )
+            if active is not None:
+                if (
+                    active.id != op.before_turn_id
+                    and await self._turn_control.get_turn(
+                        user_id=op.actor,
+                        thread_id=self.session_id,
+                        turn_id=op.before_turn_id,
+                    )
+                    is None
+                ):
+                    raise ChatTurnControlError(
+                        "TURN_NOT_FOUND", "Edit boundary is no longer visible"
+                    )
+                executor = self._active_turn
+                try:
+                    await self._request_interrupt(active.id)
+                except ChatTurnControlError as exc:
+                    if exc.code != "NO_ACTIVE_TURN":
+                        raise
+                if executor is not None:
+                    await asyncio.gather(
+                        asyncio.shield(executor), return_exceptions=True
+                    )
+            async with self._turn_admission_lock:
+                sequence = await self._turn_control.revert_thread(
+                    user_id=op.actor,
+                    thread_id=self.session_id,
+                    before_turn_id=op.before_turn_id,
+                )
+            self._last_seq = max(self._last_seq, sequence)
+            self._broadcast(
+                {
+                    "method": "thread/reverted",
+                    "params": {"threadId": self.session_id, "sequence": sequence},
+                }
+            )
+            return {"thread": {"id": self.session_id}, "historyRevision": sequence}
         if isinstance(op, ThreadForkOp):
             self._assert_actor(op.actor)
             if op.attachment_source_ids and self._attachment_workspace is None:
@@ -1404,8 +1460,7 @@ class SessionActor:
                 milestone="actor_dequeued",
                 **latency_attributes,
             )
-        turn_seq = await self._next_seq_for_run(run_id) if run_id is not None else 0
-        self._next_abort_seq = turn_seq
+        turn_seq = 0
         turn_events: list[RuntimeStreamEvent] = []
         terminal_intent_action: str | None = None
         initial_input_published = False
@@ -1416,6 +1471,16 @@ class SessionActor:
                 lease_id=intent_lease_id,
             )
         try:
+            # Reconcile the previous executor's unknown append before allocating
+            # source sequences for its continuation. The store returns the same
+            # committed records if only the acknowledgement was lost.
+            await self._flush(run_id)
+            turn_seq = await self._next_seq_for_run(run_id) if run_id is not None else 0
+            self._next_abort_seq = turn_seq
+            if turn_seq and run_id is not None:
+                await self._chat_protocol.check_resume(
+                    user_id=self.owner_user_id, thread_id=self.session_id, run_id=run_id
+                )
             from vestry.application.services.ledger_commands.context import (
                 command_request_scope,
             )
@@ -1551,7 +1616,16 @@ class SessionActor:
                         )
         except asyncio.CancelledError:
             if run_id is not None:
-                await self._flush(run_id)
+                try:
+                    await self._flush(run_id)
+                except Exception as flush_error:
+                    if await self._handle_turn_failure(
+                        run_id,
+                        flush_error,
+                        intent_lease_id=intent_lease_id,
+                    ):
+                        self._schedule_continuation_recovery(0.05)
+                    raise asyncio.CancelledError from flush_error
                 preserve_pending = self._intent_lease_lost_run_id == run_id
                 cancel_requested = self._intent_cancel_requested_run_id == run_id
                 if self._closed:
@@ -1595,7 +1669,6 @@ class SessionActor:
             # The atomic finish decision kept this turn active. Resume its last
             # accepted frontier; completed tool receipts remain owned by this run.
             if run_id is not None:
-                await self._flush(run_id)
                 await self._stop_intent_lease_heartbeat_and_wait()
                 await self._release_intent_checkpoint(
                     run_id=run_id,
@@ -1611,33 +1684,12 @@ class SessionActor:
                 stage="session_actor",
                 error=str(exc),
             )
-            if run_id is not None:
-                await self._flush(run_id)
-                if isinstance(exc, ChatRunEventInvariantError):
-                    await self._abandon_intent_checkpoint(
-                        run_id=run_id,
-                        lease_id=intent_lease_id,
-                    )
-                    raise
-                if is_retryable_intent_failure(exc) and intent_lease_id is not None:
-                    released = await self._release_intent_checkpoint(
-                        run_id=run_id,
-                        lease_id=intent_lease_id,
-                    )
-                    logger.warning(
-                        "session_actor_turn_recovery_scheduled",
-                        session_id=self.session_id,
-                        run_id=run_id,
-                        lease_released=released,
-                        error=str(exc),
-                    )
-                    self._schedule_continuation_recovery(0.05)
-                else:
-                    await self._abandon_intent_checkpoint(
-                        run_id=run_id,
-                        lease_id=intent_lease_id,
-                    )
-                    await self._emit_failed(run_id, message=str(exc))
+            if run_id is not None and await self._handle_turn_failure(
+                run_id,
+                exc,
+                intent_lease_id=intent_lease_id,
+            ):
+                self._schedule_continuation_recovery(0.05)
         finally:
             self._stop_intent_lease_heartbeat()
             if self._intent_lease_lost_run_id == run_id:
@@ -1651,6 +1703,44 @@ class SessionActor:
                 )
                 run_usage_registry.discard(run_id)
             await self._finish_active_executor()
+
+    async def _handle_turn_failure(
+        self,
+        run_id: str,
+        exc: Exception,
+        *,
+        intent_lease_id: str | None,
+    ) -> bool:
+        """Retire or release one failed executor without replaying its failed write.
+
+        A pending append/delivery has an unresolved outcome. Recovery reconciles
+        its stable source identities before resuming the durable tool frontier.
+        A definitively rejected append has already left the queue in `_flush`.
+        """
+        await self._stop_intent_lease_heartbeat_and_wait()
+        if isinstance(exc, ChatRunEventInvariantError):
+            await self._abandon_intent_checkpoint(
+                run_id=run_id, lease_id=intent_lease_id
+            )
+            raise exc
+        recover = bool(self._pending or self._pending_delivery) or (
+            is_retryable_intent_failure(exc) and intent_lease_id is not None
+        )
+        if recover:
+            await self._release_intent_checkpoint(
+                run_id=run_id, lease_id=intent_lease_id
+            )
+        else:
+            await self._abandon_intent_checkpoint(
+                run_id=run_id, lease_id=intent_lease_id
+            )
+            if isinstance(exc, ProjectionRejection):
+                await self._emit_failed(
+                    run_id, message=str(exc), code=ProjectionRejection.code
+                )
+            else:
+                await self._emit_failed(run_id, message=str(exc))
+        return recover
 
     async def _finish_active_executor(
         self,
@@ -2429,6 +2519,7 @@ class SessionActor:
             # checkpoint.  Seed the synthetic-terminal emitter from the
             # already-persisted public stream before either operation so the
             # failure terminal cannot collide with run_started or the blocker.
+            await self._flush(run_id)
             turn_seq = await self._next_seq_for_run(run_id)
             self._next_abort_seq = turn_seq
             if await self._has_terminal_event(run_id):
@@ -2502,6 +2593,9 @@ class SessionActor:
                 continuation_call_id=op.call_id,
             )
             self._active_run_id = run_id
+            await self._chat_protocol.check_resume(
+                user_id=self.owner_user_id, thread_id=self.session_id, run_id=run_id
+            )
             with (
                 responses_transport_scope(self._responses_transport),
                 ledger_owner_scope(owner_id),
@@ -2605,7 +2699,20 @@ class SessionActor:
                     self._schedule_continuation_recovery(0.05)
         except asyncio.CancelledError:
             if run_id is not None:
-                await self._flush(run_id)
+                try:
+                    await self._flush(run_id)
+                except Exception as flush_error:
+                    recovered = await self._handle_turn_failure(
+                        run_id,
+                        flush_error,
+                        intent_lease_id=intent_lease_id,
+                    )
+                    await self._release_tool_permission_continuation_claim(
+                        op, user_id=owner_id
+                    )
+                    if recovered:
+                        self._schedule_continuation_recovery(0.05)
+                    raise asyncio.CancelledError from flush_error
                 await self._stop_intent_lease_heartbeat_and_wait()
                 cancel_requested = self._intent_cancel_requested_run_id == run_id
                 if cancel_requested:
@@ -2639,30 +2746,18 @@ class SessionActor:
                 error=str(exc),
             )
             if run_id is not None:
-                await self._flush(run_id)
-                await self._stop_intent_lease_heartbeat_and_wait()
-                if isinstance(exc, ChatRunEventInvariantError):
-                    await self._abandon_intent_checkpoint(
-                        run_id=run_id,
-                        lease_id=intent_lease_id,
-                    )
-                    raise
-                if is_retryable_intent_failure(exc) and intent_lease_id is not None:
-                    await self._release_intent_checkpoint(
-                        run_id=run_id,
-                        lease_id=intent_lease_id,
-                    )
+                recovered = await self._handle_turn_failure(
+                    run_id,
+                    exc,
+                    intent_lease_id=intent_lease_id,
+                )
+                if recovered:
                     await self._release_tool_permission_continuation_claim(
                         op,
                         user_id=owner_id,
                     )
                     self._schedule_continuation_recovery(0.05)
                 else:
-                    await self._abandon_intent_checkpoint(
-                        run_id=run_id,
-                        lease_id=intent_lease_id,
-                    )
-                    await self._emit_failed(run_id, message=str(exc))
                     repair = getattr(
                         self._coordinator,
                         "repair_completed_tool_permission_continuation",
@@ -2799,8 +2894,9 @@ class SessionActor:
                     events=events,
                 )
             except BaseException as exc:
-                # An unknown append outcome is retried by raw source identity.
-                self._pending = [*events, *self._pending]
+                if not is_permanent_event_write_failure(exc):
+                    # Unknown outcomes and transient rejections retain source identity.
+                    self._pending = [*events, *self._pending]
                 self._reject_tool_permission_publication_waiters(events, exc)
                 raise
             try:
@@ -2840,6 +2936,7 @@ class SessionActor:
 
     async def _deliver_records(self, records: list[ChatRunEventRecord]) -> None:
         observed: list[ChatRunEventRecord] = []
+        rejection = None
         try:
             async with self._delivery_lock:
                 if self._pending_delivery:
@@ -2874,6 +2971,23 @@ class SessionActor:
                 )
                 await self._repair_interrupted_tool_permissions(interrupted)
                 for record, canonical_records in projected:
+                    rejected = next(
+                        (
+                            item
+                            for item in canonical_records
+                            if item.record_kind == "error"
+                            and item.payload.get("projectionRejected")
+                        ),
+                        None,
+                    )
+                    if (
+                        rejected
+                        and record.run_id == self._active_run_id
+                        and not self._active_turn_finalizing
+                    ):
+                        rejection = ProjectionRejection(
+                            rejected.payload["error"]["message"]
+                        )
                     fresh = [
                         item
                         for item in canonical_records
@@ -2900,6 +3014,8 @@ class SessionActor:
                             run_latency_registry.mark(
                                 record.run_id, "agent_message_broadcast"
                             )
+                    if rejected:
+                        continue
                     if record.event.get("event") == "tool_permission_resolved":
                         call_id = record.event.get("call_id")
                         if isinstance(call_id, str):
@@ -2954,6 +3070,9 @@ class SessionActor:
                         error=str(exc),
                     )
 
+        if rejection is not None:
+            raise rejection
+
     def _broadcast(self, message: dict[str, Any]) -> None:
         for subscriber in tuple(self._subscribers):
             try:
@@ -2971,6 +3090,22 @@ class SessionActor:
         records = await self._store.list_events(
             run_id=event.run_id, user_id=self.owner_user_id
         )
+        rejected_sources = set()
+        if (
+            isinstance(event, RunFailedEvent)
+            and event.error.code == ProjectionRejection.code
+        ):
+            errors = await self._turn_control.protocol_records(
+                user_id=self.owner_user_id,
+                thread_id=self.session_id,
+                turn_ids=(event.run_id,),
+                record_kinds=("error",),
+            )
+            rejected_sources = {
+                row.source_sequence
+                for row in errors
+                if row.payload.get("projectionRejected")
+            }
         latest: dict[str, ChatRunEventRecord] = {}
         next_sequence = event.sequence
         for record in records:
@@ -2983,7 +3118,10 @@ class SessionActor:
             }:
                 return
             next_sequence = max(next_sequence, record.seq + 1)
-            if record.event.get("event") == "work_activity":
+            if (
+                record.global_seq not in rejected_sources
+                and record.event.get("event") == "work_activity"
+            ):
                 latest[str(record.event["item_id"])] = record
         preceding: list[WorkActivityEvent] = []
         for record in latest.values():
@@ -3037,6 +3175,7 @@ class SessionActor:
         *,
         message: str,
         retryable: bool = False,
+        code: str = "SESSION_TURN_FAILED",
     ) -> None:
         usage_snapshot = run_usage_registry.get(run_id)
         emitter = RunEventEmitter(
@@ -3047,7 +3186,7 @@ class SessionActor:
             emitter.emit(
                 RunFailedEvent,
                 error=RunError(
-                    code="SESSION_TURN_FAILED",
+                    code=code,
                     message=message.strip() or "Session turn failed",
                     retryable=retryable,
                 ),
@@ -3215,7 +3354,16 @@ class SessionActor:
                         run_id=run_id,
                     )
                 self._next_abort_seq = await self._next_seq_for_run(run_id)
-                await self._emit_aborted(run_id, reason="server_restart")
+                try:
+                    await self._chat_protocol.check_resume(
+                        user_id=self.owner_user_id,
+                        thread_id=self.session_id,
+                        run_id=run_id,
+                    )
+                except ProjectionRejection as exc:
+                    await self._emit_failed(run_id, message=str(exc), code=exc.code)
+                else:
+                    await self._emit_aborted(run_id, reason="server_restart")
 
             # A nonterminal permission checkpoint is the authoritative frontier
             # for its run. Claim it first; ordinary intent recovery must never
@@ -4142,6 +4290,7 @@ __all__ = [
     "SessionSubscriber",
     "SessionSubscriberClosed",
     "ThreadForkOp",
+    "ThreadRevertOp",
     "ToolPermissionOp",
     "TurnInterruptOp",
     "TurnStartOp",

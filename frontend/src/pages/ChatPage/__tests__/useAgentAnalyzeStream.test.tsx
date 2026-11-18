@@ -61,8 +61,6 @@ vi.mock('@/contexts/UserAuthContext', () => ({
 const wsMocks = vi.hoisted(() => {
   class FakeChatWsClient {
     static latest: FakeChatWsClient | null = null
-    static forkReplayError: Error | null = null
-    static turnStartError: Error | null = null
     handlers: Record<string, (...args: unknown[]) => void> = {}
     constructor() {
       FakeChatWsClient.latest = this
@@ -70,20 +68,13 @@ const wsMocks = vi.hoisted(() => {
     setHandlers(handlers: Record<string, (...args: unknown[]) => void>) {
       this.handlers = handlers
     }
-    connect = vi.fn(async (sessionId: string) => {
-      if (sessionId === 'thread-fork' && FakeChatWsClient.forkReplayError) {
-        this.handlers.onBootstrapError?.(FakeChatWsClient.forkReplayError, false)
-        return
-      }
-      if (sessionId === 'thread-fork') await this.handlers.onReplayComplete?.(0)
-    })
+    connect = vi.fn(async (_sessionId: string) => {})
     close = vi.fn()
     send = vi.fn()
     interruptResolve: (() => void) | null = null
     request = vi.fn(async (request: Record<string, unknown>) => {
       this.send(request)
       if (request.method === 'turn/start') {
-        if (FakeChatWsClient.turnStartError) throw FakeChatWsClient.turnStartError
         return {
           turn: {
             id: 'server-turn-id',
@@ -100,8 +91,10 @@ const wsMocks = vi.hoisted(() => {
           this.interruptResolve = resolve
         })
       }
-      if (request.method === 'thread/fork') {
-        return { thread: { id: 'thread-fork' } }
+      if (request.method === 'thread/revert') {
+        this.handlers.onThreadReverted?.(8)
+        await this.handlers.onReplayComplete?.(8)
+        return { thread: { id: SESSION_ID }, historyRevision: 8 }
       }
       return {}
     })
@@ -422,98 +415,15 @@ describe('useAgentAnalyzeStream — send', () => {
   })
 })
 
-describe('useAgentAnalyzeStream — edit & regenerate', () => {
+describe('useAgentAnalyzeStream — regenerate', () => {
   beforeEach(() => {
     wsMocks.FakeChatWsClient.latest = null
-    wsMocks.FakeChatWsClient.forkReplayError = null
-    wsMocks.FakeChatWsClient.turnStartError = null
     setInput.mockClear()
     setMentions.mockClear()
     automationApiMocks.runAutomationNow.mockClear()
   })
 
-  it.each(['replay', 'submission'])(
-    'keeps the source and draft after fork %s fails',
-    async (stage) => {
-      const history = [
-        userMessage(1, 'first prompt', 'int-1'),
-        strategistMessage(2, 'int-1'),
-        userMessage(3, 'second prompt', 'int-2'),
-      ]
-      const { result } = renderHook(() => useHarness({ chatHistory: history }), { wrapper })
-      await completeInitialReplay()
-      act(() => {
-        result.current.stream.store.dispatch(SESSION_ID, chatPageActions.replaceHistory(history))
-      })
-      if (stage === 'replay') {
-        wsMocks.FakeChatWsClient.forkReplayError = new Error(
-          'Answer document does not identify the active conversation'
-        )
-      } else {
-        wsMocks.FakeChatWsClient.turnStartError = Object.assign(new Error('Turn start rejected'), {
-          code: 'TURN_START_FAILED',
-        })
-      }
-
-      await act(async () => {
-        await expect(
-          result.current.analyze.handleEditMessage('int-2', {
-            query: 'edited prompt',
-            mentions: [],
-          })
-        ).rejects.toThrow()
-      })
-
-      expect(setInput).not.toHaveBeenCalled()
-      expect(setMentions).not.toHaveBeenCalled()
-      expect(result.current.stream.store.getSnapshot(SESSION_ID).messages).toEqual(history)
-      if (stage === 'replay') {
-        expect(sentOps().some((op) => op.method === 'turn/start')).toBe(false)
-      }
-    }
-  )
-
-  it('edit forks before the target turn and starts a regular turn in the fork', async () => {
-    const history = [userMessage(1, 'original', 'int-1'), strategistMessage(2, 'int-1')]
-    const { result } = renderHook(() => useHarness({ chatHistory: history }), { wrapper })
-    await completeInitialReplay()
-    act(() => {
-      result.current.stream.store.dispatch(SESSION_ID, chatPageActions.replaceHistory(history))
-    })
-    const sourceClient = wsMocks.FakeChatWsClient.latest
-
-    await act(async () => {
-      await expect(
-        result.current.analyze.handleEditMessage('int-1', { query: 'edited prompt', mentions: [] })
-      ).resolves.toEqual({ threadId: 'thread-fork', accepted: true })
-    })
-    await waitFor(() => {
-      expect(wsMocks.FakeChatWsClient.latest?.connect).toHaveBeenCalledWith('thread-fork', 0)
-    })
-
-    const snap = result.current.stream.store.getSnapshot('thread-fork')
-    expect(snap.messages.map((m) => m.role)).toEqual(['user', 'strategist'])
-    expect(snap.messages[0].content).toBe('edited prompt')
-    expect(snap.isProcessing).toBe(true)
-
-    expect(sourceClient?.send.mock.calls[0]?.[0]).toMatchObject({
-      method: 'thread/fork',
-      params: { threadId: SESSION_ID, beforeTurnId: 'int-1', excludeTurns: true },
-    })
-    expect(lastOp()).toMatchObject({
-      method: 'turn/start',
-      params: {
-        threadId: 'thread-fork',
-        input: [{ type: 'text', text: 'edited prompt' }],
-      },
-    })
-    expect(setInput).not.toHaveBeenCalled()
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0))
-    })
-  })
-
-  it('regenerate forks before the target turn and resubmits its user input', async () => {
+  it('regeneration reverts the selected turn and resubmits its original input and mentions', async () => {
     const mentions: ChatMention[] = [
       {
         type: 'account',
@@ -539,18 +449,14 @@ describe('useAgentAnalyzeStream — edit & regenerate', () => {
     await act(async () => {
       await result.current.analyze.handleRegenerate(2)
     })
-    await waitFor(() => {
-      expect(wsMocks.FakeChatWsClient.latest?.connect).toHaveBeenCalledWith('thread-fork', 0)
-    })
-
     expect(sourceClient?.send.mock.calls[0]?.[0]).toMatchObject({
-      method: 'thread/fork',
+      method: 'thread/revert',
       params: { threadId: SESSION_ID, beforeTurnId: 'int-1' },
     })
     expect(lastOp()).toMatchObject({
       method: 'turn/start',
       params: {
-        threadId: 'thread-fork',
+        threadId: SESSION_ID,
         input: [
           { type: 'text', text: '@Pluse HKD installment' },
           { type: 'mention', name: 'Pluse HKD', path: 'account://acc-pluse' },

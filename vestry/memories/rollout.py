@@ -37,10 +37,12 @@ def redact_secrets(text: str) -> str:
     return text
 
 
-def token_limit(context_window: int | None, effective_percent: int) -> int:
-    if context_window is None or context_window <= 0:
+def token_limit(prompt_capacity: int | None) -> int:
+    if prompt_capacity is None:
         return DEFAULT_ROLLOUT_TOKEN_LIMIT
-    return max(1, (context_window * effective_percent // 100) * 70 // 100)
+    if prompt_capacity <= 0:
+        raise ValueError("Memory output allowance exhausts the model context window")
+    return max(1, prompt_capacity * 70 // 100)
 
 
 def _marked(text: str, start: str, end: str) -> bool:

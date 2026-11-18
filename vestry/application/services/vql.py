@@ -22,6 +22,7 @@ from vestry.application.services.budget_plan import (
     BudgetPlanLeafAllocation,
     BudgetPlanService,
     BudgetPlanTagItem,
+    SpendingForecastRecord,
 )
 from vestry.application.services.goal_assessment import GoalAssessmentService
 from vestry.application.services.ledger_read_contract import (
@@ -61,7 +62,7 @@ from vestry.vql.native_plan import NativeSource
 
 
 def build_domain_engine(market_data_provider, workspace=None):
-    from vestry.application.services.vql_context import ledger_read_context
+    from vestry.application.services.ledger_read_context import ledger_read_context
     from vestry.vql.engine import DomainQueryEngine
 
     return DomainQueryEngine(
@@ -164,6 +165,26 @@ def build_catalog(market_data_provider, workspace=None):
 
     async def budget(args):
         return (await budget_read(args)).model_dump(mode="python")
+
+    async def spending_forecast(args):
+        result = await BudgetPlanService(
+            LedgerBudgetRepository(market_data_provider=market_data_provider)
+        ).get_forecast(as_of_date=args.as_of, account_id=args.account_id)
+        payload = result.model_dump(mode="python")
+        return {
+            "query_scope": payload["query_scope"],
+            "items": [
+                {
+                    **point,
+                    "scope": series["scope"],
+                    "identity": series["identity"] or "",
+                    "name": series["name"],
+                    "currency": payload["currency"],
+                }
+                for series in payload["series"]
+                for point in series["points"]
+            ],
+        }
 
     async def budget_definition(args):
         return (
@@ -276,12 +297,15 @@ def build_catalog(market_data_provider, workspace=None):
         parents=(),
         element=None,
         fields=None,
+        column_paths=None,
     ):
         columns = (
             columns_for_model(model, schema_path, element=element) if model else {}
         )
         if fields is not None:
             columns = {name: columns[name] for name in fields}
+        column_paths = column_paths or {}
+        columns.update({name: columns[path] for name, path in column_paths.items()})
         columns.update({parent.name: dict(parent.schema) for parent in parents})
         temporal_basis = parameters.temporal_basis
         if producer == "subscriptions":
@@ -360,9 +384,16 @@ def build_catalog(market_data_provider, workspace=None):
             native_fields, native_source, fixed_fields = record_source(domain, bindings)
             execute = DatabaseReader(
                 execute,
-                fields=bindings,
+                fields={
+                    **bindings,
+                    **{name: bindings[path] for name, path in column_paths.items()},
+                },
+                column_paths=column_paths,
                 relation=native_source,
-                native_fields=native_fields,
+                native_fields=native_fields
+                | {
+                    name for name, path in column_paths.items() if path in native_fields
+                },
                 fixed_fields=fixed_fields,
             )
         relations.append(
@@ -393,6 +424,7 @@ def build_catalog(market_data_provider, workspace=None):
                 keys=tuple(keys.split()),
                 meaning=meaning,
                 columns=columns,
+                column_paths=column_paths,
                 default_columns=tuple(defaults.split()),
                 parents=parents,
                 element=element,
@@ -441,7 +473,12 @@ def build_catalog(market_data_provider, workspace=None):
             "top_category.id top_category.path suggested_title",
         ),
         ("candidate_accounts", "top_accounts", "id", "id name count score"),
-        ("candidate_categories", "top_categories", "id", "id name path count score"),
+        (
+            "candidate_categories",
+            "top_categories",
+            "category_id",
+            "category_id name path count score",
+        ),
         (
             "matching_history",
             "recent_matches",
@@ -465,6 +502,9 @@ def build_catalog(market_data_provider, workspace=None):
             "transaction identities. Scores are ranking evidence, not identity "
             "confirmation or posted financial amounts. Suggested tags are in "
             "transaction.suggested_tags from the same defaults result.",
+            column_paths={"category_id": "id"}
+            if view == "candidate_categories"
+            else None,
         )
     relation(
         "transaction",
@@ -490,11 +530,12 @@ def build_catalog(market_data_provider, workspace=None):
         categories,
         provenance.extract_categories_read_evidence,
         "items",
-        "id",
+        "category_id",
         CategoryResponse,
         "",
-        "name type parent_id",
-        "Ledger-scoped hierarchy. Names do not identify a category.",
+        "category_id name type parent_id",
+        "Ledger-scoped hierarchy. Use category_id for joins and transaction proposals.",
+        column_paths={"category_id": "id"},
     )
     relation(
         "subscription",
@@ -748,6 +789,26 @@ def build_catalog(market_data_provider, workspace=None):
             if path
             else (),
         )
+    relation(
+        "budget",
+        "forecast",
+        "budget.forecast",
+        p.SpendingForecast,
+        spending_forecast,
+        provenance.extract_spending_forecast_evidence,
+        "items",
+        "scope identity month",
+        SpendingForecastRecord,
+        "",
+        "scope identity month actual_spend forecast_total_spend "
+        "forecast_remaining_spend currency",
+        "Canonical recorded spending and dated forecasts shared with the UI. "
+        "Six completed months, current month and five future months. "
+        "Category plus other scopes sum to total; tag and category scopes overlap. "
+        "Budget exclusion applies unless account_id selects "
+        "the account spending policy. "
+        "Forecast amounts are estimates, not booked transactions or amounts due.",
+    )
     relations.append(budget_history_relation(market_data_provider))
     from vestry.application.services.vql_goals import (
         goal_definition_relation,

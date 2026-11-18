@@ -13,7 +13,7 @@ import {
 import { pluginActivityLabel, pluginForTool } from '@/lib/pluginPresentation'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
 import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
-import { Fragment, memo, useId, useMemo } from 'react'
+import { memo, useId, useMemo } from 'react'
 import type { ReactNode } from 'react'
 import { StreamingAgentMessage } from './StreamingAgentMessage'
 import { isRenderableRunTimelineItem, toolActivityStatus } from './chatStreamUtils'
@@ -176,9 +176,8 @@ function activitySegments(items: RunTimelineItem[]): ActivitySegment[] {
   }
   return segments
 }
-function completedActions(items: ToolItem[]) {
+function completedActivityLabel(items: ToolItem[]) {
   const actions = new Map<string, number>()
-  const plugins = new Map<string, NonNullable<ReturnType<typeof pluginForTool>>>()
   const vqlGroups = new Map<string, VqlActivity[]>()
   for (const item of items) {
     const toolName = item.toolName.split('.').pop() ?? item.toolName
@@ -189,7 +188,6 @@ function completedActions(items: ToolItem[]) {
     const plugin = pluginForTool(item.toolName)
     if (plugin) {
       actions.set(`plugin:${plugin.name}`, 1)
-      plugins.set(`plugin:${plugin.name}`, plugin)
       continue
     }
     const display = item.display ?? normalizeToolDisplay(item.step.metadata?.display)
@@ -235,11 +233,9 @@ function completedActions(items: ToolItem[]) {
         return count === 1 ? 'called a tool' : 'called tools'
     }
   })
-  const actionKeys = [...actions.keys()]
-  return parts.map((label, index) => ({
-    label: index === 0 ? label.charAt(0).toUpperCase() + label.slice(1) : label,
-    plugin: plugins.get(actionKeys[index]),
-  }))
+  return parts.map((label, index) =>
+    index === 0 ? label.charAt(0).toUpperCase() + label.slice(1) : label
+  ).join(', ')
 }
 function ToolActivities({
   items,
@@ -258,12 +254,11 @@ function ToolActivities({
   const current = items.find((item) => item === foreground)
   const currentAction = current ? TOOL_ACTIONS[current.toolName.split('.').pop() ?? current.toolName] : undefined
   const display = current?.display ?? normalizeToolDisplay(current?.step.metadata?.display)
-  const summaryParts = completedActions(items)
   const label = running && current
     ? currentAction?.running || pluginActivityLabel(current.toolName, toolActivityStatus(current),
         current.details?.arguments ?? current.step.metadata?.arguments, current.details?.output)
       || display?.label || current.step.action
-    : summaryParts.map(part => part.label).join(', ')
+    : completedActivityLabel(items)
   const plugin = pluginForTool(items[0].toolName)
   const sharedPlugin = plugin && items.every(item => pluginForTool(item.toolName)?.id === plugin.id)
     ? plugin : null
@@ -306,22 +301,7 @@ function ToolActivities({
             </Shimmer>
           ) : (
             <span className="min-w-0 truncate">
-              {summaryParts.map((part, index) => (
-                <Fragment key={part.label}>
-                  {index > 0 && ', '}
-                  {part.plugin && !sharedPlugin ? (
-                    <>
-                      {index === 0 ? 'Used' : 'used'}
-                      <span className="ml-1.5 inline-flex items-baseline gap-1.5 align-baseline">
-                        <span className="flex shrink-0 self-center">
-                          <PluginLogo plugin={part.plugin} size="inline" decorative />
-                        </span>
-                        <span>{part.plugin.name}</span>
-                      </span>
-                    </>
-                  ) : part.label}
-                </Fragment>
-              ))}
+              {label}
             </span>
           )}
         </span>

@@ -118,7 +118,7 @@ def test_accounts_list_projects_decimal_balances_through_typed_response() -> Non
                     "next_statement_previous_balance": None,
                     "next_statement_payments_credits": None,
                     "next_statement_balance": None,
-                    "next_statement_paid_amount": None,
+                    "next_statement_settled_amount": None,
                     "next_statement_excluded_carry_amount": None,
                     "next_statement_balance_correction_amount": None,
                     "next_statement_cycle_end": None,

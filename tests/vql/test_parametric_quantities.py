@@ -52,10 +52,7 @@ async def test_runtime_currency_parameter_binds_independently_of_metric_position
         return data
 
     service.catalog = Catalog(
-        [
-            replace(r, execute=read) if r is relation else r
-            for r in service.catalog._relations.values()
-        ]
+        [replace(r, execute=read) if r is relation else r for r in service.catalog]
     )
     native = NativeRuntime(service)
     await native.query(
@@ -106,10 +103,7 @@ async def test_unified_currency_parameter_is_instantiated_from_real_source(consu
         return data
 
     service.catalog = Catalog(
-        [
-            replace(r, execute=read) if r is relation else r
-            for r in service.catalog._relations.values()
-        ]
+        [replace(r, execute=read) if r is relation else r for r in service.catalog]
     )
     native = NativeRuntime(service)
     with pytest.raises(ValueError, match="additive operands have different identities"):
@@ -163,10 +157,7 @@ async def test_dynamic_currency_survives_scalar_then_fx(expression):
         return data
 
     service.catalog = Catalog(
-        [
-            replace(r, execute=read) if r is original else r
-            for r in service.catalog._relations.values()
-        ]
+        [replace(r, execute=read) if r is original else r for r in service.catalog]
     )
     request = {
         "queries": [
@@ -249,7 +240,7 @@ async def test_dynamic_period_cancels_and_restores_amount_without_reading_again(
             )
             if r is original
             else r
-            for r in service.catalog._relations.values()
+            for r in service.catalog
         ]
     )
     result = await service.execute(

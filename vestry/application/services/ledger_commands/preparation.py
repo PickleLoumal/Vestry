@@ -42,7 +42,6 @@ from vestry.ledger.services.credit_card_statements import (
 from .context import CommandRequestContext
 from .models import PreparedCommand
 from .support import (
-    _FORBIDDEN_USER_TRANSACTION_FIELDS,
     _account_display_name,
     _budget_plan_baseline_from_plan,
     _budget_plan_display_content,
@@ -101,12 +100,6 @@ class LedgerCommandPreparer:
         *,
         batch: _TransactionBatchReferences | None,
     ) -> dict[str, Any]:
-        forbidden = sorted(_FORBIDDEN_USER_TRANSACTION_FIELDS & txn_arguments.keys())
-        if forbidden:
-            raise ValueError(
-                "Transaction proposals cannot set internal ledger fields: "
-                + ", ".join(forbidden)
-            )
         batch = batch or _TransactionBatchReferences()
         resolved_arguments = await _normalize_transaction_payload(
             txn_arguments, market_data_provider=self.provider, batch=batch
@@ -197,8 +190,8 @@ class LedgerCommandPreparer:
             else Decimal(str(custom_amount)),
             minimum_due=Decimal(str(statement["minimum_payment_due"])),
             statement_balance=Decimal(str(statement["statement_balance"])),
-            paid_amount=Decimal(str(statement["paid_amount"])),
-            minimum_paid_amount=Decimal(str(statement["cash_paid_amount"])),
+            settled_amount=Decimal(str(statement["settled_amount"])),
+            cash_paid_amount=Decimal(str(statement["cash_paid_amount"])),
             currency=card_currency,
         )
         if resolved_amount <= Decimal("0"):
@@ -207,7 +200,7 @@ class LedgerCommandPreparer:
             raise ValueError("Payment amount must be greater than zero")
         remaining_due = Decimal(str(statement["remaining_due"]))
         payment_kind = classify_payment(
-            paid_amount=resolved_amount,
+            payment_amount=resolved_amount,
             statement_balance=remaining_due,
             currency=card_currency,
         )

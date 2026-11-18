@@ -6,11 +6,11 @@ import asyncio
 import shlex
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from vestry.memories.worker import ConsolidationCommands
+from vestry.runtime.providers.model_info import ProviderModelInfo
 
 
 @pytest.mark.asyncio
@@ -211,9 +211,11 @@ async def test_model_activity_is_visible_before_consolidation_finishes(
         prompt="Organize",
         parent_policy="disabled",
         organization=organization,
-        model_info=SimpleNamespace(
-            effective_context_window=lambda: 10000,
-            auto_compact_token_limit=lambda: 8000,
+        model_info=ProviderModelInfo(
+            context_window=10_000,
+            auto_compact_token_limit_override=8000,
+            effective_context_window_percent=100,
+            source_url="https://test.invalid/model",
         ),
     )
     assert organization.stage == "organizing"

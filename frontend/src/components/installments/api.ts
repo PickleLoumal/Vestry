@@ -16,7 +16,10 @@ import type {
 } from '@/shared/api/generated/model'
 
 export type InstallmentPreviewInput = InstallmentPreviewRequest
-export type InstallmentPreviewData = InstallmentPreviewResponse
+export type InstallmentPreviewData = {
+  schedule: InstallmentPreviewResponse['schedule']
+  summary: InstallmentPreviewResponse['summary'] | InstallmentResponse
+}
 
 export { installmentKeys } from './queryKeys'
 
@@ -35,7 +38,7 @@ export function useInstallments(activeOnly = false) {
 export function usePreviewInstallment() {
   return useMutation({
     mutationFn: (request: InstallmentPreviewInput) =>
-      customFetch<InstallmentPreviewData>('/installments/preview', {
+      customFetch<InstallmentPreviewResponse>('/installments/preview', {
         method: 'POST',
         body: request,
       }),

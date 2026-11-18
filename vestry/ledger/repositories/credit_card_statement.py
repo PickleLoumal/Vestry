@@ -9,23 +9,25 @@ from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import delete, select
+from sqlalchemy import String, cast, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
-from vestry.ledger.budget_plan_progress import budget_plan_progress
+from vestry.ledger.spending_curve import spending_curve
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import (
     quantize_currency_amount,
     validate_currency_amount_precision,
 )
 from vestry.ledger.db import session_scope
+from vestry.ledger.installment_postings import conversion_occurrence
 from vestry.ledger.models import (
     AccountModel,
     AccountReconciliationModel,
     CreditCardStatementModel,
     CreditCardStatementPaymentModel,
     CurrentTransactionModel,
+    InstallmentModel,
     LedgerModel,
     PostingModel,
     TransactionSourceIdentityModel,
@@ -45,7 +47,6 @@ from vestry.ledger.services.credit_card_statements import (
     current_statement,
     enumerate_closed_cycles,
     first_statement_cycle_start,
-    payment_progress,
     resolve_payment_amount,
     statement_cycles,
 )
@@ -986,6 +987,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         account_ids = [account.id for account in accounts]
         ledger_id = accounts[0].ledger_id
         payment_statement = aliased(CreditCardStatementModel)
+        converted_purchase = aliased(CurrentTransactionModel)
         stmt = (
             select(
                 PostingModel.account_id,
@@ -996,6 +998,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 TransactionSourceIdentityModel.record_kind,
                 CreditCardStatementModel.closing_date.label("settlement_closing_date"),
                 payment_statement.id.label("payment_statement_id"),
+                converted_purchase.date.label("converted_purchase_date"),
                 PostingModel.amount_signed,
                 PostingModel.currency,
             )
@@ -1019,6 +1022,25 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                     == CurrentTransactionModel.ledger_id
                 )
                 & TransactionSourceIdentityModel.is_primary.is_(True),
+            )
+            .outerjoin(
+                InstallmentModel,
+                (
+                    cast(InstallmentModel.id, String)
+                    == TransactionSourceIdentityModel.entity_id
+                )
+                & (InstallmentModel.ledger_id == ledger_id)
+                & (InstallmentModel.account_id == PostingModel.account_id)
+                & (TransactionSourceIdentityModel.provider == "installment")
+                & conversion_occurrence(
+                    InstallmentModel.id, TransactionSourceIdentityModel.external_id
+                ),
+            )
+            .outerjoin(
+                converted_purchase,
+                (converted_purchase.id == InstallmentModel.source_transaction_id)
+                & (converted_purchase.ledger_id == ledger_id)
+                & (converted_purchase.account_id == PostingModel.account_id),
             )
             .outerjoin(
                 AccountReconciliationModel,
@@ -1070,6 +1092,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                     "record_kind": row.record_kind,
                     "settlement_closing_date": row.settlement_closing_date,
                     "payment_statement_id": self._uuid_str(row.payment_statement_id),
+                    "converted_purchase_date": row.converted_purchase_date,
                 }
             )
         return result
@@ -1136,7 +1159,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
     def _status_for_draft(draft: DraftStatement, as_of: date, *, currency: str) -> str:
         projection = project_credit_card_statement(
             statement_balance=draft.statement_balance,
-            paid_amount=draft.paid_amount,
+            settled_amount=draft.settled_amount,
             closing_date=draft.cycle.closing_date,
             due_date=draft.cycle.due_date,
             manual_close_date=None,
@@ -1169,7 +1192,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         as_of: date,
     ) -> list[str | None]:
         def is_settled_past_due(draft: DraftStatement) -> bool:
-            remaining = draft.statement_balance - draft.paid_amount
+            remaining = draft.statement_balance - draft.settled_amount
             return as_of > draft.cycle.due_date and remaining <= Decimal("0.00")
 
         active_index = next(
@@ -1265,18 +1288,13 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             if row.confirmed_previous_balance is not None
             else activity.previous_balance
         )
-        cash_paid = self._money(activity.settlement_cash_payments, currency=currency)
-        settled_amount = self._money(activity.paid_amount, currency=currency)
-        progress = payment_progress(
-            paid_amount=settled_amount,
-            statement_balance=activity.statement_balance,
-            currency=currency,
-        )
+        cash_paid = self._money(activity.cash_paid_amount, currency=currency)
+        settled_amount = self._money(activity.settled_amount, currency=currency)
         reminder_projection = project_credit_card_statement(
             statement_balance=self._money(
                 activity.statement_balance, currency=currency
             ),
-            paid_amount=settled_amount,
+            settled_amount=settled_amount,
             closing_date=row.closing_date,
             due_date=row.due_date,
             manual_close_date=row.manual_close_date,
@@ -1289,8 +1307,8 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             custom_amount=None,
             minimum_due=activity.minimum_payment_due,
             statement_balance=activity.statement_balance,
-            paid_amount=settled_amount,
-            minimum_paid_amount=cash_paid,
+            settled_amount=settled_amount,
+            cash_paid_amount=cash_paid,
             currency=currency,
         )
         cycle_progress = None
@@ -1330,7 +1348,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 "cumulative_payments": cumulative_payments
                 if activity.daily_payments is not None
                 else None,
-                **budget_plan_progress(
+                **spending_curve(
                     period_start=activity.cycle.cycle_start,
                     period_end=activity.cycle.due_date,
                     as_of_date=min(today, activity.cycle.closing_date),
@@ -1378,7 +1396,6 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             "minimum_remaining_due": minimum_remaining,
             "full_payment_available": remaining_due > 0,
             "minimum_payment_available": 0 < minimum_remaining < remaining_due,
-            "later_applied_amount": max(settled_amount - cash_paid, Decimal("0")),
             "previous_balance_display": -previous_balance,
             "closing_balance_display": -activity.statement_balance,
             "closing_balance_kind": "owing"
@@ -1399,19 +1416,14 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             "charge_transaction_ids": list(activity.charge_transaction_ids),
             "credit_transaction_ids": list(activity.credit_transaction_ids),
             "correction_transaction_ids": list(activity.correction_transaction_ids),
-            "paid_amount": settled_amount,
+            "settled_amount": settled_amount,
             "cash_paid_amount": cash_paid,
-            "cycle_cash_payments": activity.payments_credits
-            - activity.statement_credits,
+            "cycle_cash_payments": activity.cycle_cash_payments,
             "balance_basis_adjustment": activity.balance_basis_adjustment,
             "ledger_difference": activity.ledger_difference,
             "statement_credit_amount": activity.statement_credits,
             "balance_correction_amount": activity.balance_correction_amount,
             "remaining_due": remaining_due,
-            "payment_progress_label": progress.label,
-            "payment_progress_kind": progress.kind,
-            "payment_progress_paid_percent": progress.paid_percent,
-            "payment_progress_overpaid_percent": progress.overpaid_percent,
             "status": self._status_for_draft(activity, today, currency=currency),
             "timeline_node_state": timeline_node_state,
             "timeline_segment_state": timeline_segment_state,
@@ -1427,7 +1439,6 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             "excluded_carry_settlement_amount": (
                 activity.excluded_carry_settlement_amount
             ),
-            "planned_payment_amount": remaining_due,
             "manually_closed": row.manual_close_date is not None,
             "manual_close_date": (
                 row.manual_close_date.isoformat()

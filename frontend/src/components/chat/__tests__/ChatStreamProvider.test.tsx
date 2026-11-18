@@ -287,7 +287,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
         { method: 'turn/completed', seq: 3, params: { threadId: 'session-1', turn: { ...turn, status: 'completed' } } },
       ],
       sessionState: { sessionId: 'session-1', activeTurnId: null, feedbackVotes: {}, interactions: [] },
-      beforeSequence: 1, hasMore: false,
+      beforeSequence: 1, hasMore: false, historyRevision: 0,
     })
     await act(async () => { await result.current.loadOlderHistory('session-1') })
     expect(client.request).toHaveBeenCalledWith(expect.objectContaining({ method: 'thread/turns/list', params: { threadId: 'session-1', beforeSequence: 50 } }))
@@ -297,6 +297,28 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     expect(snapshot.historyPagination).toEqual({ beforeSequence: 1, hasMore: false, isLoading: false, error: null })
     expect(observe).not.toHaveBeenCalled()
     expect(settle).not.toHaveBeenCalled()
+  })
+
+  it('keeps the replacement cursor when a page requested before rollback arrives late', async () => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+    act(() => result.current.connect('session-1'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest?.connect).toHaveBeenCalled())
+    const client = wsMocks.FakeChatWsClient.latest!
+    await act(async () => { await client.replayComplete(100, { beforeSequence: 50, hasMore: true }) })
+    let deliver!: (page: object) => void
+    client.request.mockImplementationOnce(() => new Promise(resolve => { deliver = resolve }))
+    await act(async () => {
+      const page = result.current.loadOlderHistory('session-1')
+      await waitFor(() => expect(deliver).toBeDefined())
+      client.handlers.onThreadReverted?.(101)
+      await client.replayComplete(101, { beforeSequence: null, hasMore: false })
+      deliver({ historyRevision: 0, notifications: [], sessionState: { sessionId: 'session-1' },
+        beforeSequence: 25, hasMore: true })
+      await page
+    })
+    expect(result.current.store.getSnapshot('session-1')).toMatchObject({
+      historyRevision: 101, historyPagination: { beforeSequence: null, hasMore: false, isLoading: false },
+    })
   })
 
   it.each([false, true])('validates a cross-window canonical answer before typed store ingest (malformed: %s)', (malformed) => {
@@ -1159,7 +1181,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
         })).toBe('start')
       })
       expect(result.current.turnQueue.snapshot('uncertain-thread')).toMatchObject({
-        startPending: true, pausedReason: 'awaitingReceipt',
+        startPending: false, pausedReason: 'sendFailed',
       })
       expect(result.current.turnQueue.recoverAfterReplay('uncertain-thread')).toBeNull()
     }
@@ -1182,7 +1204,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     })
   })
 
-  it('keeps an unknown owner reply paused in the same queue without repeating it after replay', async () => {
+  it('makes a missing owner receipt retryable without posting a duplicate after replay', async () => {
     const { ChatWindowCoordinator } = await import('../chatWindowCoordinator')
     const { result } = renderHook(() => useChatStream(), { wrapper })
     act(() => result.current.connect('owner-reply-lost'))
@@ -1197,11 +1219,11 @@ describe('ChatStreamProvider (event-sourced store)', () => {
         model: 'grok-4.3-latest', effort: 'high',
       })).toBe('start')
     })
-    expect(result.current.turnQueue.snapshot('owner-reply-lost').startPending).toBe(true)
+    expect(result.current.turnQueue.snapshot('owner-reply-lost').startPending).toBe(false)
     expect(client.request.mock.calls.filter(([request]) => request.method === 'turn/start')).toHaveLength(0)
     await act(async () => { await client.replayComplete(0) })
     expect(client.request.mock.calls.filter(([request]) => request.method === 'turn/start')).toHaveLength(0)
-    expect(result.current.turnQueue.snapshot('owner-reply-lost')).toMatchObject({ pausedReason: 'awaitingReceipt', items: [expect.objectContaining({ submission: expect.objectContaining({ clientUserMessageId: 'stable-uncertain-id' }) })] })
+    expect(result.current.turnQueue.snapshot('owner-reply-lost')).toMatchObject({ pausedReason: 'sendFailed', items: [expect.objectContaining({ submission: expect.objectContaining({ clientUserMessageId: 'stable-uncertain-id' }) })] })
   })
 
   it('does not recreate a pending input when a committed turn finishes before an uncertain reply', async () => {
@@ -1260,14 +1282,14 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     await waitFor(() => expect(follower.result.current.status).toBe('open'))
 
     await act(async () => {
-      expect(await follower.result.current.forkThread('session-1', 'turn-1', [
+      expect(await follower.result.current.forkThread('session-1', [
         'attachment:historical-file', 'attachment:newly-staged-file',
       ])).toBe('fork-1')
     })
     const forks = client.request.mock.calls.filter(([request]) => request.method === 'thread/fork')
     expect(forks).toHaveLength(1)
     expect(forks[0][0].params).toEqual({
-      threadId: 'session-1', beforeTurnId: 'turn-1', excludeTurns: true,
+      threadId: 'session-1', excludeTurns: true,
       attachmentSourceIds: ['attachment:historical-file', 'attachment:newly-staged-file'],
     })
     expect(wsMocks.FakeChatWsClient.instances).toHaveLength(1)

@@ -34,8 +34,10 @@ import type {
   BudgetUpsertRequest,
   GetBudgetHistoryBudgetsPlanHistoryGetParams,
   GetBudgetPlanBudgetsPlanGetParams,
+  GetSpendingForecastBudgetsForecastGetParams,
   HTTPValidationError,
   ListBudgetsBudgetsGetParams,
+  SpendingForecastReadResult,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
@@ -498,6 +500,175 @@ export const useSaveBudgetPlanBudgetsPlanPut = <TError = HTTPValidationError, TC
 > => {
   return useMutation(getSaveBudgetPlanBudgetsPlanPutMutationOptions(options), queryClient)
 }
+export const getGetSpendingForecastBudgetsForecastGetUrl = (
+  params: GetSpendingForecastBudgetsForecastGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/budgets/forecast?${stringifiedParams}`
+    : `/budgets/forecast`
+}
+
+/**
+ * @summary Get Spending Forecast
+ */
+export const getSpendingForecastBudgetsForecastGet = async (
+  params: GetSpendingForecastBudgetsForecastGetParams,
+  options?: RequestInit
+): Promise<SpendingForecastReadResult> => {
+  return customFetch<SpendingForecastReadResult>(
+    getGetSpendingForecastBudgetsForecastGetUrl(params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getGetSpendingForecastBudgetsForecastGetQueryKey = (
+  params?: GetSpendingForecastBudgetsForecastGetParams
+) => {
+  return [`/budgets/forecast`, ...(params ? [params] : [])] as const
+}
+
+export const getGetSpendingForecastBudgetsForecastGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSpendingForecastBudgetsForecastGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetSpendingForecastBudgetsForecastGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSpendingForecastBudgetsForecastGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetSpendingForecastBudgetsForecastGetQueryKey(params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getSpendingForecastBudgetsForecastGet>>
+  > = () => getSpendingForecastBudgetsForecastGet(params)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSpendingForecastBudgetsForecastGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetSpendingForecastBudgetsForecastGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSpendingForecastBudgetsForecastGet>>
+>
+export type GetSpendingForecastBudgetsForecastGetQueryError = HTTPValidationError
+
+export function useGetSpendingForecastBudgetsForecastGet<
+  TData = Awaited<ReturnType<typeof getSpendingForecastBudgetsForecastGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetSpendingForecastBudgetsForecastGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSpendingForecastBudgetsForecastGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSpendingForecastBudgetsForecastGet>>,
+          TError,
+          Awaited<ReturnType<typeof getSpendingForecastBudgetsForecastGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetSpendingForecastBudgetsForecastGet<
+  TData = Awaited<ReturnType<typeof getSpendingForecastBudgetsForecastGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetSpendingForecastBudgetsForecastGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSpendingForecastBudgetsForecastGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSpendingForecastBudgetsForecastGet>>,
+          TError,
+          Awaited<ReturnType<typeof getSpendingForecastBudgetsForecastGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetSpendingForecastBudgetsForecastGet<
+  TData = Awaited<ReturnType<typeof getSpendingForecastBudgetsForecastGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetSpendingForecastBudgetsForecastGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSpendingForecastBudgetsForecastGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get Spending Forecast
+ */
+
+export function useGetSpendingForecastBudgetsForecastGet<
+  TData = Awaited<ReturnType<typeof getSpendingForecastBudgetsForecastGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetSpendingForecastBudgetsForecastGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSpendingForecastBudgetsForecastGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getGetSpendingForecastBudgetsForecastGetQueryOptions(params, options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
+
+  return withQueryKey(query, queryOptions.queryKey)
+}
+
 export const getGetBudgetHistoryBudgetsPlanHistoryGetUrl = (
   params: GetBudgetHistoryBudgetsPlanHistoryGetParams
 ) => {

@@ -30,7 +30,7 @@ from vestry.infrastructure.ai_usage import (
 )
 from vestry.infrastructure.clients.inference_transport import (
     inference_http_client,
-    inference_unavailable_message,
+    inference_unavailable_error,
 )
 from vestry.infrastructure.clients.response_turn_adapter import (
     responses_input_to_openai_chat,
@@ -590,8 +590,8 @@ class GLMResponsesClient:
     def _require_enabled(self) -> MeteredProviderCredential:
         credential = self._credential()
         if credential is None:
-            raise RuntimeError(
-                inference_unavailable_message(
+            raise inference_unavailable_error(
+                RuntimeError(
                     "GLM API not configured. Set GLM_API_KEY, ZAI_API_KEY, or "
                     "ZHIPU_API_KEY in config/.env.local"
                 )

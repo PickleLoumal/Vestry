@@ -318,7 +318,7 @@ describe('invalidateLedgerDerivedQueries', () => {
     })
     queryClient.setQueryData(
       ['accounts', 'card-1', 'statements'],
-      [{ closing_date: '2026-05-14', paid_amount: 4658.67 }]
+      [{ closing_date: '2026-05-14', settled_amount: 4658.67 }]
     )
 
     await invalidateLedgerDerivedQueries(queryClient)

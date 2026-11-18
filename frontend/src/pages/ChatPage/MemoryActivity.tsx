@@ -131,7 +131,7 @@ export function MemoryActivity({
       visibleRows.some((row) => topicId(text(row.path)) && !text(row.title))) ||
     (Boolean(topicId(path)) && !text(metadata.title))
   const { data: wiki } = useMemoryWiki(needsTopics ? (me?.id ?? null) : null)
-  const failed = details?.status === 'error'
+  const failed = details?.status === 'error' || (organization && metadata.stage === 'failed')
   const running = !failed && isActive && details?.status !== 'success'
   const [activeVerb, completedVerb] = verbs[operation] ?? ['Updating', 'Updated']
   const verb = running
@@ -156,10 +156,10 @@ export function MemoryActivity({
         : collectionName(path)
   const role = text(metadata.role) || text(args.role)
   const label = failed
-    ? 'Memory action failed'
+    ? organization ? 'Memory update failed' : 'Memory action failed'
     : organization
       ? running
-        ? 'Scheduling memory update'
+        ? 'Organizing memories'
         : organizationLabels[text(metadata.stage)] || 'Memory update queued'
       : operation === 'search' && role && !queries.length
         ? `${verb} ${role === 'user' ? 'your' : 'assistant'} messages in ${target}`
@@ -222,6 +222,7 @@ export function MemoryActivity({
     text(details?.error) ||
     text(record(details?.error).message) ||
     text(metadata.error_message) ||
+    (organization ? text(metadata.detail) : '') ||
     text(details?.summary) ||
     text(metadata.summary)
   const hasDetails =

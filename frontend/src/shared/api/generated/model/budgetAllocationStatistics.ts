@@ -5,14 +5,12 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { BudgetAllocationStatisticsCalculation } from './budgetAllocationStatisticsCalculation'
 
 /**
  * Complete-month spending distribution in the plan reporting currency.
  */
 export interface BudgetAllocationStatistics {
   months: string[]
-  calculation: BudgetAllocationStatisticsCalculation
   /** Mean complete-month spending in the reporting currency. */
   mean_amount: number
   /** Mean spending over the latest three complete calendar months. */
@@ -24,6 +22,7 @@ export interface BudgetAllocationStatistics {
   p75_amount: number
   p90_amount: number
   p95_amount: number
+  sample_month_count: number
   active_months: number
   zero_months: number
 }

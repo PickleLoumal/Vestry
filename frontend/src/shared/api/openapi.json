@@ -10599,6 +10599,97 @@
         }
       }
     },
+    "/budgets/forecast": {
+      "get": {
+        "tags": [
+          "Budgets"
+        ],
+        "summary": "Get Spending Forecast",
+        "operationId": "get_spending_forecast_budgets_forecast_get",
+        "parameters": [
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "As Of Date"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendingForecastReadResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/budgets/plan/history": {
       "get": {
         "tags": [
@@ -15846,6 +15937,99 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SessionTitleLookupResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/sessions/{session_id}/runs/{run_id}/evidence": {
+      "post": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Resolve Run Evidence",
+        "operationId": "resolve_run_evidence_agents_sessions__session_id__runs__run_id__evidence_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvidenceResolveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceResolveResponse"
                 }
               }
             }
@@ -28994,12 +29178,6 @@
             "type": "array",
             "title": "Months"
           },
-          "calculation": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Calculation",
-            "x-vql-role": "provenance"
-          },
           "mean_amount": {
             "type": "number",
             "title": "Mean Amount",
@@ -29064,6 +29242,11 @@
             "currency_field": "currency",
             "per_unit": "month"
           },
+          "sample_month_count": {
+            "type": "integer",
+            "title": "Sample Month Count",
+            "unit": "month"
+          },
           "active_months": {
             "type": "integer",
             "title": "Active Months",
@@ -29079,7 +29262,6 @@
         "type": "object",
         "required": [
           "months",
-          "calculation",
           "mean_amount",
           "three_month_average_amount",
           "standard_deviation_amount",
@@ -29087,317 +29269,12 @@
           "p75_amount",
           "p90_amount",
           "p95_amount",
+          "sample_month_count",
           "active_months",
           "zero_months"
         ],
         "title": "BudgetAllocationStatistics",
         "description": "Complete-month spending distribution in the plan reporting currency."
-      },
-      "BudgetCategoryCommitment": {
-        "properties": {
-          "occurrence_key": {
-            "type": "string",
-            "title": "Occurrence Key"
-          },
-          "due_date": {
-            "type": "string",
-            "title": "Due Date"
-          },
-          "amount": {
-            "type": "number",
-            "title": "Amount"
-          },
-          "source": {
-            "type": "string",
-            "enum": [
-              "subscription",
-              "installment"
-            ],
-            "title": "Source"
-          },
-          "business_tag": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Business Tag"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "occurrence_key",
-          "due_date",
-          "amount",
-          "source"
-        ],
-        "title": "BudgetCategoryCommitment"
-      },
-      "BudgetCategoryForecast": {
-        "properties": {
-          "method": {
-            "type": "string",
-            "enum": [
-              "completed_day_average",
-              "fixed_adjusted_current_rate",
-              "current_rate",
-              "historical"
-            ],
-            "title": "Method"
-          },
-          "pace": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BudgetPlanPace"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "pending_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pending Amount"
-          },
-          "committed_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Committed Amount"
-          },
-          "commitments_available": {
-            "type": "boolean",
-            "title": "Commitments Available",
-            "default": false
-          },
-          "fixed_spent_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fixed Spent Amount"
-          },
-          "commitments": {
-            "items": {
-              "$ref": "#/components/schemas/BudgetCategoryCommitment"
-            },
-            "type": "array",
-            "title": "Commitments"
-          },
-          "period_state": {
-            "type": "string",
-            "enum": [
-              "current",
-              "past",
-              "future"
-            ],
-            "title": "Period State"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "no_budget",
-              "not_started",
-              "period_complete",
-              "within_budget",
-              "budget_reached",
-              "runs_out"
-            ],
-            "title": "Status"
-          },
-          "observed_day_count": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Observed Day Count",
-            "unit": "day"
-          },
-          "rate_sample_day_count": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Rate Sample Day Count",
-            "unit": "day"
-          },
-          "daily_spend": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "number"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Daily Spend"
-          },
-          "cumulative_spend": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "number"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cumulative Spend"
-          },
-          "projected_cumulative_spend": {
-            "items": {
-              "type": "number"
-            },
-            "type": "array",
-            "title": "Projected Cumulative Spend"
-          },
-          "daily_rate": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Daily Rate"
-          },
-          "even_daily_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Even Daily Amount"
-          },
-          "remaining_daily_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Remaining Daily Amount"
-          },
-          "projected_month_end_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Projected Month End Amount"
-          },
-          "utilization_pct": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Utilization Pct",
-            "unit": "percent"
-          },
-          "projected_utilization_pct": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Projected Utilization Pct",
-            "unit": "percent"
-          },
-          "pace_ratio": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pace Ratio",
-            "unit": "ratio"
-          },
-          "exhaustion_day": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Exhaustion Day"
-          },
-          "exhaustion_date": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Exhaustion Date"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "method",
-          "period_state",
-          "status",
-          "observed_day_count",
-          "rate_sample_day_count",
-          "daily_spend",
-          "cumulative_spend",
-          "projected_cumulative_spend",
-          "daily_rate",
-          "even_daily_amount",
-          "remaining_daily_amount",
-          "projected_month_end_amount",
-          "utilization_pct",
-          "projected_utilization_pct",
-          "pace_ratio",
-          "exhaustion_day",
-          "exhaustion_date"
-        ],
-        "title": "BudgetCategoryForecast"
       },
       "BudgetComparisonItem": {
         "properties": {
@@ -29551,6 +29428,654 @@
         ],
         "title": "BudgetDeleteResponse",
         "description": "Deletion response for budgets."
+      },
+      "BudgetForecast": {
+        "properties": {
+          "availability": {
+            "type": "string",
+            "enum": [
+              "available",
+              "unavailable"
+            ],
+            "title": "Availability"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
+          },
+          "period_state": {
+            "type": "string",
+            "enum": [
+              "current",
+              "past",
+              "future"
+            ],
+            "title": "Period State"
+          },
+          "projection_method": {
+            "type": "string",
+            "enum": [
+              "actual",
+              "historical",
+              "current_rate",
+              "mixed",
+              "none"
+            ],
+            "title": "Projection Method"
+          },
+          "pace_status": {
+            "type": "string",
+            "enum": [
+              "on_pace",
+              "reserve",
+              "deficit",
+              "past",
+              "future",
+              "no_budget"
+            ],
+            "title": "Pace Status"
+          },
+          "health": {
+            "type": "string",
+            "enum": [
+              "on_track",
+              "watch",
+              "at_risk",
+              "critical",
+              "exhausted",
+              "unknown",
+              "complete",
+              "no_budget"
+            ],
+            "title": "Health"
+          },
+          "eta_status": {
+            "type": "string",
+            "enum": [
+              "no_budget",
+              "period_complete",
+              "already_over_budget",
+              "unavailable",
+              "runs_out_before_month_end",
+              "lasts_until_month_end"
+            ],
+            "title": "Eta Status"
+          },
+          "observed_day_count": {
+            "type": "integer",
+            "title": "Observed Day Count"
+          },
+          "rate_sample_day_count": {
+            "type": "integer",
+            "title": "Rate Sample Day Count"
+          },
+          "commitments_available": {
+            "type": "boolean",
+            "title": "Commitments Available"
+          },
+          "daily_points": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetForecastDay"
+            },
+            "type": "array",
+            "title": "Daily Points"
+          },
+          "period_day_count": {
+            "type": "integer",
+            "title": "Period Day Count"
+          },
+          "has_budget": {
+            "type": "boolean",
+            "title": "Has Budget"
+          },
+          "budget_exhausted": {
+            "type": "boolean",
+            "title": "Budget Exhausted"
+          },
+          "actual_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Ratio"
+          },
+          "expected_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Ratio"
+          },
+          "projected_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Ratio"
+          },
+          "observed_daily_average": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Daily Average"
+          },
+          "today_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Today Spend"
+          },
+          "today_budget_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Today Budget Ratio"
+          },
+          "overspend_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overspend Amount"
+          },
+          "headroom_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headroom Ratio"
+          },
+          "pace_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pace Ratio"
+          },
+          "exhaustion_day": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exhaustion Day"
+          },
+          "exhaustion_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exhaustion Date"
+          },
+          "historical_sample_count": {
+            "type": "integer",
+            "title": "Historical Sample Count"
+          },
+          "historical_window_months": {
+            "type": "integer",
+            "title": "Historical Window Months"
+          },
+          "historical_risk_band": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "watch",
+                  "high",
+                  "critical"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Risk Band"
+          },
+          "historical_unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Unavailable Reason"
+          },
+          "spent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spent"
+          },
+          "pending_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Amount"
+          },
+          "committed_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Committed Amount"
+          },
+          "daily_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Rate"
+          },
+          "even_daily_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Even Daily Amount"
+          },
+          "daily_budget_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Budget Amount",
+            "description": "Remaining budget per day, including the cutoff day; zero after the period."
+          },
+          "remaining_daily_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Daily Amount"
+          },
+          "projected_month_end_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Month End Amount"
+          },
+          "projected_remaining_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Remaining Spend"
+          },
+          "expected_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Amount"
+          },
+          "reserve_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reserve Amount"
+          },
+          "deficit_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deficit Amount"
+          },
+          "remaining_budget_after_forecast": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Budget After Forecast"
+          },
+          "historical_projected_p25_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Projected P25 Amount"
+          },
+          "historical_projected_p50_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Projected P50 Amount"
+          },
+          "historical_projected_p75_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Projected P75 Amount"
+          },
+          "actual_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Pct",
+            "unit": "percent"
+          },
+          "expected_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Pct",
+            "unit": "percent"
+          },
+          "delta_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delta Pct",
+            "unit": "percent"
+          },
+          "projected_utilization_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Utilization Pct",
+            "unit": "percent"
+          },
+          "historical_risk_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Risk Pct",
+            "unit": "percent"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "availability",
+          "unavailable_reason",
+          "period_state",
+          "projection_method",
+          "pace_status",
+          "health",
+          "eta_status",
+          "observed_day_count",
+          "rate_sample_day_count",
+          "commitments_available",
+          "daily_points",
+          "period_day_count",
+          "has_budget",
+          "budget_exhausted",
+          "actual_ratio",
+          "expected_ratio",
+          "projected_ratio",
+          "observed_daily_average",
+          "today_spend",
+          "today_budget_ratio",
+          "overspend_amount",
+          "headroom_ratio",
+          "pace_ratio",
+          "exhaustion_day",
+          "exhaustion_date",
+          "historical_sample_count",
+          "historical_window_months",
+          "historical_risk_band",
+          "historical_unavailable_reason",
+          "spent",
+          "pending_amount",
+          "committed_amount",
+          "daily_rate",
+          "even_daily_amount",
+          "daily_budget_amount",
+          "remaining_daily_amount",
+          "projected_month_end_amount",
+          "projected_remaining_spend",
+          "expected_amount",
+          "reserve_amount",
+          "deficit_amount",
+          "remaining_budget_after_forecast",
+          "historical_projected_p25_amount",
+          "historical_projected_p50_amount",
+          "historical_projected_p75_amount",
+          "actual_pct",
+          "expected_pct",
+          "delta_pct",
+          "projected_utilization_pct",
+          "historical_risk_pct"
+        ],
+        "title": "BudgetForecast",
+        "description": "The same backend calculation contract for total, category and tag scopes."
+      },
+      "BudgetForecastDay": {
+        "properties": {
+          "day": {
+            "type": "integer",
+            "title": "Day"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "actual_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Spend"
+          },
+          "actual_cumulative_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Cumulative Spend"
+          },
+          "forecast_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Spend"
+          },
+          "forecast_cumulative_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Cumulative Spend"
+          },
+          "utilization_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Utilization Pct"
+          },
+          "is_over_budget": {
+            "type": "boolean",
+            "title": "Is Over Budget"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "day",
+          "date",
+          "actual_spend",
+          "actual_cumulative_spend",
+          "forecast_spend",
+          "forecast_cumulative_spend",
+          "utilization_pct",
+          "is_over_budget"
+        ],
+        "title": "BudgetForecastDay"
       },
       "BudgetHistoryCategorySpending": {
         "properties": {
@@ -29926,6 +30451,14 @@
             "type": "number",
             "title": "Tag Allocated Amount"
           },
+          "tag_unallocated_amount": {
+            "type": "number",
+            "title": "Tag Unallocated Amount"
+          },
+          "tag_unallocated_pct": {
+            "type": "number",
+            "title": "Tag Unallocated Pct"
+          },
           "unallocated_amount": {
             "type": "number",
             "title": "Unallocated Amount"
@@ -29980,18 +30513,11 @@
             "type": "number",
             "title": "Daily Budget Amount"
           },
-          "pace": {
-            "$ref": "#/components/schemas/BudgetPlanPace"
+          "forecast": {
+            "$ref": "#/components/schemas/BudgetForecast"
           },
-          "progress": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BudgetPlanProgress"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "other_spending_forecast": {
+            "$ref": "#/components/schemas/BudgetForecast"
           },
           "categories": {
             "items": {
@@ -30031,6 +30557,8 @@
           "currency",
           "allocated_amount",
           "tag_allocated_amount",
+          "tag_unallocated_amount",
+          "tag_unallocated_pct",
           "unallocated_amount",
           "spent",
           "remaining",
@@ -30043,7 +30571,8 @@
           "remaining_day_count",
           "period_daily_budget_amount",
           "daily_budget_amount",
-          "pace",
+          "forecast",
+          "other_spending_forecast",
           "categories",
           "tags"
         ],
@@ -30126,14 +30655,7 @@
             "title": "Daily Budget Amount"
           },
           "forecast": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BudgetCategoryForecast"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/BudgetForecast"
           },
           "allocation_stats": {
             "anyOf": [
@@ -30166,7 +30688,8 @@
           "overspend_pct",
           "allocation_pct",
           "period_daily_budget_amount",
-          "daily_budget_amount"
+          "daily_budget_amount",
+          "forecast"
         ],
         "title": "BudgetPlanCategoryItem"
       },
@@ -30198,360 +30721,6 @@
           "amount"
         ],
         "title": "BudgetPlanLeafAllocation"
-      },
-      "BudgetPlanPace": {
-        "properties": {
-          "calculation": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Calculation",
-            "x-vql-role": "provenance"
-          },
-          "health": {
-            "type": "string",
-            "enum": [
-              "on_track",
-              "watch",
-              "at_risk",
-              "critical",
-              "exhausted",
-              "unknown",
-              "complete",
-              "not_started",
-              "no_budget"
-            ],
-            "title": "Health",
-            "default": "unknown"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "on_pace",
-              "reserve",
-              "deficit",
-              "past",
-              "future",
-              "no_budget"
-            ],
-            "title": "Status"
-          },
-          "expected_amount": {
-            "type": "number",
-            "title": "Expected Amount"
-          },
-          "expected_pct": {
-            "type": "number",
-            "title": "Expected Pct",
-            "description": "Expected spending / total budget * 100, according to expected_basis (planned pace or historical blend)."
-          },
-          "actual_pct": {
-            "type": "number",
-            "title": "Actual Pct",
-            "description": "Actual spending / total budget * 100."
-          },
-          "delta_pct": {
-            "type": "number",
-            "title": "Delta Pct"
-          },
-          "reserve_amount": {
-            "type": "number",
-            "title": "Reserve Amount"
-          },
-          "deficit_amount": {
-            "type": "number",
-            "title": "Deficit Amount"
-          },
-          "expected_basis": {
-            "type": "string",
-            "enum": [
-              "planned",
-              "historical_blend"
-            ],
-            "title": "Expected Basis"
-          },
-          "historical_blend_weight": {
-            "type": "number",
-            "title": "Historical Blend Weight"
-          },
-          "projected_month_end_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Projected Month End Amount"
-          },
-          "projected_remaining_spend": {
-            "type": "number",
-            "title": "Projected Remaining Spend"
-          },
-          "headroom_ratio": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Headroom Ratio"
-          },
-          "eta_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Eta Date"
-          },
-          "eta_status": {
-            "type": "string",
-            "title": "Eta Status"
-          },
-          "eta_basis": {
-            "type": "string",
-            "enum": [
-              "actual",
-              "historical",
-              "current_rate",
-              "none"
-            ],
-            "title": "Eta Basis"
-          },
-          "projection_method": {
-            "type": "string",
-            "enum": [
-              "historical",
-              "current_rate"
-            ],
-            "title": "Projection Method"
-          },
-          "historical_risk_pct": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Historical Risk Pct"
-          },
-          "historical_risk_band": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "low",
-                  "watch",
-                  "high",
-                  "critical"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Historical Risk Band"
-          },
-          "historical_sample_count": {
-            "type": "integer",
-            "title": "Historical Sample Count"
-          },
-          "historical_expected_sample_count": {
-            "type": "integer",
-            "title": "Historical Expected Sample Count"
-          },
-          "historical_expected_required_sample_count": {
-            "type": "integer",
-            "title": "Historical Expected Required Sample Count"
-          },
-          "historical_required_sample_count": {
-            "type": "integer",
-            "title": "Historical Required Sample Count"
-          },
-          "historical_effective_sample_count": {
-            "type": "number",
-            "title": "Historical Effective Sample Count"
-          },
-          "historical_window_months": {
-            "type": "integer",
-            "title": "Historical Window Months"
-          },
-          "historical_projected_p25_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Historical Projected P25 Amount"
-          },
-          "historical_projected_p50_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Historical Projected P50 Amount"
-          },
-          "historical_projected_p75_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Historical Projected P75 Amount"
-          },
-          "historical_eta_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Historical Eta Date"
-          },
-          "historical_unavailable_reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Historical Unavailable Reason"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "status",
-          "expected_amount",
-          "expected_pct",
-          "actual_pct",
-          "delta_pct",
-          "reserve_amount",
-          "deficit_amount",
-          "expected_basis",
-          "historical_blend_weight",
-          "projected_remaining_spend",
-          "eta_status",
-          "eta_basis",
-          "projection_method",
-          "historical_sample_count",
-          "historical_expected_sample_count",
-          "historical_expected_required_sample_count",
-          "historical_required_sample_count",
-          "historical_effective_sample_count",
-          "historical_window_months"
-        ],
-        "title": "BudgetPlanPace"
-      },
-      "BudgetPlanProgress": {
-        "properties": {
-          "observed_day_count": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Observed Day Count",
-            "unit": "day"
-          },
-          "daily_spend": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "number"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Daily Spend"
-          },
-          "cumulative_spend": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "number"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cumulative Spend"
-          },
-          "projected_cumulative_spend": {
-            "items": {
-              "type": "number"
-            },
-            "type": "array",
-            "title": "Projected Cumulative Spend"
-          },
-          "exhaustion_day": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Exhaustion Day"
-          },
-          "exhaustion_date": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Exhaustion Date"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "observed_day_count",
-          "daily_spend",
-          "cumulative_spend",
-          "projected_cumulative_spend",
-          "exhaustion_day",
-          "exhaustion_date"
-        ],
-        "title": "BudgetPlanProgress",
-        "description": "Total-plan actuals and the canonical forecast path and crossing date."
       },
       "BudgetPlanQueryScope": {
         "properties": {
@@ -30800,14 +30969,7 @@
             "title": "Daily Budget Amount"
           },
           "forecast": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BudgetCategoryForecast"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/BudgetForecast"
           },
           "allocation_stats": {
             "anyOf": [
@@ -30832,7 +30994,8 @@
           "overspend_pct",
           "allocation_pct",
           "period_daily_budget_amount",
-          "daily_budget_amount"
+          "daily_budget_amount",
+          "forecast"
         ],
         "title": "BudgetPlanTagItem"
       },
@@ -33991,7 +34154,7 @@
             ],
             "title": "Next Statement Balance"
           },
-          "next_statement_paid_amount": {
+          "next_statement_settled_amount": {
             "anyOf": [
               {
                 "type": "number"
@@ -34000,7 +34163,7 @@
                 "type": "null"
               }
             ],
-            "title": "Next Statement Paid Amount"
+            "title": "Next Statement Settled Amount"
           },
           "next_statement_excluded_carry_amount": {
             "anyOf": [
@@ -34432,9 +34595,9 @@
             "type": "number",
             "title": "Minimum Payment Due"
           },
-          "paid_amount": {
+          "settled_amount": {
             "type": "number",
-            "title": "Paid Amount",
+            "title": "Settled Amount",
             "description": "Post-closing settlement, capped at the positive statement balance."
           },
           "minimum_remaining_due": {
@@ -34448,10 +34611,6 @@
           "minimum_payment_available": {
             "type": "boolean",
             "title": "Minimum Payment Available"
-          },
-          "later_applied_amount": {
-            "type": "number",
-            "title": "Later Applied Amount"
           },
           "previous_balance_display": {
             "type": "number",
@@ -34542,10 +34701,6 @@
             "title": "Ledger Difference",
             "description": "Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable."
           },
-          "planned_payment_amount": {
-            "type": "number",
-            "title": "Planned Payment Amount"
-          },
           "statement_credit_amount": {
             "type": "number",
             "title": "Statement Credit Amount"
@@ -34557,36 +34712,6 @@
           "remaining_due": {
             "type": "number",
             "title": "Remaining Due"
-          },
-          "payment_progress_label": {
-            "type": "string",
-            "title": "Payment Progress Label"
-          },
-          "payment_progress_kind": {
-            "type": "string",
-            "enum": [
-              "paid",
-              "overpaid"
-            ],
-            "title": "Payment Progress Kind"
-          },
-          "payment_progress_paid_percent": {
-            "type": "integer",
-            "maximum": 100.0,
-            "minimum": 0.0,
-            "title": "Payment Progress Paid Percent"
-          },
-          "payment_progress_overpaid_percent": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Payment Progress Overpaid Percent"
           },
           "status": {
             "type": "string",
@@ -34828,11 +34953,10 @@
           "payments_credits",
           "statement_balance",
           "minimum_payment_due",
-          "paid_amount",
+          "settled_amount",
           "minimum_remaining_due",
           "full_payment_available",
           "minimum_payment_available",
-          "later_applied_amount",
           "previous_balance_display",
           "closing_balance_display",
           "closing_balance_kind",
@@ -34843,13 +34967,9 @@
           "cycle_cash_payments",
           "balance_basis_adjustment",
           "ledger_difference",
-          "planned_payment_amount",
           "statement_credit_amount",
           "balance_correction_amount",
           "remaining_due",
-          "payment_progress_label",
-          "payment_progress_kind",
-          "payment_progress_paid_percent",
           "status",
           "source",
           "is_confirmed",
@@ -39903,6 +40023,47 @@
         ],
         "title": "EvidencePresentation",
         "description": "Server-derived display; immutable source text and identity stay separate."
+      },
+      "EvidenceResolveRequest": {
+        "properties": {
+          "frontier_version": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Frontier Version"
+          },
+          "references": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 128,
+            "minItems": 1,
+            "title": "References"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "frontier_version",
+          "references"
+        ],
+        "title": "EvidenceResolveRequest"
+      },
+      "EvidenceResolveResponse": {
+        "properties": {
+          "evidence": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MaterializedToolEvidence"
+            },
+            "type": "object",
+            "title": "Evidence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "evidence"
+        ],
+        "title": "EvidenceResolveResponse"
       },
       "ExpenseChartAverages": {
         "properties": {
@@ -47908,7 +48069,7 @@
             ],
             "title": "Statement Balance"
           },
-          "paid_amount": {
+          "settled_amount": {
             "anyOf": [
               {
                 "type": "number"
@@ -47917,7 +48078,7 @@
                 "type": "null"
               }
             ],
-            "title": "Paid Amount"
+            "title": "Settled Amount"
           },
           "excluded_carry_amount": {
             "anyOf": [
@@ -48033,7 +48194,7 @@
             ],
             "title": "Minimum Payment Due"
           },
-          "paid_amount": {
+          "settled_amount": {
             "anyOf": [
               {
                 "type": "string",
@@ -48043,7 +48204,7 @@
                 "type": "null"
               }
             ],
-            "title": "Paid Amount"
+            "title": "Settled Amount"
           },
           "closing_date": {
             "anyOf": [
@@ -48648,19 +48809,22 @@
           },
           "remaining_due": {
             "type": "number",
-            "title": "Remaining Due"
+            "title": "Remaining Due",
+            "description": "Unsettled portion of the statement balance after payments, credits and corrections allocated to that bill; excluded old debt is not paid twice"
           },
           "minimum_payment_due": {
             "type": "number",
             "title": "Minimum Payment Due"
           },
-          "paid_amount": {
+          "settled_amount": {
             "type": "number",
-            "title": "Paid Amount"
+            "title": "Settled Amount",
+            "description": "Debt reduction allocated to this statement after closing, including cash payments, applicable credits and statement corrections; capped at its balance. A purchase conversion applies only to bills containing that purchase"
           },
           "cash_paid_amount": {
             "type": "number",
-            "title": "Cash Paid Amount"
+            "title": "Cash Paid Amount",
+            "description": "Cash payments after closing, in card currency; used to satisfy the minimum payment"
           },
           "is_confirmed": {
             "type": "boolean",
@@ -48720,7 +48884,7 @@
           "statement_balance",
           "remaining_due",
           "minimum_payment_due",
-          "paid_amount",
+          "settled_amount",
           "cash_paid_amount",
           "is_confirmed",
           "cycle_state",
@@ -49537,9 +49701,9 @@
             "type": "number",
             "title": "Minimum Payment Due"
           },
-          "paid_amount": {
+          "settled_amount": {
             "type": "number",
-            "title": "Paid Amount"
+            "title": "Settled Amount"
           },
           "status": {
             "type": "string",
@@ -49564,7 +49728,7 @@
           "statement_balance",
           "remaining_due",
           "minimum_payment_due",
-          "paid_amount",
+          "settled_amount",
           "status",
           "source",
           "is_confirmed"
@@ -57521,6 +57685,271 @@
         ],
         "title": "SkillView"
       },
+      "SpendingForecastPoint": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "title": "Month"
+          },
+          "period_state": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "current",
+              "future"
+            ],
+            "title": "Period State"
+          },
+          "actual_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Spend"
+          },
+          "forecast_total_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Total Spend"
+          },
+          "forecast_remaining_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Remaining Spend"
+          },
+          "comparable_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparable Spend"
+          },
+          "comparable_as_of_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparable As Of Date"
+          },
+          "projection_method": {
+            "type": "string",
+            "enum": [
+              "actual",
+              "historical",
+              "current_rate",
+              "mixed",
+              "none"
+            ],
+            "title": "Projection Method"
+          },
+          "availability": {
+            "type": "string",
+            "enum": [
+              "available",
+              "unavailable"
+            ],
+            "title": "Availability"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "month",
+          "period_state",
+          "actual_spend",
+          "forecast_total_spend",
+          "forecast_remaining_spend",
+          "comparable_spend",
+          "comparable_as_of_date",
+          "projection_method",
+          "availability",
+          "unavailable_reason"
+        ],
+        "title": "SpendingForecastPoint"
+      },
+      "SpendingForecastReadResult": {
+        "properties": {
+          "query_scope": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Query Scope"
+          },
+          "scope_fingerprint": {
+            "type": "string",
+            "title": "Scope Fingerprint"
+          },
+          "ledger_id": {
+            "type": "string",
+            "title": "Ledger Id"
+          },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "as_of_date": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of Date"
+          },
+          "current_month": {
+            "type": "string",
+            "title": "Current Month"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/SpendingForecastSeries"
+            },
+            "type": "array",
+            "title": "Series"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "query_scope",
+          "scope_fingerprint",
+          "ledger_id",
+          "account_id",
+          "as_of_date",
+          "current_month",
+          "timezone",
+          "currency",
+          "series"
+        ],
+        "title": "SpendingForecastReadResult"
+      },
+      "SpendingForecastSeries": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "total",
+              "category",
+              "tag",
+              "other"
+            ],
+            "title": "Scope"
+          },
+          "identity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identity"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "average_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Spend"
+          },
+          "current_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Spend"
+          },
+          "projected_month_end_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Month End Amount"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/SpendingForecastPoint"
+            },
+            "type": "array",
+            "title": "Points"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "scope",
+          "identity",
+          "name",
+          "average_spend",
+          "current_spend",
+          "projected_month_end_amount",
+          "points"
+        ],
+        "title": "SpendingForecastSeries"
+      },
       "StoreCredentialRequest": {
         "properties": {
           "apiKey": {
@@ -59184,18 +59613,6 @@
             "title": "Currency",
             "description": "Currency of amount. When different from the account currency, the ledger preserves the original amount and resolves dated FX settlement. Provide settled_amount for an actual recorded settlement."
           },
-          "entry_kind": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Entry Kind",
-            "description": "Optional journal kind. Omit to derive purchase/income/transfer and foreign_purchase/fx_exchange from type and currencies."
-          },
           "original_amount": {
             "anyOf": [
               {
@@ -59303,19 +59720,6 @@
             ],
             "title": "Fx Fee Currency"
           },
-          "fx_rate_source": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 64
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fx Rate Source",
-            "description": "Source used for executed FX settlement"
-          },
           "description": {
             "type": "string",
             "maxLength": 500,
@@ -59388,6 +59792,31 @@
             ],
             "title": "Notes",
             "description": "Full source/user notes, preserved with the journal revision"
+          },
+          "entry_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Kind",
+            "description": "Optional journal kind. Omit to derive purchase/income/transfer and foreign_purchase/fx_exchange from type and currencies."
+          },
+          "fx_rate_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Rate Source",
+            "description": "Source used for executed FX settlement"
           },
           "idempotency_key": {
             "anyOf": [

@@ -17,6 +17,7 @@ class BudgetStatistics:
         "p75_amount": "currency/month",
         "p90_amount": "currency/month",
         "p95_amount": "currency/month",
+        "sample_month_count": "month",
         "active_months": "month",
         "zero_months": "month",
     }
@@ -51,6 +52,7 @@ class BudgetStatistics:
                 f"p{percent}_amount": money(cuts[percent // 5 - 1])
                 for percent in (50, 75, 90, 95)
             },
+            "sample_month_count": len(values),
             "active_months": active,
             "zero_months": len(values) - active,
             "calculation": {

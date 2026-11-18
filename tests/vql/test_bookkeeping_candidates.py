@@ -70,6 +70,13 @@ async def test_candidate_counts_and_scores_survive_shared_defaults_projection():
     )
     data = scalar_datasets(bundle)
     assert len(reads) == 1
+    candidate = data["candidate_categories"]["rows"][0]
+    assert candidate["category_id"] == candidate["id"] == "dining"
+    cells = bundle["items"]["candidate_categories"]["rows"][0]["cells"]
+    assert cells["category_id"] == cells["id"]
+    assert catalog.resolve("transaction", "candidate_categories").grain == [
+        "category_id"
+    ]
     assert [Decimal(row["count"]) for row in data["candidate_categories"]["rows"]] == [
         9,
         2,

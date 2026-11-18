@@ -426,7 +426,7 @@ export const ContextWindowUsageEventSchema = RuntimeEventBaseSchema.extend({
   active_context_tokens: z.number().int().min(0),
   model_context_window: z.number().int().positive(),
   provider_model: NonBlankStringSchema,
-  source: z.enum(['provider', 'compaction']),
+  source: z.enum(['provider', 'compaction', 'request_estimate']),
 })
 
 export const RetrievalEventSchema = RuntimeEventBaseSchema.extend({
@@ -594,7 +594,9 @@ export const EvidenceFrontierUpdatedEventSchema = RuntimeEventBaseSchema.extend(
   frontier_version: z.number().int().min(0),
   frontier_size: z.number().int().min(0),
   cause_call_id: NonBlankStringSchema,
-  added: z.array(MaterializedToolEvidenceSchema).default([]),
+  frontier: JsonObjectSchema.optional(),
+  // Persisted pre-claim-check events remain readable; new writers omit this field.
+  added: z.array(MaterializedToolEvidenceSchema).optional(),
   proof_status: z.enum(['pending', 'available', 'missing']),
   proof_attempts: z.number().int().min(0).default(0),
   proof_error_type: NonBlankStringSchema.nullable().optional().default(null),

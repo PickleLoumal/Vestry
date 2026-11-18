@@ -24,15 +24,16 @@ def managed_inference() -> bool:
     return settings.inference_mode == "managed"
 
 
-def inference_unavailable_message(direct_message: str) -> str:
+def inference_unavailable_error(direct_error: RuntimeError) -> RuntimeError:
+    """Keep session availability typed across every provider adapter."""
     if not managed_inference():
-        return direct_message
+        return direct_error
     if not settings.inference_gateway_url:
-        return (
+        return RuntimeError(
             "Vestry AI cloud service has not been configured. "
             "Please contact Vestry support."
         )
-    return str(OnlineSessionRequired())
+    return OnlineSessionRequired()
 
 
 def managed_identity(provider: str) -> str:

@@ -136,6 +136,41 @@ def _loop(run_id: str) -> tuple[VestryLoop, _Agent]:
 
 
 @pytest.mark.asyncio
+async def test_online_session_failure_keeps_its_code_without_loop_error_log(
+    monkeypatch,
+):
+    from unittest.mock import Mock
+
+    from vestry.runtime.loop import engine
+    from vestry.runtime.online_session import OnlineSessionRequired
+
+    async def unavailable(_context):
+        raise OnlineSessionRequired()
+
+    logger = Mock()
+    monkeypatch.setattr(engine, "logger", logger)
+    loop = VestryLoop(
+        services=VestryLoopServices(
+            tool_pool=_tool_pool,
+            agent=unavailable,
+            verification=_Verifier(_Agent("unavailable")),
+        ),
+        provider_registry=_ProviderRegistry(),
+    )
+    result = await loop.invoke(
+        TurnRequest(
+            run_id="unavailable",
+            session_id="session-1",
+            query="suggest",
+            provider=ProviderName.GLM,
+        )
+    )
+    assert result.error.code == "ONLINE_SESSION_REQUIRED"
+    assert result.error.retryable is False
+    logger.exception.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_lease_loss_reaches_actor_without_failed_terminal():
     from vestry.runtime.contracts import RunFailedEvent
     from vestry.runtime.durable_intent import DurableIntentLeaseLost

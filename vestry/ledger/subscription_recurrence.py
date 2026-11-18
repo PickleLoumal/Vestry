@@ -75,6 +75,7 @@ def project_occurrences(
     start: date,
     end: date,
     pauses: Sequence[SubscriptionPauseInterval] = (),
+    as_of: date | None = None,
 ) -> tuple[SubscriptionOccurrence, ...]:
     # Resume retires every earlier unposted date, including dates before the pause.
     start = max(
@@ -92,7 +93,9 @@ def project_occurrences(
         anchor_date=revision.subscription_date,
     )
     while current <= end:
-        if not _is_paused(current, pauses):
+        if not _is_paused(current, pauses) and not (
+            as_of is not None and current <= as_of and _is_paused(as_of, pauses)
+        ):
             occurrences.append(
                 SubscriptionOccurrence(
                     occurrence_key=occurrence_key(
@@ -128,11 +131,12 @@ def project_schedule(
         start=start,
         end=as_of,
         pauses=pauses,
+        as_of=as_of,
     )
     outstanding = tuple(
         occurrence
         for occurrence in through_today
-        if occurrence.due_date not in posted_due_dates and not _is_paused(as_of, pauses)
+        if occurrence.due_date not in posted_due_dates
     )
     if outstanding:
         return SubscriptionScheduleProjection(

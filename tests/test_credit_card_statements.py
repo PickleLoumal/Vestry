@@ -15,8 +15,6 @@ from vestry.ledger.services.credit_card_statements import (
     compute_due_date,
     current_open_cycle,
     enumerate_closed_cycles,
-    payment_progress,
-    payment_progress_label,
     remaining_statement_due,
     resolve_payment_amount,
 )
@@ -85,7 +83,7 @@ def test_correction_changes_forecast_without_becoming_cash_credit_or_spend(payme
     assert current.new_charges == Decimal("50")
     assert sum(current.daily_charges) == current.new_charges
     assert current.daily_charges[-2:] == (Decimal("50"), Decimal(0))
-    assert current.cash_payments == payment
+    assert current.cycle_cash_payments == payment
     assert current.statement_credits == 0
     assert current.balance_correction_amount == correction
     next_cycle = _build_statement_drafts(
@@ -196,7 +194,7 @@ def test_minimum_comes_from_statement_and_is_capped_by_balance(balance, issuer_m
 
 def test_resolve_payment_amount_modes() -> None:
     assert resolve_payment_amount(
-        minimum_paid_amount=Decimal("0"),
+        cash_paid_amount=Decimal("0"),
         mode="minimum",
         custom_amount=None,
         minimum_due=Decimal("500"),
@@ -204,7 +202,7 @@ def test_resolve_payment_amount_modes() -> None:
         currency="HKD",
     ) == Decimal("500.00")
     assert resolve_payment_amount(
-        minimum_paid_amount=Decimal("0"),
+        cash_paid_amount=Decimal("0"),
         mode="full",
         custom_amount=None,
         minimum_due=Decimal("500"),
@@ -212,7 +210,7 @@ def test_resolve_payment_amount_modes() -> None:
         currency="HKD",
     ) == Decimal("2000.00")
     assert resolve_payment_amount(
-        minimum_paid_amount=Decimal("0"),
+        cash_paid_amount=Decimal("0"),
         mode="custom",
         custom_amount=Decimal("1234.5"),
         minimum_due=Decimal("500"),
@@ -235,7 +233,7 @@ def test_custom_card_payment_preserves_iso_minor_units(
 ) -> None:
     assert (
         resolve_payment_amount(
-            minimum_paid_amount=Decimal("0"),
+            cash_paid_amount=Decimal("0"),
             mode="custom",
             custom_amount=amount,
             minimum_due=Decimal("0"),
@@ -249,7 +247,7 @@ def test_custom_card_payment_preserves_iso_minor_units(
 def test_custom_card_payment_rejects_invalid_jpy_fraction() -> None:
     with pytest.raises(ValueError, match="JPY supports 0 minor units"):
         resolve_payment_amount(
-            minimum_paid_amount=Decimal("0"),
+            cash_paid_amount=Decimal("0"),
             mode="custom",
             custom_amount=Decimal("1234.5"),
             minimum_due=Decimal("0"),
@@ -289,43 +287,43 @@ def test_statement_draft_preserves_kwd_three_decimal_amounts() -> None:
 def test_resolve_payment_amount_uses_remaining_due_after_partial_payment() -> None:
     assert remaining_statement_due(
         statement_balance=Decimal("2000"),
-        paid_amount=Decimal("1700"),
+        settled_amount=Decimal("1700"),
         currency="HKD",
     ) == Decimal("300.00")
     assert resolve_payment_amount(
-        minimum_paid_amount=Decimal("1700"),
+        cash_paid_amount=Decimal("1700"),
         mode="full",
         custom_amount=None,
         minimum_due=Decimal("500"),
         statement_balance=Decimal("2000"),
-        paid_amount=Decimal("1700"),
+        settled_amount=Decimal("1700"),
         currency="HKD",
     ) == Decimal("300.00")
     assert resolve_payment_amount(
-        minimum_paid_amount=Decimal("1700"),
+        cash_paid_amount=Decimal("1700"),
         mode="minimum",
         custom_amount=None,
         minimum_due=Decimal("500"),
         statement_balance=Decimal("2000"),
-        paid_amount=Decimal("1700"),
+        settled_amount=Decimal("1700"),
         currency="HKD",
     ) == Decimal("0.00")
     assert resolve_payment_amount(
-        minimum_paid_amount=Decimal("1700"),
+        cash_paid_amount=Decimal("1700"),
         mode="custom",
         custom_amount=Decimal("250"),
         minimum_due=Decimal("500"),
         statement_balance=Decimal("2000"),
-        paid_amount=Decimal("1700"),
+        settled_amount=Decimal("1700"),
         currency="HKD",
     ) == Decimal("250.00")
     assert resolve_payment_amount(
-        minimum_paid_amount=Decimal("2000"),
+        cash_paid_amount=Decimal("2000"),
         mode="full",
         custom_amount=None,
         minimum_due=Decimal("500"),
         statement_balance=Decimal("2000"),
-        paid_amount=Decimal("2000"),
+        settled_amount=Decimal("2000"),
         currency="HKD",
     ) == Decimal("0.00")
 
@@ -333,7 +331,7 @@ def test_resolve_payment_amount_uses_remaining_due_after_partial_payment() -> No
 def test_classify_payment_over_exact_under() -> None:
     assert (
         classify_payment(
-            paid_amount=Decimal("2000"),
+            payment_amount=Decimal("2000"),
             statement_balance=Decimal("2000"),
             currency="HKD",
         )
@@ -341,7 +339,7 @@ def test_classify_payment_over_exact_under() -> None:
     )
     assert (
         classify_payment(
-            paid_amount=Decimal("3000"),
+            payment_amount=Decimal("3000"),
             statement_balance=Decimal("2000"),
             currency="HKD",
         )
@@ -349,50 +347,13 @@ def test_classify_payment_over_exact_under() -> None:
     )
     assert (
         classify_payment(
-            paid_amount=Decimal("1500"),
+            payment_amount=Decimal("1500"),
             statement_balance=Decimal("2000"),
             currency="HKD",
         )
         == "under"
     )
 
-
-def test_payment_progress_label_reports_overpaid_percent() -> None:
-    overpaid = payment_progress(
-        paid_amount=Decimal("4558.67"),
-        statement_balance=Decimal("2524.38"),
-        currency="HKD",
-    )
-    paid = payment_progress(
-        paid_amount=Decimal("1500.00"),
-        statement_balance=Decimal("2000.00"),
-        currency="HKD",
-    )
-
-    assert (
-        payment_progress_label(
-            paid_amount=Decimal("4558.67"),
-            statement_balance=Decimal("2524.38"),
-            currency="HKD",
-        )
-        == "81% overpaid"
-    )
-    assert overpaid.label == "81% overpaid"
-    assert overpaid.kind == "overpaid"
-    assert overpaid.paid_percent == 100
-    assert overpaid.overpaid_percent == 81
-    assert (
-        payment_progress_label(
-            paid_amount=Decimal("1500.00"),
-            statement_balance=Decimal("2000.00"),
-            currency="HKD",
-        )
-        == "75% paid"
-    )
-    assert paid.label == "75% paid"
-    assert paid.kind == "paid"
-    assert paid.paid_percent == 75
-    assert paid.overpaid_percent == 0
 
 
 def test_build_statement_drafts_carries_unpaid_principal_forward() -> None:
@@ -453,8 +414,8 @@ def test_installment_reclassification_is_not_reported_as_cash_payment() -> None:
 
     statement = next(d for d in drafts if d.cycle.closing_date == date(2026, 5, 14))
     assert statement.statement_balance == Decimal("0.00")
-    assert statement.cash_payments == Decimal("0.00")
-    assert statement.paid_amount == Decimal("0.00")
+    assert statement.cycle_cash_payments == Decimal("0.00")
+    assert statement.settled_amount == Decimal("0.00")
     assert statement.statement_credits == Decimal("3000.00")
 
 

@@ -397,6 +397,7 @@ class IntentFrontierState:
     replayed_next_input_count: int = 0
     # Runtime-only request preparation; the durable tool snapshot remains owner.
     request_overhead: ContextBudget | None = None
+    provider_rejected: bool = False
 
     def __post_init__(self) -> None:
         if not (
@@ -484,6 +485,12 @@ class DurableIntentCheckpointStore:
         serialized = self._checkpoint_payload(checkpoint)
         payload, checkpoint_hash = encode_durable_payload(serialized)
         async with self._memory._connection() as conn, conn.transaction():
+            # Use the same lock order as event/terminal publication: run before
+            # checkpoint row, then immutable record suffix. No second cursor lock.
+            from vestry.runtime.chat_run_events import ChatRunEventStore
+
+            await ChatRunEventStore._lock_run_lifecycle(conn, run_id=checkpoint.run_id)
+
             row = await conn.fetchrow(
                 """
                 INSERT INTO rag_intent_checkpoints (
@@ -524,6 +531,12 @@ class DurableIntentCheckpointStore:
 
         serialized = self._checkpoint_payload(checkpoint)
         async with self._memory._connection() as conn, conn.transaction():
+            # Use the same lock order as event/terminal publication: run before
+            # checkpoint row, then immutable record suffix. No second cursor lock.
+            from vestry.runtime.chat_run_events import ChatRunEventStore
+
+            await ChatRunEventStore._lock_run_lifecycle(conn, run_id=checkpoint.run_id)
+
             records = []
             if checkpoint.loop_state is not None:
                 reference, records = await stage_response_history(
@@ -608,6 +621,12 @@ class DurableIntentCheckpointStore:
         serialized = self._checkpoint_payload(checkpoint)
         payload, checkpoint_hash = encode_durable_payload(serialized)
         async with self._memory._connection() as conn, conn.transaction():
+            # Use the same lock order as event/terminal publication: run before
+            # checkpoint row, then immutable record suffix. No second cursor lock.
+            from vestry.runtime.chat_run_events import ChatRunEventStore
+
+            await ChatRunEventStore._lock_run_lifecycle(conn, run_id=checkpoint.run_id)
+
             row = await conn.fetchrow(
                 """
                 UPDATE rag_intent_checkpoints

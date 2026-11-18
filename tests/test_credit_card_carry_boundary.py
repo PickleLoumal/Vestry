@@ -58,13 +58,13 @@ def test_screenshot_amount_curve_and_remaining_share_reset_boundary():
     )
     prior, current, upcoming = rows
     assert prior.statement_balance == D("740.17")
-    assert prior.paid_amount == 0  # Explicit new-bill payments do not pay old carry.
+    assert prior.settled_amount == 0  # Explicit new-bill payments do not pay old carry.
     assert current.previous_balance == 0
     assert current.statement_balance == D("3692.12")
     assert current.daily_statement_balances[0] == 0
     assert current.daily_statement_balances[-1] == current.statement_balance
-    assert current.paid_amount == current.settlement_cash_payments == 1528
-    assert current.statement_balance - current.paid_amount == D("2164.12")
+    assert current.settled_amount == current.cash_paid_amount == 1528
+    assert current.statement_balance - current.settled_amount == D("2164.12")
     assert upcoming.statement_balance == D("2164.12")
     assert current.excluded_carry_amount == D("740.17")
 
@@ -82,7 +82,7 @@ def test_payment_of_excluded_debt_cannot_pay_new_bill_twice(
         ],
     )
     assert rows[1].statement_balance == 300
-    assert rows[1].paid_amount == rows[1].settlement_cash_payments == expected_paid
+    assert rows[1].settled_amount == rows[1].cash_paid_amount == expected_paid
     assert rows[1].excluded_carry_amount == 1000  # Closing snapshot is immutable.
     assert rows[2].statement_balance == 300 - expected_paid
 
@@ -123,7 +123,7 @@ def test_repeated_boundaries_do_not_subtract_prior_carry_twice():
     assert [row.previous_balance for row in rows] == [1000, 0, 0, 200]
     assert [row.statement_balance for row in rows] == [1000, 300, 200, 100]
     assert rows[2].excluded_carry_amount == 1300
-    assert rows[2].paid_amount == 100
+    assert rows[2].settled_amount == 100
 
 
 @pytest.mark.parametrize("opening", ["-200", "0", "200"])
@@ -144,7 +144,7 @@ def test_bank_confirmation_is_authoritative_and_reanchors_later_cycles():
             event(date(2026, 10, 16), "100", target=OCT),
         ],
     )
-    assert rows[0].paid_amount == 100  # Confirmed bill reunites the old debt.
+    assert rows[0].settled_amount == 100  # Confirmed bill reunites the old debt.
     assert rows[1].statement_balance == 1250
     assert rows[1].excluded_carry_amount == 0
     assert rows[1].ledger_difference == -50
@@ -161,7 +161,7 @@ def test_old_statement_correction_does_not_consume_new_statement_payment():
             event(date(2026, 10, 17), "100", target=OCT),
         ],
     )
-    assert rows[1].paid_amount == rows[1].settlement_cash_payments == 100
+    assert rows[1].settled_amount == rows[1].cash_paid_amount == 100
     assert rows[2].statement_balance == 200
 
 
@@ -208,9 +208,7 @@ def test_repo_api_and_chat_share_adjusted_amount_without_second_exclusion(curren
         row, activity=draft, is_open=False, as_of=date(2026, 10, 17), currency=currency
     )
     api = CreditCardStatementResponse.model_validate(payload)
-    assert (
-        api.statement_balance == api.remaining_due == api.planned_payment_amount == 300
-    )
+    assert api.statement_balance == api.remaining_due == 300
     assert api.excluded_carry_amount == 800
     assert api.cycle_cash_payments == api.excluded_carry_settlement_amount == 200
     assert api.balance_basis_adjustment == 0
@@ -229,12 +227,7 @@ def test_repo_api_and_chat_share_adjusted_amount_without_second_exclusion(curren
             payload, current_id=str(row.id), currency=currency
         )
     )
-    assert (
-        chat.statement_balance
-        == chat.remaining_due
-        == chat.planned_payment_amount
-        == 300
-    )
+    assert chat.statement_balance == chat.remaining_due == 300
     assert chat.excluded_carry_settlement_amount == 200
 
 
@@ -249,9 +242,9 @@ def test_new_payment_cannot_settle_any_snapshot_before_intervening_reset():
             event(date(2026, 11, 16), "100", target=NOV),
         ],
     )
-    assert rows[0].paid_amount == rows[1].paid_amount == 0
+    assert rows[0].settled_amount == rows[1].settled_amount == 0
     assert rows[2].statement_balance == 200
-    assert rows[2].paid_amount == 100
+    assert rows[2].settled_amount == 100
 
 
 def test_same_day_cash_and_refund_allocation_is_independent_of_input_order():
@@ -259,6 +252,6 @@ def test_same_day_cash_and_refund_allocation_is_independent_of_input_order():
     refund = {**event(date(2026, 10, 16), "200"), "entry_kind": "income"}
     for credits in ([cash, refund], [refund, cash]):
         rows = build(opening="200", flows=[event(date(2026, 9, 20), "-300"), *credits])
-        assert rows[1].paid_amount == 200
-        assert rows[1].settlement_cash_payments == 0
+        assert rows[1].settled_amount == 200
+        assert rows[1].cash_paid_amount == 0
         assert rows[2].statement_balance == 100

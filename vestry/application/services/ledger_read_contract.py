@@ -74,16 +74,16 @@ STATEMENT_COMPONENT_DEFINITIONS = {
         "Unsettled portion of the statement balance after payments, credits "
         "and corrections allocated to that bill; excluded old debt is not paid twice"
     ),
-    "paid_amount": (
-        "Settlement against this statement, including payments, credits and "
-        "corrections; capped at its balance, not the sum of dated cycle payments"
+    "settled_amount": (
+        "Debt reduction allocated to this statement after closing, including cash "
+        "payments, applicable credits and statement corrections; capped at its "
+        "balance. A purchase conversion applies only to bills containing that purchase"
     ),
     "cash_paid_amount": (
         "Cash payments after closing, in card currency; "
         "used to satisfy the minimum payment"
     ),
     "minimum_payment_due": "Minimum payment requirement for this statement",
-    "planned_payment_amount": "Current planned settlement of this statement",
     "excluded_carry_settlement_amount": (
         "In-cycle settlement applied to excluded old carry, added back when "
         "reconciling "
@@ -539,7 +539,7 @@ class LedgerCardStatementForecast(BaseModel):
     previous_balance: ExactDecimal | None = None
     payments_credits: ExactDecimal | None = None
     statement_balance: ExactDecimal | None = None
-    paid_amount: ExactDecimal | None = None
+    settled_amount: ExactDecimal | None = None
     excluded_carry_amount: ExactDecimal | None = None
     balance_correction_amount: ExactDecimal | None = None
     cycle_start: BusinessDate | None = None
@@ -558,7 +558,7 @@ class LedgerPendingCardStatement(BaseModel):
     statement_balance: ExactDecimal
     remaining_due: ExactDecimal
     minimum_payment_due: ExactDecimal
-    paid_amount: ExactDecimal
+    settled_amount: ExactDecimal
     status: str
     source: str
     is_confirmed: bool
@@ -641,8 +641,8 @@ class LedgerStatementHistoryItem(BaseModel):
     statement_balance: ExactDecimal = Field(
         description=STATEMENT_COMPONENT_DEFINITIONS["statement_balance"]
     )
-    paid_amount: ExactDecimal = Field(
-        description=STATEMENT_COMPONENT_DEFINITIONS["paid_amount"]
+    settled_amount: ExactDecimal = Field(
+        description=STATEMENT_COMPONENT_DEFINITIONS["settled_amount"]
     )
     cash_paid_amount: ExactDecimal = Field(
         description=STATEMENT_COMPONENT_DEFINITIONS["cash_paid_amount"]
@@ -659,9 +659,6 @@ class LedgerStatementHistoryItem(BaseModel):
     excluded_carry_settlement_amount: ExactDecimal = Field(
         default=Decimal(0),
         description=STATEMENT_COMPONENT_DEFINITIONS["excluded_carry_settlement_amount"],
-    )
-    planned_payment_amount: ExactDecimal = Field(
-        description=STATEMENT_COMPONENT_DEFINITIONS["planned_payment_amount"]
     )
     balance_correction_amount: ExactDecimal = Field(
         description=STATEMENT_COMPONENT_DEFINITIONS["balance_correction_amount"]
@@ -714,10 +711,16 @@ class LedgerCreditCardPaymentStatement(BaseModel):
     closing_date: BusinessDate
     due_date: BusinessDate
     statement_balance: ExactDecimal
-    remaining_due: ExactDecimal
+    remaining_due: ExactDecimal = Field(
+        description=STATEMENT_COMPONENT_DEFINITIONS["remaining_due"]
+    )
     minimum_payment_due: ExactDecimal
-    paid_amount: ExactDecimal
-    cash_paid_amount: ExactDecimal
+    settled_amount: ExactDecimal = Field(
+        description=STATEMENT_COMPONENT_DEFINITIONS["settled_amount"]
+    )
+    cash_paid_amount: ExactDecimal = Field(
+        description=STATEMENT_COMPONENT_DEFINITIONS["cash_paid_amount"]
+    )
     is_confirmed: bool
     cycle_state: Literal["open", "naturally_closed"]
     obligation_state: Literal["forecast", "unpaid", "partially_paid"]
@@ -851,7 +854,7 @@ class LedgerCardStatementObligationDetail(BaseModel):
     remaining_due: ExactDecimal
     statement_balance: ExactDecimal | None = None
     minimum_payment_due: ExactDecimal | None = None
-    paid_amount: ExactDecimal | None = None
+    settled_amount: ExactDecimal | None = None
     closing_date: BusinessDate | None = None
     is_confirmed: bool
     cycle_state: str | None = None

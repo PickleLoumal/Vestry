@@ -34,11 +34,12 @@ Do not copy [cite:N] from a wiki page: those numbers resolve only within that pa
 For an explicit remember/correct request use memories_save_page to update the relevant topic directly. Read an existing topic once, then save it by page_id. For an explicit forget request use memories_delete_page by page_id. No revision, checksum, ad hoc note or extra lookup is required. Do not write memory without authorization.
 
 For an explicit request to organize/update memory across recent or new conversations,
-call memories_organize once. It uses the existing background organization job to
-extract unprocessed conversations before consolidating and publishing knowledge.
-Report the returned status truthfully: queued/preparing is not completed. Do not
-poll or run a second manual search-and-save loop alongside that job. For a specific
-correction to one topic, use memories_save_page instead.
+call memories_organize once. It starts the shared organization task and waits for
+extraction, consolidation and publication. Report the returned updated topics and
+failures; do not promise a later notification or start another search-and-save loop.
+The task processes conversation sources. Query current transactions through VQL
+when the request requires fresh ledger facts. For a specific correction to one
+topic, use memories_save_page instead.
 
 For a question that needs historical conversation evidence, list sessions/ once.
 It is ordered by the last conversation update included in each published

@@ -15,21 +15,43 @@ from pydantic import BaseModel, ConfigDict, Field, create_model
 
 
 @cache
-def financial_wire_type(annotation):
+def financial_wire_type(annotation, *, include_provenance: bool = True):
     if annotation is Decimal:
         return float
     origin = get_origin(annotation)
     if origin in (Union, UnionType):
-        return reduce(or_, (financial_wire_type(item) for item in get_args(annotation)))
+        return reduce(
+            or_,
+            (
+                financial_wire_type(item, include_provenance=include_provenance)
+                for item in get_args(annotation)
+            ),
+        )
     if origin is Annotated:
         value, *metadata = get_args(annotation)
-        return Annotated[(financial_wire_type(value), *metadata)]
+        return Annotated[
+            (
+                financial_wire_type(value, include_provenance=include_provenance),
+                *metadata,
+            )
+        ]
     if origin in (list, dict, tuple):
-        return origin[tuple(financial_wire_type(item) for item in get_args(annotation))]
+        return origin[
+            tuple(
+                financial_wire_type(item, include_provenance=include_provenance)
+                for item in get_args(annotation)
+            )
+        ]
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
         annotation.model_rebuild()
         fields = {}
         for name, field in annotation.model_fields.items():
+            if (
+                not include_provenance
+                and isinstance(field.json_schema_extra, dict)
+                and field.json_schema_extra.get("x-vql-role") == "provenance"
+            ):
+                continue
             definition = field.asdict()
             if isinstance(definition["attributes"].get("default"), Decimal):
                 definition["attributes"]["default"] = float(
@@ -37,7 +59,9 @@ def financial_wire_type(annotation):
                 )
             fields[name] = Annotated[
                 (
-                    financial_wire_type(definition["annotation"]),
+                    financial_wire_type(
+                        definition["annotation"], include_provenance=include_provenance
+                    ),
                     *definition["metadata"],
                     Field(**definition["attributes"]),
                 )

@@ -65,24 +65,16 @@ async def test_collector_publishes_manifest_and_complete_evidence_separately():
     assert event.output["items"]["records"]["row_count"] == 2000
     assert "sources" not in event.output and "observations" not in event.output
     assert "rows" not in event.output["items"]["records"]
-    assert len(frontier.added) == len(snapshot.evidence)
+    assert frontier.snapshot == snapshot
     from vestry.runtime.chat_run_events import ChatRunEventStore
     from vestry.runtime.contracts import EvidenceFrontierUpdatedEvent
 
     public = ChatRunEventStore._event_payload(frontier)
+    assert len(json.dumps(public)) < 1000
+    assert "added" not in public and "snapshot" not in public
     delivered = EvidenceFrontierUpdatedEvent.model_validate_json(json.dumps(public))
-    for original, projected in zip(frontier.added, delivered.added, strict=True):
-        assert projected.model_ref == original.model_ref
-        assert projected.handle == original.handle
-        assert projected.item.evidence_id == original.item.evidence_id
-        assert projected.item.quantity == original.item.quantity
-        assert projected.item.literal == original.item.literal
-        assert projected.item.locator == original.item.locator
-        assert projected.item.metadata == {
-            key: value
-            for key, value in original.item.metadata.items()
-            if key not in {"scope_payload", "field_origins"}
-        }
+    assert delivered.frontier == frontier.frontier
+    assert delivered.snapshot is None
     assert any("scope_payload" in item.metadata for item in snapshot.evidence)
     assert run.freeze() == snapshot
     assert len(json.dumps(event.model_dump(mode="json")["output"])) < 5000

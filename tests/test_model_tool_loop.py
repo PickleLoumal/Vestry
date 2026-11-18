@@ -7353,3 +7353,46 @@ async def test_stream_failure_after_provisional_tool_call_retries_before_write()
     ]
     assert client.calls == 3
     assert runs == ["write"]
+
+
+@pytest.mark.asyncio
+async def test_context_error_after_visible_output_does_not_resample():
+    from unittest.mock import AsyncMock
+
+    from vestry.infrastructure.clients.deepseek_responses import DeepSeekHTTPError
+    from vestry.runtime.loop.model_loop import ModelToolLoop
+
+    class Client:
+        requests = 0
+
+        async def create(self, **_kwargs):
+            self.requests += 1
+
+            async def stream():
+                for event in assistant_message_events("Visible partial response"):
+                    yield event
+                raise DeepSeekHTTPError(
+                    status_code=400,
+                    error_code="context_length_exceeded",
+                    provider_request_id=None,
+                    retry_after_seconds=None,
+                    message="over limit",
+                )
+
+            return stream()
+
+    client = Client()
+    compact = AsyncMock()
+    marker = AsyncMock()
+    with pytest.raises(DeepSeekHTTPError):
+        async for _ in ModelToolLoop(
+            client=client, on_context_window_exceeded=marker
+        ).run(
+            model="deepseek-flash",
+            input="hello",
+            frontier_compactor=compact,
+        ):
+            pass
+    assert client.requests == 1
+    compact.assert_not_awaited()
+    marker.assert_awaited_once_with("deepseek-flash")

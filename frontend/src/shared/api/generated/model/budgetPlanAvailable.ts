@@ -5,11 +5,10 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { BudgetForecast } from './budgetForecast'
 import type { BudgetPlanAvailableSourceType } from './budgetPlanAvailableSourceType'
 import type { BudgetPlanCategoryItem } from './budgetPlanCategoryItem'
 import type { BudgetPlanLeafAllocation } from './budgetPlanLeafAllocation'
-import type { BudgetPlanPace } from './budgetPlanPace'
-import type { BudgetPlanProgress } from './budgetPlanProgress'
 import type { BudgetPlanQueryScope } from './budgetPlanQueryScope'
 import type { BudgetPlanTagItem } from './budgetPlanTagItem'
 
@@ -41,6 +40,8 @@ export interface BudgetPlanAvailable {
   currency: string
   allocated_amount: number
   tag_allocated_amount: number
+  tag_unallocated_amount: number
+  tag_unallocated_pct: number
   unallocated_amount: number
   spent: number
   remaining: number
@@ -56,8 +57,8 @@ export interface BudgetPlanAvailable {
   remaining_day_count: number
   period_daily_budget_amount: number
   daily_budget_amount: number
-  pace: BudgetPlanPace
-  progress?: BudgetPlanProgress | null
+  forecast: BudgetForecast
+  other_spending_forecast: BudgetForecast
   categories: BudgetPlanCategoryItem[]
   leaf_allocations?: BudgetPlanLeafAllocation[]
   tags: BudgetPlanTagItem[]

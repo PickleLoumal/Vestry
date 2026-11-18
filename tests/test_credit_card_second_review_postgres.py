@@ -33,7 +33,7 @@ async def test_cashflow_minimum_uses_live_projection_without_caches(card_case):
         assert projections == [(D(100), 'HKD', date(2026, 10, 8))]
         cached = await db.get(CreditCardStatementModel, uuid.UUID(bank['id']))
         assert cached.confirmed_balance == 1000
-        assert not hasattr(cached, 'paid_amount')
+        assert not hasattr(cached, 'settled_amount')
     options = await LedgerReadService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).credit_card_payment_options(account_id=c['card'], as_of=TODAY)
     _, handlers = command_harness(ProposalService(store=InMemoryProposalStore(), executors={}), market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER)
     proposal = await handlers['payment.pay_statement']({'account_id': c['card'], 'statement_id': bank['id'], 'as_of': TODAY.isoformat(), 'scope_fingerprint': options['scope_fingerprint'], 'mode': 'minimum', 'funding_account_id': c['cash'], 'payment_date': TODAY.isoformat()}, session_id='minimum-payment-regression', actor=c['owner'])
@@ -44,7 +44,7 @@ async def test_cashflow_minimum_uses_live_projection_without_caches(card_case):
     result = await c['payment'].pay_statement(account_id=c['card'], statement_id=bank['id'], mode='minimum', funding_account_id=c['cash'], payment_date=TODAY, idempotency_key=str(uuid.uuid4()))
     assert result['statement']['cash_paid_amount'] == 100
     # An account-only balance correction does not settle this bank statement.
-    assert result['statement']['paid_amount'] == 100
+    assert result['statement']['settled_amount'] == 100
     assert result['statement']['remaining_due'] == 900
     assert result['statement']['minimum_remaining_due'] == 0
 
@@ -56,9 +56,9 @@ async def test_later_debt_adjustment_does_not_unpay_a_settled_statement(card_cas
     await c['repo'].update_carry_forward(account_id=c['card'], statement_id=old['id'], disabled=True, as_of=TODAY)
     rows = await c['repo'].list_statements(c['card'], as_of=TODAY)
     issued = next((r for r in rows if r['id'] == old['id']))
-    assert issued['paid_amount'] == 1000
+    assert issued['settled_amount'] == 1000
     assert issued['remaining_due'] == 0
-    assert rows[0]['remaining_due'] == rows[0]['planned_payment_amount'] == 200
+    assert rows[0]['remaining_due'] == 200
 
 async def test_calendar_change_preserves_carry_history_and_restore(card_case):
     c = card_case
@@ -135,16 +135,21 @@ async def test_paid_boundary_moves_once_with_calendar_and_returns_on_restore(car
         for row in rows:
             cash_after = D(200) if row['closing_date'] < '2026-10-01' else D(0)
             assert row['cash_paid_amount'] == cash_after
-            assert row['paid_amount'] == min(max(row['statement_balance'], 0), cash_after)
+            assert row['settled_amount'] == min(
+                max(row['statement_balance'], 0), cash_after
+            )
             assert 0 <= row['excluded_carry_amount'] <= row['remaining_due']
         assert rows[0]['remaining_due'] == 800
         active = next((r for r in rows if r['id'] == c['statement']))
         for closed in (True, False):
             result = await c['repo'].update_manual_close(account_id=c['card'], statement_id=active['id'], closed=closed, as_of=check_date)
-            assert result['paid_amount'] == active['paid_amount']
+            assert result['settled_amount'] == active['settled_amount']
             assert result['remaining_due'] == active['remaining_due']
     final = await c['repo'].list_statements(c['card'], as_of=check_date)
     original = next((r for r in initial if r['id'] == c['statement']))
     restored = next((r for r in final if r['id'] == c['statement']))
-    for field in ('closing_date', 'paid_amount', 'cash_paid_amount', 'statement_balance', 'remaining_due'):
+    for field in (
+        'closing_date', 'settled_amount', 'cash_paid_amount',
+        'statement_balance', 'remaining_due',
+    ):
         assert restored[field] == original[field]

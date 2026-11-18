@@ -399,11 +399,14 @@ async def test_budget_domain_contract_keeps_exact_stored_amounts(card_case):
     result = await BudgetPlanService(repo).get_plan(month="2026-10", as_of_date=TODAY)
     assert result.total_amount == amount
     assert result.categories[0].allocated_amount == Decimal("1000.01")
-    assert isinstance(result.pace.expected_amount, Decimal)
+    assert isinstance(result.forecast.expected_amount, Decimal)
     assert result.model_dump(mode="json")["total_amount"] == str(amount)
 
 
-async def test_join_preserves_currency_and_cadence_coordinates(card_case, monkeypatch):
+@pytest.mark.parametrize("category_key", ["id", "category_id"])
+async def test_join_preserves_currency_and_cadence_coordinates(
+    card_case, monkeypatch, category_key
+):
     from tests.support.vql_projection import scalar_datasets
     from vestry.application.services.ledger_reads import LedgerReadService
     from vestry.ledger.repositories.category import LedgerCategoryRepository
@@ -444,7 +447,7 @@ async def test_join_preserves_currency_and_cadence_coordinates(card_case, monkey
                     "name": "joined",
                     "left": "plans",
                     "right": "categories",
-                    "on": {"category_id": "id"},
+                    "on": {"category_id": category_key},
                     "cardinality": "many_to_one",
                 }
             ],
@@ -509,7 +512,7 @@ async def test_http_keeps_numeric_budget_and_installment_views(card_case, monkey
         )
         assert response.status_code == 200, response.text
         assert response.json()["total_amount"] == 1000.01
-        assert isinstance(response.json()["pace"]["expected_amount"], (int, float))
+        assert isinstance(response.json()["forecast"]["expected_amount"], (int, float))
         response = await client.post(
             "/installments",
             json={

@@ -1,7 +1,6 @@
 """Goal intents use native VQL schemas, discovery, and the existing card boundary."""
 
 from dataclasses import replace
-from types import SimpleNamespace
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -69,7 +68,7 @@ def test_goal_actions_are_domain_commands_with_resolvable_schemas():
         Draft202012Validator.check_schema(command.parameters.model_json_schema())
     Draft202012Validator.check_schema(proposal_tool().input_schema)
     catalog = build_catalog(None)
-    assert {r["view"] for r in catalog.describe() if r["domain"] == "goal"} >= {
+    assert {r.view for r in catalog if r.domain == "goal"} >= {
         "default",
         "funding",
         "rules",

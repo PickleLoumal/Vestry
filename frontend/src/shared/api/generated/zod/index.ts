@@ -4946,12 +4946,12 @@ export const createTransactionTransactionsPostBodyFxFeeAmountTwoRegExp = new Reg
 export const createTransactionTransactionsPostBodyFxFeeCurrencyOneMin = 3
 export const createTransactionTransactionsPostBodyFxFeeCurrencyOneMax = 3
 
-export const createTransactionTransactionsPostBodyFxRateSourceOneMax = 64
-
 export const createTransactionTransactionsPostBodyDescriptionMax = 500
 
 export const createTransactionTransactionsPostBodyExcludeFromBudgetDefault = false
 export const createTransactionTransactionsPostBodyExcludeFromEiDefault = false
+export const createTransactionTransactionsPostBodyFxRateSourceOneMax = 64
+
 export const createTransactionTransactionsPostBodyIdempotencyKeyOneMin = 8
 export const createTransactionTransactionsPostBodyIdempotencyKeyOneMax = 255
 
@@ -4977,12 +4977,6 @@ export const CreateTransactionTransactionsPostBody = zod
       .optional()
       .describe(
         'Currency of amount. When different from the account currency, the ledger preserves the original amount and resolves dated FX settlement. Provide settled_amount for an actual recorded settlement.'
-      ),
-    entry_kind: zod
-      .union([zod.string(), zod.null()])
-      .optional()
-      .describe(
-        'Optional journal kind. Omit to derive purchase/income/transfer and foreign_purchase/fx_exchange from type and currencies.'
       ),
     original_amount: zod
       .union([
@@ -5045,13 +5039,6 @@ export const CreateTransactionTransactionsPostBody = zod
         zod.null(),
       ])
       .optional(),
-    fx_rate_source: zod
-      .union([
-        zod.string().max(createTransactionTransactionsPostBodyFxRateSourceOneMax),
-        zod.null(),
-      ])
-      .optional()
-      .describe('Source used for executed FX settlement'),
     description: zod.string().min(1).max(createTransactionTransactionsPostBodyDescriptionMax),
     date: zod.iso.date().describe('Transaction date'),
     source_account_id: zod.string().describe('Source account ID'),
@@ -5076,6 +5063,19 @@ export const CreateTransactionTransactionsPostBody = zod
       .union([zod.string(), zod.null()])
       .optional()
       .describe('Full source/user notes, preserved with the journal revision'),
+    entry_kind: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe(
+        'Optional journal kind. Omit to derive purchase/income/transfer and foreign_purchase/fx_exchange from type and currencies.'
+      ),
+    fx_rate_source: zod
+      .union([
+        zod.string().max(createTransactionTransactionsPostBodyFxRateSourceOneMax),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Source used for executed FX settlement'),
     idempotency_key: zod
       .union([
         zod
@@ -5769,7 +5769,7 @@ export const GetAccountPreviewAccountsAccountIdPreviewGetResponse = zod
               next_statement_previous_balance: zod.union([zod.number(), zod.null()]).optional(),
               next_statement_payments_credits: zod.union([zod.number(), zod.null()]).optional(),
               next_statement_balance: zod.union([zod.number(), zod.null()]).optional(),
-              next_statement_paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+              next_statement_settled_amount: zod.union([zod.number(), zod.null()]).optional(),
               next_statement_excluded_carry_amount: zod
                 .union([zod.number(), zod.null()])
                 .optional(),
@@ -5952,7 +5952,7 @@ export const ReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGe
           previous_balance: zod.union([zod.number(), zod.null()]).optional(),
           payments_credits: zod.union([zod.number(), zod.null()]).optional(),
           statement_balance: zod.union([zod.number(), zod.null()]).optional(),
-          paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+          settled_amount: zod.union([zod.number(), zod.null()]).optional(),
           excluded_carry_amount: zod.union([zod.number(), zod.null()]).optional(),
           balance_correction_amount: zod.union([zod.number(), zod.null()]).optional(),
           cycle_start: zod.union([zod.iso.date(), zod.null()]).optional(),
@@ -5970,7 +5970,7 @@ export const ReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGe
               statement_balance: zod.number(),
               remaining_due: zod.number(),
               minimum_payment_due: zod.number(),
-              paid_amount: zod.number(),
+              settled_amount: zod.number(),
               status: zod.string(),
               source: zod.string(),
               is_confirmed: zod.boolean(),
@@ -6046,10 +6046,22 @@ export const ReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetRes
           closing_date: zod.iso.date(),
           due_date: zod.iso.date(),
           statement_balance: zod.number(),
-          remaining_due: zod.number(),
+          remaining_due: zod
+            .number()
+            .describe(
+              'Unsettled portion of the statement balance after payments, credits and corrections allocated to that bill; excluded old debt is not paid twice'
+            ),
           minimum_payment_due: zod.number(),
-          paid_amount: zod.number(),
-          cash_paid_amount: zod.number(),
+          settled_amount: zod
+            .number()
+            .describe(
+              'Debt reduction allocated to this statement after closing, including cash payments, applicable credits and statement corrections; capped at its balance. A purchase conversion applies only to bills containing that purchase'
+            ),
+          cash_paid_amount: zod
+            .number()
+            .describe(
+              'Cash payments after closing, in card currency; used to satisfy the minimum payment'
+            ),
           is_confirmed: zod.boolean(),
           cycle_state: zod.enum(['open', 'naturally_closed']),
           obligation_state: zod.enum(['forecast', 'unpaid', 'partially_paid']),
@@ -6096,11 +6108,6 @@ export const ListCreditCardStatementsAccountsAccountIdStatementsGetHeader = zod.
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressPaidPercentMin = 0
-export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressPaidPercentMax = 100
-
-export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressOverpaidPercentOneMin = 0
-
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseCarryForwardDisabledDefault = false
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseExcludedCarryAmountDefault = 0
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseExcludedCarrySettlementAmountDefault = 0
@@ -6122,13 +6129,12 @@ export const ListCreditCardStatementsAccountsAccountIdStatementsGetResponseItem 
   payments_credits: zod.number(),
   statement_balance: zod.number(),
   minimum_payment_due: zod.number(),
-  paid_amount: zod
+  settled_amount: zod
     .number()
     .describe('Post-closing settlement, capped at the positive statement balance.'),
   minimum_remaining_due: zod.number(),
   full_payment_available: zod.boolean(),
   minimum_payment_available: zod.boolean(),
-  later_applied_amount: zod.number(),
   previous_balance_display: zod.number(),
   closing_balance_display: zod.number(),
   closing_balance_kind: zod.enum(['owing', 'overpaid', 'settled']),
@@ -6178,30 +6184,9 @@ export const ListCreditCardStatementsAccountsAccountIdStatementsGetResponseItem 
     .describe(
       'Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable.'
     ),
-  planned_payment_amount: zod.number(),
   statement_credit_amount: zod.number(),
   balance_correction_amount: zod.number(),
   remaining_due: zod.number(),
-  payment_progress_label: zod.string(),
-  payment_progress_kind: zod.enum(['paid', 'overpaid']),
-  payment_progress_paid_percent: zod
-    .number()
-    .min(
-      listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressPaidPercentMin
-    )
-    .max(
-      listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressPaidPercentMax
-    ),
-  payment_progress_overpaid_percent: zod
-    .union([
-      zod
-        .number()
-        .min(
-          listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressOverpaidPercentOneMin
-        ),
-      zod.null(),
-    ])
-    .optional(),
   status: zod.string(),
   timeline_node_state: zod
     .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
@@ -6420,11 +6405,6 @@ export const PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
     .optional(),
 })
 
-export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressPaidPercentMin = 0
-export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressPaidPercentMax = 100
-
-export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressOverpaidPercentOneMin = 0
-
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementCarryForwardDisabledDefault = false
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementExcludedCarryAmountDefault = 0
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementExcludedCarrySettlementAmountDefault = 0
@@ -6448,13 +6428,12 @@ export const PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
       payments_credits: zod.number(),
       statement_balance: zod.number(),
       minimum_payment_due: zod.number(),
-      paid_amount: zod
+      settled_amount: zod
         .number()
         .describe('Post-closing settlement, capped at the positive statement balance.'),
       minimum_remaining_due: zod.number(),
       full_payment_available: zod.boolean(),
       minimum_payment_available: zod.boolean(),
-      later_applied_amount: zod.number(),
       previous_balance_display: zod.number(),
       closing_balance_display: zod.number(),
       closing_balance_kind: zod.enum(['owing', 'overpaid', 'settled']),
@@ -6506,30 +6485,9 @@ export const PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
         .describe(
           'Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable.'
         ),
-      planned_payment_amount: zod.number(),
       statement_credit_amount: zod.number(),
       balance_correction_amount: zod.number(),
       remaining_due: zod.number(),
-      payment_progress_label: zod.string(),
-      payment_progress_kind: zod.enum(['paid', 'overpaid']),
-      payment_progress_paid_percent: zod
-        .number()
-        .min(
-          payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressPaidPercentMin
-        )
-        .max(
-          payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressPaidPercentMax
-        ),
-      payment_progress_overpaid_percent: zod
-        .union([
-          zod
-            .number()
-            .min(
-              payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressOverpaidPercentOneMin
-            ),
-          zod.null(),
-        ])
-        .optional(),
       status: zod.string(),
       timeline_node_state: zod
         .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
@@ -6622,11 +6580,6 @@ export const UpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
       .optional(),
   })
 
-export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressPaidPercentMin = 0
-export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressPaidPercentMax = 100
-
-export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressOverpaidPercentOneMin = 0
-
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseCarryForwardDisabledDefault = false
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseExcludedCarryAmountDefault = 0
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseExcludedCarrySettlementAmountDefault = 0
@@ -6649,13 +6602,12 @@ export const UpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
     payments_credits: zod.number(),
     statement_balance: zod.number(),
     minimum_payment_due: zod.number(),
-    paid_amount: zod
+    settled_amount: zod
       .number()
       .describe('Post-closing settlement, capped at the positive statement balance.'),
     minimum_remaining_due: zod.number(),
     full_payment_available: zod.boolean(),
     minimum_payment_available: zod.boolean(),
-    later_applied_amount: zod.number(),
     previous_balance_display: zod.number(),
     closing_balance_display: zod.number(),
     closing_balance_kind: zod.enum(['owing', 'overpaid', 'settled']),
@@ -6707,30 +6659,9 @@ export const UpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
       .describe(
         'Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable.'
       ),
-    planned_payment_amount: zod.number(),
     statement_credit_amount: zod.number(),
     balance_correction_amount: zod.number(),
     remaining_due: zod.number(),
-    payment_progress_label: zod.string(),
-    payment_progress_kind: zod.enum(['paid', 'overpaid']),
-    payment_progress_paid_percent: zod
-      .number()
-      .min(
-        updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressPaidPercentMin
-      )
-      .max(
-        updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressPaidPercentMax
-      ),
-    payment_progress_overpaid_percent: zod
-      .union([
-        zod
-          .number()
-          .min(
-            updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressOverpaidPercentOneMin
-          ),
-        zod.null(),
-      ])
-      .optional(),
     status: zod.string(),
     timeline_node_state: zod
       .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
@@ -6822,11 +6753,6 @@ export const UpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
       .optional(),
   })
 
-export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressPaidPercentMin = 0
-export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressPaidPercentMax = 100
-
-export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressOverpaidPercentOneMin = 0
-
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseCarryForwardDisabledDefault = false
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseExcludedCarryAmountDefault = 0
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseExcludedCarrySettlementAmountDefault = 0
@@ -6849,13 +6775,12 @@ export const UpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
     payments_credits: zod.number(),
     statement_balance: zod.number(),
     minimum_payment_due: zod.number(),
-    paid_amount: zod
+    settled_amount: zod
       .number()
       .describe('Post-closing settlement, capped at the positive statement balance.'),
     minimum_remaining_due: zod.number(),
     full_payment_available: zod.boolean(),
     minimum_payment_available: zod.boolean(),
-    later_applied_amount: zod.number(),
     previous_balance_display: zod.number(),
     closing_balance_display: zod.number(),
     closing_balance_kind: zod.enum(['owing', 'overpaid', 'settled']),
@@ -6907,30 +6832,9 @@ export const UpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
       .describe(
         'Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable.'
       ),
-    planned_payment_amount: zod.number(),
     statement_credit_amount: zod.number(),
     balance_correction_amount: zod.number(),
     remaining_due: zod.number(),
-    payment_progress_label: zod.string(),
-    payment_progress_kind: zod.enum(['paid', 'overpaid']),
-    payment_progress_paid_percent: zod
-      .number()
-      .min(
-        updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressPaidPercentMin
-      )
-      .max(
-        updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressPaidPercentMax
-      ),
-    payment_progress_overpaid_percent: zod
-      .union([
-        zod
-          .number()
-          .min(
-            updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressOverpaidPercentOneMin
-          ),
-        zod.null(),
-      ])
-      .optional(),
     status: zod.string(),
     timeline_node_state: zod
       .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
@@ -7008,11 +6912,6 @@ export const UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchBody 
   expected_due_date: zod.iso.date(),
 })
 
-export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponsePaymentProgressPaidPercentMin = 0
-export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponsePaymentProgressPaidPercentMax = 100
-
-export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponsePaymentProgressOverpaidPercentOneMin = 0
-
 export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseCarryForwardDisabledDefault = false
 export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseExcludedCarryAmountDefault = 0
 export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseExcludedCarrySettlementAmountDefault = 0
@@ -7035,13 +6934,12 @@ export const UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchRespo
     payments_credits: zod.number(),
     statement_balance: zod.number(),
     minimum_payment_due: zod.number(),
-    paid_amount: zod
+    settled_amount: zod
       .number()
       .describe('Post-closing settlement, capped at the positive statement balance.'),
     minimum_remaining_due: zod.number(),
     full_payment_available: zod.boolean(),
     minimum_payment_available: zod.boolean(),
-    later_applied_amount: zod.number(),
     previous_balance_display: zod.number(),
     closing_balance_display: zod.number(),
     closing_balance_kind: zod.enum(['owing', 'overpaid', 'settled']),
@@ -7093,30 +6991,9 @@ export const UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchRespo
       .describe(
         'Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable.'
       ),
-    planned_payment_amount: zod.number(),
     statement_credit_amount: zod.number(),
     balance_correction_amount: zod.number(),
     remaining_due: zod.number(),
-    payment_progress_label: zod.string(),
-    payment_progress_kind: zod.enum(['paid', 'overpaid']),
-    payment_progress_paid_percent: zod
-      .number()
-      .min(
-        updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponsePaymentProgressPaidPercentMin
-      )
-      .max(
-        updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponsePaymentProgressPaidPercentMax
-      ),
-    payment_progress_overpaid_percent: zod
-      .union([
-        zod
-          .number()
-          .min(
-            updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponsePaymentProgressOverpaidPercentOneMin
-          ),
-        zod.null(),
-      ])
-      .optional(),
     status: zod.string(),
     timeline_node_state: zod
       .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
@@ -7367,7 +7244,7 @@ export const GetAccountAccountsAccountIdGetResponse = zod
           next_statement_previous_balance: zod.union([zod.number(), zod.null()]).optional(),
           next_statement_payments_credits: zod.union([zod.number(), zod.null()]).optional(),
           next_statement_balance: zod.union([zod.number(), zod.null()]).optional(),
-          next_statement_paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+          next_statement_settled_amount: zod.union([zod.number(), zod.null()]).optional(),
           next_statement_excluded_carry_amount: zod.union([zod.number(), zod.null()]).optional(),
           next_statement_balance_correction_amount: zod
             .union([zod.number(), zod.null()])
@@ -7764,7 +7641,7 @@ export const UpdateAccountAccountsAccountIdPutResponse = zod
                   next_statement_previous_balance: zod.union([zod.number(), zod.null()]).optional(),
                   next_statement_payments_credits: zod.union([zod.number(), zod.null()]).optional(),
                   next_statement_balance: zod.union([zod.number(), zod.null()]).optional(),
-                  next_statement_paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+                  next_statement_settled_amount: zod.union([zod.number(), zod.null()]).optional(),
                   next_statement_excluded_carry_amount: zod
                     .union([zod.number(), zod.null()])
                     .optional(),
@@ -8051,7 +7928,7 @@ export const ListAccountsAccountsGetResponse = zod
                 next_statement_previous_balance: zod.union([zod.number(), zod.null()]).optional(),
                 next_statement_payments_credits: zod.union([zod.number(), zod.null()]).optional(),
                 next_statement_balance: zod.union([zod.number(), zod.null()]).optional(),
-                next_statement_paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+                next_statement_settled_amount: zod.union([zod.number(), zod.null()]).optional(),
                 next_statement_excluded_carry_amount: zod
                   .union([zod.number(), zod.null()])
                   .optional(),
@@ -8465,7 +8342,7 @@ export const CreateAccountAccountsPostResponse = zod
                   next_statement_previous_balance: zod.union([zod.number(), zod.null()]).optional(),
                   next_statement_payments_credits: zod.union([zod.number(), zod.null()]).optional(),
                   next_statement_balance: zod.union([zod.number(), zod.null()]).optional(),
-                  next_statement_paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+                  next_statement_settled_amount: zod.union([zod.number(), zod.null()]).optional(),
                   next_statement_excluded_carry_amount: zod
                     .union([zod.number(), zod.null()])
                     .optional(),
@@ -8732,7 +8609,7 @@ export const ArchiveAccountAccountsAccountIdArchivePostResponse = zod
               next_statement_previous_balance: zod.union([zod.number(), zod.null()]).optional(),
               next_statement_payments_credits: zod.union([zod.number(), zod.null()]).optional(),
               next_statement_balance: zod.union([zod.number(), zod.null()]).optional(),
-              next_statement_paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+              next_statement_settled_amount: zod.union([zod.number(), zod.null()]).optional(),
               next_statement_excluded_carry_amount: zod
                 .union([zod.number(), zod.null()])
                 .optional(),
@@ -8997,7 +8874,7 @@ export const RestoreAccountAccountsAccountIdRestorePostResponse = zod
               next_statement_previous_balance: zod.union([zod.number(), zod.null()]).optional(),
               next_statement_payments_credits: zod.union([zod.number(), zod.null()]).optional(),
               next_statement_balance: zod.union([zod.number(), zod.null()]).optional(),
-              next_statement_paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+              next_statement_settled_amount: zod.union([zod.number(), zod.null()]).optional(),
               next_statement_excluded_carry_amount: zod
                 .union([zod.number(), zod.null()])
                 .optional(),
@@ -9628,7 +9505,7 @@ export const readUpcomingPaymentsLedgersUpcomingPaymentsGetResponseObligationsIt
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const readUpcomingPaymentsLedgersUpcomingPaymentsGetResponseObligationsItemThreeDetailSnapshotMinimumPaymentDueOneRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const readUpcomingPaymentsLedgersUpcomingPaymentsGetResponseObligationsItemThreeDetailSnapshotPaidAmountOneRegExp =
+export const readUpcomingPaymentsLedgersUpcomingPaymentsGetResponseObligationsItemThreeDetailSnapshotSettledAmountOneRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const readUpcomingPaymentsLedgersUpcomingPaymentsGetResponseSourceCurrencyTotalsItemAmountRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
@@ -9843,12 +9720,12 @@ export const ReadUpcomingPaymentsLedgersUpcomingPaymentsGetResponse = zod.object
               zod.null(),
             ])
             .optional(),
-          paid_amount: zod
+          settled_amount: zod
             .union([
               zod
                 .string()
                 .regex(
-                  readUpcomingPaymentsLedgersUpcomingPaymentsGetResponseObligationsItemThreeDetailSnapshotPaidAmountOneRegExp
+                  readUpcomingPaymentsLedgersUpcomingPaymentsGetResponseObligationsItemThreeDetailSnapshotSettledAmountOneRegExp
                 ),
               zod.null(),
             ])
@@ -10295,21 +10172,6 @@ export const getBudgetPlanBudgetsPlanGetResponseOneEffectiveMonthRegExp = new Re
   '^\\d{4}-(0[1-9]|1[0-2])$'
 )
 export const getBudgetPlanBudgetsPlanGetResponseOnePeriodMonthCountDefault = 1
-export const getBudgetPlanBudgetsPlanGetResponseOnePaceHealthDefault = `unknown`
-export const getBudgetPlanBudgetsPlanGetResponseOneProgressOneObservedDayCountMin = 0
-
-export const getBudgetPlanBudgetsPlanGetResponseOneCategoriesItemForecastOnePaceOneHealthDefault = `unknown`
-export const getBudgetPlanBudgetsPlanGetResponseOneCategoriesItemForecastOneCommitmentsAvailableDefault = false
-export const getBudgetPlanBudgetsPlanGetResponseOneCategoriesItemForecastOneObservedDayCountMin = 0
-
-export const getBudgetPlanBudgetsPlanGetResponseOneCategoriesItemForecastOneRateSampleDayCountMin = 0
-
-export const getBudgetPlanBudgetsPlanGetResponseOneTagsItemForecastOnePaceOneHealthDefault = `unknown`
-export const getBudgetPlanBudgetsPlanGetResponseOneTagsItemForecastOneCommitmentsAvailableDefault = false
-export const getBudgetPlanBudgetsPlanGetResponseOneTagsItemForecastOneObservedDayCountMin = 0
-
-export const getBudgetPlanBudgetsPlanGetResponseOneTagsItemForecastOneRateSampleDayCountMin = 0
-
 export const getBudgetPlanBudgetsPlanGetResponseTwoQueryScopeMonthRegExp = new RegExp(
   '^\\d{4}-(0[1-9]|1[0-2])$'
 )
@@ -10371,6 +10233,8 @@ export const GetBudgetPlanBudgetsPlanGetResponse = zod.union([
       currency: zod.string(),
       allocated_amount: zod.number(),
       tag_allocated_amount: zod.number(),
+      tag_unallocated_amount: zod.number(),
+      tag_unallocated_pct: zod.number(),
       unallocated_amount: zod.number(),
       spent: zod.number(),
       remaining: zod.number(),
@@ -10389,10 +10253,14 @@ export const GetBudgetPlanBudgetsPlanGetResponse = zod.union([
       remaining_day_count: zod.number(),
       period_daily_budget_amount: zod.number(),
       daily_budget_amount: zod.number(),
-      pace: zod.object({
-        calculation: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]).optional(),
-        health: zod
-          .enum([
+      forecast: zod
+        .object({
+          availability: zod.enum(['available', 'unavailable']),
+          unavailable_reason: zod.union([zod.string(), zod.null()]),
+          period_state: zod.enum(['current', 'past', 'future']),
+          projection_method: zod.enum(['actual', 'historical', 'current_rate', 'mixed', 'none']),
+          pace_status: zod.enum(['on_pace', 'reserve', 'deficit', 'past', 'future', 'no_budget']),
+          health: zod.enum([
             'on_track',
             'watch',
             'at_risk',
@@ -10400,63 +10268,163 @@ export const GetBudgetPlanBudgetsPlanGetResponse = zod.union([
             'exhausted',
             'unknown',
             'complete',
-            'not_started',
             'no_budget',
-          ])
-          .default(getBudgetPlanBudgetsPlanGetResponseOnePaceHealthDefault),
-        status: zod.enum(['on_pace', 'reserve', 'deficit', 'past', 'future', 'no_budget']),
-        expected_amount: zod.number(),
-        expected_pct: zod
-          .number()
-          .describe(
-            'Expected spending / total budget * 100, according to expected_basis (planned pace or historical blend).'
-          ),
-        actual_pct: zod.number().describe('Actual spending / total budget * 100.'),
-        delta_pct: zod.number(),
-        reserve_amount: zod.number(),
-        deficit_amount: zod.number(),
-        expected_basis: zod.enum(['planned', 'historical_blend']),
-        historical_blend_weight: zod.number(),
-        projected_month_end_amount: zod.union([zod.number(), zod.null()]).optional(),
-        projected_remaining_spend: zod.number(),
-        headroom_ratio: zod.union([zod.number(), zod.null()]).optional(),
-        eta_date: zod.union([zod.iso.date(), zod.null()]).optional(),
-        eta_status: zod.string(),
-        eta_basis: zod.enum(['actual', 'historical', 'current_rate', 'none']),
-        projection_method: zod.enum(['historical', 'current_rate']),
-        historical_risk_pct: zod.union([zod.number(), zod.null()]).optional(),
-        historical_risk_band: zod
-          .union([zod.enum(['low', 'watch', 'high', 'critical']), zod.null()])
-          .optional(),
-        historical_sample_count: zod.number(),
-        historical_expected_sample_count: zod.number(),
-        historical_expected_required_sample_count: zod.number(),
-        historical_required_sample_count: zod.number(),
-        historical_effective_sample_count: zod.number(),
-        historical_window_months: zod.number(),
-        historical_projected_p25_amount: zod.union([zod.number(), zod.null()]).optional(),
-        historical_projected_p50_amount: zod.union([zod.number(), zod.null()]).optional(),
-        historical_projected_p75_amount: zod.union([zod.number(), zod.null()]).optional(),
-        historical_eta_date: zod.union([zod.iso.date(), zod.null()]).optional(),
-        historical_unavailable_reason: zod.union([zod.string(), zod.null()]).optional(),
-      }),
-      progress: zod
-        .union([
-          zod
-            .object({
-              observed_day_count: zod
-                .number()
-                .min(getBudgetPlanBudgetsPlanGetResponseOneProgressOneObservedDayCountMin),
-              daily_spend: zod.union([zod.array(zod.number()), zod.null()]),
-              cumulative_spend: zod.union([zod.array(zod.number()), zod.null()]),
-              projected_cumulative_spend: zod.array(zod.number()),
-              exhaustion_day: zod.union([zod.number(), zod.null()]),
-              exhaustion_date: zod.union([zod.string(), zod.null()]),
+          ]),
+          eta_status: zod.enum([
+            'no_budget',
+            'period_complete',
+            'already_over_budget',
+            'unavailable',
+            'runs_out_before_month_end',
+            'lasts_until_month_end',
+          ]),
+          observed_day_count: zod.number(),
+          rate_sample_day_count: zod.number(),
+          commitments_available: zod.boolean(),
+          daily_points: zod.array(
+            zod.object({
+              day: zod.number(),
+              date: zod.iso.date(),
+              actual_spend: zod.union([zod.number(), zod.null()]),
+              actual_cumulative_spend: zod.union([zod.number(), zod.null()]),
+              forecast_spend: zod.union([zod.number(), zod.null()]),
+              forecast_cumulative_spend: zod.union([zod.number(), zod.null()]),
+              utilization_pct: zod.union([zod.number(), zod.null()]),
+              is_over_budget: zod.boolean(),
             })
-            .describe('Total-plan actuals and the canonical forecast path and crossing date.'),
-          zod.null(),
-        ])
-        .optional(),
+          ),
+          period_day_count: zod.number(),
+          has_budget: zod.boolean(),
+          budget_exhausted: zod.boolean(),
+          actual_ratio: zod.union([zod.number(), zod.null()]),
+          expected_ratio: zod.union([zod.number(), zod.null()]),
+          projected_ratio: zod.union([zod.number(), zod.null()]),
+          observed_daily_average: zod.union([zod.number(), zod.null()]),
+          today_spend: zod.union([zod.number(), zod.null()]),
+          today_budget_ratio: zod.union([zod.number(), zod.null()]),
+          overspend_amount: zod.union([zod.number(), zod.null()]),
+          headroom_ratio: zod.union([zod.number(), zod.null()]),
+          pace_ratio: zod.union([zod.number(), zod.null()]),
+          exhaustion_day: zod.union([zod.number(), zod.null()]),
+          exhaustion_date: zod.union([zod.iso.date(), zod.null()]),
+          historical_sample_count: zod.number(),
+          historical_window_months: zod.number(),
+          historical_risk_band: zod.union([
+            zod.enum(['low', 'watch', 'high', 'critical']),
+            zod.null(),
+          ]),
+          historical_unavailable_reason: zod.union([zod.string(), zod.null()]),
+          spent: zod.union([zod.number(), zod.null()]),
+          pending_amount: zod.union([zod.number(), zod.null()]),
+          committed_amount: zod.union([zod.number(), zod.null()]),
+          daily_rate: zod.union([zod.number(), zod.null()]),
+          even_daily_amount: zod.union([zod.number(), zod.null()]),
+          daily_budget_amount: zod
+            .union([zod.number(), zod.null()])
+            .describe('Remaining budget per day, including the cutoff day; zero after the period.'),
+          remaining_daily_amount: zod.union([zod.number(), zod.null()]),
+          projected_month_end_amount: zod.union([zod.number(), zod.null()]),
+          projected_remaining_spend: zod.union([zod.number(), zod.null()]),
+          expected_amount: zod.union([zod.number(), zod.null()]),
+          reserve_amount: zod.union([zod.number(), zod.null()]),
+          deficit_amount: zod.union([zod.number(), zod.null()]),
+          remaining_budget_after_forecast: zod.union([zod.number(), zod.null()]),
+          historical_projected_p25_amount: zod.union([zod.number(), zod.null()]),
+          historical_projected_p50_amount: zod.union([zod.number(), zod.null()]),
+          historical_projected_p75_amount: zod.union([zod.number(), zod.null()]),
+          actual_pct: zod.union([zod.number(), zod.null()]),
+          expected_pct: zod.union([zod.number(), zod.null()]),
+          delta_pct: zod.union([zod.number(), zod.null()]),
+          projected_utilization_pct: zod.union([zod.number(), zod.null()]),
+          historical_risk_pct: zod.union([zod.number(), zod.null()]),
+        })
+        .describe('The same backend calculation contract for total, category and tag scopes.'),
+      other_spending_forecast: zod
+        .object({
+          availability: zod.enum(['available', 'unavailable']),
+          unavailable_reason: zod.union([zod.string(), zod.null()]),
+          period_state: zod.enum(['current', 'past', 'future']),
+          projection_method: zod.enum(['actual', 'historical', 'current_rate', 'mixed', 'none']),
+          pace_status: zod.enum(['on_pace', 'reserve', 'deficit', 'past', 'future', 'no_budget']),
+          health: zod.enum([
+            'on_track',
+            'watch',
+            'at_risk',
+            'critical',
+            'exhausted',
+            'unknown',
+            'complete',
+            'no_budget',
+          ]),
+          eta_status: zod.enum([
+            'no_budget',
+            'period_complete',
+            'already_over_budget',
+            'unavailable',
+            'runs_out_before_month_end',
+            'lasts_until_month_end',
+          ]),
+          observed_day_count: zod.number(),
+          rate_sample_day_count: zod.number(),
+          commitments_available: zod.boolean(),
+          daily_points: zod.array(
+            zod.object({
+              day: zod.number(),
+              date: zod.iso.date(),
+              actual_spend: zod.union([zod.number(), zod.null()]),
+              actual_cumulative_spend: zod.union([zod.number(), zod.null()]),
+              forecast_spend: zod.union([zod.number(), zod.null()]),
+              forecast_cumulative_spend: zod.union([zod.number(), zod.null()]),
+              utilization_pct: zod.union([zod.number(), zod.null()]),
+              is_over_budget: zod.boolean(),
+            })
+          ),
+          period_day_count: zod.number(),
+          has_budget: zod.boolean(),
+          budget_exhausted: zod.boolean(),
+          actual_ratio: zod.union([zod.number(), zod.null()]),
+          expected_ratio: zod.union([zod.number(), zod.null()]),
+          projected_ratio: zod.union([zod.number(), zod.null()]),
+          observed_daily_average: zod.union([zod.number(), zod.null()]),
+          today_spend: zod.union([zod.number(), zod.null()]),
+          today_budget_ratio: zod.union([zod.number(), zod.null()]),
+          overspend_amount: zod.union([zod.number(), zod.null()]),
+          headroom_ratio: zod.union([zod.number(), zod.null()]),
+          pace_ratio: zod.union([zod.number(), zod.null()]),
+          exhaustion_day: zod.union([zod.number(), zod.null()]),
+          exhaustion_date: zod.union([zod.iso.date(), zod.null()]),
+          historical_sample_count: zod.number(),
+          historical_window_months: zod.number(),
+          historical_risk_band: zod.union([
+            zod.enum(['low', 'watch', 'high', 'critical']),
+            zod.null(),
+          ]),
+          historical_unavailable_reason: zod.union([zod.string(), zod.null()]),
+          spent: zod.union([zod.number(), zod.null()]),
+          pending_amount: zod.union([zod.number(), zod.null()]),
+          committed_amount: zod.union([zod.number(), zod.null()]),
+          daily_rate: zod.union([zod.number(), zod.null()]),
+          even_daily_amount: zod.union([zod.number(), zod.null()]),
+          daily_budget_amount: zod
+            .union([zod.number(), zod.null()])
+            .describe('Remaining budget per day, including the cutoff day; zero after the period.'),
+          remaining_daily_amount: zod.union([zod.number(), zod.null()]),
+          projected_month_end_amount: zod.union([zod.number(), zod.null()]),
+          projected_remaining_spend: zod.union([zod.number(), zod.null()]),
+          expected_amount: zod.union([zod.number(), zod.null()]),
+          reserve_amount: zod.union([zod.number(), zod.null()]),
+          deficit_amount: zod.union([zod.number(), zod.null()]),
+          remaining_budget_after_forecast: zod.union([zod.number(), zod.null()]),
+          historical_projected_p25_amount: zod.union([zod.number(), zod.null()]),
+          historical_projected_p50_amount: zod.union([zod.number(), zod.null()]),
+          historical_projected_p75_amount: zod.union([zod.number(), zod.null()]),
+          actual_pct: zod.union([zod.number(), zod.null()]),
+          expected_pct: zod.union([zod.number(), zod.null()]),
+          delta_pct: zod.union([zod.number(), zod.null()]),
+          projected_utilization_pct: zod.union([zod.number(), zod.null()]),
+          historical_risk_pct: zod.union([zod.number(), zod.null()]),
+        })
+        .describe('The same backend calculation contract for total, category and tag scopes.'),
       categories: zod.array(
         zod.object({
           category_id: zod.string(),
@@ -10475,150 +10443,111 @@ export const GetBudgetPlanBudgetsPlanGetResponse = zod.union([
           period_daily_budget_amount: zod.number(),
           daily_budget_amount: zod.number(),
           forecast: zod
-            .union([
-              zod.object({
-                method: zod.enum([
-                  'completed_day_average',
-                  'fixed_adjusted_current_rate',
-                  'current_rate',
-                  'historical',
-                ]),
-                pace: zod
-                  .union([
-                    zod.object({
-                      calculation: zod
-                        .union([zod.record(zod.string(), zod.unknown()), zod.null()])
-                        .optional(),
-                      health: zod
-                        .enum([
-                          'on_track',
-                          'watch',
-                          'at_risk',
-                          'critical',
-                          'exhausted',
-                          'unknown',
-                          'complete',
-                          'not_started',
-                          'no_budget',
-                        ])
-                        .default(
-                          getBudgetPlanBudgetsPlanGetResponseOneCategoriesItemForecastOnePaceOneHealthDefault
-                        ),
-                      status: zod.enum([
-                        'on_pace',
-                        'reserve',
-                        'deficit',
-                        'past',
-                        'future',
-                        'no_budget',
-                      ]),
-                      expected_amount: zod.number(),
-                      expected_pct: zod
-                        .number()
-                        .describe(
-                          'Expected spending / total budget * 100, according to expected_basis (planned pace or historical blend).'
-                        ),
-                      actual_pct: zod.number().describe('Actual spending / total budget * 100.'),
-                      delta_pct: zod.number(),
-                      reserve_amount: zod.number(),
-                      deficit_amount: zod.number(),
-                      expected_basis: zod.enum(['planned', 'historical_blend']),
-                      historical_blend_weight: zod.number(),
-                      projected_month_end_amount: zod.union([zod.number(), zod.null()]).optional(),
-                      projected_remaining_spend: zod.number(),
-                      headroom_ratio: zod.union([zod.number(), zod.null()]).optional(),
-                      eta_date: zod.union([zod.iso.date(), zod.null()]).optional(),
-                      eta_status: zod.string(),
-                      eta_basis: zod.enum(['actual', 'historical', 'current_rate', 'none']),
-                      projection_method: zod.enum(['historical', 'current_rate']),
-                      historical_risk_pct: zod.union([zod.number(), zod.null()]).optional(),
-                      historical_risk_band: zod
-                        .union([zod.enum(['low', 'watch', 'high', 'critical']), zod.null()])
-                        .optional(),
-                      historical_sample_count: zod.number(),
-                      historical_expected_sample_count: zod.number(),
-                      historical_expected_required_sample_count: zod.number(),
-                      historical_required_sample_count: zod.number(),
-                      historical_effective_sample_count: zod.number(),
-                      historical_window_months: zod.number(),
-                      historical_projected_p25_amount: zod
-                        .union([zod.number(), zod.null()])
-                        .optional(),
-                      historical_projected_p50_amount: zod
-                        .union([zod.number(), zod.null()])
-                        .optional(),
-                      historical_projected_p75_amount: zod
-                        .union([zod.number(), zod.null()])
-                        .optional(),
-                      historical_eta_date: zod.union([zod.iso.date(), zod.null()]).optional(),
-                      historical_unavailable_reason: zod
-                        .union([zod.string(), zod.null()])
-                        .optional(),
-                    }),
-                    zod.null(),
-                  ])
-                  .optional(),
-                pending_amount: zod.union([zod.number(), zod.null()]).optional(),
-                committed_amount: zod.union([zod.number(), zod.null()]).optional(),
-                commitments_available: zod
-                  .boolean()
-                  .default(
-                    getBudgetPlanBudgetsPlanGetResponseOneCategoriesItemForecastOneCommitmentsAvailableDefault
-                  ),
-                fixed_spent_amount: zod.union([zod.number(), zod.null()]).optional(),
-                commitments: zod
-                  .array(
-                    zod.object({
-                      occurrence_key: zod.string(),
-                      due_date: zod.string(),
-                      amount: zod.number(),
-                      source: zod.enum(['subscription', 'installment']),
-                      business_tag: zod.union([zod.string(), zod.null()]).optional(),
-                    })
-                  )
-                  .optional(),
-                period_state: zod.enum(['current', 'past', 'future']),
-                status: zod.enum([
-                  'pending',
-                  'no_budget',
-                  'not_started',
-                  'period_complete',
-                  'within_budget',
-                  'budget_reached',
-                  'runs_out',
-                ]),
-                observed_day_count: zod
-                  .number()
-                  .min(
-                    getBudgetPlanBudgetsPlanGetResponseOneCategoriesItemForecastOneObservedDayCountMin
-                  ),
-                rate_sample_day_count: zod
-                  .number()
-                  .min(
-                    getBudgetPlanBudgetsPlanGetResponseOneCategoriesItemForecastOneRateSampleDayCountMin
-                  ),
-                daily_spend: zod.union([zod.array(zod.number()), zod.null()]),
-                cumulative_spend: zod.union([zod.array(zod.number()), zod.null()]),
-                projected_cumulative_spend: zod.array(zod.number()),
-                daily_rate: zod.union([zod.number(), zod.null()]),
-                even_daily_amount: zod.union([zod.number(), zod.null()]),
-                remaining_daily_amount: zod.union([zod.number(), zod.null()]),
-                projected_month_end_amount: zod.union([zod.number(), zod.null()]),
-                utilization_pct: zod.union([zod.number(), zod.null()]),
-                projected_utilization_pct: zod.union([zod.number(), zod.null()]),
-                pace_ratio: zod.union([zod.number(), zod.null()]),
-                exhaustion_day: zod.union([zod.number(), zod.null()]),
-                exhaustion_date: zod.union([zod.string(), zod.null()]),
-              }),
-              zod.null(),
-            ])
-            .optional(),
+            .object({
+              availability: zod.enum(['available', 'unavailable']),
+              unavailable_reason: zod.union([zod.string(), zod.null()]),
+              period_state: zod.enum(['current', 'past', 'future']),
+              projection_method: zod.enum([
+                'actual',
+                'historical',
+                'current_rate',
+                'mixed',
+                'none',
+              ]),
+              pace_status: zod.enum([
+                'on_pace',
+                'reserve',
+                'deficit',
+                'past',
+                'future',
+                'no_budget',
+              ]),
+              health: zod.enum([
+                'on_track',
+                'watch',
+                'at_risk',
+                'critical',
+                'exhausted',
+                'unknown',
+                'complete',
+                'no_budget',
+              ]),
+              eta_status: zod.enum([
+                'no_budget',
+                'period_complete',
+                'already_over_budget',
+                'unavailable',
+                'runs_out_before_month_end',
+                'lasts_until_month_end',
+              ]),
+              observed_day_count: zod.number(),
+              rate_sample_day_count: zod.number(),
+              commitments_available: zod.boolean(),
+              daily_points: zod.array(
+                zod.object({
+                  day: zod.number(),
+                  date: zod.iso.date(),
+                  actual_spend: zod.union([zod.number(), zod.null()]),
+                  actual_cumulative_spend: zod.union([zod.number(), zod.null()]),
+                  forecast_spend: zod.union([zod.number(), zod.null()]),
+                  forecast_cumulative_spend: zod.union([zod.number(), zod.null()]),
+                  utilization_pct: zod.union([zod.number(), zod.null()]),
+                  is_over_budget: zod.boolean(),
+                })
+              ),
+              period_day_count: zod.number(),
+              has_budget: zod.boolean(),
+              budget_exhausted: zod.boolean(),
+              actual_ratio: zod.union([zod.number(), zod.null()]),
+              expected_ratio: zod.union([zod.number(), zod.null()]),
+              projected_ratio: zod.union([zod.number(), zod.null()]),
+              observed_daily_average: zod.union([zod.number(), zod.null()]),
+              today_spend: zod.union([zod.number(), zod.null()]),
+              today_budget_ratio: zod.union([zod.number(), zod.null()]),
+              overspend_amount: zod.union([zod.number(), zod.null()]),
+              headroom_ratio: zod.union([zod.number(), zod.null()]),
+              pace_ratio: zod.union([zod.number(), zod.null()]),
+              exhaustion_day: zod.union([zod.number(), zod.null()]),
+              exhaustion_date: zod.union([zod.iso.date(), zod.null()]),
+              historical_sample_count: zod.number(),
+              historical_window_months: zod.number(),
+              historical_risk_band: zod.union([
+                zod.enum(['low', 'watch', 'high', 'critical']),
+                zod.null(),
+              ]),
+              historical_unavailable_reason: zod.union([zod.string(), zod.null()]),
+              spent: zod.union([zod.number(), zod.null()]),
+              pending_amount: zod.union([zod.number(), zod.null()]),
+              committed_amount: zod.union([zod.number(), zod.null()]),
+              daily_rate: zod.union([zod.number(), zod.null()]),
+              even_daily_amount: zod.union([zod.number(), zod.null()]),
+              daily_budget_amount: zod
+                .union([zod.number(), zod.null()])
+                .describe(
+                  'Remaining budget per day, including the cutoff day; zero after the period.'
+                ),
+              remaining_daily_amount: zod.union([zod.number(), zod.null()]),
+              projected_month_end_amount: zod.union([zod.number(), zod.null()]),
+              projected_remaining_spend: zod.union([zod.number(), zod.null()]),
+              expected_amount: zod.union([zod.number(), zod.null()]),
+              reserve_amount: zod.union([zod.number(), zod.null()]),
+              deficit_amount: zod.union([zod.number(), zod.null()]),
+              remaining_budget_after_forecast: zod.union([zod.number(), zod.null()]),
+              historical_projected_p25_amount: zod.union([zod.number(), zod.null()]),
+              historical_projected_p50_amount: zod.union([zod.number(), zod.null()]),
+              historical_projected_p75_amount: zod.union([zod.number(), zod.null()]),
+              actual_pct: zod.union([zod.number(), zod.null()]),
+              expected_pct: zod.union([zod.number(), zod.null()]),
+              delta_pct: zod.union([zod.number(), zod.null()]),
+              projected_utilization_pct: zod.union([zod.number(), zod.null()]),
+              historical_risk_pct: zod.union([zod.number(), zod.null()]),
+            })
+            .describe('The same backend calculation contract for total, category and tag scopes.'),
           allocation_stats: zod
             .union([
               zod
                 .object({
                   months: zod.array(zod.string()),
-                  calculation: zod.record(zod.string(), zod.unknown()),
                   mean_amount: zod
                     .number()
                     .describe('Mean complete-month spending in the reporting currency.'),
@@ -10633,6 +10562,7 @@ export const GetBudgetPlanBudgetsPlanGetResponse = zod.union([
                   p75_amount: zod.number(),
                   p90_amount: zod.number(),
                   p95_amount: zod.number(),
+                  sample_month_count: zod.number(),
                   active_months: zod.number(),
                   zero_months: zod.number(),
                 })
@@ -10679,150 +10609,111 @@ export const GetBudgetPlanBudgetsPlanGetResponse = zod.union([
           period_daily_budget_amount: zod.number(),
           daily_budget_amount: zod.number(),
           forecast: zod
-            .union([
-              zod.object({
-                method: zod.enum([
-                  'completed_day_average',
-                  'fixed_adjusted_current_rate',
-                  'current_rate',
-                  'historical',
-                ]),
-                pace: zod
-                  .union([
-                    zod.object({
-                      calculation: zod
-                        .union([zod.record(zod.string(), zod.unknown()), zod.null()])
-                        .optional(),
-                      health: zod
-                        .enum([
-                          'on_track',
-                          'watch',
-                          'at_risk',
-                          'critical',
-                          'exhausted',
-                          'unknown',
-                          'complete',
-                          'not_started',
-                          'no_budget',
-                        ])
-                        .default(
-                          getBudgetPlanBudgetsPlanGetResponseOneTagsItemForecastOnePaceOneHealthDefault
-                        ),
-                      status: zod.enum([
-                        'on_pace',
-                        'reserve',
-                        'deficit',
-                        'past',
-                        'future',
-                        'no_budget',
-                      ]),
-                      expected_amount: zod.number(),
-                      expected_pct: zod
-                        .number()
-                        .describe(
-                          'Expected spending / total budget * 100, according to expected_basis (planned pace or historical blend).'
-                        ),
-                      actual_pct: zod.number().describe('Actual spending / total budget * 100.'),
-                      delta_pct: zod.number(),
-                      reserve_amount: zod.number(),
-                      deficit_amount: zod.number(),
-                      expected_basis: zod.enum(['planned', 'historical_blend']),
-                      historical_blend_weight: zod.number(),
-                      projected_month_end_amount: zod.union([zod.number(), zod.null()]).optional(),
-                      projected_remaining_spend: zod.number(),
-                      headroom_ratio: zod.union([zod.number(), zod.null()]).optional(),
-                      eta_date: zod.union([zod.iso.date(), zod.null()]).optional(),
-                      eta_status: zod.string(),
-                      eta_basis: zod.enum(['actual', 'historical', 'current_rate', 'none']),
-                      projection_method: zod.enum(['historical', 'current_rate']),
-                      historical_risk_pct: zod.union([zod.number(), zod.null()]).optional(),
-                      historical_risk_band: zod
-                        .union([zod.enum(['low', 'watch', 'high', 'critical']), zod.null()])
-                        .optional(),
-                      historical_sample_count: zod.number(),
-                      historical_expected_sample_count: zod.number(),
-                      historical_expected_required_sample_count: zod.number(),
-                      historical_required_sample_count: zod.number(),
-                      historical_effective_sample_count: zod.number(),
-                      historical_window_months: zod.number(),
-                      historical_projected_p25_amount: zod
-                        .union([zod.number(), zod.null()])
-                        .optional(),
-                      historical_projected_p50_amount: zod
-                        .union([zod.number(), zod.null()])
-                        .optional(),
-                      historical_projected_p75_amount: zod
-                        .union([zod.number(), zod.null()])
-                        .optional(),
-                      historical_eta_date: zod.union([zod.iso.date(), zod.null()]).optional(),
-                      historical_unavailable_reason: zod
-                        .union([zod.string(), zod.null()])
-                        .optional(),
-                    }),
-                    zod.null(),
-                  ])
-                  .optional(),
-                pending_amount: zod.union([zod.number(), zod.null()]).optional(),
-                committed_amount: zod.union([zod.number(), zod.null()]).optional(),
-                commitments_available: zod
-                  .boolean()
-                  .default(
-                    getBudgetPlanBudgetsPlanGetResponseOneTagsItemForecastOneCommitmentsAvailableDefault
-                  ),
-                fixed_spent_amount: zod.union([zod.number(), zod.null()]).optional(),
-                commitments: zod
-                  .array(
-                    zod.object({
-                      occurrence_key: zod.string(),
-                      due_date: zod.string(),
-                      amount: zod.number(),
-                      source: zod.enum(['subscription', 'installment']),
-                      business_tag: zod.union([zod.string(), zod.null()]).optional(),
-                    })
-                  )
-                  .optional(),
-                period_state: zod.enum(['current', 'past', 'future']),
-                status: zod.enum([
-                  'pending',
-                  'no_budget',
-                  'not_started',
-                  'period_complete',
-                  'within_budget',
-                  'budget_reached',
-                  'runs_out',
-                ]),
-                observed_day_count: zod
-                  .number()
-                  .min(
-                    getBudgetPlanBudgetsPlanGetResponseOneTagsItemForecastOneObservedDayCountMin
-                  ),
-                rate_sample_day_count: zod
-                  .number()
-                  .min(
-                    getBudgetPlanBudgetsPlanGetResponseOneTagsItemForecastOneRateSampleDayCountMin
-                  ),
-                daily_spend: zod.union([zod.array(zod.number()), zod.null()]),
-                cumulative_spend: zod.union([zod.array(zod.number()), zod.null()]),
-                projected_cumulative_spend: zod.array(zod.number()),
-                daily_rate: zod.union([zod.number(), zod.null()]),
-                even_daily_amount: zod.union([zod.number(), zod.null()]),
-                remaining_daily_amount: zod.union([zod.number(), zod.null()]),
-                projected_month_end_amount: zod.union([zod.number(), zod.null()]),
-                utilization_pct: zod.union([zod.number(), zod.null()]),
-                projected_utilization_pct: zod.union([zod.number(), zod.null()]),
-                pace_ratio: zod.union([zod.number(), zod.null()]),
-                exhaustion_day: zod.union([zod.number(), zod.null()]),
-                exhaustion_date: zod.union([zod.string(), zod.null()]),
-              }),
-              zod.null(),
-            ])
-            .optional(),
+            .object({
+              availability: zod.enum(['available', 'unavailable']),
+              unavailable_reason: zod.union([zod.string(), zod.null()]),
+              period_state: zod.enum(['current', 'past', 'future']),
+              projection_method: zod.enum([
+                'actual',
+                'historical',
+                'current_rate',
+                'mixed',
+                'none',
+              ]),
+              pace_status: zod.enum([
+                'on_pace',
+                'reserve',
+                'deficit',
+                'past',
+                'future',
+                'no_budget',
+              ]),
+              health: zod.enum([
+                'on_track',
+                'watch',
+                'at_risk',
+                'critical',
+                'exhausted',
+                'unknown',
+                'complete',
+                'no_budget',
+              ]),
+              eta_status: zod.enum([
+                'no_budget',
+                'period_complete',
+                'already_over_budget',
+                'unavailable',
+                'runs_out_before_month_end',
+                'lasts_until_month_end',
+              ]),
+              observed_day_count: zod.number(),
+              rate_sample_day_count: zod.number(),
+              commitments_available: zod.boolean(),
+              daily_points: zod.array(
+                zod.object({
+                  day: zod.number(),
+                  date: zod.iso.date(),
+                  actual_spend: zod.union([zod.number(), zod.null()]),
+                  actual_cumulative_spend: zod.union([zod.number(), zod.null()]),
+                  forecast_spend: zod.union([zod.number(), zod.null()]),
+                  forecast_cumulative_spend: zod.union([zod.number(), zod.null()]),
+                  utilization_pct: zod.union([zod.number(), zod.null()]),
+                  is_over_budget: zod.boolean(),
+                })
+              ),
+              period_day_count: zod.number(),
+              has_budget: zod.boolean(),
+              budget_exhausted: zod.boolean(),
+              actual_ratio: zod.union([zod.number(), zod.null()]),
+              expected_ratio: zod.union([zod.number(), zod.null()]),
+              projected_ratio: zod.union([zod.number(), zod.null()]),
+              observed_daily_average: zod.union([zod.number(), zod.null()]),
+              today_spend: zod.union([zod.number(), zod.null()]),
+              today_budget_ratio: zod.union([zod.number(), zod.null()]),
+              overspend_amount: zod.union([zod.number(), zod.null()]),
+              headroom_ratio: zod.union([zod.number(), zod.null()]),
+              pace_ratio: zod.union([zod.number(), zod.null()]),
+              exhaustion_day: zod.union([zod.number(), zod.null()]),
+              exhaustion_date: zod.union([zod.iso.date(), zod.null()]),
+              historical_sample_count: zod.number(),
+              historical_window_months: zod.number(),
+              historical_risk_band: zod.union([
+                zod.enum(['low', 'watch', 'high', 'critical']),
+                zod.null(),
+              ]),
+              historical_unavailable_reason: zod.union([zod.string(), zod.null()]),
+              spent: zod.union([zod.number(), zod.null()]),
+              pending_amount: zod.union([zod.number(), zod.null()]),
+              committed_amount: zod.union([zod.number(), zod.null()]),
+              daily_rate: zod.union([zod.number(), zod.null()]),
+              even_daily_amount: zod.union([zod.number(), zod.null()]),
+              daily_budget_amount: zod
+                .union([zod.number(), zod.null()])
+                .describe(
+                  'Remaining budget per day, including the cutoff day; zero after the period.'
+                ),
+              remaining_daily_amount: zod.union([zod.number(), zod.null()]),
+              projected_month_end_amount: zod.union([zod.number(), zod.null()]),
+              projected_remaining_spend: zod.union([zod.number(), zod.null()]),
+              expected_amount: zod.union([zod.number(), zod.null()]),
+              reserve_amount: zod.union([zod.number(), zod.null()]),
+              deficit_amount: zod.union([zod.number(), zod.null()]),
+              remaining_budget_after_forecast: zod.union([zod.number(), zod.null()]),
+              historical_projected_p25_amount: zod.union([zod.number(), zod.null()]),
+              historical_projected_p50_amount: zod.union([zod.number(), zod.null()]),
+              historical_projected_p75_amount: zod.union([zod.number(), zod.null()]),
+              actual_pct: zod.union([zod.number(), zod.null()]),
+              expected_pct: zod.union([zod.number(), zod.null()]),
+              delta_pct: zod.union([zod.number(), zod.null()]),
+              projected_utilization_pct: zod.union([zod.number(), zod.null()]),
+              historical_risk_pct: zod.union([zod.number(), zod.null()]),
+            })
+            .describe('The same backend calculation contract for total, category and tag scopes.'),
           allocation_stats: zod
             .union([
               zod
                 .object({
                   months: zod.array(zod.string()),
-                  calculation: zod.record(zod.string(), zod.unknown()),
                   mean_amount: zod
                     .number()
                     .describe('Mean complete-month spending in the reporting currency.'),
@@ -10837,6 +10728,7 @@ export const GetBudgetPlanBudgetsPlanGetResponse = zod.union([
                   p75_amount: zod.number(),
                   p90_amount: zod.number(),
                   p95_amount: zod.number(),
+                  sample_month_count: zod.number(),
                   active_months: zod.number(),
                   zero_months: zod.number(),
                 })
@@ -10972,20 +10864,6 @@ export const saveBudgetPlanBudgetsPlanPutResponseEffectiveMonthRegExp = new RegE
   '^\\d{4}-(0[1-9]|1[0-2])$'
 )
 export const saveBudgetPlanBudgetsPlanPutResponsePeriodMonthCountDefault = 1
-export const saveBudgetPlanBudgetsPlanPutResponsePaceHealthDefault = `unknown`
-export const saveBudgetPlanBudgetsPlanPutResponseProgressOneObservedDayCountMin = 0
-
-export const saveBudgetPlanBudgetsPlanPutResponseCategoriesItemForecastOnePaceOneHealthDefault = `unknown`
-export const saveBudgetPlanBudgetsPlanPutResponseCategoriesItemForecastOneCommitmentsAvailableDefault = false
-export const saveBudgetPlanBudgetsPlanPutResponseCategoriesItemForecastOneObservedDayCountMin = 0
-
-export const saveBudgetPlanBudgetsPlanPutResponseCategoriesItemForecastOneRateSampleDayCountMin = 0
-
-export const saveBudgetPlanBudgetsPlanPutResponseTagsItemForecastOnePaceOneHealthDefault = `unknown`
-export const saveBudgetPlanBudgetsPlanPutResponseTagsItemForecastOneCommitmentsAvailableDefault = false
-export const saveBudgetPlanBudgetsPlanPutResponseTagsItemForecastOneObservedDayCountMin = 0
-
-export const saveBudgetPlanBudgetsPlanPutResponseTagsItemForecastOneRateSampleDayCountMin = 0
 
 export const SaveBudgetPlanBudgetsPlanPutResponse = zod
   .object({
@@ -11027,6 +10905,8 @@ export const SaveBudgetPlanBudgetsPlanPutResponse = zod
     currency: zod.string(),
     allocated_amount: zod.number(),
     tag_allocated_amount: zod.number(),
+    tag_unallocated_amount: zod.number(),
+    tag_unallocated_pct: zod.number(),
     unallocated_amount: zod.number(),
     spent: zod.number(),
     remaining: zod.number(),
@@ -11045,10 +10925,14 @@ export const SaveBudgetPlanBudgetsPlanPutResponse = zod
     remaining_day_count: zod.number(),
     period_daily_budget_amount: zod.number(),
     daily_budget_amount: zod.number(),
-    pace: zod.object({
-      calculation: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]).optional(),
-      health: zod
-        .enum([
+    forecast: zod
+      .object({
+        availability: zod.enum(['available', 'unavailable']),
+        unavailable_reason: zod.union([zod.string(), zod.null()]),
+        period_state: zod.enum(['current', 'past', 'future']),
+        projection_method: zod.enum(['actual', 'historical', 'current_rate', 'mixed', 'none']),
+        pace_status: zod.enum(['on_pace', 'reserve', 'deficit', 'past', 'future', 'no_budget']),
+        health: zod.enum([
           'on_track',
           'watch',
           'at_risk',
@@ -11056,63 +10940,163 @@ export const SaveBudgetPlanBudgetsPlanPutResponse = zod
           'exhausted',
           'unknown',
           'complete',
-          'not_started',
           'no_budget',
-        ])
-        .default(saveBudgetPlanBudgetsPlanPutResponsePaceHealthDefault),
-      status: zod.enum(['on_pace', 'reserve', 'deficit', 'past', 'future', 'no_budget']),
-      expected_amount: zod.number(),
-      expected_pct: zod
-        .number()
-        .describe(
-          'Expected spending / total budget * 100, according to expected_basis (planned pace or historical blend).'
-        ),
-      actual_pct: zod.number().describe('Actual spending / total budget * 100.'),
-      delta_pct: zod.number(),
-      reserve_amount: zod.number(),
-      deficit_amount: zod.number(),
-      expected_basis: zod.enum(['planned', 'historical_blend']),
-      historical_blend_weight: zod.number(),
-      projected_month_end_amount: zod.union([zod.number(), zod.null()]).optional(),
-      projected_remaining_spend: zod.number(),
-      headroom_ratio: zod.union([zod.number(), zod.null()]).optional(),
-      eta_date: zod.union([zod.iso.date(), zod.null()]).optional(),
-      eta_status: zod.string(),
-      eta_basis: zod.enum(['actual', 'historical', 'current_rate', 'none']),
-      projection_method: zod.enum(['historical', 'current_rate']),
-      historical_risk_pct: zod.union([zod.number(), zod.null()]).optional(),
-      historical_risk_band: zod
-        .union([zod.enum(['low', 'watch', 'high', 'critical']), zod.null()])
-        .optional(),
-      historical_sample_count: zod.number(),
-      historical_expected_sample_count: zod.number(),
-      historical_expected_required_sample_count: zod.number(),
-      historical_required_sample_count: zod.number(),
-      historical_effective_sample_count: zod.number(),
-      historical_window_months: zod.number(),
-      historical_projected_p25_amount: zod.union([zod.number(), zod.null()]).optional(),
-      historical_projected_p50_amount: zod.union([zod.number(), zod.null()]).optional(),
-      historical_projected_p75_amount: zod.union([zod.number(), zod.null()]).optional(),
-      historical_eta_date: zod.union([zod.iso.date(), zod.null()]).optional(),
-      historical_unavailable_reason: zod.union([zod.string(), zod.null()]).optional(),
-    }),
-    progress: zod
-      .union([
-        zod
-          .object({
-            observed_day_count: zod
-              .number()
-              .min(saveBudgetPlanBudgetsPlanPutResponseProgressOneObservedDayCountMin),
-            daily_spend: zod.union([zod.array(zod.number()), zod.null()]),
-            cumulative_spend: zod.union([zod.array(zod.number()), zod.null()]),
-            projected_cumulative_spend: zod.array(zod.number()),
-            exhaustion_day: zod.union([zod.number(), zod.null()]),
-            exhaustion_date: zod.union([zod.string(), zod.null()]),
+        ]),
+        eta_status: zod.enum([
+          'no_budget',
+          'period_complete',
+          'already_over_budget',
+          'unavailable',
+          'runs_out_before_month_end',
+          'lasts_until_month_end',
+        ]),
+        observed_day_count: zod.number(),
+        rate_sample_day_count: zod.number(),
+        commitments_available: zod.boolean(),
+        daily_points: zod.array(
+          zod.object({
+            day: zod.number(),
+            date: zod.iso.date(),
+            actual_spend: zod.union([zod.number(), zod.null()]),
+            actual_cumulative_spend: zod.union([zod.number(), zod.null()]),
+            forecast_spend: zod.union([zod.number(), zod.null()]),
+            forecast_cumulative_spend: zod.union([zod.number(), zod.null()]),
+            utilization_pct: zod.union([zod.number(), zod.null()]),
+            is_over_budget: zod.boolean(),
           })
-          .describe('Total-plan actuals and the canonical forecast path and crossing date.'),
-        zod.null(),
-      ])
-      .optional(),
+        ),
+        period_day_count: zod.number(),
+        has_budget: zod.boolean(),
+        budget_exhausted: zod.boolean(),
+        actual_ratio: zod.union([zod.number(), zod.null()]),
+        expected_ratio: zod.union([zod.number(), zod.null()]),
+        projected_ratio: zod.union([zod.number(), zod.null()]),
+        observed_daily_average: zod.union([zod.number(), zod.null()]),
+        today_spend: zod.union([zod.number(), zod.null()]),
+        today_budget_ratio: zod.union([zod.number(), zod.null()]),
+        overspend_amount: zod.union([zod.number(), zod.null()]),
+        headroom_ratio: zod.union([zod.number(), zod.null()]),
+        pace_ratio: zod.union([zod.number(), zod.null()]),
+        exhaustion_day: zod.union([zod.number(), zod.null()]),
+        exhaustion_date: zod.union([zod.iso.date(), zod.null()]),
+        historical_sample_count: zod.number(),
+        historical_window_months: zod.number(),
+        historical_risk_band: zod.union([
+          zod.enum(['low', 'watch', 'high', 'critical']),
+          zod.null(),
+        ]),
+        historical_unavailable_reason: zod.union([zod.string(), zod.null()]),
+        spent: zod.union([zod.number(), zod.null()]),
+        pending_amount: zod.union([zod.number(), zod.null()]),
+        committed_amount: zod.union([zod.number(), zod.null()]),
+        daily_rate: zod.union([zod.number(), zod.null()]),
+        even_daily_amount: zod.union([zod.number(), zod.null()]),
+        daily_budget_amount: zod
+          .union([zod.number(), zod.null()])
+          .describe('Remaining budget per day, including the cutoff day; zero after the period.'),
+        remaining_daily_amount: zod.union([zod.number(), zod.null()]),
+        projected_month_end_amount: zod.union([zod.number(), zod.null()]),
+        projected_remaining_spend: zod.union([zod.number(), zod.null()]),
+        expected_amount: zod.union([zod.number(), zod.null()]),
+        reserve_amount: zod.union([zod.number(), zod.null()]),
+        deficit_amount: zod.union([zod.number(), zod.null()]),
+        remaining_budget_after_forecast: zod.union([zod.number(), zod.null()]),
+        historical_projected_p25_amount: zod.union([zod.number(), zod.null()]),
+        historical_projected_p50_amount: zod.union([zod.number(), zod.null()]),
+        historical_projected_p75_amount: zod.union([zod.number(), zod.null()]),
+        actual_pct: zod.union([zod.number(), zod.null()]),
+        expected_pct: zod.union([zod.number(), zod.null()]),
+        delta_pct: zod.union([zod.number(), zod.null()]),
+        projected_utilization_pct: zod.union([zod.number(), zod.null()]),
+        historical_risk_pct: zod.union([zod.number(), zod.null()]),
+      })
+      .describe('The same backend calculation contract for total, category and tag scopes.'),
+    other_spending_forecast: zod
+      .object({
+        availability: zod.enum(['available', 'unavailable']),
+        unavailable_reason: zod.union([zod.string(), zod.null()]),
+        period_state: zod.enum(['current', 'past', 'future']),
+        projection_method: zod.enum(['actual', 'historical', 'current_rate', 'mixed', 'none']),
+        pace_status: zod.enum(['on_pace', 'reserve', 'deficit', 'past', 'future', 'no_budget']),
+        health: zod.enum([
+          'on_track',
+          'watch',
+          'at_risk',
+          'critical',
+          'exhausted',
+          'unknown',
+          'complete',
+          'no_budget',
+        ]),
+        eta_status: zod.enum([
+          'no_budget',
+          'period_complete',
+          'already_over_budget',
+          'unavailable',
+          'runs_out_before_month_end',
+          'lasts_until_month_end',
+        ]),
+        observed_day_count: zod.number(),
+        rate_sample_day_count: zod.number(),
+        commitments_available: zod.boolean(),
+        daily_points: zod.array(
+          zod.object({
+            day: zod.number(),
+            date: zod.iso.date(),
+            actual_spend: zod.union([zod.number(), zod.null()]),
+            actual_cumulative_spend: zod.union([zod.number(), zod.null()]),
+            forecast_spend: zod.union([zod.number(), zod.null()]),
+            forecast_cumulative_spend: zod.union([zod.number(), zod.null()]),
+            utilization_pct: zod.union([zod.number(), zod.null()]),
+            is_over_budget: zod.boolean(),
+          })
+        ),
+        period_day_count: zod.number(),
+        has_budget: zod.boolean(),
+        budget_exhausted: zod.boolean(),
+        actual_ratio: zod.union([zod.number(), zod.null()]),
+        expected_ratio: zod.union([zod.number(), zod.null()]),
+        projected_ratio: zod.union([zod.number(), zod.null()]),
+        observed_daily_average: zod.union([zod.number(), zod.null()]),
+        today_spend: zod.union([zod.number(), zod.null()]),
+        today_budget_ratio: zod.union([zod.number(), zod.null()]),
+        overspend_amount: zod.union([zod.number(), zod.null()]),
+        headroom_ratio: zod.union([zod.number(), zod.null()]),
+        pace_ratio: zod.union([zod.number(), zod.null()]),
+        exhaustion_day: zod.union([zod.number(), zod.null()]),
+        exhaustion_date: zod.union([zod.iso.date(), zod.null()]),
+        historical_sample_count: zod.number(),
+        historical_window_months: zod.number(),
+        historical_risk_band: zod.union([
+          zod.enum(['low', 'watch', 'high', 'critical']),
+          zod.null(),
+        ]),
+        historical_unavailable_reason: zod.union([zod.string(), zod.null()]),
+        spent: zod.union([zod.number(), zod.null()]),
+        pending_amount: zod.union([zod.number(), zod.null()]),
+        committed_amount: zod.union([zod.number(), zod.null()]),
+        daily_rate: zod.union([zod.number(), zod.null()]),
+        even_daily_amount: zod.union([zod.number(), zod.null()]),
+        daily_budget_amount: zod
+          .union([zod.number(), zod.null()])
+          .describe('Remaining budget per day, including the cutoff day; zero after the period.'),
+        remaining_daily_amount: zod.union([zod.number(), zod.null()]),
+        projected_month_end_amount: zod.union([zod.number(), zod.null()]),
+        projected_remaining_spend: zod.union([zod.number(), zod.null()]),
+        expected_amount: zod.union([zod.number(), zod.null()]),
+        reserve_amount: zod.union([zod.number(), zod.null()]),
+        deficit_amount: zod.union([zod.number(), zod.null()]),
+        remaining_budget_after_forecast: zod.union([zod.number(), zod.null()]),
+        historical_projected_p25_amount: zod.union([zod.number(), zod.null()]),
+        historical_projected_p50_amount: zod.union([zod.number(), zod.null()]),
+        historical_projected_p75_amount: zod.union([zod.number(), zod.null()]),
+        actual_pct: zod.union([zod.number(), zod.null()]),
+        expected_pct: zod.union([zod.number(), zod.null()]),
+        delta_pct: zod.union([zod.number(), zod.null()]),
+        projected_utilization_pct: zod.union([zod.number(), zod.null()]),
+        historical_risk_pct: zod.union([zod.number(), zod.null()]),
+      })
+      .describe('The same backend calculation contract for total, category and tag scopes.'),
     categories: zod.array(
       zod.object({
         category_id: zod.string(),
@@ -11131,148 +11115,98 @@ export const SaveBudgetPlanBudgetsPlanPutResponse = zod
         period_daily_budget_amount: zod.number(),
         daily_budget_amount: zod.number(),
         forecast: zod
-          .union([
-            zod.object({
-              method: zod.enum([
-                'completed_day_average',
-                'fixed_adjusted_current_rate',
-                'current_rate',
-                'historical',
-              ]),
-              pace: zod
-                .union([
-                  zod.object({
-                    calculation: zod
-                      .union([zod.record(zod.string(), zod.unknown()), zod.null()])
-                      .optional(),
-                    health: zod
-                      .enum([
-                        'on_track',
-                        'watch',
-                        'at_risk',
-                        'critical',
-                        'exhausted',
-                        'unknown',
-                        'complete',
-                        'not_started',
-                        'no_budget',
-                      ])
-                      .default(
-                        saveBudgetPlanBudgetsPlanPutResponseCategoriesItemForecastOnePaceOneHealthDefault
-                      ),
-                    status: zod.enum([
-                      'on_pace',
-                      'reserve',
-                      'deficit',
-                      'past',
-                      'future',
-                      'no_budget',
-                    ]),
-                    expected_amount: zod.number(),
-                    expected_pct: zod
-                      .number()
-                      .describe(
-                        'Expected spending / total budget * 100, according to expected_basis (planned pace or historical blend).'
-                      ),
-                    actual_pct: zod.number().describe('Actual spending / total budget * 100.'),
-                    delta_pct: zod.number(),
-                    reserve_amount: zod.number(),
-                    deficit_amount: zod.number(),
-                    expected_basis: zod.enum(['planned', 'historical_blend']),
-                    historical_blend_weight: zod.number(),
-                    projected_month_end_amount: zod.union([zod.number(), zod.null()]).optional(),
-                    projected_remaining_spend: zod.number(),
-                    headroom_ratio: zod.union([zod.number(), zod.null()]).optional(),
-                    eta_date: zod.union([zod.iso.date(), zod.null()]).optional(),
-                    eta_status: zod.string(),
-                    eta_basis: zod.enum(['actual', 'historical', 'current_rate', 'none']),
-                    projection_method: zod.enum(['historical', 'current_rate']),
-                    historical_risk_pct: zod.union([zod.number(), zod.null()]).optional(),
-                    historical_risk_band: zod
-                      .union([zod.enum(['low', 'watch', 'high', 'critical']), zod.null()])
-                      .optional(),
-                    historical_sample_count: zod.number(),
-                    historical_expected_sample_count: zod.number(),
-                    historical_expected_required_sample_count: zod.number(),
-                    historical_required_sample_count: zod.number(),
-                    historical_effective_sample_count: zod.number(),
-                    historical_window_months: zod.number(),
-                    historical_projected_p25_amount: zod
-                      .union([zod.number(), zod.null()])
-                      .optional(),
-                    historical_projected_p50_amount: zod
-                      .union([zod.number(), zod.null()])
-                      .optional(),
-                    historical_projected_p75_amount: zod
-                      .union([zod.number(), zod.null()])
-                      .optional(),
-                    historical_eta_date: zod.union([zod.iso.date(), zod.null()]).optional(),
-                    historical_unavailable_reason: zod.union([zod.string(), zod.null()]).optional(),
-                  }),
-                  zod.null(),
-                ])
-                .optional(),
-              pending_amount: zod.union([zod.number(), zod.null()]).optional(),
-              committed_amount: zod.union([zod.number(), zod.null()]).optional(),
-              commitments_available: zod
-                .boolean()
-                .default(
-                  saveBudgetPlanBudgetsPlanPutResponseCategoriesItemForecastOneCommitmentsAvailableDefault
-                ),
-              fixed_spent_amount: zod.union([zod.number(), zod.null()]).optional(),
-              commitments: zod
-                .array(
-                  zod.object({
-                    occurrence_key: zod.string(),
-                    due_date: zod.string(),
-                    amount: zod.number(),
-                    source: zod.enum(['subscription', 'installment']),
-                    business_tag: zod.union([zod.string(), zod.null()]).optional(),
-                  })
-                )
-                .optional(),
-              period_state: zod.enum(['current', 'past', 'future']),
-              status: zod.enum([
-                'pending',
-                'no_budget',
-                'not_started',
-                'period_complete',
-                'within_budget',
-                'budget_reached',
-                'runs_out',
-              ]),
-              observed_day_count: zod
-                .number()
-                .min(
-                  saveBudgetPlanBudgetsPlanPutResponseCategoriesItemForecastOneObservedDayCountMin
-                ),
-              rate_sample_day_count: zod
-                .number()
-                .min(
-                  saveBudgetPlanBudgetsPlanPutResponseCategoriesItemForecastOneRateSampleDayCountMin
-                ),
-              daily_spend: zod.union([zod.array(zod.number()), zod.null()]),
-              cumulative_spend: zod.union([zod.array(zod.number()), zod.null()]),
-              projected_cumulative_spend: zod.array(zod.number()),
-              daily_rate: zod.union([zod.number(), zod.null()]),
-              even_daily_amount: zod.union([zod.number(), zod.null()]),
-              remaining_daily_amount: zod.union([zod.number(), zod.null()]),
-              projected_month_end_amount: zod.union([zod.number(), zod.null()]),
-              utilization_pct: zod.union([zod.number(), zod.null()]),
-              projected_utilization_pct: zod.union([zod.number(), zod.null()]),
-              pace_ratio: zod.union([zod.number(), zod.null()]),
-              exhaustion_day: zod.union([zod.number(), zod.null()]),
-              exhaustion_date: zod.union([zod.string(), zod.null()]),
-            }),
-            zod.null(),
-          ])
-          .optional(),
+          .object({
+            availability: zod.enum(['available', 'unavailable']),
+            unavailable_reason: zod.union([zod.string(), zod.null()]),
+            period_state: zod.enum(['current', 'past', 'future']),
+            projection_method: zod.enum(['actual', 'historical', 'current_rate', 'mixed', 'none']),
+            pace_status: zod.enum(['on_pace', 'reserve', 'deficit', 'past', 'future', 'no_budget']),
+            health: zod.enum([
+              'on_track',
+              'watch',
+              'at_risk',
+              'critical',
+              'exhausted',
+              'unknown',
+              'complete',
+              'no_budget',
+            ]),
+            eta_status: zod.enum([
+              'no_budget',
+              'period_complete',
+              'already_over_budget',
+              'unavailable',
+              'runs_out_before_month_end',
+              'lasts_until_month_end',
+            ]),
+            observed_day_count: zod.number(),
+            rate_sample_day_count: zod.number(),
+            commitments_available: zod.boolean(),
+            daily_points: zod.array(
+              zod.object({
+                day: zod.number(),
+                date: zod.iso.date(),
+                actual_spend: zod.union([zod.number(), zod.null()]),
+                actual_cumulative_spend: zod.union([zod.number(), zod.null()]),
+                forecast_spend: zod.union([zod.number(), zod.null()]),
+                forecast_cumulative_spend: zod.union([zod.number(), zod.null()]),
+                utilization_pct: zod.union([zod.number(), zod.null()]),
+                is_over_budget: zod.boolean(),
+              })
+            ),
+            period_day_count: zod.number(),
+            has_budget: zod.boolean(),
+            budget_exhausted: zod.boolean(),
+            actual_ratio: zod.union([zod.number(), zod.null()]),
+            expected_ratio: zod.union([zod.number(), zod.null()]),
+            projected_ratio: zod.union([zod.number(), zod.null()]),
+            observed_daily_average: zod.union([zod.number(), zod.null()]),
+            today_spend: zod.union([zod.number(), zod.null()]),
+            today_budget_ratio: zod.union([zod.number(), zod.null()]),
+            overspend_amount: zod.union([zod.number(), zod.null()]),
+            headroom_ratio: zod.union([zod.number(), zod.null()]),
+            pace_ratio: zod.union([zod.number(), zod.null()]),
+            exhaustion_day: zod.union([zod.number(), zod.null()]),
+            exhaustion_date: zod.union([zod.iso.date(), zod.null()]),
+            historical_sample_count: zod.number(),
+            historical_window_months: zod.number(),
+            historical_risk_band: zod.union([
+              zod.enum(['low', 'watch', 'high', 'critical']),
+              zod.null(),
+            ]),
+            historical_unavailable_reason: zod.union([zod.string(), zod.null()]),
+            spent: zod.union([zod.number(), zod.null()]),
+            pending_amount: zod.union([zod.number(), zod.null()]),
+            committed_amount: zod.union([zod.number(), zod.null()]),
+            daily_rate: zod.union([zod.number(), zod.null()]),
+            even_daily_amount: zod.union([zod.number(), zod.null()]),
+            daily_budget_amount: zod
+              .union([zod.number(), zod.null()])
+              .describe(
+                'Remaining budget per day, including the cutoff day; zero after the period.'
+              ),
+            remaining_daily_amount: zod.union([zod.number(), zod.null()]),
+            projected_month_end_amount: zod.union([zod.number(), zod.null()]),
+            projected_remaining_spend: zod.union([zod.number(), zod.null()]),
+            expected_amount: zod.union([zod.number(), zod.null()]),
+            reserve_amount: zod.union([zod.number(), zod.null()]),
+            deficit_amount: zod.union([zod.number(), zod.null()]),
+            remaining_budget_after_forecast: zod.union([zod.number(), zod.null()]),
+            historical_projected_p25_amount: zod.union([zod.number(), zod.null()]),
+            historical_projected_p50_amount: zod.union([zod.number(), zod.null()]),
+            historical_projected_p75_amount: zod.union([zod.number(), zod.null()]),
+            actual_pct: zod.union([zod.number(), zod.null()]),
+            expected_pct: zod.union([zod.number(), zod.null()]),
+            delta_pct: zod.union([zod.number(), zod.null()]),
+            projected_utilization_pct: zod.union([zod.number(), zod.null()]),
+            historical_risk_pct: zod.union([zod.number(), zod.null()]),
+          })
+          .describe('The same backend calculation contract for total, category and tag scopes.'),
         allocation_stats: zod
           .union([
             zod
               .object({
                 months: zod.array(zod.string()),
-                calculation: zod.record(zod.string(), zod.unknown()),
                 mean_amount: zod
                   .number()
                   .describe('Mean complete-month spending in the reporting currency.'),
@@ -11287,6 +11221,7 @@ export const SaveBudgetPlanBudgetsPlanPutResponse = zod
                 p75_amount: zod.number(),
                 p90_amount: zod.number(),
                 p95_amount: zod.number(),
+                sample_month_count: zod.number(),
                 active_months: zod.number(),
                 zero_months: zod.number(),
               })
@@ -11333,144 +11268,98 @@ export const SaveBudgetPlanBudgetsPlanPutResponse = zod
         period_daily_budget_amount: zod.number(),
         daily_budget_amount: zod.number(),
         forecast: zod
-          .union([
-            zod.object({
-              method: zod.enum([
-                'completed_day_average',
-                'fixed_adjusted_current_rate',
-                'current_rate',
-                'historical',
-              ]),
-              pace: zod
-                .union([
-                  zod.object({
-                    calculation: zod
-                      .union([zod.record(zod.string(), zod.unknown()), zod.null()])
-                      .optional(),
-                    health: zod
-                      .enum([
-                        'on_track',
-                        'watch',
-                        'at_risk',
-                        'critical',
-                        'exhausted',
-                        'unknown',
-                        'complete',
-                        'not_started',
-                        'no_budget',
-                      ])
-                      .default(
-                        saveBudgetPlanBudgetsPlanPutResponseTagsItemForecastOnePaceOneHealthDefault
-                      ),
-                    status: zod.enum([
-                      'on_pace',
-                      'reserve',
-                      'deficit',
-                      'past',
-                      'future',
-                      'no_budget',
-                    ]),
-                    expected_amount: zod.number(),
-                    expected_pct: zod
-                      .number()
-                      .describe(
-                        'Expected spending / total budget * 100, according to expected_basis (planned pace or historical blend).'
-                      ),
-                    actual_pct: zod.number().describe('Actual spending / total budget * 100.'),
-                    delta_pct: zod.number(),
-                    reserve_amount: zod.number(),
-                    deficit_amount: zod.number(),
-                    expected_basis: zod.enum(['planned', 'historical_blend']),
-                    historical_blend_weight: zod.number(),
-                    projected_month_end_amount: zod.union([zod.number(), zod.null()]).optional(),
-                    projected_remaining_spend: zod.number(),
-                    headroom_ratio: zod.union([zod.number(), zod.null()]).optional(),
-                    eta_date: zod.union([zod.iso.date(), zod.null()]).optional(),
-                    eta_status: zod.string(),
-                    eta_basis: zod.enum(['actual', 'historical', 'current_rate', 'none']),
-                    projection_method: zod.enum(['historical', 'current_rate']),
-                    historical_risk_pct: zod.union([zod.number(), zod.null()]).optional(),
-                    historical_risk_band: zod
-                      .union([zod.enum(['low', 'watch', 'high', 'critical']), zod.null()])
-                      .optional(),
-                    historical_sample_count: zod.number(),
-                    historical_expected_sample_count: zod.number(),
-                    historical_expected_required_sample_count: zod.number(),
-                    historical_required_sample_count: zod.number(),
-                    historical_effective_sample_count: zod.number(),
-                    historical_window_months: zod.number(),
-                    historical_projected_p25_amount: zod
-                      .union([zod.number(), zod.null()])
-                      .optional(),
-                    historical_projected_p50_amount: zod
-                      .union([zod.number(), zod.null()])
-                      .optional(),
-                    historical_projected_p75_amount: zod
-                      .union([zod.number(), zod.null()])
-                      .optional(),
-                    historical_eta_date: zod.union([zod.iso.date(), zod.null()]).optional(),
-                    historical_unavailable_reason: zod.union([zod.string(), zod.null()]).optional(),
-                  }),
-                  zod.null(),
-                ])
-                .optional(),
-              pending_amount: zod.union([zod.number(), zod.null()]).optional(),
-              committed_amount: zod.union([zod.number(), zod.null()]).optional(),
-              commitments_available: zod
-                .boolean()
-                .default(
-                  saveBudgetPlanBudgetsPlanPutResponseTagsItemForecastOneCommitmentsAvailableDefault
-                ),
-              fixed_spent_amount: zod.union([zod.number(), zod.null()]).optional(),
-              commitments: zod
-                .array(
-                  zod.object({
-                    occurrence_key: zod.string(),
-                    due_date: zod.string(),
-                    amount: zod.number(),
-                    source: zod.enum(['subscription', 'installment']),
-                    business_tag: zod.union([zod.string(), zod.null()]).optional(),
-                  })
-                )
-                .optional(),
-              period_state: zod.enum(['current', 'past', 'future']),
-              status: zod.enum([
-                'pending',
-                'no_budget',
-                'not_started',
-                'period_complete',
-                'within_budget',
-                'budget_reached',
-                'runs_out',
-              ]),
-              observed_day_count: zod
-                .number()
-                .min(saveBudgetPlanBudgetsPlanPutResponseTagsItemForecastOneObservedDayCountMin),
-              rate_sample_day_count: zod
-                .number()
-                .min(saveBudgetPlanBudgetsPlanPutResponseTagsItemForecastOneRateSampleDayCountMin),
-              daily_spend: zod.union([zod.array(zod.number()), zod.null()]),
-              cumulative_spend: zod.union([zod.array(zod.number()), zod.null()]),
-              projected_cumulative_spend: zod.array(zod.number()),
-              daily_rate: zod.union([zod.number(), zod.null()]),
-              even_daily_amount: zod.union([zod.number(), zod.null()]),
-              remaining_daily_amount: zod.union([zod.number(), zod.null()]),
-              projected_month_end_amount: zod.union([zod.number(), zod.null()]),
-              utilization_pct: zod.union([zod.number(), zod.null()]),
-              projected_utilization_pct: zod.union([zod.number(), zod.null()]),
-              pace_ratio: zod.union([zod.number(), zod.null()]),
-              exhaustion_day: zod.union([zod.number(), zod.null()]),
-              exhaustion_date: zod.union([zod.string(), zod.null()]),
-            }),
-            zod.null(),
-          ])
-          .optional(),
+          .object({
+            availability: zod.enum(['available', 'unavailable']),
+            unavailable_reason: zod.union([zod.string(), zod.null()]),
+            period_state: zod.enum(['current', 'past', 'future']),
+            projection_method: zod.enum(['actual', 'historical', 'current_rate', 'mixed', 'none']),
+            pace_status: zod.enum(['on_pace', 'reserve', 'deficit', 'past', 'future', 'no_budget']),
+            health: zod.enum([
+              'on_track',
+              'watch',
+              'at_risk',
+              'critical',
+              'exhausted',
+              'unknown',
+              'complete',
+              'no_budget',
+            ]),
+            eta_status: zod.enum([
+              'no_budget',
+              'period_complete',
+              'already_over_budget',
+              'unavailable',
+              'runs_out_before_month_end',
+              'lasts_until_month_end',
+            ]),
+            observed_day_count: zod.number(),
+            rate_sample_day_count: zod.number(),
+            commitments_available: zod.boolean(),
+            daily_points: zod.array(
+              zod.object({
+                day: zod.number(),
+                date: zod.iso.date(),
+                actual_spend: zod.union([zod.number(), zod.null()]),
+                actual_cumulative_spend: zod.union([zod.number(), zod.null()]),
+                forecast_spend: zod.union([zod.number(), zod.null()]),
+                forecast_cumulative_spend: zod.union([zod.number(), zod.null()]),
+                utilization_pct: zod.union([zod.number(), zod.null()]),
+                is_over_budget: zod.boolean(),
+              })
+            ),
+            period_day_count: zod.number(),
+            has_budget: zod.boolean(),
+            budget_exhausted: zod.boolean(),
+            actual_ratio: zod.union([zod.number(), zod.null()]),
+            expected_ratio: zod.union([zod.number(), zod.null()]),
+            projected_ratio: zod.union([zod.number(), zod.null()]),
+            observed_daily_average: zod.union([zod.number(), zod.null()]),
+            today_spend: zod.union([zod.number(), zod.null()]),
+            today_budget_ratio: zod.union([zod.number(), zod.null()]),
+            overspend_amount: zod.union([zod.number(), zod.null()]),
+            headroom_ratio: zod.union([zod.number(), zod.null()]),
+            pace_ratio: zod.union([zod.number(), zod.null()]),
+            exhaustion_day: zod.union([zod.number(), zod.null()]),
+            exhaustion_date: zod.union([zod.iso.date(), zod.null()]),
+            historical_sample_count: zod.number(),
+            historical_window_months: zod.number(),
+            historical_risk_band: zod.union([
+              zod.enum(['low', 'watch', 'high', 'critical']),
+              zod.null(),
+            ]),
+            historical_unavailable_reason: zod.union([zod.string(), zod.null()]),
+            spent: zod.union([zod.number(), zod.null()]),
+            pending_amount: zod.union([zod.number(), zod.null()]),
+            committed_amount: zod.union([zod.number(), zod.null()]),
+            daily_rate: zod.union([zod.number(), zod.null()]),
+            even_daily_amount: zod.union([zod.number(), zod.null()]),
+            daily_budget_amount: zod
+              .union([zod.number(), zod.null()])
+              .describe(
+                'Remaining budget per day, including the cutoff day; zero after the period.'
+              ),
+            remaining_daily_amount: zod.union([zod.number(), zod.null()]),
+            projected_month_end_amount: zod.union([zod.number(), zod.null()]),
+            projected_remaining_spend: zod.union([zod.number(), zod.null()]),
+            expected_amount: zod.union([zod.number(), zod.null()]),
+            reserve_amount: zod.union([zod.number(), zod.null()]),
+            deficit_amount: zod.union([zod.number(), zod.null()]),
+            remaining_budget_after_forecast: zod.union([zod.number(), zod.null()]),
+            historical_projected_p25_amount: zod.union([zod.number(), zod.null()]),
+            historical_projected_p50_amount: zod.union([zod.number(), zod.null()]),
+            historical_projected_p75_amount: zod.union([zod.number(), zod.null()]),
+            actual_pct: zod.union([zod.number(), zod.null()]),
+            expected_pct: zod.union([zod.number(), zod.null()]),
+            delta_pct: zod.union([zod.number(), zod.null()]),
+            projected_utilization_pct: zod.union([zod.number(), zod.null()]),
+            historical_risk_pct: zod.union([zod.number(), zod.null()]),
+          })
+          .describe('The same backend calculation contract for total, category and tag scopes.'),
         allocation_stats: zod
           .union([
             zod
               .object({
                 months: zod.array(zod.string()),
-                calculation: zod.record(zod.string(), zod.unknown()),
                 mean_amount: zod
                   .number()
                   .describe('Mean complete-month spending in the reporting currency.'),
@@ -11485,6 +11374,7 @@ export const SaveBudgetPlanBudgetsPlanPutResponse = zod
                 p75_amount: zod.number(),
                 p90_amount: zod.number(),
                 p95_amount: zod.number(),
+                sample_month_count: zod.number(),
                 active_months: zod.number(),
                 zero_months: zod.number(),
               })
@@ -11496,6 +11386,53 @@ export const SaveBudgetPlanBudgetsPlanPutResponse = zod
     ),
   })
   .describe('A real effective plan whose financial facts may be consumed.')
+
+/**
+ * @summary Get Spending Forecast
+ */
+export const GetSpendingForecastBudgetsForecastGetQueryParams = zod.object({
+  as_of_date: zod.iso.date(),
+  account_id: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const GetSpendingForecastBudgetsForecastGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const GetSpendingForecastBudgetsForecastGetResponse = zod.object({
+  query_scope: zod.record(zod.string(), zod.unknown()),
+  scope_fingerprint: zod.string(),
+  ledger_id: zod.string(),
+  account_id: zod.union([zod.string(), zod.null()]),
+  as_of_date: zod.iso.date(),
+  current_month: zod.string(),
+  timezone: zod.string(),
+  currency: zod.string(),
+  series: zod.array(
+    zod.object({
+      scope: zod.enum(['total', 'category', 'tag', 'other']),
+      identity: zod.union([zod.string(), zod.null()]),
+      name: zod.string(),
+      average_spend: zod.union([zod.number(), zod.null()]),
+      current_spend: zod.union([zod.number(), zod.null()]),
+      projected_month_end_amount: zod.union([zod.number(), zod.null()]),
+      points: zod.array(
+        zod.object({
+          month: zod.string(),
+          period_state: zod.enum(['complete', 'current', 'future']),
+          actual_spend: zod.union([zod.number(), zod.null()]),
+          forecast_total_spend: zod.union([zod.number(), zod.null()]),
+          forecast_remaining_spend: zod.union([zod.number(), zod.null()]),
+          comparable_spend: zod.union([zod.number(), zod.null()]),
+          comparable_as_of_date: zod.union([zod.iso.date(), zod.null()]),
+          projection_method: zod.enum(['actual', 'historical', 'current_rate', 'mixed', 'none']),
+          availability: zod.enum(['available', 'unavailable']),
+          unavailable_reason: zod.union([zod.string(), zod.null()]),
+        })
+      ),
+    })
+  ),
+})
 
 /**
  * @summary Get Budget History
@@ -23961,6 +23898,256 @@ export const LookupSessionTitlesAgentsSessionTitlesPostResponse = zod
       .optional(),
   })
   .describe('Custom titles keyed by session_id.')
+
+/**
+ * @summary Resolve Run Evidence
+ */
+export const ResolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostParams = zod.object({
+  session_id: zod.string(),
+  run_id: zod.string(),
+})
+
+export const ResolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostBodyFrontierVersionMin = 0
+
+export const resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostBodyReferencesMax = 128
+
+export const ResolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostBody = zod.object({
+  frontier_version: zod
+    .number()
+    .min(resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostBodyFrontierVersionMin),
+  references: zod
+    .array(zod.string())
+    .min(1)
+    .max(resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostBodyReferencesMax),
+})
+
+export const resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceModelRefRegExp =
+  new RegExp('^v[1-9][0-9]*$')
+
+export const resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceHandleAliasRegExp =
+  new RegExp('^e_[a-f0-9]{20}$')
+
+export const resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemQuantityOneCurrencyOneMin = 3
+export const resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemQuantityOneCurrencyOneMax = 3
+
+export const resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemQuantityOneSemanticRoleDefault = `observation`
+
+export const resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemConfidenceOneMin = 0
+export const resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemConfidenceOneMax = 1
+
+export const resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemPresentationsItemRoundingModeDefault = `ROUND_HALF_EVEN`
+export const resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemPresentationsDefault =
+  []
+
+export const ResolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponse = zod.object({
+  evidence: zod.record(
+    zod.string(),
+    zod
+      .object({
+        model_ref: zod
+          .string()
+          .regex(
+            resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceModelRefRegExp
+          ),
+        locator: zod.union([zod.string().min(1), zod.null()]).optional(),
+        handle: zod
+          .object({
+            alias: zod
+              .string()
+              .regex(
+                resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceHandleAliasRegExp
+              ),
+            evidence_id: zod.string().min(1),
+            display_value: zod.string(),
+          })
+          .describe('Run-local synthesis alias for a canonical evidence item.'),
+        item: zod
+          .object({
+            evidence_id: zod.string().min(1),
+            origin_run_id: zod.string().min(1),
+            origin_call_id: zod.string().min(1),
+            tool_name: zod.string().min(1),
+            source: zod.enum(['quant', 'calc', 'market', 'ledger', 'web', 'user', 'document']),
+            kind: zod.enum(['fact', 'quote', 'observation', 'calculation']),
+            label: zod.string().min(1),
+            display_value: zod.string(),
+            quantity: zod
+              .union([
+                zod
+                  .object({
+                    decimal_value: zod.string(),
+                    dimension: zod.enum([
+                      'currency',
+                      'duration',
+                      'percentage',
+                      'ratio',
+                      'rate',
+                      'count',
+                      'scalar',
+                      'shares',
+                    ]),
+                    canonical_unit: zod.string().min(1),
+                    currency: zod
+                      .union([
+                        zod
+                          .string()
+                          .min(
+                            resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemQuantityOneCurrencyOneMin
+                          )
+                          .max(
+                            resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemQuantityOneCurrencyOneMax
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    per_unit: zod.union([zod.string().min(1), zod.null()]).optional(),
+                    measure: zod.union([zod.string().min(1), zod.null()]).optional(),
+                    entity_scope: zod.union([zod.string().min(1), zod.null()]).optional(),
+                    temporal_scope: zod.union([zod.string().min(1), zod.null()]).optional(),
+                    aggregation: zod.union([zod.string().min(1), zod.null()]).optional(),
+                    scenario_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                    semantic_key: zod
+                      .union([
+                        zod
+                          .object({
+                            metric_id: zod.string().min(1),
+                            entity_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                            period_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                            aggregation: zod.union([zod.string().min(1), zod.null()]).optional(),
+                            scenario_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                            canonical_unit: zod.string().min(1),
+                          })
+                          .describe(
+                            'Producer-owned semantic identity, independent from source provenance.'
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    semantic_role: zod
+                      .enum([
+                        'observation',
+                        'goal_threshold',
+                        'policy_threshold',
+                        'formula_constant',
+                        'conversion_factor',
+                      ])
+                      .default(
+                        resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemQuantityOneSemanticRoleDefault
+                      ),
+                  })
+                  .describe(
+                    'Exact quantity identity used for validation and derivation.\n\n``decimal_value`` is deliberately a strict ``Decimal`` and serializes as a\ndecimal string. Binary floats are never accepted as canonical identity.'
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            literal: zod
+              .union([
+                zod
+                  .object({
+                    lexical_value: zod.string(),
+                    datatype: zod.enum([
+                      'string',
+                      'date',
+                      'datetime',
+                      'boolean',
+                      'identifier',
+                      'null',
+                    ]),
+                    semantic_key: zod
+                      .object({
+                        field_id: zod.string().min(1),
+                        entity_id: zod.string().min(1),
+                        period_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                        scenario_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                      })
+                      .describe('Producer-owned identity for one exact non-quantity source field.'),
+                  })
+                  .describe('Exact typed source value whose lexical form is server-realized.'),
+                zod.null(),
+              ])
+              .optional(),
+            structured: zod
+              .union([
+                zod.record(zod.string(), zod.unknown()),
+                zod.array(zod.unknown()),
+                zod.null(),
+              ])
+              .optional(),
+            source_revision: zod.string().min(1),
+            locator: zod.string().min(1),
+            captured_at: zod.union([zod.string(), zod.null()]).optional(),
+            confidence: zod
+              .union([
+                zod
+                  .number()
+                  .min(
+                    resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemConfidenceOneMin
+                  )
+                  .max(
+                    resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemConfidenceOneMax
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            source_authority: zod
+              .union([
+                zod.enum([
+                  'current_run_live',
+                  'current_run_derivation',
+                  'user_current_turn',
+                  'historical_profile',
+                  'parametric_unattributed',
+                ]),
+                zod.null(),
+              ])
+              .optional(),
+            presentations: zod
+              .array(
+                zod
+                  .object({
+                    transform_id: zod.string().min(1),
+                    operation: zod.enum(['identity', 'quantize']),
+                    display_decimal: zod.string(),
+                    canonical_unit: zod.string().min(1),
+                    quantum: zod.string(),
+                    rounding_mode: zod
+                      .enum(['ROUND_HALF_EVEN', 'ROUND_HALF_UP', 'ROUND_DOWN'])
+                      .default(
+                        resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemPresentationsItemRoundingModeDefault
+                      ),
+                    notation_scale: zod.string().optional(),
+                  })
+                  .describe('One deterministic visible representation of an exact canonical value.')
+              )
+              .default(
+                resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePostResponseEvidenceItemPresentationsDefault
+              ),
+            source_span_ids: zod.array(zod.string()).min(1),
+            metadata: zod.record(zod.string(), zod.unknown()).optional(),
+            presentation: zod
+              .union([
+                zod
+                  .object({
+                    value: zod.string(),
+                    amounts: zod.record(zod.string(), zod.string()).optional(),
+                  })
+                  .describe(
+                    'Server-derived display; immutable source text and identity stay separate.'
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+          })
+          .describe('Immutable evidence record carried by the runtime and persisted graph.'),
+      })
+      .describe('One model-visible handle paired with its canonical evidence record.')
+  ),
+})
 
 /**
  * Return payload-free post-terminal accounting for this owner's run.

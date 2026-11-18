@@ -26,9 +26,19 @@ describe('ContextWindowIndicator', () => {
     act(() => vi.advanceTimersByTime(200))
     const tooltip = screen.getByRole('tooltip')
     expect(tooltip).toHaveTextContent('125k / 950k tokens used')
-    rerender(<ContextWindowIndicator usage={{ ...usage, activeContextTokens: 126_000 }} />)
+    rerender(
+      <ContextWindowIndicator
+        usage={{
+          ...usage,
+          activeContextTokens: 929_873,
+          modelContextWindow: 917_504,
+          source: 'request_estimate',
+        }}
+      />
+    )
     expect(screen.getByRole('tooltip')).toBe(tooltip)
-    expect(tooltip).toHaveTextContent('126k / 950k tokens used')
+    expect(tooltip).toHaveTextContent('930k / 918k tokens used')
+    expect(trigger).toHaveAccessibleName(/Context window 100% full/)
   })
 
   it('opens on keyboard focus and dismisses on Escape', () => {

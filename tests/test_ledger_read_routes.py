@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from datetime import date
 from decimal import Decimal
 
@@ -93,6 +94,7 @@ def _subscription_scope() -> dict[str, object]:
         "as_of": "2026-06-10",
         "timezone": "Asia/Hong_Kong",
         "active_only": True,
+        "relational_predicates": [],
     }
     return {**payload, "scope_fingerprint": scope_fingerprint(payload)}
 
@@ -183,7 +185,7 @@ class _FakeReadService:
             },
         }
 
-    async def accounts_summary(self):
+    async def accounts_summary(self, **_kwargs):
         return {
             "query_scope": scope_payload_with_fingerprint(
                 {
@@ -269,7 +271,7 @@ class _FakeReadService:
                     "occurrence_date": "2026-06-12",
                     "status": "due",
                     "name": "iCloud",
-                    "amount": 28.0,
+                    "amount": Decimal("28"),
                     "currency": "HKD",
                     "account_id": "card-1",
                     "category_id": None,
@@ -512,7 +514,7 @@ def test_ledger_queries_are_native_code_capabilities_without_old_tool_entries() 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("account_id", [None, "card-1"])
-async def test_payment_options_lists_finalized_debt_and_open_cycle_as_payable(
+async def test_payment_options_excludes_open_cycle_forecasts(
     account_id,
 ) -> None:
     from vestry.application.services.ledger_reads import LedgerReadService
@@ -552,10 +554,9 @@ async def test_payment_options_lists_finalized_debt_and_open_cycle_as_payable(
             assert as_of == date(2026, 6, 10)
             common = {
                 "manually_closed": False,
-                "planned_payment_amount": 900.0,
                 "statement_balance": 1000.0,
                 "minimum_payment_due": 200.0,
-                "paid_amount": 100.0,
+                "settled_amount": 100.0,
                 "cash_paid_amount": 100.0,
                 "payment_attribution_basis": "posting_date",
                 "reminder_reason": "user_suppressed",
@@ -605,13 +606,9 @@ async def test_payment_options_lists_finalized_debt_and_open_cycle_as_payable(
     ).credit_card_payment_options(account_id=account_id)
 
     statements = result["cards"][0]["payable_statements"]
-    assert [row["statement_id"] for row in statements] == ["closed-1", "open-1"]
+    assert [row["statement_id"] for row in statements] == ["closed-1"]
     assert statements[0]["recommendation_allowed"] is True
     assert statements[0]["payment_eligible"] is True
-    open_cycle = statements[1]
-    assert open_cycle["cycle_state"] == "open"
-    assert open_cycle["obligation_state"] == "forecast"
-    assert open_cycle["payment_eligible"] is True
     assert result["funding_accounts"][0]["account_id"] == "cash-1"
     assert result["scope_fingerprint"] == result["query_scope"]["scope_fingerprint"]
     assert len(statements[0]["payment_snapshot_fingerprint"]) == 64
@@ -646,7 +643,7 @@ async def test_payment_options_read_materializes_statement_and_funding_evidence(
                                 "statement_balance": Decimal("1000"),
                                 "remaining_due": Decimal("700"),
                                 "minimum_payment_due": Decimal("200"),
-                                "paid_amount": Decimal("300"),
+                                "settled_amount": Decimal("300"),
                                 "cash_paid_amount": Decimal("100"),
                                 "cycle_state": "naturally_closed",
                                 "obligation_state": "partially_paid",
@@ -736,7 +733,7 @@ async def test_payment_options_read_materializes_statement_and_funding_evidence(
     references = ModelEvidenceReferenceIndex.from_snapshot(attribution_run.freeze())
     bound = {}
     for field, display in (
-        ("paid_amount", "300.00 HKD"),
+        ("settled_amount", "300.00 HKD"),
         ("cash_paid_amount", "100.00 HKD"),
     ):
         item = references.evidence_for_reference(
@@ -745,7 +742,7 @@ async def test_payment_options_read_materializes_statement_and_funding_evidence(
         assert item.display_value == display
         assert Decimal(view[field]) == item.quantity.decimal_value
         bound[field] = item.evidence_id
-    assert bound["paid_amount"] != bound["cash_paid_amount"]
+    assert bound["settled_amount"] != bound["cash_paid_amount"]
     cash = next(
         entry["item"]
         for entry in output["evidence"]
@@ -817,13 +814,12 @@ def _statement_history_payload():
         "new_charges": Decimal("300"),
         "payments_credits": Decimal("100"),
         "statement_balance": Decimal("1200"),
-        "paid_amount": Decimal("100"),
+        "settled_amount": Decimal("100"),
         "cash_paid_amount": Decimal("70"),
         "remaining_due": Decimal("1100"),
         "minimum_payment_due": Decimal("200"),
         "excluded_carry_amount": Decimal("200"),
         "excluded_carry_settlement_amount": Decimal("0"),
-        "planned_payment_amount": Decimal("900"),
         "balance_correction_amount": Decimal("0"),
         "cycle_cash_payments": Decimal("70"),
         "statement_credit_amount": Decimal("30"),
@@ -914,7 +910,7 @@ async def test_statement_card_and_visible_counts_share_evidence_path(
     )
     for locator, count, measure in expected:
         cell = cells[locator]
-        assert cell["value"] == str(count)
+        assert cell["ref"]
         item = next(e for e in snapshot.evidence if e.locator == locator)
         assert item.quantity.decimal_value == count
         assert item.quantity.canonical_unit == "count"
@@ -970,10 +966,9 @@ async def test_card_statement_read_keeps_visible_statement_exact_evidence(monkey
         and "pending_statement" not in output["sources"][0]["data"]["cards"][0]
     )
     for field, amount in (
-        ("paid_amount", "100.00"),
+        ("settled_amount", "100.00"),
         ("cash_paid_amount", "70.00"),
         ("remaining_due", "1,100.00"),
-        ("planned_payment_amount", "900.00"),
     ):
         item = references.evidence_for_reference(
             field_reference(dataset["result_id"], 0, field)
@@ -1033,7 +1028,7 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
                         "source_id": "sub-icloud",
                         "occurrence_key": ("subscription:sub-icloud:rev-1:2026-06-15"),
                         "name": "iCloud+",
-                        "amount": 28.0,
+                        "amount": Decimal("28"),
                         "currency": "CNY",
                         "due_date": "2026-06-15",
                         "account_id": "card-cny",
@@ -1117,7 +1112,7 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
                             "settlement_remaining_due": 670.01,
                             "remaining_due": 670.01,
                             "minimum_payment_due": 70.0,
-                            "paid_amount": 30.0,
+                            "settled_amount": 30.0,
                             "is_confirmed": True,
                             "cycle_state": None,
                             "obligation_state": None,
@@ -1215,14 +1210,18 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    not os.getenv("VESTRY_TEST_POSTGRES_DSN"),
+    reason="VQL projections require isolated PostgreSQL",
+)
 async def test_all_ledger_read_tools_materialize_financial_evidence(
     monkeypatch,
 ) -> None:
+    from vestry.vql.parameters import PostedTransactions
+
     class _FakeLedgerReadService:
-        async def query_transactions(
-            self, query: LedgerTransactionQueryParameters, **_kwargs
-        ):
-            assert isinstance(query, LedgerTransactionQueryParameters)
+        async def query_transactions(self, query: PostedTransactions, **_kwargs):
+            assert query.as_of == date(2026, 6, 10)
             scope = _transaction_query_scope()
             return {
                 "items": [
@@ -1288,7 +1287,7 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
                 "has_more": False,
             }
 
-        async def accounts_summary(self):
+        async def accounts_summary(self, **_kwargs):
             return {
                 "query_scope": scope_payload_with_fingerprint(
                     {
@@ -1488,6 +1487,35 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
         },
     ]
     catalog = domain_queries.build_catalog(None)
+    # This fixture supplies service rows. Native SQL projection is covered by
+    # tests/vql; do not let its planner bypass these fixtures and read an empty DB.
+    from dataclasses import replace
+    from functools import partial
+
+    from vestry.vql.catalog import Catalog
+
+    service = _FakeLedgerReadService()
+    loaders = {
+        "accounts": service.accounts_summary,
+        "subscriptions": service.subscriptions_summary,
+        "statements": service.card_statements,
+        "payments": service.upcoming_payments,
+    }
+
+    async def read_fixture(parameters, *, name):
+        if name == "transactions":
+            return await service.query_transactions(parameters)
+        return await loaders[name](**parameters.model_dump())
+
+    relations = []
+    for query in queries:
+        relation = catalog.resolve(query["domain"], query.get("view", "default"))
+        relations.append(
+            replace(relation, execute=partial(read_fixture, name=query["name"]))
+        )
+    monkeypatch.setattr(
+        "tests.support.vql_reads.build_catalog", lambda _provider: Catalog(relations)
+    )
     output = await execute_vql_runtime(
         {
             "queries": queries,
@@ -1510,7 +1538,10 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
     assert len(output["sources"]) == len(queries)
     evidence = attribution_run.freeze().evidence
     labels = [item.label for item in evidence]
-    assert "Matched transaction count" in labels
+    count = next(
+        item for item in evidence if item.label == "transactions_fields returned rows"
+    )
+    assert count.quantity.decimal_value == 1
     assert "Coffee expense (2026-06-10)" in labels
     assert "HSBC Pulse HKD account balance" in labels
     assert not any("signed balance" in label for label in labels)

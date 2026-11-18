@@ -545,12 +545,12 @@ async def test_category_undo_restores_original_budget_after_display_currency_swi
 
 @pytest.mark.asyncio
 async def test_sentry_tool_handler_chain_matches_api_money(api):
-    from vestry.orchestrator.tools.handlers.budget import build_budget_handlers
+    from vestry.application.services.vql import build_domain_engine
 
     ledger = await seed_api(api)
     async with db.session_scope() as session:
         owner = (await session.get(LedgerModel, UUID(ledger))).owner_user_id
-    handlers = build_budget_handlers(api.market_provider)
+    engine = build_domain_engine(api.market_provider)
     arguments = {"month": "2026-09", "as_of": "2026-09-15"}
     for currency, total, spent, remaining in [
         ("HKD", 100, 25, 75),
@@ -560,20 +560,45 @@ async def test_sentry_tool_handler_chain_matches_api_money(api):
             await api.patch(f"/ledgers/{ledger}", json={"reporting_currency": currency})
         ).status_code == 200
         with ledger_owner_scope(owner):
-            definition = await handlers["budget_get_plan"](arguments)
-            execution = await handlers["budget_analyze_execution"](arguments)
+            result = await engine.execute(
+                {
+                    "queries": [
+                        {
+                            "name": "definition",
+                            "domain": "budget",
+                            "view": "definition",
+                            "parameters": arguments,
+                        },
+                        {
+                            "name": "execution",
+                            "domain": "budget",
+                            "parameters": arguments,
+                        },
+                    ]
+                }
+            )
+            definition = next(
+                item["data"]
+                for item in result["sources"]
+                if "spent" not in item["data"]
+            )
+            execution = next(
+                item["data"] for item in result["sources"] if "spent" in item["data"]
+            )
         response = await api.get(
             "/budgets/plan", params={"month": "2026-09", "as_of_date": "2026-09-15"}
         )
         assert response.status_code == 200, response.text
         assert (
-            definition["total_amount"]
-            == execution["total_amount"]
+            Decimal(str(definition["total_amount"]))
+            == Decimal(str(execution["total_amount"]))
             == response.json()["total_amount"]
             == total
         )
         assert definition["currency"] == execution["currency"] == currency
-        assert execution["spent"] == spent and execution["remaining"] == remaining
+        assert Decimal(str(execution["spent"])) == Decimal(str(spent)) and Decimal(
+            str(execution["remaining"])
+        ) == Decimal(str(remaining))
         assert (
             definition["source_revision"]
             == execution["source_revision"]

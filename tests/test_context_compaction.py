@@ -126,7 +126,7 @@ async def test_compaction_trims_only_after_server_context_overflow() -> None:
         return "Summary"
 
     result = await ContextCompactor(
-        policy=ContextCompactionPolicy(True, 10_000, 1, 20_000),
+        policy=ContextCompactionPolicy(10_000, 1, 20_000),
         summarizer=summarize,
     ).compact_if_needed(source, provider_input=source, run_id="r")
     assert calls[0] == source
@@ -157,7 +157,7 @@ async def test_compaction_recovers_from_actual_deepseek_context_error():
         return "Keep the active task."
 
     result = await ContextCompactor(
-        policy=ContextCompactionPolicy(True, 100, 1, 100),
+        policy=ContextCompactionPolicy(100, 1, 100),
         summarizer=summarize,
     ).compact_if_needed(
         [{"role": "user", "content": "old"}, {"role": "user", "content": "active"}],
@@ -189,7 +189,7 @@ async def test_compaction_estimate_alone_never_discards_history() -> None:
         return "Summary"
 
     await ContextCompactor(
-        policy=ContextCompactionPolicy(True, 1_000, 100, 20_000), summarizer=summarize
+        policy=ContextCompactionPolicy(1_000, 100, 20_000), summarizer=summarize
     ).compact_if_needed(history, provider_input=history, run_id="r")
     assert seen == [history]
 
@@ -228,7 +228,7 @@ async def test_compaction_failure_never_installs_a_partial_history(reason):
         )
 
     compactor = ContextCompactor(
-        policy=ContextCompactionPolicy(True, 10_000, 1, 20_000), summarizer=summarize
+        policy=ContextCompactionPolicy(10_000, 1, 20_000), summarizer=summarize
     )
     with pytest.raises(
         asyncio.CancelledError if reason == "cancelled" else ContextCompactionLimitError
@@ -341,11 +341,9 @@ def test_compaction_policy_is_derived_from_current_model_metadata() -> None:
             effective_context_window_percent=95,
             source_url="https://provider.example/models/current",
         ),
-        enabled=True,
     )
 
     assert policy == ContextCompactionPolicy(
-        enabled=True,
         max_prompt_tokens=950_000,
         compact_at_tokens=900_000,
         retained_user_message_tokens=20_000,
@@ -360,19 +358,18 @@ def test_compaction_policy_is_derived_from_current_model_metadata() -> None:
     )
 
 
-def test_compaction_policy_does_not_subtract_a_second_output_reserve() -> None:
+def test_compaction_uses_the_larger_of_output_reserve_and_estimation_margin() -> None:
     policy = policy_from_model_info(
         ProviderModelInfo(
             context_window=262_144,
             effective_context_window_percent=95,
             source_url="https://provider.example/models/qwen36",
         ),
-        enabled=True,
         reserved_output_tokens=81_920,
     )
 
-    assert policy.max_prompt_tokens == 249_036
-    assert policy.compact_at_tokens == 235_929
+    assert policy.max_prompt_tokens == 180_224
+    assert policy.compact_at_tokens == 180_224
     assert policy.reserved_output_tokens == 81_920
 
 
@@ -481,7 +478,6 @@ async def test_context_compactor_returns_checkpoint_when_over_threshold() -> Non
 
     compactor = ContextCompactor(
         policy=ContextCompactionPolicy(
-            enabled=True,
             max_prompt_tokens=300,
             compact_at_tokens=20,
             retained_user_message_tokens=40,
@@ -532,7 +528,6 @@ async def test_context_compactor_skips_when_under_threshold() -> None:
 
     compactor = ContextCompactor(
         policy=ContextCompactionPolicy(
-            enabled=True,
             max_prompt_tokens=1_000,
             compact_at_tokens=900,
             retained_user_message_tokens=40,
@@ -560,7 +555,6 @@ async def test_context_compactor_uses_reported_active_tokens_when_available() ->
 
     compactor = ContextCompactor(
         policy=ContextCompactionPolicy(
-            enabled=True,
             max_prompt_tokens=120_000,
             compact_at_tokens=80_000,
             retained_user_message_tokens=40,
@@ -586,7 +580,6 @@ async def test_reported_active_tokens_replace_local_estimate() -> None:
 
     compactor = ContextCompactor(
         policy=ContextCompactionPolicy(
-            enabled=True,
             max_prompt_tokens=120_000,
             compact_at_tokens=1_000,
             retained_user_message_tokens=40,
@@ -611,7 +604,6 @@ async def test_body_after_prefix_without_prefill_counts_no_soft_growth() -> None
 
     compactor = ContextCompactor(
         policy=ContextCompactionPolicy(
-            enabled=True,
             max_prompt_tokens=120_000,
             compact_at_tokens=80_000,
             retained_user_message_tokens=40,
@@ -637,7 +629,6 @@ async def test_context_compactor_scopes_soft_limit_after_prefill() -> None:
 
     compactor = ContextCompactor(
         policy=ContextCompactionPolicy(
-            enabled=True,
             max_prompt_tokens=120_000,
             compact_at_tokens=80_000,
             retained_user_message_tokens=40,
@@ -665,7 +656,6 @@ async def test_context_compactor_still_enforces_full_window_with_prefill() -> No
 
     compactor = ContextCompactor(
         policy=ContextCompactionPolicy(
-            enabled=True,
             max_prompt_tokens=120_000,
             compact_at_tokens=80_000,
             retained_user_message_tokens=40,
@@ -693,7 +683,6 @@ async def test_context_compactor_fails_closed_on_summary_error() -> None:
 
     compactor = ContextCompactor(
         policy=ContextCompactionPolicy(
-            enabled=True,
             max_prompt_tokens=1_000,
             compact_at_tokens=10,
             retained_user_message_tokens=40,
@@ -717,7 +706,6 @@ async def test_context_compactor_rejects_empty_summary() -> None:
 
     compactor = ContextCompactor(
         policy=ContextCompactionPolicy(
-            enabled=True,
             max_prompt_tokens=1_000,
             compact_at_tokens=10,
             retained_user_message_tokens=40,
@@ -741,7 +729,6 @@ async def test_compactor_fails_safe_when_summary_error_exceeds_hard_limit() -> N
 
     compactor = ContextCompactor(
         policy=ContextCompactionPolicy(
-            enabled=True,
             max_prompt_tokens=300,
             compact_at_tokens=10,
             retained_user_message_tokens=40,
@@ -807,7 +794,6 @@ async def test_large_tool_output_triggers_from_exact_provider_input() -> None:
 
     compactor = ContextCompactor(
         policy=ContextCompactionPolicy(
-            enabled=True,
             max_prompt_tokens=10_000,
             compact_at_tokens=1_000,
             retained_user_message_tokens=40,
@@ -869,7 +855,11 @@ async def test_durable_frontier_and_context_checkpoint_share_one_transaction(
             order.append("history_tail")
             return []
 
-        async def execute(self, query, *_args):
+        async def execute(self, query, *args):
+            if "pg_advisory_xact_lock" in query:
+                assert args == ("chat-run-lifecycle:run-atomic",)
+                order.append("lock_run")
+                return
             assert "INSERT INTO rag_response_history_records" in query
             order.append("history_append")
 
@@ -946,9 +936,29 @@ async def test_durable_frontier_and_context_checkpoint_share_one_transaction(
     assert saved is True
     assert order == [
         "begin",
+        "lock_run",
         "history_tail",
         "durable_frontier",
         "history_append",
         "context_checkpoint",
         "commit",
     ]
+
+
+@pytest.mark.parametrize("scope", list(AutoCompactTokenLimitScope))
+@pytest.mark.parametrize("prefix", [0, 598_000, 929_873])
+def test_reported_deepseek_input_crosses_the_hard_cap_with_any_prefix(scope, prefix):
+    from vestry.runtime.providers.model_info import resolve_provider_model_info
+
+    info = resolve_provider_model_info(provider="deepseek", model="deepseek-flash")
+    policy = policy_from_model_info(info, reserved_output_tokens=131_072)
+    assert policy.max_prompt_tokens == 917_504
+    assert ContextCompactor.needs_compaction(
+        policy, 929_873, prefill_input_tokens=prefix, token_limit_scope=scope
+    )
+    assert not ContextCompactor.needs_compaction(
+        policy, 917_503, prefill_input_tokens=prefix, token_limit_scope=scope
+    )
+    assert info.effective_context_window(reserved_output_tokens=8192) == 996_147
+    with pytest.raises(ContextCompactionLimitError):
+        policy_from_model_info(info, reserved_output_tokens=1_048_576)

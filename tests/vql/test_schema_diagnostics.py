@@ -183,7 +183,7 @@ def test_current_observations_share_pinned_business_date_and_keep_historical_dat
 def test_goal_history_reports_missing_window_in_authored_branch(view):
     engine = DomainQueryEngine(build_catalog(None), session_scope=relational_session)
     # Use the catalog's history views, including optional default view branches.
-    names = {r["view"] for r in build_catalog(None).describe() if r["domain"] == "goal"}
+    names = {r.view for r in engine.catalog if r.domain == "goal"}
     assert view in names
     query = {
         "name": "health",
@@ -210,11 +210,11 @@ def test_goal_history_reports_missing_window_in_authored_branch(view):
 def test_each_native_relation_reports_its_own_unknown_parameter():
     catalog = build_catalog(None)
     engine = DomainQueryEngine(catalog, session_scope=relational_session)
-    for relation in catalog.describe():
+    for relation in catalog:
         query = {
             "name": "r",
-            "domain": relation["domain"],
-            "view": relation["view"],
+            "domain": relation.domain,
+            "view": relation.view,
             "parameters": {"undeclared_parameter": True},
         }
         # The provider receives one protocol shape, not every domain schema.
@@ -482,10 +482,8 @@ def test_native_discovery_exposes_complete_parameters_and_valid_view_choices():
 
     catalog = build_catalog(None)
     index = describe_catalog(catalog, (), domain="financial")["relations"]
-    assert "period" in index["financial.expense_trend"]["parameters"]["properties"]
-    assert "months" not in index["financial.expense_trend"]["parameters"]["properties"]
-    assert "period" in index["financial.cashflow_summary"]["parameters"]["properties"]
     for view in (
+        "expense_trend",
         "health",
         "health_cashflow",
         "cashflow",
@@ -493,15 +491,51 @@ def test_native_discovery_exposes_complete_parameters_and_valid_view_choices():
         "expenses",
         "income",
     ):
-        assert {"period", "start_date", "end_date", "as_of"} <= set(
-            index[f"financial.{view}"]["parameters"]["properties"]
-        )
-        assert not {"months", "mode", "cash_flow_months"} & set(
-            index[f"financial.{view}"]["parameters"]["properties"]
-        )
-        Draft202012Validator(index[f"financial.{view}"]["parameters"]).validate(
-            {"period": "ytd"}
-        )
-        assert not index[f"financial.{view}"]["parameters"].get("required")
+        name = f"financial.{view}"
+        assert name in index and "parameters" not in index[name]
+        params = describe_catalog(catalog, (), domain="financial", view=view)[
+            "relations"
+        ][name]["parameters"]
+        assert {"period", "start_date", "end_date", "as_of"} <= params[
+            "properties"
+        ].keys()
+        assert not {"months", "mode", "cash_flow_months"} & params["properties"].keys()
+        Draft202012Validator(params).validate({"period": "ytd"})
+        assert not params.get("required")
     with pytest.raises(ValueError, match=r"views for financial:.*expense_trend"):
         catalog.resolve("financial", "expense")
+
+
+@pytest.mark.parametrize(
+    ("domain", "operator", "scope"),
+    [
+        ("account", {}, "source (account.default)"),
+        ("category", {"aggregates": [{"name": "n", "op": "count"}]}, "result"),
+    ],
+)
+async def test_category_id_diagnostics_identify_the_exact_output_scope(
+    domain, operator, scope
+):
+    from vestry.orchestrator.tool_contract import ToolInputRepairError
+    from vestry.orchestrator.vql_runtime import prepare_vql
+
+    program = {
+        "queries": [{"name": "source", "domain": domain}],
+        "views": [
+            {
+                "name": "result",
+                "source": "source",
+                **operator,
+                "columns": ["category_id"],
+            }
+        ],
+    }
+    service = DomainQueryEngine(build_catalog(None), session_scope=relational_session)
+    with pytest.raises(ToolInputRepairError) as raised:
+        await prepare_vql(program, None, engine=service)
+    (error,) = raised.value.details["errors"]
+    assert error["type"] == "unknown_field"
+    assert tuple(error["loc"]) == ("views", 0, "columns", 0)
+    assert f"Unknown VQL field 'category_id' in {scope}; available:" in error["msg"]
+    if operator:
+        assert error["msg"].endswith("available: n")

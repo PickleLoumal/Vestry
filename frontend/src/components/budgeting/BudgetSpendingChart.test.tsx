@@ -1,11 +1,49 @@
-import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react'
+import { DailyPaceChart } from '@/components/charts/daily-pace-chart'
+import type { SpendingForecastPoint } from '@/shared/api/generated/model'
+import { point } from '@/test/fixtures/spendingForecast'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { Profiler } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { DailyPaceChart } from '@/components/charts/daily-pace-chart'
-import { BudgetSpendingChart } from './BudgetSpendingChart'
-import type { BudgetSpendingRow } from './budgetHistoryProjection'
-
-const observers: { callback: ResizeObserverCallback; nodes: Set<Element> }[] = []
+import { BudgetSpendingChart as ServerSpendingChart } from './BudgetSpendingChart'
+type BudgetSpendingRow = {
+  date: string
+  actual: number | null
+  comparable: number | null
+  projected: number | null
+  currency: string
+}
+function BudgetSpendingChart(
+  props: Omit<React.ComponentProps<typeof ServerSpendingChart>, 'data'> & {
+    data: BudgetSpendingRow[]
+  }
+) {
+  return (
+    <ServerSpendingChart
+      {...props}
+      data={props.data.map((row) =>
+        point(row.date, {
+          actual_spend: row.actual,
+          forecast_total_spend:
+            row.date < props.today
+              ? row.actual
+              : row.date > props.today
+                ? row.projected
+                : row.actual != null && row.projected != null
+                  ? row.actual + row.projected
+                  : null,
+          period_state:
+            row.date < props.today ? 'complete' : row.date > props.today ? 'future' : 'current',
+          comparable_spend:
+            row.date === props.today ? row.actual : row.date < props.today ? row.comparable : null,
+        })
+      )}
+    />
+  )
+}
+const observers: {
+  callback: ResizeObserverCallback
+  nodes: Set<Element>
+}[] = []
 let width = 800
 let height = 208
 beforeEach(() => {
@@ -34,7 +72,17 @@ beforeEach(() => {
     const tooltip = this.hasAttribute('tabindex') && this.tabIndex === -1
     const w = tooltip ? 160 : width
     const h = tooltip ? 60 : height
-    return { width: w, height: h, x: 0, y: 0, top: 0, left: 0, right: w, bottom: h, toJSON() {} }
+    return {
+      width: w,
+      height: h,
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: w,
+      bottom: h,
+      toJSON() {},
+    }
   })
   vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(() => width)
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(() => height)
@@ -43,7 +91,6 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
-
 async function resize(container: HTMLElement, nextHeight: number, nextWidth = width) {
   height = nextHeight
   width = nextWidth
@@ -55,7 +102,12 @@ async function resize(container: HTMLElement, nextHeight: number, nextWidth = wi
           node.matches('.recharts-responsive-container, [data-budget-spending-chart]')
         ) {
           observer.callback(
-            [{ target: node, contentRect: { width, height } } as ResizeObserverEntry],
+            [
+              {
+                target: node,
+                contentRect: { width, height },
+              } as ResizeObserverEntry,
+            ],
             {} as ResizeObserver
           )
         }
@@ -72,10 +124,18 @@ const data: BudgetSpendingRow[] = Array.from({ length: 12 }, (_, index) => ({
 function ProbeTooltip({
   active,
   payload,
-}: { active?: boolean; payload?: { payload: BudgetSpendingRow }[] }) {
+}: {
+  active?: boolean
+  payload?: {
+    payload: BudgetSpendingRow | SpendingForecastPoint
+  }[]
+}) {
   return active && payload?.[0] ? (
     <output>
-      {payload[0].payload.date}: {payload[0].payload.actual}
+      {'month' in payload[0].payload ? payload[0].payload.month : payload[0].payload.date}:{' '}
+      {'actual_spend' in payload[0].payload
+        ? payload[0].payload.actual_spend
+        : payload[0].payload.actual}
     </output>
   ) : null
 }
@@ -87,7 +147,6 @@ const props = {
   dateFormatter: (date: string) => date.slice(5),
   dateLabel: (date: string) => date,
 }
-
 function numeric(node: Element, key: string) {
   return Number(node.getAttribute(key))
 }
@@ -131,7 +190,6 @@ function compareGeometry(reference: HTMLElement, current: HTMLElement) {
       expect(numeric(newLine, key)).toBeCloseTo(numeric(oldLine, key), 3)
     }
 }
-
 it.each(['normal', 'zero', 'negative', 'missing', 'tiny'] as const)(
   'matches the previous chart geometry through resize and reversal: %s',
   async (kind) => {
@@ -189,7 +247,6 @@ it.each(['normal', 'zero', 'negative', 'missing', 'tiny'] as const)(
     }
   }
 )
-
 it('performs no React commits or label formatting for height frames and preserves selection and focus', async () => {
   const commits = vi.fn()
   const dateFormatter = vi.fn(props.dateFormatter)
@@ -221,9 +278,20 @@ it('performs no React commits or label formatting for height frames and preserve
   await resize(view.container, 208, 500)
   expect(commits).toHaveBeenCalled()
 })
-
 it('matches the previous tooltip and cursor placement at chart edges and after expanding', async () => {
-  const reference = render(<DailyPaceChart {...props} actualKey="actual" projectedKey="projected" comparisonKey="comparable" appearance="activity" blueToday showDateAxis allDateTicks onSelectDate={() => {}} />)
+  const reference = render(
+    <DailyPaceChart
+      {...props}
+      actualKey="actual"
+      projectedKey="projected"
+      comparisonKey="comparable"
+      appearance="activity"
+      blueToday
+      showDateAxis
+      allDateTicks
+      onSelectDate={() => {}}
+    />
+  )
   const current = render(<BudgetSpendingChart {...props} onSelectDate={() => {}} />)
   for (const nextHeight of [208, 400]) {
     await resize(reference.container, nextHeight)
@@ -231,12 +299,18 @@ it('matches the previous tooltip and cursor placement at chart edges and after e
     const oldChart = reference.container.querySelector('.recharts-wrapper')
     const newChart = current.container.querySelector('[data-budget-spending-chart]')
     if (!oldChart || !newChart) throw new Error('Chart missing')
-    for (const [clientX, clientY, expectedDate] of [[20, 25, '2026-04'], [100, 80, '2026-05'], [790, nextHeight - 34, '2027-03']] as const) {
+    for (const [clientX, clientY, expectedDate] of [
+      [20, 25, '2026-04'],
+      [100, 80, '2026-05'],
+      [790, nextHeight - 34, '2027-03'],
+    ] as const) {
       fireEvent.mouseMove(oldChart, { clientX, clientY })
       fireEvent.mouseMove(newChart, { clientX, clientY })
       // Recharts processes mousemove on the next animation frame. Visibility
       // alone can still describe the previous pointer position.
-      await waitFor(() => expect(within(reference.container).getByRole('status')).toHaveTextContent(expectedDate))
+      await waitFor(() =>
+        expect(within(reference.container).getByRole('status')).toHaveTextContent(expectedDate)
+      )
       const oldTooltip = reference.container.querySelector<HTMLElement>('.recharts-tooltip-wrapper')
       const newTooltip = within(current.container).getByRole('status').parentElement
       expect(newTooltip?.textContent).toBe(oldTooltip?.textContent)
@@ -250,11 +324,11 @@ it('matches the previous tooltip and cursor placement at chart edges and after e
       const oldCursor = reference.container.querySelector('.recharts-tooltip-cursor')
       const newCursor = current.container.querySelector('[data-spending-cursor]')
       if (!oldCursor || !newCursor) throw new Error('Cursor missing')
-      for (const attribute of ['x', 'y', 'width', 'height']) expect(numeric(newCursor, attribute)).toBeCloseTo(numeric(oldCursor, attribute), 3)
+      for (const attribute of ['x', 'y', 'width', 'height'])
+        expect(numeric(newCursor, attribute)).toBeCloseTo(numeric(oldCursor, attribute), 3)
     }
   }
 })
-
 it('preserves hover, keyboard tooltip navigation, dismissal and fresh data after resizing', async () => {
   const view = render(<BudgetSpendingChart {...props} onSelectDate={() => {}} />)
   await resize(view.container, 400)
@@ -276,13 +350,16 @@ it('preserves hover, keyboard tooltip navigation, dismissal and fresh data after
   fireEvent.mouseLeave(chart)
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
 })
-
 it('moves the tooltip without rewriting unchanged chart geometry', () => {
   const view = render(<BudgetSpendingChart {...props} />)
   const chart = view.container.querySelector('[data-budget-spending-chart]')
   if (!chart) throw new Error('Chart missing')
   fireEvent.mouseMove(chart, { clientX: 100, clientY: 60 })
-  const geometry = [...view.container.querySelectorAll('[data-spending-bar], [data-spending-tick], [data-spending-average], [data-spending-average-label], [data-spending-surface]')]
+  const geometry = [
+    ...view.container.querySelectorAll(
+      '[data-spending-bar], [data-spending-tick], [data-spending-average], [data-spending-average-label], [data-spending-surface]'
+    ),
+  ]
   const writes = geometry.map((node) => vi.spyOn(node, 'setAttribute'))
   const tooltip = within(view.container).getByRole('status').parentElement
   if (!tooltip) throw new Error('Tooltip missing')

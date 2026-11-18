@@ -31,7 +31,9 @@ function BudgetDetailContent({
   target: NonNullable<ReturnType<typeof budgetNotificationTarget>>
 }) {
   const timezone = useProfileTimezone()
-  const query = useBudgetPlan(target.month, { asOfDate: getLocalDateKey(new Date(), timezone) })
+  const query = useBudgetPlan(target.month, {
+    asOfDate: getLocalDateKey(new Date(), timezone),
+  })
   if (query.isPending) return <span hidden data-notification-detail-loading />
   if (query.isError)
     return (
@@ -135,10 +137,10 @@ function BudgetCategoryHealth({
     return null
   const pace =
     target.kind === 'category'
-      ? plan.categories.find((entry) => entry.category_id === target.identity)?.forecast?.pace
+      ? plan.categories.find((entry) => entry.category_id === target.identity)?.forecast
       : target.kind === 'tag'
-        ? plan.tags.find((entry) => entry.tag === target.identity)?.forecast?.pace
-        : plan.pace
+        ? plan.tags.find((entry) => entry.tag === target.identity)?.forecast
+        : plan.forecast
   return <BudgetHealthStatus health={pace?.health} />
 }
 

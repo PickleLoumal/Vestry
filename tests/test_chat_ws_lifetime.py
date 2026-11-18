@@ -9,6 +9,7 @@ import pytest
 
 from vestry.presentation.routers import agents
 from vestry.presentation.schemas.ws import SubscribeRequestModel
+from vestry.runtime.chat_turn_control import ChatReplaySnapshot
 from vestry.runtime.session_actor import (
     SessionActor,
     SessionSubscriber,
@@ -65,7 +66,7 @@ async def connect(monkeypatch, socket, actor=None):
             "thread", owner_user_id="owner", coordinator=object(), event_store=object()
         )
         actor.replay_snapshot = AsyncMock(
-            return_value=SimpleNamespace(
+            return_value=ChatReplaySnapshot(
                 through_sequence=0,
                 visible_turn_ids=(),
                 active_turn_id=None,

@@ -274,6 +274,7 @@ def evidence_presentation(item: EvidenceItem) -> EvidencePresentation:
         for key in (
             "statement_balance",
             "minimum_payment_due",
+            "settled_amount",
             "paid_amount",
             "total_amount",
             "original_amount",

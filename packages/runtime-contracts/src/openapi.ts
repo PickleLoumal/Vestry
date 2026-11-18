@@ -1999,6 +1999,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/budgets/forecast": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Spending Forecast */
+        get: operations["get_spending_forecast_budgets_forecast_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/budgets/plan/history": {
         parameters: {
             query?: never;
@@ -3032,6 +3049,23 @@ export interface paths {
          * @description Return persisted custom titles for the requested session ids.
          */
         post: operations["lookup_session_titles_agents_session_titles_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/sessions/{session_id}/runs/{run_id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve Run Evidence */
+        post: operations["resolve_run_evidence_agents_sessions__session_id__runs__run_id__evidence_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6426,10 +6460,6 @@ export interface components {
         BudgetAllocationStatistics: {
             /** Months */
             months: string[];
-            /** Calculation */
-            calculation: {
-                [key: string]: unknown;
-            };
             /**
              * Mean Amount
              * @description Mean complete-month spending in the reporting currency.
@@ -6455,86 +6485,12 @@ export interface components {
             p90_amount: number;
             /** P95 Amount */
             p95_amount: number;
+            /** Sample Month Count */
+            sample_month_count: number;
             /** Active Months */
             active_months: number;
             /** Zero Months */
             zero_months: number;
-        };
-        /** BudgetCategoryCommitment */
-        BudgetCategoryCommitment: {
-            /** Occurrence Key */
-            occurrence_key: string;
-            /** Due Date */
-            due_date: string;
-            /** Amount */
-            amount: number;
-            /**
-             * Source
-             * @enum {string}
-             */
-            source: "subscription" | "installment";
-            /** Business Tag */
-            business_tag?: string | null;
-        };
-        /** BudgetCategoryForecast */
-        BudgetCategoryForecast: {
-            /**
-             * Method
-             * @enum {string}
-             */
-            method: "completed_day_average" | "fixed_adjusted_current_rate" | "current_rate" | "historical";
-            pace?: components["schemas"]["BudgetPlanPace"] | null;
-            /** Pending Amount */
-            pending_amount?: number | null;
-            /** Committed Amount */
-            committed_amount?: number | null;
-            /**
-             * Commitments Available
-             * @default false
-             */
-            commitments_available: boolean;
-            /** Fixed Spent Amount */
-            fixed_spent_amount?: number | null;
-            /** Commitments */
-            commitments?: components["schemas"]["BudgetCategoryCommitment"][];
-            /**
-             * Period State
-             * @enum {string}
-             */
-            period_state: "current" | "past" | "future";
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "pending" | "no_budget" | "not_started" | "period_complete" | "within_budget" | "budget_reached" | "runs_out";
-            /** Observed Day Count */
-            observed_day_count: number;
-            /** Rate Sample Day Count */
-            rate_sample_day_count: number;
-            /** Daily Spend */
-            daily_spend: number[] | null;
-            /** Cumulative Spend */
-            cumulative_spend: number[] | null;
-            /** Projected Cumulative Spend */
-            projected_cumulative_spend: number[];
-            /** Daily Rate */
-            daily_rate: number | null;
-            /** Even Daily Amount */
-            even_daily_amount: number | null;
-            /** Remaining Daily Amount */
-            remaining_daily_amount: number | null;
-            /** Projected Month End Amount */
-            projected_month_end_amount: number | null;
-            /** Utilization Pct */
-            utilization_pct: number | null;
-            /** Projected Utilization Pct */
-            projected_utilization_pct: number | null;
-            /** Pace Ratio */
-            pace_ratio: number | null;
-            /** Exhaustion Day */
-            exhaustion_day: number | null;
-            /** Exhaustion Date */
-            exhaustion_date: string | null;
         };
         /**
          * BudgetComparisonItem
@@ -6597,6 +6553,155 @@ export interface components {
             success: boolean;
             /** Message */
             message: string;
+        };
+        /**
+         * BudgetForecast
+         * @description The same backend calculation contract for total, category and tag scopes.
+         */
+        BudgetForecast: {
+            /**
+             * Availability
+             * @enum {string}
+             */
+            availability: "available" | "unavailable";
+            /** Unavailable Reason */
+            unavailable_reason: string | null;
+            /**
+             * Period State
+             * @enum {string}
+             */
+            period_state: "current" | "past" | "future";
+            /**
+             * Projection Method
+             * @enum {string}
+             */
+            projection_method: "actual" | "historical" | "current_rate" | "mixed" | "none";
+            /**
+             * Pace Status
+             * @enum {string}
+             */
+            pace_status: "on_pace" | "reserve" | "deficit" | "past" | "future" | "no_budget";
+            /**
+             * Health
+             * @enum {string}
+             */
+            health: "on_track" | "watch" | "at_risk" | "critical" | "exhausted" | "unknown" | "complete" | "no_budget";
+            /**
+             * Eta Status
+             * @enum {string}
+             */
+            eta_status: "no_budget" | "period_complete" | "already_over_budget" | "unavailable" | "runs_out_before_month_end" | "lasts_until_month_end";
+            /** Observed Day Count */
+            observed_day_count: number;
+            /** Rate Sample Day Count */
+            rate_sample_day_count: number;
+            /** Commitments Available */
+            commitments_available: boolean;
+            /** Daily Points */
+            daily_points: components["schemas"]["BudgetForecastDay"][];
+            /** Period Day Count */
+            period_day_count: number;
+            /** Has Budget */
+            has_budget: boolean;
+            /** Budget Exhausted */
+            budget_exhausted: boolean;
+            /** Actual Ratio */
+            actual_ratio: number | null;
+            /** Expected Ratio */
+            expected_ratio: number | null;
+            /** Projected Ratio */
+            projected_ratio: number | null;
+            /** Observed Daily Average */
+            observed_daily_average: number | null;
+            /** Today Spend */
+            today_spend: number | null;
+            /** Today Budget Ratio */
+            today_budget_ratio: number | null;
+            /** Overspend Amount */
+            overspend_amount: number | null;
+            /** Headroom Ratio */
+            headroom_ratio: number | null;
+            /** Pace Ratio */
+            pace_ratio: number | null;
+            /** Exhaustion Day */
+            exhaustion_day: number | null;
+            /** Exhaustion Date */
+            exhaustion_date: string | null;
+            /** Historical Sample Count */
+            historical_sample_count: number;
+            /** Historical Window Months */
+            historical_window_months: number;
+            /** Historical Risk Band */
+            historical_risk_band: ("low" | "watch" | "high" | "critical") | null;
+            /** Historical Unavailable Reason */
+            historical_unavailable_reason: string | null;
+            /** Spent */
+            spent: number | null;
+            /** Pending Amount */
+            pending_amount: number | null;
+            /** Committed Amount */
+            committed_amount: number | null;
+            /** Daily Rate */
+            daily_rate: number | null;
+            /** Even Daily Amount */
+            even_daily_amount: number | null;
+            /**
+             * Daily Budget Amount
+             * @description Remaining budget per day, including the cutoff day; zero after the period.
+             */
+            daily_budget_amount: number | null;
+            /** Remaining Daily Amount */
+            remaining_daily_amount: number | null;
+            /** Projected Month End Amount */
+            projected_month_end_amount: number | null;
+            /** Projected Remaining Spend */
+            projected_remaining_spend: number | null;
+            /** Expected Amount */
+            expected_amount: number | null;
+            /** Reserve Amount */
+            reserve_amount: number | null;
+            /** Deficit Amount */
+            deficit_amount: number | null;
+            /** Remaining Budget After Forecast */
+            remaining_budget_after_forecast: number | null;
+            /** Historical Projected P25 Amount */
+            historical_projected_p25_amount: number | null;
+            /** Historical Projected P50 Amount */
+            historical_projected_p50_amount: number | null;
+            /** Historical Projected P75 Amount */
+            historical_projected_p75_amount: number | null;
+            /** Actual Pct */
+            actual_pct: number | null;
+            /** Expected Pct */
+            expected_pct: number | null;
+            /** Delta Pct */
+            delta_pct: number | null;
+            /** Projected Utilization Pct */
+            projected_utilization_pct: number | null;
+            /** Historical Risk Pct */
+            historical_risk_pct: number | null;
+        };
+        /** BudgetForecastDay */
+        BudgetForecastDay: {
+            /** Day */
+            day: number;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Actual Spend */
+            actual_spend: number | null;
+            /** Actual Cumulative Spend */
+            actual_cumulative_spend: number | null;
+            /** Forecast Spend */
+            forecast_spend: number | null;
+            /** Forecast Cumulative Spend */
+            forecast_cumulative_spend: number | null;
+            /** Utilization Pct */
+            utilization_pct: number | null;
+            /** Is Over Budget */
+            is_over_budget: boolean;
         };
         /**
          * BudgetHistoryCategorySpending
@@ -6779,6 +6884,10 @@ export interface components {
             allocated_amount: number;
             /** Tag Allocated Amount */
             tag_allocated_amount: number;
+            /** Tag Unallocated Amount */
+            tag_unallocated_amount: number;
+            /** Tag Unallocated Pct */
+            tag_unallocated_pct: number;
             /** Unallocated Amount */
             unallocated_amount: number;
             /** Spent */
@@ -6821,8 +6930,8 @@ export interface components {
             period_daily_budget_amount: number;
             /** Daily Budget Amount */
             daily_budget_amount: number;
-            pace: components["schemas"]["BudgetPlanPace"];
-            progress?: components["schemas"]["BudgetPlanProgress"] | null;
+            forecast: components["schemas"]["BudgetForecast"];
+            other_spending_forecast: components["schemas"]["BudgetForecast"];
             /** Categories */
             categories: components["schemas"]["BudgetPlanCategoryItem"][];
             /** Leaf Allocations */
@@ -6867,7 +6976,7 @@ export interface components {
             period_daily_budget_amount: number;
             /** Daily Budget Amount */
             daily_budget_amount: number;
-            forecast?: components["schemas"]["BudgetCategoryForecast"] | null;
+            forecast: components["schemas"]["BudgetForecast"];
             allocation_stats?: components["schemas"]["BudgetAllocationStatistics"] | null;
             /** Subcategories */
             subcategories?: components["schemas"]["BudgetPlanSubcategorySpend"][];
@@ -6882,113 +6991,6 @@ export interface components {
             name: string;
             /** Amount */
             amount: number;
-        };
-        /** BudgetPlanPace */
-        BudgetPlanPace: {
-            /** Calculation */
-            calculation?: {
-                [key: string]: unknown;
-            } | null;
-            /**
-             * Health
-             * @default unknown
-             * @enum {string}
-             */
-            health: "on_track" | "watch" | "at_risk" | "critical" | "exhausted" | "unknown" | "complete" | "not_started" | "no_budget";
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "on_pace" | "reserve" | "deficit" | "past" | "future" | "no_budget";
-            /** Expected Amount */
-            expected_amount: number;
-            /**
-             * Expected Pct
-             * @description Expected spending / total budget * 100, according to expected_basis (planned pace or historical blend).
-             */
-            expected_pct: number;
-            /**
-             * Actual Pct
-             * @description Actual spending / total budget * 100.
-             */
-            actual_pct: number;
-            /** Delta Pct */
-            delta_pct: number;
-            /** Reserve Amount */
-            reserve_amount: number;
-            /** Deficit Amount */
-            deficit_amount: number;
-            /**
-             * Expected Basis
-             * @enum {string}
-             */
-            expected_basis: "planned" | "historical_blend";
-            /** Historical Blend Weight */
-            historical_blend_weight: number;
-            /** Projected Month End Amount */
-            projected_month_end_amount?: number | null;
-            /** Projected Remaining Spend */
-            projected_remaining_spend: number;
-            /** Headroom Ratio */
-            headroom_ratio?: number | null;
-            /** Eta Date */
-            eta_date?: string | null;
-            /** Eta Status */
-            eta_status: string;
-            /**
-             * Eta Basis
-             * @enum {string}
-             */
-            eta_basis: "actual" | "historical" | "current_rate" | "none";
-            /**
-             * Projection Method
-             * @enum {string}
-             */
-            projection_method: "historical" | "current_rate";
-            /** Historical Risk Pct */
-            historical_risk_pct?: number | null;
-            /** Historical Risk Band */
-            historical_risk_band?: ("low" | "watch" | "high" | "critical") | null;
-            /** Historical Sample Count */
-            historical_sample_count: number;
-            /** Historical Expected Sample Count */
-            historical_expected_sample_count: number;
-            /** Historical Expected Required Sample Count */
-            historical_expected_required_sample_count: number;
-            /** Historical Required Sample Count */
-            historical_required_sample_count: number;
-            /** Historical Effective Sample Count */
-            historical_effective_sample_count: number;
-            /** Historical Window Months */
-            historical_window_months: number;
-            /** Historical Projected P25 Amount */
-            historical_projected_p25_amount?: number | null;
-            /** Historical Projected P50 Amount */
-            historical_projected_p50_amount?: number | null;
-            /** Historical Projected P75 Amount */
-            historical_projected_p75_amount?: number | null;
-            /** Historical Eta Date */
-            historical_eta_date?: string | null;
-            /** Historical Unavailable Reason */
-            historical_unavailable_reason?: string | null;
-        };
-        /**
-         * BudgetPlanProgress
-         * @description Total-plan actuals and the canonical forecast path and crossing date.
-         */
-        BudgetPlanProgress: {
-            /** Observed Day Count */
-            observed_day_count: number;
-            /** Daily Spend */
-            daily_spend: number[] | null;
-            /** Cumulative Spend */
-            cumulative_spend: number[] | null;
-            /** Projected Cumulative Spend */
-            projected_cumulative_spend: number[];
-            /** Exhaustion Day */
-            exhaustion_day: number | null;
-            /** Exhaustion Date */
-            exhaustion_date: string | null;
         };
         /**
          * BudgetPlanQueryScope
@@ -7089,7 +7091,7 @@ export interface components {
             period_daily_budget_amount: number;
             /** Daily Budget Amount */
             daily_budget_amount: number;
-            forecast?: components["schemas"]["BudgetCategoryForecast"] | null;
+            forecast: components["schemas"]["BudgetForecast"];
             allocation_stats?: components["schemas"]["BudgetAllocationStatistics"] | null;
         };
         /**
@@ -8233,8 +8235,8 @@ export interface components {
             next_statement_payments_credits?: number | null;
             /** Next Statement Balance */
             next_statement_balance?: number | null;
-            /** Next Statement Paid Amount */
-            next_statement_paid_amount?: number | null;
+            /** Next Statement Settled Amount */
+            next_statement_settled_amount?: number | null;
             /** Next Statement Excluded Carry Amount */
             next_statement_excluded_carry_amount?: number | null;
             /** Next Statement Balance Correction Amount */
@@ -8379,18 +8381,16 @@ export interface components {
             /** Minimum Payment Due */
             minimum_payment_due: number;
             /**
-             * Paid Amount
+             * Settled Amount
              * @description Post-closing settlement, capped at the positive statement balance.
              */
-            paid_amount: number;
+            settled_amount: number;
             /** Minimum Remaining Due */
             minimum_remaining_due: number;
             /** Full Payment Available */
             full_payment_available: boolean;
             /** Minimum Payment Available */
             minimum_payment_available: boolean;
-            /** Later Applied Amount */
-            later_applied_amount: number;
             /** Previous Balance Display */
             previous_balance_display: number;
             /** Closing Balance Display */
@@ -8432,25 +8432,12 @@ export interface components {
              * @description Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable.
              */
             ledger_difference: number | null;
-            /** Planned Payment Amount */
-            planned_payment_amount: number;
             /** Statement Credit Amount */
             statement_credit_amount: number;
             /** Balance Correction Amount */
             balance_correction_amount: number;
             /** Remaining Due */
             remaining_due: number;
-            /** Payment Progress Label */
-            payment_progress_label: string;
-            /**
-             * Payment Progress Kind
-             * @enum {string}
-             */
-            payment_progress_kind: "paid" | "overpaid";
-            /** Payment Progress Paid Percent */
-            payment_progress_paid_percent: number;
-            /** Payment Progress Overpaid Percent */
-            payment_progress_overpaid_percent?: number | null;
             /** Status */
             status: string;
             /** Timeline Node State */
@@ -10081,6 +10068,20 @@ export interface components {
             /** Amounts */
             amounts?: {
                 [key: string]: string;
+            };
+        };
+        /** EvidenceResolveRequest */
+        EvidenceResolveRequest: {
+            /** Frontier Version */
+            frontier_version: number;
+            /** References */
+            references: string[];
+        };
+        /** EvidenceResolveResponse */
+        EvidenceResolveResponse: {
+            /** Evidence */
+            evidence: {
+                [key: string]: components["schemas"]["MaterializedToolEvidence"];
             };
         };
         /**
@@ -12982,8 +12983,8 @@ export interface components {
             payments_credits?: number | null;
             /** Statement Balance */
             statement_balance?: number | null;
-            /** Paid Amount */
-            paid_amount?: number | null;
+            /** Settled Amount */
+            settled_amount?: number | null;
             /** Excluded Carry Amount */
             excluded_carry_amount?: number | null;
             /** Balance Correction Amount */
@@ -13011,8 +13012,8 @@ export interface components {
             statement_balance?: string | null;
             /** Minimum Payment Due */
             minimum_payment_due?: string | null;
-            /** Paid Amount */
-            paid_amount?: string | null;
+            /** Settled Amount */
+            settled_amount?: string | null;
             /** Closing Date */
             closing_date?: string | null;
             /** Is Confirmed */
@@ -13221,13 +13222,22 @@ export interface components {
             due_date: string;
             /** Statement Balance */
             statement_balance: number;
-            /** Remaining Due */
+            /**
+             * Remaining Due
+             * @description Unsettled portion of the statement balance after payments, credits and corrections allocated to that bill; excluded old debt is not paid twice
+             */
             remaining_due: number;
             /** Minimum Payment Due */
             minimum_payment_due: number;
-            /** Paid Amount */
-            paid_amount: number;
-            /** Cash Paid Amount */
+            /**
+             * Settled Amount
+             * @description Debt reduction allocated to this statement after closing, including cash payments, applicable credits and statement corrections; capped at its balance. A purchase conversion applies only to bills containing that purchase
+             */
+            settled_amount: number;
+            /**
+             * Cash Paid Amount
+             * @description Cash payments after closing, in card currency; used to satisfy the minimum payment
+             */
             cash_paid_amount: number;
             /** Is Confirmed */
             is_confirmed: boolean;
@@ -13564,8 +13574,8 @@ export interface components {
             remaining_due: number;
             /** Minimum Payment Due */
             minimum_payment_due: number;
-            /** Paid Amount */
-            paid_amount: number;
+            /** Settled Amount */
+            settled_amount: number;
             /** Status */
             status: string;
             /** Source */
@@ -16468,6 +16478,84 @@ export interface components {
             /** Description */
             description: string;
         };
+        /** SpendingForecastPoint */
+        SpendingForecastPoint: {
+            /** Month */
+            month: string;
+            /**
+             * Period State
+             * @enum {string}
+             */
+            period_state: "complete" | "current" | "future";
+            /** Actual Spend */
+            actual_spend: number | null;
+            /** Forecast Total Spend */
+            forecast_total_spend: number | null;
+            /** Forecast Remaining Spend */
+            forecast_remaining_spend: number | null;
+            /** Comparable Spend */
+            comparable_spend: number | null;
+            /** Comparable As Of Date */
+            comparable_as_of_date: string | null;
+            /**
+             * Projection Method
+             * @enum {string}
+             */
+            projection_method: "actual" | "historical" | "current_rate" | "mixed" | "none";
+            /**
+             * Availability
+             * @enum {string}
+             */
+            availability: "available" | "unavailable";
+            /** Unavailable Reason */
+            unavailable_reason: string | null;
+        };
+        /** SpendingForecastReadResult */
+        SpendingForecastReadResult: {
+            /** Query Scope */
+            query_scope: {
+                [key: string]: unknown;
+            };
+            /** Scope Fingerprint */
+            scope_fingerprint: string;
+            /** Ledger Id */
+            ledger_id: string;
+            /** Account Id */
+            account_id: string | null;
+            /**
+             * As Of Date
+             * Format: date
+             */
+            as_of_date: string;
+            /** Current Month */
+            current_month: string;
+            /** Timezone */
+            timezone: string;
+            /** Currency */
+            currency: string;
+            /** Series */
+            series: components["schemas"]["SpendingForecastSeries"][];
+        };
+        /** SpendingForecastSeries */
+        SpendingForecastSeries: {
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "total" | "category" | "tag" | "other";
+            /** Identity */
+            identity: string | null;
+            /** Name */
+            name: string;
+            /** Average Spend */
+            average_spend: number | null;
+            /** Current Spend */
+            current_spend: number | null;
+            /** Projected Month End Amount */
+            projected_month_end_amount: number | null;
+            /** Points */
+            points: components["schemas"]["SpendingForecastPoint"][];
+        };
         /** StoreCredentialRequest */
         StoreCredentialRequest: {
             /** Apikey */
@@ -17112,11 +17200,6 @@ export interface components {
              */
             currency?: string | null;
             /**
-             * Entry Kind
-             * @description Optional journal kind. Omit to derive purchase/income/transfer and foreign_purchase/fx_exchange from type and currencies.
-             */
-            entry_kind?: string | null;
-            /**
              * Original Amount
              * @description Original foreign/billing amount before settlement
              */
@@ -17142,11 +17225,6 @@ export interface components {
             fx_fee_amount?: number | string | null;
             /** Fx Fee Currency */
             fx_fee_currency?: string | null;
-            /**
-             * Fx Rate Source
-             * @description Source used for executed FX settlement
-             */
-            fx_rate_source?: string | null;
             /** Description */
             description: string;
             /**
@@ -17192,6 +17270,16 @@ export interface components {
              * @description Full source/user notes, preserved with the journal revision
              */
             notes?: string | null;
+            /**
+             * Entry Kind
+             * @description Optional journal kind. Omit to derive purchase/income/transfer and foreign_purchase/fx_exchange from type and currencies.
+             */
+            entry_kind?: string | null;
+            /**
+             * Fx Rate Source
+             * @description Source used for executed FX settlement
+             */
+            fx_rate_source?: string | null;
             /**
              * Idempotency Key
              * @description Retry-safe write key. Reusing the key with the same payload returns the original transaction; a different payload is rejected.
@@ -22609,6 +22697,42 @@ export interface operations {
             };
         };
     };
+    get_spending_forecast_budgets_forecast_get: {
+        parameters: {
+            query: {
+                as_of_date: string;
+                account_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpendingForecastReadResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_budget_history_budgets_plan_history_get: {
         parameters: {
             query: {
@@ -24933,6 +25057,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionTitleLookupResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_run_evidence_agents_sessions__session_id__runs__run_id__evidence_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+                run_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvidenceResolveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceResolveResponse"];
                 };
             };
             /** @description Validation Error */

@@ -18,11 +18,11 @@ import { BudgetPeriodTransactions } from './BudgetPeriodTransactions'
 import { BudgetSubcategories } from './BudgetSubcategories'
 import { BudgetMonthlySpending } from './BudgetUtilizationHistory'
 import { budgetPeriodTransactionsQuery } from './budgetPeriodTransactionsQuery'
-import { type CategoryForecast, categoryForecast } from './categoryForecast'
+import { type ForecastChartData, forecastChartData } from './forecastChartData'
 import { useBudgetCategorySelection } from './useBudgetCategorySelection'
 import './category-budget-forecast.css'
 
-function outcome(plan: BudgetPlanResponse, forecast: CategoryForecast) {
+function outcome(plan: BudgetPlanResponse, forecast: ForecastChartData) {
   if (!forecast.hasBudget) return 'No allocation'
   if (forecast.state === 'future') return 'Not started'
   if (forecast.state === 'past') return `${Math.round(forecast.utilization ?? 0)}% used`
@@ -35,13 +35,11 @@ function outcome(plan: BudgetPlanResponse, forecast: CategoryForecast) {
 }
 
 function Timeline({
-  category,
   forecast,
   plan,
 }: {
   plan: BudgetPlanResponse
-  category: BudgetPlanCategoryItem
-  forecast: CategoryForecast
+  forecast: ForecastChartData
 }) {
   const hover = useBudgetDayPreview()
   return (
@@ -53,14 +51,9 @@ function Timeline({
       >
         {Array.from({ length: forecast.days }, (_, index) => {
           const day = index + 1
-          const actual = forecast.actual[index]?.cumulative
-          const estimate =
-            day <= forecast.observed
-              ? actual
-              : forecast.projectedSeries[day - forecast.observed - 1]
-          const ratio =
-            forecast.hasBudget && estimate != null ? estimate / category.allocated_amount : null
-          const over = ratio != null && ratio >= 1
+          const point = forecast.dailyPoints[index]
+          const ratio = point?.utilization_pct
+          const over = point?.is_over_budget
           return (
             <span
               key={day}
@@ -79,7 +72,7 @@ function Timeline({
               style={
                 ratio != null && !over
                   ? {
-                      backgroundColor: `color-mix(in srgb, var(--budget-timeline-blue) ${25 + Math.min(1, Math.max(0, ratio)) * 65}%, transparent)`,
+                      backgroundColor: `color-mix(in srgb, var(--budget-timeline-blue) ${25 + Math.min(100, Math.max(0, ratio)) * 0.65}%, transparent)`,
                     }
                   : undefined
               }
@@ -95,7 +88,9 @@ function Timeline({
         {forecast.exhaustionDay != null && (
           <span
             className="category-forecast-exhaustion"
-            style={{ left: `${(forecast.exhaustionDay / forecast.days) * 100}%` }}
+            style={{
+              left: `${(forecast.exhaustionDay / forecast.days) * 100}%`,
+            }}
           />
         )}
       </div>
@@ -155,7 +150,7 @@ export function CategoryBudgetForecast({
     ? plan.categories.find((category) => category.category_id === focusedCategoryId)
     : (plan.categories.find((category) => category.category_id === selectedId) ??
       plan.categories[0])
-  const forecast = selected ? categoryForecast(plan, selected) : null
+  const forecast = selected ? forecastChartData(selected.forecast) : null
   return (
     <section aria-labelledby="category-forecast-heading">
       <div
@@ -223,7 +218,7 @@ export function CategoryBudgetForecast({
                                 !focusedCategoryId || category.category_id === focusedCategoryId
                             )
                             .map((category) => {
-                              const row = categoryForecast(plan, category)
+                              const row = forecastChartData(category.forecast)
                               const active = category.category_id === selected.category_id
                               return (
                                 <button
@@ -262,7 +257,7 @@ export function CategoryBudgetForecast({
                                       <span className="truncate">{category.category_name}</span>
                                     </span>
                                   )}
-                                  <Timeline category={category} forecast={row} plan={plan} />
+                                  <Timeline forecast={row} plan={plan} />
                                   <span className="min-w-0 text-sm">
                                     <span
                                       className={cn(

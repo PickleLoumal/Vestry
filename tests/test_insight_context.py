@@ -241,30 +241,37 @@ async def test_daily_comparison_uses_native_reporting_totals_not_raw_currency_su
 @pytest.mark.asyncio
 async def test_budget_snapshot_retains_paid_events_and_pending_commitments(monkeypatch):
     from vestry.application.services.budget_plan import (
-        BudgetCategoryCommitment,
-        BudgetCategoryForecast,
+        BudgetForecast,
         BudgetPlanAvailable,
         BudgetPlanCategoryItem,
     )
 
     day = date(2026, 11, 5)
     # Projection fixture: service validation is covered by budget service tests.
-    forecast = BudgetCategoryForecast.model_construct(
-        method="fixed_adjusted_current_rate",
-        fixed_spent_amount=Decimal("8000"),
-        pending_amount=Decimal("200"),
-        committed_amount=Decimal("8200"),
-        commitments_available=True,
-        commitments=[
-            BudgetCategoryCommitment(
-                occurrence_key="utility-nov",
-                due_date="2026-11-20",
-                amount=Decimal("200"),
-                source="subscription",
-            )
-        ],
-        daily_spend=[Decimal("8000"), *[Decimal(0)] * 4],
-        rate_sample_day_count=4,
+    from vestry.ledger.budget_forecast import budget_scope_forecast
+
+    forecast = BudgetForecast.model_validate(
+        budget_scope_forecast(
+            period_start=date(2026, 11, 1),
+            period_end=date(2026, 11, 30),
+            as_of_date=day,
+            allocated=Decimal("10000"),
+            currency="HKD",
+            components=[
+                {
+                    "daily_spend": [Decimal("8000")] + [Decimal(0)] * 4,
+                    "daily_recurring_spend": [Decimal("8000")] + [Decimal(0)] * 4,
+                    "history": [],
+                    "commitments": [
+                        {
+                            "occurrence_key": "utility-nov",
+                            "due_date": date(2026, 11, 20),
+                            "amount": Decimal("200"),
+                        }
+                    ],
+                }
+            ],
+        )
     )
     plan = BudgetPlanAvailable.model_construct(
         availability="available",
@@ -322,11 +329,10 @@ async def test_budget_snapshot_retains_paid_events_and_pending_commitments(monke
     service.get_plan.assert_awaited_once_with(month="2026-11", as_of_date=day)
     transactions.get_by_date_range.assert_awaited_once_with(date(2026, 11, 1), day)
     projected = facts["categories"][0]["forecast"]
-    assert projected["fixed_spent_amount"] == "8000"
-    assert projected["pending_amount"] == "200"
-    assert projected["method"] == "fixed_adjusted_current_rate"
-    assert projected["commitments"][0]["due_date"] == "2026-11-20"
-    assert projected["commitments"][0]["amount"] == "200"
+    assert Decimal(projected["spent"]) == Decimal("8000")
+    assert projected["pending_amount"] == "200.00"
+    assert projected["projection_method"] == "current_rate"
+    assert projected["daily_points"][19]["forecast_spend"] == "200.00"
     assert facts["month_transactions"][0]["notes"] == "November rent in full"
     assert facts["month_transactions"][0]["subscription_name"] == "Rent"
     assert facts["month_transactions"][1]["exclude_from_budget"] is True

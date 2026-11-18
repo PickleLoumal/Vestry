@@ -101,7 +101,10 @@ async def rebuild_memory_knowledge(
 ):
     from vestry.presentation.dependencies.providers import get_memories
 
-    return get_memories().schedule_consolidation(str(current_user.id))
+    service = get_memories()
+    user_id = str(current_user.id)
+    service.start_organization(user_id)
+    return service.organization(user_id)
 
 
 @router.post(
@@ -221,15 +224,19 @@ async def _memory_file_source(
             filename = PurePosixPath(path).name
             rows = await connection.fetch(
                 """SELECT call.thread_id, call.turn_id, call.payload
-                FROM chat_protocol_records call WHERE call.user_id=$1 AND call.record_kind='context_marker'
-                AND call.payload->'item'->>'effective_tool_name'='memories_add_ad_hoc_note'
+                FROM chat_protocol_records call
+                WHERE call.user_id=$1 AND call.record_kind='context_marker'
+                AND call.payload->'item'->>'effective_tool_name'
+                    ='memories_add_ad_hoc_note'
                 AND strpos(call.payload->'item'->>'arguments', $2)>0
                 AND EXISTS (SELECT 1 FROM chat_protocol_records result
-                    WHERE result.user_id=call.user_id AND result.thread_id=call.thread_id
+                    WHERE result.user_id=call.user_id
+                    AND result.thread_id=call.thread_id
                     AND result.turn_id=call.turn_id AND result.record_kind='sidecar'
                     AND result.payload->>'method'='vestry/tool/result'
                     AND result.payload->'params'->>'status'='success'
-                    AND result.payload->'params'->>'call_id'=call.payload->'item'->>'call_id')
+                    AND result.payload->'params'->>'call_id'
+                        =call.payload->'item'->>'call_id')
                 ORDER BY call.created_at DESC""",
                 user_id,
                 filename,
@@ -251,7 +258,8 @@ async def _memory_file_source(
             ON meta.user_id=record.user_id AND meta.session_id=record.thread_id
             WHERE record.user_id=$1 AND record.thread_id=$2
             AND ($3::text IS NULL OR record.turn_id=$3)
-            AND record.record_kind='context_marker' AND record.payload->'item'->>'role'='user'
+            AND record.record_kind='context_marker'
+            AND record.payload->'item'->>'role'='user'
             ORDER BY record.sequence LIMIT 1""",
             user_id,
             thread_id,

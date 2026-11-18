@@ -342,20 +342,18 @@ async def test_manual_organize_extracts_sources_before_consolidating(
             slug="preference",
         )
 
-    async def consolidate(actor, **_kwargs):
+    async def consolidate(actor, *, organization, **_kwargs):
         assert calls == ["extract"]
         assert service.store(actor).phase2_inputs(
             limit=1, enabled_threads={"new-conversation": {}}
         )
         calls.append("consolidate")
+        organization.stage = "completed"
         return "succeeded"
 
     monkeypatch.setattr(service, "_extract", extract)
     monkeypatch.setattr(service, "consolidate", consolidate)
-    assert (
-        await service.organize("actor", wiki.WikiOrganization(id="manual"))
-        == "succeeded"
-    )
+    assert (await service.start_organization("actor")).stage == "completed"
     assert calls == ["extract", "consolidate"]
 
 
@@ -369,8 +367,8 @@ async def test_empty_manual_organize_has_truthful_result_and_no_model_call(
     monkeypatch.setattr(
         service, "history", lambda _: SimpleNamespace(enabled_threads=enabled_threads)
     )
-    status = wiki.WikiOrganization(id="manual")
-    assert await service.organize("actor", status) == "succeeded"
+    status = await service.start_organization("actor")
+    assert status.stage == "completed"
     assert status.model_responses == 0
     assert status.detail == "No new conversation details to organize"
     assert not wiki.pages(service.files("actor").root)
@@ -399,7 +397,8 @@ async def test_manual_extraction_uses_each_source_version_including_empty_result
             slug="preference",
         )
 
-    async def consolidate(*_args, **_kwargs):
+    async def consolidate(*_args, organization, **_kwargs):
+        organization.stage = "completed"
         return "succeeded"
 
     monkeypatch.setattr(
@@ -408,13 +407,10 @@ async def test_manual_extraction_uses_each_source_version_including_empty_result
     monkeypatch.setattr(service, "_extract", extract)
     monkeypatch.setattr(service, "consolidate", consolidate)
     for _ in range(2):
-        assert (
-            await service.organize("actor", wiki.WikiOrganization(id="manual"))
-            == "succeeded"
-        )
+        assert (await service.start_organization("actor")).stage == "completed"
     assert sorted(extracted) == [("durable", 1.125), ("empty", 1.125)]
     rows["empty"]["source_updated_at"] = 1.625
-    await service.organize("actor", wiki.WikiOrganization(id="manual"))
+    await service.start_organization("actor")
     assert extracted[-1] == ("empty", 1.625)
     assert len(extracted) == 3
 
@@ -433,8 +429,7 @@ async def test_extraction_failure_cannot_report_completed(service, monkeypatch, 
     )
     monkeypatch.setattr(service, "_extract", extract)
     if manual:
-        status = wiki.WikiOrganization(id="manual")
-        assert await service.organize("actor", status) == "partial"
+        status = await service.start_organization("actor")
         assert status.stage == "failed"
         assert status.detail == (
             "Processed available conversations; 1 conversation pending"
@@ -484,8 +479,8 @@ async def test_failed_extraction_does_not_block_other_sources(service, monkeypat
     )
     monkeypatch.setattr(service, "_extract", extract)
     monkeypatch.setattr(service, "consolidate", consolidate)
-    status = wiki.WikiOrganization(id="partial")
-    assert await service.organize("actor", status) == "partial"
+    status = await service.start_organization("actor")
+    assert status.stage == "failed"
     assert status.updated_topics == ["Writing"]
     assert len(wiki.pages(service.files("actor").root)) == 1
     failed = next(
@@ -527,9 +522,9 @@ async def test_manual_request_supersedes_background_scan_and_keeps_its_identity(
     monkeypatch.setattr(service, "consolidate", consolidate)
     service.start("actor", "background")
     await entered.wait()
-    status = service.schedule_consolidation("actor")
-    assert service.schedule_consolidation("actor") is status
-    await service._tasks[("actor", "knowledge-organization")]
+    task = service.start_organization("actor")
+    assert service.start_organization("actor") is task
+    status = await task
     assert service.organization("actor") is status
     assert status.stage == "completed"
     await service.close()

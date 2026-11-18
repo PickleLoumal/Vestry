@@ -89,12 +89,7 @@ export function InstallmentEditDialog({
       setDraft(terms)
       setRequest(data)
       setPreview({
-        summary: {
-          ...result,
-          principal_total: result.principal_total ?? 0,
-          final_payment_amount: result.final_payment_amount ?? 0,
-          first_payment_date: null,
-        },
+        summary: result,
         schedule: result.schedule ?? [],
       })
     } catch (cause) {

@@ -2,15 +2,14 @@
 name: subscription-editor
 display_name: Subscription editor
 domain: personal_finance
-version: "6"
+version: "7"
 priority: 94
-description: "Contract for creating, updating, pausing, resuming, and deleting recurring subscription plans: VQL subscription selection before edits, unique-candidate proposal preparation, ask_user_question for ambiguity and missing fields, confirmed creation fields, and subscription.change as the only write path."
+description: "Create, update, pause, resume or delete a recurring subscription with subscription.change. Resolve an unknown plan or missing schedule terms using subscription.default."
 when_to_use: "Use to create, edit, pause, resume or delete a recurring plan. Read-only spending analysis and subscription cost reviews use Finance manager."
 allowed_tools:
   - Skill
   - ask_user_question
   - analysis_exec
-  - vql_propose
 aliases:
   - subscriptions
   - subscription
@@ -24,9 +23,16 @@ a saving from cancellation starts when the merchant cancellation takes effect.
 
 ## Resolve the request
 
-For an existing plan, query VQL `subscription` with `as_of` and
-`active_only=false`, selecting by source ID or a name/source_url predicate.
-Retain the returned subscription ID.
+When the user supplies or has already selected the subscription ID and the
+required terms are known, submit the change directly. For example, changing the
+first charge date needs the selected ID, frequency, timezone and new date.
+Use the new date with the confirmed frequency and timezone in `schedule_change`.
+The command accepts the business date in `parameters.as_of` and an update item in
+`parameters.changes`.
+
+If the ID or required terms are missing, look up `subscription.default` with
+`active_only=false`. The scoped query is in
+`Skill(skill="subscription-editor", resource="lookup.md")`.
 
 A unique plausible result, including an obvious spelling correction, is sufficient
 to prepare the change. Use `ask_user_question` to resolve multiple plausible targets
@@ -40,12 +46,8 @@ posted history.
 
 ## Prepare the change
 
-Load `vql_propose` with `tool_search(exact="vql_propose")` when its native schema
-is needed. Call it with `domain="subscription"`, `action="change"` and the typed
-`parameters`.
-
-Every query and proposal uses `as_of` in `YYYY-MM-DD`, resolved in the actor's
-profile timezone.
+Submit `subscription.change` once for the selected subscription. Use the same
+`as_of` business date for the lookup and the command, in the actor's timezone.
 
 - Create requires confirmed `name`, `amount`, `currency`, typed `schedule`,
   `account_id`, `category_id`, `tags` and `auto_post`. Resolve the start date as
@@ -56,7 +58,7 @@ profile timezone.
   update item. For “resume and start today”, pass `active=true` and
   `schedule_change.subscription_date=as_of` together, retaining the confirmed
   frequency and timezone. The tool owns the version snapshot and execution check.
-- Delete uses `subscription_id` and the proposal-level `as_of`.
+- Delete uses `subscription_id` and the command-level `as_of`.
 
 ## Calendar semantics
 

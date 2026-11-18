@@ -696,7 +696,7 @@ async def test_terminal_null_retains_its_declared_financial_type():
             )
             if r is relation
             else r
-            for r in engine.catalog._relations.values()
+            for r in engine.catalog
         ]
     )
     result = await engine.execute(

@@ -60,17 +60,35 @@ def test_template_requires_all_variables_and_keeps_values_literal():
     )
 
 
-@pytest.mark.parametrize("unlimited", [False, True])
-def test_assembled_prompt_uses_one_identity_and_the_selected_transport(unlimited):
+@pytest.mark.parametrize(
+    "unlimited,proposals", [(False, True), (True, False), (True, True)]
+)
+def test_assembled_prompt_uses_one_identity_and_the_selected_transport(
+    unlimited, proposals
+):
     from vestry.orchestrator.prompts.fragments import PermissionSummary
     from vestry.orchestrator.prompts.system import build_unified_system_prompt
+    from vestry.runtime.skills.catalog_formatter import (
+        format_skill_catalog_markdown,
+        skill_runtime_section,
+    )
+    from vestry.runtime.skills.registry import SkillRegistry
 
+    section = skill_runtime_section(
+        catalog_markdown=format_skill_catalog_markdown(
+            SkillRegistry.default(), allowed_skill_ids=("subscription-editor",)
+        )
+    )
     prompt = build_unified_system_prompt(
-        permissions=PermissionSummary(has_propose_tools=True, unlimited=unlimited)
+        permissions=PermissionSummary(has_propose_tools=proposals, unlimited=unlimited),
+        skill_runtime_section=section,
     )
     identity = get_prompt("strategist/unified-system-v1")
     proposal = get_prompt("strategist/ledger-workflows-v1")
     direct = get_prompt("strategist/unlimited-commands-v1")
+    assert prompt.count("`subscription-editor`") == 1
+    assert "`installment-plans`" not in prompt
+    assert prompt.count(section) == 1
     assert prompt.count(identity) == 1
     assert (proposal in prompt) is (not unlimited)
     assert (direct in prompt) is unlimited

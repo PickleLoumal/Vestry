@@ -1207,7 +1207,9 @@ class LedgerReadService:
                 minimum_payment_due = self._normalize_amount(
                     row.get("minimum_payment_due"), currency
                 )
-                paid_amount = self._normalize_amount(row.get("paid_amount"), currency)
+                settled_amount = self._normalize_amount(
+                    row.get("settled_amount"), currency
+                )
                 payable.append(
                     {
                         "statement_id": str(row.get("id") or ""),
@@ -1216,7 +1218,7 @@ class LedgerReadService:
                         "statement_balance": statement_balance,
                         "remaining_due": remaining_due,
                         "minimum_payment_due": minimum_payment_due,
-                        "paid_amount": paid_amount,
+                        "settled_amount": settled_amount,
                         "cash_paid_amount": self._normalize_amount(
                             row["cash_paid_amount"], currency
                         ),
@@ -1245,7 +1247,7 @@ class LedgerReadService:
                                 currency=currency,
                                 statement_balance=Decimal(str(statement_balance)),
                                 minimum_payment_due=Decimal(str(minimum_payment_due)),
-                                paid_amount=Decimal(str(paid_amount)),
+                                settled_amount=Decimal(str(settled_amount)),
                                 cash_paid_amount=Decimal(str(row["cash_paid_amount"])),
                                 remaining_due=Decimal(str(remaining_due)),
                             )
@@ -1885,7 +1887,7 @@ class LedgerReadService:
                     ("previous_balance", "previous_balance"),
                     ("payments_credits", "payments_credits"),
                     ("statement_balance", "balance"),
-                    ("paid_amount", "paid_amount"),
+                    ("settled_amount", "settled_amount"),
                     ("excluded_carry_amount", "excluded_carry_amount"),
                     ("balance_correction_amount", "balance_correction_amount"),
                 )
@@ -1980,7 +1982,9 @@ class LedgerReadService:
                 "minimum_payment_due": self._normalize_amount(
                     row.get("minimum_payment_due"), currency
                 ),
-                "paid_amount": self._normalize_amount(row.get("paid_amount"), currency),
+                "settled_amount": self._normalize_amount(
+                    row.get("settled_amount"), currency
+                ),
                 "status": str(row.get("reminder_state") or "upcoming"),
                 "source": str(row.get("source") or "credit_card_statement"),
                 "is_confirmed": bool(row.get("is_confirmed")),
@@ -2015,7 +2019,7 @@ class LedgerReadService:
                         **statement,
                         "account_id": account_id,
                         "remaining_due": statement.get("remaining_due"),
-                        "paid_amount": statement.get("paid_amount"),
+                        "settled_amount": statement.get("settled_amount"),
                         "status": statement.get("reminder_state"),
                     }
                 )

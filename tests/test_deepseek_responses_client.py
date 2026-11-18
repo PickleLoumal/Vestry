@@ -2411,3 +2411,182 @@ async def test_nonstream_missing_usage_does_not_claim_reported_usage(
         assert len(provider_usage_spy["uncertain"]) == 1
     finally:
         await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "after_tool,outcome",
+    [
+        (True, "preflight"),
+        (False, "completed"),
+        (True, "completed"),
+        (False, "rejected_again"),
+        (True, "rejected_again"),
+        (False, "commit_failed"),
+        (True, "commit_failed"),
+    ],
+)
+async def test_rejected_request_compacts_the_accepted_frontier_once(
+    after_tool, outcome
+):
+    from tests.test_model_tool_loop import _tool_snapshot
+    from tests.test_synthesis_context_compaction import _context, _FakeMemory
+    from vestry.attribution.run import AttributionRun
+    from vestry.runtime.loop.context import TurnContextSnapshot
+    from vestry.runtime.loop.execution import AgentTurnExecutor, _TurnActivityPublisher
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeCompleted
+    from vestry.runtime.providers.base import ProviderRegistry
+
+    requests = []
+    steps = ["tool"] if after_tool else []
+    if outcome != "preflight":
+        steps.append("reject")
+    steps.append("summary")
+    if outcome != "commit_failed":
+        steps.append("final" if outcome in {"completed", "preflight"} else "reject")
+    checkpoints = []
+    executed = []
+
+    async def record_observation(_args, *, call_id):
+        executed.append(call_id)
+        return {"receipt": "only-once-receipt"}
+
+    async def handler(request):
+        index = len(requests)
+        body = json.loads(await request.aread())
+        requests.append(body)
+        assert body["max_output_tokens"] == 131_072
+        assert body["reasoning"]["effort"] == "high"
+        step = steps[index]
+        if step == "reject":
+            return httpx.Response(
+                400,
+                json={
+                    "error": {
+                        "code": "context_length_exceeded",
+                        "message": "input 929873 + output 131072",
+                    }
+                },
+            )
+        if step == "tool":
+            item = {
+                "id": "tool-item",
+                "type": "function_call",
+                "name": "record_observation",
+                "call_id": "single-operation",
+                "arguments": "{}",
+                "status": "completed",
+            }
+        else:
+            if step == "summary":
+                assert str(body["input"]).count("Original instruction") == 1
+                if after_tool:
+                    assert str(body["input"]).count("only-once-receipt") == 1
+            else:
+                assert checkpoints[-1].compacted
+                assert str(body["input"]).count("Original instruction") == 1
+                assert "Retained summary" in str(body["input"])
+                assert "obsolete assistant answer" not in str(body["input"])
+            item = {
+                "id": step,
+                "type": "message",
+                "role": "assistant",
+                "content": [
+                    {
+                        "type": "output_text",
+                        "text": (
+                            "Retained summary" if step == "summary" else "Finished"
+                        ),
+                    }
+                ],
+            }
+        response = {
+            "id": step,
+            "status": "completed",
+            "output": [item],
+            "usage": _usage(input_tokens=917_490, output_tokens=14)
+            if outcome == "preflight" and step == "tool"
+            else _usage(),
+        }
+        return httpx.Response(
+            200, content=_sse({"type": "response.completed", "response": response})
+        )
+
+    client = _client(handler)
+    provider = ProviderRegistry(deepseek_factory=lambda: client).resolve(
+        provider="deepseek", provider_model="deepseek-flash"
+    )
+    context = _context(query="Original instruction")
+    context = replace(
+        context,
+        provider=provider,
+        request=replace(
+            context.request,
+            provider=provider.name,
+            provider_model=provider.model,
+        ),
+    )
+    registry = _tool_snapshot({"record_observation": record_observation})
+    executor = AgentTurnExecutor(
+        tool_registry=registry,
+        memory_service=_FakeMemory(),
+        system_prompt_builder=lambda **_: "System",
+    )
+    turn = TurnContextSnapshot.from_turn_request(context.request)
+    allowance = executor._provider_output_token_budget(context, turn)
+    activity = _TurnActivityPublisher(
+        context=context, turn_context=turn, output_allowance=allowance
+    )
+    attribution = AttributionRun.open(
+        run_id=context.request.run_id, session_id=context.request.session_id
+    )
+
+    async def compact(state):
+        return await executor._compact_intent_frontier_if_needed(
+            context=context,
+            state=state,
+            attribution_run=attribution,
+            system_prompt="System",
+            reserved_output_tokens=allowance,
+            publish_estimate=lambda n: activity.context_window_usage(
+                n, provider_model=state.provider_model, source="request_estimate"
+            ),
+        )
+
+    async def commit(state):
+        if state.compacted and outcome == "commit_failed":
+            raise RuntimeError("checkpoint write failed")
+        checkpoints.append(state)
+
+    async def run():
+        return [
+            event
+            async for event in ModelToolLoop(client=client, tool_registry=registry).run(
+                model=provider.model,
+                input=[
+                    {"role": "assistant", "content": "obsolete assistant answer"},
+                    {"role": "user", "content": context.request.query},
+                ],
+                metadata={"provider": "deepseek", "run_id": context.request.run_id},
+                max_output_tokens=allowance,
+                frontier_compactor=compact,
+                frontier_checkpoint_sink=commit,
+            )
+        ]
+
+    try:
+        if outcome in {"completed", "preflight"}:
+            assert isinstance((await run())[-1], RuntimeCompleted)
+        elif outcome == "rejected_again":
+            with pytest.raises(DeepSeekHTTPError, match="context_length_exceeded"):
+                await run()
+        else:
+            with pytest.raises(RuntimeError, match="checkpoint write failed"):
+                await run()
+    finally:
+        await client.close()
+    assert len(requests) == len(steps)
+    assert executed == (["single-operation"] if after_tool else [])
+    estimates = [e for e in context.emitter.events if e.event == "context_window_usage"]
+    assert estimates and all(e.model_context_window == 917_504 for e in estimates)
+    assert all(e.source == "request_estimate" for e in estimates)

@@ -11,7 +11,7 @@ from vestry.ledger.services.credit_card_statement_projection import (
 def test_projection_separates_finalized_obligation_from_open_cycle_forecast() -> None:
     finalized = project_credit_card_statement(
         statement_balance=Decimal("282.00"),
-        paid_amount=Decimal("0.00"),
+        settled_amount=Decimal("0.00"),
         closing_date=date(2026, 7, 3),
         due_date=date(2026, 7, 18),
         manual_close_date=None,
@@ -20,7 +20,7 @@ def test_projection_separates_finalized_obligation_from_open_cycle_forecast() ->
     )
     forecast = project_credit_card_statement(
         statement_balance=Decimal("930.00"),
-        paid_amount=Decimal("0.00"),
+        settled_amount=Decimal("0.00"),
         closing_date=date(2026, 8, 3),
         due_date=date(2026, 8, 18),
         manual_close_date=None,
@@ -44,7 +44,7 @@ def test_projection_separates_finalized_obligation_from_open_cycle_forecast() ->
 def test_user_suppressed_manual_close_keeps_debt_but_blocks_reminder_advice() -> None:
     projection = project_credit_card_statement(
         statement_balance=Decimal("282.00"),
-        paid_amount=Decimal("0.00"),
+        settled_amount=Decimal("0.00"),
         closing_date=date(2026, 8, 3),
         due_date=date(2026, 8, 18),
         manual_close_date=date(2026, 7, 7),
@@ -63,7 +63,7 @@ def test_user_suppressed_manual_close_keeps_debt_but_blocks_reminder_advice() ->
 def test_reopening_restores_overdue_reminder_without_changing_debt() -> None:
     projection = project_credit_card_statement(
         statement_balance=Decimal("1000"),
-        paid_amount=Decimal("200"),
+        settled_amount=Decimal("200"),
         closing_date=date(2026, 7, 3),
         due_date=date(2026, 7, 18),
         manual_close_date=None,
@@ -78,7 +78,7 @@ def test_reopening_restores_overdue_reminder_without_changing_debt() -> None:
 def test_effective_payment_within_currency_precision_resolves_reminder() -> None:
     projection = project_credit_card_statement(
         statement_balance=Decimal("282.00"),
-        paid_amount=Decimal("281.999"),
+        settled_amount=Decimal("281.999"),
         closing_date=date(2026, 7, 3),
         due_date=date(2026, 7, 18),
         manual_close_date=None,

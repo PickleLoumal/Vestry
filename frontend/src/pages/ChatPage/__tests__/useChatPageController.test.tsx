@@ -1011,7 +1011,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     const { result } = renderHook(() => useChatPageController(), { wrapper })
     expect(result.current).not.toHaveProperty('handleApprovalDecision')
   })
-  const prepareForkEdit = async (
+  const prepareChat = async (
     attachments: Pick<
       import('@/components/chat/chatTurnQueue').ChatTurnSendPayload,
       'files' | 'images'
@@ -1083,8 +1083,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
         ])
       )
     )
-    act(() => page!.handleEditMessage(1))
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'edited request' } })
     const sourceClient = client()!
     const original = sourceClient.request.getMockImplementation()!
     let release!: () => void
@@ -1092,6 +1090,11 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       release = resolve
     })
     sourceClient.request.mockImplementation(async (request) => {
+      if (request.method === 'thread/revert') {
+        sourceClient.handlers.onThreadReverted(8)
+        await sourceClient.replayComplete(8)
+        return { thread: { id: source }, historyRevision: 8 }
+      }
       if (request.method === 'thread/fork') {
         await gate
         return { thread: { id: 'review-fork' } }
@@ -1101,7 +1104,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     return { getPage: () => page!, getStream: () => stream!, source, sourceClient, release }
   }
 
-  async function completeFork(h: Awaited<ReturnType<typeof prepareForkEdit>>) {
+  async function completeFork(h: Awaited<ReturnType<typeof prepareChat>>) {
     h.release()
     await waitFor(() =>
       expect(
@@ -1117,219 +1120,93 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     await act(async () => {})
   }
 
-  it('preserves the submitted edit through the real composer when fork transport fails', async () => {
-    const h = await prepareForkEdit()
-    h.sourceClient.request.mockRejectedValueOnce(new Error('synthetic fork failure'))
+  it('reverts on edit selection, restores the prompt and starts one ordinary turn in the same thread', async () => {
+    const h = await prepareChat()
+    const connects = h.sourceClient.connect.mock.calls.length
+    const closes = h.sourceClient.close.mock.calls.length
+    await act(async () => { await h.getPage().handleEditMessage(1) })
+    expect(h.sourceClient.connect).toHaveBeenCalledTimes(connects)
+    expect(h.sourceClient.close).toHaveBeenCalledTimes(closes)
+    expect(h.getPage().input).toBe('original request')
+    expect(h.getStream().store.getSnapshot(h.source).messages).toEqual([])
+    expect(h.sourceClient.request.mock.calls.map(([req]) => req.method)).toEqual(['thread/revert'])
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'edited request' } })
     fireEvent.click(screen.getByRole('button', { name: 'Review send' }))
-    await waitFor(() => expect(h.sourceClient.request).toHaveBeenCalled())
-    await act(async () => {})
+    await waitFor(() => expect(h.getPage().input).toBe(''))
+    expect(h.sourceClient.request.mock.calls.map(([req]) => req.method)).toEqual(['thread/revert','turn/start'])
+    expect(h.sourceClient.request.mock.calls[1][0].params).toMatchObject({
+      threadId: h.source, input: [{ type: 'text', text: 'edited request' }],
+    })
     expect(h.getPage().sessionId).toBe(h.source)
-    expect(h.getPage().isEditingMessage).toBe(true)
-    expect(h.getPage().input).toBe('edited request')
-  }, 20000)
-
-  it.each(['replay', 'admission', 'request-queue'])(
-    'preserves the submitted edit when fork %s fails',
-    async (stage) => {
-      const h = await prepareForkEdit()
-      fireEvent.click(screen.getByRole('button', { name: 'Review send' }))
-      h.release()
-      await waitFor(() => expect(client()).not.toBe(h.sourceClient))
-      if (stage === 'replay') {
-        await act(async () => {
-          client()!.handlers.onBootstrapError?.(new Error('synthetic replay failure'), false)
-        })
-      } else {
-        client()!.request.mockRejectedValueOnce(
-          Object.assign(new Error('synthetic admission failure'), {
-            code: stage === 'request-queue' ? 'CHAT_REQUEST_QUEUE_FULL' : 'TURN_START_FAILED',
-          })
-        )
-        await act(async () => {
-          client()!.replayComplete()
-        })
-      }
-      await act(async () => {})
-      expect(h.getPage().sessionId).toBe(h.source)
-      expect(h.getPage().input).toBe('edited request')
-      expect(h.getPage().isEditingMessage).toBe(true)
-      await waitFor(() => expect(h.getStream().turnQueue.snapshot('review-fork').items).toEqual([]))
-      expect(mocks.customFetch.mock.calls.some(([, options]) => options?.method === 'DELETE')).toBe(
-        false
-      )
-    }
-  )
-
-  it('does not consume a newer edit when an earlier request finishes', async () => {
-    const h = await prepareForkEdit()
-    fireEvent.click(screen.getByRole('button', { name: 'Review send' }))
-    await waitFor(() => expect(h.sourceClient.request).toHaveBeenCalled())
-    act(() => {
-      h.getPage().handleCancelMessageEdit()
-      h.getPage().handleEditMessage(1)
-    })
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'newer edit' } })
-    await completeFork(h)
-    expect(h.getPage().sessionId).toBe(h.source)
-    expect(h.getPage().input).toBe('newer edit')
-    expect(h.getPage().isEditingMessage).toBe(true)
   })
 
-  it('does not navigate or clear a draft after the user switches conversations', async () => {
-    const h = await prepareForkEdit()
-    fireEvent.click(screen.getByRole('button', { name: 'Review send' }))
-    await waitFor(() => expect(h.sourceClient.request).toHaveBeenCalled())
+  it('waits for the replacement when the edit reply arrives before its history', async () => {
+    const h = await prepareChat()
+    h.sourceClient.request.mockResolvedValueOnce({ thread: { id: h.source }, historyRevision: 8 })
+    let completed = false
     await act(async () => {
-      await h.getPage().handleSessionSelect('another-thread')
+      const selected = h.getPage().handleEditMessage(1).then(() => { completed = true })
+      await waitFor(() => expect(h.sourceClient.request).toHaveBeenCalledTimes(1))
+      expect(completed).toBe(false)
+      h.sourceClient.handlers.onThreadReverted(8)
+      await h.sourceClient.replayComplete(8)
+      await selected
     })
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'new conversation draft' } })
-    await completeFork(h)
-    expect(h.getPage().sessionId).toBe('another-thread')
-    expect(h.getPage().input).toBe('new conversation draft')
+    expect(h.getPage().input).toBe('original request')
+    expect(h.getStream().store.getSnapshot(h.source).historyRevision).toBe(8)
   })
 
-  it('admits repeated clicks once and consumes only the successful edit', async () => {
-    const timers = vi.spyOn(window, 'setTimeout')
-    const h = await prepareForkEdit()
-    const draftWrite = timers.mock.calls.filter(([, delay]) => delay === 250).at(-1)?.[0]
-    fireEvent.click(screen.getByRole('button', { name: 'Review send' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Review send' }))
-    await waitFor(() => expect(h.sourceClient.request).toHaveBeenCalledTimes(1))
-    expect(h.getPage().input).toBe('edited request')
-    await completeFork(h)
-    expect(
-      h.sourceClient.request.mock.calls.filter((call) => call[0].method === 'thread/fork')
-    ).toHaveLength(1)
-    expect(h.getPage().sessionId).toBe('review-fork')
-    expect(h.getPage().isEditingMessage).toBe(false)
-    // Even an already-queued stale timer cannot overwrite the consumed draft.
-    if (typeof draftWrite === 'function') draftWrite()
-    const draft = Object.entries(storage).find(
-      ([key]) => key.includes(h.source) && key.includes('draft')
-    )
-    expect(JSON.parse(draft![1]).input).toBe('')
-  })
-
-  it('retries the same preserved edit after a failed fork', async () => {
-    const h = await prepareForkEdit()
-    h.sourceClient.request.mockRejectedValueOnce(new Error('synthetic fork failure'))
+  it('coalesces a repeated edit selection before the server replies', async () => {
+    const h = await prepareChat()
+    let finish!: () => void
+    const gate = new Promise<void>(resolve => { finish = resolve })
+    const request = h.sourceClient.request.getMockImplementation()!
+    h.sourceClient.request.mockImplementationOnce(async operation => {
+      await gate
+      return request(operation)
+    })
     await act(async () => {
-      await h.getPage().handleSend()
+      const first = h.getPage().handleEditMessage(1)
+      const second = h.getPage().handleEditMessage(1)
+      await waitFor(() => expect(h.sourceClient.request).toHaveBeenCalledTimes(1))
+      finish()
+      await Promise.all([first, second])
     })
-    expect(h.getPage().input).toBe('edited request')
-    fireEvent.click(screen.getByRole('button', { name: 'Review send' }))
-    await completeFork(h)
-    expect(h.getPage().sessionId).toBe('review-fork')
-    expect(
-      h.sourceClient.request.mock.calls.filter((call) => call[0].method === 'thread/fork')
-    ).toHaveLength(2)
+    expect(h.sourceClient.request).toHaveBeenCalledTimes(1)
+    expect(h.getPage().input).toBe('original request')
   })
 
-  it('keeps the newer fork selected when two edits complete in reverse order', async () => {
-    const h = await prepareForkEdit()
-    fireEvent.click(screen.getByRole('button', { name: 'Review send' }))
-    await waitFor(() => expect(h.sourceClient.request).toHaveBeenCalledTimes(1))
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'second edit' } })
-    h.sourceClient.request.mockResolvedValueOnce({ thread: { id: 'newer-fork' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Review send' }))
-    await waitFor(() => expect(client()!.sessionId).toBe('newer-fork'))
-    await act(async () => {
-      client()!.replayComplete()
-    })
-    await waitFor(() => expect(h.getPage().sessionId).toBe('newer-fork'))
-    act(() => h.getPage().setInput('draft in newer fork'))
-    await completeFork(h)
-    expect(h.getPage().sessionId).toBe('newer-fork')
-    expect(h.getPage().input).toBe('draft in newer fork')
+  it('restores the selected prompt and keeps history when revert is rejected', async () => {
+    const h = await prepareChat()
+    act(() => h.getPage().setInput('other draft'))
+    h.sourceClient.request.mockRejectedValueOnce(Object.assign(new Error('Invalid edit boundary'), { code: 'TURN_NOT_FOUND' }))
+    await act(async () => { await h.getPage().handleEditMessage(1) })
+    expect(h.getPage().input).toBe('original request')
+    expect(h.getStream().store.getSnapshot(h.source).messages).toHaveLength(2)
+    expect(h.sourceClient.request.mock.calls).toHaveLength(1)
   })
 
-  it.each(['replay', 'admission', 'request-queue'])(
-    'regeneration leaves the source selected when %s fails',
-    async (stage) => {
-      const h = await prepareForkEdit()
-      let pending!: Promise<void>
-      act(() => {
-        pending = h.getPage().handleRegenerate(2)
-      })
-      h.release()
-      await waitFor(() => expect(client()).not.toBe(h.sourceClient))
-      expect(h.getPage().sessionId).toBe(h.source)
-      if (stage === 'replay') {
-        await act(async () => {
-          client()!.handlers.onBootstrapError?.(new Error('synthetic replay failure'), false)
-        })
-      } else {
-        client()!.request.mockRejectedValueOnce(
-          Object.assign(new Error('synthetic admission failure'), {
-            code: stage === 'request-queue' ? 'CHAT_REQUEST_QUEUE_FULL' : 'TURN_START_FAILED',
-          })
-        )
-        await act(async () => {
-          client()!.replayComplete()
-        })
-      }
-      await act(async () => {
-        await pending
-      })
-      expect(h.getPage().sessionId).toBe(h.source)
-      expect(h.getPage().input).toBe('edited request')
-    }
-  )
-  it('successful regeneration must leave source edit mode', async () => {
-    const h = await prepareForkEdit()
-    act(() => {
-      void h.getPage().handleRegenerate(2)
-    })
-    await completeFork(h)
-    expect(h.getPage().sessionId).toBe('review-fork')
-    expect(h.getPage().isEditingMessage).toBe(false)
+  it('recovers the canonical thread once if the edit reply is lost after commit', async () => {
+    const h = await prepareChat()
+    h.sourceClient.connect.mockImplementationOnce(async () => { queueMicrotask(() => h.sourceClient.replayComplete(8)) })
+    h.sourceClient.request.mockRejectedValueOnce(Object.assign(new Error('Lost response'), { code: 'TRANSPORT_RESET' }))
+    await act(async () => { await h.getPage().handleEditMessage(1) })
+    expect(h.getPage().input).toBe('original request')
+    expect(h.getStream().store.getSnapshot(h.source).messages).toEqual([])
+    expect(h.sourceClient.request.mock.calls.map(([request]) => request.method)).toEqual(['thread/revert'])
   })
 
-  it('successful edit must commit canonical fork URL', async () => {
-    const h = await prepareForkEdit()
-    fireEvent.click(screen.getByRole('button', { name: 'Review send' }))
-    await completeFork(h)
-    expect(h.getPage().sessionId).toBe('review-fork')
-    expect(screen.getByTestId('review-url').textContent).toBe('?session=review-fork')
-  })
-
-  it('edit must submit the complete current composer payload', async () => {
-    const h = await prepareForkEdit()
-    const mention = { type: 'account' as const, id: 'new-account', label_snapshot: 'New Account' }
-    const file = {
-      id: 'new-file',
-      name: 'invoice.pdf',
-      mediaType: 'application/pdf',
-      sourceId: 'attachment:new-file',
-      relativePath: 'invoice.pdf',
-      sha256: 'a'.repeat(64),
-      byteLength: 100,
-      contentHref: '/file/new-file',
-    }
-    act(() => {
-      void h
-        .getPage()
-        .handleSend({ query: '@New Account edited request', mentions: [mention], files: [file] })
+  it('regenerates from the original input in the same conversation', async () => {
+    const h = await prepareChat()
+    await act(async () => { await h.getPage().handleRegenerate(2) })
+    expect(h.sourceClient.request.mock.calls.map(([req]) => req.method)).toEqual(['thread/revert','turn/start'])
+    expect(h.sourceClient.request.mock.calls[1][0].params).toMatchObject({
+      threadId: h.source, input: [{type:'text', text:'original request'}],
     })
-    await completeFork(h)
-    const request = client()!
-      .send.mock.calls.map((call) => call[0])
-      .find((call) => call.method === 'turn/start')
-    expect(
-      h.sourceClient.request.mock.calls
-        .map((call) => call[0])
-        .find((call) => call.method === 'thread/fork')?.params?.attachmentSourceIds
-    ).toEqual(['attachment:new-file'])
-    expect(request?.params?.input).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ type: 'mention', name: 'New Account' }),
-        expect.objectContaining({ type: 'file', id: 'new-file' }),
-      ])
-    )
   })
 
   it('side chat replay failure must restore the removed queued request', async () => {
-    const h = await prepareForkEdit()
+    const h = await prepareChat()
     act(() => {
       h.getPage().handleCancelMessageEdit()
       h.getStream().turnQueue.restoreQueued(h.source, 0, {
@@ -1366,7 +1243,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   })
 
   it('delayed side chat cannot steal selection after user moves to another chat', async () => {
-    const h = await prepareForkEdit()
+    const h = await prepareChat()
     act(() => {
       h.getPage().handleCancelMessageEdit()
       h.getStream().turnQueue.restoreQueued(h.source, 0, {
@@ -1401,64 +1278,19 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     contentHref: '/invoice.pdf',
   }
 
-  it('edits attachments explicitly, without implicitly reattaching a removed historical file', async () => {
-    const h = await prepareForkEdit({ files: [savedFile] })
+  it('restores original attachments into the ordinary editable draft', async () => {
+    const h = await prepareChat({ files: [savedFile] })
+    await act(async () => { await h.getPage().handleEditMessage(1) })
     expect(h.getPage().files).toEqual([savedFile])
-    fireEvent.click(screen.getByRole('button', { name: 'Remove invoice.pdf' }))
-    await waitFor(() => expect(h.getPage().files).toEqual([]))
-    fireEvent.click(screen.getByRole('button', { name: 'Review send' }))
-    await completeFork(h)
-    const fork = h.sourceClient.request.mock.calls
-      .map((call) => call[0])
-      .find((call) => call.method === 'thread/fork')
-    expect(fork?.params?.attachmentSourceIds).toEqual([])
-    const start = client()!
-      .send.mock.calls.map((call) => call[0])
-      .find((call) => call.method === 'turn/start')
-    expect(start?.params?.input).toEqual([{ type: 'text', text: 'edited request' }])
-  })
-
-  it('persists the whole edit draft by stable turn identity when moving away and back', async () => {
-    const h = await prepareForkEdit({ files: [savedFile] })
-    await act(async () => {
-      await h.getPage().handleSessionSelect('another-thread')
+    act(() => h.getPage().setFiles([]))
+    await act(async () => { await h.getPage().handleSend() })
+    expect(h.sourceClient.request.mock.calls.at(-1)?.[0].params).toMatchObject({
+      input: [{type:'text', text:'original request'}],
     })
-    expect(h.getPage().files).toEqual([])
-    expect(h.getPage().isEditingMessage).toBe(false)
-    await act(async () => {
-      await h.getPage().handleSessionSelect(h.source)
-    })
-    expect(h.getPage().files).toEqual([savedFile])
-    expect(h.getPage().input).toBe('edited request')
-    expect(h.getPage().isEditingMessage).toBe(true)
-  })
-
-  it('cancel and re-edit initialize one complete draft without stale newly-added attachments', async () => {
-    const h = await prepareForkEdit({ files: [savedFile] })
-    act(() =>
-      h
-        .getPage()
-        .setFiles([savedFile, { ...savedFile, id: 'new-file', sourceId: 'attachment:new-file' }])
-    )
-    act(() => h.getPage().handleCancelMessageEdit())
-    expect(h.getPage().files).toEqual([])
-    act(() => h.getPage().handleEditMessage(1))
-    expect(h.getPage().files).toEqual([savedFile])
-  })
-
-  it('a newly added attachment invalidates an earlier edit completion just like new text', async () => {
-    const h = await prepareForkEdit()
-    fireEvent.click(screen.getByRole('button', { name: 'Review send' }))
-    await waitFor(() => expect(h.sourceClient.request).toHaveBeenCalled())
-    act(() => h.getPage().setFiles([savedFile]))
-    await completeFork(h)
-    expect(h.getPage().sessionId).toBe(h.source)
-    expect(h.getPage().files).toEqual([savedFile])
-    expect(h.getPage().isEditingMessage).toBe(true)
   })
 
   it('keeps a normal composer draft intact when admission cannot reach replay readiness', async () => {
-    const h = await prepareForkEdit({}, { navigateOnSend: true })
+    const h = await prepareChat({}, { navigateOnSend: true })
     act(() => {
       h.getPage().handleCancelMessageEdit()
       h.getPage().setInput('normal pending request')
@@ -1474,7 +1306,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   })
 
   it('entry-point send activates the admitted session through the canonical navigation owner', async () => {
-    const h = await prepareForkEdit({}, { navigateOnSend: true })
+    const h = await prepareChat({}, { navigateOnSend: true })
     act(() => {
       h.getPage().handleCancelMessageEdit()
       h.getPage().setInput('entry-point request')
@@ -1490,7 +1322,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   })
 
   it('reports failed provider admission without a second composer retry copy', async () => {
-    const h = await prepareForkEdit({}, { navigateOnSend: true })
+    const h = await prepareChat({}, { navigateOnSend: true })
     act(() => {
       h.getPage().handleCancelMessageEdit()
       h.getPage().setInput('rejected request')
@@ -1515,7 +1347,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   })
 
   it('reports failed queued-edit admission while retaining exactly one queue-owned retry', async () => {
-    const h = await prepareForkEdit()
+    const h = await prepareChat()
     act(() => {
       h.getPage().handleCancelMessageEdit()
       h.getStream().turnQueue.restoreQueued(h.source, 0, {
@@ -1551,7 +1383,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   })
 
   it('a delayed queue edit restores its removed entry without replacing a newer draft', async () => {
-    const h = await prepareForkEdit()
+    const h = await prepareChat()
     act(() => {
       h.getPage().handleCancelMessageEdit()
       h.getStream().turnQueue.restoreQueued(h.source, 0, {
@@ -1591,83 +1423,24 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     ])
   })
 
-  it('a rejected target whose local cleanup fails remains the only retry owner', async () => {
-    const h = await prepareForkEdit()
-    act(() => {
-      h.getPage().handleCancelMessageEdit()
-      h.getStream().turnQueue.restoreQueued(h.source, 0, {
-        clientUserMessageId: 'queued-cleanup',
-        query: 'queued request',
-        mentions: [],
-        model: 'glm-5.2',
-        effort: 'high',
-      })
+  it('keeps a rejected side-chat start exclusively in the new conversation', async () => {
+    const h = await prepareChat()
+    h.getStream().turnQueue.restoreQueued(h.source, 0, {
+      clientUserMessageId: 'side', query: 'side input', mentions: [], model:'glm', effort:'high',
     })
-    const queue = h.getStream().turnQueue
-    const original = queue.removeQueuedForMutation.bind(queue)
-    vi.spyOn(queue, 'removeQueuedForMutation').mockImplementation(async (threadId, messageId) => {
-      if (threadId === 'review-fork') throw new Error('local cleanup failed')
-      return original(threadId, messageId)
-    })
-    let pending!: Promise<void>
-    act(() => {
-      pending = h.getPage().handleOpenQueuedTurnInSideChat('queued-cleanup')
-    })
+    let sent!: Promise<void>
+    act(() => { sent = h.getPage().handleOpenQueuedTurnInSideChat('side') })
     h.release()
     await waitFor(() => expect(client()).not.toBe(h.sourceClient))
-    await act(async () => {
-      client()!.request.mockRejectedValueOnce(
-        Object.assign(new Error('synthetic rejection'), { code: 'TURN_START_FAILED' })
-      )
-      await client()!.replayComplete()
-      await pending
-    })
+    client()!.request.mockRejectedValueOnce(Object.assign(new Error('rejected'), {code:'TURN_START_FAILED'}))
+    await act(async () => { await client()!.replayComplete(); await sent })
     expect(h.getPage().sessionId).toBe('review-fork')
-    expect(queue.snapshot(h.source).items).toEqual([])
-    expect(queue.snapshot('review-fork').items).toEqual([
-      expect.objectContaining({
-        pausedReason: 'sendFailed',
-        submission: expect.objectContaining({ query: 'queued request' }),
-      }),
+    expect(h.getStream().turnQueue.snapshot(h.source).items).toEqual([])
+    expect(h.getStream().turnQueue.snapshot('review-fork').items).toMatchObject([
+      { pausedReason: 'sendFailed', submission: { query: 'side input' } },
     ])
   })
 
-  it.each(['edit', 'regenerate', 'side-chat'] as const)(
-    'hands uncertain %s admission to the fork queue without deleting or duplicating its input',
-    async (kind) => {
-      const h = await prepareForkEdit()
-      act(() => {
-        if (kind === 'edit') void h.getPage().handleSend()
-        else if (kind === 'regenerate') void h.getPage().handleRegenerate(2)
-        else {
-          h.getPage().handleCancelMessageEdit()
-          h.getStream().turnQueue.restoreQueued(h.source, 0, {
-            clientUserMessageId: 'uncertain-side',
-            query: 'side input',
-            mentions: [],
-            model: 'glm-5.2',
-            effort: 'high',
-          })
-          void h.getPage().handleOpenQueuedTurnInSideChat('uncertain-side')
-        }
-      })
-      h.release()
-      await waitFor(() => expect(client()).not.toBe(h.sourceClient))
-      client()!.request.mockRejectedValueOnce(
-        Object.assign(new Error('ack unknown'), { code: 'INTERNAL_ERROR' })
-      )
-      await act(async () => {
-        await client()!.replayComplete()
-      })
-      await waitFor(() => expect(h.getPage().sessionId).toBe('review-fork'))
-      expect(h.getPage().isEditingMessage).toBe(false)
-      expect(h.getStream().turnQueue.snapshot('review-fork').startPending).toBe(true)
-      expect(h.getStream().turnQueue.snapshot(h.source).items).toEqual([])
-      expect(mocks.customFetch.mock.calls.some(([, options]) => options?.method === 'DELETE')).toBe(
-        false
-      )
-    }
-  )
 })
 
 vi.mock('@/pages/ChatPage/ChatModelEffortPicker', () => ({ ChatModelEffortPicker: () => null }))

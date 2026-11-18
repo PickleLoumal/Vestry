@@ -34,7 +34,6 @@ import {
   type BudgetPlanCategoryItem,
   type BudgetPlanSaveScope,
   type BudgetPlanTagItem,
-  getBudgetPlanQueryKey,
   useBudgetPlan,
   useSaveBudgetPlan,
 } from '@/shared/api/budgetPlan'
@@ -123,10 +122,6 @@ function formatGlobalBudgetDraft(amount: number, currency: string): string {
   })
 }
 
-function roundToTwo(value: number): number {
-  return Math.round(value * 100) / 100
-}
-
 function getErrorMessage(error: unknown): string {
   if (error instanceof Error && error.message.trim()) return error.message
   return 'Request failed, please try again.'
@@ -212,18 +207,15 @@ export function BudgetingPage() {
   const totalAmount = parseBudgetDraft(totalDraft) ?? 0
   const tagRows = useMemo<BudgetScopeTableRow[]>(() => {
     return (plan?.tags ?? []).map((tag: BudgetPlanTagItem) => {
-      const allocated = parseBudgetDraft(tagDrafts[tag.tag] ?? '') ?? 0
-      const remaining = roundToTwo(allocated - tag.spent)
-      const utilizationPct = allocated > 0 ? roundToTwo((tag.spent / allocated) * 100) : 0
       const displayTag = shortBusinessTagLabel(tag.tag)
       return {
         key: `tag-${tag.tag}`,
         label: displayTag,
-        budget: allocated,
+        budget: tag.allocated_amount,
         budgetInput: tagDrafts[tag.tag] ?? '',
         spent: tag.spent,
-        remaining,
-        utilizationPct,
+        remaining: tag.remaining,
+        utilizationPct: tag.utilization_pct,
         currency,
         editable: true,
         inputLabel: `Monthly allocation for ${displayTag}`,
@@ -231,7 +223,7 @@ export function BudgetingPage() {
         dailyBudget: tag.daily_budget_amount,
         periodDailyBudget: tag.period_daily_budget_amount,
         allocationStats: tag.allocation_stats,
-        forecast: allocated === tag.allocated_amount ? tag.forecast : null,
+        forecast: tag.forecast,
         onBudgetInputChange: (value: string) =>
           setTagDrafts((current) => ({
             ...current,
@@ -240,17 +232,6 @@ export function BudgetingPage() {
       }
     })
   }, [currency, plan?.tags, tagDrafts])
-
-  const allocatedAmount = roundToTwo(
-    (plan?.categories ?? []).reduce(
-      (total, category) =>
-        total + (parseBudgetDraft(categoryDrafts[category.category_id] ?? '') ?? 0),
-      0
-    )
-  )
-  const tagAllocatedAmount = roundToTwo(tagRows.reduce((total, row) => total + row.budget, 0))
-  const tagBuffer = Math.max(0, roundToTwo(totalAmount - tagAllocatedAmount))
-  const allocationExceeded = allocatedAmount > totalAmount || tagAllocatedAmount > totalAmount
 
   function validateDrafts(drafts = categoryDrafts): boolean {
     const total = parseBudgetDraft(totalDraft)
@@ -274,20 +255,6 @@ export function BudgetingPage() {
         return false
       }
     }
-    const nextAllocated = roundToTwo(
-      (plan?.categories ?? []).reduce(
-        (sum, category) => sum + (parseBudgetDraft(drafts[category.category_id] ?? '') ?? 0),
-        0
-      )
-    )
-    if (nextAllocated > total) {
-      toast.error('Category allocations cannot exceed the global monthly budget.')
-      return false
-    }
-    if (tagAllocatedAmount > total) {
-      toast.error('Tag allocations cannot exceed the global monthly budget.')
-      return false
-    }
     return true
   }
 
@@ -299,7 +266,10 @@ export function BudgetingPage() {
 
   async function commitSave(scope: BudgetPlanSaveScope) {
     const drafts = categoryEdit
-      ? { ...categoryDrafts, [categoryEdit.category.category_id]: categoryEdit.amount }
+      ? {
+          ...categoryDrafts,
+          [categoryEdit.category.category_id]: categoryEdit.amount,
+        }
       : categoryDrafts
     if (!validateDrafts(drafts)) return
     try {
@@ -316,9 +286,6 @@ export function BudgetingPage() {
           tag: tag.tag,
           amount: parseBudgetDraft(tagDrafts[tag.tag] ?? '') ?? 0,
         })),
-      })
-      await queryClient.invalidateQueries({
-        queryKey: getBudgetPlanQueryKey(selectedMonth, budgetAsOfDate),
       })
       await queryClient.invalidateQueries({ queryKey: ['/budgets/plan'] })
       setSaveDialogOpen(false)
@@ -419,29 +386,23 @@ export function BudgetingPage() {
               </Alert>
             ) : plan ? (
               <>
-                {allocationExceeded ? (
-                  <Alert variant="destructive">
-                    <AlertTitle>Allocations exceed the global budget</AlertTitle>
-                    <AlertDescription>
-                      Reduce category or tag allocations, or raise the global monthly budget before
-                      saving.
-                    </AlertDescription>
-                  </Alert>
-                ) : null}
-
                 <BudgetOverview plan={plan} onSelectMonth={setSelectedMonth} />
 
                 <section aria-labelledby="budgeting-tag-allocations-heading">
                   <OverviewSectionTitle id="budgeting-tag-allocations-heading">
                     Business tag allocations
                   </OverviewSectionTitle>
+                  <p className="mb-2 text-xs text-muted-foreground">
+                    Metrics reflect the saved plan. Save allocation changes to update them.
+                  </p>
                   <MetricCard padding="md" className={OVERVIEW_OUTER_CARD_SHADOW_CLASS}>
                     <div className="min-w-0 overflow-x-auto">
                       {tagRows.length > 0 ? (
                         <BudgetScopeTable
                           rows={tagRows}
-                          bufferAmount={tagBuffer}
-                          mixLabel="Tag mix"
+                          bufferAmount={plan.tag_unallocated_amount}
+                          bufferPct={plan.tag_unallocated_pct}
+                          mixLabel="Saved tag mix"
                         />
                       ) : (
                         <div className="py-8 text-center text-sm text-muted-foreground">
@@ -467,7 +428,6 @@ export function BudgetingPage() {
               </>
             ) : planResult?.availability === 'unavailable' ? (
               <BudgetUtilizationHistory
-                timezone={timezone}
                 selectedMonth={selectedMonth}
                 onSelectMonth={setSelectedMonth}
               />

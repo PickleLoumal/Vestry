@@ -1257,20 +1257,22 @@ async def test_turn_cleanup_abandons_latency_when_terminal_persistence_fails(
         event_store=_UnavailableStore(),  # type: ignore[arg-type]
     )
 
-    with pytest.raises(RuntimeError, match="event store unavailable"):
-        await _run_admitted_turn(
-            actor,
-            TurnStartOp(
-                kind="turn/start",
-                query="Start a turn",
-                actor="dev-token",
-                user_id="dev-token",
-                provider="glm",
-                provider_model="glm-5.2",
-                run_id="run-terminal-failure",
-                received_at_ns=2_900_000_000,
-            ),
-        )
+    actor._schedule_continuation_recovery = lambda _delay: None
+    await _run_admitted_turn(
+        actor,
+        TurnStartOp(
+            kind="turn/start",
+            query="Start a turn",
+            actor="dev-token",
+            user_id="dev-token",
+            provider="glm",
+            provider_model="glm-5.2",
+            run_id="run-terminal-failure",
+            received_at_ns=2_900_000_000,
+        ),
+    )
+
+    assert len(actor._pending) == 1
 
     with pytest.raises(KeyError):
         registry.snapshot("run-terminal-failure")

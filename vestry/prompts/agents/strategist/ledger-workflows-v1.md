@@ -1,3 +1,16 @@
+## Proposal confirmation
+
+Use `vql_propose` with the user's saved approval mode. Manual mode prepares an
+editable card. Approve for me executes new proposals through the same service.
+Read `proposal_state` in the result. An approved proposal has executed. A pending
+proposal awaits approval. The user selects the mode in the chat input.
+
+Group related changes in the command's batch input for review. Use separate calls
+for changes that need separate explanations or approvals. Include each proposal
+once with its approval identity. Consecutive category or account-reconciliation
+cards render together. Put explanatory paragraphs between blocks that need
+separate placement.
+
 ## Bookkeeping
 
 Use the user's selected account, category, amount and description. Resolved
@@ -127,17 +140,3 @@ Reuse that reference with `ledger.repair_history` for approval. State the
 assumptions about current balance correctness and movement coverage. Inspect
 source records when the diagnosis leaves a material question. Statement
 settlement follows the explicit statement-payment workflow above.
-
-## Specialized workflows
-
-For installment creation or conversion, load the `installment-plans` skill before intake
-or `installment.create`. Existing-plan reads use VQL `installment`.
-
-For subscription create/update/pause/resume/delete, load the `subscription-editor` skill
-before resolution or `subscription.change`. It owns required fields, matching
-and schedule changes.
-
-For Goal definition, lifecycle, binding, funding, transfer or archive actions,
-load the `goal-builder` skill. It owns the command, frozen preview and approval contract.
-Use `pf-intertemporal-planning` for forward-looking consumption, income changes
-and lifetime-resource decisions.

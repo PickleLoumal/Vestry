@@ -12,15 +12,23 @@ from vestry.runtime.skills.registry import SkillRegistry
 )
 def test_write_skill_uses_available_native_tools(skill_id: str) -> None:
     from tests.test_tools_registry_golden import _build_registry
+    from vestry.orchestrator.tool_pool import ToolPoolRequest, is_tool_admitted
 
     skills = SkillRegistry.default()
     manifest = skills.get(skill_id)
     assert manifest is not None
     assert manifest.priority >= 90
-    tool_names = {tool.name for tool in _build_registry().tool_defs}
-    assert set(manifest.allowed_tools) <= tool_names
-    assert {"Skill", "ask_user_question", "vql_propose"} <= set(manifest.allowed_tools)
-    assert skills.load_body(skill_id)
+    registry = _build_registry()
+    for unlimited in (False, True):
+        request = ToolPoolRequest(mode="chat", unlimited=unlimited)
+        admitted = {
+            tool.name for tool in registry.tool_defs if is_tool_admitted(tool, request)
+        }
+        assert set(manifest.allowed_tools) <= admitted
+    assert {"Skill", "ask_user_question", "analysis_exec"} <= set(
+        manifest.allowed_tools
+    )
+    assert "vql_propose" not in skills.load_body(skill_id)
 
 
 def test_installment_skill_exposes_amount_and_fee_contract() -> None:

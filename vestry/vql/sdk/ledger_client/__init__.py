@@ -1,8 +1,8 @@
 """Native Python client for the execution-owned ledger connection.
 
-Import ``describe``, ``query`` and ``write`` inside analysis_exec. ``describe()``
-returns the native VQL read/write index. Select one executable contract with
-``describe(domain="account", action="insert")`` or a read ``view`` selector.
+Use ``query`` to read ledger data and ``describe`` to inspect available operations.
+Select one contract with ``describe("transaction", "default")`` or
+``describe("subscription", action="change")``.
 The host captures committed results; callers never construct evidence bindings.
 """
 
@@ -109,10 +109,10 @@ def describe(
     Use describe('transaction', 'default')['relations']['transaction.default']
     for the selected read contract.
     TypedDict results use dictionary keys; catalog['relations'], not catalog.relations.
-    Every operation contains its executable parameters and meaning.
+    With no view or action, entries contain names and meanings. Selecting a
+    view or action adds its executable parameters and result contract.
     Relations describe query(). Commands with execution='proposal' are submitted
     through the vql_propose tool; execution='direct_write' describes write().
-    Selectors filter this mapping; they do not change an operation's shape.
     Use documented queries directly. For unfamiliar operations, select a known
     domain/view to inspect its parameters and columns, or list names to discover it.
     """
@@ -127,7 +127,7 @@ def describe(
 
 
 def query(program: Program) -> RuntimeResult:
-    """Execute a composed read/calculation plan and return items[output_name].
+    """Execute a read/calculation plan. Access a named table with result['items'][name].
 
     Queries bind named domain sources. Views select, filter, order and aggregate;
     joins combine relations; metrics derive values. Program.outputs chooses the

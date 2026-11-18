@@ -61,7 +61,17 @@ def record_source(domain, names):
             include_net_worth=model.include_in_net_worth,
         )
     elif domain == "subscription":
-        expressions.update(frequency=SubscriptionScheduleRevisionModel.frequency)
+        revision = SubscriptionScheduleRevisionModel
+        expressions["frequency"] = revision.frequency
+        expressions["schedule.revision_id"] = revision.id
+        for field in (
+            "frequency",
+            "timezone",
+            "subscription_date",
+            "effective_from",
+            "effective_until",
+        ):
+            expressions[f"schedule.{field}"] = getattr(revision, field)
     elif domain == "installment":
         expressions.update(
             amount=model.input_amount, progress_basis=model.progress_basis

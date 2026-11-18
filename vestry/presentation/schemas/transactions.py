@@ -49,8 +49,8 @@ class BookkeepingActivityResponse(BaseModel):
     days: list[BookkeepingActivityDay]
 
 
-class TransactionCreateRequest(BaseModel):
-    """Request schema for creating a transaction."""
+class TransactionCreateFields(BaseModel):
+    """Bookkeeping intent shared by transaction requests and proposals."""
 
     # Note: strict=False for request schemas to allow JSON type coercion
     # (float -> Decimal, string -> date)
@@ -71,13 +71,6 @@ class TransactionCreateRequest(BaseModel):
             "Currency of amount. When different from the account currency, the "
             "ledger preserves the original amount and resolves dated FX settlement. "
             "Provide settled_amount for an actual recorded settlement."
-        ),
-    )
-    entry_kind: str | None = Field(
-        default=None,
-        description=(
-            "Optional journal kind. Omit to derive purchase/income/transfer and "
-            "foreign_purchase/fx_exchange from type and currencies."
         ),
     )
     original_amount: Decimal | None = Field(
@@ -107,11 +100,6 @@ class TransactionCreateRequest(BaseModel):
         description="Optional FX fee/spread amount in account currency",
     )
     fx_fee_currency: str | None = Field(default=None, min_length=3, max_length=3)
-    fx_rate_source: str | None = Field(
-        default=None,
-        max_length=64,
-        description="Source used for executed FX settlement",
-    )
     description: Annotated[str, Field(min_length=1, max_length=500)]
     transaction_date: Annotated[
         date_type,
@@ -138,15 +126,7 @@ class TransactionCreateRequest(BaseModel):
         default=None,
         description="Full source/user notes, preserved with the journal revision",
     )
-    idempotency_key: str | None = Field(
-        default=None,
-        min_length=8,
-        max_length=255,
-        description=(
-            "Retry-safe write key. Reusing the key with the same payload returns "
-            "the original transaction; a different payload is rejected."
-        ),
-    )
+
     @field_validator("tags", mode="before")
     @classmethod
     def validate_tags(cls, v: object) -> list[str]:
@@ -171,6 +151,32 @@ class TransactionCreateRequest(BaseModel):
         if value is None:
             return None
         return normalize_currency_code(value)
+
+
+class TransactionCreateRequest(TransactionCreateFields):
+    """Request schema for creating a transaction."""
+
+    entry_kind: str | None = Field(
+        default=None,
+        description=(
+            "Optional journal kind. Omit to derive purchase/income/transfer and "
+            "foreign_purchase/fx_exchange from type and currencies."
+        ),
+    )
+    fx_rate_source: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Source used for executed FX settlement",
+    )
+    idempotency_key: str | None = Field(
+        default=None,
+        min_length=8,
+        max_length=255,
+        description=(
+            "Retry-safe write key. Reusing the key with the same payload returns "
+            "the original transaction; a different payload is rejected."
+        ),
+    )
 
 
 class TransactionDefaultsSuggestionRequest(BaseModel):

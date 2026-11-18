@@ -1,20 +1,20 @@
+import { BudgetSpendingChart } from '@/components/budgeting/BudgetSpendingChart'
+import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import { OverviewSectionTitle } from '@/components/ui/OverviewSectionTitle'
 import { VestryCard } from '@/components/ui/VestryCard'
 import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from '@/components/ui/overviewCardSurface'
 import { cn } from '@/lib/utils'
-import { DailyPaceChart } from '@/components/charts/daily-pace-chart'
-import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
-import type { TransactionResponse } from '@/components/transactions/types'
-import { useLocalDateKey } from '@/hooks/useLocalDateKey'
-import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import type { AccountResponse } from '@/shared/api'
-import type { CreditCardStatementResponse } from '@/shared/api/generated/model/creditCardStatementResponse'
+import { useSpendingForecast } from '@/shared/api/budgetPlan'
+import type { SpendingForecastPoint } from '@/shared/api/generated/model'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
-import { useMemo } from 'react'
-import { monthlySpendingForecast } from './calculateSpendingForecast'
 
-const MONTH_LABEL_FORMATTER = new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' })
-const formatMonthLabel = (month: string) => MONTH_LABEL_FORMATTER.format(new Date(`${month}-01T00:00:00Z`))
+const MONTH_LABEL_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  timeZone: 'UTC',
+})
+const formatMonthLabel = (month: string) =>
+  MONTH_LABEL_FORMATTER.format(new Date(`${month}-01T00:00:00Z`))
 
 function ForecastTooltip({
   active,
@@ -23,42 +23,37 @@ function ForecastTooltip({
   currentMonth,
 }: {
   active?: boolean
-  payload?: readonly { payload?: { date: string; actual: number | null; projected: number | null } }[]
+  payload?: readonly { payload?: SpendingForecastPoint }[]
   currency: string
   currentMonth: string
 }) {
   const day = payload?.[0]?.payload
   if (!active || !day) return null
+  const amount = day.period_state === 'complete' ? day.actual_spend : day.forecast_total_spend
   return (
     <div className="rounded-lg border border-border-soft bg-background px-3 py-2 text-xs shadow-sm">
-      <p>
-        {day.date}
-      </p>
-      <p className={cn('mt-1 tabular-nums', day.date >= currentMonth ? 'text-muted-foreground' : 'text-foreground')}>
-        {day.actual == null || day.projected == null ? 'Unavailable' : moneyDisplayString(day.actual + day.projected, currency, currencyMoneyOptions(currency))}
+      <p>{day.month}</p>
+      <p
+        className={cn(
+          'mt-1 tabular-nums',
+          day.month >= currentMonth ? 'text-muted-foreground' : 'text-foreground'
+        )}
+      >
+        {amount == null
+          ? 'Unavailable'
+          : moneyDisplayString(amount, currency, currencyMoneyOptions(currency))}
       </p>
     </div>
   )
 }
 
-export function AccountSpendingForecast({
-  account,
-  transactions,
-  loading,
-  statements = [],
-}: {
-  account: AccountResponse
-  transactions: TransactionResponse[]
-  statements?: CreditCardStatementResponse[]
-  loading: boolean
-}) {
-  const timezone = useProfileTimezone()
-  const today = useLocalDateKey(timezone)
-  const monthly = useMemo(() => monthlySpendingForecast(account, transactions, today, statements),
-    [account, transactions, today, statements])
-  const currentMonth = today.slice(0, 7)
-  const visibleMonths = monthly.months
-  const chartWindowDays = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0)).getUTCDate()
+export function AccountSpendingForecast({ account }: { account: AccountResponse }) {
+  const query = useSpendingForecast(account.id)
+  const monthly = query.data?.series.find((item) => item.scope === 'total')
+  const loading = query.isPending
+  const currency = query.data?.currency ?? account.currency_code
+  const currentMonth = query.data?.current_month ?? ''
+  const visibleMonths = monthly?.points ?? []
   return (
     <section
       aria-labelledby="account-spending-forecast-heading"
@@ -78,46 +73,39 @@ export function AccountSpendingForecast({
           <div className="text-2xl font-normal tracking-tight tabular-nums">
             {loading ? (
               '…'
-            ) : monthly.projectedSpending != null ? (
+            ) : monthly?.projected_month_end_amount != null ? (
               <MoneyParts
-                amount={monthly.projectedSpending}
-                currency={account.currency_code}
-                options={currencyMoneyOptions(account.currency_code)}
+                amount={monthly?.projected_month_end_amount}
+                currency={currency}
+                options={currencyMoneyOptions(currency)}
               />
             ) : (
               '—'
             )}
           </div>
           <p className="mt-2 vestry-type-small text-muted-foreground">
-            {formatMonthLabel(currentMonth)} {currentMonth.slice(0, 4)}
+            {currentMonth ? formatMonthLabel(currentMonth) : ''} {currentMonth.slice(0, 4)}
           </p>
-          {(loading || monthly.projectedSpending == null) && (
+          {(loading || monthly?.projected_month_end_amount == null) && (
             <p className="mt-3 vestry-type-small text-muted-foreground">
               {loading ? 'Loading spending…' : 'Not enough spending history to estimate.'}
             </p>
           )}
         </div>
-        {!loading && visibleMonths.some(month => month.actual != null) && (
+        {!loading && visibleMonths.some((month) => month.actual_spend != null) && (
           <div className="min-w-0 flex-1">
             <div
               className="ml-auto h-28"
-              style={{ width: `${Math.min(1, visibleMonths.length / chartWindowDays) * 100}%` }}
               role="img"
-              aria-label="Monthly spending: previous 5 months, current month and next 5 months"
+              aria-label="Monthly spending: previous 6 months, current month and next 5 months"
             >
-              <DailyPaceChart
+              <BudgetSpendingChart
                 data={visibleMonths}
-                actualKey="actual"
-                projectedKey="projected"
                 today={currentMonth}
-                pace={monthly.monthlyEstimate}
-                showDateAxis
-                dateAxisPosition="top"
+                pace={monthly?.average_spend ?? null}
                 dateFormatter={formatMonthLabel}
-                spacedDateTicks
-                dateAxisForeground
-                blueToday
-                tooltip={<ForecastTooltip currency={account.currency_code} currentMonth={currentMonth} />}
+                dateLabel={formatMonthLabel}
+                tooltip={<ForecastTooltip currency={currency} currentMonth={currentMonth} />}
               />
             </div>
           </div>

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
@@ -29,6 +29,7 @@ from vestry.runtime.transcript_items import (
 )
 
 if TYPE_CHECKING:
+    from vestry.runtime.durable_intent import IntentFrontierState
     from vestry.runtime.provider_tool_projection import PreparedProviderTools
 
 logger = get_logger(__name__)
@@ -74,7 +75,6 @@ class AutoCompactTokenLimitScope(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class ContextCompactionPolicy:
-    enabled: bool
     max_prompt_tokens: int
     compact_at_tokens: int
     retained_user_message_tokens: int
@@ -109,17 +109,7 @@ def estimate_provider_input_budget(
 ) -> ContextBudget:
     """Measure input plus the same advertised schema used by the request owner."""
 
-    budget = ContextBudget.capture(provider_input)
-    if request_overhead is None:
-        return budget
-    return replace(
-        budget,
-        characters=budget.characters + request_overhead.characters,
-        utf8_bytes=budget.utf8_bytes + request_overhead.utf8_bytes,
-        estimated_tokens=budget.estimated_tokens + request_overhead.estimated_tokens,
-        item_count=budget.item_count + request_overhead.item_count,
-        components=budget.components + request_overhead.components,
-    )
+    return ContextBudget.capture(provider_input).with_request_overhead(request_overhead)
 
 
 def estimate_provider_request_overhead(
@@ -189,6 +179,35 @@ def normalize_codex_provider_history(
         if message.get("type") != "function_call_output"
         or message.get("call_id") in function_call_ids
     ]
+
+
+def project_frontier_history(
+    initial_input: Sequence[Mapping[str, Any]],
+    recorded_history: Sequence[Mapping[str, Any]],
+    next_input: Sequence[Mapping[str, Any]],
+    *,
+    replayed_count: int = 0,
+    recorded_suffix_count: int = 0,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return the complete request history and the inputs still owned by its suffix."""
+    committed_outputs = {
+        item["call_id"]
+        for item in recorded_history
+        if item.get("type") == "function_call_output"
+        and isinstance(item.get("call_id"), str)
+    }
+    pending = [
+        dict(item)
+        for item in next_input[replayed_count : len(next_input) - recorded_suffix_count]
+        if not (
+            item.get("type") == "function_call_output"
+            and item.get("call_id") in committed_outputs
+        )
+    ]
+    history = (
+        next_input if replayed_count else [*initial_input, *recorded_history, *pending]
+    )
+    return normalize_codex_provider_history(history), pending
 
 
 def is_context_window_exceeded(exc: Exception) -> bool:
@@ -443,9 +462,7 @@ class ContextCompactor:
                     prefill_input_tokens if prefill_input_tokens is not None else active
                 ),
             )
-        return policy.enabled and (
-            active >= policy.max_prompt_tokens or scoped >= policy.compact_at_tokens
-        )
+        return active >= policy.max_prompt_tokens or scoped >= policy.compact_at_tokens
 
     async def compact_if_needed(
         self,
@@ -453,6 +470,7 @@ class ContextCompactor:
         *,
         provider_input: Sequence[Mapping[str, Any]],
         replacement_source_messages: Sequence[Mapping[str, Any]] | None = None,
+        compaction_required: bool = False,
         reported_active_context_tokens: int | None = None,
         prefill_input_tokens: int | None = None,
         token_limit_scope: AutoCompactTokenLimitScope = (
@@ -477,16 +495,7 @@ class ContextCompactor:
             if prefill_input_tokens is not None
             else None
         )
-        if token_limit_scope is AutoCompactTokenLimitScope.TOTAL:
-            auto_compact_scope_tokens = active_context_tokens
-        else:
-            baseline = (
-                baseline_tokens
-                if baseline_tokens is not None
-                else active_context_tokens
-            )
-            auto_compact_scope_tokens = max(0, active_context_tokens - baseline)
-        if not self.needs_compaction(
+        if not compaction_required and not self.needs_compaction(
             self._policy,
             active_context_tokens,
             prefill_input_tokens=baseline_tokens,
@@ -522,7 +531,7 @@ class ContextCompactor:
                 "context_compaction_summary_failed",
                 run_id=run_id,
                 active_context_tokens=active_context_tokens,
-                auto_compact_scope_tokens=auto_compact_scope_tokens,
+                token_limit_scope=token_limit_scope,
                 prefill_input_tokens=baseline_tokens,
                 estimated_tokens=budget.estimated_tokens,
                 compaction_request_tokens=projection.input_budget.estimated_tokens,
@@ -562,23 +571,43 @@ class ContextCompactor:
         )
 
 
+def observed_frontier_requires_compaction(
+    state: IntentFrontierState, policy: ContextCompactionPolicy
+) -> bool | None:
+    """Use the rejection or receipt when available before projecting history."""
+    if state.provider_rejected:
+        return True
+    if state.active_context_tokens is None:
+        return None
+    prefill = state.loop_state.compaction_prefill
+    return ContextCompactor.needs_compaction(
+        policy,
+        state.active_context_tokens,
+        prefill_input_tokens=prefill.input_tokens if prefill else None,
+        token_limit_scope=AutoCompactTokenLimitScope.BODY_AFTER_PREFIX,
+    )
+
+
 def policy_from_model_info(
     model_info: ProviderModelInfo,
     *,
-    enabled: bool,
     reserved_output_tokens: int = 0,
 ) -> ContextCompactionPolicy:
-    context_window = model_info.effective_context_window()
+    context_window = model_info.effective_context_window(
+        reserved_output_tokens=reserved_output_tokens
+    )
     compact_at = model_info.auto_compact_token_limit()
     if context_window is None or compact_at is None:
         raise ValueError("model metadata does not define a compaction window")
-    output_reserve = max(0, int(reserved_output_tokens))
+    if context_window <= 0:
+        raise ContextCompactionLimitError(
+            "The requested output allowance exhausts the model context window"
+        )
     return ContextCompactionPolicy(
-        enabled=enabled,
         max_prompt_tokens=context_window,
-        compact_at_tokens=compact_at,
+        compact_at_tokens=min(compact_at, context_window),
         retained_user_message_tokens=COMPACT_USER_MESSAGE_MAX_TOKENS,
-        reserved_output_tokens=output_reserve,
+        reserved_output_tokens=reserved_output_tokens,
     )
 
 

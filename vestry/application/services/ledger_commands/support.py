@@ -125,23 +125,6 @@ async def _account_currency(
     return currency
 
 
-_FORBIDDEN_USER_TRANSACTION_FIELDS = frozenset(
-    {
-        "entry_kind",
-        "fx_gain_loss_amount",
-        "fx_gain_loss_currency",
-        "fx_rate_source",
-        "idempotency_key",
-        "journal_entry_id",
-        "reference_fx_rate",
-        "reference_fx_rate_source",
-        "source_id",
-        "source_type",
-        "transaction_type",
-    }
-)
-
-
 def _account_change_request(action: str, fields: dict[str, Any]) -> BaseModel:
     model = AccountCreateRequest if action == "create" else AccountUpdateRequest
     unknown = fields.keys() - model.model_fields.keys()

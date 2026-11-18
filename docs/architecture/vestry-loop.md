@@ -162,11 +162,34 @@ explicit service and is bypassed only by a fail-closed direct route.
    Generation-time proof closure from each cited evidence item's origin run and
    call; it never assumes every proof belongs to the answer's current
    interaction and never copies an older proof forward.
+
 10. **Background ownership is explicit.** Title generation and shadow evaluation
     use the durable post-terminal accounting manifest. The knowledge wiki instead
     starts at root-session admission: `vestry/memories` owns its SQLite claims,
     leases, extraction, consolidation and six-hour success cooldown. It does not
     block foreground completion or use the retired interaction indexer.
+
+### Evidence notifications
+
+Live evidence delivery uses the existing immutable attribution record store as
+a claim check. `EvidenceFrontierUpdatedEvent` carries an in-process snapshot
+privately; serialized events contain only record counts, identity, revision,
+causal call and proof readiness. The store commits the new records and event
+atomically under the same run lifecycle lock used by checkpoints and terminals.
+Checkpoint writers take that lock before their row lock.
+
+Live and replayed messages resolve only the references they display through the
+generated evidence API. Reads are bounded by the advertised frontier and the
+authenticated owner's turn membership, including inherited fork turns. Native
+coordinates and model handles share the canonical record resolver. Presentation
+omits proof manifests and input operands; verification still follows their full
+dependency closure. Previously saved inline events remain readable at the
+history boundary, but new writers never serialize a copied evidence catalog.
+
+This follows the [Claim Check pattern](https://learn.microsoft.com/en-us/azure/architecture/patterns/claim-check).
+The [Codex tool-output contract at 1cc7e2361237ce7244430ee1d581c77f95c57ac8](https://github.com/openai/codex/blob/1cc7e2361237ce7244430ee1d581c77f95c57ac8/codex-rs/tools/src/tool_output.rs#L11)
+similarly separates model output, diagnostic output, and host-only metadata; it
+does not provide Vestry's financial proof protocol.
 
 ### Physical tool execution audit
 
