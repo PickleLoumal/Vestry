@@ -7,6 +7,7 @@ import type { PostHocVerificationRecord } from '@/shared/api/posthocVerification
 // Import streaming types for thinking chain + verification
 import type {
   ArtifactPayload,
+  ContextWindowUsageEvent,
   LogChunk,
   NormalizedToolDisplay,
   ToolExecutionGroup,
@@ -205,7 +206,7 @@ export interface ContextWindowUsage {
   activeContextTokens: number
   modelContextWindow: number
   providerModel: string
-  source: 'provider' | 'compaction'
+  source: ContextWindowUsageEvent['source']
 }
 
 export interface ChatMessage {

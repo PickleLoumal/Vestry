@@ -426,7 +426,7 @@ export const ContextWindowUsageEventSchema = RuntimeEventBaseSchema.extend({
   active_context_tokens: z.number().int().min(0),
   model_context_window: z.number().int().positive(),
   provider_model: NonBlankStringSchema,
-  source: z.enum(['provider', 'compaction']),
+  source: z.enum(['provider', 'compaction', 'request_estimate']),
 })
 
 export const RetrievalEventSchema = RuntimeEventBaseSchema.extend({

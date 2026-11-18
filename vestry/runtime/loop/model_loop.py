@@ -1594,6 +1594,16 @@ class ModelToolLoop:
             current_input if isinstance(current_input, list) else [current_input]
         )
 
+        # Track the admitted prefix and the suffix recorded with user identities.
+        input_count = len(current_input) if isinstance(current_input, list) else 1
+        current_input_ownership = (
+            input_count if current_previous_response_id is None else 0,
+            0,
+        )
+        overflow_retry_turn = (
+            turn_index if full_context_replay and current_compaction_window_id else None
+        )
+
         async def _commit_frontier(
             *,
             next_input: list[dict[str, Any]],
@@ -1604,6 +1614,7 @@ class ModelToolLoop:
             accept_response: bool = True,
             resuming: bool = False,
             replayed_input_count: int = 0,
+            rejection: Exception | None = None,
         ) -> tuple[
             list[dict[str, Any]],
             str | None,
@@ -1614,7 +1625,7 @@ class ModelToolLoop:
             nonlocal compaction_count, compaction_initial_input
             nonlocal compaction_prefill, rollout_response_items
             nonlocal first_compaction_window_id, current_compaction_window_id
-            nonlocal frontier_index
+            nonlocal frontier_index, current_input_ownership
             # Commit each accepted message once with its original identity.
             # Its wire projection is only the pending suffix of this frontier.
             rollout_response_items.extend(accepted_input)
@@ -1690,6 +1701,11 @@ class ModelToolLoop:
                     source="server_observed",
                     input_tokens=reported_prompt_tokens,
                 )
+            replayed_count, recorded_count = (
+                current_input_ownership
+                if rejection is not None
+                else (replayed_input_count, len(accepted_input))
+            )
             state = IntentFrontierState(
                 frontier_index=frontier_index + 1,
                 provider_model=active_model,
@@ -1705,8 +1721,9 @@ class ModelToolLoop:
                     self._execution_snapshot.request
                 ),
                 active_context_tokens=reported_active_context_tokens,
-                recorded_next_input_count=len(accepted_input),
-                replayed_next_input_count=replayed_input_count,
+                recorded_next_input_count=recorded_count,
+                replayed_next_input_count=replayed_count,
+                provider_rejected=rejection is not None,
                 request_overhead=next_request_overhead,
             )
             if frontier_compactor is not None and allow_compaction:
@@ -1748,11 +1765,18 @@ class ModelToolLoop:
                         ),
                         active_context_tokens=None,
                         compacted=True,
+                        replayed_next_input_count=len(next_input),
                         compaction_checkpoint=compacted.checkpoint,
                         request_overhead=self.request_overhead(
                             text=text, tool_choice=tool_choice
                         ),
                     )
+            if rejection is not None and not state.compacted:
+                raise rejection
+            current_input_ownership = (
+                state.replayed_next_input_count,
+                state.recorded_next_input_count,
+            )
             if not resuming or state.compacted:
                 if frontier_checkpoint_sink is not None:
                     await frontier_checkpoint_sink(state)
@@ -1808,9 +1832,7 @@ class ModelToolLoop:
                     "Provider repeatedly returned no complete action or answer"
                 )
 
-        replayed_input_count = (
-            len(_provider_input_items(current_input)) if full_context_replay else 0
-        )
+        replayed_input_count = input_count if full_context_replay else 0
         if restored_loop_state is not None:
             for event in restored_tool_results:
                 if frontier_guard is not None:
@@ -1866,6 +1888,7 @@ class ModelToolLoop:
             # Its committed inbox inputs still precede the recovered first call.
             accepted = await _drain_pending_turn_input(provider_turn=turn_index)
             rollout_response_items.extend(accepted)
+            current_input_ownership = (input_count, len(accepted))
             current_input = [
                 *_provider_input_items(current_input),
                 *provider_input_from_response_items(accepted),
@@ -2533,9 +2556,10 @@ class ModelToolLoop:
                                             provider_span.set_data(target, value)
                             return
                         except BaseException as exc:
+                            overflow = is_context_window_exceeded(exc)
                             if (
-                                self._on_context_window_exceeded is not None
-                                and is_context_window_exceeded(exc)
+                                overflow
+                                and self._on_context_window_exceeded is not None
                             ):
                                 await self._on_context_window_exceeded(candidate_model)
                             error_message = str(exc) or type(exc).__name__
@@ -2589,7 +2613,19 @@ class ModelToolLoop:
                                         error_type=type(exc).__name__,
                                     )
                                     continue
-                                await event_queue.put(("provider_failed", exc))
+                                rejected = (
+                                    not provider_event_observed
+                                    and candidate_model == active_model
+                                    and overflow
+                                )
+                                await event_queue.put(
+                                    (
+                                        "context_rejected"
+                                        if rejected
+                                        else "provider_failed",
+                                        exc,
+                                    )
+                                )
                                 return
                             logger.info(
                                 "responses_provider_retry",
@@ -2637,6 +2673,7 @@ class ModelToolLoop:
 
             response_items_before_turn = len(rollout_response_items)
             provider_preempted = False
+            request_rejection = None
             preempted_input: list[ModelResponseItem] = []
             input_watch_task = asyncio.create_task(_watch_input())
             provider_task = asyncio.create_task(_pump_provider())
@@ -2654,14 +2691,21 @@ class ModelToolLoop:
                         break
                     if queue_kind == "provider_done":
                         break
-                    if queue_kind in {"provider_retry", "provider_failed"}:
+                    if queue_kind in {
+                        "provider_retry",
+                        "provider_failed",
+                        "context_rejected",
+                    }:
                         error = (
                             str(queue_payload["error"])
                             if queue_kind == "provider_retry"
                             else str(queue_payload) or type(queue_payload).__name__
                         )
-                        for event in _attempt_failure_cleanup(error=error):
-                            yield event
+                        if queue_kind == "provider_retry" or isinstance(
+                            queue_payload, asyncio.CancelledError
+                        ):
+                            for event in _attempt_failure_cleanup(error=error):
+                                yield event
                         if reasoning_window_started:
                             cancelled = isinstance(
                                 queue_payload, asyncio.CancelledError
@@ -2738,6 +2782,14 @@ class ModelToolLoop:
                                 effective_effort=reasoning_efforts[1],
                             )
                         continue
+                    if queue_kind == "context_rejected":
+                        if (
+                            frontier_compactor is None
+                            or overflow_retry_turn == turn_index
+                        ):
+                            raise queue_payload
+                        request_rejection = queue_payload
+                        break
                     if queue_kind == "provider_failed":
                         raise queue_payload
                     item = queue_payload
@@ -3072,6 +3124,22 @@ class ModelToolLoop:
                     await provider_task
                 with suppress(asyncio.CancelledError):
                     await input_watch_task
+            if request_rejection is not None:
+                # The provider rejected admission before yielding any item. Rebuild
+                # the accepted frontier, commit its replacement, then resample once.
+                overflow_retry_turn = turn_index
+                (
+                    current_input,
+                    current_previous_response_id,
+                    current_continuation_state,
+                ) = await _commit_frontier(
+                    next_input=_provider_input_items(current_input),
+                    completed=None,
+                    next_turn_index=turn_index,
+                    accept_response=False,
+                    rejection=request_rejection,
+                )
+                continue
             if provider_preempted:
                 await discard_early_reads()
                 for event in _attempt_failure_cleanup(

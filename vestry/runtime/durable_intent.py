@@ -397,6 +397,7 @@ class IntentFrontierState:
     replayed_next_input_count: int = 0
     # Runtime-only request preparation; the durable tool snapshot remains owner.
     request_overhead: ContextBudget | None = None
+    provider_rejected: bool = False
 
     def __post_init__(self) -> None:
         if not (

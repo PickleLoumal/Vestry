@@ -1,7 +1,5 @@
 """Memory consumes retry notifications from the real shared model loop."""
 
-from types import SimpleNamespace
-
 import httpx
 import pytest
 
@@ -14,6 +12,7 @@ from vestry.runtime.loop.model_loop import (
     ProviderRetryPolicy,
     RuntimeCompleted,
 )
+from vestry.runtime.providers.model_info import ProviderModelInfo
 
 
 @pytest.mark.asyncio
@@ -73,9 +72,11 @@ async def test_memory_keeps_shared_provider_retries(
         prompt="Organize",
         parent_policy="disabled",
         organization=organization,
-        model_info=SimpleNamespace(
-            effective_context_window=lambda: 10000,
-            auto_compact_token_limit=lambda: 8000,
+        model_info=ProviderModelInfo(
+            context_window=10_000,
+            auto_compact_token_limit_override=8000,
+            effective_context_window_percent=100,
+            source_url="https://test.invalid/model",
         ),
     )
     if recovers:
@@ -142,9 +143,11 @@ async def test_memory_restores_real_tool_frontier_without_executing_completed_to
             model="test",
             prompt="Organize",
             parent_policy="disabled",
-            model_info=SimpleNamespace(
-                effective_context_window=lambda: 10000,
-                auto_compact_token_limit=lambda: 8000,
+            model_info=ProviderModelInfo(
+                context_window=10_000,
+                auto_compact_token_limit_override=8000,
+                effective_context_window_percent=100,
+                source_url="https://test.invalid/model",
             ),
             checkpoint=persist_and_stop,
         )
@@ -155,9 +158,11 @@ async def test_memory_restores_real_tool_frontier_without_executing_completed_to
         model="test",
         prompt="Organize",
         parent_policy="disabled",
-        model_info=SimpleNamespace(
-            effective_context_window=lambda: 10000,
-            auto_compact_token_limit=lambda: 8000,
+        model_info=ProviderModelInfo(
+            context_window=10_000,
+            auto_compact_token_limit_override=8000,
+            effective_context_window_percent=100,
+            source_url="https://test.invalid/model",
         ),
         resume=checkpoint,
     )

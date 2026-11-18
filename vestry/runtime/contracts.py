@@ -728,19 +728,22 @@ class ContextCompactionEvent(RuntimeEventBase):
     duration_ms: int | None = Field(default=None, ge=0)
 
 
+ContextUsageSource = Literal["provider", "compaction", "request_estimate"]
+
+
 class ContextWindowUsageEvent(RuntimeEventBase):
     """Latest active provider context for the session's current model window.
 
     This is deliberately separate from cumulative billing usage and from the
     context-compaction lifecycle. Clients retain the latest event as session
-    state and replace it after every provider response or committed compaction.
+    state with its measurement source for request admission, receipts and compaction.
     """
 
     event: Literal["context_window_usage"] = "context_window_usage"
     active_context_tokens: int = Field(ge=0)
     model_context_window: int = Field(gt=0)
     provider_model: str = Field(min_length=1)
-    source: Literal["provider", "compaction"]
+    source: ContextUsageSource
 
 
 class RetrievalEvent(RuntimeEventBase):

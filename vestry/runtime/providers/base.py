@@ -291,7 +291,7 @@ class ProviderRegistry:
                 DeepSeekResponsesClient,
             )
 
-            from .deepseek import DeepSeekProviderAdapter
+            from .deepseek import DeepSeekGenerationPolicy, DeepSeekProviderAdapter
 
             client = (
                 self._deepseek_factory()
@@ -301,7 +301,7 @@ class ProviderRegistry:
             return DeepSeekProviderAdapter(
                 client=client,
                 default_model=self._defaults.deepseek_model,
-                generation_policy=ProviderGenerationPolicy(
+                generation_policy=DeepSeekGenerationPolicy(
                     thinking_output_token_floor=(
                         self._defaults.deepseek_thinking_output_token_floor
                     )

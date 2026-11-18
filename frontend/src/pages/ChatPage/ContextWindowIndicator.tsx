@@ -24,7 +24,12 @@ export function ContextWindowIndicator({ usage, className }: ContextWindowIndica
   )
   const circumference = 2 * Math.PI * 7
   const dashOffset = circumference * (1 - usedPercent / 100)
-  const accessibleLabel = `Context window ${usedPercent}% full, ${formatCompactTokens(usage.activeContextTokens)} of ${formatCompactTokens(usage.modelContextWindow)} tokens used`
+  const measurement = {
+    provider: 'Last provider usage',
+    compaction: 'Estimate after compaction',
+    request_estimate: 'Estimated next request',
+  }[usage.source]
+  const accessibleLabel = `${measurement}, context window ${usedPercent}% full, ${formatCompactTokens(usage.activeContextTokens)} of ${formatCompactTokens(usage.modelContextWindow)} tokens used`
 
   return (
     <Tooltip>
@@ -64,7 +69,7 @@ export function ContextWindowIndicator({ usage, className }: ContextWindowIndica
         </button>
       </TooltipTrigger>
       <TooltipContent side="top" className="text-center leading-5 normal-nums">
-        <span className="block text-muted-foreground">Context window:</span>
+        <span className="block text-muted-foreground">{measurement}</span>
         <span className="block text-muted-foreground">{usedPercent}% full</span>
         <span className="mt-0.5 block text-foreground">
           {formatCompactTokens(usage.activeContextTokens)} /{' '}

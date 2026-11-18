@@ -360,7 +360,7 @@ def test_compaction_policy_is_derived_from_current_model_metadata() -> None:
     )
 
 
-def test_compaction_policy_does_not_subtract_a_second_output_reserve() -> None:
+def test_compaction_uses_the_larger_of_output_reserve_and_estimation_margin() -> None:
     policy = policy_from_model_info(
         ProviderModelInfo(
             context_window=262_144,
@@ -371,8 +371,8 @@ def test_compaction_policy_does_not_subtract_a_second_output_reserve() -> None:
         reserved_output_tokens=81_920,
     )
 
-    assert policy.max_prompt_tokens == 249_036
-    assert policy.compact_at_tokens == 235_929
+    assert policy.max_prompt_tokens == 180_224
+    assert policy.compact_at_tokens == 180_224
     assert policy.reserved_output_tokens == 81_920
 
 
@@ -957,3 +957,22 @@ async def test_durable_frontier_and_context_checkpoint_share_one_transaction(
         "context_checkpoint",
         "commit",
     ]
+
+
+@pytest.mark.parametrize("scope", list(AutoCompactTokenLimitScope))
+@pytest.mark.parametrize("prefix", [0, 598_000, 929_873])
+def test_reported_deepseek_input_crosses_the_hard_cap_with_any_prefix(scope, prefix):
+    from vestry.runtime.providers.model_info import resolve_provider_model_info
+
+    info = resolve_provider_model_info(provider="deepseek", model="deepseek-flash")
+    policy = policy_from_model_info(info, enabled=True, reserved_output_tokens=131_072)
+    assert policy.max_prompt_tokens == 917_504
+    assert ContextCompactor.needs_compaction(
+        policy, 929_873, prefill_input_tokens=prefix, token_limit_scope=scope
+    )
+    assert not ContextCompactor.needs_compaction(
+        policy, 917_503, prefill_input_tokens=prefix, token_limit_scope=scope
+    )
+    assert info.effective_context_window(reserved_output_tokens=8192) == 996_147
+    with pytest.raises(ContextCompactionLimitError):
+        policy_from_model_info(info, enabled=True, reserved_output_tokens=1_048_576)

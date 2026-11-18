@@ -453,6 +453,7 @@ class ContextCompactor:
         *,
         provider_input: Sequence[Mapping[str, Any]],
         replacement_source_messages: Sequence[Mapping[str, Any]] | None = None,
+        compaction_required: bool = False,
         reported_active_context_tokens: int | None = None,
         prefill_input_tokens: int | None = None,
         token_limit_scope: AutoCompactTokenLimitScope = (
@@ -477,16 +478,7 @@ class ContextCompactor:
             if prefill_input_tokens is not None
             else None
         )
-        if token_limit_scope is AutoCompactTokenLimitScope.TOTAL:
-            auto_compact_scope_tokens = active_context_tokens
-        else:
-            baseline = (
-                baseline_tokens
-                if baseline_tokens is not None
-                else active_context_tokens
-            )
-            auto_compact_scope_tokens = max(0, active_context_tokens - baseline)
-        if not self.needs_compaction(
+        if not compaction_required and not self.needs_compaction(
             self._policy,
             active_context_tokens,
             prefill_input_tokens=baseline_tokens,
@@ -522,7 +514,7 @@ class ContextCompactor:
                 "context_compaction_summary_failed",
                 run_id=run_id,
                 active_context_tokens=active_context_tokens,
-                auto_compact_scope_tokens=auto_compact_scope_tokens,
+                token_limit_scope=token_limit_scope,
                 prefill_input_tokens=baseline_tokens,
                 estimated_tokens=budget.estimated_tokens,
                 compaction_request_tokens=projection.input_budget.estimated_tokens,
@@ -568,17 +560,22 @@ def policy_from_model_info(
     enabled: bool,
     reserved_output_tokens: int = 0,
 ) -> ContextCompactionPolicy:
-    context_window = model_info.effective_context_window()
+    context_window = model_info.effective_context_window(
+        reserved_output_tokens=reserved_output_tokens
+    )
     compact_at = model_info.auto_compact_token_limit()
     if context_window is None or compact_at is None:
         raise ValueError("model metadata does not define a compaction window")
-    output_reserve = max(0, int(reserved_output_tokens))
+    if context_window <= 0:
+        raise ContextCompactionLimitError(
+            "The requested output allowance exhausts the model context window"
+        )
     return ContextCompactionPolicy(
         enabled=enabled,
         max_prompt_tokens=context_window,
-        compact_at_tokens=compact_at,
+        compact_at_tokens=min(compact_at, context_window),
         retained_user_message_tokens=COMPACT_USER_MESSAGE_MAX_TOKENS,
-        reserved_output_tokens=output_reserve,
+        reserved_output_tokens=reserved_output_tokens,
     )
 
 

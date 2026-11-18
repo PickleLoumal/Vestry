@@ -128,6 +128,7 @@ from vestry.runtime import (
     merge_artifact_payloads,
 )
 from vestry.runtime.chat_turn_control import ChatTurnControl
+from vestry.runtime.contracts import ContextUsageSource
 from vestry.runtime.durable_intent import (
     DurableIntentCheckpointStore,
     DurableIntentLeaseLost,
@@ -694,7 +695,9 @@ class _TurnActivityPublisher:
         *,
         context: TurnExecutionContext,
         turn_context: TurnContextSnapshot,
+        output_allowance: int,
     ) -> None:
+        self._output_allowance = output_allowance
         self._context = context
         self._turn_context = turn_context
         self._compaction_started_at: dict[str, float] = {}
@@ -705,7 +708,7 @@ class _TurnActivityPublisher:
         active_context_tokens: int,
         *,
         provider_model: str,
-        source: Literal["provider", "compaction"],
+        source: ContextUsageSource,
     ) -> None:
         model_info = (
             self._context.provider.model_info
@@ -716,7 +719,11 @@ class _TurnActivityPublisher:
             )
         )
         model_context_window = (
-            model_info.effective_context_window() if model_info is not None else None
+            model_info.effective_context_window(
+                reserved_output_tokens=self._output_allowance
+            )
+            if model_info is not None
+            else None
         )
         if model_context_window is None:
             return
@@ -3124,6 +3131,7 @@ class AgentTurnExecutor:
         admitted: _AdmittedTurn,
         attribution: _PreparedAttribution,
         activity: _TurnActivityPublisher,
+        reserved_output_tokens: int,
         request_overhead: ContextBudget | None = None,
     ) -> _LoopInput:
         if admitted.resume.is_resume:
@@ -3169,6 +3177,12 @@ class AgentTurnExecutor:
                 attribution_snapshot=attribution.initial_snapshot,
                 tool_snapshot_id=admitted.tool_registry.snapshot_id,
                 request_overhead=request_overhead,
+                reserved_output_tokens=reserved_output_tokens,
+                publish_estimate=partial(
+                    activity.context_window_usage,
+                    provider_model=context.provider.model,
+                    source="request_estimate",
+                ),
                 publish_compaction_activity=activity.compaction,
             )
         context_snapshot = ContextAssembler(
@@ -3299,7 +3313,9 @@ class AgentTurnExecutor:
     async def __call__(self, context: TurnExecutionContext) -> AgentOutcome:
         run_id = context.request.run_id
         turn_context = TurnContextSnapshot.from_turn_request(context.request)
+        output_budget = self._provider_output_token_budget(context, turn_context)
         activity = _TurnActivityPublisher(
+            output_allowance=output_budget or 0,
             context=context,
             turn_context=turn_context,
         )
@@ -3465,6 +3481,7 @@ class AgentTurnExecutor:
             admitted=admitted,
             attribution=attribution,
             activity=activity,
+            reserved_output_tokens=output_budget or 0,
             request_overhead=loop.request_overhead(text=answer_format),
         )
         provider_metadata, runtime_metadata = _turn_runtime_metadata(
@@ -3498,9 +3515,7 @@ class AgentTurnExecutor:
                 input=loop_input.items,
                 text=answer_format,
                 temperature=self._temperature,
-                max_output_tokens=self._provider_output_token_budget(
-                    context, admitted.turn_context
-                ),
+                max_output_tokens=output_budget,
                 parallel_tool_calls=self._parallel_tool_calls,
                 pending_input_source=context.pending_input_source,
                 provider_input_projector=lambda items: (
@@ -3539,6 +3554,12 @@ class AgentTurnExecutor:
                         state=state,
                         attribution_run=attribution.run,
                         system_prompt=attribution.contract_snapshot.system_prompt,
+                        reserved_output_tokens=output_budget or 0,
+                        publish_estimate=partial(
+                            activity.context_window_usage,
+                            provider_model=state.provider_model,
+                            source="request_estimate",
+                        ),
                         tool_runtime_state=tool_runtime_state,
                         publish_compaction_activity=activity.compaction,
                     )
@@ -3668,6 +3689,8 @@ class AgentTurnExecutor:
         system_prompt: str,
         tool_runtime_state: ToolRuntimeState | None = None,
         publish_compaction_activity: CompactionActivityPublisher | None = None,
+        publish_estimate: Callable[[int], None] | None = None,
+        reserved_output_tokens: int = 0,
     ) -> IntentFrontierCompaction | None:
         """Rebuild a typed active-intent context at a committed frontier.
 
@@ -3694,15 +3717,18 @@ class AgentTurnExecutor:
         policy = policy_from_model_info(
             model_info,
             enabled=True,
-            reserved_output_tokens=self._compaction_output_reserve(context),
+            reserved_output_tokens=reserved_output_tokens,
         )
         prefill_tokens = (
             state.loop_state.compaction_prefill.input_tokens
             if state.loop_state.compaction_prefill is not None
             else None
         )
+        if publish_estimate is not None and state.active_context_tokens is not None:
+            publish_estimate(state.active_context_tokens)
         if (
-            state.active_context_tokens is not None
+            not state.provider_rejected
+            and state.active_context_tokens is not None
             and not ContextCompactor.needs_compaction(
                 policy,
                 state.active_context_tokens,
@@ -3793,6 +3819,8 @@ class AgentTurnExecutor:
         input_budget = estimate_provider_input_budget(
             exact_provider_input, request_overhead=state.request_overhead
         )
+        if publish_estimate is not None and state.active_context_tokens is None:
+            publish_estimate(input_budget.estimated_tokens)
         attempt = _CompactionAttempt(
             input_tokens_before=input_budget.estimated_tokens,
             publisher=publish_compaction_activity,
@@ -3811,6 +3839,9 @@ class AgentTurnExecutor:
                 input_budget=input_budget,
                 replacement_source_messages=replacement_source_messages,
                 reported_active_context_tokens=state.active_context_tokens,
+                compaction_required=(
+                    state.provider_rejected or state.active_context_tokens is not None
+                ),
                 prefill_input_tokens=prefill_tokens,
                 token_limit_scope=AutoCompactTokenLimitScope.BODY_AFTER_PREFIX,
                 run_id=context.request.run_id,
@@ -3933,6 +3964,8 @@ class AgentTurnExecutor:
         tool_snapshot_id: str,
         request_overhead: ContextBudget | None = None,
         publish_compaction_activity: CompactionActivityPublisher | None = None,
+        publish_estimate: Callable[[int], None] | None = None,
+        reserved_output_tokens: int = 0,
     ) -> CompactionTranscriptStore:
         if (
             self._memory_service is None
@@ -3948,7 +3981,7 @@ class AgentTurnExecutor:
         policy = policy_from_model_info(
             model_info,
             enabled=True,
-            reserved_output_tokens=self._compaction_output_reserve(context),
+            reserved_output_tokens=reserved_output_tokens,
         )
         plan = _transcript_compaction_plan(
             context=context,
@@ -3960,6 +3993,8 @@ class AgentTurnExecutor:
             policy=policy,
             request_overhead=request_overhead,
         )
+        if publish_estimate is not None:
+            publish_estimate(plan.input_budget.estimated_tokens)
         compactor = ContextCompactor(
             policy=policy,
             summarizer=lambda messages: self._summarize_for_compaction(
@@ -3980,14 +4015,12 @@ class AgentTurnExecutor:
                 plan.compactable_history,
                 provider_input=plan.provider_input,
                 input_budget=plan.input_budget,
-                reported_active_context_tokens=(
-                    policy.max_prompt_tokens
-                    if isinstance(transcript_store, CanonicalChatTranscriptStore)
+                compaction_required=(
+                    isinstance(transcript_store, CanonicalChatTranscriptStore)
                     and transcript_store.context_window_exceeded(
                         provider=context.provider.name.value,
                         model=context.provider.model,
                     )
-                    else None
                 ),
                 prefill_input_tokens=plan.fixed_prefill_tokens,
                 token_limit_scope=AutoCompactTokenLimitScope.BODY_AFTER_PREFIX,
@@ -4154,18 +4187,6 @@ class AgentTurnExecutor:
                 else {}
             ),
         }
-        run_options: dict[str, Any] = {}
-        if turn_context.provider_options:
-            run_options["extra_body"] = {
-                "provider_options": dict(turn_context.provider_options)
-            }
-            reasoning_effort = turn_context.provider_options.get("reasoning_effort")
-            if context.provider.name is ProviderName.XAI and reasoning_effort in {
-                "low",
-                "medium",
-                "high",
-            }:
-                run_options["reasoning"] = {"effort": reasoning_effort}
         summary = ""
         async for event in ModelToolLoop(
             client=context.provider.client,
@@ -4173,22 +4194,14 @@ class AgentTurnExecutor:
             model=provider_model or context.provider.model,
             input=input_items,
             metadata=metadata,
-            max_output_tokens=self._provider_output_token_budget(
-                context, TurnContextSnapshot.from_turn_request(context.request)
-            ),
-            **run_options,
+            max_output_tokens=self._provider_output_token_budget(context, turn_context),
+            **_provider_invocation_options(context=context, turn_context=turn_context),
         ):
             if isinstance(event, RuntimeTextDelta):
                 # ModelToolLoop publishes the selected final assistant text once.
                 # Commentary and retracted attempts never enter this projection.
                 summary = event.text
         return summary
-
-    def _compaction_output_reserve(self, context: TurnExecutionContext) -> int:
-        """Reserve the same output budget used by the active provider turn."""
-
-        turn_context = TurnContextSnapshot.from_turn_request(context.request)
-        return self._provider_output_token_budget(context, turn_context) or 0
 
     def _provider_output_token_budget(
         self,
