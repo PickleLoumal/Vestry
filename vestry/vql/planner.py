@@ -140,17 +140,21 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
             else source
         )
         location = locations[owner]
+        qualified = [
+            field for field in (f"left.{name}", f"right.{name}") if field in schema
+        ]
         raise ValidationError.from_exception_data(
             "VQL field resolution",
             [
                 {
                     "type": PydanticCustomError(
                         "unknown_field",
-                        "Unknown VQL field {field} in {scope}; available: {available}",
+                        "Unknown VQL field {field} in {scope}; {hint}: {available}",
                         {
                             "field": repr(name),
                             "scope": scope,
-                            "available": ", ".join(schema),
+                            "hint": "qualify the field" if qualified else "available",
+                            "available": ", ".join(qualified or schema),
                         },
                     ),
                     "loc": location if len(location) > 2 else (*location, *path),

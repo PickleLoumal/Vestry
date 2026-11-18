@@ -539,3 +539,49 @@ async def test_category_id_diagnostics_identify_the_exact_output_scope(
     assert f"Unknown VQL field 'category_id' in {scope}; available:" in error["msg"]
     if operator:
         assert error["msg"].endswith("available: n")
+
+
+@pytest.mark.parametrize(
+    ("field", "candidates"),
+    [
+        ("transaction_date", "left.transaction_date"),
+        ("transaction_id", "left.transaction_id, right.transaction_id"),
+    ],
+)
+async def test_join_repair_lists_only_matching_qualified_fields(field, candidates):
+    from vestry.orchestrator.tool_contract import ToolInputRepairError
+    from vestry.orchestrator.vql_runtime import prepare_vql
+
+    service = DomainQueryEngine(build_catalog(None), session_scope=relational_session)
+    program = {
+        "queries": [
+            {"name": "tx", "domain": "transaction"},
+            {"name": "tags", "domain": "transaction", "view": "tags"},
+        ],
+        "joins": [
+            {
+                "name": "joined",
+                "left": "tx",
+                "right": "tags",
+                "on": {"transaction_id": "transaction_id"},
+                "how": "left",
+                "cardinality": "one_to_many",
+            }
+        ],
+        "views": [
+            {
+                "name": "selected",
+                "source": "joined",
+                "where": [{"field": field, "op": "eq", "value": "example"}],
+            }
+        ],
+        "outputs": ["selected"],
+    }
+    with pytest.raises(ToolInputRepairError) as raised:
+        await prepare_vql(program, None, engine=service)
+    (error,) = raised.value.details["errors"]
+    assert tuple(error["loc"]) == ("views", 0, "where", 0)
+    assert (
+        error["msg"]
+        == f"Unknown VQL field {field!r} in joined; qualify the field: {candidates}"
+    )
