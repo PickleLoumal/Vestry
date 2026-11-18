@@ -225,6 +225,14 @@ export interface ChatTranscriptReplica {
   }
 }
 
+interface EvidenceReadState {
+  runId: string
+  missing: Map<string, number>
+  running: boolean
+  retryEpoch: number
+  failedVersion?: number
+}
+
 interface SessionRuntime {
   materializationId: string
   currentSequence: number
@@ -404,10 +412,7 @@ export class ChatTranscriptStore {
     version: number,
     references: string[]
   ) => Promise<Record<string, MaterializedToolEvidence>>
-  private evidenceReads = new WeakMap<
-    SessionRuntime,
-    Map<number, { runId: string; attempted: Map<string, number>; running: boolean }>
-  >()
+  private evidenceReads = new WeakMap<SessionRuntime, Map<number, EvidenceReadState>>()
 
   constructor(
     options: {
@@ -639,6 +644,18 @@ export class ChatTranscriptStore {
     }
   }
 
+  resumeEvidenceReads(sessionId?: string): void {
+    for (const id of sessionId === undefined ? this.runtimes.keys() : [sessionId]) {
+      const runtime = this.runtimes.get(id)
+      if (!runtime) continue
+      for (const [messageId, state] of this.evidenceReads.get(runtime) ?? []) {
+        state.retryEpoch++
+        state.failedVersion = undefined
+        this.hydrateEvidence(id, messageId)
+      }
+    }
+  }
+
   private hydrateEvidence(sessionId: string, messageId: number): void {
     const runtime = this.runtimes.get(sessionId)
     const message = this.getMessage(sessionId, messageId)
@@ -651,10 +668,10 @@ export class ChatTranscriptStore {
     }
     let state = reads.get(messageId)
     if (!state || state.runId !== frontier.runId) {
-      state = { runId: frontier.runId, attempted: new Map(), running: false }
+      state = { runId: frontier.runId, missing: new Map(), running: false, retryEpoch: 0 }
       reads.set(messageId, state)
     }
-    if (state.running) return
+    if (state.running || state.failedVersion === frontier.version) return
     const index = createLiveEvidenceIndex(message.liveEvidence ?? [])
     const wanted = new Set<string>()
     const collect = (value: unknown): void => {
@@ -668,16 +685,20 @@ export class ChatTranscriptStore {
     }
     collect([message.content, message.runTimeline, message.toolPermissions])
     const references = [...wanted]
-      .filter((ref) => !index.get(ref) && (state.attempted.get(ref) ?? -1) < frontier.version)
+      .filter((ref) => !index.get(ref) && (state.missing.get(ref) ?? -1) < frontier.version)
       .slice(0, 128)
     if (!references.length) return
-    references.forEach((ref) => state.attempted.set(ref, frontier.version))
     state.running = true
+    const retryEpoch = state.retryEpoch
     void this.resolveEvidence(sessionId, frontier.runId, frontier.version, references)
       .then((result) => {
+        state.running = false
         if (this.runtimes.get(sessionId) !== runtime) return
         const current = this.getMessage(sessionId, messageId)
         if (current?.evidenceFrontier?.runId !== frontier.runId) return
+        for (const ref of references) {
+          if (!Object.hasOwn(result, ref)) state.missing.set(ref, frontier.version)
+        }
         this.dispatch(
           sessionId,
           chatPageActions.upsertLiveEvidence(
@@ -688,18 +709,19 @@ export class ChatTranscriptStore {
             }))
           )
         )
+        this.hydrateEvidence(sessionId, messageId)
       })
       .catch((error) => {
+        state.running = false
         annotateFailure(
           error,
           'chat.evidence.resolve',
           { session_id: sessionId, run_id: frontier.runId },
           { references }
         )
-      })
-      .finally(() => {
-        state.running = false
-        if (this.runtimes.get(sessionId) === runtime) this.hydrateEvidence(sessionId, messageId)
+        if (this.runtimes.get(sessionId) !== runtime) return
+        if (state.retryEpoch === retryEpoch) state.failedVersion = frontier.version
+        this.hydrateEvidence(sessionId, messageId)
       })
   }
 

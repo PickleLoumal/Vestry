@@ -14,7 +14,7 @@
  * barrier before any forwarded mutation or queued follow-up can use transport.
  */
 
-import { useQueryClient } from '@tanstack/react-query'
+import { onlineManager, useQueryClient } from '@tanstack/react-query'
 import { MaterializedToolEvidenceSchema } from '@vestry/runtime-contracts'
 import { resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePost } from '@/shared/api/generated/endpoints/agents/agents'
 import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
@@ -387,6 +387,12 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
   }
 
   const store = storeRef.current
+  useEffect(
+    () => onlineManager.subscribe((online) => {
+      if (online) store.resumeEvidenceReads()
+    }),
+    [store]
+  )
 
   const requireOwnerReplay = useCallback((sessionId: string): void => {
     if (ownerReplayGatesRef.current.has(sessionId)) return
@@ -723,6 +729,7 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
             replayingSessionIdsRef.current.add(sessionId)
             requireOwnerReplay(sessionId)
           }
+          if (nextStatus === 'open') storeRef.current?.resumeEvidenceReads(sessionId)
           if (currentSessionIdRef.current === sessionId) setStatus(nextStatus)
         },
       }

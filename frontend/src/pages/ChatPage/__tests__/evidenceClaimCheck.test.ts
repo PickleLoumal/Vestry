@@ -71,6 +71,31 @@ describe('claim check presentation reads', () => {
     expect(follower.getSnapshot('thread').messages[0].liveEvidence).toHaveLength(1)
   })
 
+  it.each([false, true])('recovers a failed read at the same frontier, including reconnect during flight=%s', async (duringRead) => {
+    let reject!: (error: Error) => void
+    const resolveEvidence = vi.fn()
+      .mockImplementationOnce(() => new Promise((_, fail) => { reject = fail }))
+      .mockResolvedValue({ v1: evidence })
+    const store = new ChatTranscriptStore({ resolveEvidence })
+    stores.push(store)
+    begin(store)
+    text(store, '[value:v1]')
+    await tick()
+    if (duringRead) store.resumeEvidenceReads()
+    reject(new TypeError('synthetic transport failure'))
+    await tick()
+    if (!duringRead) {
+      text(store, 'still waiting for [value:v1]')
+      await tick()
+      expect(resolveEvidence).toHaveBeenCalledTimes(1)
+      store.resumeEvidenceReads('thread')
+      await tick()
+    }
+    expect(resolveEvidence).toHaveBeenCalledTimes(2)
+    expect(resolveEvidence).toHaveBeenLastCalledWith('thread', 'run', 1, ['v1'])
+    expect(store.getSnapshot('thread').messages[0].liveEvidence).toHaveLength(1)
+  })
+
   it('does not spin on a missing reference and resolves it at the next frontier', async () => {
     const resolveEvidence = vi.fn().mockResolvedValueOnce({}).mockResolvedValue({ v1: evidence })
     const store = new ChatTranscriptStore({ resolveEvidence })
