@@ -341,6 +341,11 @@ jobs:
             echo "Skipping frontend dependency install for restored signed application"
           fi
 
+      - name: Prepare and verify published upgrade baseline
+        timeout-minutes: 90
+        run: |
+          node desktop/scripts/prepare-published-baseline.mjs "$RELEASE_VERSION" "${VESTRY_RELEASE_PROBE_ROOT}/u"
+
       - name: Run desktop release quality gates
         if: steps.notarization-resume.outputs.restored != 'true'
         run: |
