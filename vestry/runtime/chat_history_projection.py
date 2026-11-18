@@ -120,8 +120,9 @@ async def replay_snapshot(
 ):
     """Read the publication boundary and its lifecycle in one SQL snapshot.
 
-    Only canonical records participate: even a repeatable-read snapshot of raw
-    active_turn_id can be ahead of the asynchronously published terminal.
+    Canonical records determine lifecycle. A fork copies those records but
+    owns only the runs with a local event journal. An inherited start can
+    never receive a terminal publication from its parent after the fork.
     """
     from vestry.runtime.chat_turn_control import ChatReplaySnapshot
 
@@ -176,7 +177,13 @@ async def replay_snapshot(
                      AND record.sequence <= boundary.through_sequence
                      AND record.record_kind IN ('turn_started', 'turn_completed')
                    ORDER BY sequence DESC LIMIT 1
-                 ), '') != 'turn_completed') AS active_turn_id
+                 ), '') != 'turn_completed'
+                   AND (NOT EXISTS (
+                     SELECT 1 FROM chat_thread_forks WHERE user_id=$1 AND thread_id=$2
+                   ) OR EXISTS (
+                     SELECT 1 FROM chat_run_events
+                     WHERE user_id=$1 AND session_id=$2 AND run_id=tip.turn_id
+                   ))) AS active_turn_id
                FROM boundary""",
             user_id,
             thread_id,

@@ -2971,6 +2971,7 @@ class InMemoryChatTurnControl:
             has_more = limit is not None and len(eligible) > limit
             selected = eligible[-limit:] if limit is not None else eligible
             tip = selected[-1] if selected else None
+            fork = self._forks.get((user_id, thread_id))
             return ChatReplaySnapshot(
                 through_sequence=max(
                     records[-1].sequence if records else 0,
@@ -2980,7 +2981,9 @@ class InMemoryChatTurnControl:
                 visible_turn_ids=tuple(selected),
                 active_turn_id=(
                     tip
-                    if tip is not None and visible[tip][1] != "turn_completed"
+                    if tip is not None
+                    and visible[tip][1] != "turn_completed"
+                    and (fork is None or tip not in fork.turn_ids)
                     else None
                 ),
                 before_sequence=visible[selected[0]][0] if has_more else None,

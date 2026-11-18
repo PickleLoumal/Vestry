@@ -454,15 +454,29 @@ async def test_ws_active_fork_restores_committed_frontier_without_changing_sourc
         assert (await terminal(ws))[-1]["params"]["turn"]["status"] == "completed"
     finally:
         await ws.close()
-    endpoint.client.steps = [answer("Child uses the saved balance.")]
+    endpoint.client.steps = [lambda: answer("Child uses the saved balance.")]
+    endpoint.client.entered, endpoint.client.release = asyncio.Event(), asyncio.Event()
     child, replay = await connect(endpoint, fork["id"])
     try:
         # The inherited interrupted state is returned by thread/fork above;
         # its context marker must not masquerade as a new source completion.
         assert not any(e.get("method") == "turn/completed" for e in replay)
-        await start(child, fork["id"], "Continue without another balance read.")
+        session_state = next(
+            e["params"] for e in replay if e.get("method") == "vestry/session/state"
+        )
+        assert session_state["activeTurnId"] is None
+        child_turn = await start(
+            child, fork["id"], "Continue without another balance read."
+        )
+        await asyncio.wait_for(endpoint.client.entered.wait(), 20)
+        snapshot = await endpoint.control.replay_snapshot(
+            user_id=USER_ID, thread_id=fork["id"]
+        )
+        assert snapshot.active_turn_id == child_turn
+        endpoint.client.release.set()
         assert (await terminal(child))[-1]["params"]["turn"]["status"] == "completed"
     finally:
+        endpoint.client.release.set()
         await child.close()
     assert endpoint.repository.balance_reads == 1
     assert any(
