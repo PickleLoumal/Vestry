@@ -251,3 +251,95 @@ async def test_recovery_drains_unknown_append_before_allocating_source_sequences
         assert sum(e is original for _, _, events in store.batches for e in events) == 1
     finally:
         await actor.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure",
+    [
+        ValueError("invalid source"),
+        asyncpg.ProgramLimitExceededError("record too large"),
+    ],
+)
+@pytest.mark.parametrize("permission", [False, True])
+async def test_persisted_projection_rejection_is_terminal_and_remains_replayable(
+    monkeypatch, failure, permission
+):
+    from vestry.runtime.chat_protocol import ProjectionRejection
+
+    coordinator = (
+        _FakeContinuationCoordinator(run_id="projection-run")
+        if permission
+        else _FakeCoordinator()
+    )
+    store = _FakeStore()
+    intent = _FakeContinuationIntentStore()
+    actor = SessionActor(
+        "projection-session",
+        owner_user_id="dev-token",
+        coordinator=coordinator,
+        event_store=store,
+        intent_checkpoint_store=intent,
+    )
+    actor._schedule_continuation_recovery = Mock()
+    original = actor._chat_protocol._record_writes
+    sources = []
+
+    async def writes(record, **kwargs):
+        if record.event.get("event") == (
+            "tool_permission_resolved" if permission else "run_started"
+        ):
+            sources.append(record.global_seq)
+            raise failure
+        return await original(record, **kwargs)
+
+    monkeypatch.setattr(actor._chat_protocol, "_record_writes", writes)
+    try:
+        if permission:
+            await _admit_control_turn(actor, run_id="projection-run", query="synthetic")
+            await actor._run_tool_permission_continuation(
+                ToolPermissionOp(
+                    kind="tool_permission",
+                    call_id="call-continue",
+                    approved=True,
+                    actor="dev-token",
+                    user_id="dev-token",
+                )
+            )
+        else:
+            await _run_admitted_turn(
+                actor,
+                TurnStartOp(
+                    kind="turn/start",
+                    query="synthetic",
+                    actor="dev-token",
+                    user_id="dev-token",
+                    provider="glm",
+                    provider_model="synthetic",
+                    run_id="projection-run",
+                    runtime_metadata={"intent_lease_id": "test-lease"},
+                ),
+            )
+        assert len(sources) == 1
+        assert not actor._pending_delivery
+        assert len(intent.abandoned) == 1 and not intent.released
+        scope = {"user_id": actor.owner_user_id, "thread_id": actor.session_id}
+        records = await actor._turn_control.protocol_records(
+            **scope, turn_ids=("projection-run",)
+        )
+        errors = [row for row in records if row.record_kind == "error"]
+        assert [row.source_sequence for row in errors] == sources
+        assert errors[0].payload["projectionRejected"]
+        assert [
+            row.payload["turn"]["status"]
+            for row in records
+            if row.record_kind == "turn_completed"
+        ] == ["failed"]
+        assert sources[0] not in [
+            r.global_seq for r in await actor._turn_control.unprojected_events(**scope)
+        ]
+        with pytest.raises(ProjectionRejection):
+            await actor._chat_protocol.check_resume(**scope, run_id="projection-run")
+        await actor._chat_protocol.check_resume(**scope, run_id="other-run")
+    finally:
+        await actor.close()

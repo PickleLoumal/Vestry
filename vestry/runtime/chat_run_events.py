@@ -133,6 +133,18 @@ class ChatRunPostTerminalAppendError(ChatRunEventInvariantError):
     """New rollout state was submitted after the run became terminal."""
 
 
+def is_invalid_event_value(exc: BaseException) -> bool:
+    """The same payload cannot succeed after a Python or SQL data/size rejection."""
+    import asyncpg
+
+    if isinstance(exc, (ValueError, TypeError, OverflowError)):
+        return True
+    return isinstance(exc, asyncpg.PostgresError) and (exc.sqlstate or "")[:2] in {
+        "22",
+        "54",
+    }
+
+
 def is_permanent_event_write_failure(exc: BaseException) -> bool:
     """A rejected value/contract cannot succeed by resending the same event.
 
@@ -140,20 +152,16 @@ def is_permanent_event_write_failure(exc: BaseException) -> bool:
     those records for identity-based replay, as well as transient SQL failures
     such as serialization conflicts and resource contention.
     """
-    if isinstance(
-        exc, (ChatRunEventInvariantError, ValueError, TypeError, OverflowError)
-    ):
+    if isinstance(exc, ChatRunEventInvariantError) or is_invalid_event_value(exc):
         return True
     import asyncpg
 
     return isinstance(exc, asyncpg.PostgresError) and (exc.sqlstate or "")[:2] in {
         "0A",
         "21",
-        "22",
         "23",
         "42",
         "44",
-        "54",
     }
 
 

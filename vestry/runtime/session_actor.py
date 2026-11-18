@@ -38,6 +38,7 @@ from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 from vestry.runtime.chat_protocol import (
     ChatProtocolProjector,
+    ProjectionRejection,
     fold_protocol_items,
     protocol_record_notification,
 )
@@ -1422,6 +1423,10 @@ class SessionActor:
             await self._flush(run_id)
             turn_seq = await self._next_seq_for_run(run_id) if run_id is not None else 0
             self._next_abort_seq = turn_seq
+            if turn_seq and run_id is not None:
+                await self._chat_protocol.check_resume(
+                    user_id=self.owner_user_id, thread_id=self.session_id, run_id=run_id
+                )
             from vestry.application.services.ledger_commands.context import (
                 command_request_scope,
             )
@@ -1675,7 +1680,12 @@ class SessionActor:
             await self._abandon_intent_checkpoint(
                 run_id=run_id, lease_id=intent_lease_id
             )
-            await self._emit_failed(run_id, message=str(exc))
+            if isinstance(exc, ProjectionRejection):
+                await self._emit_failed(
+                    run_id, message=str(exc), code=ProjectionRejection.code
+                )
+            else:
+                await self._emit_failed(run_id, message=str(exc))
         return recover
 
     async def _finish_active_executor(
@@ -2529,6 +2539,9 @@ class SessionActor:
                 continuation_call_id=op.call_id,
             )
             self._active_run_id = run_id
+            await self._chat_protocol.check_resume(
+                user_id=self.owner_user_id, thread_id=self.session_id, run_id=run_id
+            )
             with (
                 responses_transport_scope(self._responses_transport),
                 ledger_owner_scope(owner_id),
@@ -2869,6 +2882,7 @@ class SessionActor:
 
     async def _deliver_records(self, records: list[ChatRunEventRecord]) -> None:
         observed: list[ChatRunEventRecord] = []
+        rejection = None
         try:
             async with self._delivery_lock:
                 if self._pending_delivery:
@@ -2903,6 +2917,23 @@ class SessionActor:
                 )
                 await self._repair_interrupted_tool_permissions(interrupted)
                 for record, canonical_records in projected:
+                    rejected = next(
+                        (
+                            item
+                            for item in canonical_records
+                            if item.record_kind == "error"
+                            and item.payload.get("projectionRejected")
+                        ),
+                        None,
+                    )
+                    if (
+                        rejected
+                        and record.run_id == self._active_run_id
+                        and not self._active_turn_finalizing
+                    ):
+                        rejection = ProjectionRejection(
+                            rejected.payload["error"]["message"]
+                        )
                     fresh = [
                         item
                         for item in canonical_records
@@ -2929,6 +2960,8 @@ class SessionActor:
                             run_latency_registry.mark(
                                 record.run_id, "agent_message_broadcast"
                             )
+                    if rejected:
+                        continue
                     if record.event.get("event") == "tool_permission_resolved":
                         call_id = record.event.get("call_id")
                         if isinstance(call_id, str):
@@ -2983,6 +3016,9 @@ class SessionActor:
                         error=str(exc),
                     )
 
+        if rejection is not None:
+            raise rejection
+
     def _broadcast(self, message: dict[str, Any]) -> None:
         for subscriber in tuple(self._subscribers):
             try:
@@ -3000,6 +3036,22 @@ class SessionActor:
         records = await self._store.list_events(
             run_id=event.run_id, user_id=self.owner_user_id
         )
+        rejected_sources = set()
+        if (
+            isinstance(event, RunFailedEvent)
+            and event.error.code == ProjectionRejection.code
+        ):
+            errors = await self._turn_control.protocol_records(
+                user_id=self.owner_user_id,
+                thread_id=self.session_id,
+                turn_ids=(event.run_id,),
+                record_kinds=("error",),
+            )
+            rejected_sources = {
+                row.source_sequence
+                for row in errors
+                if row.payload.get("projectionRejected")
+            }
         latest: dict[str, ChatRunEventRecord] = {}
         next_sequence = event.sequence
         for record in records:
@@ -3012,7 +3064,10 @@ class SessionActor:
             }:
                 return
             next_sequence = max(next_sequence, record.seq + 1)
-            if record.event.get("event") == "work_activity":
+            if (
+                record.global_seq not in rejected_sources
+                and record.event.get("event") == "work_activity"
+            ):
                 latest[str(record.event["item_id"])] = record
         preceding: list[WorkActivityEvent] = []
         for record in latest.values():
@@ -3066,6 +3121,7 @@ class SessionActor:
         *,
         message: str,
         retryable: bool = False,
+        code: str = "SESSION_TURN_FAILED",
     ) -> None:
         usage_snapshot = run_usage_registry.get(run_id)
         emitter = RunEventEmitter(
@@ -3076,7 +3132,7 @@ class SessionActor:
             emitter.emit(
                 RunFailedEvent,
                 error=RunError(
-                    code="SESSION_TURN_FAILED",
+                    code=code,
                     message=message.strip() or "Session turn failed",
                     retryable=retryable,
                 ),
@@ -3244,7 +3300,16 @@ class SessionActor:
                         run_id=run_id,
                     )
                 self._next_abort_seq = await self._next_seq_for_run(run_id)
-                await self._emit_aborted(run_id, reason="server_restart")
+                try:
+                    await self._chat_protocol.check_resume(
+                        user_id=self.owner_user_id,
+                        thread_id=self.session_id,
+                        run_id=run_id,
+                    )
+                except ProjectionRejection as exc:
+                    await self._emit_failed(run_id, message=str(exc), code=exc.code)
+                else:
+                    await self._emit_aborted(run_id, reason="server_restart")
 
             # A nonterminal permission checkpoint is the authoritative frontier
             # for its run. Claim it first; ordinary intent recovery must never

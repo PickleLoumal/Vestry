@@ -338,3 +338,48 @@ async def test_cancelled_lock_waiter_retains_committed_batch_in_delivery_order(
     finally:
         release.set()
         await actor.close()
+
+
+@pytest.mark.asyncio
+async def test_restart_retires_orphaned_turn_with_an_unprojectable_durable_source(
+    monkeypatch,
+):
+    actor, store, _, started = await actor_case(monkeypatch)
+    # An already-persisted source can predate the current producer's validation.
+    item = AssistantMessageStartedEvent(
+        run_id=started.run_id,
+        sequence=1,
+        item_id="old-item",
+        phase="commentary",
+        output_index=0,
+    ).model_copy(update={"phase": "unknown"})
+    [source] = await store.append_batch(
+        run_id=started.run_id,
+        session_id=actor.session_id,
+        user_id=actor.owner_user_id,
+        events=[item],
+    )
+    control = actor._turn_control
+    await actor.close()
+    restarted = SessionActor(
+        actor.session_id,
+        owner_user_id=actor.owner_user_id,
+        coordinator=_FakeCoordinator(),
+        event_store=store,
+        turn_control=control,
+    )
+    try:
+        await restarted.ensure_started()
+        await restarted._reconcile_running_turns()
+        history = await restarted.fetch_replay()
+        assert [r.source_sequence for r in history if r.record_kind == "error"] == [
+            source.global_seq
+        ]
+        assert [
+            r.payload["turn"]["status"]
+            for r in history
+            if r.record_kind == "turn_completed"
+        ] == ["failed"]
+        assert not restarted._pending_delivery
+    finally:
+        await restarted.close()
