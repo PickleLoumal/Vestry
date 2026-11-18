@@ -538,3 +538,50 @@ async def test_http_keeps_numeric_budget_and_installment_views(card_case, monkey
         {"queries": [{"name": "contracts", "domain": "installment"}]}
     )
     assert bundle["sources"][0]["data"]["items"][0]["amount"] == "100.0300"
+
+
+@pytest.mark.parametrize("path", ["/budgets/plan", "/budgets/forecast"])
+async def test_budget_http_read_authenticates_before_opening_snapshot(
+    card_case, monkeypatch, path
+):
+    import httpx
+    from fastapi import FastAPI
+
+    from vestry.application.services.account_lifecycle import AccountLifecycleMiddleware
+    from vestry.application.services.profiles import ProfileService
+    from vestry.ledger.tenancy import ledger_owner_scope
+    from vestry.presentation.dependencies import auth, get_market_data_engine
+    from vestry.presentation.routers import budgets
+
+    owner = card_case["owner"]
+    provider = card_case["transactions"]._market_data_provider
+    monkeypatch.setenv("VESTRY_SESSION_SECRET", "synthetic-budget-route-secret")
+    monkeypatch.setattr(auth, "_supabase_auth_enabled", lambda: True)
+    await ProfileService().get_or_create_from_supabase_claims(
+        auth_user_id=owner, email=None
+    )
+    app = FastAPI()
+    app.add_middleware(AccountLifecycleMiddleware)
+    app.include_router(budgets.router, prefix="/budgets")
+    app.dependency_overrides[get_market_data_engine] = lambda: provider
+    params = {"as_of_date": TODAY.isoformat()}
+    if path == "/budgets/plan":
+        params["month"] = TODAY.strftime("%Y-%m")
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        # Each HTTP request starts without the owner scope used to seed the fixture.
+        with ledger_owner_scope(None):
+            client.cookies.set(
+                auth.USER_SESSION_COOKIE_NAME,
+                auth.issue_user_session_cookie(user_id=owner),
+            )
+            response = await client.get(path, params=params)
+        assert response.status_code == 200, response.text
+        assert response.json()["ledger_id"] == str(card_case["ledger"])
+        if path == "/budgets/plan":
+            assert response.json()["unavailable_reason"] == "no_effective_plan"
+        client.cookies.clear()
+        with ledger_owner_scope(None):
+            anonymous = await client.get(path, params=params)
+        assert anonymous.status_code == 401
