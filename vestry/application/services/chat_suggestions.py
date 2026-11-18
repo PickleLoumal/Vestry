@@ -26,6 +26,7 @@ from vestry.application.services.suggestion_facts import (
     research_facts,
 )
 from vestry.desktop.sentry import exception_summary, exception_tree
+from vestry.infrastructure.clients.inference_transport import managed_inference
 from vestry.infrastructure.runtime_store.chat_suggestions import ChatSuggestionStore
 from vestry.infrastructure.sentry_telemetry import (
     diagnostic_user_scope,
@@ -34,6 +35,7 @@ from vestry.infrastructure.sentry_telemetry import (
 )
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
+from vestry.runtime.online_session import OnlineSessionRequired, online_token
 
 logger = get_logger(__name__)
 
@@ -325,9 +327,11 @@ class ChatSuggestionService:
             )
             self._tasks[actor] = task
             task.add_done_callback(
-                lambda done: self._tasks.pop(actor, None)
-                if self._tasks.get(actor) is done
-                else None
+                lambda done: (
+                    self._tasks.pop(actor, None)
+                    if self._tasks.get(actor) is done
+                    else None
+                )
             )
         self.wake()
         return await self.projection(actor)
@@ -344,11 +348,15 @@ class ChatSuggestionService:
             if not resolve(ModelSlot.CHAT_SUGGESTIONS, prefs=prefs).enabled:
                 return ChatSuggestionsResponse(status="disabled")
             row = await self.store.get(actor)
+        session_available = not managed_inference() or online_token(actor) is not None
         if row is None:
-            return ChatSuggestionsResponse(status="pending")
+            return ChatSuggestionsResponse(
+                status="pending" if session_available else "unavailable"
+            )
         now = utc_now()
         valid = (
-            not row["manual_requested"]
+            not row["last_error"]
+            and not row["manual_requested"]
             and row["lease_id"] is None
             and row["expires_at"] is not None
             and row["expires_at"] > now
@@ -359,11 +367,17 @@ class ChatSuggestionService:
             # the last successful batch while research is pending or failing.
             items=[ChatSuggestion.model_validate(item) for item in row["items"]],
             status=(
-                "ready" if valid else "unavailable" if row["last_error"] else "pending"
+                "ready"
+                if valid
+                else "unavailable"
+                if row["last_error"] or not session_available
+                else "pending"
             ),
             generated_at=row["generated_at"],
             expires_at=row["expires_at"],
-            updating=bool(row["manual_requested"] or row["lease_id"]),
+            updating=bool(
+                row["lease_id"] or (row["manual_requested"] and session_available)
+            ),
         )
 
     async def observe(self, actor: str) -> tuple[str, dict, Any, str]:
@@ -621,6 +635,8 @@ class ChatSuggestionService:
                             or result.output is None
                         ):
                             code = result.error.code if result.error else "incomplete"
+                            if code == "ONLINE_SESSION_REQUIRED":
+                                raise OnlineSessionRequired()
                             reason = (
                                 result.error.message
                                 if result.error
@@ -644,7 +660,7 @@ class ChatSuggestionService:
                             raise error
                         research = result.output.model_dump(mode="json")
                         return research_facts(result.output), research
-                except asyncio.CancelledError:
+                except (asyncio.CancelledError, OnlineSessionRequired):
                     raise
                 except Exception as exc:
                     diagnostics.update(stage=stage)
@@ -846,6 +862,10 @@ class ChatSuggestionService:
             try:
                 digest, inputs, prefs, tz = await self.observe(actor)
                 stage = "claim"
+                # Renderer network presence is not a usable cloud credential.
+                # Leave due work untouched until the same owner's session returns.
+                if managed_inference() and online_token(actor) is None:
+                    return False
                 # Observe first so foreground changes are coalesced, but do not
                 # start paid optional work while this owner has an active chat.
                 if (
@@ -888,6 +908,16 @@ class ChatSuggestionService:
                 if token is not None:
                     await self.store.release(actor, token, now=utc_now())
                 raise
+            except OnlineSessionRequired as exc:
+                if token is not None:
+                    await self.store.release(
+                        actor,
+                        token,
+                        now=utc_now(),
+                        error=str(exc),
+                        failure_kind="session",
+                    )
+                logger.info("chat_suggestions_waiting_for_session", user_id=actor)
             except Exception as exc:
                 logger.warning(
                     "chat_suggestions_failed",

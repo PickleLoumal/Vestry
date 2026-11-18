@@ -247,17 +247,15 @@ class ChatSuggestionStore:
                      AND failure_kind IS DISTINCT FROM 'input'
                      AND failure_kind IS DISTINCT FROM 'provider'
                      AND attempts < 3
-                     AND (manual_requested
-                          OR COALESCE((preferences->>'interval_hours')::int, 24) > 0)
-                     AND (manual_requested
-                          OR COALESCE(last_started_at, generated_at) IS NULL
-                          OR COALESCE(last_started_at, generated_at)
-                             <= $3 - make_interval(hours =>
-                           COALESCE((preferences->>'interval_hours')::int, 24)))
                      AND (lease_id IS NULL OR lease_expires_at <= $3)
-                     AND (manual_requested
-                          OR desired_fingerprint <> published_fingerprint
-                          OR expires_at <= $3 OR generated_at IS NULL)
+                     AND (manual_requested OR failure_kind='session' OR (
+                       COALESCE((preferences->>'interval_hours')::int, 24) > 0
+                       AND (COALESCE(last_started_at, generated_at) IS NULL
+                            OR COALESCE(last_started_at, generated_at)
+                               <= $3 - make_interval(hours =>
+                             COALESCE((preferences->>'interval_hours')::int, 24)))
+                       AND (desired_fingerprint <> published_fingerprint
+                            OR expires_at <= $3 OR generated_at IS NULL)))
                    RETURNING lease_id""",
                 actor,
                 token,
@@ -315,9 +313,12 @@ class ChatSuggestionStore:
             released = await conn.fetchval(
                 """UPDATE memory.chat_suggestions SET lease_id = NULL,
                      lease_expires_at = NULL,
-                     due_at = GREATEST($3, COALESCE(last_started_at, generated_at)
+                     attempts = CASE WHEN $5='session' THEN attempts - 1
+                                     ELSE attempts END,
+                     due_at = CASE WHEN $5='session' THEN $3 ELSE
+                              GREATEST($3, COALESCE(last_started_at, generated_at)
                                       + make_interval(hours =>
-                           COALESCE((preferences->>'interval_hours')::int, 24))),
+                           COALESCE((preferences->>'interval_hours')::int, 24))) END,
                      last_error = COALESCE($4, CASE WHEN attempts >= 3 THEN
                        'Background attempt limit reached; refresh to retry' END),
                      failure_kind=$5

@@ -14,7 +14,8 @@ from vestry.config import get_settings
 from vestry.infrastructure.ai_usage import record_ai_usage
 from vestry.infrastructure.clients.inference_transport import (
     inference_http_client,
-    inference_unavailable_message,
+    inference_unavailable_error,
+    managed_inference,
 )
 from vestry.runtime.provider_credentials import resolve_provider_api_key
 
@@ -94,10 +95,8 @@ class TypeSafeClient:
             "typesafe", deployment_fallback=get_settings().typesafe_api_key
         )
         if not key:
-            raise TypeSafeError(
-                inference_unavailable_message(
-                    "Add a TypeSafe API key in AI providers to use Jev."
-                )
+            raise inference_unavailable_error(
+                TypeSafeError("Add a TypeSafe API key in AI providers to use Jev.")
             )
         if not questions:
             raise TypeSafeError("TypeSafe requires at least one question.")
@@ -157,8 +156,10 @@ class TypeSafeClient:
                 response.raise_for_status()
             except httpx.HTTPStatusError as exc:
                 message = (
-                    inference_unavailable_message(
-                        "TypeSafe rejected the API key. Update it in AI providers."
+                    (
+                        "Vestry AI could not authorize this evaluation request."
+                        if managed_inference()
+                        else "TypeSafe rejected the API key. Update it in AI providers."
                     )
                     if response.status_code in {401, 403}
                     else "TypeSafe is busy. Please retry shortly."

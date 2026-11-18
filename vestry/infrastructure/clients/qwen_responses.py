@@ -32,7 +32,7 @@ from vestry.infrastructure.ai_usage import (
 )
 from vestry.infrastructure.clients.inference_transport import (
     inference_http_client,
-    inference_unavailable_message,
+    inference_unavailable_error,
 )
 from vestry.infrastructure.clients.response_turn_adapter import (
     responses_input_to_openai_chat,
@@ -1100,8 +1100,8 @@ class QwenResponsesClient:
 
     def _require_enabled(self) -> None:
         if not self.enabled:
-            raise RuntimeError(
-                inference_unavailable_message(
+            raise inference_unavailable_error(
+                RuntimeError(
                     "Qwen API not configured. Set QWEN_API_KEY in config/.env.local"
                 )
             )

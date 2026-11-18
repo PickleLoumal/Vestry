@@ -26,7 +26,7 @@ from vestry.infrastructure.ai_usage import (
 from vestry.infrastructure.clients.deepseek_output import StructuredResponseTransport
 from vestry.infrastructure.clients.inference_transport import (
     inference_http_client,
-    inference_unavailable_message,
+    inference_unavailable_error,
 )
 from vestry.infrastructure.clients.provider_retry import ProviderRetryPolicy
 from vestry.infrastructure.clients.responses_types import (
@@ -1626,8 +1626,8 @@ class DeepSeekResponsesClient:
     def _require_enabled(self) -> MeteredProviderCredential:
         credential = self._credential()
         if credential is None:
-            raise RuntimeError(
-                inference_unavailable_message(
+            raise inference_unavailable_error(
+                RuntimeError(
                     "DeepSeek API not configured. "
                     "Set DEEPSEEK_API_KEY in config/.env.local"
                 )

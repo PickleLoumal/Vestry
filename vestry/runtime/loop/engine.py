@@ -63,6 +63,7 @@ from vestry.runtime.loop.models import (
     VerificationOutcome,
     VestryLoopServices,
 )
+from vestry.runtime.online_session import OnlineSessionRequired
 from vestry.runtime.providers.base import ProviderRegistry
 from vestry.runtime.providers.contracts import ResolvedProvider
 from vestry.runtime.run_usage import run_usage_registry
@@ -452,6 +453,24 @@ class VestryLoop:
         except DurableIntentLeaseLost:
             # SessionActor owns recovery; this worker cannot publish a failure.
             raise
+        except OnlineSessionRequired as exc:
+            finish_evidence_checking(failed=True)
+            logger.info(
+                "vestry_loop_session_unavailable",
+                run_id=request.run_id,
+                session_id=request.session_id,
+                stage=stage,
+            )
+            return self._fail(
+                request=request,
+                provider=provider,
+                emitter=emitter,
+                code="ONLINE_SESSION_REQUIRED",
+                message=str(exc),
+                stage=stage,
+                exception_type=type(exc).__name__,
+                retryable=False,
+            )
         except Exception as exc:
             finish_evidence_checking(failed=True)
             logger.exception(
