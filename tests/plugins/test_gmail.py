@@ -343,9 +343,7 @@ async def test_search_page_keeps_all_results_without_transport_headers_or_compac
     model_output = project_tool_model_output(materialized, definition)
     assert len(model_output["messages"]) == 100
     info = resolve_provider_model_info(provider="openai", model="gpt-6.1-terra")
-    compaction_policy = policy_from_model_info(
-        info, enabled=True, reserved_output_tokens=0
-    )
+    compaction_policy = policy_from_model_info(info)
     summarizer = AsyncMock()
     provider_input = [
         {"role": "system", "content": "x" * 100_000},

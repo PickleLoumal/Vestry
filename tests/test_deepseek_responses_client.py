@@ -2414,8 +2414,18 @@ async def test_nonstream_missing_usage_does_not_claim_reported_usage(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("after_tool", [False, True])
-@pytest.mark.parametrize("outcome", ["completed", "rejected_again", "commit_failed"])
+@pytest.mark.parametrize(
+    "after_tool,outcome",
+    [
+        (True, "preflight"),
+        (False, "completed"),
+        (True, "completed"),
+        (False, "rejected_again"),
+        (True, "rejected_again"),
+        (False, "commit_failed"),
+        (True, "commit_failed"),
+    ],
+)
 async def test_rejected_request_compacts_the_accepted_frontier_once(
     after_tool, outcome
 ):
@@ -2429,9 +2439,11 @@ async def test_rejected_request_compacts_the_accepted_frontier_once(
 
     requests = []
     steps = ["tool"] if after_tool else []
-    steps.extend(["reject", "summary"])
+    if outcome != "preflight":
+        steps.append("reject")
+    steps.append("summary")
     if outcome != "commit_failed":
-        steps.append("final" if outcome == "completed" else "reject")
+        steps.append("final" if outcome in {"completed", "preflight"} else "reject")
     checkpoints = []
     executed = []
 
@@ -2492,7 +2504,9 @@ async def test_rejected_request_compacts_the_accepted_frontier_once(
             "id": step,
             "status": "completed",
             "output": [item],
-            "usage": _usage(),
+            "usage": _usage(input_tokens=917_490, output_tokens=14)
+            if outcome == "preflight" and step == "tool"
+            else _usage(),
         }
         return httpx.Response(
             200, content=_sse({"type": "response.completed", "response": response})
@@ -2561,7 +2575,7 @@ async def test_rejected_request_compacts_the_accepted_frontier_once(
         ]
 
     try:
-        if outcome == "completed":
+        if outcome in {"completed", "preflight"}:
             assert isinstance((await run())[-1], RuntimeCompleted)
         elif outcome == "rejected_again":
             with pytest.raises(DeepSeekHTTPError, match="context_length_exceeded"):

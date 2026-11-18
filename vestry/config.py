@@ -509,19 +509,9 @@ class Settings(BaseSettings):
     )
 
     # =====================================================
-    # Chat Context Compaction
+    # Chat session titles
     # =====================================================
 
-    context_compaction_enabled: bool = Field(
-        default=True,
-        validation_alias=AliasChoices(
-            "context_compaction_enabled", "CONTEXT_COMPACTION_ENABLED"
-        ),
-        description=(
-            "Enable explicit session-history compaction using context_checkpoint "
-            "replacement history."
-        ),
-    )
     session_title_provider: Literal[
         "gemini", "glm", "deepseek", "qwen", "openai", "chatgpt"
     ] = Field(

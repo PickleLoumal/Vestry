@@ -158,6 +158,7 @@ from vestry.runtime.loop.context_assembly import (
     CompactionTranscriptStore,
     ContextAssembler,
     ContextBudget,
+    ContextSnapshot,
     MessageTranscriptStore,
 )
 from vestry.runtime.loop.evidence_catalog import (
@@ -1679,129 +1680,44 @@ def _frontier_canonical_initial_context(
 
 @dataclass(frozen=True, slots=True)
 class _TranscriptCompactionPlan:
-    policy: ContextCompactionPolicy
     summarization_prefix: list[dict[str, Any]]
     provider_input: list[dict[str, Any]]
     compactable_history: list[dict[str, Any]]
-    verification_context: list[dict[str, Any]]
     fixed_prefill_tokens: int
     input_budget: ContextBudget
 
 
 def _transcript_compaction_plan(
     *,
-    context: TurnExecutionContext,
-    transcript_store: CompactionTranscriptStore,
-    system_prompt: str,
-    evidence_catalog: str,
-    developer_context: tuple[dict[str, Any], ...] = (),
-    attribution_snapshot: AttributionRunSnapshot,
+    snapshot: ContextSnapshot,
+    history_start: int,
     policy: ContextCompactionPolicy,
     request_overhead: ContextBudget | None = None,
 ) -> _TranscriptCompactionPlan:
-    provider_input = (
-        ContextAssembler(
-            provider=context.provider.name.value,
-            system_prompt=system_prompt,
-            developer_context=developer_context,
-            query=context.request.query,
-            transcript_store=transcript_store,
-            attribution_snapshot=attribution_snapshot,
-            current_user_message=_current_user_provider_message(
-                TurnContextSnapshot.from_turn_request(context.request),
-                fallback_query=context.request.query,
-            ),
-            include_web_search_calls=(
-                context.provider.capabilities.supports_web_search_call_replay
-            ),
-        )
-        .assemble()
-        .provider_input()
-    )
-    if evidence_catalog:
-        provider_input.insert(1, {"role": "system", "content": evidence_catalog})
-    history_start = (2 if evidence_catalog else 1) + len(developer_context)
     # Budget, summary, and the next normal request share this exact projection.
     # Rebuilding a plain-text history here drops tools and their current refs.
+    provider_input = snapshot.provider_input()
     summarization_prefix = provider_input[:history_start]
-    summarization_input = [
-        *summarization_prefix,
-        {"role": "user", "content": SUMMARIZATION_PROMPT},
-    ]
-    if (
-        estimate_provider_input_budget(summarization_input).estimated_tokens
-        >= policy.max_prompt_tokens
-    ):
-        raise ContextCompactionLimitError(
-            "Compaction cannot fit the fixed provider context inside the current "
-            "model context window"
-        )
-    verification_reader = getattr(
-        transcript_store, "verification_context_for_replay", None
-    )
-    verification_context = (
-        verification_reader() if callable(verification_reader) else []
-    )
-    fixed_provider_input = [
-        *summarization_prefix,
-        provider_input[-1],
-    ]
-    fixed_prefill_tokens = estimate_provider_input_budget(
-        fixed_provider_input, request_overhead=request_overhead
-    ).estimated_tokens
+    input_budget = snapshot.budget.with_request_overhead(request_overhead)
+    fixed_prefill_tokens = sum(
+        component.estimated_tokens
+        for component in snapshot.budget.components
+        if component.name in {"system", "evidence", "memory", "current_query"}
+    ) + (request_overhead.estimated_tokens if request_overhead else 0)
     if fixed_prefill_tokens >= policy.max_prompt_tokens:
         raise ContextCompactionLimitError(
-            "The active request and canonical provider context exhaust the current "
+            "The active request and fixed provider context exhaust the current "
             "model context window"
         )
     return _TranscriptCompactionPlan(
-        policy=policy,
         summarization_prefix=summarization_prefix,
         provider_input=provider_input,
         # Known claim limits travel with the claims they constrain. Keeping them
         # outside this summary created an immortal, ever-growing second history.
         compactable_history=provider_input[history_start:-1],
-        verification_context=verification_context,
         fixed_prefill_tokens=fixed_prefill_tokens,
-        input_budget=estimate_provider_input_budget(
-            provider_input, request_overhead=request_overhead
-        ),
+        input_budget=input_budget,
     )
-
-
-def _compacted_transcript_provider_input(
-    *,
-    context: TurnExecutionContext,
-    messages: Iterable[Mapping[str, Any]],
-    system_prompt: str,
-    evidence_catalog: str,
-    developer_context: tuple[dict[str, Any], ...] = (),
-    verification_context: tuple[ModelResponseItem, ...] = (),
-) -> list[dict[str, Any]]:
-    provider_input = (
-        ContextAssembler(
-            provider=context.provider.name.value,
-            system_prompt=system_prompt,
-            developer_context=developer_context,
-            query=context.request.query,
-            current_user_message=_current_user_provider_message(
-                TurnContextSnapshot.from_turn_request(context.request),
-                fallback_query=context.request.query,
-            ),
-            transcript_store=MessageTranscriptStore(
-                messages=tuple(dict(message) for message in messages),
-                verification_context=verification_context,
-            ),
-            include_web_search_calls=(
-                context.provider.capabilities.supports_web_search_call_replay
-            ),
-        )
-        .assemble()
-        .provider_input()
-    )
-    if evidence_catalog:
-        provider_input.insert(1, {"role": "system", "content": evidence_catalog})
-    return provider_input
 
 
 @dataclass(frozen=True, slots=True)
@@ -3170,65 +3086,31 @@ class AgentTurnExecutor:
                 ]
             )
         transcript_store = admitted.transcript_store or CanonicalChatTranscriptStore()
-        if admitted.transcript_store is not None:
-            transcript_store = await self._compact_transcript_if_needed(
-                context=context,
-                transcript_store=transcript_store,
-                session_id=admitted.turn_context.session_id,
-                system_prompt=attribution.contract_snapshot.system_prompt,
-                developer_context=admitted.developer_context,
-                evidence_catalog=attribution.initial_evidence_catalog,
-                attribution_snapshot=attribution.initial_snapshot,
-                tool_snapshot_id=admitted.tool_registry.snapshot_id,
-                request_overhead=request_overhead,
-                reserved_output_tokens=reserved_output_tokens,
-                publish_estimate=partial(
-                    activity.context_window_usage,
-                    provider_model=context.provider.model,
-                    source="request_estimate",
-                ),
-                publish_compaction_activity=activity.compaction,
-            )
-        context_snapshot = ContextAssembler(
-            provider=context.provider.name.value,
-            system_prompt=attribution.contract_snapshot.system_prompt,
-            developer_context=admitted.developer_context,
-            query=context.request.query,
+        prepared_store, items = await self._prepare_transcript_input(
+            context=context,
             transcript_store=transcript_store,
+            system_prompt=attribution.contract_snapshot.system_prompt,
+            session_id=admitted.turn_context.session_id,
+            developer_context=admitted.developer_context,
+            evidence_catalog=attribution.initial_evidence_catalog,
             attribution_snapshot=attribution.initial_snapshot,
-            current_user_message=_current_user_provider_message(
-                admitted.turn_context,
-                fallback_query=context.request.query,
+            tool_snapshot_id=admitted.tool_registry.snapshot_id,
+            request_overhead=request_overhead,
+            reserved_output_tokens=reserved_output_tokens,
+            publish_estimate=partial(
+                activity.context_window_usage,
+                provider_model=context.provider.model,
+                source="request_estimate",
             ),
-            include_web_search_calls=(
-                context.provider.capabilities.supports_web_search_call_replay
-            ),
-        ).assemble()
-        items = context_snapshot.provider_input()
-        checkpoint = transcript_store.latest_context_checkpoint()
-        evidence_catalog = (
-            _format_evidence_catalog(
-                attribution.initial_snapshot,
-                evidence_ids=checkpoint.capsule.evidence_ids,
-            )
-            if checkpoint is not None
-            and checkpoint.capsule is not None
-            and transcript_store is not admitted.transcript_store
-            else attribution.initial_evidence_catalog
+            publish_compaction_activity=activity.compaction,
         )
-        if evidence_catalog:
-            items.insert(
-                1,
-                {
-                    "role": "system",
-                    "content": evidence_catalog,
-                },
-            )
         return _LoopInput(
             items=items,
-            input_kind="compacted_history"
-            if checkpoint and transcript_store is not admitted.transcript_store
-            else "request",
+            input_kind=(
+                "compacted_history"
+                if prepared_store is not transcript_store
+                else "request"
+            ),
         )
 
     async def _materialize_provider_images(
@@ -3708,10 +3590,7 @@ class AgentTurnExecutor:
         separate canonical inputs in the fresh provider chain.
         """
 
-        if (
-            self._memory_service is None
-            or not get_settings().context_compaction_enabled
-        ):
+        if self._memory_service is None:
             return None
         model_info = (
             context.provider.model_info
@@ -3725,7 +3604,6 @@ class AgentTurnExecutor:
             return None
         policy = policy_from_model_info(
             model_info,
-            enabled=True,
             reserved_output_tokens=reserved_output_tokens,
         )
         prefill_tokens = (
@@ -3928,7 +3806,7 @@ class AgentTurnExecutor:
             prefill_input_tokens=replacement_budget.estimated_tokens,
         )
 
-    async def _compact_transcript_if_needed(
+    async def _prepare_transcript_input(
         self,
         *,
         context: TurnExecutionContext,
@@ -3943,35 +3821,61 @@ class AgentTurnExecutor:
         publish_compaction_activity: CompactionActivityPublisher | None = None,
         publish_estimate: Callable[[int], None] | None = None,
         reserved_output_tokens: int = 0,
-    ) -> CompactionTranscriptStore:
-        if (
-            self._memory_service is None
-            or not session_id
-            or not get_settings().context_compaction_enabled
-        ):
-            return transcript_store
-
-        model_info = context.provider.model_info
-        if model_info is None:
-            return transcript_store
-
-        policy = policy_from_model_info(
-            model_info,
-            enabled=True,
-            reserved_output_tokens=reserved_output_tokens,
-        )
-        plan = _transcript_compaction_plan(
-            context=context,
-            transcript_store=transcript_store,
+    ) -> tuple[CompactionTranscriptStore, list[dict[str, Any]]]:
+        assemble = partial(
+            ContextAssembler,
+            provider=context.provider.name.value,
+            query=context.request.query,
+            current_user_message=_current_user_provider_message(
+                TurnContextSnapshot.from_turn_request(context.request),
+                fallback_query=context.request.query,
+            ),
+            include_web_search_calls=context.provider.capabilities.supports_web_search_call_replay,
             system_prompt=system_prompt,
-            evidence_catalog=evidence_catalog,
             developer_context=developer_context,
             attribution_snapshot=attribution_snapshot,
+        )
+        snapshot = assemble(
+            transcript_store=transcript_store, evidence_catalog=evidence_catalog
+        ).assemble()
+        model_info = context.provider.model_info
+        if self._memory_service is None or not session_id or model_info is None:
+            return transcript_store, snapshot.provider_input()
+        policy = policy_from_model_info(
+            model_info, reserved_output_tokens=reserved_output_tokens
+        )
+        plan = _transcript_compaction_plan(
+            snapshot=snapshot,
+            history_start=1 + bool(evidence_catalog) + len(developer_context),
             policy=policy,
             request_overhead=request_overhead,
         )
         if publish_estimate is not None:
             publish_estimate(plan.input_budget.estimated_tokens)
+        rejected = isinstance(transcript_store, CanonicalChatTranscriptStore) and (
+            transcript_store.context_window_exceeded(
+                provider=context.provider.name.value, model=context.provider.model
+            )
+        )
+        if not rejected and not ContextCompactor.needs_compaction(
+            policy,
+            plan.input_budget.estimated_tokens,
+            prefill_input_tokens=plan.fixed_prefill_tokens,
+            token_limit_scope=AutoCompactTokenLimitScope.BODY_AFTER_PREFIX,
+        ):
+            return transcript_store, plan.provider_input
+        summary_prefix = [
+            *plan.summarization_prefix,
+            {"role": "user", "content": SUMMARIZATION_PROMPT},
+        ]
+        if (
+            estimate_provider_input_budget(summary_prefix).estimated_tokens
+            >= policy.max_prompt_tokens
+        ):
+            raise ContextCompactionLimitError(
+                "Compaction instructions and fixed provider context exhaust the "
+                "model context window"
+            )
         compactor = ContextCompactor(
             policy=policy,
             summarizer=lambda messages: self._summarize_for_compaction(
@@ -3992,13 +3896,7 @@ class AgentTurnExecutor:
                 plan.compactable_history,
                 provider_input=plan.provider_input,
                 input_budget=plan.input_budget,
-                compaction_required=(
-                    isinstance(transcript_store, CanonicalChatTranscriptStore)
-                    and transcript_store.context_window_exceeded(
-                        provider=context.provider.name.value,
-                        model=context.provider.model,
-                    )
-                ),
+                compaction_required=True,
                 prefill_input_tokens=plan.fixed_prefill_tokens,
                 token_limit_scope=AutoCompactTokenLimitScope.BODY_AFTER_PREFIX,
                 run_id=context.request.run_id,
@@ -4008,7 +3906,7 @@ class AgentTurnExecutor:
 
         result = await attempt.run(compact)
         if result.checkpoint is None:
-            return transcript_store
+            return transcript_store, plan.provider_input
 
         # Detailed limits are now part of the handoff itself, not an immortal
         # transcript beside it. The summary never inherits verified-answer status.
@@ -4032,7 +3930,7 @@ class AgentTurnExecutor:
                     }
                 ),
             )
-            if plan.verification_context
+            if plan.input_budget.component("verification")
             else ()
         )
         summary_evidence_ids = evidence_ids_referenced_by_provider_input(
@@ -4047,17 +3945,14 @@ class AgentTurnExecutor:
         evidence_catalog = _format_evidence_catalog(
             attribution_snapshot, evidence_ids=retained_evidence_ids
         )
-        compacted_provider_input = _compacted_transcript_provider_input(
-            context=context,
-            messages=result.messages,
-            system_prompt=system_prompt,
-            evidence_catalog=evidence_catalog,
-            developer_context=developer_context,
+        replacement_store = MessageTranscriptStore(
+            messages=tuple(result.messages),
             verification_context=verification_context,
         )
-        replacement_budget = estimate_provider_input_budget(
-            compacted_provider_input, request_overhead=request_overhead
-        )
+        replacement = assemble(
+            transcript_store=replacement_store, evidence_catalog=evidence_catalog
+        ).assemble()
+        replacement_budget = replacement.budget.with_request_overhead(request_overhead)
         if replacement_budget.estimated_tokens >= policy.max_prompt_tokens:
             attempt.fail()
             raise ContextCompactionLimitError(
@@ -4124,11 +4019,9 @@ class AgentTurnExecutor:
                 },
             )
 
-        return MessageTranscriptStore(
-            messages=tuple(dict(message) for message in result.messages),
-            verification_context=verification_context,
-            checkpoint=checkpoint,
-        )
+        return replace(
+            replacement_store, checkpoint=checkpoint
+        ), replacement.provider_input()
 
     async def _summarize_for_compaction(
         self,

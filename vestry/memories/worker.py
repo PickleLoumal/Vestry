@@ -308,7 +308,7 @@ async def consolidate(
         return summary
 
     policy = policy_from_model_info(
-        model_info, enabled=True, reserved_output_tokens=max_output_tokens or 0
+        model_info, reserved_output_tokens=max_output_tokens or 0
     )
     compactor = ContextCompactor(policy=policy, summarizer=summarize)
     instructions = {"role": "system", "content": prompt}

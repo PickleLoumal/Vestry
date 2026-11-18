@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
@@ -75,7 +75,6 @@ class AutoCompactTokenLimitScope(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class ContextCompactionPolicy:
-    enabled: bool
     max_prompt_tokens: int
     compact_at_tokens: int
     retained_user_message_tokens: int
@@ -110,17 +109,7 @@ def estimate_provider_input_budget(
 ) -> ContextBudget:
     """Measure input plus the same advertised schema used by the request owner."""
 
-    budget = ContextBudget.capture(provider_input)
-    if request_overhead is None:
-        return budget
-    return replace(
-        budget,
-        characters=budget.characters + request_overhead.characters,
-        utf8_bytes=budget.utf8_bytes + request_overhead.utf8_bytes,
-        estimated_tokens=budget.estimated_tokens + request_overhead.estimated_tokens,
-        item_count=budget.item_count + request_overhead.item_count,
-        components=budget.components + request_overhead.components,
-    )
+    return ContextBudget.capture(provider_input).with_request_overhead(request_overhead)
 
 
 def estimate_provider_request_overhead(
@@ -473,9 +462,7 @@ class ContextCompactor:
                     prefill_input_tokens if prefill_input_tokens is not None else active
                 ),
             )
-        return policy.enabled and (
-            active >= policy.max_prompt_tokens or scoped >= policy.compact_at_tokens
-        )
+        return active >= policy.max_prompt_tokens or scoped >= policy.compact_at_tokens
 
     async def compact_if_needed(
         self,
@@ -587,7 +574,7 @@ class ContextCompactor:
 def observed_frontier_requires_compaction(
     state: IntentFrontierState, policy: ContextCompactionPolicy
 ) -> bool | None:
-    """Decide from a rejection or a receipt. Only unmeasured requests need projection."""
+    """Use the rejection or receipt when available before projecting history."""
     if state.provider_rejected:
         return True
     if state.active_context_tokens is None:
@@ -604,7 +591,6 @@ def observed_frontier_requires_compaction(
 def policy_from_model_info(
     model_info: ProviderModelInfo,
     *,
-    enabled: bool,
     reserved_output_tokens: int = 0,
 ) -> ContextCompactionPolicy:
     context_window = model_info.effective_context_window(
@@ -618,7 +604,6 @@ def policy_from_model_info(
             "The requested output allowance exhausts the model context window"
         )
     return ContextCompactionPolicy(
-        enabled=enabled,
         max_prompt_tokens=context_window,
         compact_at_tokens=min(compact_at, context_window),
         retained_user_message_tokens=COMPACT_USER_MESSAGE_MAX_TOKENS,
