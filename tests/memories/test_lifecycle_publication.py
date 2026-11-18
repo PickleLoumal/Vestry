@@ -54,18 +54,18 @@ async def test_explicit_chat_organization_publishes_without_updates_socket(
             in (memory.files(USER).root / "memory_summary.md").read_text()
         )
         if cancel:
+            job = memory.start_organization(USER)
             call.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await call
-            assert memory.organization(USER).stage == "cancelled"
-            assert memory.store(USER).job(PHASE2, "global")["ownership_token"] is None
-            assert (
-                "Original memory"
-                in (memory.files(USER).root / "memory_summary.md").read_text()
-            )
-            return
-        finish.set()
-        result = await asyncio.wait_for(call, 5)
+            assert memory.organization(USER).stage == "organizing"
+            assert memory.store(USER).job(PHASE2, "global")["ownership_token"]
+            assert memory.start_organization(USER) is job
+            finish.set()
+            result = (await asyncio.wait_for(job, 5)).model_dump()
+        else:
+            finish.set()
+            result = await asyncio.wait_for(call, 5)
         assert result["stage"] == "completed"
         assert result["updated_topics"] == ["Current memory"]
         assert (
