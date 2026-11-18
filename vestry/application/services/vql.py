@@ -297,12 +297,15 @@ def build_catalog(market_data_provider, workspace=None):
         parents=(),
         element=None,
         fields=None,
+        column_paths=None,
     ):
         columns = (
             columns_for_model(model, schema_path, element=element) if model else {}
         )
         if fields is not None:
             columns = {name: columns[name] for name in fields}
+        column_paths = column_paths or {}
+        columns.update({name: columns[path] for name, path in column_paths.items()})
         columns.update({parent.name: dict(parent.schema) for parent in parents})
         temporal_basis = parameters.temporal_basis
         if producer == "subscriptions":
@@ -381,9 +384,16 @@ def build_catalog(market_data_provider, workspace=None):
             native_fields, native_source, fixed_fields = record_source(domain, bindings)
             execute = DatabaseReader(
                 execute,
-                fields=bindings,
+                fields={
+                    **bindings,
+                    **{name: bindings[path] for name, path in column_paths.items()},
+                },
+                column_paths=column_paths,
                 relation=native_source,
-                native_fields=native_fields,
+                native_fields=native_fields
+                | {
+                    name for name, path in column_paths.items() if path in native_fields
+                },
                 fixed_fields=fixed_fields,
             )
         relations.append(
@@ -414,6 +424,7 @@ def build_catalog(market_data_provider, workspace=None):
                 keys=tuple(keys.split()),
                 meaning=meaning,
                 columns=columns,
+                column_paths=column_paths,
                 default_columns=tuple(defaults.split()),
                 parents=parents,
                 element=element,
@@ -462,7 +473,12 @@ def build_catalog(market_data_provider, workspace=None):
             "top_category.id top_category.path suggested_title",
         ),
         ("candidate_accounts", "top_accounts", "id", "id name count score"),
-        ("candidate_categories", "top_categories", "id", "id name path count score"),
+        (
+            "candidate_categories",
+            "top_categories",
+            "category_id",
+            "category_id name path count score",
+        ),
         (
             "matching_history",
             "recent_matches",
@@ -486,6 +502,9 @@ def build_catalog(market_data_provider, workspace=None):
             "transaction identities. Scores are ranking evidence, not identity "
             "confirmation or posted financial amounts. Suggested tags are in "
             "transaction.suggested_tags from the same defaults result.",
+            column_paths={"category_id": "id"}
+            if view == "candidate_categories"
+            else None,
         )
     relation(
         "transaction",
@@ -511,11 +530,12 @@ def build_catalog(market_data_provider, workspace=None):
         categories,
         provenance.extract_categories_read_evidence,
         "items",
-        "id",
+        "category_id",
         CategoryResponse,
         "",
-        "name type parent_id",
-        "Ledger-scoped hierarchy. Names do not identify a category.",
+        "category_id name type parent_id",
+        "Ledger-scoped hierarchy. Use category_id for joins and transaction proposals.",
+        column_paths={"category_id": "id"},
     )
     relation(
         "subscription",

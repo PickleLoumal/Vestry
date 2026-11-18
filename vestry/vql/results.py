@@ -679,7 +679,15 @@ def _bind_relation(read, data, scope, scope_hash, revision, identity_at, observa
                 if k in identity and identity[k] == v
             }
 
-    public_names = {path: name for name, path in read.column_paths.items()}
+    public_names = {}
+    for name, source_path in read.column_paths.items():
+        if source_path not in public_names:
+            public_names[source_path] = (
+                [source_path]
+                if source_path in columns and source_path not in read.column_paths
+                else []
+            )
+        public_names[source_path].append(name)
     source_rows = (
         elements(data, read.rows) if read.element else records(data, read.rows)
     )
@@ -699,7 +707,7 @@ def _bind_relation(read, data, scope, scope_hash, revision, identity_at, observa
                 (field, value, path, source_field)
                 for source_field, value in leaves(record)
                 for field in [
-                    public_names.get(source_field, source_field),
+                    *public_names.get(source_field, (source_field,)),
                     *(
                         name
                         for name, coordinate in read.column_paths.items()

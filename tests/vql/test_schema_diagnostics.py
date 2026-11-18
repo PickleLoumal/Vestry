@@ -504,3 +504,38 @@ def test_native_discovery_exposes_complete_parameters_and_valid_view_choices():
         assert not params.get("required")
     with pytest.raises(ValueError, match=r"views for financial:.*expense_trend"):
         catalog.resolve("financial", "expense")
+
+
+@pytest.mark.parametrize(
+    ("domain", "operator", "scope"),
+    [
+        ("account", {}, "source (account.default)"),
+        ("category", {"aggregates": [{"name": "n", "op": "count"}]}, "result"),
+    ],
+)
+async def test_category_id_diagnostics_identify_the_exact_output_scope(
+    domain, operator, scope
+):
+    from vestry.orchestrator.tool_contract import ToolInputRepairError
+    from vestry.orchestrator.vql_runtime import prepare_vql
+
+    program = {
+        "queries": [{"name": "source", "domain": domain}],
+        "views": [
+            {
+                "name": "result",
+                "source": "source",
+                **operator,
+                "columns": ["category_id"],
+            }
+        ],
+    }
+    service = DomainQueryEngine(build_catalog(None), session_scope=relational_session)
+    with pytest.raises(ToolInputRepairError) as raised:
+        await prepare_vql(program, None, engine=service)
+    (error,) = raised.value.details["errors"]
+    assert error["type"] == "unknown_field"
+    assert tuple(error["loc"]) == ("views", 0, "columns", 0)
+    assert f"Unknown VQL field 'category_id' in {scope}; available:" in error["msg"]
+    if operator:
+        assert error["msg"].endswith("available: n")

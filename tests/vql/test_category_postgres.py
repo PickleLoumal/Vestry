@@ -201,3 +201,37 @@ async def test_domain_identity_predicates_are_executed_before_enrichment(
         }
     )
     assert scalar_datasets(result)["empty"]["rows"] == []
+
+
+@pytest.mark.parametrize("detail", ["name", "full_path"])
+async def test_category_id_filters_and_projects_one_stored_identity(card_case, detail):
+    ids = await categories(card_case)
+    engine = build_domain_engine(None)
+    relation = engine.catalog.resolve("category")
+    assert relation.describe()["grain"] == ["category_id"]
+    assert "category_id" in relation.describe()["default_columns"]
+    program = {
+        "queries": [{"name": "tree", "domain": "category"}],
+        "views": [
+            {
+                "name": "leaf",
+                "source": "tree",
+                "where": [{"field": "category_id", "value": ids["leaf"]}],
+                "columns": ["category_id", "id", detail],
+            }
+        ],
+        "outputs": ["leaf"],
+    }
+    result = await engine.execute(program)
+    assert scalar_datasets(result)["leaf"]["rows"] == [
+        {
+            "category_id": ids["leaf"],
+            "id": ids["leaf"],
+            detail: "餐饮" if detail == "name" else "A / 餐饮",
+        }
+    ]
+    cells = result["items"]["leaf"]["rows"][0]["cells"]
+    assert cells["id"] == cells["category_id"]
+    capture = result["sources"][0]["data"]["items"]
+    assert len(capture) == 1 and capture[0]["id"] == ids["leaf"]
+    assert "category_id" not in capture[0]

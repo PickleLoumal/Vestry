@@ -1,6 +1,6 @@
 """Database-backed reads expose composable selection to the VQL planner."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 from vestry.relational import DatabaseSelection
 
@@ -13,10 +13,14 @@ class DatabaseReader:
     relation: object = None
     native_fields: frozenset[str] = frozenset()
     fixed_fields: frozenset[str] = frozenset()
+    column_paths: dict[str, str] = field(default_factory=dict)
 
     def projected_fields(self, fields):
         """The physical source includes identity/proof fields in every projection."""
-        return frozenset(fields) | self.fixed_fields
+        return (
+            frozenset(self.column_paths.get(name, name) for name in fields)
+            | self.fixed_fields
+        )
 
     def accepts(self, parameters):
         # A filter above a page is not equivalent to one below LIMIT/cursor.
@@ -38,6 +42,31 @@ class DatabaseReader:
     async def __call__(self, parameters, *, where=(), fields=None):
         selection = DatabaseSelection(tuple(where), self.fields) if where else None
         if self.source_kind(parameters, fields) == "relation":
-            return await self.relation(parameters, fields=fields, selection=selection)
+            result = await self.relation(
+                parameters,
+                fields=self.projected_fields(fields)
+                if self.column_paths and fields is not None
+                else fields,
+                selection=selection,
+            )
+        else:
+            result = await self.load(parameters, selection=selection)
+        if self.column_paths:
+            from vestry.vql.native_plan import NativeSource
 
-        return await self.load(parameters, selection=selection)
+            if isinstance(result, NativeSource):
+                physical = dict(result.fields) or {
+                    name: name for name, _ in result.statement.selected_columns.items()
+                }
+                return replace(
+                    result,
+                    fields={
+                        **physical,
+                        **{
+                            name: physical[path]
+                            for name, path in self.column_paths.items()
+                            if path in physical
+                        },
+                    },
+                )
+        return result

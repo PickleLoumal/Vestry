@@ -1,6 +1,7 @@
 """Resolve relation and field identities without executing a data read."""
 
 from dataclasses import dataclass, replace
+from functools import partial
 from graphlib import CycleError, TopologicalSorter
 
 from pydantic import BaseModel, ValidationError
@@ -123,7 +124,7 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
     parameter_errors = []
     defaults = {}
 
-    def field(schema, name):
+    def scoped_field(source, owner, schema, name, *path):
         if name in schema:
             return schema[name]
         # Dynamic map coordinates, such as category amounts by month, are
@@ -132,7 +133,31 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
             declared = dynamic_value_schema(shape)
             if name.startswith(prefix + ".") and declared is not None:
                 return declared
-        raise ValueError(f"Unknown VQL field {name!r}; available: {', '.join(schema)}")
+        relation = nodes[source]
+        scope = (
+            f"{source} ({relation.domain}.{relation.view})"
+            if isinstance(relation, Query)
+            else source
+        )
+        location = locations[owner]
+        raise ValidationError.from_exception_data(
+            "VQL field resolution",
+            [
+                {
+                    "type": PydanticCustomError(
+                        "unknown_field",
+                        "Unknown VQL field {field} in {scope}; available: {available}",
+                        {
+                            "field": repr(name),
+                            "scope": scope,
+                            "available": ", ".join(schema),
+                        },
+                    ),
+                    "loc": location if len(location) > 2 else (*location, *path),
+                    "input": name,
+                }
+            ],
+        )
 
     groups = (
         ("queries", program.queries),
@@ -266,6 +291,7 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                             parent = next(iter(argument.operands.values()))
                         else:
                             parent_name = temporary(f"__expression_{stem}")
+                            locations[parent_name] = (*locations[stem], "expression")
                             add_node(
                                 Metric.model_construct(
                                     name=parent_name,
@@ -297,6 +323,7 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                                 )
                             ],
                         )
+                    locations[node.name] = (*locations[stem], "expression")
                     add_node(node)
                     calls[key] = Operand(name, "value")
                 operand = calls[key]
@@ -315,6 +342,8 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
     operators = []
     for name in ordered:
         node = nodes[name]
+        if isinstance(node, (View, Analytic)):
+            input_field = partial(scoped_field, node.source, node.name)
         if isinstance(node, Query):
             relation = catalog.resolve(node.domain, node.view)
             try:
@@ -362,7 +391,13 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
             schemas[name] = bundle["items"][source_name]["columns"]
         elif isinstance(node, Metric):
             shapes = [
-                field(schemas[operand.source], operand.field)
+                scoped_field(
+                    operand.source,
+                    node.name,
+                    schemas[operand.source],
+                    operand.field,
+                    "expression",
+                )
                 for operand in node.bound.operands.values()
             ]
             if not all(numeric_shape(shape) for shape in shapes):
@@ -401,13 +436,19 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
             operators.append(node)
         elif isinstance(node, Analytic):
             source = dict(schemas[node.source])
-            for name in (*node.partition_by, *(o.field for o in node.order_by)):
-                field(source, name)
+            for index, column in enumerate(node.partition_by):
+                input_field(source, column, "partition_by", index)
+            for index, order in enumerate(node.order_by):
+                input_field(source, order.field, "order_by", index, "field")
             result = dict(source)
-            for function in node.functions:
+            for index, function in enumerate(node.functions):
                 if function.name in source:
                     raise ValueError("Window fields cannot replace source fields")
-                shape = field(source, function.field) if function.field else {}
+                shape = (
+                    input_field(source, function.field, "functions", index, "field")
+                    if function.field
+                    else {}
+                )
                 if function.op in {"sum", "mean"} and not numeric_shape(shape):
                     raise ValueError("Numeric window reductions require numeric fields")
                 result[function.name] = derived_shape(
@@ -426,8 +467,8 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
         elif isinstance(node, Join):
             left, right = schemas[node.left], schemas[node.right]
             for a, b in node.on.items():
-                field(left, a)
-                field(right, b)
+                scoped_field(node.left, node.name, left, a, "on", a)
+                scoped_field(node.right, node.name, right, b, "on", a)
             schemas[name] = {
                 **qualified_columns(left, "left."),
                 **(
@@ -463,16 +504,16 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                     else node.columns,
                 }
             )
-            for derivation in node.derive:
+            for index, derivation in enumerate(node.derive):
                 if isinstance(derivation, ColumnExpression):
                     for operand in derivation.fields:
-                        field(source, operand)
+                        input_field(source, operand, "derive", index)
                     source[derivation.name] = {
                         "type": "quantity",
                         "description": derivation.expression,
                     }
                     continue
-                shape = field(source, derivation.field)
+                shape = input_field(source, derivation.field, "derive", index, "field")
                 if isinstance(derivation, DateBucket):
                     if shape.get("format") not in {"date", "date-time"}:
                         raise ValueError(
@@ -482,7 +523,15 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                 else:
                     if isinstance(derivation, CurrencyConversion):
                         for rate_field in ("rate", "base_currency", "quote_currency"):
-                            field(schemas[derivation.rates], rate_field)
+                            scoped_field(
+                                derivation.rates,
+                                node.name,
+                                schemas[derivation.rates],
+                                rate_field,
+                                "derive",
+                                index,
+                                "rates",
+                            )
                     else:
                         if not any(
                             branch.get("type") in {"number", "integer", "quantity"}
@@ -501,13 +550,16 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                                 shape["per_unit"], derivation.per_unit
                             )
                     source[derivation.name] = conversion_shape(shape, derivation)
-            for predicate in node.where:
+            for index, predicate in enumerate(node.where):
                 for field_name in predicate.fields:
-                    field(source, field_name)
+                    input_field(source, field_name, "where", index)
             source = filtered_columns(source, node.where)
             result = dict(source)
             if node.group_by or node.aggregates:
-                result = {f: field(source, f) for f in node.group_by}
+                result = {
+                    f: input_field(source, f, "group_by", i)
+                    for i, f in enumerate(node.group_by)
+                }
                 if node.group_by:
                     result = projected_columns(source, result)
                     node = node.model_copy(
@@ -519,7 +571,13 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                         }
                     )
                 for index, aggregate in enumerate(node.aggregates):
-                    shape = field(source, aggregate.field) if aggregate.field else {}
+                    shape = (
+                        input_field(
+                            source, aggregate.field, "aggregates", index, "field"
+                        )
+                        if aggregate.field
+                        else {}
+                    )
                     if aggregate.op in {"sum", "mean"} and not numeric_shape(shape):
                         raise ValueError("Numeric aggregates require numeric fields")
                     result[aggregate.name] = aggregate_shape(shape, aggregate)
@@ -540,16 +598,39 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                             )
                         )
                         result_shape[coordinate] = target
-                        result[target] = field(source, original)
-            for order in node.order_by:
-                field(result, order.field)
-            for predicate in node.having:
+                        result[target] = input_field(
+                            source, original, "aggregates", index
+                        )
+            output_scope = (
+                node.name if node.aggregates or node.group_by else node.source
+            )
+            for index, order in enumerate(node.order_by):
+                scoped_field(
+                    output_scope,
+                    node.name,
+                    result,
+                    order.field,
+                    "order_by",
+                    index,
+                    "field",
+                )
+            for index, predicate in enumerate(node.having):
                 for field_name in predicate.fields:
-                    field(result, field_name)
+                    scoped_field(
+                        output_scope, node.name, result, field_name, "having", index
+                    )
             result = filtered_columns(result, node.having)
             if node.columns is not None:
                 result = projected_columns(
-                    {**result, **{f: field(result, f) for f in node.columns}},
+                    {
+                        **result,
+                        **{
+                            f: scoped_field(
+                                output_scope, node.name, result, f, "columns", i
+                            )
+                            for i, f in enumerate(node.columns)
+                        },
+                    },
                     node.columns,
                 )
             schemas[name] = result
@@ -690,7 +771,7 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
     for demand in (demanded, evidence_fields):
         for name, fields in demand.items():
             for field_name in tuple(fields):
-                shape = field(schemas[name], field_name)
+                shape = scoped_field(name, name, schemas[name], field_name)
                 schemas[name].setdefault(field_name, shape)
                 fields.update(
                     shape[key]
@@ -700,7 +781,7 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
     for name, read in reads.items():
         fields = demanded.get(name, set()) | {f for p in read.where for f in p.fields}
         for field_name in tuple(fields):
-            shape = field(schemas[name], field_name)
+            shape = scoped_field(name, name, schemas[name], field_name)
             schemas[name].setdefault(field_name, shape)
             fields.update(
                 shape[key]
