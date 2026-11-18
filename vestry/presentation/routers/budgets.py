@@ -10,7 +10,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, HTTPException, Path, Query
 
 from vestry.application.services.budget_plan import (
     BudgetHistoryReadResult,
@@ -19,8 +19,10 @@ from vestry.application.services.budget_plan import (
     BudgetPlanService,
     SpendingForecastReadResult,
 )
-from vestry.application.services.ledger_read_context import ledger_read_context
-from vestry.presentation.dependencies.ledger import BudgetRepositoryDep
+from vestry.presentation.dependencies.ledger import (
+    BudgetReadRepositoryDep,
+    BudgetRepositoryDep,
+)
 from vestry.presentation.schemas.budgets import (
     BudgetComparisonResponse,
     BudgetDeleteResponse,
@@ -32,11 +34,6 @@ from vestry.presentation.schemas.budgets import (
 from vestry.presentation.schemas.financial_wire import financial_wire_type
 
 router = APIRouter()
-
-
-async def budget_read_context():
-    async with ledger_read_context():
-        yield
 
 
 @router.get("", response_model=BudgetListResponse)
@@ -81,10 +78,9 @@ async def upsert_budget(
 @router.get(
     "/plan",
     response_model=financial_wire_type(BudgetPlanReadResult, include_provenance=False),
-    dependencies=[Depends(budget_read_context)],
 )
 async def get_budget_plan(
-    repo: BudgetRepositoryDep,
+    repo: BudgetReadRepositoryDep,
     month: str = Query(..., description="Budget month in YYYY-MM format"),
     as_of_date: date = Query(
         ...,
@@ -117,10 +113,9 @@ async def get_budget_plan(
     response_model=financial_wire_type(
         SpendingForecastReadResult, include_provenance=False
     ),
-    dependencies=[Depends(budget_read_context)],
 )
 async def get_spending_forecast(
-    repo: BudgetRepositoryDep,
+    repo: BudgetReadRepositoryDep,
     as_of_date: date = Query(...),
     account_id: str | None = Query(None),
 ):

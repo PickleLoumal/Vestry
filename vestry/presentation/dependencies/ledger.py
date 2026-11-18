@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import Depends
 
 from vestry.application.services.credit_card_payment import CreditCardPaymentService
+from vestry.application.services.ledger_read_context import ledger_read_context
 from vestry.application.services.reconciliation import AccountReconciliationService
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
@@ -67,6 +69,19 @@ def get_budget_repository(
     )
 
 
+BudgetRepositoryDep = Annotated[
+    LedgerBudgetRepository,
+    Depends(get_budget_repository),
+]
+
+
+async def get_budget_read_repository(
+    repo: BudgetRepositoryDep,
+) -> AsyncIterator[LedgerBudgetRepository]:
+    async with ledger_read_context():
+        yield repo
+
+
 def get_category_repository(
     current_user: CurrentUser = Depends(get_current_user),
 ) -> LedgerCategoryRepository:
@@ -109,9 +124,8 @@ CreditCardPaymentServiceDep = Annotated[
     CreditCardPaymentService,
     Depends(get_credit_card_payment_service),
 ]
-BudgetRepositoryDep = Annotated[
-    LedgerBudgetRepository,
-    Depends(get_budget_repository),
+BudgetReadRepositoryDep = Annotated[
+    LedgerBudgetRepository, Depends(get_budget_read_repository)
 ]
 CategoryRepositoryDep = Annotated[
     LedgerCategoryRepository,
