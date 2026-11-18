@@ -1,30 +1,17 @@
+import type { SpendingForecastPoint } from '@/shared/api/generated/model'
 import { getNiceTickValues } from 'recharts'
-import type { BudgetSpendingRow } from './budgetHistoryProjection'
 
 export const SPENDING_CHART_TOP = 24
 export const SPENDING_CHART_AXIS = 32
 
-const finite = (value: number | null | undefined) =>
-  value != null && Number.isFinite(value) ? value : null
 export const roundChartCoordinate = (value: number) => Math.round(value * 10000) / 10000
 
 /** Same two series and implicit linear domain as the existing activity BarChart. */
-export function spendingChartData(rows: BudgetSpendingRow[], today: string) {
-  const series = rows.map((row) => {
-    const actual = finite(row.actual)
-    const projected = finite(row.projected)
-    return {
-      total:
-        row.date < today
-          ? actual
-          : row.date > today
-            ? projected
-            : actual != null && projected != null
-              ? actual + projected
-              : null,
-      comparable: row.date === today ? actual : row.date < today ? finite(row.comparable) : null,
-    }
-  })
+export function spendingChartData(rows: SpendingForecastPoint[]) {
+  const series = rows.map((row) => ({
+    total: row.period_state === 'complete' ? row.actual_spend : row.forecast_total_spend,
+    comparable: row.period_state === 'current' ? row.actual_spend : row.comparable_spend,
+  }))
   const values = series
     .flatMap(({ total, comparable }) => [total, comparable])
     .filter((v): v is number => v != null)
@@ -54,7 +41,13 @@ export function spendingChartColumns(rawWidth: number, count: number) {
     total = barWidth * 2
   }
   const offset = Math.trunc((band - total) / 2)
-  return { width, band, barWidth, offset, comparisonOffset: offset + barWidth + gap }
+  return {
+    width,
+    band,
+    barWidth,
+    offset,
+    comparisonOffset: offset + barWidth + gap,
+  }
 }
 
 export function spendingChartY(value: number, height: number, domain: [number, number]) {

@@ -1,5 +1,5 @@
-import { BudgetForecastProgressChart } from '@/components/budgeting/BudgetForecastProgressChart'
 import { PaymentActionButton } from '@/components/accounts/creditCardPaymentPrimitives'
+import { BudgetForecastProgressChart } from '@/components/budgeting/BudgetForecastProgressChart'
 import type { CreditCardStatementResponse } from '@/shared/api/generated/model/creditCardStatementResponse'
 
 export function StatementCycleProgress({
@@ -21,7 +21,11 @@ export function StatementCycleProgress({
   const statementAmount = statement.statement_balance
   const actual =
     daily && cumulative?.length === daily.length
-      ? daily.map((amount, i) => ({ day: i + 1, amount, cumulative: cumulative[i] }))
+      ? daily.map((amount, i) => ({
+          day: i + 1,
+          amount,
+          cumulative: cumulative[i],
+        }))
       : []
   return (
     <div className="mb-4">
@@ -44,14 +48,17 @@ export function StatementCycleProgress({
           observed: actual.length,
           actual,
           projected: null,
-          projectedSeries: [],
+          projectedPoints: [],
           hasBudget: true,
           exhausted: false,
           exhaustionDay: null,
           exhaustionDate: null,
           utilization: null,
         }}
-        gracePeriod={{ startDay: progress.closing_day, endDay: progress.period_day_count }}
+        gracePeriod={{
+          startDay: progress.closing_day,
+          endDay: progress.period_day_count,
+        }}
         observationLabel="Today"
         referenceLabel="Statement amount"
         referenceSeries={{

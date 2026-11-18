@@ -1,46 +1,40 @@
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
+import { forecastDays, forecastFixture } from '@/test/fixtures/forecast'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { BudgetPaceKpiRow } from './BudgetPaceKpiRow'
-import {
-  MonthlyBudgetHoverCard,
-  type MonthlyBudgetHoverSummary,
-  budgetHoverComposition,
-} from './MonthlyBudgetHoverCard'
-
+import { MonthlyBudgetHoverCard, type MonthlyBudgetHoverSummary } from './MonthlyBudgetHoverCard'
 const summary = (spent: number, projected: number | null): MonthlyBudgetHoverSummary => ({
   spent,
-  budget: 20_000,
-  dailyBudget: 1_000,
+  budget: 20000,
+  dailyBudget: 1000,
   currency: 'HKD',
   paceMarker: 0.5,
   elapsedDays: 16,
-  pace: {
+  forecast: forecastFixture({
+    spent,
     projected_month_end_amount: projected,
-    status: 'reserve',
+    projected_remaining_spend: projected == null ? null : Math.max(0, projected - spent),
+    remaining_budget_after_forecast: projected == null ? null : Math.max(0, 20000 - projected),
+    pace_status: 'reserve',
     health: 'on_track',
-  } as MonthlyBudgetHoverSummary['pace'],
+    observed_daily_average: 8.75,
+  }),
 })
-
 describe('monthly budget hover', () => {
-  it('partitions budget without adding the daily average or counting actuals twice', () => {
-    expect(budgetHoverComposition(summary(5_000, 17_500))).toEqual({
-      spent: 5_000,
-      remainingSpend: 12_500,
-      remainingBudget: 2_500,
-      total: 20_000,
-    })
+  it('binds server components without reconstructing them from the displayed budget', () => {
+    const line = summary(5000, 19000)
+    line.forecast.projected_remaining_spend = 8000
+    line.forecast.remaining_budget_after_forecast = 7000
+    render(<MonthlyBudgetHoverCard id="server-components" open line={line} />)
+    expect(screen.getByRole('img', { name: /Total spent:/ })).toHaveAttribute(
+      'aria-label',
+      'Total spent: 5,000.00 HKD; Projected spend: 8,000.00 HKD; Projected left: 7,000.00 HKD'
+    )
   })
-
   it('shows overspend and never creates a negative bar segment', () => {
-    const line = summary(21_000, 24_000)
-    line.pace.health = 'exhausted'
-    expect(budgetHoverComposition(line)).toEqual({
-      spent: 21_000,
-      remainingSpend: 3_000,
-      remainingBudget: 0,
-      total: 24_000,
-    })
+    const line = summary(21000, 24000)
+    line.forecast.health = 'exhausted'
     render(<MonthlyBudgetHoverCard id="budget-hover" open line={line} />)
     expect(screen.getByText('Budget reached')).toBeInTheDocument()
     expect(screen.queryByText(/over budget$/)).not.toBeInTheDocument()
@@ -49,41 +43,22 @@ describe('monthly budget hover', () => {
       'Total spent: 21,000.00 HKD; Projected spend: 3,000.00 HKD; Projected left: 0.00 HKD'
     )
   })
-
   it('does not turn an unavailable forecast into zero or a favorable forecast', () => {
-    const line = summary(5_000, null)
-    line.pace.health = 'unknown'
-    expect(budgetHoverComposition(line)).toEqual({
-      spent: 5_000,
-      remainingSpend: null,
-      remainingBudget: 15_000,
-      total: 20_000,
-    })
+    const line = summary(5000, null)
+    line.forecast.health = 'unknown'
     render(<MonthlyBudgetHoverCard id="budget-hover" open line={line} />)
     expect(screen.getByText('No estimate')).toBeInTheDocument()
     expect(screen.getByText('Projected spend · unavailable')).toBeInTheDocument()
     expect(screen.queryByText('Projected left')).not.toBeInTheDocument()
-    expect(screen.getByText('Budget left')).toBeInTheDocument()
+    expect(screen.queryByText('Budget left')).not.toBeInTheDocument()
   })
-
   it('keeps an empty month finite and prevents a negative remaining forecast', () => {
-    expect(budgetHoverComposition(summary(0, 0))).toMatchObject({
-      spent: 0,
-      remainingSpend: 0,
-      remainingBudget: 20_000,
-    })
-    expect(budgetHoverComposition(summary(5_000, 4_000))).toMatchObject({
-      spent: 5_000,
-      remainingSpend: 0,
-      remainingBudget: 15_000,
-    })
     render(
       <MonthlyBudgetHoverCard id="budget-hover" open line={{ ...summary(0, 0), elapsedDays: 0 }} />
     )
     expect(screen.queryByText(/Daily avg\./)).not.toBeInTheDocument()
     expect(screen.queryByRole('img', { name: /Spending pace:/ })).not.toBeInTheDocument()
   })
-
   it('places legends above the top amounts and keeps a stable chart preview', () => {
     const line = summary(140, 430)
     line.plan = {
@@ -96,19 +71,23 @@ describe('monthly budget hover', () => {
       spent: line.spent,
       currency: 'HKD',
       utilization_pct: 0.7,
-      pace: line.pace,
-      categories: [],
-      progress: {
+      forecast: forecastFixture({
+        ...line.forecast,
         observed_day_count: 2,
-        daily_spend: [50, 90],
-        cumulative_spend: [50, 140],
-        projected_cumulative_spend: Array.from({ length: 29 }, (_, i) => 150 + i * 10),
         exhaustion_day: null,
         exhaustion_date: null,
-      },
+        daily_points: forecastDays(
+          [50, 90],
+          [50, 140],
+          Array.from({ length: 29 }, (_, i) => 150 + i * 10)
+        ),
+      }),
+      categories: [],
     } as BudgetPlanResponse
     const { container } = render(<MonthlyBudgetHoverCard id="budget-hover" open line={line} />)
-    const chart = screen.getByRole('slider', { name: 'Total budget daily budget progress' })
+    const chart = screen.getByRole('slider', {
+      name: 'Total budget daily budget progress',
+    })
     expect(container.querySelector('.budget-progress-legend')).not.toBeInTheDocument()
     expect(
       chart.compareDocumentPosition(screen.getByText('Overview')) & Node.DOCUMENT_POSITION_FOLLOWING
@@ -118,10 +97,11 @@ describe('monthly budget hover', () => {
     const average = screen.getByLabelText('Daily average: 8.75 HKD')
     expect(average).toHaveAttribute('y1', average.getAttribute('y2'))
     expect(Number(average.getAttribute('y1'))).toBeCloseTo(170 - (8.75 / 90) * 132 * 0.3)
-
     expect(screen.queryByText('Progress')).not.toBeInTheDocument()
     expect(
-      screen.queryByRole('group', { name: 'Historical monthly spending percentiles' })
+      screen.queryByRole('group', {
+        name: 'Historical monthly spending percentiles',
+      })
     ).not.toBeInTheDocument()
     fireEvent.focus(chart)
     const preview = screen.getByRole('tooltip')
@@ -140,12 +120,11 @@ describe('monthly budget hover', () => {
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
   })
 })
-
 it('uses the same server watch decision for the screenshot risk KPI and hover', () => {
-  const line = summary(13_654.15, 18_461.46)
-  line.budget = 25_000
-  line.pace = {
-    ...line.pace,
+  const line = summary(13654.15, 18461.46)
+  line.budget = 25000
+  line.forecast = {
+    ...line.forecast,
     health: 'watch',
     historical_risk_pct: 34.1,
     historical_risk_band: 'watch',
@@ -153,7 +132,7 @@ it('uses the same server watch decision for the screenshot risk KPI and hover', 
     headroom_ratio: 2.36,
   }
   const plan = {
-    pace: line.pace,
+    forecast: line.forecast,
     currency: 'HKD',
     daily_budget_amount: 756.39,
   } as BudgetPlanResponse

@@ -1,4 +1,5 @@
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
+import { VestryIcon } from '@/components/icons/VestryIcon'
 import { Button } from '@/components/ui/Button'
 import { OVERVIEW_KPI_TYPOGRAPHY_CLASS_NAME } from '@/components/ui/OverviewKpiCard'
 import { VestrySelectionMenuShell } from '@/components/ui/vestry-selection-menu'
@@ -6,12 +7,11 @@ import { cn } from '@/lib/utils'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { PieChartIcon, WalletCardsIcon } from '@hugeicons/core-free-icons'
-import { VestryIcon } from '@/components/icons/VestryIcon'
 import { Link } from 'react-router'
 import { BudgetForecastProgressChart } from './BudgetForecastProgressChart'
 import { BudgetHealthStatus } from './BudgetHealthStatus'
 import { setMonthlyBudgetChatHref } from './MonthlyPaceCard'
-import { totalBudgetProgress } from './totalBudgetProgress'
+import { forecastChartData } from './forecastChartData'
 
 export type MonthlyBudgetHoverSummary = {
   spent: number
@@ -19,19 +19,9 @@ export type MonthlyBudgetHoverSummary = {
   dailyBudget: number
   currency: string
   paceMarker: number
-  pace: BudgetPlanResponse['pace']
+  forecast: BudgetPlanResponse['forecast']
   elapsedDays: number
   plan?: BudgetPlanResponse
-}
-
-/** The segments share one monthly amount basis; daily averages are separate. */
-export function budgetHoverComposition(line: MonthlyBudgetHoverSummary) {
-  const projected = line.pace.projected_month_end_amount
-  const spent = Math.max(0, line.spent)
-  const remainingSpend = projected == null ? null : Math.max(0, projected - spent)
-  const remainingBudget = Math.max(0, line.budget - spent - (remainingSpend ?? 0))
-  const total = spent + (remainingSpend ?? 0) + remainingBudget
-  return { spent, remainingSpend, remainingBudget, total }
 }
 
 export function MonthlyBudgetHoverCard({
@@ -67,18 +57,21 @@ export function MonthlyBudgetHoverCard({
 }
 
 function MonthlyBudgetDetails({ line }: { line: MonthlyBudgetHoverSummary }) {
-  const projected = line.pace.projected_month_end_amount
-  const composition = budgetHoverComposition(line)
+  const projected = line.forecast.projected_month_end_amount
   const segments = [
-    { label: 'Total spent', amount: composition.spent, color: 'bg-amber-400 dark:bg-amber-ink' },
+    {
+      label: 'Total spent',
+      amount: line.forecast.spent,
+      color: 'bg-amber-400 dark:bg-amber-ink',
+    },
     {
       label: 'Projected spend',
-      amount: composition.remainingSpend,
+      amount: line.forecast.projected_remaining_spend,
       color: 'bg-rose-400 dark:bg-rose-ink',
     },
     {
       label: projected == null ? 'Budget left' : 'Projected left',
-      amount: composition.remainingBudget,
+      amount: line.forecast.remaining_budget_after_forecast,
       color: 'bg-emerald-400 dark:bg-green-ink',
     },
   ]
@@ -102,7 +95,7 @@ function MonthlyBudgetDetails({ line }: { line: MonthlyBudgetHoverSummary }) {
               />
               Budget
             </h3>
-            <BudgetHealthStatus health={line.pace.health} />
+            <BudgetHealthStatus health={line.forecast.health} />
           </div>
           <div
             className={cn(
@@ -154,9 +147,9 @@ function MonthlyBudgetDetails({ line }: { line: MonthlyBudgetHoverSummary }) {
             allocated_amount: line.budget,
             spent: line.spent,
           }}
-          forecast={totalBudgetProgress(line.plan)}
+          forecast={forecastChartData(line.plan.forecast)}
           summary="Monthly spending and projection"
-          dailyAverage={line.elapsedDays > 0 ? line.spent / line.elapsedDays : null}
+          dailyAverage={line.forecast.observed_daily_average}
           legendPosition="none"
           showTitle={false}
           showPercentiles={false}

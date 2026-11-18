@@ -6,19 +6,23 @@ import {
 } from '@/components/icons/iconAppearance'
 import { CategoryIconPreview } from '@/features/categories/categoryIcons'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
-import type { BudgetCategoryForecast } from '@/shared/api/generated/model/budgetCategoryForecast'
+import type { BudgetForecast } from '@/shared/api/generated/model/budgetForecast'
+import { forecastDays, forecastFixture } from '@/test/fixtures/forecast'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render as renderUI, screen, within } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { CategoryBudgetForecast } from './CategoryBudgetForecast'
 import { budgetPeriodTransactionsQuery } from './budgetPeriodTransactionsQuery'
-
-vi.mock('./BudgetPeriodTransactions', () => ({ BudgetPeriodTransactions: () => null }))
+vi.mock('./BudgetPeriodTransactions', () => ({
+  BudgetPeriodTransactions: () => null,
+}))
 vi.mock('./BudgetUtilizationHistory', () => ({
-  BudgetMonthlySpending: ({ categoryId }: { categoryId: string }) => (
-    <section aria-label="Monthly spending" data-category-id={categoryId} />
-  ),
+  BudgetMonthlySpending: ({
+    categoryId,
+  }: {
+    categoryId: string
+  }) => <section aria-label="Monthly spending" data-category-id={categoryId} />,
 }))
 vi.mock('@/features/categories/hooks', () => ({
   useCategories: () => ({
@@ -26,14 +30,20 @@ vi.mock('@/features/categories/hooks', () => ({
       items: [
         { id: 'food', color: '#26B5CE', is_leaf: false },
         { id: 'travel', color: '#4CB782', is_leaf: true },
-        { id: 'meals', color: '#EC4899', icon_key: 'vestry:food_apple', is_leaf: true },
+        {
+          id: 'meals',
+          color: '#EC4899',
+          icon_key: 'vestry:food_apple',
+          is_leaf: true,
+        },
       ],
     },
   }),
 }))
-
 function render(ui: ReactElement) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  })
   for (const category of plan.categories) {
     client.setQueryData(budgetPeriodTransactionsQuery(plan, category.category_id).queryKey, {
       pages: [{ transactions: [], total: 0, page: 1, limit: 5 }],
@@ -46,30 +56,28 @@ function render(ui: ReactElement) {
     ),
   })
 }
-
-const forecast: BudgetCategoryForecast = {
-  method: 'fixed_adjusted_current_rate',
+const forecast: BudgetForecast = forecastFixture({
   pending_amount: 25,
   committed_amount: 125,
   commitments_available: true,
   period_state: 'current',
-  status: 'within_budget',
   observed_day_count: 10,
   rate_sample_day_count: 9,
-  daily_spend: Array(10).fill(10),
-  cumulative_spend: Array.from({ length: 10 }, (_, i) => (i + 1) * 10),
-  projected_cumulative_spend: Array.from({ length: 21 }, (_, i) => 110 + i * 10),
   daily_rate: 10,
   even_daily_amount: 10,
   remaining_daily_amount: 10,
   projected_month_end_amount: 310,
-  utilization_pct: (100 / 310) * 100,
+  actual_pct: (100 / 310) * 100,
   projected_utilization_pct: 100,
   pace_ratio: 1,
   exhaustion_day: 31,
   exhaustion_date: '2026-10-31',
-}
-
+  daily_points: forecastDays(
+    Array(10).fill(10),
+    Array.from({ length: 10 }, (_, i) => (i + 1) * 10),
+    Array.from({ length: 21 }, (_, i) => 110 + i * 10)
+  ),
+})
 const plan = {
   month: '2026-10',
   period_start: '2026-10-01',
@@ -92,18 +100,16 @@ const plan = {
       allocated_amount: 150,
       spent: 100,
       remaining: 50,
-      forecast: {
+      forecast: forecastFixture({
         ...forecast,
-        status: 'runs_out',
-        utilization_pct: (100 / 150) * 100,
+        actual_pct: (100 / 150) * 100,
         projected_utilization_pct: (310 / 150) * 100,
         exhaustion_day: 15,
         exhaustion_date: '2026-10-15',
-      },
+      }),
     },
   ],
 } as BudgetPlanResponse
-
 describe('category forecast selection', () => {
   it('uses the same saved category colors as Categories for rows, headings and subcategories', () => {
     const previous = parseIconAppearanceDocument(
@@ -161,7 +167,6 @@ describe('category forecast selection', () => {
       saveIconAppearance(previous)
     }
   })
-
   it('aligns Today with the timeline marker using the same date position', () => {
     const { container } = render(<CategoryBudgetForecast plan={plan} focusedCategoryId="travel" />)
     const label = screen.getByText('Today · Oct 10')
@@ -169,7 +174,6 @@ describe('category forecast selection', () => {
     expect(label.style.left).toBe(marker?.style.left)
     expect(label.style.left).toBe(`${(10 / 31) * 100}%`)
   })
-
   it('shows only the notification category timeline and its full detail panel', () => {
     const { container } = render(<CategoryBudgetForecast plan={plan} focusedCategoryId="travel" />)
     expect(container.querySelectorAll('.category-forecast-button')).toHaveLength(1)
@@ -177,13 +181,11 @@ describe('category forecast selection', () => {
     expect(screen.queryByRole('region', { name: 'Food forecast details' })).not.toBeInTheDocument()
     expect(container.querySelector('.category-forecast-focused')).toBeInTheDocument()
   })
-
   it('does not substitute another category when the notification category is missing', () => {
     render(<CategoryBudgetForecast plan={plan} focusedCategoryId="deleted" />)
     expect(screen.queryByRole('region', { name: 'Food forecast details' })).not.toBeInTheDocument()
     expect(screen.getByText('No budgetable categories to track.')).toBeInTheDocument()
   })
-
   it('shows the selected category history and clears it when the next category has none', () => {
     const { container } = render(
       <CategoryBudgetForecast
@@ -202,6 +204,7 @@ describe('category forecast selection', () => {
                 p75_amount: 16528.93,
                 p90_amount: 22400.99,
                 p95_amount: 24303.86,
+                sample_month_count: 2,
                 active_months: 2,
                 zero_months: 0,
               },
@@ -211,13 +214,15 @@ describe('category forecast selection', () => {
         }}
       />
     )
-    const history = screen.getByRole('region', { name: 'Historical spending statistics' })
+    const history = screen.getByRole('region', {
+      name: 'Historical spending statistics',
+    })
     const value = (label: string) => within(history).getByText(label).nextElementSibling
     expect(value('Window')).toHaveTextContent('2 mo')
     expect(value('Zero')).toHaveTextContent('0 mo')
     expect(value('Mean')).toHaveTextContent('11,564.12 HKD')
     expect(value('P95 tail')).toHaveTextContent('24,303.86 HKD')
-    expect(value('CV')).toHaveTextContent('Volatile · 74%')
+    expect(value('CV')).toHaveTextContent('74%')
     const median = screen.getByRole('button', { name: 'Show P50 on chart' })
     expect(median).toHaveTextContent('9,000.25 HKD')
     expect(container.querySelectorAll('.budget-progress-percentile')).toHaveLength(0)
@@ -243,7 +248,6 @@ describe('category forecast selection', () => {
       screen.queryByRole('region', { name: 'Historical spending statistics' })
     ).not.toBeInTheDocument()
   })
-
   it('switches chart and daily spending details by category ID and recovers from removed categories', () => {
     const { rerender } = render(<CategoryBudgetForecast plan={plan} />)
     expect(screen.getByRole('region', { name: 'Food forecast details' })).toBeInTheDocument()
@@ -271,18 +275,31 @@ describe('category forecast selection', () => {
   it('does not invent a history curve for unavailable daily data', () => {
     render(
       <CategoryBudgetForecast
-        plan={{ ...plan, categories: [{ ...plan.categories[0], forecast: null }] }}
+        plan={{
+          ...plan,
+          categories: [
+            {
+              ...plan.categories[0],
+              forecast: forecastFixture({
+                availability: 'unavailable',
+                health: 'unknown',
+                projected_month_end_amount: null,
+                daily_points: forecastDays(null, null),
+                exhaustion_day: null,
+                exhaustion_date: null,
+              }),
+            },
+          ],
+        }}
       />
     )
     expect(screen.getByText('Daily spending detail is unavailable.')).toBeInTheDocument()
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
   })
 })
-
 function legendValue(label: string) {
   return screen.getByText(label, { selector: '.budget-progress-legend dt' }).nextElementSibling
 }
-
 function pointerAtDay(day: number) {
   const chart = screen.getByRole('img')
   vi.spyOn(chart, 'getBoundingClientRect').mockReturnValue({
@@ -296,19 +313,24 @@ function pointerAtDay(day: number) {
     height: 200,
     toJSON: () => ({}),
   })
-  fireEvent.pointerMove(chart, { clientX: ((day - 1) / 30) * 325, clientY: 100 })
+  fireEvent.pointerMove(chart, {
+    clientX: ((day - 1) / 30) * 325,
+    clientY: 100,
+  })
   return chart
 }
-
 describe('Linear-style budget progress interaction', () => {
   it('shows the hovered daily increment separately from cumulative spend, dims other bars, and restores totals on leave', () => {
     const category = {
       ...plan.categories[0],
-      forecast: {
+      forecast: forecastFixture({
         ...forecast,
-        daily_spend: [25.75, ...Array(9).fill(8.25)],
-        cumulative_spend: Array.from({ length: 10 }, (_, index) => 25.75 + index * 8.25),
-      },
+        daily_points: forecastDays(
+          [25.75, ...Array(9).fill(8.25)],
+          Array.from({ length: 10 }, (_, index) => 25.75 + index * 8.25),
+          []
+        ),
+      }),
     }
     const { container } = render(
       <CategoryBudgetForecast plan={{ ...plan, categories: [category] }} />
@@ -326,7 +348,6 @@ describe('Linear-style budget progress interaction', () => {
     expect(legendValue('Spent')).toHaveTextContent('100 HKD')
     expect(legendValue('Projection')).toHaveTextContent('310 HKD')
   })
-
   it('uses the exact backend forecast series when navigating future dates', () => {
     render(
       <CategoryBudgetForecast
@@ -335,14 +356,18 @@ describe('Linear-style budget progress interaction', () => {
           categories: [
             {
               ...plan.categories[0],
-              forecast: {
+              forecast: forecastFixture({
                 ...forecast,
                 daily_rate: 999,
-                projected_cumulative_spend: [173.42, ...Array(20).fill(201.67)],
                 projected_month_end_amount: 201.67,
                 exhaustion_day: null,
                 exhaustion_date: null,
-              },
+                daily_points: forecastDays(
+                  Array(10).fill(10),
+                  Array.from({ length: 10 }, (_, i) => (i + 1) * 10),
+                  [173.42, ...Array(20).fill(201.67)]
+                ),
+              }),
             },
           ],
         }}
@@ -367,7 +392,6 @@ describe('Linear-style budget progress interaction', () => {
     fireEvent.keyDown(chart, { key: 'Escape' })
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
   })
-
   it('uses the server exhaustion marker and distinguishes a forecast milestone from daily hover', () => {
     const { container } = render(
       <CategoryBudgetForecast
@@ -376,12 +400,11 @@ describe('Linear-style budget progress interaction', () => {
           categories: [
             {
               ...plan.categories[1],
-              forecast: {
+              forecast: forecastFixture({
                 ...forecast,
-                status: 'runs_out',
                 exhaustion_day: 15.5,
                 exhaustion_date: '2026-10-16',
-              },
+              }),
             },
           ],
         }}
@@ -395,7 +418,6 @@ describe('Linear-style budget progress interaction', () => {
     )
     expect(screen.getByRole('slider')).toHaveAttribute('aria-valuenow', '16')
   })
-
   it('keeps Progress expanded and clears a previous category hover on selection', () => {
     render(<CategoryBudgetForecast plan={plan} />)
     expect(screen.getByRole('heading', { name: 'Progress' })).toBeVisible()
@@ -406,7 +428,6 @@ describe('Linear-style budget progress interaction', () => {
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
     expect(legendValue('Budget')).toHaveTextContent('150 HKD')
   })
-
   it('isolates SVG definitions between charts', () => {
     const { container } = render(
       <>
@@ -417,7 +438,6 @@ describe('Linear-style budget progress interaction', () => {
     const ids = [...container.querySelectorAll('defs [id]')].map((node) => node.id)
     expect(new Set(ids).size).toBe(ids.length)
   })
-
   it('shows actual spending without inventing a budget or forecast for an unallocated category', () => {
     render(
       <CategoryBudgetForecast
@@ -427,16 +447,21 @@ describe('Linear-style budget progress interaction', () => {
             {
               ...plan.categories[0],
               allocated_amount: 0,
-              forecast: {
+              forecast: forecastFixture({
                 ...forecast,
-                status: 'no_budget',
-                projected_cumulative_spend: [],
+                pace_status: 'no_budget',
+                has_budget: false,
                 projected_month_end_amount: null,
                 exhaustion_day: null,
                 exhaustion_date: null,
-                utilization_pct: null,
+                actual_pct: null,
                 projected_utilization_pct: null,
-              },
+                daily_points: forecastDays(
+                  Array(10).fill(10),
+                  Array.from({ length: 10 }, (_, i) => (i + 1) * 10),
+                  []
+                ),
+              }),
             },
           ],
         }}
@@ -447,7 +472,6 @@ describe('Linear-style budget progress interaction', () => {
     expect(legendValue('Projection')).toHaveTextContent('—')
     expect(legendValue('Spent')).toHaveTextContent('100 HKD')
   })
-
   it('keeps a zero-spend month finite and shows zero as a known daily amount', () => {
     const { container } = render(
       <CategoryBudgetForecast
@@ -457,16 +481,14 @@ describe('Linear-style budget progress interaction', () => {
             {
               ...plan.categories[0],
               spent: 0,
-              forecast: {
+              forecast: forecastFixture({
                 ...forecast,
-                daily_spend: Array(10).fill(0),
-                cumulative_spend: Array(10).fill(0),
-                projected_cumulative_spend: Array(21).fill(0),
                 projected_month_end_amount: 0,
                 exhaustion_day: null,
                 exhaustion_date: null,
-                utilization_pct: 0,
-              },
+                actual_pct: 0,
+                daily_points: forecastDays(Array(10).fill(0), Array(10).fill(0), Array(21).fill(0)),
+              }),
             },
           ],
         }}
@@ -481,7 +503,6 @@ describe('Linear-style budget progress interaction', () => {
     }
     expect(container.querySelectorAll('.budget-progress-bar')).toHaveLength(0)
   })
-
   it('keeps future months empty and completed months free of a future curve', () => {
     const { rerender, container } = render(
       <CategoryBudgetForecast
@@ -490,17 +511,15 @@ describe('Linear-style budget progress interaction', () => {
           categories: [
             {
               ...plan.categories[0],
-              forecast: {
+              forecast: forecastFixture({
                 ...forecast,
                 period_state: 'future',
                 observed_day_count: 0,
-                daily_spend: [],
-                cumulative_spend: [],
-                projected_cumulative_spend: [],
                 projected_month_end_amount: null,
                 exhaustion_day: null,
                 exhaustion_date: null,
-              },
+                daily_points: forecastDays([], [], []),
+              }),
             },
           ],
         }}
@@ -516,17 +535,19 @@ describe('Linear-style budget progress interaction', () => {
           categories: [
             {
               ...plan.categories[0],
-              forecast: {
+              forecast: forecastFixture({
                 ...forecast,
                 period_state: 'past',
                 observed_day_count: 31,
-                daily_spend: Array(31).fill(10),
-                cumulative_spend: Array.from({ length: 31 }, (_, i) => (i + 1) * 10),
-                projected_cumulative_spend: [],
                 projected_month_end_amount: 310,
                 exhaustion_day: null,
                 exhaustion_date: null,
-              },
+                daily_points: forecastDays(
+                  Array(31).fill(10),
+                  Array.from({ length: 31 }, (_, i) => (i + 1) * 10),
+                  []
+                ),
+              }),
             },
           ],
         }}
@@ -535,7 +556,6 @@ describe('Linear-style budget progress interaction', () => {
     expect(screen.getByRole('slider')).toBeInTheDocument()
     expect(container.querySelector('path.budget-progress-projected')).toBeNull()
   })
-
   it('clamps the floating panel at both chart edges using its measured width', () => {
     const measure = vi
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
@@ -569,15 +589,14 @@ describe('Linear-style budget progress interaction', () => {
     }
   })
 })
-
 describe('current-rate projection', () => {
-  it('renders one straight projection anchored at the latest actual, independent of pending totals', () => {
+  it('renders the server daily trajectory anchored at the latest actual', () => {
     const { container } = render(
       <CategoryBudgetForecast plan={{ ...plan, categories: [plan.categories[0]] }} />
     )
     const line = container.querySelector('path.budget-progress-projected')
     expect(line).toBeInTheDocument()
-    expect(line?.getAttribute('d')).toMatch(/^M[\d.,-]+L[\d.,-]+$/)
+    expect(line?.getAttribute('d')?.match(/L/g)).toHaveLength(21)
     expect(container.querySelector('.budget-progress-pending')).not.toBeInTheDocument()
     expect(legendValue('Projection')).toHaveTextContent('310 HKD')
     pointerAtDay(3)
@@ -589,7 +608,6 @@ describe('current-rate projection', () => {
     ).toHaveTextContent('200 HKD')
   })
 })
-
 describe('daily budget previews', () => {
   it('keeps the rail preview mounted across dates, reports both amounts, and clears highlighting on exit', async () => {
     const { container } = render(
@@ -617,7 +635,6 @@ describe('daily budget previews', () => {
     expect(rail).not.toHaveAttribute('data-hovering')
     fireEvent.pointerLeave(rail)
   })
-
   it('replaces daily bars with monthly spending scoped to the selected category', () => {
     const { container } = render(<CategoryBudgetForecast plan={plan} focusedCategoryId="travel" />)
     expect(screen.getByRole('region', { name: 'Monthly spending' })).toHaveAttribute(

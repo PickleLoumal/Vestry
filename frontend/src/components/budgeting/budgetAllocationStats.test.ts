@@ -14,6 +14,7 @@ describe('budget allocation statistics', () => {
           p75Amount: 0,
           p90Amount: 0,
           p95Amount: 0,
+          sampleMonthCount: 6,
           activeMonths: 0,
           zeroMonths: 6,
         },
@@ -24,8 +25,8 @@ describe('budget allocation statistics', () => {
     expect(rows.get('Mean')).toBe(0)
     expect(rows.get('3 mo avg')).toBe(0)
     expect(rows.get('P95 tail')).toBe(0)
-    expect(rows.get('Reserve hint')).toBe(0)
-    expect(rows.get('Buffer need')).toBe(0)
+    expect(rows.has('Reserve hint')).toBe(false)
+    expect(rows.has('Buffer need')).toBe(false)
     expect(rows.get('Active')).toBe('0 mo')
     expect(rows.get('Zero')).toBe('6 mo')
     expect(rows.has('CV')).toBe(false)

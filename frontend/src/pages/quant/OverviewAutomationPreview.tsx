@@ -980,20 +980,20 @@ export function OverviewAutomationPreview({
       experts={expertItems}
       isLoading={showExpertTeam && isLoading}
       isPreviewLoading={briefing?.isPreviewLoading}
-      budgetProgress={budgetPlan?.pace.actual_pct ?? null}
+      budgetProgress={budgetPlan?.forecast.actual_pct ?? null}
       budgetSpentAmount={budgetPlan?.spent ?? null}
       budgetTotalAmount={budgetPlan?.total_amount ?? null}
       budgetCurrency={budgetPlan?.currency ?? null}
-      budgetPaceMarker={budgetPlan?.pace.expected_pct ?? null}
-      budgetPaceAmount={budgetPlan?.pace.expected_amount ?? null}
+      budgetPaceMarker={budgetPlan?.forecast.expected_pct ?? null}
+      budgetPaceAmount={budgetPlan?.forecast.expected_amount ?? null}
       budgetProjectedAmount={
-        budgetPlan?.pace.status === 'past' ||
-        budgetPlan?.pace.status === 'future' ||
-        budgetPlan?.pace.status === 'no_budget'
+        budgetPlan?.forecast.pace_status === 'past' ||
+        budgetPlan?.forecast.pace_status === 'future' ||
+        budgetPlan?.forecast.pace_status === 'no_budget'
           ? null
-          : (budgetPlan?.pace.projected_month_end_amount ?? null)
+          : (budgetPlan?.forecast.projected_month_end_amount ?? null)
       }
-      budgetCriticalRisk={isBudgetCritical(budgetPlan?.pace.health)}
+      budgetCriticalRisk={isBudgetCritical(budgetPlan?.forecast.health)}
       isBudgetLoading={budgetPlanQuery.isLoading}
       avatarUrl={me?.avatarUrl}
       avatarLabel={me?.displayName?.trim() || me?.username || 'User'}

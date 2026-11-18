@@ -2,13 +2,12 @@ import {
   BUDGET_COMPOSITION_BUFFER_COLOR,
   BudgetCompositionStrip,
   createBudgetCompositionColorMap,
-  formatBudgetCompositionShare,
 } from '@/components/budgeting/BudgetCompositionStrip'
 import { budgetAllocationStatsGroups } from '@/components/budgeting/budgetAllocationStats'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { vestrySelectionMenuRadiusClassName } from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
-import type { BudgetCategoryForecast } from '@/shared/api/generated/model'
+import type { BudgetForecast } from '@/shared/api/generated/model'
 import type { BudgetAllocationStatistics } from '@/shared/api/generated/model'
 import { currencyMinorUnits } from '@/shared/currencyMoney'
 import { InformationCircleIcon } from '@hugeicons/core-free-icons'
@@ -33,13 +32,14 @@ export type BudgetScopeTableRow = {
   dailyBudget?: number | null
   periodDailyBudget?: number | null
   allocationStats?: BudgetAllocationStatistics | null
-  forecast?: BudgetCategoryForecast | null
+  forecast?: BudgetForecast | null
 }
 
 type BudgetScopeTableProps = {
   rows: BudgetScopeTableRow[]
   /** Unallocated remainder of the global budget, rendered as a neutral buffer segment. */
   bufferAmount?: number | null
+  bufferPct?: number | null
   /** Sub-label shown above the composition strip (e.g. "Category mix"). */
   mixLabel?: string
 }
@@ -117,13 +117,8 @@ type StatsRow = { label: string; value: ReactNode }
 type StatsGroup = { title: string; rows: StatsRow[] }
 const isStatsRow = (entry: StatsRow | null): entry is StatsRow => entry !== null
 
-function buildStatsGroups(row: BudgetScopeTableRow, shareTotal: number): StatsGroup[] {
-  const share =
-    row.allocationPct != null
-      ? `${row.allocationPct.toFixed(1)}%`
-      : shareTotal > 0
-        ? formatBudgetCompositionShare(Math.max(row.budget, 0) / shareTotal)
-        : null
+function buildStatsGroups(row: BudgetScopeTableRow): StatsGroup[] {
+  const share = row.allocationPct != null ? `${row.allocationPct.toFixed(1)}%` : null
 
   const groups: StatsGroup[] = [
     {
@@ -131,7 +126,10 @@ function buildStatsGroups(row: BudgetScopeTableRow, shareTotal: number): StatsGr
       rows: (
         [
           share ? { label: 'Share of budget', value: share } : null,
-          { label: 'Target', value: <Money amount={row.budget} currency={row.currency} /> },
+          {
+            label: 'Target',
+            value: <Money amount={row.budget} currency={row.currency} />,
+          },
         ] as Array<StatsRow | null>
       ).filter(isStatsRow),
     },
@@ -139,8 +137,11 @@ function buildStatsGroups(row: BudgetScopeTableRow, shareTotal: number): StatsGr
       title: 'Pace',
       rows: (
         [
-          row.forecast?.pace
-            ? { label: 'Status', value: <BudgetHealthStatus health={row.forecast.pace.health} /> }
+          row.forecast
+            ? {
+                label: 'Status',
+                value: <BudgetHealthStatus health={row.forecast.health} />,
+              }
             : null,
           row.forecast?.projected_month_end_amount != null
             ? {
@@ -150,8 +151,11 @@ function buildStatsGroups(row: BudgetScopeTableRow, shareTotal: number): StatsGr
                 ),
               }
             : null,
-          row.forecast?.pace?.historical_risk_pct != null
-            ? { label: 'Run-out risk', value: formatPercent(row.forecast.pace.historical_risk_pct) }
+          row.forecast?.historical_risk_pct != null
+            ? {
+                label: 'Run-out risk',
+                value: formatPercent(row.forecast.historical_risk_pct),
+              }
             : null,
 
           row.periodDailyBudget != null
@@ -172,7 +176,10 @@ function buildStatsGroups(row: BudgetScopeTableRow, shareTotal: number): StatsGr
     {
       title: 'Activity',
       rows: [
-        { label: 'Spent', value: <Money amount={row.spent} currency={row.currency} /> },
+        {
+          label: 'Spent',
+          value: <Money amount={row.spent} currency={row.currency} />,
+        },
         {
           label: 'Remaining',
           value: (
@@ -204,6 +211,7 @@ function buildStatsGroups(row: BudgetScopeTableRow, shareTotal: number): StatsGr
             p75Amount: stats.p75_amount,
             p90Amount: stats.p90_amount,
             p95Amount: stats.p95_amount,
+            sampleMonthCount: stats.sample_month_count,
             activeMonths: stats.active_months,
             zeroMonths: stats.zero_months,
           },
@@ -217,14 +225,12 @@ function buildStatsGroups(row: BudgetScopeTableRow, shareTotal: number): StatsGr
 
 const RowStatsPopover = ({
   row,
-  shareTotal,
 }: {
   row: BudgetScopeTableRow
-  shareTotal: number
 }) => {
   const [open, setOpen] = useState(false)
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const groups = buildStatsGroups(row, shareTotal)
+  const groups = buildStatsGroups(row)
 
   const clearCloseTimer = () => {
     if (closeTimerRef.current != null) {
@@ -326,24 +332,19 @@ const RowStatsPopover = ({
 export function BudgetScopeTable({
   rows,
   bufferAmount = null,
+  bufferPct = null,
   mixLabel = 'Allocation mix',
 }: BudgetScopeTableProps) {
   const [highlightedKey, setHighlightedKey] = useState<string | null>(null)
   const colors = colorByKey(rows)
-  const shareTotal =
-    rows.reduce((sum, row) => sum + Math.max(row.budget, 0), 0) + Math.max(bufferAmount ?? 0, 0)
   const highlightedRow =
     highlightedKey === 'buffer'
       ? null
       : highlightedKey
         ? rows.find((row) => row.key === highlightedKey)
         : undefined
-  const highlightedShareLabel =
-    highlightedKey === 'buffer' && bufferAmount && shareTotal > 0
-      ? formatBudgetCompositionShare(Math.max(bufferAmount, 0) / shareTotal)
-      : highlightedRow && shareTotal > 0
-        ? formatBudgetCompositionShare(Math.max(highlightedRow.budget, 0) / shareTotal)
-        : '100%'
+  const share = highlightedKey === 'buffer' ? bufferPct : highlightedRow?.allocationPct
+  const highlightedShareLabel = share == null ? '—' : formatPercent(share)
   const highlightedShareTitle =
     highlightedKey === 'buffer' ? 'Unallocated' : highlightedRow ? highlightedRow.label : undefined
 
@@ -421,7 +422,7 @@ export function BudgetScopeTable({
                       }}
                     />
                     <span className="truncate">{row.label}</span>
-                    <RowStatsPopover row={row} shareTotal={shareTotal} />
+                    <RowStatsPopover row={row} />
                   </span>
                 </td>
                 <td className="px-3 py-2.5 text-right align-middle">

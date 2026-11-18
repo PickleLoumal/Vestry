@@ -1,24 +1,17 @@
-import { useBudgetUtilizationHistory } from '@/components/budgeting/useBudgetUtilizationHistory'
-import { BudgetSpendingChart } from './BudgetSpendingChart'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { OVERVIEW_KPI_TYPOGRAPHY_CLASS_NAME } from '@/components/ui/OverviewKpiCard'
 import { OverviewSectionTitle } from '@/components/ui/OverviewSectionTitle'
 import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from '@/components/ui/overviewCardSurface'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useLocalDateKey } from '@/hooks/useLocalDateKey'
-import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
-import { useBudgetPlan } from '@/shared/api/budgetPlan'
+import { useSpendingForecast } from '@/shared/api/budgetPlan'
+import type { SpendingForecastPoint } from '@/shared/api/generated/model'
 import { type ReactNode, useLayoutEffect } from 'react'
 import { useBudgetPanelLayout } from './BudgetOverviewPanels'
+import { BudgetSpendingChart } from './BudgetSpendingChart'
 import './budget-forecast-progress.css'
 import './budget-pace-ruler.css'
-import {
-  type BudgetSpendingRow,
-  buildBudgetSpendingProjection,
-  shiftBudgetMonth,
-} from './budgetHistoryProjection'
 
 const shortMonth = (month: string) =>
   new Intl.DateTimeFormat('en-US', {
@@ -89,8 +82,7 @@ function HistorySurface({
 }
 
 export function BudgetMonthlySpending({ categoryId }: { categoryId: string }) {
-  const timezone = useProfileTimezone()
-  return <BudgetUtilizationHistory timezone={timezone} categoryId={categoryId} embedded />
+  return <BudgetUtilizationHistory categoryId={categoryId} embedded />
 }
 
 function HistoryLegendLabel({
@@ -118,43 +110,45 @@ function HistoryTooltip({
   active,
   payload,
   currentMonth,
+  currency,
 }: {
+  currency: string
   active?: boolean
-  payload?: readonly { payload?: BudgetSpendingRow }[]
+  payload?: readonly { payload?: SpendingForecastPoint }[]
   currentMonth: string
 }) {
   const row = payload?.[0]?.payload
   if (!active || !row) return null
-  const future = row.date > currentMonth
-  const current = row.date === currentMonth
+  const future = row.month > currentMonth
+  const current = row.month === currentMonth
   const currentColor =
     'linear-gradient(var(--today-bar-top), var(--today-bar-middle), var(--today-bar-bottom))'
   return (
     <div className="min-w-44 rounded-lg border border-border-soft bg-background px-3 py-2 text-xs shadow-sm">
       <p className="mb-2 font-medium">
-        {longMonth(row.date)}
-        {row.date === currentMonth ? ' · MTD' : ''}
+        {longMonth(row.month)}
+        {row.month === currentMonth ? ' · MTD' : ''}
       </p>
-      {row.actual != null && (
+      {row.actual_spend != null && (
         <p className="flex justify-between gap-5">
           <HistoryLegendLabel color={current ? currentColor : 'var(--pace-activity-total)'}>
             Spent
           </HistoryLegendLabel>
-          <MoneyParts amount={row.actual} currency={row.currency} />
+          <MoneyParts amount={row.actual_spend} currency={currency} />
         </p>
       )}
       {!future &&
-        row.date !== currentMonth &&
-        row.comparable != null &&
-        row.point?.comparableAsOfDate && (
+        row.month !== currentMonth &&
+        row.comparable_spend != null &&
+        row.comparable_as_of_date && (
           <p className="mt-1 flex justify-between gap-5 text-muted-foreground">
             <HistoryLegendLabel color="linear-gradient(var(--pace-activity-comparison-top), var(--pace-activity-comparison-bottom))">
-              By {shortMonth(row.date)} {Number(row.point.comparableAsOfDate.slice(-2))}
+              By {shortMonth(row.month)} {Number(row.comparable_as_of_date.slice(-2))}
             </HistoryLegendLabel>
-            <MoneyParts amount={row.comparable} currency={row.currency} />
+            <MoneyParts amount={row.comparable_spend} currency={currency} />
           </p>
         )}
-      {row.projected != null ? (
+      {row.forecast_total_spend != null ? (
         <p className="mt-1 flex justify-between gap-5 text-muted-foreground">
           <HistoryLegendLabel
             color={current ? currentColor : 'var(--muted-foreground)'}
@@ -162,74 +156,55 @@ function HistoryTooltip({
           >
             {future ? 'Projected' : 'Projected month end'}
           </HistoryLegendLabel>
-          <MoneyParts amount={(row.actual ?? 0) + row.projected} currency={row.currency} />
+          <MoneyParts amount={row.forecast_total_spend} currency={currency} />
         </p>
-      ) : future || row.date === currentMonth ? (
+      ) : future || row.month === currentMonth ? (
         <p className="mt-1 text-muted-foreground">Projection unavailable</p>
       ) : null}
-      {!future && row.actual == null && (
+      {!future && row.actual_spend == null && (
         <p className="text-muted-foreground">Spending unavailable</p>
-      )}
-      {row.point?.totalAmount != null && (
-        <p className="mt-1 flex justify-between gap-5 text-muted-foreground">
-          <HistoryLegendLabel>
-            {row.point.budgetAssumed ? 'Assumed budget' : 'Budget'}
-          </HistoryLegendLabel>
-          <MoneyParts amount={row.point.totalAmount} currency={row.currency} />
-        </p>
       )}
     </div>
   )
 }
 
 export function BudgetUtilizationHistory({
-  timezone,
   onSelectMonth,
   className,
   categoryId,
   embedded = false,
 }: {
-  timezone: string
   selectedMonth?: string
   onSelectMonth?: (month: string) => void
   className?: string
   categoryId?: string
   embedded?: boolean
 }) {
-  const today = useLocalDateKey(timezone)
   const panelLayout = useBudgetPanelLayout()
-  const currentMonth = today.slice(0, 7)
-  const { points, isLoading, isError, averageSpent, medianSpent } = useBudgetUtilizationHistory({
-    timezone,
-    startDate: `${shiftBudgetMonth(currentMonth, -6)}-01`,
-    endDate: today,
-    categoryId,
-  })
-  // Shares the page's query cache, and remains anchored to today when another month is selected.
-  const currentPlanQuery = useBudgetPlan(currentMonth, { asOfDate: today })
-  const currentPlan =
-    !currentPlanQuery.isError && currentPlanQuery.data?.availability === 'available'
-      ? currentPlanQuery.data
-      : null
+  const query = useSpendingForecast()
+  const data = query.data
+  const series = data?.series.find((item) =>
+    categoryId ? item.scope === 'category' && item.identity === categoryId : item.scope === 'total'
+  )
+  const rows = series?.points ?? []
+  const isLoading = query.isPending
+  const isError = query.isError
+  const currentMonth = data?.current_month ?? ''
+  const currency = data?.currency ?? ''
+  const averageSpent = series?.average_spend ?? null
+  const currentSpent = series?.current_spend ?? null
+  const dayOfMonth = data?.as_of_date.slice(-2) ?? ''
   useLayoutEffect(() => {
     if (!embedded) panelLayout?.invalidateLayout()
-  }, [embedded, isLoading, isError, points, currentPlan, panelLayout?.invalidateLayout])
-  const rows = buildBudgetSpendingProjection(
-    currentMonth,
-    points,
-    currentPlan,
-    medianSpent,
-    categoryId
-  )
-  const currency = rows.find((row) => row.currency != null)?.currency ?? null
-  const currentSpent = rows.find((row) => row.date === currentMonth)?.actual ?? null
-  const dayOfMonth = Number(today.slice(-2))
+  }, [embedded, isLoading, isError, data, panelLayout?.invalidateLayout])
 
   return (
     <HistorySurface
       embedded={embedded}
       className={className}
-      range={`${longMonth(rows[0].date)} – ${longMonth(rows[11].date)}`}
+      range={
+        rows.length ? `${longMonth(rows[0].month)} – ${longMonth(rows[rows.length - 1].month)}` : ''
+      }
     >
       {isLoading ? (
         <Skeleton className="h-72 w-full rounded-lg" />
@@ -290,7 +265,7 @@ export function BudgetUtilizationHistory({
               dateFormatter={shortMonth}
               onSelectDate={onSelectMonth}
               dateLabel={longMonth}
-              tooltip={<HistoryTooltip currentMonth={currentMonth} />}
+              tooltip={<HistoryTooltip currentMonth={currentMonth} currency={currency} />}
             />
           </figure>
           <div

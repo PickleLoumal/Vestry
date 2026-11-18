@@ -3,7 +3,7 @@ import { AnchoredPreview } from '@/components/ui/AnchoredPreview'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { type CategoryForecast, budgetDayDate } from './categoryForecast'
+import { type ForecastChartData, budgetDayDate } from './forecastChartData'
 
 export function shortBudgetDate(value: string) {
   return new Date(`${value}T00:00:00Z`).toLocaleDateString('en-US', {
@@ -13,27 +13,24 @@ export function shortBudgetDate(value: string) {
   })
 }
 
-/** Published future cumulative values are authoritative; differences are daily increments. */
-export function budgetDayAmounts(forecast: CategoryForecast, day: number) {
+/** Read both daily amounts and cumulative amounts from the same published calendar. */
+export function budgetDayAmounts(forecast: ForecastChartData, day: number) {
+  const point = forecast.dailyPoints[day - 1]
   const projected = day > forecast.observed
-  const index = day - forecast.observed - 1
-  const cumulative = projected
-    ? forecast.projectedSeries[index]
-    : forecast.actual[day - 1]?.cumulative
-  const previous =
-    index === 0 ? forecast.actual.at(-1)?.cumulative : forecast.projectedSeries[index - 1]
-  const daily = projected
-    ? cumulative != null && previous != null
-      ? cumulative - previous
-      : null
-    : forecast.actual[day - 1]?.amount
-  return { projected, cumulative, daily }
+  return {
+    projected,
+    cumulative: projected ? point?.forecast_cumulative_spend : point?.actual_cumulative_spend,
+    daily: projected ? point?.forecast_spend : point?.actual_spend,
+  }
 }
 
 /** Same preview lifecycle as ChatNavigationRail: cold delay, warm re-entry, stable anchor switching. */
 export function useBudgetDayPreview() {
   const id = useId()
-  const [preview, setPreview] = useState<{ day: number; anchor: HTMLElement } | null>(null)
+  const [preview, setPreview] = useState<{
+    day: number
+    anchor: HTMLElement
+  } | null>(null)
   const [open, setOpen] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const warmUntil = useRef(0)
@@ -88,7 +85,7 @@ export function BudgetDayPreview({
 }: {
   hover: ReturnType<typeof useBudgetDayPreview>
   plan: BudgetPlanResponse
-  forecast: CategoryForecast
+  forecast: ForecastChartData
 }) {
   if (!hover.open || !hover.preview) return null
   const { day, anchor } = hover.preview

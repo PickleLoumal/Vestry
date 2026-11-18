@@ -1,5 +1,8 @@
+import {
+  StatementPaymentProgress,
+  statementPaymentProgress,
+} from '@/components/accounts/StatementPaymentProgress'
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
-import { StatementPaymentProgress, statementPaymentProgress } from '@/components/accounts/StatementPaymentProgress'
 import type { BudgetPlanCategoryItem, BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import { currencyMinorUnits } from '@/shared/currencyMoney'
 import {
@@ -12,7 +15,7 @@ import {
   useState,
 } from 'react'
 import { Curve } from 'recharts'
-import { type CategoryForecast, budgetDayDate } from './categoryForecast'
+import { type ForecastChartData, budgetDayDate } from './forecastChartData'
 import '@/components/ui/anchored-preview.css'
 import './budget-forecast-progress.css'
 
@@ -95,7 +98,9 @@ function ProgressTooltip({
               <MoneyParts
                 amount={amount}
                 currency={currency}
-                options={{ maximumFractionDigits: currencyMinorUnits(currency) }}
+                options={{
+                  maximumFractionDigits: currencyMinorUnits(currency),
+                }}
               />
             </span>
           </>
@@ -140,11 +145,11 @@ export function BudgetForecastProgressChart({
     'category_id' | 'category_name' | 'allocated_amount' | 'spent' | 'allocation_stats'
   >
   forecast: Pick<
-    CategoryForecast,
+    ForecastChartData,
     | 'state'
     | 'actual'
     | 'observed'
-    | 'projectedSeries'
+    | 'projectedPoints'
     | 'days'
     | 'hasBudget'
     | 'exhaustionDay'
@@ -172,7 +177,10 @@ export function BudgetForecastProgressChart({
   const [width, setWidth] = useState(325)
   const [visiblePercentiles, setVisiblePercentiles] = useState<Percentile[]>([])
   const scope = `${plan.period_start}:${category.category_id}:${plan.as_of_date}`
-  const [hover, setHover] = useState<{ scope: string; point: ActivePoint } | null>(null)
+  const [hover, setHover] = useState<{
+    scope: string
+    point: ActivePoint
+  } | null>(null)
   if (hover && hover.scope !== scope) setHover(null)
   const active = hover?.scope === scope ? hover.point : null
   const setActive = (point: ActivePoint | null) => setHover(point ? { scope, point } : null)
@@ -205,7 +213,7 @@ export function BudgetForecastProgressChart({
     (point): point is { label: Percentile; amount: number } =>
       point.amount != null && visiblePercentiles.includes(point.label)
   )
-  const projected = !payments && forecast.state === 'current' ? forecast.projectedSeries : []
+  const projected = !payments && forecast.state === 'current' ? forecast.projectedPoints : []
   const referenceAmounts =
     referenceSeries?.balances.filter((amount): amount is number => amount != null) ?? []
   const domainMin = Math.min(
@@ -213,7 +221,7 @@ export function BudgetForecastProgressChart({
     category.allocated_amount,
     ...referenceAmounts,
     ...actual.map((point) => point.cumulative),
-    ...projected,
+    ...projected.map((point) => point.amount),
     ...(payments?.cumulative ?? []),
     ...percentileLines.map((point) => point.amount)
   )
@@ -221,7 +229,7 @@ export function BudgetForecastProgressChart({
     category.allocated_amount,
     ...referenceAmounts,
     ...actual.map((point) => point.cumulative),
-    ...projected,
+    ...projected.map((point) => point.amount),
     ...(payments?.cumulative ?? []),
     ...percentileLines.map((point) => point.amount),
     1
@@ -275,7 +283,10 @@ export function BudgetForecastProgressChart({
     last && projected.length
       ? [
           { x: x(last.day), y: y(last.cumulative) },
-          { x: x(forecast.days), y: y(projected[projected.length - 1]) },
+          ...projected.map((point) => ({
+            x: x(point.day),
+            y: y(point.amount),
+          })),
         ]
       : []
   const average = dailyAverage != null && Number.isFinite(dailyAverage) ? dailyAverage : null
@@ -321,12 +332,11 @@ export function BudgetForecastProgressChart({
   // A day's label must not depend on whether the pointer hit its milestone,
   // its bar, or keyboard focus selected it. Keep exhaustion's explicit label.
   const activeMarker =
-    active?.marker ??
-    (forecast.state === 'current' && activeDay === todayDay ? 'today' : undefined)
+    active?.marker ?? (forecast.state === 'current' && activeDay === todayDay ? 'today' : undefined)
   const activeActual = activeDay == null ? null : actual[activeDay - 1]
   const activeProjected =
     activeDay != null && activeDay > forecast.observed
-      ? (projected[activeDay - forecast.observed - 1] ?? null)
+      ? (projected.find((point) => point.day === activeDay)?.amount ?? null)
       : null
   const referenceAmount = forecast.hasBudget
     ? referenceSeries && activeDay != null
@@ -417,7 +427,9 @@ export function BudgetForecastProgressChart({
               <MoneyParts
                 amount={values[series]}
                 currency={plan.currency}
-                options={{ maximumFractionDigits: currencyMinorUnits(plan.currency) }}
+                options={{
+                  maximumFractionDigits: currencyMinorUnits(plan.currency),
+                }}
               />
             )}
             {payments && series === 'projected' && (
@@ -834,7 +846,9 @@ export function BudgetForecastProgressChart({
                     <MoneyParts
                       amount={point.amount}
                       currency={plan.currency}
-                      options={{ maximumFractionDigits: currencyMinorUnits(plan.currency) }}
+                      options={{
+                        maximumFractionDigits: currencyMinorUnits(plan.currency),
+                      }}
                     />
                   )}
                 </span>

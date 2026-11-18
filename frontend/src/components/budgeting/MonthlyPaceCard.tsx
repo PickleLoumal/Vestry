@@ -6,7 +6,7 @@ import { OverviewSectionTitle } from '@/components/ui/OverviewSectionTitle'
 import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from '@/components/ui/overviewCardSurface'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
-import type { BudgetHealth, BudgetPlanPace, BudgetPlanResponse } from '@/shared/api/budgetPlan'
+import type { BudgetForecast, BudgetHealth, BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
@@ -39,39 +39,37 @@ function formatShortDate(dateValue: string): string {
   }).format(new Date(`${dateValue}T00:00:00`))
 }
 
-function clampPercent(value: number): number {
-  if (!Number.isFinite(value)) return 0
-  return Math.min(100, Math.max(0, value))
+function formatOneDecimalPercent(value: number | null): string {
+  return value == null ? '—' : `${Math.abs(value).toFixed(1)}%`
 }
 
-function formatOneDecimalPercent(value: number): string {
-  if (!Number.isFinite(value)) return '0.0%'
-  return `${Math.abs(value).toFixed(1)}%`
-}
-
-function getPaceStatusLabel(pace: BudgetPlanPace): string {
-  if (pace.status === 'past') return 'Period complete'
-  if (pace.status === 'future') return 'Planned month'
-  if (pace.status === 'no_budget') return 'No budget set'
-  if (pace.status === 'on_pace') return 'On pace'
+function getPaceStatusLabel(pace: BudgetForecast): string {
+  if (pace.pace_status === 'past') return 'Period complete'
+  if (pace.pace_status === 'future') return 'Planned month'
+  if (pace.pace_status === 'no_budget') return 'No budget set'
+  if (pace.pace_status === 'on_pace') return 'On pace'
   return 'On pace'
 }
 
-function getPaceDeltaLabel(pace: BudgetPlanPace): string | null {
-  if (pace.status === 'reserve') return `${formatOneDecimalPercent(pace.delta_pct)} under pace`
-  if (pace.status === 'deficit') return `${formatOneDecimalPercent(pace.delta_pct)} over pace`
+function getPaceDeltaLabel(pace: BudgetForecast): string | null {
+  if (pace.pace_status === 'reserve') return `${formatOneDecimalPercent(pace.delta_pct)} under pace`
+  if (pace.pace_status === 'deficit') return `${formatOneDecimalPercent(pace.delta_pct)} over pace`
   return null
 }
 
-function getPaceOutcomeLabel(pace: BudgetPlanPace): string | null {
-  if (pace.status === 'past' || pace.status === 'future' || pace.status === 'no_budget') {
+function getPaceOutcomeLabel(pace: BudgetForecast): string | null {
+  if (
+    pace.pace_status === 'past' ||
+    pace.pace_status === 'future' ||
+    pace.pace_status === 'no_budget'
+  ) {
     return null
   }
-  if (pace.eta_status === 'runs_out_before_month_end' && pace.eta_date) {
-    return `Runs out around ${formatShortDate(pace.eta_date)}`
+  if (pace.eta_status === 'runs_out_before_month_end' && pace.exhaustion_date) {
+    return `Runs out around ${formatShortDate(pace.exhaustion_date)}`
   }
   if (pace.eta_status === 'already_over_budget') return 'Already over budget'
-  if (pace.eta_status === 'available_after_first_elapsed_day') {
+  if (pace.eta_status === 'unavailable') {
     return 'ETA pending'
   }
   return 'Lasts through month end'
@@ -83,10 +81,10 @@ function PacePositionValue({
   pace,
   currency,
 }: {
-  pace: BudgetPlanPace
+  pace: BudgetForecast
   currency: string
 }) {
-  if (pace.status === 'reserve') {
+  if (pace.pace_status === 'reserve' && pace.reserve_amount != null) {
     return (
       <span className="inline-flex flex-wrap items-baseline gap-x-1">
         <MoneyParts amount={pace.reserve_amount} currency={currency} options={PACE_MONEY_OPTS} />
@@ -94,7 +92,7 @@ function PacePositionValue({
       </span>
     )
   }
-  if (pace.status === 'deficit') {
+  if (pace.pace_status === 'deficit' && pace.deficit_amount != null) {
     return (
       <span className="inline-flex flex-wrap items-baseline gap-x-1">
         <MoneyParts amount={pace.deficit_amount} currency={currency} options={PACE_MONEY_OPTS} />
@@ -150,7 +148,9 @@ function PaceStripMarkerHotspot({
         'absolute z-10 -translate-x-1/2',
         rulerLeft == null ? 'top-1/2 -translate-y-1/2' : 'bottom-0'
       )}
-      style={{ left: rulerLeft == null ? tickCenterLeftPx(tickIndex) : rulerLeft }}
+      style={{
+        left: rulerLeft == null ? tickCenterLeftPx(tickIndex) : rulerLeft,
+      }}
     >
       <Tooltip>
         <TooltipTrigger asChild>
@@ -434,19 +434,6 @@ export function BudgetPaceTickStrip({
   )
 }
 
-function getProjectedMarkerRatio(pace: BudgetPlanPace, totalAmount: number): number | null {
-  if (
-    pace.projected_month_end_amount == null ||
-    pace.status === 'past' ||
-    pace.status === 'future' ||
-    pace.status === 'no_budget' ||
-    !(totalAmount > 0)
-  ) {
-    return null
-  }
-  return pace.projected_month_end_amount / totalAmount
-}
-
 export function MonthlyPaceCard({
   plan,
   className,
@@ -456,13 +443,13 @@ export function MonthlyPaceCard({
   className?: string
   insight?: ReactNode
 }) {
-  const pace = plan.pace
-  const actualPct = Number.isFinite(pace.actual_pct) ? Math.max(0, pace.actual_pct) : 0
-  const expectedPct = clampPercent(pace.expected_pct)
+  const pace = plan.forecast
+  const actualRatio = pace.actual_ratio ?? 0
+  const expectedRatio = pace.expected_ratio ?? 0
   const deltaLabel = getPaceDeltaLabel(pace)
   const criticalRisk = isBudgetCritical(pace.health)
-  const projectedMarkerRatio = getProjectedMarkerRatio(pace, plan.total_amount)
-  const overBudgetAmount = plan.total_amount > 0 ? Math.max(0, plan.spent - plan.total_amount) : 0
+  const projectedMarkerRatio = pace.projected_ratio
+  const overBudgetAmount = pace.overspend_amount ?? 0
 
   return (
     <section
@@ -500,8 +487,8 @@ export function MonthlyPaceCard({
               <p
                 className={cn(
                   'mb-1 text-sm leading-tight',
-                  pace.status === 'reserve' && 'text-emerald-ink',
-                  pace.status === 'deficit' && 'text-red-ink'
+                  pace.pace_status === 'reserve' && 'text-emerald-ink',
+                  pace.pace_status === 'deficit' && 'text-red-ink'
                 )}
               >
                 {deltaLabel}
@@ -512,8 +499,8 @@ export function MonthlyPaceCard({
           <BudgetPaceTickStrip
             appearance="ruler"
             health={pace.health}
-            ratio={actualPct / 100}
-            paceMarkerRatio={expectedPct / 100}
+            ratio={actualRatio}
+            paceMarkerRatio={expectedRatio}
             projectedMarkerRatio={projectedMarkerRatio}
             paceMarkerAmount={pace.expected_amount}
             projectedMarkerAmount={pace.projected_month_end_amount}
@@ -525,7 +512,11 @@ export function MonthlyPaceCard({
           <div className="mt-3 min-w-0">
             <dl className="budget-progress-legend budget-pace-legend min-w-0 text-muted-foreground">
               {[
-                { label: 'Spent', amount: plan.spent, color: getBudgetHealthColor(pace.health) },
+                {
+                  label: 'Spent',
+                  amount: plan.spent,
+                  color: getBudgetHealthColor(pace.health),
+                },
                 {
                   label: 'Expected',
                   amount: pace.expected_amount,
@@ -577,19 +568,19 @@ export function MonthlyPaceCard({
   )
 }
 
-function pacePositionClassName(status: BudgetPlanPace['status']): string {
+function pacePositionClassName(status: BudgetForecast['pace_status']): string {
   if (status === 'reserve') return 'text-emerald-ink'
   if (status === 'deficit') return 'text-red-ink'
   return 'text-muted-foreground'
 }
 
-function paceTrendArrow(status: BudgetPlanPace['status']): string | null {
+function paceTrendArrow(status: BudgetForecast['pace_status']): string | null {
   if (status === 'reserve') return '↑'
   if (status === 'deficit') return '↓'
   return null
 }
 
-function isInlinePositionStatus(status: BudgetPlanPace['status']): boolean {
+function isInlinePositionStatus(status: BudgetForecast['pace_status']): boolean {
   return status === 'reserve' || status === 'deficit'
 }
 
@@ -598,17 +589,17 @@ function MonthlyPaceCompactHeadline({
   currency,
   deltaLabel,
 }: {
-  pace: BudgetPlanPace
+  pace: BudgetForecast
   currency: string
   deltaLabel: string | null
 }) {
-  const inlinePosition = isInlinePositionStatus(pace.status)
-  const trendArrow = paceTrendArrow(pace.status)
-  const positionClassName = pacePositionClassName(pace.status)
+  const inlinePosition = isInlinePositionStatus(pace.pace_status)
+  const trendArrow = paceTrendArrow(pace.pace_status)
+  const positionClassName = pacePositionClassName(pace.pace_status)
   const positionAmount =
-    pace.status === 'reserve'
+    pace.pace_status === 'reserve'
       ? pace.reserve_amount
-      : pace.status === 'deficit'
+      : pace.pace_status === 'deficit'
         ? pace.deficit_amount
         : null
 
@@ -643,12 +634,12 @@ function MonthlyPaceCompactBottomMeta({
   outcomeLabel,
   projectedAmount,
 }: {
-  pace: BudgetPlanPace
+  pace: BudgetForecast
   currency: string
   outcomeLabel: string | null
   projectedAmount: number | null
 }) {
-  const inlinePosition = isInlinePositionStatus(pace.status)
+  const inlinePosition = isInlinePositionStatus(pace.pace_status)
   const showBottomMeta = !inlinePosition || Boolean(outcomeLabel) || projectedAmount != null
 
   if (!showBottomMeta) return null
@@ -661,7 +652,7 @@ function MonthlyPaceCompactBottomMeta({
       )}
     >
       {!inlinePosition ? (
-        <span className={cn('tabular-nums', pacePositionClassName(pace.status))}>
+        <span className={cn('tabular-nums', pacePositionClassName(pace.pace_status))}>
           <PacePositionValue pace={pace} currency={currency} />
         </span>
       ) : null}
@@ -732,8 +723,8 @@ export function MonthlyPaceCompactCard({
   className?: string
   showForecastMeta?: boolean
 }) {
-  const pace = plan.pace
-  const isNoBudget = pace.status === 'no_budget' || !(plan.total_amount > 0)
+  const pace = plan.forecast
+  const isNoBudget = pace.pace_status === 'no_budget' || !(plan.total_amount > 0)
 
   if (isNoBudget) {
     return (
@@ -745,16 +736,16 @@ export function MonthlyPaceCompactCard({
     )
   }
 
-  const actualPct = clampPercent(pace.actual_pct)
-  const expectedPct = clampPercent(pace.expected_pct)
+  const actualRatio = pace.actual_ratio ?? 0
+  const expectedRatio = pace.expected_ratio ?? 0
   const deltaLabel = getPaceDeltaLabel(pace)
   const outcomeLabel = showForecastMeta ? getPaceOutcomeLabel(pace) : null
   const projectedAmount =
     showForecastMeta &&
     pace.projected_month_end_amount != null &&
-    pace.status !== 'past' &&
-    pace.status !== 'future' &&
-    pace.status !== 'no_budget'
+    pace.pace_status !== 'past' &&
+    pace.pace_status !== 'future' &&
+    pace.pace_status !== 'no_budget'
       ? pace.projected_month_end_amount
       : null
   const criticalRisk = isBudgetCritical(pace.health)
@@ -771,13 +762,9 @@ export function MonthlyPaceCompactCard({
         <MonthlyPaceCompactHeadline pace={pace} currency={plan.currency} deltaLabel={deltaLabel} />
 
         <BudgetPaceTickStrip
-          ratio={actualPct / 100}
-          paceMarkerRatio={expectedPct / 100}
-          projectedMarkerRatio={
-            projectedAmount != null && plan.total_amount > 0
-              ? projectedAmount / plan.total_amount
-              : null
-          }
+          ratio={actualRatio}
+          paceMarkerRatio={expectedRatio}
+          projectedMarkerRatio={projectedAmount != null ? pace.projected_ratio : null}
           paceMarkerAmount={pace.expected_amount}
           projectedMarkerAmount={projectedAmount}
           currency={plan.currency}

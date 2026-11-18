@@ -1,21 +1,27 @@
 import type { Notification } from '@/shared/api/generated/model'
+import { forecastFixture } from '@/test/fixtures/forecast'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, expect, it, vi } from 'vitest'
 import BudgetNotificationDetails, { budgetNotificationTarget } from './BudgetNotificationDetails'
-
 const { usePlan } = vi.hoisted(() => ({ usePlan: vi.fn() }))
 vi.mock('@/features/categories/hooks', () => ({
   useCategories: () => ({
-    data: { items: [{ id: 'phone', name: 'Phone', color: '#123456', is_leaf: true }] },
+    data: {
+      items: [{ id: 'phone', name: 'Phone', color: '#123456', is_leaf: true }],
+    },
   }),
 }))
 vi.mock('@/shared/api/budgetPlan', () => ({ useBudgetPlan: usePlan }))
-vi.mock('@/hooks/useProfileTimezone', () => ({ useProfileTimezone: () => 'Asia/Hong_Kong' }))
+vi.mock('@/hooks/useProfileTimezone', () => ({
+  useProfileTimezone: () => 'Asia/Hong_Kong',
+}))
 vi.mock('@/components/budgeting/CategoryBudgetForecast', () => ({
-  CategoryBudgetForecast: ({ focusedCategoryId }: { focusedCategoryId: string }) => (
-    <div>Category {focusedCategoryId}</div>
-  ),
+  CategoryBudgetForecast: ({
+    focusedCategoryId,
+  }: {
+    focusedCategoryId: string
+  }) => <div>Category {focusedCategoryId}</div>,
 }))
 vi.mock('@/components/budgeting/MonthlyPaceCard', () => ({
   MonthlyPaceCard: () => <div>Monthly pace</div>,
@@ -23,7 +29,6 @@ vi.mock('@/components/budgeting/MonthlyPaceCard', () => ({
 vi.mock('@/components/budgeting/BudgetScopeTable', () => ({
   BudgetScopeTable: () => <div>Tag budget</div>,
 }))
-
 const item = {
   id: 1,
   category: 'budget',
@@ -51,13 +56,13 @@ const show = (notification = item) =>
       <BudgetNotificationDetails item={notification} />
     </MemoryRouter>
   )
-
 it('shows the category name and its saved color without the budget suffix', () => {
   show()
   const title = screen.getByRole('heading', { level: 1, name: 'Phone' })
-  expect(title.querySelector('[data-category-marker]')).toHaveStyle({ backgroundColor: '#123456' })
+  expect(title.querySelector('[data-category-marker]')).toHaveStyle({
+    backgroundColor: '#123456',
+  })
 })
-
 it('loads the notification month and exact category, rather than the first category', () => {
   show()
   expect(usePlan).toHaveBeenCalledWith(
@@ -90,7 +95,6 @@ it('parses monthly and tag identities, including colons in tag names', () => {
   )
   expect(budgetNotificationTarget('budget:ledger-1:2026-13:100')).toBeNull()
 })
-
 it.each([
   ['on_track', 50, 'On track'],
   ['at_risk', 90, 'At risk'],
@@ -104,7 +108,9 @@ it.each([
           category_id: 'phone',
           allocated_amount: 100,
           spent,
-          forecast: { pace: { health: status } },
+          forecast: forecastFixture({
+            health: status,
+          }),
         },
       ],
     },
