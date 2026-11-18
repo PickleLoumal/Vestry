@@ -26,8 +26,8 @@ import type { TransactionSummaryResponse } from '@/shared/api/generated/model/tr
 import {
   type QueryClient,
   type QueryFilters,
-  keepPreviousData,
   infiniteQueryOptions,
+  keepPreviousData,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -110,8 +110,11 @@ export const transactionKeys = {
     tagOperator?: TransactionFilterOperator
     categoryOperator?: TransactionFilterOperator
   }) => [...transactionKeys.all, 'summary', params] as const,
-  categoryBreakdown: (params: { startDate?: string; endDate?: string; tag?: string }) =>
-    [...transactionKeys.all, 'categoryBreakdown', params] as const,
+  categoryBreakdown: (params: {
+    startDate?: string
+    endDate?: string
+    tag?: string
+  }) => [...transactionKeys.all, 'categoryBreakdown', params] as const,
   accounts: ['accounts', 'transactionOptions'] as const,
 }
 
@@ -145,6 +148,7 @@ export async function invalidateLedgerDerivedQueries(
       queryKey: getReadUpcomingPaymentsLedgersUpcomingPaymentsGetQueryKey(),
     }),
     refresh({ queryKey: ['/budgets/plan'] }),
+    refresh({ queryKey: ['/budgets/forecast'] }),
     refresh({ queryKey: ['/budgets/comparison'] }),
     refresh({
       predicate: (query) => {
@@ -312,7 +316,9 @@ export function useTransactionsList(params: TransactionsListQueryParams = {}) {
     enabled: params.enabled ?? true,
     // Never show the previous account's rows when switching account-scoped reads.
     placeholderData:
-      params.accountId || params.subscriptionId || params.installmentId ? undefined : keepPreviousData,
+      params.accountId || params.subscriptionId || params.installmentId
+        ? undefined
+        : keepPreviousData,
   })
 }
 
@@ -324,7 +330,9 @@ export function transactionsInfiniteListQueryOptions(
     queryKey: [...transactionKeys.list(params), 'infinite'],
     initialPageParam: 1,
     queryFn: ({ pageParam, signal }) =>
-      transactionsListQueryOptions({ ...params, page: pageParam }).queryFn({ signal }),
+      transactionsListQueryOptions({ ...params, page: pageParam }).queryFn({
+        signal,
+      }),
     getNextPageParam: (lastPage) =>
       lastPage.transactions.length > 0 && lastPage.page * lastPage.limit < lastPage.total
         ? lastPage.page + 1
@@ -741,7 +749,10 @@ export async function undoUpdatedTransaction(
   const patch = Object.fromEntries(changedFields.map((field) => [field, before[field]]))
   const response = await customFetch<TransactionCreateResponse>(
     `/transactions/${encodeURIComponent(transactionId)}`,
-    { method: 'PUT', body: { ...patch, expected_journal_entry_id: journalEntryId } }
+    {
+      method: 'PUT',
+      body: { ...patch, expected_journal_entry_id: journalEntryId },
+    }
   )
   if (!response.success) throw new Error(response.message || 'Could not undo transaction update')
 }

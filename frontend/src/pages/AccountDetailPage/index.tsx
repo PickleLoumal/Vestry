@@ -1023,14 +1023,7 @@ export function AccountDetailPage() {
                 currency={account.currency_code}
               />
 
-              {detailView === 'overview' && (
-                <AccountSpendingForecast
-                  account={account}
-                  transactions={accountTransactions}
-                  statements={statements}
-                  loading={transactionsLoading || (isCreditCard && statementsLoading)}
-                />
-              )}
+              {detailView === 'overview' && <AccountSpendingForecast account={account} />}
               <div className="flex flex-col">
                 {isSystemAccount && account.type === 'asset' ? (
                   <div className="mb-4 max-w-sm">
