@@ -25,7 +25,6 @@ Stdout protocol (consumed by the Electron main process):
 from __future__ import annotations
 
 import argparse
-import atexit
 import base64
 import hmac
 import os
@@ -34,6 +33,7 @@ import signal
 import sys
 import threading
 import time
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -374,6 +374,22 @@ def create_desktop_app():
 
 
 def main(argv: list[str] | None = None) -> int:
+    from vestry.desktop.lifecycle import admission
+
+    with ExitStack() as owners:
+        if os.environ.get("VESTRY_DESKTOP_LIFECYCLE") == "1":
+            # Before Uvicorn takes signal ownership, finish the current database
+            # operation and unwind normally, including migration rollback.
+            previous = signal.signal(
+                signal.SIGTERM, lambda *_: admission.begin_shutdown()
+            )
+            owners.callback(signal.signal, signal.SIGTERM, previous)
+        return _run(argv, owners)
+
+
+def _run(argv: list[str] | None, owners: ExitStack) -> int:
+    from vestry.desktop.lifecycle import admission
+
     startup_started_at = time.monotonic()
     os.environ[_STARTUP_MONOTONIC_ENV] = str(startup_started_at)
     args = parse_args(argv)
@@ -390,15 +406,28 @@ def main(argv: list[str] | None = None) -> int:
     runtime: Any = None
     existing_installation = (home / "pgdata" / "PG_VERSION").exists()
 
+    if admission.draining:
+        return 0
     if not args.no_embedded_pg:
         try:
             postgres = EmbeddedPostgres(home, preferred_port=args.pg_port)
+
+            def stop_postgres():
+                remaining = (
+                    max(0.1, admission.deadline - time.monotonic())
+                    if admission.deadline
+                    else 5.0
+                )
+                postgres.stop(timeout_seconds=remaining, force=False)
+
+            owners.callback(stop_postgres)
             runtime = postgres.ensure_running()
         except EmbeddedPostgresError as exc:
             _capture_exception(exc, stage="postgres")
             print(f"VESTRY_DESKTOP_FATAL stage=postgres error={exc}", flush=True)
             return 1
-        atexit.register(postgres.stop)
+        if admission.draining:
+            return 0
 
         postgres.ensure_database(runtime, LEDGER_DB_NAME)
         postgres.ensure_database(runtime, RUNTIME_DB_NAME)
@@ -446,6 +475,9 @@ def main(argv: list[str] | None = None) -> int:
 
     _export_environment(home, ledger_dsn, runtime_dsn)
 
+    if admission.draining:
+        return 0
+
     snapshot: Path | None = None
     migration_inspection = None
     if postgres is not None:
@@ -476,6 +508,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"VESTRY_DESKTOP_FATAL stage=backup error={exc}", flush=True)
             return 1
 
+    if admission.draining:
+        return 0
+
     try:
         if migration_inspection is None or not migration_inspection.ledger_current:
             _run_migrations_with_rollback(
@@ -490,6 +525,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"VESTRY_DESKTOP_FATAL stage=migrations error={exc}", flush=True)
         return 1
     _announce_startup_stage("migrations_complete", started_at=startup_started_at)
+
+    if admission.draining:
+        return 0
 
     # Environment is final — safe to materialize Settings now.
     import uvicorn
@@ -541,19 +579,9 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         if config.uds:
             Path(config.uds).unlink(missing_ok=True)
-        if postgres is not None:
-            from vestry.desktop.lifecycle import admission
-
-            remaining = (
-                max(0.1, admission.deadline - time.monotonic())
-                if admission.deadline
-                else 5.0
-            )
-            atexit.unregister(postgres.stop)
-            postgres.stop(timeout_seconds=remaining, force=False)
-    from vestry.desktop.lifecycle import admission
-
-    if admission.shutdown_failed or (not config.should_reload and not server.started):
+    if admission.shutdown_failed or (
+        not config.should_reload and not server.started
+    ):
         return 1
     return 0
 
