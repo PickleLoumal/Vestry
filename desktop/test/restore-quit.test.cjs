@@ -26,8 +26,8 @@ while True: time.sleep(.01)
     { onStateChange() {}, onLog() {} }, path.join(dir, 'backend.log'), port, false)
   const lifecycle = new RuntimeLifecycle({
     check() { if (manager.isDataOperationActive()) throw new Error('Data operation active') },
-    prepare: async () => {}, stop: ms => manager.stopGracefully(ms),
-    forceStop: () => manager.stop(500), recover: async () => {}, warning() {},
+    stop: ms => manager.stopGracefully(ms),
+    forceStop: () => manager.stop(500),
   }, 2000)
   let releaseHelper
   let helperStarted = false
@@ -46,14 +46,14 @@ while True: time.sleep(.01)
       .then(() => null, error => error)
     for (let attempt = 0; attempt < 100 && !helperStarted; attempt++) await delay(10)
     assert.equal(helperStarted, true)
-    await assert.rejects(lifecycle.shutdown('quit'), /Data operation active/)
+    await assert.rejects(lifecycle.shutdown(), /Data operation active/)
     await assert.rejects(lifecycle.forceStop(), /Data operation active/)
     releaseHelper()
     for (let attempt = 0; attempt < 100 && stage !== 'restarting'; attempt++) await delay(10)
     assert.equal(stage, 'restarting')
     assert.equal(manager.isDataOperationActive(), false)
     assert.equal(manager.getStatus().state, 'starting')
-    await lifecycle.shutdown('quit')
+    await lifecycle.shutdown()
     assert.equal(lifecycle.phase, 'stopped')
     assert.ok(await restoring instanceof Error)
     assert.equal(manager.readyResolvers.length, 0)

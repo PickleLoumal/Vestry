@@ -1,6 +1,5 @@
 """Isolated real Uvicorn + PostgreSQL shutdown, without user data or Electron UI."""
 
-import json
 import os
 import signal
 import socket
@@ -8,7 +7,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from urllib.request import Request, urlopen
+from urllib.request import urlopen
 
 import pytest
 
@@ -75,7 +74,7 @@ class ProbeServer(DesktopServer):
         await super().startup(sockets)
         record('ready')
 try:
-    ProbeServer(uvicorn.Config(RuntimeAdmissionMiddleware(app, token='probe-token'),
+    ProbeServer(uvicorn.Config(RuntimeAdmissionMiddleware(app),
         host='127.0.0.1', port=int(os.environ['QUIT_PROBE_PORT']),
         timeout_graceful_shutdown=0.1, log_level='error')).run()
 finally:
@@ -109,17 +108,6 @@ finally:
         assert order.exists() and "ready" in order.read_text()
         busy = urlopen(f"http://127.0.0.1:{port}/busy", timeout=3)
         assert busy.read(5) == b"begin"
-        request = Request(
-            f"http://127.0.0.1:{port}/_desktop/lifecycle/shutdown",
-            method="POST",
-            headers={
-                "X-Vestry-Startup-Token": "probe-token",
-                "X-Vestry-Deadline-Ms": "5000",
-            },
-        )
-        with urlopen(request, timeout=1) as response:
-            assert response.status == 200
-            assert json.load(response) == {"stopping": True}
         started = time.monotonic()
         child.send_signal(signal.SIGTERM)
         assert child.wait(timeout=7) == 0, (tmp_path / "stderr").read_text()

@@ -1314,45 +1314,16 @@ async function boot(): Promise<void> {
     process.platform === 'win32' ? undefined : path.join(dataHome, 'backend.sock')
   )
 
-  // Refuse to restart a runtime from a bundle replaced during native handoff.
-  const bundleFile = app.isPackaged ? path.join(process.resourcesPath, 'app.asar') : __filename
-  const bundleIdentity = () => {
-    const stat = fs.statSync(bundleFile)
-    return `${stat.ino}:${stat.size}:${stat.mtimeMs}`
-  }
-  const originalBundle = bundleIdentity()
+  const startup = new AbortController()
   runtimeLifecycle = new RuntimeLifecycle({
     check: () => {
       if (sidecar!.isDataOperationActive()) throw new Error('A data operation is still running. Wait for it to finish before quitting.')
     },
-    prepare: async remainingMs => {
-      // Only notify our own ready API. A crashed or unavailable backend cannot
-      // veto shutting down its owned process/session.
-      if (!sidecar!.isProcessOwner() || sidecar!.getStatus().state !== 'ready') return
-      const response = await fetch(`http://127.0.0.1:${sidecar!.getStatus().apiPort}/_desktop/lifecycle/shutdown`, {
-        method: 'POST', headers: { 'X-Vestry-Startup-Token': desktopStartupToken,
-          'X-Vestry-Deadline-Ms': String(Math.floor(remainingMs)) },
-        signal: AbortSignal.timeout(Math.max(1, Math.min(2000, Math.floor(remainingMs)))),
-      })
-      void response.body?.cancel().catch(() => {})
-      if (!response.ok) throw new Error(`Runtime shutdown notification failed: ${response.status}`)
+    stop: remainingMs => {
+      startup.abort()
+      return sidecar!.stopGracefully(remainingMs)
     },
-    stop: remainingMs => sidecar!.stopGracefully(remainingMs),
     forceStop: () => sidecar!.stop(3000),
-    warning: error => {
-      console.warn('[vestry] shutdown notification failed; stopping owned runtime', error)
-      Sentry?.captureException(error, { tags: { stage: 'desktop_shutdown_notification' } })
-    },
-    recover: async remainingMs => {
-      // Update recovery alone needs the original bundle. Ordinary Quit never
-      // restarts Python and must remain usable after an application replacement.
-      if (bundleIdentity() !== originalBundle) throw new Error('The application bundle changed. Quit Vestry and open it again to use the installed version.')
-      const deadline = performance.now() + remainingMs
-      await sidecar!.recoverAfterExit(sidecarEnvironment(), remainingMs)
-      const status = sidecar!.getStatus()
-      if (!status.apiPort) throw new Error('Recovered backend has no API port')
-      await waitForHealth(`http://127.0.0.1:${status.apiPort}/ready`, Math.max(1, deadline - performance.now()))
-    },
   })
   if (app.isPackaged) unbindQuitLifecycle = bindQuitLifecycle(app, runtimeLifecycle, async error => {
     Sentry?.captureException(error, { tags: { stage: 'desktop_shutdown' } })
@@ -1382,11 +1353,13 @@ async function boot(): Promise<void> {
   })
 
   if (process.env.VESTRY_STARTUP_TRACE === '1') console.info('VESTRY_STARTUP_TRACE ' + JSON.stringify({ phase: 'backend_begin', main_ms: performance.now() - launchStartedAt }))
-  await sidecar.ensureReady(sidecarEnvironment())
+  await sidecar.ensureReady(sidecarEnvironment(), startup.signal)
+  startup.signal.throwIfAborted()
   if (process.platform !== 'win32') rendererServer = await startRendererServer({
     port: sidecar.preferredApiPort(), socketPath: path.join(dataHome, 'backend.sock'),
     staticRoot: runtimePaths.staticDir, startupToken: desktopStartupToken,
   })
+  startup.signal.throwIfAborted()
   if (process.env.VESTRY_STARTUP_TRACE === '1') {
     const starts = new Map<number, number>()
     session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
@@ -1456,6 +1429,8 @@ function captureSidecarFailure(error: unknown, stage: string, previousState?: st
 }
 
 function handleDesktopBootFailure(error: unknown): void {
+  // Quit owns the child even if its pending READY or renderer load now rejects.
+  if (runtimeIsStopping()) return
   const message = error instanceof Error ? error.message : String(error)
   // A failed transition has already been reported by its state owner.
   if (sidecar?.getStatus().state !== 'failed') captureSidecarFailure(error, 'desktop_boot')

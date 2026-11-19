@@ -8,18 +8,8 @@ import pytest
 from vestry.desktop.lifecycle import RuntimeAdmission, RuntimeAdmissionMiddleware
 
 
-def scope(
-    path="/_desktop/lifecycle/shutdown", token="secret", method="POST", budget="25000"
-):
-    return {
-        "type": "http",
-        "path": path,
-        "method": method,
-        "headers": [
-            (b"x-vestry-startup-token", token.encode()),
-            (b"x-vestry-deadline-ms", budget.encode()),
-        ],
-    }
+def scope(path="/transactions"):
+    return {"type": "http", "path": path, "method": "GET", "headers": []}
 
 
 async def invoke(middleware, request=None):
@@ -41,38 +31,27 @@ async def ordinary_app(_scope, _receive, send):
 
 
 @pytest.mark.asyncio
-async def test_authenticated_shutdown_does_not_wait_for_global_idle():
+async def test_signal_closes_admission_without_waiting_for_global_idle():
     gate = RuntimeAdmission()
-    middleware = RuntimeAdmissionMiddleware(ordinary_app, token="secret", gate=gate)
-    assert await invoke(middleware, scope(token="wrong")) == 403
-    assert await invoke(middleware, scope(method="GET")) == 405
+    middleware = RuntimeAdmissionMiddleware(ordinary_app, gate=gate)
     assert not gate.draining
     with gate.background_activity() as admitted:
         assert admitted
-        assert await invoke(middleware) == 200
+        gate.begin_shutdown()
     assert gate.draining
     assert await invoke(middleware, scope(path="/transactions")) == 503
     assert await invoke(middleware, scope(path="/ready")) == 200
     with gate.background_activity() as admitted:
         assert not admitted
     previous = gate.deadline
-    assert await invoke(middleware) == 200
+    gate.begin_shutdown()
     assert gate.deadline == previous  # repeated Quit cannot extend the deadline
     gate.deadline = time.monotonic() - 1
     assert await invoke(middleware, scope(path="/accounts")) == 503
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("budget", ["nan", "inf", "-1", "0", "oops"])
-async def test_invalid_shutdown_budget_does_not_change_admission(budget):
-    gate = RuntimeAdmission()
-    middleware = RuntimeAdmissionMiddleware(ordinary_app, token="secret", gate=gate)
-    assert await invoke(middleware, scope(budget=budget)) == 400
-    assert not gate.draining
-
-
-@pytest.mark.asyncio
-async def test_existing_stream_survives_notification_for_uvicorn_to_drain():
+async def test_existing_stream_survives_signal_for_uvicorn_to_drain():
     gate = RuntimeAdmission()
     started, finish = asyncio.Event(), asyncio.Event()
 
@@ -82,10 +61,10 @@ async def test_existing_stream_survives_notification_for_uvicorn_to_drain():
         await finish.wait()
         await send({"type": "http.response.body", "body": b"done"})
 
-    middleware = RuntimeAdmissionMiddleware(stream, token="secret", gate=gate)
+    middleware = RuntimeAdmissionMiddleware(stream, gate=gate)
     work = asyncio.create_task(invoke(middleware, scope(path="/transactions")))
     await started.wait()
-    assert await invoke(middleware) == 200
+    gate.begin_shutdown()
     assert not work.done()
     finish.set()
     await work
@@ -110,19 +89,19 @@ async def test_idle_websocket_cannot_submit_a_late_turn_after_shutdown():
     async def send(message):
         sent.append(message)
 
-    middleware = RuntimeAdmissionMiddleware(app, token="secret", gate=gate)
+    middleware = RuntimeAdmissionMiddleware(app, gate=gate)
     socket = asyncio.create_task(
         middleware({"type": "websocket", "path": "/agents/ws"}, receive, send)
     )
     await waiting.wait()
-    assert await invoke(middleware) == 200
+    gate.begin_shutdown()
     arrival.set()
     await socket
     assert accepted == []
     assert sent == [{"type": "websocket.close", "code": 1012}]
 
 
-def test_signals_establish_shutdown_budget_when_http_is_unavailable(monkeypatch):
+def test_sigterm_establishes_shutdown_budget(monkeypatch):
     import signal
 
     import uvicorn
