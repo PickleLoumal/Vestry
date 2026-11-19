@@ -224,9 +224,12 @@ async def test_shutdown_cancels_all_producers_and_continues_after_component_erro
     from vestry.presentation.dependencies import providers
 
     calls = []
+    sessions_drained = asyncio.Event()
 
     async def record(name, fail=False):
         calls.append(name)
+        if name == "sessions":
+            sessions_drained.set()
         if fail:
             raise RuntimeError(name)
 
@@ -234,6 +237,7 @@ async def test_shutdown_cancels_all_producers_and_continues_after_component_erro
         try:
             await asyncio.Event().wait()
         finally:
+            await sessions_drained.wait()
             calls.append(name)
 
     app = app_module.create_app()
@@ -261,8 +265,8 @@ async def test_shutdown_cancels_all_producers_and_continues_after_component_erro
     monkeypatch.setattr(admission, "shutdown_failed", False)
     await asyncio.wait_for(app_module._shutdown(app), timeout=1)
     assert all(task.cancelled() for task in tasks)
-    assert set(calls[: len(names)]) == set(names)
-    assert calls[len(names) :] == ["insights", "sessions", "runtime", "ledger"]
+    assert sorted(calls[:-2]) == sorted([*names, "insights", "sessions"])
+    assert calls[-2:] == ["runtime", "ledger"]
     assert admission.shutdown_failed
 
 
