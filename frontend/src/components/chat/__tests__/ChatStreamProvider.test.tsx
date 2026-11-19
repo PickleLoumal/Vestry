@@ -601,9 +601,10 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     expect(outcome).toBe('queued')
   })
 
-  it.each(['delta', 'complete document'] as const)('correlates the first %s paint callback with the client turn', async (source) => {
+  it.each(['delta', 'complete document', 'reconnected', 'lost acknowledgement'] as const)('correlates the first %s paint callback with the client turn', async (source) => {
+    const frames: FrameRequestCallback[] = []
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
-      callback(performance.now())
+      frames.push(callback)
       return 1
     })
     const { result } = renderHook(() => useChatStream(), { wrapper })
@@ -643,7 +644,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
           metadata: { client_user_message_id: 'turn-1' },
         })
       )
-      if (source === 'delta') {
+      if (source !== 'complete document') {
         client?.emitCanonical({
           type: 'item/agentMessage/delta', threadId: 'session-1', turnId: 'run-1',
           itemId: 'agent-1', delta: '你好',
@@ -659,7 +660,19 @@ describe('ChatStreamProvider (event-sourced store)', () => {
       }
     })
 
-    expect(client?.send).toHaveBeenLastCalledWith(
+    if (source === 'reconnected') {
+      act(() => { client?.close(); void client?.connect() })
+    } else if (source === 'lost acknowledgement') {
+      client?.request.mockRejectedValueOnce(new ChatWsRequestError('TRANSPORT_DISCONNECTED', 'lost acknowledgement'))
+    }
+    act(() => { while (frames.length) frames.shift()?.(performance.now()) })
+    if (source === 'reconnected') {
+      expect(client?.request).not.toHaveBeenCalledWith(expect.objectContaining({ method: 'vestry/latencyObservation' }))
+      vi.unstubAllGlobals()
+      return
+    }
+
+    expect(client?.request).toHaveBeenLastCalledWith(
       expect.objectContaining({
         method: 'vestry/latencyObservation',
         params: {

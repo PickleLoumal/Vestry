@@ -58,6 +58,19 @@ const drive = async (client: ChatWsClient): Promise<MockSocket> => {
 }
 
 describe('ChatWsClient canonical notifications', () => {
+  it('never queues first-paint telemetry on a closing socket', async () => {
+    const client = new ChatWsClient()
+    try {
+      const socket = await drive(client)
+      socket.readyState = MockSocket.CLOSING
+      await expect(client.request({
+        id: 'paint', method: 'vestry/latencyObservation',
+        params: { runId: 'run', clientTurnId: 'turn', milestone: 'browser_first_agent_message_paint', elapsedMs: 10 },
+      })).rejects.toMatchObject({ code: 'TRANSPORT_DISCONNECTED' })
+      expect(socket.sent).not.toContainEqual(expect.objectContaining({ id: 'paint' }))
+    } finally { client.close() }
+  })
+
   it('settles a failed queued write and retains only the unattempted tail for recovery', async () => {
     vi.useFakeTimers()
     const client = new ChatWsClient()

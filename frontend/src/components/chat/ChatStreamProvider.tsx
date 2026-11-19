@@ -156,11 +156,9 @@ function reportTurnCompletedTelemetry(
 
 function clearTurnTiming(
   turnId: string,
-  scheduledPaintRunIds: ReadonlySet<string>,
   runClientTurnIds: Map<string, string>,
   clientTurnTimings: Map<string, { sessionId: string; startedAt: number }>
 ): void {
-  if (scheduledPaintRunIds.has(turnId)) return
   const clientTurnId = runClientTurnIds.get(turnId)
   if (clientTurnId) clientTurnTimings.delete(clientTurnId)
   runClientTurnIds.delete(turnId)
@@ -306,7 +304,6 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
     new Map()
   )
   const runClientTurnIdsRef = useRef<Map<string, string>>(new Map())
-  const scheduledPaintRunIdsRef = useRef<Set<string>>(new Set())
   const reportedTelemetryKeysRef = useRef<Set<string>>(new Set())
   const disposedRef = useRef(false)
   const ownerReplayGatesRef = useRef<Map<string, { promise: Promise<void>; resolve: () => void }>>(
@@ -508,21 +505,19 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
       const client = new ChatWsClient()
       let connectionEpoch = 0
       const observeFirstAnswerPaint = (runId: string) => {
-        if (scheduledPaintRunIdsRef.current.has(runId)) return
         const clientTurnId = runClientTurnIdsRef.current.get(runId)
         const timing = clientTurnId ? clientTurnTimingsRef.current.get(clientTurnId) : undefined
         if (!clientTurnId || !timing || timing.sessionId !== sessionId) return
-        scheduledPaintRunIdsRef.current.add(runId)
+        clearTurnTiming(runId, runClientTurnIdsRef.current, clientTurnTimingsRef.current)
+        const epoch = connectionEpoch
         afterNextBrowserPaint(() => {
+          if (epoch !== connectionEpoch || !windowCoordinatorRef.current.isOwner(sessionId)) return
           const elapsedMs = Math.min(30 * 60 * 1000, monotonicNow() - timing.startedAt)
           void client.request({
             id: crypto.randomUUID(), method: 'vestry/latencyObservation',
             params: { runId, clientTurnId, milestone: 'browser_first_agent_message_paint',
               elapsedMs: Math.max(0, Number(elapsedMs.toFixed(3))) },
-          })
-          clientTurnTimingsRef.current.delete(clientTurnId)
-          runClientTurnIdsRef.current.delete(runId)
-          scheduledPaintRunIdsRef.current.delete(runId)
+          }).catch(error => console.debug('[vestry] first-paint observation was not delivered', error))
         })
       }
       const handlers: ChatWsHandlers = {
@@ -664,7 +659,6 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
           )
           clearTurnTiming(
             message.turn.id,
-            scheduledPaintRunIdsRef.current,
             runClientTurnIdsRef.current,
             clientTurnTimingsRef.current
           )
@@ -738,7 +732,6 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
       replayAttentionSessionIdsRef.current.clear()
       clientTurnTimingsRef.current.clear()
       runClientTurnIdsRef.current.clear()
-      scheduledPaintRunIdsRef.current.clear()
       reportedTelemetryKeysRef.current.clear()
       for (const gate of ownerReplayGatesRef.current.values()) gate.resolve()
       ownerReplayGatesRef.current.clear()

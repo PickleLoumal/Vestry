@@ -1101,7 +1101,9 @@ export class ChatWsClient {
       this.sendNow(request)
       return
     }
-    if (request.method === 'vestry/subscribe') throw new ChatWsRequestError('TRANSPORT_DISCONNECTED', 'subscription socket is not open')
+    if (request.method === 'vestry/subscribe' || request.method === 'vestry/latencyObservation') {
+      throw new ChatWsRequestError('TRANSPORT_DISCONNECTED', `${request.method} requires its original open socket`)
+    }
     if (this.outboundQueue.length >= MAX_QUEUED_OPS) {
       const error = new ChatWsRequestError(
         'TURN_QUEUE_FULL',
