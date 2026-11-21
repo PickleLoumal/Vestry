@@ -6,6 +6,8 @@
  * caching for POST endpoints such as Quant deepscan.
  */
 
+import { installmentKeys } from '@/components/installments/queryKeys'
+import { subscriptionKeys } from '@/components/subscriptions/queryKeys'
 import { customFetch } from '@/shared/api/fetcher'
 import {
   getReadPaymentOccurrencesLedgersPaymentOccurrencesGetQueryKey,
@@ -15,14 +17,17 @@ import {
   quantDeepscanQuantDeepscanPost,
   quantOverviewPeriodQuantOverviewPeriodGet,
 } from '@/shared/api/generated/endpoints/quant/quant'
-import { suggestTransactionDefaultsTransactionsSuggestDefaultsPost } from '@/shared/api/generated/endpoints/transactions/transactions'
+import {
+  getTransactionTransactionsTransactionIdGet,
+  suggestTransactionDefaultsTransactionsSuggestDefaultsPost,
+} from '@/shared/api/generated/endpoints/transactions/transactions'
 import type { AllAccountsResponse, QuantDeepScanRequest } from '@/shared/api/generated/model'
 import type { TransactionSummaryResponse } from '@/shared/api/generated/model/transactionSummaryResponse'
 import {
   type QueryClient,
   type QueryFilters,
-  keepPreviousData,
   infiniteQueryOptions,
+  keepPreviousData,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -44,6 +49,17 @@ import type {
 
 type TransactionFilterParam = string | string[]
 export type TransactionFilterOperator = 'any' | 'not'
+
+/** Transaction details share the ledger cache owner and cancellation contract. */
+export function useTransaction(transactionId: string | null | undefined) {
+  const id = transactionId ?? ''
+  return useQuery({
+    queryKey: transactionKeys.detail(id),
+    queryFn: ({ signal }) => getTransactionTransactionsTransactionIdGet(id, { signal }),
+    enabled: Boolean(id),
+    staleTime: 60_000,
+  })
+}
 
 function appendRepeatedFilter(
   searchParams: URLSearchParams,
@@ -69,6 +85,7 @@ function appendRepeatedFilter(
 // Query keys for cache invalidation
 export const transactionKeys = {
   all: ['transactions'] as const,
+  detail: (id: string) => [...transactionKeys.all, 'detail', id] as const,
   list: (params: {
     subscriptionId?: string
     installmentId?: string
@@ -93,8 +110,11 @@ export const transactionKeys = {
     tagOperator?: TransactionFilterOperator
     categoryOperator?: TransactionFilterOperator
   }) => [...transactionKeys.all, 'summary', params] as const,
-  categoryBreakdown: (params: { startDate?: string; endDate?: string; tag?: string }) =>
-    [...transactionKeys.all, 'categoryBreakdown', params] as const,
+  categoryBreakdown: (params: {
+    startDate?: string
+    endDate?: string
+    tag?: string
+  }) => [...transactionKeys.all, 'categoryBreakdown', params] as const,
   accounts: ['accounts', 'transactionOptions'] as const,
 }
 
@@ -116,6 +136,8 @@ export async function invalidateLedgerDerivedQueries(
     reset ? queryClient.resetQueries(filters) : queryClient.invalidateQueries(filters)
   await Promise.all([
     refresh({ queryKey: transactionKeys.all }),
+    refresh({ queryKey: subscriptionKeys.all }),
+    refresh({ queryKey: installmentKeys.all }),
     refresh({ queryKey: ['/categories'] }),
     refresh({ queryKey: ['quant'] }),
     refresh({ queryKey: ['goals'] }),
@@ -126,6 +148,7 @@ export async function invalidateLedgerDerivedQueries(
       queryKey: getReadUpcomingPaymentsLedgersUpcomingPaymentsGetQueryKey(),
     }),
     refresh({ queryKey: ['/budgets/plan'] }),
+    refresh({ queryKey: ['/budgets/forecast'] }),
     refresh({ queryKey: ['/budgets/comparison'] }),
     refresh({
       predicate: (query) => {
@@ -293,7 +316,9 @@ export function useTransactionsList(params: TransactionsListQueryParams = {}) {
     enabled: params.enabled ?? true,
     // Never show the previous account's rows when switching account-scoped reads.
     placeholderData:
-      params.accountId || params.subscriptionId || params.installmentId ? undefined : keepPreviousData,
+      params.accountId || params.subscriptionId || params.installmentId
+        ? undefined
+        : keepPreviousData,
   })
 }
 
@@ -305,7 +330,9 @@ export function transactionsInfiniteListQueryOptions(
     queryKey: [...transactionKeys.list(params), 'infinite'],
     initialPageParam: 1,
     queryFn: ({ pageParam, signal }) =>
-      transactionsListQueryOptions({ ...params, page: pageParam }).queryFn({ signal }),
+      transactionsListQueryOptions({ ...params, page: pageParam }).queryFn({
+        signal,
+      }),
     getNextPageParam: (lastPage) =>
       lastPage.transactions.length > 0 && lastPage.page * lastPage.limit < lastPage.total
         ? lastPage.page + 1
@@ -722,7 +749,10 @@ export async function undoUpdatedTransaction(
   const patch = Object.fromEntries(changedFields.map((field) => [field, before[field]]))
   const response = await customFetch<TransactionCreateResponse>(
     `/transactions/${encodeURIComponent(transactionId)}`,
-    { method: 'PUT', body: { ...patch, expected_journal_entry_id: journalEntryId } }
+    {
+      method: 'PUT',
+      body: { ...patch, expected_journal_entry_id: journalEntryId },
+    }
   )
   if (!response.success) throw new Error(response.message || 'Could not undo transaction update')
 }

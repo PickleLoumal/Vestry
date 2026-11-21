@@ -18,6 +18,7 @@ import json
 import time
 import uuid
 from collections.abc import AsyncIterator, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Annotated, Any, BinaryIO, Literal
@@ -126,6 +127,8 @@ from vestry.presentation.dependencies.auth import (
 from vestry.presentation.dependencies.providers import prepare_execution_runtime
 from vestry.presentation.schemas.agents import (
     AccountingJobKindSummaryResponse,
+    EvidenceResolveRequest,
+    EvidenceResolveResponse,
     InteractionFeedbackRequest,
     InteractionFeedbackResponse,
     ProposalApproveAllRequest,
@@ -166,9 +169,11 @@ from vestry.presentation.schemas.skills import (
 from vestry.presentation.schemas.ws import (
     CLIENT_MESSAGE_ADAPTER,
     ChatAttachmentReferenceModel,
+    ClientRequest,
     LatencyObservationRequestModel,
     SubscribeRequestModel,
     ThreadForkRequestModel,
+    ThreadRevertRequestModel,
     ThreadTurnsListRequestModel,
     ToolPermissionRequestModel,
     TurnInterruptRequestModel,
@@ -196,6 +201,7 @@ from vestry.runtime.accounting_barrier import (
     AccountingBarrierNotFound,
     accounting_barrier_store_for,
 )
+from vestry.runtime.chat_run_events import ChatRunEventStore
 from vestry.runtime.json_types import thaw_json_value
 from vestry.runtime.model_routing import (
     MODEL_OPTIONS,
@@ -413,11 +419,16 @@ async def _ws_send_loop(
     subscriber,
     *,
     after_seq: int,
+    history_revision: int = 0,
 ) -> None:
-    """Drain actor messages as Codex-shaped JSON-RPC notifications."""
+    """Stream the live tail until a revert invalidates this replay cursor."""
     last_seq = after_seq
     while True:
         message = await subscriber.queue.get()
+        if message.get("method") == "thread/reverted":
+            if message["params"]["sequence"] > history_revision:
+                return
+            continue
         message_type = message.get("type")
         if message_type == "protocol_record":
             seq = int(message.get("seq", 0))
@@ -498,6 +509,40 @@ async def _bootstrap_ws_send_loop(
 ) -> None:
     """Materialize replay while the receive loop admits critical turn control."""
 
+    request_id: str | int | None = subscribe_request_id
+    while True:
+        try:
+            replay = await _send_ws_replay(
+                websocket,
+                actor_handle,
+                session_id=session_id,
+                actor=actor,
+                analysis_service=analysis_service,
+                after_seq=after_seq,
+                subscribe_request_id=request_id,
+            )
+        finally:
+            ready.set()
+        if replay is None:
+            return
+        through, history_revision = replay
+        await _ws_send_loop(
+            websocket, subscriber, after_seq=through, history_revision=history_revision
+        )
+        request_id = None
+        after_seq = 0
+
+
+async def _send_ws_replay(
+    websocket: WebSocket,
+    actor_handle,
+    *,
+    session_id: str,
+    analysis_service: AnalysisService,
+    actor: str,
+    after_seq: int,
+    subscribe_request_id: str | int | None,
+) -> tuple[int, int] | None:
     stage = "replay_snapshot"
     record = None
     try:
@@ -507,6 +552,19 @@ async def _bootstrap_ws_send_loop(
             user_id=actor,
             limit=25,
         )
+        if after_seq < snapshot.last_revert_sequence:
+            # This subscriber missed a replacement of the visible history. Its
+            # cached prefix cannot be extended by applying deltas to the old tail.
+            await websocket.send_json(
+                {
+                    "method": "thread/reverted",
+                    "params": {
+                        "threadId": session_id,
+                        "sequence": snapshot.last_revert_sequence,
+                    },
+                }
+            )
+            after_seq = 0
         replay_max = max(after_seq, snapshot.through_sequence)
         replay_turn_ids: dict[str, None] = {}
         stage = "read_history"
@@ -562,12 +620,13 @@ async def _bootstrap_ws_send_loop(
         # active item snapshots; queued live deltas deduplicate by item offset.
         for notification in actor_handle.transient_notifications():
             await websocket.send_json(notification)
-        await websocket.send_json({"id": subscribe_request_id, "result": {}})
+        if subscribe_request_id is not None:
+            await websocket.send_json({"id": subscribe_request_id, "result": {}})
         from vestry.infrastructure.sentry_event_policy import recovered
 
         recovered("ws_session_bootstrap_failed", session_id)
-    except asyncio.CancelledError:
-        ready.set()
+        return replay_max, snapshot.last_revert_sequence
+    except (asyncio.CancelledError, WebSocketDisconnect):
         raise
     except Exception as exc:
         from dataclasses import asdict
@@ -605,12 +664,13 @@ async def _bootstrap_ws_send_loop(
             ),
             error=str(exc),
         )
-        await _reject_ws_subscription(websocket, subscribe_request_id, exc)
-        ready.set()
-        return
-
-    ready.set()
-    await _ws_send_loop(websocket, subscriber, after_seq=replay_max)
+        if subscribe_request_id is not None:
+            await _reject_ws_subscription(websocket, subscribe_request_id, exc)
+        else:
+            await websocket.close(
+                code=1011 if _bootstrap_error_retryable(exc) else 4400
+            )
+        return None
 
 
 def _bootstrap_error_retryable(exc: BaseException) -> bool:
@@ -654,6 +714,179 @@ async def _reject_ws_subscription(
     await websocket.close(code=1011)
 
 
+class _WebSocketWriter:
+    """Serialize the independent replay and RPC lanes through Starlette's API."""
+
+    def __init__(self, websocket: WebSocket) -> None:
+        self.websocket = websocket
+        self.lock = asyncio.Lock()
+        self.closed = False
+
+    async def send_json(self, message) -> None:
+        async with self.lock:
+            if self.closed:
+                raise WebSocketDisconnect(code=1000)
+            await self.websocket.send_json(message)
+
+    async def close(self, *, code: int) -> None:
+        async with self.lock:
+            self.closed = True
+            await self.websocket.close(code=code)
+
+
+class _WsConnectionEnded(Exception):
+    """A connection-owned lane finished and ends its sibling tasks."""
+
+
+_WS_REQUEST_QUEUE_MAXSIZE = 32
+
+
+async def _run_ws_connection(
+    websocket: WebSocket,
+    actor_handle,
+    subscriber,
+    *,
+    first_request: SubscribeRequestModel,
+    actor: str,
+    analysis_service: AnalysisService,
+    workspace_service: AnalysisWorkspaceService,
+    bootstrap_ready: asyncio.Event,
+) -> None:
+    from vestry.runtime.session_actor import SessionSubscriberClosed
+
+    writer = _WebSocketWriter(websocket)
+    params = first_request.params
+    mutations: asyncio.Queue[ClientRequest] = asyncio.Queue(
+        maxsize=_WS_REQUEST_QUEUE_MAXSIZE
+    )
+    history_reads: asyncio.Queue[ClientRequest] = asyncio.Queue(
+        maxsize=_WS_REQUEST_QUEUE_MAXSIZE
+    )
+    interrupts: asyncio.Queue[ClientRequest] = asyncio.Queue(
+        maxsize=_WS_REQUEST_QUEUE_MAXSIZE
+    )
+
+    async def notifications() -> None:
+        await _bootstrap_ws_send_loop(
+            writer,
+            actor_handle,
+            subscriber,
+            session_id=params.session_id,
+            analysis_service=analysis_service,
+            actor=actor,
+            after_seq=params.after_seq,
+            subscribe_request_id=first_request.id,
+            ready=bootstrap_ready,
+        )
+        # Bootstrap failures already send their correlated error and close.
+        raise _WsConnectionEnded()
+
+    async def subscriber_closed() -> None:
+        await subscriber.closed.wait()
+        raise SessionSubscriberClosed("Chat delivery subscription ended")
+
+    async def process_requests(
+        queue: asyncio.Queue[ClientRequest], *, wait_for_replay: bool
+    ) -> None:
+        if wait_for_replay:
+            await bootstrap_ready.wait()
+            if send_task.done():
+                # Failure releases readiness for cleanup, not admission.
+                send_task.result()
+                raise _WsConnectionEnded()
+        while True:
+            request = await queue.get()
+            await _process_ws_request(
+                actor_handle,
+                subscriber,
+                request,
+                actor=actor,
+                thread_id=params.session_id,
+                workspace_service=workspace_service,
+                analysis_service=analysis_service,
+            )
+
+    try:
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(
+                _ws_response_send_loop(writer, subscriber),
+                name=f"ws-responses-{params.session_id}",
+            )
+            send_task = tasks.create_task(
+                notifications(), name=f"ws-send-{params.session_id}"
+            )
+            tasks.create_task(subscriber_closed(), name="ws-subscription-lifetime")
+            for name, queue, wait_for_replay in (
+                ("mutations", mutations, True),
+                ("history", history_reads, True),
+                ("interrupts", interrupts, False),
+            ):
+                tasks.create_task(
+                    process_requests(queue, wait_for_replay=wait_for_replay),
+                    name=f"ws-{name}-{params.session_id}",
+                )
+            # Receive never waits for replay, admission or a history query.
+            # Fixed workers preserve mutation order and keep Stop reachable.
+            while True:
+                raw = await websocket.receive_text()
+                try:
+                    request = CLIENT_MESSAGE_ADAPTER.validate_json(raw)
+                except Exception as exc:
+                    request_id = _ws_request_id(raw)
+                    if request_id is None:
+                        await writer.close(code=4400)
+                        raise _WsConnectionEnded() from exc
+                    subscriber.put(
+                        {
+                            "id": request_id,
+                            "error": {
+                                "code": -32600,
+                                "message": f"Invalid request: {exc}",
+                            },
+                        }
+                    )
+                    continue
+                if isinstance(request, SubscribeRequestModel):
+                    subscriber.put(
+                        {
+                            "id": request.id,
+                            "error": {
+                                "code": -32600,
+                                "message": "Connection is already subscribed",
+                            },
+                        }
+                    )
+                    continue
+                if _ws_request_may_bypass_replay(request):
+                    queue = interrupts
+                elif isinstance(request, ThreadTurnsListRequestModel):
+                    queue = history_reads
+                else:
+                    queue = mutations
+                try:
+                    queue.put_nowait(request)
+                except asyncio.QueueFull:
+                    _enqueue_ws_request_error(
+                        subscriber,
+                        request,
+                        _WsRequestError(
+                            code=-32001,
+                            message=(
+                                "Chat request queue is full; request was not admitted"
+                            ),
+                            data={
+                                "code": "CHAT_REQUEST_QUEUE_FULL",
+                                "capacity": queue.maxsize,
+                            },
+                        ),
+                    )
+    except* (WebSocketDisconnect, _WsConnectionEnded):
+        pass
+    except* SessionSubscriberClosed:
+        with suppress(WebSocketDisconnect, RuntimeError):
+            await writer.close(code=subscriber.close_code)
+
+
 @router.websocket("/ws")
 async def agents_ws(
     websocket: WebSocket,
@@ -680,9 +913,6 @@ async def agents_ws(
 
     actor_handle = None
     subscriber = None
-    send_task: asyncio.Task[None] | None = None
-    response_task: asyncio.Task[None] | None = None
-    history_reads: set[asyncio.Task[None]] = set()
     bootstrap_ready = asyncio.Event()
     first_request = None
     try:
@@ -750,102 +980,29 @@ async def agents_ws(
             owner_user_id=actor,
         )
         subscriber = actor_handle.attach(actor=actor)
-        response_task = asyncio.create_task(
-            _ws_response_send_loop(websocket, subscriber),
-            name=f"ws-responses-{first_params.session_id}",
-        )
         # Attach before materializing the snapshot so no live event can fall
         # through the replay/subscription boundary. Mutating requests wait for
         # that boundary below; interrupt alone may bypass it.
-        send_task = asyncio.create_task(
-            _bootstrap_ws_send_loop(
-                websocket,
-                actor_handle,
-                subscriber,
-                session_id=first_params.session_id,
-                analysis_service=analysis_service,
-                actor=actor,
-                after_seq=first_params.after_seq,
-                subscribe_request_id=first_request.id,
-                ready=bootstrap_ready,
-            ),
-            name=f"ws-send-{first_params.session_id}",
+        await _run_ws_connection(
+            websocket,
+            actor_handle,
+            subscriber,
+            first_request=first_request,
+            actor=actor,
+            analysis_service=analysis_service,
+            workspace_service=workspace_service,
+            bootstrap_ready=bootstrap_ready,
         )
-
-        # Codex serializes turn mutations by thread. This bound socket therefore
-        # processes requests in receive order instead of launching racing tasks.
-        while True:
-            raw = await websocket.receive_text()
-            try:
-                request = CLIENT_MESSAGE_ADAPTER.validate_json(raw)
-            except Exception as exc:
-                request_id = _ws_request_id(raw)
-                if request_id is None:
-                    await websocket.close(code=4400)
-                    return
-                subscriber.put(
-                    {
-                        "id": request_id,
-                        "error": {
-                            "code": -32600,
-                            "message": f"Invalid request: {exc}",
-                        },
-                    }
-                )
-                continue
-            if isinstance(request, SubscribeRequestModel):
-                subscriber.put(
-                    {
-                        "id": request.id,
-                        "error": {
-                            "code": -32600,
-                            "message": "Connection is already subscribed",
-                        },
-                    }
-                )
-                continue
-            if not _ws_request_may_bypass_replay(request):
-                await bootstrap_ready.wait()
-                if send_task.done():
-                    if (error := send_task.exception()) is not None:
-                        raise error
-                    break
-            operation = _process_ws_request(
-                actor_handle,
-                subscriber,
-                request,
-                actor=actor,
-                thread_id=first_params.session_id,
-                workspace_service=workspace_service,
-                analysis_service=analysis_service,
-            )
-            if isinstance(request, ThreadTurnsListRequestModel):
-                # Read-only pages do not hold the serialized mutation receive
-                # lane: Stop remains admissible while storage builds a page.
-                task = asyncio.create_task(operation, name="chat-history-page")
-                history_reads.add(task)
-                task.add_done_callback(history_reads.discard)
-            else:
-                await operation
     except WebSocketDisconnect:
         pass
     except Exception as exc:
-        logger.warning("agents_ws_failed", error=str(exc))
-        if (
-            isinstance(first_request, SubscribeRequestModel)
-            and not bootstrap_ready.is_set()
-        ):
+        logger.warning("agents_ws_failed", error=repr(exc), exc_info=exc)
+        if isinstance(first_request, SubscribeRequestModel) and subscriber is None:
             await _reject_ws_subscription(websocket, first_request.id, exc)
+        elif subscriber is not None:
+            with suppress(WebSocketDisconnect, RuntimeError):
+                await websocket.close(code=1011)
     finally:
-        for task in history_reads:
-            task.cancel()
-        await asyncio.gather(*history_reads, return_exceptions=True)
-        for task in (send_task, response_task):
-            if task is not None:
-                task.cancel()
-                # Both delivery lanes belong to this socket, including a lane
-                # that failed before receive observed the disconnect.
-                await asyncio.gather(task, return_exceptions=True)
         if actor_handle is not None and subscriber is not None:
             actor_handle.detach(subscriber)
 
@@ -1043,7 +1200,7 @@ async def _resolve_chat_mentions(
     resolved: list[dict[str, Any]] = []
     for mention_type, mention_id in requested:
         if mention_type == "plugin":
-            definition = get_plugin_mention(mention_id)
+            definition = get_plugin_mention(mention_id, actor=actor)
             if definition is None:
                 raise _WsRequestError(
                     code=-32602,
@@ -1055,7 +1212,7 @@ async def _resolve_chat_mentions(
                     "type": "plugin",
                     "id": definition.plugin_id,
                     "label_snapshot": definition.label,
-                    "skill_name": definition.skill_name,
+                    "skill_ids": list(definition.skill_ids),
                     "plugin_namespace": definition.plugin_namespace,
                 }
             )
@@ -1214,6 +1371,7 @@ async def _execute_ws_request(
     from vestry.runtime.chat_turn_control import new_turn_id
     from vestry.runtime.session_actor import (
         ThreadForkOp,
+        ThreadRevertOp,
         ToolPermissionOp,
         TurnInterruptOp,
         TurnStartOp,
@@ -1227,6 +1385,7 @@ async def _execute_ws_request(
             TurnSteerRequestModel,
             TurnInterruptRequestModel,
             ThreadForkRequestModel,
+            ThreadRevertRequestModel,
             ThreadTurnsListRequestModel,
         ),
     ):
@@ -1293,6 +1452,7 @@ async def _execute_ws_request(
         return _WsExecution(
             result={
                 "notifications": notifications,
+                "historyRevision": snapshot.last_revert_sequence,
                 "sessionState": state,
                 "beforeSequence": snapshot.before_sequence,
                 "hasMore": snapshot.has_more,
@@ -1433,6 +1593,17 @@ async def _execute_ws_request(
         if completed.error is not None:
             raise completed.error
         return _WsExecution(completed.result)
+    if isinstance(request, ThreadRevertRequestModel):
+        completed = await actor_handle.submit(
+            ThreadRevertOp(
+                kind="thread/revert",
+                actor=actor,
+                before_turn_id=request.params.before_turn_id,
+            )
+        )
+        if completed.error is not None:
+            raise completed.error
+        return _WsExecution(completed.result)
     if isinstance(request, ThreadForkRequestModel):
         params = request.params
         source_config = await actor_handle.thread_runtime_config()
@@ -1444,6 +1615,7 @@ async def _execute_ws_request(
                 metadata=source_config,
                 last_turn_id=params.last_turn_id,
                 before_turn_id=params.before_turn_id,
+                attachment_source_ids=frozenset(params.attachment_source_ids),
             )
         )
         if completed.error is not None:
@@ -1455,14 +1627,13 @@ async def _execute_ws_request(
         model = str(source_config["model"])
         model_provider = str(source_config["modelProvider"])
         cwd = str(source_config["cwd"])
-        inherited_turns = [
-            await actor_handle.codex_full_turn_wire(
-                turn,
-                thread_id=fork.thread_id,
+        turns = (
+            []
+            if params.exclude_turns
+            else await actor_handle.codex_full_turns_wire(
+                fork.turns, thread_id=fork.thread_id
             )
-            for turn in fork.turns
-        ]
-        turns = [] if params.exclude_turns else inherited_turns
+        )
         from vestry import __version__
 
         thread = {
@@ -1471,7 +1642,7 @@ async def _execute_ws_request(
             "sessionId": fork.session_id,
             "forkedFromId": fork.forked_from_id,
             "parentThreadId": None,
-            "preview": str(source_config["preview"]),
+            "preview": fork.preview,
             "ephemeral": False,
             "section": None,
             "sectionEnteredAt": None,
@@ -2377,6 +2548,34 @@ async def lookup_session_titles(
             detail="Session title lookup unavailable",
         ) from exc
     return SessionTitleLookupResponse(titles=titles, statuses=statuses)
+
+
+@router.post(
+    "/sessions/{session_id}/runs/{run_id}/evidence",
+    response_model=EvidenceResolveResponse,
+)
+async def resolve_run_evidence(
+    session_id: str,
+    run_id: str,
+    body: EvidenceResolveRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    memory_service: Annotated[RuntimeStore | None, Depends(get_runtime_store)],
+) -> EvidenceResolveResponse:
+    if memory_service is None:
+        raise HTTPException(status_code=503, detail="Runtime store unavailable")
+    try:
+        evidence = await ChatRunEventStore(memory=memory_service).resolve_evidence(
+            user_id=current_user.actor,
+            session_id=session_id,
+            run_id=run_id,
+            frontier_version=body.frontier_version,
+            references=body.references,
+        )
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=404, detail="Evidence frontier not found"
+        ) from exc
+    return EvidenceResolveResponse(evidence=evidence)
 
 
 @router.get(

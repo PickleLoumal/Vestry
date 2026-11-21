@@ -25,9 +25,7 @@ vi.mock('@/components/transactions/api', () => ({
   }),
   useTransactionsInfiniteList: mocks.history,
   useTransactionsList: mocks.fees,
-}))
-vi.mock('@/shared/api/generated/endpoints/transactions/transactions', () => ({
-  useGetTransactionTransactionsTransactionIdGet: mocks.transaction,
+  useTransaction: mocks.transaction,
 }))
 vi.mock('@/hooks/useProfileTimezone', () => ({ useProfileTimezone: () => 'Asia/Hong_Kong' }))
 vi.mock('@/pages/ChatPage/mentions/AccountMentionPill', () => ({
@@ -117,6 +115,23 @@ beforeEach(() => {
     fetchNextPage: mocks.next,
   })
 })
+it('keeps the payment snapshot visible and offers a read-only retry after a transaction failure', () => {
+  const retry = vi.fn()
+  mocks.transaction.mockReturnValue({
+    isPending: false,
+    isError: true,
+    isFetching: false,
+    refetch: retry,
+  })
+  const rendered = show({ ...item, payment_amount: 100, payment_currency: 'HKD' })
+  expect(screen.getByRole('alert')).toHaveTextContent('Could not load transaction details.')
+  expect(
+    within(screen.getByRole('region', { name: 'Posted installment' })).getByText('100 HKD')
+  ).toBeInTheDocument()
+  expect(rendered.container.querySelector('[data-notification-detail-loading]')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Retry transaction' }))
+  expect(retry).toHaveBeenCalledOnce()
+})
 it('separates the original-currency posted principal from the current full schedule', () => {
   show()
   const receipt = screen.getByRole('region', { name: 'Posted installment' })
@@ -156,6 +171,8 @@ it('shows amount-tree property tooltips on hover and keyboard focus', async () =
     expect(await screen.findByRole('tooltip')).toHaveTextContent(label)
     fireEvent.pointerLeave(icon)
     await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument())
+    // Keyboard focus must not depend on pointer interactions in an earlier test.
+    fireEvent.keyDown(document, { key: 'Tab' })
     act(() => icon.focus())
     expect(await screen.findByRole('tooltip')).toHaveTextContent(label)
     act(() => icon.blur())

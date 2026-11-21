@@ -15,7 +15,7 @@ from vestry.config import settings
 from vestry.infrastructure.ai_usage import record_ai_usage, resolve_ai_usage_context
 from vestry.infrastructure.clients.inference_transport import (
     inference_http_client,
-    inference_unavailable_message,
+    inference_unavailable_error,
 )
 from vestry.infrastructure.credit_costs import (
     mark_provider_usage_attempt_uncertain,
@@ -128,8 +128,8 @@ class DeepSeekWebSearchClient:
             provider_account_id=settings.deepseek_provider_account_id,
         )
         if credential is None:
-            raise DeepSeekWebSearchError(
-                inference_unavailable_message("DeepSeek API is not configured")
+            raise inference_unavailable_error(
+                DeepSeekWebSearchError("DeepSeek API is not configured")
             )
         return credential
 

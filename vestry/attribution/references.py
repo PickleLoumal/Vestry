@@ -11,9 +11,11 @@ from urllib.parse import unquote
 
 from vestry.attribution.anchors import (
     REFERENCE_LINK_RE,
+    value_anchor,
 )
 from vestry.attribution.contracts import (
     AUTHORING_RECORD_METADATA_KEY,
+    MAX_EVIDENCE_ORDINAL,
     AttributionRunSnapshot,
     EvidenceHandle,
     EvidenceItem,
@@ -26,7 +28,10 @@ from vestry.vql.coordinates import (
     result_reference,
 )
 
-MODEL_EVIDENCE_REFERENCE_PATTERN = rf"(?:v[1-9][0-9]*|{RESULT_REFERENCE_PATTERN})"
+MODEL_EVIDENCE_REFERENCE_PATTERN = (
+    rf"(?:v[1-9][0-9]{{0,{len(str(MAX_EVIDENCE_ORDINAL)) - 1}}}"
+    rf"|{RESULT_REFERENCE_PATTERN})"
+)
 MODEL_EVIDENCE_REFERENCE_RE = re.compile(rf"^{MODEL_EVIDENCE_REFERENCE_PATTERN}$")
 MODEL_EVIDENCE_MARKER_RE = re.compile(
     rf"\[(?P<kind>fact|value|cite):(?P<refs>{MODEL_EVIDENCE_REFERENCE_PATTERN}"
@@ -35,7 +40,27 @@ MODEL_EVIDENCE_MARKER_RE = re.compile(
 _REFERENCE_FIELDS = frozenset(
     {"ref", "refs", "model_ref", "formula_ref", "evidence_ref"}
 )
-_REFERENCE_MARKER_FIELDS = frozenset({"answer_token", "authored_output"})
+_REFERENCE_MARKER_FIELDS = frozenset(
+    {"answer_token", "authored_output", "value_marker", "citation_marker"}
+)
+
+
+def model_reference_ordinal(reference: str) -> int | None:
+    """Parse only ordinals representable by the canonical 80-bit handle."""
+    if (
+        reference.startswith("vql://")
+        or MODEL_EVIDENCE_REFERENCE_RE.fullmatch(reference) is None
+    ):
+        return None
+    ordinal = int(reference[1:])
+    return ordinal if ordinal <= MAX_EVIDENCE_ORDINAL else None
+
+
+def is_model_evidence_reference(reference: str) -> bool:
+    return (
+        re.fullmatch(RESULT_REFERENCE_PATTERN, reference) is not None
+        or model_reference_ordinal(reference) is not None
+    )
 
 
 def model_references_in(value: Any, *, field: str = "") -> frozenset[str]:
@@ -81,7 +106,7 @@ def map_model_references(
         if isinstance(value, str):
             try:
                 decoded = json.loads(value)
-            except json.JSONDecodeError:
+            except ValueError:
                 return value
             return json.dumps(
                 map_model_references(decoded, replace, structured_only=True),
@@ -123,7 +148,7 @@ def map_model_references(
         return value
     if field == "cmd":
         return value
-    if field in _REFERENCE_FIELDS and MODEL_EVIDENCE_REFERENCE_RE.fullmatch(value):
+    if field in _REFERENCE_FIELDS and is_model_evidence_reference(value):
         return replace(value)
     if field in {"arguments", "authored_output"}:
         try:
@@ -137,17 +162,28 @@ def map_model_references(
             )
     value = REFERENCE_LINK_RE.sub(
         lambda match: (
-            f"[{match.group('label')}]"
-            f"({match.group('link_kind')}:{replace(match.group('reference'))})"
+            (
+                f"[{match.group('label')}]"
+                f"({match.group('link_kind')}:{replace(match.group('reference'))})"
+            )
+            if is_model_evidence_reference(match.group("reference"))
+            else match.group(0)
         ),
         value,
     )
     return MODEL_EVIDENCE_MARKER_RE.sub(
-        lambda match: "["
-        + match.group("kind")
-        + ":"
-        + ",".join(replace(ref.strip()) for ref in match.group("refs").split(","))
-        + "]",
+        lambda match: (
+            "["
+            + match.group("kind")
+            + ":"
+            + ",".join(replace(ref.strip()) for ref in match.group("refs").split(","))
+            + "]"
+            if all(
+                is_model_evidence_reference(ref.strip())
+                for ref in match.group("refs").split(",")
+            )
+            else match.group(0)
+        ),
         value,
     )
 
@@ -159,12 +195,25 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, An
     The model sees each display once; the answer compiler owns rendering.
     """
 
-    if MODEL_EVIDENCE_REFERENCE_RE.fullmatch(reference) is None:
+    if not is_model_evidence_reference(reference):
         raise ValueError("Evidence projection requires a current model reference")
-    cell = {
-        "ref": reference,
-        "value": str(item.get("display_value") or ""),
-    }
+    display = str(item.get("display_value") or "")
+    quantity = item.get("quantity")
+    literal = item.get("literal")
+    typed_value = item.get("kind") != "quote" and (
+        isinstance(quantity, Mapping) or isinstance(literal, Mapping)
+    )
+    cell = {"ref": reference}
+    if typed_value:
+        # A complete link gives the model one copyable value occurrence. Literal
+        # line breaks keep the reference-only form and its source-owned value.
+        if display and "\n" not in display and "\r" not in display:
+            cell["value_marker"] = value_anchor(reference, display)
+        else:
+            cell["value_marker"] = value_anchor(reference)
+            cell["value"] = display
+    else:
+        cell.update(value=display, citation_marker=f"[cite:{reference}]")
     if item.get("label"):
         cell["label"] = str(item["label"])
     metadata = item.get("metadata")
@@ -205,11 +254,9 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, An
         ):
             if metadata.get(field) is not None:
                 cell[field] = str(metadata[field])
-    quantity = item.get("quantity")
-    literal = item.get("literal")
     if isinstance(literal, Mapping):
         cell["datatype"] = str(literal["datatype"])
-        if literal["datatype"] == "null":
+        if literal["datatype"] == "null" and "value" in cell:
             cell["value"] = None
     if isinstance(quantity, Mapping):
         # Formulas select this identity; the host resolves its exact Decimal.
@@ -528,6 +575,15 @@ class ModelEvidenceReferenceIndex:
             )
         ordinal, _, encoded = pointer.removeprefix("/rows/").partition("/")
         field = unquote(encoded).replace("~1", "/").replace("~0", "~")
+        # Row coordinates are untrusted authoring text. Bound against the actual
+        # manifest before integer conversion, including Python's digit limit.
+        maximum = str(len(manifest["rows"]) - 1)
+        if (
+            not manifest["rows"]
+            or len(ordinal) > len(maximum)
+            or (len(ordinal) == len(maximum) and ordinal > maximum)
+        ):
+            return None
         try:
             locator = manifest["rows"][int(ordinal)]["cells"][field]
         except (IndexError, KeyError):
@@ -583,7 +639,9 @@ __all__ = [
     "EvidenceRecordField",
     "EvidenceRecordIndex",
     "ModelEvidenceReferenceIndex",
+    "is_model_evidence_reference",
     "model_evidence_cell",
+    "model_reference_ordinal",
     "model_references_in",
     "rebind_model_references",
 ]

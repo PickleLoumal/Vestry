@@ -206,7 +206,7 @@ export function GoalFundingArchiveDialog({
   const [validationError, setValidationError] = useState<string | null>(null)
   const commandKeyRef = useRef<string | null>(null)
   commandKeyRef.current ??= createGoalCommandIdempotencyKey('archive', goal.id)
-  const missingSources = goal.funding.source_breakdown.filter((source) => !source.account_id)
+  const missingSources = (goal.funding.source_breakdown ?? []).filter((source) => !source.account_id)
   const accounts = useMemo(
     () =>
       uniqueRealAssetAccounts(

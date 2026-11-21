@@ -382,14 +382,15 @@ describe('AccountsPage currency display', () => {
     )
   })
 
-  it('uses reporting-currency precision in account summary KPIs', () => {
+  it.each([false, true])('uses reporting-currency precision for API amounts (string=%s)', (decimalStrings) => {
+    const amount = (value: number) => decimalStrings ? String(value) : value
     render(
       <AccountsSummaryKpiRow
         reportingCurrency="KWD"
-        netWorth={1.234}
-        liquidAssets={0.123}
-        totalLiabilities={0.456}
-        totalAssets={1.69}
+        netWorth={amount(1.234)}
+        liquidAssets={amount(0.123)}
+        totalLiabilities={amount(0.456)}
+        totalAssets={amount(1.69)}
         accountCount={4}
         assetAccountCount={3}
         liabilityAccountCount={1}

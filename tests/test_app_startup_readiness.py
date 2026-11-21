@@ -22,14 +22,20 @@ class _IdleLedgerMissionInvalidationProjector:
 
 
 class _ReadyAppUpdateBus:
-    def __init__(self):
-        self.verification_calls = 0
+    def set_event_relay_listener(self, _wake):
+        pass
+
+    def set_maintenance_listener(self, _wake):
+        pass
+
+    async def start(self):
+        pass
 
     def online_user_ids(self):
         return ()
 
     async def verify_transport(self) -> None:
-        self.verification_calls += 1
+        return None
 
 
 class _ReadyAnalysisWorkspaceService:
@@ -105,7 +111,8 @@ async def test_full_app_startup_initializes_the_cached_analysis_service_once(
     )
 
     application = app_module.create_app()
-    startup = application.router.on_startup[-1]
+    lifetime = application.router.lifespan_context(application)
+    startup = lifetime.__aenter__
     with pytest.raises(RuntimeError, match="sandbox initialization failed"):
         await startup()
 
@@ -151,7 +158,8 @@ async def test_desktop_startup_never_announces_ready_without_ledger_and_chat_run
     monkeypatch.setenv("VESTRY_DESKTOP_API_PORT", "8642")
 
     application = app_module.create_app()
-    startup = application.router.on_startup[-1]
+    lifetime = application.router.lifespan_context(application)
+    startup = lifetime.__aenter__
 
     with pytest.raises(RuntimeError, match="Ledger database is unavailable"):
         await startup()
@@ -163,15 +171,20 @@ async def test_desktop_startup_never_announces_ready_without_ledger_and_chat_run
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("execution_pending", [False, True])
-@pytest.mark.parametrize("db_mode", ["local", "cloud"])
+@pytest.mark.parametrize(
+    "database_modes",
+    [("local", "local"), ("cloud", "cloud"), ("local", "custom"), ("custom", "local")],
+)
 async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     execution_pending: bool,
-    db_mode: str,
+    database_modes: tuple[str, str],
 ) -> None:
-    monkeypatch.setattr(app_module.settings, "runtime_db_mode", db_mode)
+    from unittest.mock import AsyncMock
+
     app_updates = _ReadyAppUpdateBus()
+    app_updates.verify_transport = AsyncMock()
     session_manager = _BlockingRecoverySessionManager()
     execution_release = asyncio.Event()
     if not execution_pending:
@@ -191,6 +204,11 @@ async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
         return True
 
     monkeypatch.setattr(app_module.settings, "runtime_mode", "local_app")
+    monkeypatch.setattr(app_module.settings, "runtime_db_mode", database_modes[0])
+    monkeypatch.setattr(app_module.settings, "ledger_db_mode", database_modes[1])
+    monkeypatch.setattr(
+        app_module.settings, "ledger_db_cloud_dsn", "postgresql://localhost/test"
+    )
     monkeypatch.setattr(app_module.settings, "recurring_auto_post_enabled", False)
     monkeypatch.setenv("VESTRY_DESKTOP_API_PORT", "8642")
     monkeypatch.setenv("VESTRY_DESKTOP_STARTED_AT_MONOTONIC", "10.0")
@@ -232,7 +250,8 @@ async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
     )
 
     application = app_module.create_app()
-    startup = application.router.on_startup[-1]
+    lifetime = application.router.lifespan_context(application)
+    startup = lifetime.__aenter__
     startup_task = asyncio.create_task(startup())
     try:
         await asyncio.wait_for(asyncio.shield(startup_task), timeout=0.1)
@@ -242,13 +261,15 @@ async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
         await asyncio.wait_for(session_manager.recovery_started.wait(), timeout=0.1)
 
         assert application.state.startup_complete is True
-        assert app_updates.verification_calls == (0 if db_mode == "local" else 1)
         assert application.openapi_schema is None
         assert analysis_service.initialized_with == [native_sandbox]
         assert session_manager.release_recovery.is_set() is False
         startup_output = capsys.readouterr().out
         assert "VESTRY_DESKTOP_STAGE stage=app_ready elapsed_ms=2500" in startup_output
         assert "VESTRY_DESKTOP_READY" not in startup_output
+        assert app_updates.verify_transport.await_count == int(
+            database_modes != ("local", "local")
+        )
     finally:
         execution_release.set()
         session_manager.release_recovery.set()
@@ -257,7 +278,7 @@ async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
         recovery_task = getattr(application.state, "durable_recovery_task", None)
         if recovery_task is not None:
             await recovery_task
-        await application.router.on_shutdown[-1]()
+        await lifetime.__aexit__(None, None, None)
 
 
 @pytest.mark.asyncio
@@ -313,9 +334,10 @@ async def test_execution_build_overlaps_store_io_without_publishing_unchecked_re
         "get_chat_suggestion_service",
         lambda: SimpleNamespace(run_forever=ready),
     )
-    monkeypatch.setattr(providers, "close_vestry_runtime", ready)
+    monkeypatch.setattr(providers, "close_vestry_runtime", owner.close)
     application = app_module.create_app()
-    startup = asyncio.create_task(application.router.on_startup[-1]())
+    lifetime = application.router.lifespan_context(application)
+    startup = asyncio.create_task(lifetime.__aenter__())
     try:
         await asyncio.wait_for(schema_started.wait(), 1)
         await asyncio.wait_for(build_started.wait(), 1)
@@ -342,4 +364,4 @@ async def test_execution_build_overlaps_store_io_without_publishing_unchecked_re
         release_build.set()
         manager.release_recovery.set()
         await asyncio.gather(startup, return_exceptions=True)
-        await application.router.on_shutdown[-1]()
+        await lifetime.__aexit__(None, None, None)

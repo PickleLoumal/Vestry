@@ -142,6 +142,16 @@ verification therefore resolves proofs from each evidence item's stable origin
 identity, never from the answer's current interaction ID. Proof resolution is
 limited to the exact origin-run/call closure referenced by the answer graph.
 
+Live evidence notifications are claim checks over the existing immutable
+attribution records. Commit the record suffix and its frontier event atomically
+under the run lifecycle lock; checkpoints acquire that same lock before their
+row lock. Never serialize the full evidence catalog into the notification.
+Live and replayed messages resolve only displayed references through an
+owner-authorized turn membership and the advertised frontier. Presentation reads
+omit proof manifests and calculation inputs; verification still reads the full
+dependency closure. Historical inline events are read at the history boundary;
+new events have only frontier metadata and proof readiness.
+
 ## Cross-turn evidence
 
 Cross-turn evidence is canonical evidence reused by a later answer without
@@ -160,6 +170,10 @@ historical paths. Formulas resolve references to exact host-owned Decimals.
 Quantitative cells and calculation operands do not repeat raw numeric values.
 Published analysis outputs use these same references; command-local recipe keys
 do not become public aliases.
+An `EvidenceValueInline` already provides its source interaction and does not
+implicitly add a second sentence-terminal citation. Explicit citations and
+bound literal text use the same terminal-citation owner in prose, lists,
+headings, and tables. Ordinary URL links retain navigation semantics.
 This applies to full, analysis, evidence-only, and producer-specific views.
 There is no per-tool duplicate catalog message. The initial/compacted catalog
 projects only the selected working set; `ResponsesLoopState` v13 persists its
@@ -283,16 +297,9 @@ Historical frontiers are imported as one run transaction; nested imports reuse
 one rollback snapshot instead of copying the accumulated graph for every run.
 Both reads retain record-count and graph-closure validation. Index migration
 preserves stored ordinals and leaves proof validation at the read boundary.
-Startup installs only the attribution DDL; it never backfills historical runs.
-A requested run's index and its count/native-result directory commit together.
-New checkpoints maintain that directory in their existing transaction; repeated
-reads reuse it. Native-result references resolve directory ordinals through the
-record primary key, without a whole-history JSON expression index. Derived
-`EvidenceItem.presentation` is recomputed on read and is not stored in new rows.
-Local RuntimeStore initialization records its complete schema revision in
-`chat_schema_migrations` only after all required initialization succeeds. Bump
-`_RUNTIME_SCHEMA_REVISION` when bootstrap DDL or required migrations change;
-unrelated source edits do not invalidate the database receipt.
+Schema installation leaves historical runs untouched. A selective read builds
+the index for the requested runs. New evidence rows omit the derived
+`EvidenceItem.presentation` field, which the model recomputes on read.
 
 History must rebind every such reference through its origin frontier and the
 immutable evidence ID before exposing it in a later run. Every producer-backed quantitative value in an authored answer
@@ -377,8 +384,16 @@ Repayment assigned to excluded debt cannot also pay the new segment. This is
 Vestry's planning allocation, not a claim about an issuer's interest-rate or
 statutory payment allocation.
 
+Purchase conversion credits reduce the card balance on their posting date, but
+settle only statement snapshots containing the linked source purchase. They do
+not pay an earlier unrelated bill. An unlinked conversion changes account debt
+without establishing a statement settlement. The same eligibility rule governs
+excluded-carry allocation. `settled_amount` is allocated post-closing debt reduction;
+`cash_paid_amount` is post-closing cash repayment; `remaining_due` is the remaining
+statement obligation. Payment charts and rings share the dated cash-payment series.
+
 `excluded_carry_amount` is already removed from the derived closing snapshot;
-never subtract it again from `remaining_due` or `planned_payment_amount`.
+never subtract it again from `remaining_due`.
 `excluded_carry_settlement_amount` preserves the in-cycle add-back for raw
 payments/credits applied to excluded debt, so the breakdown reconciles without
 hiding posted transactions. Restoring carry recomputes from original postings

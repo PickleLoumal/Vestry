@@ -1,18 +1,81 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { COMMAND_PRIORITY_CRITICAL } from 'lexical'
 import { MemoryRouter } from 'react-router'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { ChatInput } from '../ChatInput'
+import type { ChatFileAttachment, ChatImageAttachment } from '@/components/chat/chatTurnQueue'
+import { useEffect, useState } from 'react'
+import { ChatInput as ControlledChatInput } from '../ChatInput'
+
+vi.mock('@/contexts/UserAuthContext', () => ({
+  useUserAuth: () => ({ me: { id: 'input-test' }, status: 'authed' }),
+}))
+
+type InputProps = Omit<
+  React.ComponentProps<typeof ControlledChatInput>,
+  'images' | 'setImages' | 'files' | 'setFiles'
+>
+function ChatInput(props: InputProps) {
+  const [input, setInput] = useState(props.input)
+  const [mentions, setMentions] = useState(props.mentions)
+  const [images, setImages] = useState<ChatImageAttachment[]>([])
+  const [files, setFiles] = useState<ChatFileAttachment[]>([])
+  useEffect(() => setInput(props.input), [props.input])
+  useEffect(() => setMentions(props.mentions), [props.mentions])
+  return (
+    <ControlledChatInput
+      {...props}
+      input={input}
+      mentions={mentions}
+      setInput={(value) => {
+        setInput(value)
+        props.setInput(value)
+      }}
+      setMentions={(value) => {
+        setMentions(value)
+        props.setMentions?.(value)
+      }}
+      images={images}
+      setImages={setImages}
+      files={files}
+      setFiles={setFiles}
+      handleSend={(payload) => {
+        props.handleSend(payload)
+        if (!props.isEditingMessage) {
+          setInput('')
+          props.setInput('')
+          setMentions([])
+          setImages([])
+          setFiles([])
+        }
+      }}
+    />
+  )
+}
 import { CHAT_MENTION_KEY_COMMAND_PRIORITY } from '../mentions/AccountMentionPlugin'
 
-const uploadChatAttachmentMock = vi.hoisted(() => vi.fn(async (_session: string, file: File) => ({
-  id: `attachment-${file.name}`, name: file.name, mediaType: file.type, byteLength: file.size,
-  sourceId: `source-${file.name}`, relativePath: file.name, sha256: 'a'.repeat(64),
-  contentHref: `/attachments/${file.name}`,
-})))
+const uploadChatAttachmentMock = vi.hoisted(() =>
+  vi.fn(async (_session: string, file: File) => ({
+    id: `attachment-${file.name}`,
+    name: file.name,
+    mediaType: file.type,
+    byteLength: file.size,
+    sourceId: `source-${file.name}`,
+    relativePath: file.name,
+    sha256: 'a'.repeat(64),
+    contentHref: `/attachments/${file.name}`,
+  }))
+)
 const discardChatAttachmentMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 const discardChatAttachmentsMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 
@@ -72,6 +135,35 @@ function renderChatInput(overrides: Partial<React.ComponentProps<typeof ChatInpu
 }
 
 describe('ChatInput', () => {
+  it('keeps transport recovery out of the composer', () => {
+    renderChatInput({
+      turnQueue: {
+        activeTurnId: null,
+        startPending: true,
+        pendingSteers: 0,
+        queuedMessages: 0,
+        interruptPending: false,
+        queueingPreference: 'queue',
+        pausedReason: null,
+        supported: true,
+        unsupportedReason: null,
+        items: [
+          {
+            delivery: 'pendingStart',
+            pausedReason: null,
+            submission: {
+              clientUserMessageId: 'unknown',
+              query: 'uncertain input',
+              mentions: [],
+              model: 'reasoning',
+              effort: 'high',
+            },
+          },
+        ],
+      },
+    })
+    expect(screen.queryByLabelText('Queued chat inputs')).not.toBeInTheDocument()
+  })
   it('keeps the draft when sending is disabled after a history failure', async () => {
     const props = renderChatInput({ sendDisabled: true })
     const editor = screen.getByRole('textbox')
@@ -109,9 +201,14 @@ describe('ChatInput', () => {
     const selected = list.querySelector('[aria-selected="true"]')
     expect(editor).toHaveAttribute('aria-activedescendant', selected?.id)
     fireEvent.pointerDown(document.body)
-    await waitFor(() => expect(screen.queryByRole('listbox', { name: 'Mention' })).not.toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.queryByRole('listbox', { name: 'Mention' })).not.toBeInTheDocument()
+    )
     expect(editor).not.toHaveAttribute('aria-activedescendant')
-    expect(screen.getByRole('button', { name: 'Add files or mentions' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('button', { name: 'Add files or mentions' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
   })
 
   it('keeps keyboard highlight through successive editor key events and selects without sending', async () => {
@@ -238,9 +335,109 @@ describe('ChatInput', () => {
     expect(screen.queryByText('application/pdf')).not.toBeInTheDocument()
     expect(uploadChatAttachmentMock).toHaveBeenCalledWith('session-chat-input', file)
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
-    expect(props.handleSend).toHaveBeenCalledWith(expect.objectContaining({
-      files: [expect.objectContaining({ name: 'statement.pdf', mediaType: 'application/pdf' })],
-    }))
+    expect(props.handleSend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        files: [expect.objectContaining({ name: 'statement.pdf', mediaType: 'application/pdf' })],
+      })
+    )
+  })
+
+  it('does not apply a completed removal to a replacement draft', async () => {
+    const queryClient = new QueryClient()
+    const props: InputProps = {
+      sessionId: 'attachment-race-thread',
+      input: '',
+      mentions: [],
+      setInput: vi.fn(),
+      setMentions: vi.fn(),
+      isProcessing: false,
+      handleSend: vi.fn(),
+      model: 'reasoning',
+      onModelChange: vi.fn(),
+      draftKey: 'draft-1',
+    }
+    const content = (draftKey: string) => (
+      <MemoryRouter>
+        <QueryClientProvider client={queryClient}>
+          <ChatInput {...props} draftKey={draftKey} />
+        </QueryClientProvider>
+      </MemoryRouter>
+    )
+    const view = render(content('draft-1'))
+    fireEvent.drop(document.body, {
+      dataTransfer: {
+        types: ['Files'],
+        files: [new File(['pdf'], 'shared.pdf', { type: 'application/pdf' })],
+        items: [],
+      },
+    })
+    expect(await screen.findByText('shared.pdf')).toBeInTheDocument()
+    let release!: () => void
+    discardChatAttachmentMock.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve
+        })
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Remove shared.pdf' }))
+    view.rerender(content('draft-2'))
+    await act(async () => {
+      release()
+    })
+    expect(screen.getByText('shared.pdf')).toBeInTheDocument()
+  })
+
+  it('discards a late upload after the composer draft has changed', async () => {
+    const queryClient = new QueryClient()
+    const props: InputProps = {
+      sessionId: 'upload-race-thread',
+      input: '',
+      mentions: [],
+      setInput: vi.fn(),
+      setMentions: vi.fn(),
+      isProcessing: false,
+      handleSend: vi.fn(),
+      model: 'reasoning',
+      onModelChange: vi.fn(),
+    }
+    const content = (draftKey: string) => (
+      <MemoryRouter>
+        <QueryClientProvider client={queryClient}>
+          <ChatInput {...props} draftKey={draftKey} />
+        </QueryClientProvider>
+      </MemoryRouter>
+    )
+    const uploaded = {
+      id: 'late-upload',
+      name: 'late.pdf',
+      mediaType: 'application/pdf',
+      byteLength: 3,
+      sourceId: 'attachment:late-upload',
+      relativePath: 'late.pdf',
+      sha256: 'a'.repeat(64),
+      contentHref: '/attachments/late-upload',
+    }
+    let release!: (value: typeof uploaded) => void
+    uploadChatAttachmentMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve
+        })
+    )
+    const view = render(content('draft-1'))
+    fireEvent.drop(document.body, {
+      dataTransfer: {
+        types: ['Files'],
+        files: [new File(['pdf'], 'late.pdf', { type: 'application/pdf' })],
+        items: [],
+      },
+    })
+    view.rerender(content('draft-2'))
+    await act(async () => {
+      release(uploaded)
+    })
+    expect(screen.queryByText('late.pdf')).not.toBeInTheDocument()
+    expect(discardChatAttachmentsMock).toHaveBeenCalledWith('upload-race-thread', [uploaded])
   })
 
   it('places the caret at the end when external text is applied', async () => {
@@ -335,7 +532,9 @@ describe('ChatInput', () => {
     fireEvent.keyDown(editor, { key: 'Enter', isComposing: true })
     expect(props.handleSend).not.toHaveBeenCalled()
     fireEvent.keyDown(editor, { key: 'Enter' })
-    expect(props.handleSend).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ query: '/model' }))
+    expect(props.handleSend).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ query: '/model' })
+    )
   })
 
   it('handles account mention keys before the send-on-enter command', () => {
@@ -622,6 +821,7 @@ describe('ChatInput', () => {
     expect(handleSend).toHaveBeenCalledWith({
       query: '',
       mentions: [],
+      files: [],
       images: [
         {
           ...uploaded,
@@ -635,8 +835,9 @@ describe('ChatInput', () => {
 
   it('uploads more than four images without changing the selected model', async () => {
     const props = renderChatInput({ input: '', model: 'deepseek-flash-effort-high' })
-    const files = Array.from({ length: 5 }, (_, index) =>
-      new File(['image'], `card-${index}.png`, { type: 'image/png' })
+    const files = Array.from(
+      { length: 5 },
+      (_, index) => new File(['image'], `card-${index}.png`, { type: 'image/png' })
     )
     fireEvent.drop(document.body, {
       dataTransfer: { types: ['Files'], files, items: [] },
@@ -713,9 +914,7 @@ describe('ChatInput', () => {
     fireEvent.click(await screen.findByRole('option', { name: /Files and folders/ }))
     fireEvent.change(picker as HTMLInputElement, { target: { files: [first, second] } })
 
-    await waitFor(() =>
-      expect(discardChatAttachmentsMock).toHaveBeenCalledWith('thread-1', [uploaded])
-    )
+    expect(discardChatAttachmentsMock).not.toHaveBeenCalled()
     expect(screen.queryByText('first.csv')).not.toBeInTheDocument()
     clickSpy.mockRestore()
   })
@@ -754,7 +953,7 @@ describe('ChatInput', () => {
     clickSpy.mockRestore()
   })
 
-  it('discards staged draft attachments when the composer is abandoned', async () => {
+  it('does not discard controller-owned draft attachments when its view unmounts', async () => {
     const file = new File(['date,amount'], 'draft.csv', { type: 'text/csv' })
     const uploaded = {
       id: 'draft-file',
@@ -795,9 +994,7 @@ describe('ChatInput', () => {
     expect(await screen.findByText(file.name)).toBeInTheDocument()
     view.unmount()
 
-    await waitFor(() =>
-      expect(discardChatAttachmentsMock).toHaveBeenCalledWith('thread-1', [uploaded])
-    )
+    expect(discardChatAttachmentsMock).not.toHaveBeenCalled()
     clickSpy.mockRestore()
   })
 })

@@ -231,12 +231,12 @@ export function StatementBreakdownDialog({
                     />
                   }
                 />
-                {statement.paid_amount > statement.cash_paid_amount ? (
+                {statement.settled_amount > statement.cash_paid_amount ? (
                   <LedgerLine
                     label="Credits & adjustments after closing"
                     amount={
                       <MoneyParts
-                        amount={statement.paid_amount - statement.cash_paid_amount}
+                        amount={statement.settled_amount - statement.cash_paid_amount}
                         currency={currencyCode}
                         options={moneyOptions}
                       />
@@ -259,15 +259,10 @@ export function StatementBreakdownDialog({
                     <MoneyParts amount={statement.ledger_difference} currency={currencyCode} options={moneyOptions} />
                   } />
                 ) : null}
-                {statement.excluded_carry_amount !== 0 ? (
-                  <>
+                {statement.excluded_carry_amount != null && statement.excluded_carry_amount !== 0 ? (
                     <LedgerLine label="Prior balance excluded" amount={
                       <MoneyParts amount={statement.excluded_carry_amount} currency={currencyCode} options={moneyOptions} />
                     } />
-                    <LedgerLine label="Planned payment" amount={
-                      <MoneyParts amount={statement.planned_payment_amount} currency={currencyCode} options={moneyOptions} />
-                    } />
-                  </>
                 ) : null}
                 {statement ? (
                   <>

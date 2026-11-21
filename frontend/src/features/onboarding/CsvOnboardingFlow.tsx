@@ -471,7 +471,6 @@ export function CsvOnboardingFlow({
     { label: 'Cash coverage', value: cashFlowMetrics.cashCoverage, percent: false },
   ]
   const source = values.source
-  const accountSetupStep = source === 'csv' ? 'upload' : 'manual-account'
 
   const sourceSteps = source === 'csv' ? CSV_STEPS : BASE_STEPS
   const steps: CsvOnboardingStep[] = includeProfileSetup

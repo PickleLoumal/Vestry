@@ -1,4 +1,5 @@
 """Startup trusts a versioned atomic migration receipt, not repeated history scans."""
+
 from contextlib import asynccontextmanager
 
 import pytest
@@ -68,7 +69,7 @@ async def test_missing_v3_runs_once_with_migration_budget_and_restores_timeout()
 
 def test_new_receipt_is_after_data_repair_and_assertions():
     sql = runtime_persistence_hardcut_sql()
-    marker = sql.rindex("('20261013-runtime-persistence-hardcut-v3')")
+    marker = sql.rindex(f"('{MIGRATION_NAME}')")
     assert sql.index("raise exception 'RAG runtime persistence retains") < marker
     assert "for replay in" in sql
     assert "from chat_protocol_records as sidecar" not in sql

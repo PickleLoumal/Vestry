@@ -90,6 +90,16 @@ def evidence_ids_for_references(
     return _evidence_dependency_closure(snapshot, selected)
 
 
+def _catalog_cell_display(cell: dict) -> str:
+    return "; ".join(
+        f"{key}={json.dumps(cell[key], ensure_ascii=False)}"
+        if key != "ref"
+        else f"ref={cell[key]}"
+        for key in ("ref", "value_marker", "value", "citation_marker")
+        if key in cell
+    )
+
+
 def _catalog_line(
     item: EvidenceItem,
     *,
@@ -104,6 +114,7 @@ def _catalog_line(
                 "title": item.label,
                 "ref": reference,
                 "text": item.metadata.get("source_quote") or item.display_value,
+                "citation_marker": cell["citation_marker"],
             },
             ensure_ascii=False,
         )
@@ -150,7 +161,7 @@ def _catalog_line(
         qualifiers.append(f"entity={literal_key.entity_id}")
         if literal_key.period_id:
             qualifiers.append(f"period_id={literal_key.period_id}")
-    display = f"ref={reference}; value={json.dumps(cell['value'], ensure_ascii=False)}"
+    display = _catalog_cell_display(cell)
     return f"- {item.label}: {display}; " + "; ".join(qualifiers)
 
 
@@ -172,9 +183,7 @@ def _record_catalog_line(
         if reference is None:
             raise ValueError("Producer record field has no model reference")
         cell = model_evidence_cell(reference, field.evidence.model_dump(mode="json"))
-        display = (
-            f"ref={reference}; value={json.dumps(cell['value'], ensure_ascii=False)}"
-        )
+        display = _catalog_cell_display(cell)
         identity = "; ".join(
             f"{key}={cell[key]}"
             for key in (
@@ -245,8 +254,9 @@ def project_evidence_catalog(
         prelude.append(
             "Producer record fields keep their own vN refs. When presenting a "
             "record, keep its scoped fields together and author every visible "
-            "quantity using [value:<ref>] with that field's ref in place of the "
-            "quantity, including counts. The renderer inserts the value."
+            "quantity with its supplied value_marker, including counts. The "
+            "marker is the complete value occurrence; do not repeat its value "
+            "as neighboring prose. Use citation_marker for a paraphrase."
         )
     return EvidenceCatalogProjection(
         text="\n".join((*prelude, *(line for line, _ids in lines))),

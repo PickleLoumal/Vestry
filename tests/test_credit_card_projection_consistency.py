@@ -67,9 +67,9 @@ def test_payment_binding_owns_display_once_without_moving_posted_money(payment_d
         for field in (
             "statement_balance",
             "previous_balance",
-            "paid_amount",
-            "cash_payments",
-            "settlement_cash_payments",
+            "settled_amount",
+            "cycle_cash_payments",
+            "cash_paid_amount",
             "payments_credits",
             "daily_statement_balances",
         ):
@@ -99,10 +99,10 @@ def test_closed_reconciliation_and_delete_use_one_projection(payment, correction
         flow("purchase", "-300", kind="expense"),
     ]
     september, october, november = project(activities)
-    assert september.statement_balance == september.paid_amount == 1000
+    assert september.statement_balance == september.settled_amount == 1000
     assert september.credit_transaction_ids == ("payment",)
     assert not october.credit_transaction_ids
-    assert october.cash_payments == D(payment)
+    assert october.cycle_cash_payments == D(payment)
     assert not september.correction_transaction_ids
     assert october.previous_balance == 1000
     assert october.statement_balance == november.previous_balance == 300
@@ -131,7 +131,7 @@ def test_targeted_correction_preserves_currency_precision(
         item["card_currency"] = currency
     results = project(activities, currency=currency)
     assert results[0].statement_balance == 1000
-    assert results[0].paid_amount == 1000
+    assert results[0].settled_amount == 1000
     assert results[1].previous_balance == 1000
     assert results[1].statement_balance == 0
 
@@ -146,7 +146,7 @@ def test_confirmed_amount_survives_incomplete_import_but_payment_does_not_freeze
     before = project([], confirmed=base)[0]
     after = project(activities, confirmed=base)
     assert before.statement_balance == 1200
-    assert after[0].statement_balance == after[0].paid_amount == 1200
+    assert after[0].statement_balance == after[0].settled_amount == 1200
     assert after[1].previous_balance == 1200
     assert after[1].statement_balance == 0
     deleted = project(activities[:1], confirmed=base)
@@ -159,9 +159,10 @@ def test_explicit_late_payment_preserves_date_owned_cash_and_historical_amount()
     item = flow("late", "300", target=date(2026, 9, 14))
     item["date"] = date(2026, 10, 12)
     statements = project([item])
-    assert statements[0].cash_payments == 0
-    assert statements[0].paid_amount == 300
+    assert statements[0].cycle_cash_payments == 0
+    assert statements[0].cash_paid_amount == statements[0].settled_amount == 300
+    assert sum(statements[0].daily_payments) == 0
     assert statements[0].statement_balance == statements[1].previous_balance == 1000
-    assert statements[1].cash_payments == 300
+    assert statements[1].cycle_cash_payments == 300
     assert statements[1].statement_balance == 700
-    assert statements[1].paid_amount == 0
+    assert statements[1].settled_amount == 0

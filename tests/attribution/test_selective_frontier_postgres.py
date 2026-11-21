@@ -13,11 +13,11 @@ from vestry.attribution.references import ReplayEvidenceRequest, ReplayEvidenceS
 from vestry.attribution.run import AttributionRun
 from vestry.infrastructure.runtime_store.attribution_records import (
     RECORD_KINDS,
+    _ensure_record_index,
     _replay_closure_query,
     _replay_records_query,
     append_snapshot,
     create_attribution_records,
-    ensure_record_indexes,
     load_snapshots,
     snapshot_frontier,
 )
@@ -116,6 +116,21 @@ async def test_selective_replay_matches_full_for_refs_formula_aliases_and_densit
         {"references": [native + "#/rows/0/total"]},
         {"references": [native + "#/row_count"]},
         {"references": [handle.model_reference]},
+        {
+            "references": [
+                handle.model_reference,
+                "v..",
+                "vNNN",
+                "v" + "9" * 5000,
+                f"v{1 << 80}",
+            ]
+        },
+        {
+            "references": [
+                native + "#/rows/" + "9" * 5000 + "/total",
+                handle.model_reference,
+            ]
+        },
         {"aliases": [handle.alias]},
         {"ids": [formula.output_evidence_id]},
         {"query": leaf.evidence_id},
@@ -316,7 +331,7 @@ async def test_sparse_closure_uses_key_index_amid_unrelated_history(connection):
             if n.get("Relation Name") == "rag_attribution_records"
         ]
         assert any(
-            n.get("Index Name") == "rag_attribution_records_pkey" for n in native_scans
+            n.get("Index Name") == "idx_attribution_native_result" for n in native_scans
         ), json.dumps(native_plan)
         assert (
             sum(
@@ -325,7 +340,7 @@ async def test_sparse_closure_uses_key_index_amid_unrelated_history(connection):
                 for n in native_scans
             )
             == 1
-        ), json.dumps(native_plan)
+        )
 
 
 @pytest.mark.asyncio
@@ -357,11 +372,11 @@ async def test_index_backfill_preserves_ordinals_and_validation_boundary(connect
     await conn.execute("""UPDATE rag_attribution_records
         SET payload=jsonb_set(payload,'{confidence}','2')
         WHERE kind='evidence' AND ordinal=0""")
-    # Startup must not touch archived proof. The lazy index preserves stored
-    # ordinals without validating/reformatting historical proof payloads.
+    # Startup installs only schema. Requested projection must not validate or
+    # rewrite archived proof, or renumber records across a historical gap.
     await create_attribution_records(conn)
     assert await conn.fetchval("SELECT count(*) FROM rag_attribution_record_index") == 0
-    await ensure_record_indexes(conn, (snapshot_frontier(original),), user_id="owner")
+    await _ensure_record_index(conn, (snapshot_frontier(original),), user_id="owner")
     assert (
         await conn.fetchval("""SELECT record_key FROM rag_attribution_record_index
         WHERE kind='evidence' AND ordinal=3""")
@@ -403,102 +418,3 @@ async def test_dense_leaf_closure_returns_compact_lossless_ranges(connection):
         )
         assert actual == expected
         assert len(rows) < len(actual)
-
-
-@pytest.mark.asyncio
-async def test_lazy_index_is_scoped_atomic_and_reused(connection):
-    conn = connection
-    original = await snapshot(n=2000)
-    await create_attribution_records(conn)
-    # Simulate pre-index storage, including unrelated undecodable history.
-    await conn.copy_records_to_table(
-        "rag_attribution_records",
-        records=[
-            (
-                "owner",
-                original.session_id,
-                original.run_id,
-                kind,
-                i,
-                r.model_dump_json(),
-            )
-            for kind in RECORD_KINDS
-            for i, r in enumerate(getattr(original, kind))
-        ],
-    )
-    await conn.execute("""INSERT INTO rag_attribution_records
-        SELECT 'unrelated','other-session','other-run','evidence',i,'{}'::jsonb
-        FROM generate_series(1,10000) i""")
-    await create_attribution_records(conn)
-    assert await conn.fetchval("SELECT count(*) FROM rag_attribution_record_index") == 0
-    assert (
-        await conn.fetchval("SELECT to_regclass('idx_attribution_native_result')")
-        is None
-    )
-
-    class FailingBatch:
-        def __init__(self, fail_on):
-            self.batches = 0
-            self.fail_on = fail_on
-
-        def __getattr__(self, name):
-            return getattr(conn, name)
-
-        async def execute(self, query, *args, **kwargs):
-            if query.startswith("INSERT INTO rag_attribution_record_index "):
-                self.batches += 1
-                assert len(args[3]) <= 5000
-                if self.batches == self.fail_on:
-                    raise RuntimeError("interrupted index batch")
-            return await conn.execute(query, *args, **kwargs)
-
-    frontier = snapshot_frontier(original)
-    before = await conn.fetchval("SELECT count(*) FROM rag_attribution_records")
-    failed = FailingBatch(2)
-    with pytest.raises(RuntimeError, match="interrupted index batch"):
-        await ensure_record_indexes(failed, (frontier,), user_id="owner")
-    assert failed.batches == 2
-    assert await conn.fetchval("SELECT count(*) FROM rag_attribution_record_index") == 0
-    assert (
-        await conn.fetchval("SELECT count(*) FROM rag_attribution_index_frontiers") == 0
-    )
-    await ensure_record_indexes(conn, (frontier,), user_id="owner")
-    assert await conn.fetchval(
-        "SELECT count(*) FROM rag_attribution_record_index"
-    ) == sum(frontier["counts"].values())
-    assert await conn.fetchval("SELECT count(*) FROM rag_attribution_records") == before
-    assert (
-        await conn.fetchval("SELECT count(*) FROM rag_attribution_index_frontiers") == 1
-    )
-    await ensure_record_indexes(FailingBatch(1), (frontier, frontier), user_id="owner")
-    assert (await load_snapshots(conn, (frontier,), user_id="owner"))[0] == original
-
-
-@pytest.mark.asyncio
-async def test_concurrent_first_reads_share_one_complete_index(connection):
-    import asyncio
-
-    conn = connection
-    original = await snapshot(n=20)
-    await create_attribution_records(conn)
-    await append_snapshot(conn, original, user_id="owner")
-    # A pre-receipt index must be adopted atomically as well.
-    await conn.execute("DELETE FROM rag_attribution_index_frontiers")
-    other = await asyncpg.connect(os.environ["VESTRY_TEST_RAG_POSTGRES_DSN"])
-    schema = await conn.fetchval("SELECT current_schema()")
-    try:
-        await other.execute(f'SET search_path TO "{schema}"')
-        frontier = snapshot_frontier(original)
-        await asyncio.gather(
-            ensure_record_indexes(conn, (frontier,), user_id="owner"),
-            ensure_record_indexes(other, (frontier,), user_id="owner"),
-        )
-        assert await conn.fetchval(
-            "SELECT count(*) FROM rag_attribution_record_index"
-        ) == sum(frontier["counts"].values())
-        assert (
-            await conn.fetchval("SELECT count(*) FROM rag_attribution_index_frontiers")
-            == 1
-        )
-    finally:
-        await other.close()

@@ -1,6 +1,8 @@
+import type { SpendingForecastPoint } from '@/shared/api/generated/model'
+import { useReducedMotion } from 'motion/react'
 import {
-  cloneElement,
   type ReactElement,
+  cloneElement,
   useCallback,
   useId,
   useLayoutEffect,
@@ -8,8 +10,6 @@ import {
   useRef,
   useState,
 } from 'react'
-import { useReducedMotion } from 'motion/react'
-import type { BudgetSpendingRow } from './budgetHistoryProjection'
 import {
   roundChartCoordinate as round,
   spendingBarGeometry,
@@ -20,7 +20,10 @@ import {
 import '@/components/charts/daily-pace-chart.css'
 
 type Hover = { index: number; y: number | 'keyboard' }
-type TooltipProps = { active?: boolean; payload?: { payload: BudgetSpendingRow }[] }
+type TooltipProps = {
+  active?: boolean
+  payload?: { payload: SpendingForecastPoint }[]
+}
 
 /** The activity chart keeps its data/column layout in React. Height-only changes
  * update SVG coordinates directly, without rebuilding a chart store each frame. */
@@ -33,7 +36,7 @@ export function BudgetSpendingChart({
   dateLabel,
   onSelectDate,
 }: {
-  data: BudgetSpendingRow[]
+  data: SpendingForecastPoint[]
   today: string
   pace: number | null
   tooltip: ReactElement
@@ -59,10 +62,14 @@ export function BudgetSpendingChart({
   const id = useId()
   const todayGradient = `budget-today-${id}`
   const comparisonGradient = `budget-comparison-${id}`
-  const model = useMemo(() => spendingChartData(data, today), [data, today])
+  const model = useMemo(() => spendingChartData(data), [data])
   const columns = useMemo(() => spendingChartColumns(width, data.length), [width, data.length])
   const labels = useMemo(
-    () => data.map((row) => ({ tick: dateFormatter(row.date), select: dateLabel(row.date) })),
+    () =>
+      data.map((row) => ({
+        tick: dateFormatter(row.month),
+        select: dateLabel(row.month),
+      })),
     [data, dateFormatter, dateLabel]
   )
   const hasAverage =
@@ -93,7 +100,10 @@ export function BudgetSpendingChart({
     positionTooltipRef.current = positionTooltip
     // A newly mounted hover cursor needs its height, but pointer movement does
     // not change the bars, scale, ticks or average line.
-    cursorRef.current?.setAttribute('height', String(Math.max(0, Math.round(box.current.height) - 57)))
+    cursorRef.current?.setAttribute(
+      'height',
+      String(Math.max(0, Math.round(box.current.height) - 57))
+    )
     positionTooltip()
   }, [positionTooltip])
 
@@ -103,7 +113,7 @@ export function BudgetSpendingChart({
     for (const layer of ['total', 'comparable'] as const) {
       model.series.forEach((series, index) => {
         const value = series[layer]
-        const rect = barsRef.current.get(`${layer}:${data[index].date}`)
+        const rect = barsRef.current.get(`${layer}:${data[index].month}`)
         if (!rect || value == null) return
         const geometry = spendingBarGeometry(
           value,
@@ -270,13 +280,13 @@ export function BudgetSpendingChart({
             const value = series[layer]
             if (value == null || (value === 0 && !onSelectDate)) return null
             const row = data[index]
-            const key = `${layer}:${row.date}`
-            const current = row.date === today
+            const key = `${layer}:${row.month}`
+            const current = row.month === today
             const fill = current
               ? `url(#${todayGradient})`
               : layer === 'comparable'
                 ? `url(#${comparisonGradient})`
-                : row.date > today
+                : row.month > today
                   ? 'var(--muted-foreground)'
                   : 'var(--pace-activity-total)'
             const rect = (
@@ -294,7 +304,7 @@ export function BudgetSpendingChart({
                 width={round(columns.barWidth)}
                 fill={fill}
                 fillOpacity={
-                  layer === 'total' ? (current ? 0.22 : row.date > today ? 0.12 : 1) : undefined
+                  layer === 'total' ? (current ? 0.22 : row.month > today ? 0.12 : 1) : undefined
                 }
               />
             )
@@ -306,11 +316,11 @@ export function BudgetSpendingChart({
                 tabIndex={0}
                 aria-label={`Select ${labels[index].select}`}
                 className="cursor-pointer outline-none focus-visible:stroke-foreground focus-visible:stroke-2"
-                onClick={() => onSelectDate(row.date)}
+                onClick={() => onSelectDate(row.month)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' || event.key === ' ') {
                     event.preventDefault()
-                    onSelectDate(row.date)
+                    onSelectDate(row.month)
                   }
                 }}
               >
@@ -334,16 +344,16 @@ export function BudgetSpendingChart({
         ) : null}
         {data.map((row, index) => (
           <text
-            key={row.date}
+            key={row.month}
             ref={(node) => {
-              if (node) ticksRef.current.set(row.date, node)
-              else ticksRef.current.delete(row.date)
+              if (node) ticksRef.current.set(row.month, node)
+              else ticksRef.current.delete(row.month)
             }}
             data-spending-tick
             x={(index + 0.5) * columns.band}
             dy={9}
             textAnchor="middle"
-            fill={row.date === today ? 'var(--pace-activity-blue)' : 'var(--muted-foreground)'}
+            fill={row.month === today ? 'var(--pace-activity-blue)' : 'var(--muted-foreground)'}
             fontSize={11}
             fontWeight={500}
           >

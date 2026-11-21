@@ -16,6 +16,7 @@ from tests.support.analysis_runtime import (
     CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
 )
+from tests.support.budget_forecast import scope_forecast
 from tests.support.vql_commands import command_harness, patch_command_dependency
 from vestry.application.services.ledger_commands import service as command_service
 from vestry.application.services.ledger_commands import support as command_support
@@ -185,37 +186,15 @@ def _available_budget_plan_payload(*, month: str) -> dict[str, object]:
         "remaining_day_count": 17,
         "period_daily_budget_amount": Decimal("580.65"),
         "daily_budget_amount": Decimal("647.06"),
-        "pace": {
-            "status": "reserve",
-            "expected_amount": Decimal("8129.03"),
-            "expected_pct": 45.16,
-            "actual_pct": 38.89,
-            "delta_pct": -6.27,
-            "reserve_amount": Decimal("1129.03"),
-            "deficit_amount": Decimal("0.0"),
-            "expected_basis": "planned",
-            "historical_blend_weight": 0.0,
-            "projected_month_end_amount": Decimal("15000.0"),
-            "projected_remaining_spend": Decimal("8000.0"),
-            "headroom_ratio": 1.38,
-            "eta_date": None,
-            "eta_status": "lasts_until_month_end",
-            "eta_basis": "current_rate",
-            "projection_method": "current_rate",
-            "historical_risk_pct": None,
-            "historical_risk_band": None,
-            "historical_sample_count": 0,
-            "historical_expected_sample_count": 0,
-            "historical_expected_required_sample_count": 3,
-            "historical_required_sample_count": 5,
-            "historical_effective_sample_count": 0.0,
-            "historical_window_months": 6,
-            "historical_projected_p25_amount": None,
-            "historical_projected_p50_amount": None,
-            "historical_projected_p75_amount": None,
-            "historical_eta_date": None,
-            "historical_unavailable_reason": "insufficient_history",
-        },
+        "forecast": scope_forecast(
+            month="2026-05",
+            day=15,
+            allocated=Decimal("18000.0"),
+            spent=Decimal("7000.0"),
+        ),
+        "other_spending_forecast": scope_forecast(month="2026-05", day=15),
+        "tag_unallocated_amount": Decimal(0),
+        "tag_unallocated_pct": 0.0,
         "categories": [],
         "leaf_allocations": [],
         "tags": [],
@@ -249,7 +228,7 @@ def _payment_options_result(
     statement_balance: str = "1000.00",
     remaining_due: str = "900.00",
     minimum_payment_due: str = "200.00",
-    paid_amount: str = "100.00",
+    settled_amount: str = "100.00",
     snapshot_fingerprint: str = "a" * 64,
 ) -> dict[str, object]:
     scope = _payment_options_scope()
@@ -275,11 +254,11 @@ def _payment_options_result(
                         "statement_balance": Decimal(statement_balance),
                         "remaining_due": Decimal(remaining_due),
                         "minimum_payment_due": Decimal(minimum_payment_due),
-                        "paid_amount": Decimal(paid_amount),
-                        "cash_paid_amount": Decimal(paid_amount),
+                        "settled_amount": Decimal(settled_amount),
+                        "cash_paid_amount": Decimal(settled_amount),
                         "cycle_state": "naturally_closed",
                         "obligation_state": "unpaid"
-                        if Decimal(paid_amount) == 0
+                        if Decimal(settled_amount) == 0
                         else "partially_paid",
                         "payment_attribution_basis": "posting_date",
                         "reminder_state": "actionable",
@@ -791,7 +770,9 @@ async def test_credit_card_proposal_accepts_partial_payment_without_extra_policy
         session_id="session-card-payment",
         actor="dev-token",
         source=_payment_options_result(
-            remaining_due="1000.00", paid_amount="0.00", snapshot_fingerprint="b" * 64
+            remaining_due="1000.00",
+            settled_amount="0.00",
+            snapshot_fingerprint="b" * 64,
         ),
     )
     from tests.support.tool_evidence import materialize_configured_evidence

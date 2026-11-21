@@ -24,6 +24,7 @@ export interface InstallmentPreviewSummary {
   installments_paid: number
   frequency: InstallmentPreviewSummaryFrequency
   start_date: string
+  adjustment_date: string
   next_due_date?: string | null
   first_payment_date?: string | null
   account_id: string

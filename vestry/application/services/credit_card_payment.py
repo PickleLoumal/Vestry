@@ -72,7 +72,7 @@ class CreditCardPaymentSnapshotConflictError(ValueError):
 def is_credit_card_statement_assistant_visible(row: dict[str, Any]) -> bool:
     """User-handled bills and fully excluded forecasts are outside Chat's scope."""
     return not row["manually_closed"] and (
-        row["cycle_state"] != "open" or Decimal(str(row["planned_payment_amount"])) > 0
+        row["cycle_state"] != "open" or Decimal(str(row["remaining_due"])) > 0
     )
 
 
@@ -146,7 +146,7 @@ def credit_card_payment_snapshot_fingerprint(
     currency: str,
     statement_balance: Decimal,
     minimum_payment_due: Decimal,
-    paid_amount: Decimal,
+    settled_amount: Decimal,
     cash_paid_amount: Decimal,
     remaining_due: Decimal,
 ) -> str:
@@ -174,7 +174,7 @@ def credit_card_payment_snapshot_fingerprint(
         "currency": normalized_currency,
         "statement_balance": money(statement_balance),
         "minimum_payment_due": money(minimum_payment_due),
-        "paid_amount": money(paid_amount),
+        "settled_amount": money(settled_amount),
         "cash_paid_amount": money(cash_paid_amount),
         "remaining_due": money(remaining_due),
     }
@@ -271,8 +271,8 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                 custom_amount=custom_amount,
                 minimum_due=row["minimum_payment_due"],
                 statement_balance=row["statement_balance"],
-                paid_amount=row["paid_amount"],
-                minimum_paid_amount=row["cash_paid_amount"],
+                settled_amount=row["settled_amount"],
+                cash_paid_amount=row["cash_paid_amount"],
                 currency=account.currency,
             )
             if amount <= 0:
@@ -316,7 +316,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                     currency=account.currency,
                     statement_balance=row["statement_balance"],
                     minimum_payment_due=row["minimum_payment_due"],
-                    paid_amount=row["paid_amount"],
+                    settled_amount=row["settled_amount"],
                     cash_paid_amount=row["cash_paid_amount"],
                     remaining_due=row["remaining_due"],
                 ),
@@ -502,8 +502,8 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                     "Statement is no longer available for a Chat payment; "
                     "refresh its status first"
                 )
-            existing_paid_amount = self._money(
-                row["paid_amount"], currency=account.currency
+            existing_settled_amount = self._money(
+                row["settled_amount"], currency=account.currency
             )
             original_statement_balance = self._money(
                 row["statement_balance"],
@@ -521,8 +521,8 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                 custom_amount=custom_amount,
                 minimum_due=row["minimum_payment_due"],
                 statement_balance=row["statement_balance"],
-                paid_amount=existing_paid_amount,
-                minimum_paid_amount=row["cash_paid_amount"],
+                settled_amount=existing_settled_amount,
+                cash_paid_amount=row["cash_paid_amount"],
                 currency=account.currency,
             )
             if amount <= Decimal("0.00"):
@@ -543,7 +543,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                         row["minimum_payment_due"],
                         currency=account.currency,
                     ),
-                    paid_amount=existing_paid_amount,
+                    settled_amount=existing_settled_amount,
                     remaining_due=remaining_due,
                     cash_paid_amount=row["cash_paid_amount"],
                 )

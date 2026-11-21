@@ -17,8 +17,12 @@ from vestry.application.services.budget_plan import (
     BudgetPlanAvailable,
     BudgetPlanReadResult,
     BudgetPlanService,
+    SpendingForecastReadResult,
 )
-from vestry.presentation.dependencies.ledger import BudgetRepositoryDep
+from vestry.presentation.dependencies.ledger import (
+    BudgetReadRepositoryDep,
+    BudgetRepositoryDep,
+)
 from vestry.presentation.schemas.budgets import (
     BudgetComparisonResponse,
     BudgetDeleteResponse,
@@ -73,10 +77,10 @@ async def upsert_budget(
 
 @router.get(
     "/plan",
-    response_model=financial_wire_type(BudgetPlanReadResult),
+    response_model=financial_wire_type(BudgetPlanReadResult, include_provenance=False),
 )
 async def get_budget_plan(
-    repo: BudgetRepositoryDep,
+    repo: BudgetReadRepositoryDep,
     month: str = Query(..., description="Budget month in YYYY-MM format"),
     as_of_date: date = Query(
         ...,
@@ -105,8 +109,29 @@ async def get_budget_plan(
 
 
 @router.get(
+    "/forecast",
+    response_model=financial_wire_type(
+        SpendingForecastReadResult, include_provenance=False
+    ),
+)
+async def get_spending_forecast(
+    repo: BudgetReadRepositoryDep,
+    as_of_date: date = Query(...),
+    account_id: str | None = Query(None),
+):
+    try:
+        return await BudgetPlanService(repo).get_forecast(
+            as_of_date=as_of_date, account_id=account_id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get(
     "/plan/history",
-    response_model=financial_wire_type(BudgetHistoryReadResult),
+    response_model=financial_wire_type(
+        BudgetHistoryReadResult, include_provenance=False
+    ),
 )
 async def get_budget_history(
     repo: BudgetRepositoryDep,
@@ -144,7 +169,7 @@ async def get_budget_history(
 
 @router.put(
     "/plan",
-    response_model=financial_wire_type(BudgetPlanAvailable),
+    response_model=financial_wire_type(BudgetPlanAvailable, include_provenance=False),
 )
 async def save_budget_plan(
     request: BudgetPlanSaveRequest,

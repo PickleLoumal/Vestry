@@ -471,6 +471,7 @@ class AnalysisWorkspaceService:
         source_session_id: str,
         target_session_id: str,
         source_ids: frozenset[str],
+        selected_source_ids: frozenset[str] = frozenset(),
     ) -> tuple[AnalysisDataBinding, ...]:
         self._require_initialized()
         return await asyncio.to_thread(
@@ -484,6 +485,7 @@ class AnalysisWorkspaceService:
                 session_id=target_session_id,
             ),
             source_ids=source_ids,
+            selected_source_ids=selected_source_ids,
         )
 
     async def session_data_binding(

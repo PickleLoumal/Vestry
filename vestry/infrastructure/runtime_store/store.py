@@ -25,6 +25,9 @@ from vestry.infrastructure.runtime_store.models import Interaction
 from vestry.infrastructure.runtime_store.responses_loop_state_migration import (
     responses_loop_state_live_check,
 )
+from vestry.infrastructure.runtime_store.runtime_persistence_hardcut import (
+    MIGRATION_NAME as PERSISTENCE_SCHEMA_REVISION,
+)
 from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.logging import get_logger
 
@@ -47,6 +50,9 @@ if TYPE_CHECKING:
     from vestry.runtime.contracts import ArtifactPayload
 
 logger = get_logger(__name__)
+# Advance this receipt when local bootstrap DDL or data migrations change.
+# Its transaction commits only after the complete runtime schema is ready.
+RUNTIME_SCHEMA_REVISION = f"20261118-thread-revert-v1:{PERSISTENCE_SCHEMA_REVISION}"
 _AUTOMATION_TITLE_SUFFIX_PATTERN = (
     r"([[:space:]]*·[[:space:]]*[0-9]{4}-[0-9]{2}-[0-9]{2}"
     r"[[:space:]]+[0-9]{2}:[0-9]{2}[[:space:]]+[A-Za-z0-9_/+-]+)?"
@@ -147,10 +153,7 @@ def _filter_session_context_interactions(
 # gen_random_uuid() is core since PG13. pgcrypto is required for archive
 # checksums (`public.digest`) and is provisioned into the embedded desktop
 # PostgreSQL tree the same way as pg_trgm.
-_PGCRYPTO_SQL = "CREATE EXTENSION IF NOT EXISTS pgcrypto;"
-# Bump when bootstrap DDL or the required migration set changes, not for
-# unrelated application edits. This is a receipt in the database it describes.
-_RUNTIME_SCHEMA_REVISION = "20261109-runtime-schema-lazy-attribution-v1"
+_PGCRYPTO_SQL = "CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public;"
 
 
 class RuntimeStore:
@@ -179,7 +182,6 @@ class RuntimeStore:
         self._accounting_barrier_schema_ensured = False
         self._runtime_persistence_hardcut_ensured = False
         self._schema_bootstrap_lock = asyncio.Lock()
-        self._schema_bootstrap_complete = False
 
     async def initialize(self) -> None:
         """
@@ -189,122 +191,123 @@ class RuntimeStore:
         """
         async with self._connection():
             pass
-        if self._schema_bootstrap_complete:
-            logger.info(
-                "runtime_store_initialized", schema_revision=_RUNTIME_SCHEMA_REVISION
-            )
-            return
+        logger.info("runtime_store_initialized", dsn=self._dsn.split("@")[-1])
+
+    async def _migrate_runtime_data(self, conn: asyncpg.Connection) -> None:
+        """Apply startup data migrations before this store publishes pool readiness."""
+        from vestry.infrastructure.runtime_store.migration_contract import (
+            connection_bound_store,
+        )
+
+        bound = connection_bound_store(conn)
         if self._schema_bootstrap_enabled:
-            from vestry.infrastructure.runtime_store.chat_hardcut_migration import (
-                migrate_assistant_phase_hardcut,
-                migrate_canonical_replay_order,
-                migrate_legacy_chat_hardcut,
+            from vestry.infrastructure.runtime_store import (
+                automation_model_mode_migration,
+                deepseek_flash_vision_migration,
+                deepseek_reasoning_migration,
+                goal_automation_capability_migration,
+            )
+            from vestry.infrastructure.runtime_store import (
+                responses_loop_state_migration as loop_state,
             )
 
-            phase_report = await migrate_assistant_phase_hardcut(self)
-            if phase_report.applied:
-                logger.info(
-                    "assistant_phase_hardcut_completed",
-                    archived_run_count=phase_report.archived_run_count,
-                    archived_row_count=phase_report.archived_row_count,
-                    prior_destructive_cutover=(phase_report.prior_destructive_cutover),
-                )
-            from vestry.infrastructure.runtime_store.assistant_stream_phase_migration import (
-                migrate_assistant_stream_phase,
+            migrations = (
+                (
+                    deepseek_reasoning_migration.migrate_deepseek_reasoning_effort,
+                    "deepseek_reasoning_effort_cutover_prepared",
+                ),
+                (
+                    automation_model_mode_migration.migrate_automation_model_modes,
+                    "automation_model_mode_hardcut_prepared",
+                ),
+                (
+                    deepseek_flash_vision_migration.migrate_deepseek_flash_vision,
+                    "deepseek_flash_vision_hardcut_prepared",
+                ),
+                (
+                    loop_state.migrate_responses_loop_state_v10,
+                    "responses_loop_state_v10_migration_prepared",
+                ),
+                (
+                    loop_state.migrate_responses_loop_state_v11,
+                    "responses_loop_state_v11_migration_prepared",
+                ),
+                (
+                    loop_state.migrate_responses_loop_state_v12,
+                    "responses_loop_state_v12_migration_prepared",
+                ),
+                (
+                    loop_state.migrate_responses_loop_state_v13,
+                    "responses_loop_state_v13_migration_prepared",
+                ),
+                (
+                    loop_state.migrate_responses_loop_state_v14,
+                    "responses_loop_state_v14_migration_prepared",
+                ),
+                (
+                    loop_state.migrate_responses_loop_state_v15,
+                    "responses_loop_state_v15_migration_prepared",
+                ),
+                (
+                    loop_state.migrate_responses_loop_state_v16,
+                    "responses_loop_state_v16_migration_prepared",
+                ),
+                (
+                    loop_state.migrate_responses_loop_state_v17,
+                    "responses_loop_state_v17_migration_prepared",
+                ),
+                (
+                    loop_state.migrate_responses_loop_writer_capability,
+                    "responses_loop_writer_capability_prepared",
+                ),
+                (
+                    goal_automation_capability_migration.migrate_goal_automation_capabilities,
+                    "goal_automation_capability_hardcut_prepared",
+                ),
             )
-
-            if await migrate_assistant_stream_phase(self):
-                logger.info("assistant_stream_phase_migration_completed")
-            migrated = await migrate_legacy_chat_hardcut(self)
-            if migrated:
-                logger.info("canonical_chat_hardcut_completed")
-            replay_repaired = await migrate_canonical_replay_order(self)
-            if replay_repaired:
-                logger.info("canonical_chat_replay_order_repaired")
-            from vestry.infrastructure.runtime_store.deepseek_reasoning_migration import (
-                migrate_deepseek_reasoning_effort,
-            )
-
-            if await migrate_deepseek_reasoning_effort(self):
-                logger.info("deepseek_reasoning_effort_cutover_completed")
-            from vestry.infrastructure.runtime_store.automation_model_mode_migration import (
-                migrate_automation_model_modes,
-            )
-
-            if await migrate_automation_model_modes(self):
-                logger.info("automation_model_mode_hardcut_completed")
-            from vestry.infrastructure.runtime_store.deepseek_flash_vision_migration import (
-                migrate_deepseek_flash_vision,
-            )
-
-            if await migrate_deepseek_flash_vision(self):
-                logger.info("deepseek_flash_vision_hardcut_completed")
-            from vestry.infrastructure.runtime_store.responses_loop_state_migration import (
-                migrate_responses_loop_state_v10,
-                migrate_responses_loop_state_v11,
-                migrate_responses_loop_state_v12,
-                migrate_responses_loop_state_v13,
-                migrate_responses_loop_state_v14,
-                migrate_responses_loop_state_v15,
-                migrate_responses_loop_state_v16,
-            )
-
-            if await migrate_responses_loop_state_v10(self):
-                logger.info("responses_loop_state_v10_hardcut_completed")
-            if await migrate_responses_loop_state_v11(self):
-                logger.info("responses_loop_state_v11_hardcut_completed")
-            if await migrate_responses_loop_state_v12(self):
-                logger.info("responses_loop_state_v12_migration_completed")
-            if await migrate_responses_loop_state_v13(self):
-                logger.info("responses_loop_state_v13_migration_completed")
-            if await migrate_responses_loop_state_v14(self):
-                logger.info("responses_loop_state_v14_migration_completed")
-            if await migrate_responses_loop_state_v15(self):
-                logger.info("responses_loop_state_v15_migration_completed")
-            if await migrate_responses_loop_state_v16(self):
-                logger.info("responses_loop_state_v16_migration_completed")
-            from vestry.infrastructure.runtime_store.goal_automation_capability_migration import (
-                migrate_goal_automation_capabilities,
-            )
-
-            if await migrate_goal_automation_capabilities(self):
-                logger.info("goal_automation_capability_hardcut_completed")
+            for migrate, event in migrations:
+                if await migrate(bound):
+                    logger.info(event)
             from vestry.infrastructure.runtime_store.memory_v2_migration import (
                 migrate_memory_v2,
             )
 
-            await migrate_memory_v2(self)
+            await migrate_memory_v2(bound)
             from pathlib import Path
 
             from vestry import notifications
 
-            async with self._connection() as conn:
-                schema_path = Path(notifications.__file__).with_name("schema.sql")
-                schema = schema_path.read_text()
-                await conn.execute(schema)
+            schema_path = Path(notifications.__file__).with_name("schema.sql")
+            schema = schema_path.read_text()
+            await conn.execute(schema)
+        else:
+            # Hosted schema changes are applied by the migration owner before
+            # writers start. Check once at startup, never on individual claims.
+            installed = await conn.fetchval(
+                """SELECT count(*) = 2 FROM pg_trigger
+                WHERE tgname = 'require_loop_state_writer'
+                  AND tgenabled IN ('O', 'A')
+                  AND tgfoid = to_regprocedure('vestry_require_loop_state_writer()')
+                  AND tgrelid IN (to_regclass('rag_intent_checkpoints'),
+                                 to_regclass('rag_tool_continuations'))"""
+            )
+            if not installed:
+                raise RuntimeError(
+                    "Apply the responses-loop writer-capability migration "
+                    "before starting this runtime"
+                )
         from vestry.infrastructure.runtime_store.response_history_records import (
             migrate_response_histories,
         )
 
-        async with self._connection() as conn, conn.transaction():
-            await migrate_response_histories(conn)
+        await migrate_response_histories(conn)
         from vestry.infrastructure.runtime_store.vql_observation_migration import (
             migrate_vql_observations,
         )
 
-        async with self._connection() as conn:
-            converted = await migrate_vql_observations(conn)
+        converted = await migrate_vql_observations(conn)
         if converted:
-            logger.info("vql_observation_migration_completed", snapshot_count=converted)
-        if self._schema_bootstrap_enabled:
-            async with self._connection() as conn:
-                await conn.execute(
-                    "INSERT INTO chat_schema_migrations (name) VALUES ($1) "
-                    "ON CONFLICT DO NOTHING",
-                    _RUNTIME_SCHEMA_REVISION,
-                )
-            self._schema_bootstrap_complete = True
-        logger.info("runtime_store_initialized", dsn=self._dsn.split("@")[-1])
+            logger.info("vql_observation_migration_prepared", snapshot_count=converted)
 
     async def _create_table_if_needed(self, conn: asyncpg.Connection) -> None:
         """Create the rag_conversations table if it doesn't exist."""
@@ -676,7 +679,7 @@ class RuntimeStore:
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 PRIMARY KEY (user_id, session_id, call_id),
-                CONSTRAINT rag_tool_continuations_loop_state_v16_live
+                CONSTRAINT rag_tool_continuations_loop_state_v17_live
                 {responses_loop_state_live_check(column="snapshot")}
             )
         """)
@@ -717,7 +720,7 @@ class RuntimeStore:
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 PRIMARY KEY (user_id, session_id, run_id),
-                CONSTRAINT rag_intent_checkpoints_loop_state_v16_live
+                CONSTRAINT rag_intent_checkpoints_loop_state_v17_live
                 {responses_loop_state_live_check(column="checkpoint")}
             )
         """)
@@ -835,6 +838,17 @@ class RuntimeStore:
             ON rag_intent_tool_executions (
                 user_id, session_id, run_id, tool_name, semantic_key
             )
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_intent_tool_execution_unresolved_operation
+            ON rag_intent_tool_executions (
+                user_id, session_id, run_id, tool_name, arguments_hash
+            )
+            WHERE execution_mode <> 'read'
+              AND (
+                  status IN ('executing', 'uncertain')
+                  OR output->>'side_effect_state' = 'uncertain'
+              )
         """)
 
         await conn.execute("""
@@ -1295,25 +1309,6 @@ class RuntimeStore:
             ALTER TABLE chat_run_events
             ADD COLUMN IF NOT EXISTS user_id TEXT
         """)
-        legacy_fork_schema = bool(
-            await conn.fetchval(
-                """
-                SELECT to_regclass('chat_thread_turn_refs') IS NOT NULL
-                    OR EXISTS (
-                        SELECT 1
-                        FROM information_schema.columns
-                        WHERE table_schema = current_schema()
-                          AND table_name = 'chat_thread_forks'
-                          AND column_name = 'session_id'
-                    )
-                """
-            )
-        )
-        if legacy_fork_schema:
-            # These tables are derived from the durable rollout. Recreate the
-            # final cursor shape before the one-time hard cut projects it.
-            await conn.execute("DROP TABLE IF EXISTS chat_protocol_thread_state")
-            await conn.execute("DROP TABLE IF EXISTS chat_protocol_records")
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS chat_turns (
                 user_id TEXT NOT NULL,
@@ -1417,32 +1412,6 @@ class RuntimeStore:
                 PRIMARY KEY (user_id, thread_id)
             )
         """)
-        if legacy_fork_schema:
-            await conn.execute("""
-                DO $$
-                BEGIN
-                    IF EXISTS (
-                        SELECT 1
-                        FROM information_schema.columns
-                        WHERE table_schema = current_schema()
-                          AND table_name = 'chat_thread_forks'
-                          AND column_name = 'metadata'
-                    ) THEN
-                        EXECUTE $copy$
-                            INSERT INTO chat_thread_metadata (
-                                user_id, thread_id, metadata
-                            )
-                            SELECT user_id, thread_id, metadata
-                            FROM chat_thread_forks
-                            WHERE metadata IS NOT NULL
-                            ON CONFLICT (user_id, thread_id) DO UPDATE
-                            SET metadata = EXCLUDED.metadata,
-                                updated_at = NOW()
-                        $copy$;
-                    END IF;
-                END
-                $$
-            """)
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS chat_protocol_records (
                 user_id TEXT NOT NULL,
@@ -1490,6 +1459,32 @@ class RuntimeStore:
                 PRIMARY KEY (user_id, thread_id)
             )
         """)
+        # Historical evidence remains in its original turn. Readers of the live
+        # transcript, model context and fork prefix share one visibility predicate.
+        await conn.execute("""
+            ALTER TABLE chat_turns ADD COLUMN IF NOT EXISTS reverted_at_sequence BIGINT;
+            CREATE INDEX IF NOT EXISTS idx_chat_turns_reverted_sequence
+              ON chat_turns (user_id, session_id, reverted_at_sequence DESC)
+              WHERE reverted_at_sequence IS NOT NULL;
+            CREATE OR REPLACE VIEW chat_visible_turns WITH (security_invoker=true) AS
+              SELECT * FROM chat_turns WHERE reverted_at_sequence IS NULL;
+            CREATE OR REPLACE VIEW chat_visible_records WITH (security_invoker=true) AS
+              SELECT record.* FROM chat_protocol_records record
+              JOIN chat_visible_turns turn ON turn.user_id=record.user_id
+                AND turn.session_id=record.thread_id AND turn.turn_id=record.turn_id;
+            CREATE OR REPLACE VIEW chat_visible_conversations
+            WITH (security_invoker=true) AS
+              SELECT c.id,c.user_id,c.session_id,c.query,c.response_summary,
+                     c.tools_used,
+                     c.output_schema,c.answer_plain_text,c.thinking_steps,c.thinking_start_ms,
+                     c.interaction_kind,c.interaction_metadata,c.tool_permissions,c.document,
+                     c.attribution,c.success,c.created_at,c.reasoning_text
+              FROM rag_conversations c WHERE NOT EXISTS (
+                SELECT 1 FROM chat_turns t WHERE t.user_id=c.user_id
+                  AND t.session_id=c.session_id AND t.turn_id=c.id
+                  AND t.reverted_at_sequence IS NOT NULL
+              )
+        """)
         await conn.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_turns_one_active_thread
             ON chat_turns (user_id, session_id)
@@ -1507,6 +1502,11 @@ class RuntimeStore:
             CREATE INDEX IF NOT EXISTS idx_chat_turn_inputs_pending
             ON chat_turn_inputs (user_id, session_id, turn_id, ordinal)
             WHERE state = 'pending'
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_chat_turn_inputs_client_identity
+            ON chat_turn_inputs (user_id, session_id, client_user_message_id)
+            WHERE client_user_message_id IS NOT NULL
         """)
         await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_chat_protocol_records_turn_sequence
@@ -1731,62 +1731,78 @@ class RuntimeStore:
         await self._ensure_pool()
         if not self._runtime_persistence_hardcut_ensured or not self._table_ensured:
             async with self._schema_bootstrap_lock:
-                if self._schema_bootstrap_enabled and not self._table_ensured:
-                    async with self._pool.acquire() as conn:
-                        complete = await self._bootstrap_complete(conn)
-                        self._schema_bootstrap_complete = complete
-                    if self._schema_bootstrap_complete:
-                        self._table_ensured = True
-                        self._runtime_persistence_hardcut_ensured = True
-                if not self._runtime_persistence_hardcut_ensured:
-                    from vestry.infrastructure.runtime_store.runtime_persistence_hardcut import (
-                        apply_runtime_persistence_hardcut,
-                        verify_runtime_persistence_hardcut,
+                if (
+                    not self._runtime_persistence_hardcut_ensured
+                    or not self._table_ensured
+                ):
+                    from vestry.infrastructure.runtime_store import (
+                        chat_hardcut_migration,
+                    )
+                    from vestry.infrastructure.runtime_store import (
+                        runtime_persistence_hardcut as hardcut,
                     )
 
-                    async with self._pool.acquire() as conn:  # type: ignore[union-attr]
-                        if self._schema_bootstrap_enabled:
-                            await apply_runtime_persistence_hardcut(conn)
-                        else:
-                            await verify_runtime_persistence_hardcut(conn)
+                    async with (
+                        self._pool.acquire() as conn,  # type: ignore[union-attr]
+                        conn.transaction(),
+                    ):
+                        await self._configure_connection_scope(conn)
+                        await conn.execute("SET LOCAL lock_timeout = '30s'")
+                        await conn.execute(
+                            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                            "vestry:runtime-schema-bootstrap:v1",
+                        )
+                        installed = False
+                        if self._schema_bootstrap_enabled and await conn.fetchval(
+                            "SELECT to_regclass(format('%I."
+                            "vestry_runtime_persistence_migrations',current_schema()))"
+                        ):
+                            installed = await conn.fetchval(
+                                "SELECT EXISTS (SELECT 1 FROM "
+                                "vestry_runtime_persistence_migrations WHERE name=$1)",
+                                RUNTIME_SCHEMA_REVISION,
+                            )
+                        if (
+                            not installed
+                            and not self._runtime_persistence_hardcut_ensured
+                        ):
+                            if self._schema_bootstrap_enabled:
+                                await hardcut.apply_runtime_persistence_hardcut(conn)
+                            else:
+                                await hardcut.verify_runtime_persistence_hardcut(conn)
+                        if not installed and not self._table_ensured:
+                            if self._schema_bootstrap_enabled:
+                                await self._create_table_if_needed(conn)
+                                await chat_hardcut_migration.migrate_chat_schema(conn)
+                            await self._migrate_runtime_data(conn)
+                            if self._schema_bootstrap_enabled:
+                                await conn.execute(
+                                    "INSERT INTO vestry_runtime_persistence_migrations "
+                                    "(name) VALUES ($1)",
+                                    RUNTIME_SCHEMA_REVISION,
+                                )
                     self._runtime_persistence_hardcut_ensured = True
-                if not self._schema_bootstrap_enabled:
                     self._table_ensured = True
-                else:
-                    if not self._table_ensured:
-                        async with self._pool.acquire() as conn:  # type: ignore[union-attr]
-                            await self._create_table_if_needed(conn)
-                        self._table_ensured = True
         if self._pool is None:  # pragma: no cover - guarded by _ensure_pool
             raise RuntimeError("memory connection pool is unavailable")
         return self._pool
 
-    @staticmethod
-    async def _bootstrap_complete(conn) -> bool:
-        if not await conn.fetchval(
-            "SELECT to_regclass(format('%I.chat_schema_migrations', current_schema()))"
-        ):
-            return False
-        return await conn.fetchval(
-            "SELECT EXISTS (SELECT 1 FROM chat_schema_migrations WHERE name=$1)",
-            _RUNTIME_SCHEMA_REVISION,
-        ) is True
-
     @asynccontextmanager
     async def _connection(self) -> AsyncGenerator[asyncpg.Connection, None]:
         """Acquire a request connection with the active tenant scope."""
-        pool = await self._ready_pool()
-        async with pool.acquire() as conn:
-            owner_user_id = get_ledger_owner_user_id()
-            if owner_user_id:
-                async with conn.transaction():
-                    await conn.execute(
-                        "SELECT set_config('app.current_user_id', $1, true)",
-                        owner_user_id,
-                    )
-                    yield conn
-            else:
-                yield conn
+        async with self._transaction_connection() as conn:
+            yield conn
+
+    @staticmethod
+    async def _configure_connection_scope(conn: asyncpg.Connection) -> None:
+        from vestry.runtime.loop_state import LOOP_STATE_SCHEMA_VERSION
+
+        sql = "SELECT set_config('app.responses_loop_version', $1, true)"
+        args = [str(LOOP_STATE_SCHEMA_VERSION)]
+        if owner_user_id := get_ledger_owner_user_id():
+            sql += ", set_config('app.current_user_id', $2, true)"
+            args.append(owner_user_id)
+        await conn.execute(sql, *args)
 
     @asynccontextmanager
     async def _transaction_connection(
@@ -1798,12 +1814,7 @@ class RuntimeStore:
 
         pool = await self._ready_pool()
         async with pool.acquire() as conn, conn.transaction(isolation=isolation):
-            owner_user_id = get_ledger_owner_user_id()
-            if owner_user_id:
-                await conn.execute(
-                    "SELECT set_config('app.current_user_id', $1, true)",
-                    owner_user_id,
-                )
+            await self._configure_connection_scope(conn)
             yield conn
 
     @asynccontextmanager
@@ -3169,7 +3180,7 @@ class RuntimeStore:
                 """
                 SELECT id, CASE WHEN document IS NULL THEN NULL
                     ELSE left(answer_plain_text, 600) END AS preview_text
-                FROM rag_conversations
+                FROM chat_visible_conversations
                 WHERE session_id = $1 AND user_id = $2
                 ORDER BY created_at DESC, id DESC LIMIT 1
                 """,
@@ -3193,7 +3204,7 @@ class RuntimeStore:
             payload = await conn.fetchval(
                 """
                 SELECT artifact.payload
-                FROM chat_protocol_records AS record
+                FROM chat_visible_records AS record
                 CROSS JOIN LATERAL jsonb_array_elements(
                     COALESCE(record.payload #> '{item,output,artifacts}', '[]'::jsonb)
                 ) WITH ORDINALITY AS artifact(payload, ordinal)
@@ -3235,7 +3246,7 @@ class RuntimeStore:
                 """
                 WITH artifact_owner AS (
                     SELECT record.turn_id, record.sequence
-                    FROM chat_protocol_records AS record
+                    FROM chat_visible_records AS record
                     WHERE record.user_id = $1 AND record.thread_id = $2
                       AND record.record_kind = 'context_marker'
                       AND record.payload->>'markerKind' = 'emitted_event'
@@ -3253,7 +3264,7 @@ class RuntimeStore:
                 FROM artifact_owner AS artifact
                 CROSS JOIN LATERAL (
                     SELECT record.payload
-                    FROM chat_protocol_records AS record
+                    FROM chat_visible_records AS record
                     WHERE record.user_id = $1 AND record.thread_id = $2
                       AND record.turn_id = artifact.turn_id
                       AND record.sequence <= artifact.sequence
@@ -3282,7 +3293,7 @@ class RuntimeStore:
             rows = await conn.fetch(
                 """
                 SELECT interaction_metadata->'tool_runtime_state' AS tool_runtime_state
-                FROM rag_conversations
+                FROM chat_visible_conversations
                 WHERE session_id = $1 AND user_id = $2
                 ORDER BY created_at DESC
                 LIMIT $3
@@ -3340,7 +3351,7 @@ class RuntimeStore:
             rows = await conn.fetch(
                 """
                 SELECT c.*, f.vote AS feedback_vote
-                FROM rag_conversations AS c
+                FROM chat_visible_conversations AS c
                 LEFT JOIN rag_interaction_feedback AS f
                     ON f.interaction_id = c.id
                 WHERE c.session_id = $1 AND c.user_id = $3
@@ -3732,12 +3743,6 @@ class RuntimeStore:
                 owner,
             )
             await conn.execute(
-                "DELETE FROM rag_attribution_index_frontiers "
-                "WHERE session_id=$1 AND user_id=$2",
-                session_id,
-                owner,
-            )
-            await conn.execute(
                 "DELETE FROM rag_attribution_records "
                 "WHERE session_id=$1 AND user_id=$2",
                 session_id,
@@ -4057,7 +4062,7 @@ class RuntimeStore:
                 """
                 WITH RECURSIVE combined_activity AS (
                     SELECT session_id, created_at AS last_activity
-                    FROM rag_conversations
+                    FROM chat_visible_conversations
                     WHERE user_id = $2
                     UNION ALL
                     SELECT session_id, updated_at AS last_activity
@@ -4069,9 +4074,12 @@ class RuntimeStore:
                     FROM combined_activity
                     WHERE NOT EXISTS (
                         SELECT 1 FROM memory.automation_run_attempts AS attempt
-                        JOIN memory.automation_runs AS insight_run ON insight_run.id=attempt.run_id
-                        JOIN memory.automations AS definition ON definition.id=insight_run.automation_id
-                        WHERE attempt.user_id=$2 AND attempt.session_id=combined_activity.session_id
+                        JOIN memory.automation_runs AS insight_run
+                            ON insight_run.id=attempt.run_id
+                        JOIN memory.automations AS definition
+                            ON definition.id=insight_run.automation_id
+                        WHERE attempt.user_id=$2
+                            AND attempt.session_id=combined_activity.session_id
                             AND definition.kind='system'
                     )
                     GROUP BY session_id
@@ -4146,7 +4154,7 @@ class RuntimeStore:
                     SELECT
                         c.session_id,
                         ARRAY_AGG(DISTINCT proposal_group->>'kind') AS kinds
-                    FROM rag_conversations c
+                    FROM chat_visible_conversations c
                     JOIN activity a ON a.session_id = c.session_id
                     CROSS JOIN LATERAL jsonb_array_elements(
                         COALESCE(c.interaction_metadata->'proposal_groups', '[]'::jsonb)
@@ -4373,7 +4381,7 @@ class RuntimeStore:
             row = await conn.fetchrow(
                 """SELECT query,
                 COALESCE(response_summary, answer_plain_text, '') AS response
-                FROM rag_conversations
+                FROM chat_visible_conversations
                 WHERE session_id = $1 AND user_id = $2
                   AND COALESCE(interaction_kind, 'chat_turn') = 'chat_turn'
                 ORDER BY created_at, id LIMIT 1""",
@@ -4478,7 +4486,7 @@ class RuntimeStore:
                     SELECT
                         c.session_id,
                         MAX(c.created_at) AS last_activity
-                    FROM rag_conversations AS c
+                    FROM chat_visible_conversations AS c
                     LEFT JOIN rag_session_meta AS m
                         ON m.session_id = c.session_id
                     WHERE c.user_id = $2
@@ -4499,7 +4507,7 @@ class RuntimeStore:
                             c.answer_plain_text,
                             ''
                         ) AS assistant_response_excerpt
-                    FROM rag_conversations AS c
+                    FROM chat_visible_conversations AS c
                     JOIN ranked_sessions AS r
                         ON r.session_id = c.session_id
                     WHERE c.user_id = $2

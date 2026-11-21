@@ -1,3 +1,4 @@
+import { installmentKeys } from './queryKeys'
 import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -15,12 +16,12 @@ import type {
 } from '@/shared/api/generated/model'
 
 export type InstallmentPreviewInput = InstallmentPreviewRequest
-export type InstallmentPreviewData = InstallmentPreviewResponse
-
-export const installmentKeys = {
-  all: ['installments'] as const,
-  list: (activeOnly?: boolean) => [...installmentKeys.all, 'list', activeOnly] as const,
+export type InstallmentPreviewData = {
+  schedule: InstallmentPreviewResponse['schedule']
+  summary: InstallmentPreviewResponse['summary'] | InstallmentResponse
 }
+
+export { installmentKeys } from './queryKeys'
 
 export function useInstallments(activeOnly = false) {
   const params = new URLSearchParams()
@@ -37,7 +38,7 @@ export function useInstallments(activeOnly = false) {
 export function usePreviewInstallment() {
   return useMutation({
     mutationFn: (request: InstallmentPreviewInput) =>
-      customFetch<InstallmentPreviewData>('/installments/preview', {
+      customFetch<InstallmentPreviewResponse>('/installments/preview', {
         method: 'POST',
         body: request,
       }),
@@ -54,7 +55,6 @@ export function useCreateInstallment() {
         body: request,
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: installmentKeys.all })
       void invalidateLedgerDerivedQueries(queryClient)
     },
   })
@@ -86,7 +86,6 @@ export function useUpdateInstallment() {
               }
             : current
       )
-      queryClient.invalidateQueries({ queryKey: installmentKeys.all })
       void invalidateLedgerDerivedQueries(queryClient)
     },
   })
@@ -131,7 +130,6 @@ export function useDeleteInstallment() {
               }
             : current
       )
-      void queryClient.invalidateQueries({ queryKey: installmentKeys.all })
       void invalidateLedgerDerivedQueries(queryClient)
     },
   })

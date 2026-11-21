@@ -25,6 +25,7 @@ from vestry.orchestrator.tool_contract import (
     ToolResultSpec,
     ToolSemanticsSpec,
 )
+from vestry.orchestrator.tool_search import PLUGIN_FILTER_FIELDS
 from vestry.orchestrator.tools.evidence import (
     _evidence_spec_for_tool,
     _tool_display_name,
@@ -32,7 +33,11 @@ from vestry.orchestrator.tools.evidence import (
 from vestry.orchestrator.tools.model_projection import (
     project_macro_indicators_for_model,
 )
-from vestry.runtime.skills.constants import SKILL_TOOL_NAME
+from vestry.runtime.skills.constants import (
+    SKILL_INPUT_SCHEMA,
+    SKILL_TOOL_DESCRIPTION,
+    SKILL_TOOL_NAME,
+)
 
 ToolHandler = Callable[..., Awaitable[Any]]
 
@@ -84,9 +89,7 @@ _ASK_USER_QUESTION_TOOL: dict[str, Any] = _function_tool(
                 "type": "array",
                 "minItems": 1,
                 "maxItems": 4,
-                "description": (
-                    "Distinct decisions to present together."
-                ),
+                "description": ("Distinct decisions to present together."),
                 "items": {
                     "type": "object",
                     "additionalProperties": False,
@@ -159,37 +162,8 @@ _ASK_USER_QUESTION_TOOL: dict[str, Any] = _function_tool(
 
 _SKILL_TOOL: dict[str, Any] = _function_tool(
     name=SKILL_TOOL_NAME,
-    description=(
-        "Load a Vestry runtime Skill protocol by id, then read its companion Markdown "
-        "resources on demand through the same tool. Call this before applying a "
-        "skill-specific workflow; instructions arrive in tool results, not in the "
-        "system discovery list."
-    ),
-    parameters={
-        "type": "object",
-        "additionalProperties": False,
-        "required": ["skill"],
-        "properties": {
-            "skill": {
-                "type": "string",
-                "description": (
-                    "Copy the exact skill id from the runtime discovery list. "
-                    "Do not reconstruct it from the display name."
-                ),
-            },
-            "args": {
-                "type": "string",
-                "description": "Optional opaque args for the skill (often empty).",
-            },
-            "resource": {
-                "type": "string",
-                "description": (
-                    "Optional relative companion Markdown path advertised by the "
-                    "initial Skill result. Load the skill entry point first."
-                ),
-            },
-        },
-    },
+    description=SKILL_TOOL_DESCRIPTION,
+    parameters=SKILL_INPUT_SCHEMA,
 )
 
 
@@ -437,6 +411,13 @@ def _tool_search_def(
                 "namespace": {
                     "type": "string",
                     "description": "Optional exact namespace filter.",
+                },
+                **{
+                    name: {
+                        "type": "string",
+                        "description": f"Optional exact plugin {name} filter.",
+                    }
+                    for name in PLUGIN_FILTER_FIELDS
                 },
                 "exact": {
                     "type": "string",

@@ -1583,14 +1583,14 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 summaries[account.id] = {
                     "next_statement_amount": remaining_statement_due(
                         statement_balance=draft.statement_balance,
-                        paid_amount=draft.paid_amount,
+                        settled_amount=draft.settled_amount,
                         currency=account.currency,
                     ),
                     "next_statement_new_charges": draft.new_charges,
                     "next_statement_previous_balance": draft.previous_balance,
                     "next_statement_payments_credits": draft.payments_credits,
                     "next_statement_balance": draft.statement_balance,
-                    "next_statement_paid_amount": draft.paid_amount,
+                    "next_statement_settled_amount": draft.settled_amount,
                     "next_statement_excluded_carry_amount": draft.excluded_carry_amount,
                     "next_statement_balance_correction_amount": (
                         draft.balance_correction_amount
@@ -1742,7 +1742,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     "next_statement_previous_balance",
                     "next_statement_payments_credits",
                     "next_statement_balance",
-                    "next_statement_paid_amount",
+                    "next_statement_settled_amount",
                     "next_statement_excluded_carry_amount",
                     "next_statement_balance_correction_amount",
                     "next_statement_due_date",

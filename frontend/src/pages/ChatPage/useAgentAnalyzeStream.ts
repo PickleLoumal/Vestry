@@ -1,9 +1,12 @@
+import {
+  type ChatStreamContextValue,
+  useChatStream,
+} from '@/components/chat/ChatStreamProvider'
+import type { ChatTurnSendPayload, ChatTurnSubmission } from '@/components/chat/chatTurnQueue'
 import { toastIcons } from '@/components/ui/toast-icons'
-import { useChatStream } from '@/components/chat/ChatStreamProvider'
-import type { ChatTurnSendPayload } from '@/components/chat/chatTurnQueue'
 import { runAutomationNow } from '@/features/automations/api'
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
-import { type Dispatch, type SetStateAction, useCallback } from 'react'
+import { useCallback } from 'react'
 import { toast } from 'sonner'
 import type { SuggestedAction } from './AnswerFollowUps'
 import { chatModelReasoningEffort, getModelById } from './chatModelSelection'
@@ -12,22 +15,29 @@ import type { ChatMessage, ToolPermissionState } from './types'
 
 interface UseAgentAnalyzeStreamOptions {
   input: string
-  setInput: Dispatch<SetStateAction<string>>
   mentions: ChatMention[]
-  setMentions: (mentions: ChatMention[]) => void
   sessionId: string
   currentRoute?: string | null
   modelPreference: string
-  onThreadForked: (threadId: string) => void
 }
+
+interface SubmissionResult {
+  threadId?: string
+  accepted: boolean
+}
+type ForkTurnSubmission = Omit<ChatTurnSubmission, 'clientUserMessageId'>
 
 interface UseAgentAnalyzeStreamResult {
   /** Explicit Stop only — never used for session switches (the run is server-owned). */
   interruptActiveRun: () => Promise<void>
   handleFollowUp: (action: SuggestedAction) => Promise<void>
-  handleSend: (payload?: ChatTurnSendPayload) => Promise<void>
-  handleEditMessage: (messageId: number, newContent: string) => Promise<void>
-  handleRegenerate: (messageId: number) => Promise<void>
+  handleSend: (
+    payload?: ChatTurnSendPayload
+  ) => Promise<Awaited<ReturnType<ChatStreamContextValue['submitTurn']>> | null>
+  handleRegenerate: (messageId: number) => Promise<SubmissionResult | null>
+  forkAndSubmitTurn: (
+    submission: ForkTurnSubmission,
+  ) => Promise<SubmissionResult>
   handleToolPermissionDecision: (
     messageId: number,
     permission: ToolPermissionState,
@@ -40,9 +50,6 @@ interface UseAgentAnalyzeStreamResult {
     answers: Record<string, string>
   ) => Promise<void>
 }
-
-const mentionsStillPresent = (query: string, mentions: ChatMention[] | undefined): ChatMention[] =>
-  (mentions ?? []).filter((mention) => query.includes(`@${mention.label_snapshot}`))
 
 const codexEffort = (modelPreference: string): string => {
   const effort = chatModelReasoningEffort(modelPreference)
@@ -69,17 +76,15 @@ const queueAutomationRerun = async (automationId: string): Promise<void> => {
 
 export function useAgentAnalyzeStream({
   input,
-  setInput,
   mentions,
-  setMentions,
   sessionId,
   currentRoute,
   modelPreference,
-  onThreadForked,
 }: UseAgentAnalyzeStreamOptions): UseAgentAnalyzeStreamResult {
   // Session binding (connect / replay) is owned by the controller — it knows
   // fresh-vs-restore and `?new=1`. The hook only sends ops + drives the store.
-  const { store, submitTurn, forkThread, interruptTurn, sendToolPermission } = useChatStream()
+  const { store, submitTurn, forkThread, revertThread, interruptTurn, sendToolPermission } =
+    useChatStream()
   // Read the transcript at call time rather than closing over it: a streaming
   // delta replaces the message array many times per turn, and any handler that
   // depends on it hands every memoized transcript row a new prop identity.
@@ -96,23 +101,19 @@ export function useAgentAnalyzeStream({
   }, [interruptTurn, sessionId])
 
   const sendTurn = useCallback(
-    async (payload?: ChatTurnSendPayload, preserveDraft = false) => {
+    async (payload?: ChatTurnSendPayload) => {
       const query = payload?.query ?? input
       const queryMentions = payload?.mentions ?? mentions
       const images = payload?.images ?? []
       const files = payload?.files ?? []
       if (!query.trim() && images.length === 0 && files.length === 0) {
-        return
+        return null
       }
 
       const requestId = crypto.randomUUID()
-      if (!preserveDraft) {
-        setInput('')
-        setMentions([])
-      }
 
       const selectedModel = getModelById(modelPreference)
-      await submitTurn(sessionId, {
+      return submitTurn(sessionId, {
         clientUserMessageId: requestId,
         query,
         mentions: queryMentions,
@@ -126,63 +127,26 @@ export function useAgentAnalyzeStream({
           : {}),
       })
     },
-    [input, mentions, currentRoute, modelPreference, submitTurn, sessionId, setInput, setMentions]
+    [input, mentions, currentRoute, modelPreference, submitTurn, sessionId]
   )
 
-  const handleSend = useCallback((payload?: ChatTurnSendPayload) => sendTurn(payload), [sendTurn])
   // A suggestion is a new intent, independent of any in-progress composer edit.
   const handleFollowUp = useCallback(
-    (action: SuggestedAction) =>
-      sendTurn({ query: action.label, mentions: [], images: [], files: [] }, true),
+    async (action: SuggestedAction) => {
+      await sendTurn({ query: action.label, mentions: [], images: [], files: [] })
+    },
     [sendTurn]
   )
 
-  const handleEditMessage = useCallback(
-    async (messageId: number, newContent: string) => {
-      const chatHistory = readMessages()
-      const targetIndex = chatHistory.findIndex(
-        (message) => message.id === messageId && message.role === 'user'
-      )
-      const target = targetIndex >= 0 ? chatHistory[targetIndex] : undefined
-      const query = newContent.trim()
-      if (!target?.interactionId || !query) {
-        return
-      }
-
-      const selectedModel = getModelById(modelPreference)
-      const editedUserMessage: ChatMessage = {
-        ...target,
-        content: query,
-        mentions: mentionsStillPresent(query, target.mentions),
-      }
-      setInput('')
-      setMentions([])
-
-      const requestId = crypto.randomUUID()
-      const forkedThreadId = await forkThread(sessionId, target.interactionId)
-      onThreadForked(forkedThreadId)
-      await submitTurn(forkedThreadId, {
-        clientUserMessageId: requestId,
-        query,
-        mentions: editedUserMessage.mentions ?? [],
-        images: editedUserMessage.images,
-        files: editedUserMessage.files,
-        model: selectedModel.providerModel,
-        effort: codexEffort(modelPreference),
-        currentRoute,
-      })
+  const forkAndSubmitTurn = useCallback(
+    async (input: ForkTurnSubmission): Promise<SubmissionResult> => {
+      const threadId = await forkThread(sessionId,
+        [...(input.images ?? []), ...(input.files ?? [])].map((file) => file.sourceId))
+      // Once created, the side conversation owns the input and any retry.
+      const outcome = await submitTurn(threadId, { ...input, clientUserMessageId: crypto.randomUUID() })
+      return { threadId, accepted: outcome !== 'failed' }
     },
-    [
-      currentRoute,
-      modelPreference,
-      forkThread,
-      onThreadForked,
-      readMessages,
-      submitTurn,
-      sessionId,
-      setInput,
-      setMentions,
-    ]
+    [forkThread, sessionId, submitTurn]
   )
 
   const handleRegenerate = useCallback(
@@ -193,47 +157,41 @@ export function useAgentAnalyzeStream({
       )
       const target = targetIndex >= 0 ? chatHistory[targetIndex] : undefined
       if (!target?.interactionId) {
-        return
+        return null
       }
 
       const sourceAutomationId = automationIdFromAttemptSession(sessionId)
       if (sourceAutomationId) {
         await queueAutomationRerun(sourceAutomationId)
-        return
+        return null
       }
 
-      let userIndex = targetIndex - 1
-      while (userIndex >= 0 && chatHistory[userIndex]?.role !== 'user') {
-        userIndex -= 1
-      }
-      const userMessage = userIndex >= 0 ? chatHistory[userIndex] : undefined
+      const userMessage = chatHistory.find(message =>
+        message.role === 'user' && message.interactionId === target.interactionId)
       if (!userMessage) {
-        return
+        return null
       }
 
-      const selectedModel = getModelById(modelPreference)
-      const requestId = crypto.randomUUID()
-      const forkedThreadId = await forkThread(sessionId, target.interactionId)
-      onThreadForked(forkedThreadId)
-      await submitTurn(forkedThreadId, {
-        clientUserMessageId: requestId,
-        query: userMessage.content,
-        mentions: userMessage.mentions ?? [],
-        images: userMessage.images,
-        files: userMessage.files,
-        model: selectedModel.providerModel,
-        effort: codexEffort(modelPreference),
-        currentRoute,
+      await revertThread(sessionId, target.interactionId)
+      const result = await sendTurn({
+        query: userMessage.content, mentions: userMessage.mentions ?? [],
+        images: userMessage.images, files: userMessage.files,
       })
+      return { accepted: result !== null && result !== 'failed' }
     },
-    [currentRoute, forkThread, modelPreference, onThreadForked, readMessages, sessionId, submitTurn]
+    [revertThread, sendTurn, readMessages, sessionId]
   )
 
   // VES-168 B4: the run is long-lived, so the in-process permission waiter is
   // always present. Resolving is one correlated request — the same live
   // turn resumes and keeps streaming into the resident ingest; no re-run.
   const handleToolPermissionDecision = useCallback(
-    async (_messageId: number, permission: ToolPermissionState, approved: boolean, answers?: Record<string, string>) => {
+    async (
+      _messageId: number,
+      permission: ToolPermissionState,
+      approved: boolean,
+      answers?: Record<string, string>
+    ) => {
       await sendToolPermission({
         callId: permission.callId,
         approved,
@@ -261,9 +219,9 @@ export function useAgentAnalyzeStream({
   return {
     interruptActiveRun,
     handleFollowUp,
-    handleSend,
-    handleEditMessage,
+    handleSend: sendTurn,
     handleRegenerate,
+    forkAndSubmitTurn,
     handleToolPermissionDecision,
     handleAskUserQuestionSubmit,
   }

@@ -385,3 +385,19 @@ def test_registry_rejects_an_unsupported_default_on_resolution() -> None:
 
     with pytest.raises(ValueError, match="Unsupported provider 'unsupported'"):
         registry.resolve(provider=None)
+
+
+@pytest.mark.parametrize(
+    "options,configured,expected",
+    [
+        ({"thinking": False}, None, 8192),
+        ({"reasoning_effort": "none"}, None, 8192),
+        ({"thinking": True, "reasoning_effort": "high"}, None, 131_072),
+        ({}, None, 131_072),
+        ({"thinking": False}, 2048, 2048),
+        ({"thinking": True}, 8192, 32_768),
+    ],
+)
+def test_deepseek_output_allowance_matches_the_wire_mode(options, configured, expected):
+    provider = _registry().resolve(provider="deepseek")
+    assert provider.generation_policy.output_budget(configured, options) == expected

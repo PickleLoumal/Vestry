@@ -58,13 +58,40 @@ def test_registry_refresh_rejects_corruption_and_recovers(tmp_path, monkeypatch)
     try:
         assert registry_module.get_skill_registry().get("demo") is not None
         _write_skill(tmp_path, "demo", extra="enabled_by_default: true\n")
+        # Production lookups reuse a bounded-TTL snapshot. Explicit refresh
+        # represents installation/development change notification.
+        with pytest.raises(ValueError, match="enabled_by_default"):
+            registry_module.get_skill_registry(refresh=True)
+        # A known-broken refresh must not fall back to the previously valid
+        # snapshot for the rest of the TTL.
         with pytest.raises(ValueError, match="enabled_by_default"):
             registry_module.get_skill_registry()
         _write_skill(tmp_path, "demo")
         assert registry_module.get_skill_registry().get("demo") is not None
         path.unlink()
         with pytest.raises(ValueError, match=r"SKILL\.md"):
+            registry_module.get_skill_registry(refresh=True)
+    finally:
+        registry_module.clear_skill_registry_cache()
+
+
+def test_registry_ttl_refresh_fails_closed_and_recovers(tmp_path, monkeypatch):
+    _write_skill(tmp_path, "demo")
+    monkeypatch.setattr(loader, "_LIBRARY_ROOT", tmp_path)
+    clock = [100.0]
+    monkeypatch.setattr(registry_module, "monotonic", lambda: clock[0])
+    registry_module.clear_skill_registry_cache()
+    try:
+        registry = registry_module.get_skill_registry()
+        _write_skill(tmp_path, "demo", extra="enabled_by_default: true\n")
+        assert registry_module.get_skill_registry() is registry
+        clock[0] += registry_module.SKILL_REGISTRY_RECHECK_SECONDS
+        with pytest.raises(ValueError, match="enabled_by_default"):
             registry_module.get_skill_registry()
+        with pytest.raises(ValueError, match="enabled_by_default"):
+            registry_module.get_skill_registry()
+        _write_skill(tmp_path, "demo")
+        assert registry_module.get_skill_registry().get("demo") is not None
     finally:
         registry_module.clear_skill_registry_cache()
 
@@ -81,22 +108,19 @@ async def test_every_builtin_is_loadable_and_shares_its_preview_body():
         assert registry.load_source_file_markdown(manifest.id, "SKILL.md") == body
 
 
-def test_static_mandatory_skill_references_resolve():
-    import re
-
-    from vestry.orchestrator.prompts.fragments import PermissionSummary
-    from vestry.orchestrator.prompts.system import build_unified_system_prompt
+def test_specialized_ledger_workflows_are_discoverable_from_their_manifests():
+    from vestry.runtime.skills.catalog_formatter import format_skill_catalog_markdown
 
     registry = SkillRegistry.default()
-    references = re.findall(
-        r"[Ll]oad the `([^`]+)` skill", build_unified_system_prompt(
-            permissions=PermissionSummary(has_propose_tools=True)
-        )
-    )
-    assert "subscription-editor" in references
-    for skill_id in references:
-        assert registry.get(skill_id) is not None, skill_id
-        assert registry.load_body(skill_id), skill_id
+    catalog = format_skill_catalog_markdown(registry)
+    for skill_id in (
+        "subscription-editor",
+        "goal-builder",
+        "installment-plans",
+        "pf-intertemporal-planning",
+    ):
+        assert f"`{skill_id}`" in catalog
+        assert registry.load_body(skill_id)
 
 
 @pytest.mark.asyncio

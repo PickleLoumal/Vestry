@@ -7484,4 +7484,50 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.5.26',
+    'November 16, 2026',
+    ['Chat', 'Installments', 'Subscriptions', 'Plugins', 'Desktop'],
+    'Reliable conversation recovery and accurate installment statements',
+    'Editing earlier messages preserves your draft and conversation until the new branch is ready. Longer conversations reuse saved history with less repeated work. Credit-card purchases converted to installments now flow through the conversion credit, payment schedule and future statements consistently.',
+    [
+      group('Highlights', [
+        item('Continue from earlier messages reliably', 'Edited messages, regenerated answers and side conversations share one submission flow. Failed loading or sending retains the original conversation and draft, including attachments, while completed branches reopen across windows.'),
+        item('See installments in the correct statements', 'Converting a purchase links its credit to the original transaction and places each installment in its scheduled billing period. Statement activity, upcoming payments and remaining debt use the same journal and schedule.'),
+        item('Manage plugins alongside Chat', 'Plugin installation, credentials, available tools and execution use the current workspace and approval settings. Enabled plugin tools participate in conversation budgets and resumable execution.'),
+      ]),
+      group('Changed', [
+        item('Less repeated work in long conversations', 'Startup and conversation loading materialize the requested history. Checkpoints avoid rewriting unchanged content, context construction omits continuation payloads, and streaming updates recalculate only affected message geometry.'),
+        item('Subscription updates reach connected views sooner', 'Committed subscription changes wake the posting service and refresh related notifications, transactions and payment views through the existing update connection. Scheduled recovery still covers time boundaries and reconnects.'),
+        item('More consistent financial queries', 'VQL handles Unicode comparisons and typed database values consistently. Bound commands are validated once, installment inputs use the shared lifecycle contract, and invalid parameters return actionable diagnostics.'),
+      ]),
+      group('Fixed', [
+        item('Recover older conversations and evidence', 'Historical references that are examples or malformed text no longer fail integer parsing. Forked answers retain their original evidence identity while loading in the selected conversation, and completed tool activity is restored consistently.'),
+        item('Keep amounts and citations aligned', 'Authored evidence values and source citations follow one projection across prose, lists and tables. Preview and final answers retain the same value and citation behavior.'),
+        item('Handle interruption and context pressure consistently', 'Provider requests share one context budget, and recovery retains which inputs have already been consumed. Stop remains available while history loads; recovered provider attempts no longer appear as terminal conversation failures.'),
+        item('Recover notification and usage reads', 'Abandoned requests are cancelled when their view changes. Notification details retain available snapshots and offer a retry after a failed read; automation errors preserve the underlying capability explanation.'),
+        item('Finish desktop shutdown in resource order', 'Restore helpers remain owned until their processes close. Startup failure and normal exit share ordered cleanup with one shutdown deadline, avoiding duplicate lifecycle paths.'),
+        item('Run JavaScript analysis without a separate installation', 'Analysis commands and generated views use the JavaScript runtime included with Vestry, so a missing or broken local Node installation does not interrupt them.'),
+        item('Preserve budget forecast precision', 'Forecast threshold calculations retain currency precision until display formatting, including currencies with zero or three decimal places.'),
+      ]),
+    ]
+  ),
+  release(
+    '0.5.27',
+    'November 18, 2026',
+    ['Chat', 'Memory', 'Budgets', 'Credit cards'],
+    'Edit earlier messages in place and track statement payments consistently',
+    'Edit an earlier message and continue in the same conversation. Budget views and Chat now use the same spending forecast, and credit-card payment progress follows the selected statement across views.',
+    [
+      group('Highlights', [
+        item('Continue from an earlier message', 'Editing restores the message to the composer in the same conversation. Open a side conversation when you want to keep both paths.'),
+        item('See scheduled spending in forecasts', 'Budget forecasts include upcoming subscriptions and installments. Category forecasts add up to the total, and the budget view and Chat use the same rules for excluded transactions.'),
+        item('See what remains to pay', 'The sidebar, statement detail and payment dialog use the same statement payment figures. An installment conversion credit in a later cycle no longer inflates the payment percentage for an earlier statement.'),
+      ]),
+      group('Fixed', [
+        item('Get a result when updating memory', 'An explicit request to organize memory waits for the update and reports its outcome.'),
+        item('Keep long conversations moving', 'Automatic compaction uses the available space in the outgoing model request. Large queries can publish references to their evidence without putting every value in one chat event.'),
+      ]),
+    ]
+  ),
 ]

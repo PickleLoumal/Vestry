@@ -1,7 +1,5 @@
 """Memory consumes retry notifications from the real shared model loop."""
 
-from types import SimpleNamespace
-
 import httpx
 import pytest
 
@@ -14,6 +12,7 @@ from vestry.runtime.loop.model_loop import (
     ProviderRetryPolicy,
     RuntimeCompleted,
 )
+from vestry.runtime.providers.model_info import ProviderModelInfo
 
 
 @pytest.mark.asyncio
@@ -73,9 +72,11 @@ async def test_memory_keeps_shared_provider_retries(
         prompt="Organize",
         parent_policy="disabled",
         organization=organization,
-        model_info=SimpleNamespace(
-            effective_context_window=lambda: 10000,
-            auto_compact_token_limit=lambda: 8000,
+        model_info=ProviderModelInfo(
+            context_window=10_000,
+            auto_compact_token_limit_override=8000,
+            effective_context_window_percent=100,
+            source_url="https://test.invalid/model",
         ),
     )
     if recovers:
@@ -142,9 +143,11 @@ async def test_memory_restores_real_tool_frontier_without_executing_completed_to
             model="test",
             prompt="Organize",
             parent_policy="disabled",
-            model_info=SimpleNamespace(
-                effective_context_window=lambda: 10000,
-                auto_compact_token_limit=lambda: 8000,
+            model_info=ProviderModelInfo(
+                context_window=10_000,
+                auto_compact_token_limit_override=8000,
+                effective_context_window_percent=100,
+                source_url="https://test.invalid/model",
             ),
             checkpoint=persist_and_stop,
         )
@@ -155,9 +158,11 @@ async def test_memory_restores_real_tool_frontier_without_executing_completed_to
         model="test",
         prompt="Organize",
         parent_policy="disabled",
-        model_info=SimpleNamespace(
-            effective_context_window=lambda: 10000,
-            auto_compact_token_limit=lambda: 8000,
+        model_info=ProviderModelInfo(
+            context_window=10_000,
+            auto_compact_token_limit_override=8000,
+            effective_context_window_percent=100,
+            source_url="https://test.invalid/model",
         ),
         resume=checkpoint,
     )
@@ -165,3 +170,78 @@ async def test_memory_restores_real_tool_frontier_without_executing_completed_to
     assert len(second.inputs) == 1
     assert "source already read" in json.dumps(second.inputs[0]["input"])
     assert second.inputs[0].get("previous_response_id") is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reject_replacement", [False, True])
+@pytest.mark.parametrize("saved_format", ["explicit", "prior"])
+async def test_memory_recovers_a_rejected_request_and_resumes_one_copy_of_summary(
+    tmp_path, saved_format, reject_replacement
+):
+    import json
+
+    from vestry.infrastructure.clients.deepseek_responses import DeepSeekHTTPError
+
+    requests = []
+    checkpoint = None
+    instructions = "Memory system instructions"
+
+    class Client:
+        async def create(self, **kwargs):
+            requests.append(kwargs)
+            request_index = len(requests)
+
+            async def stream():
+                if request_index == 1 or (reject_replacement and request_index == 3):
+                    raise DeepSeekHTTPError(
+                        status_code=400,
+                        message="too large",
+                        error_code="context_length_exceeded",
+                        provider_request_id=None,
+                        retry_after_seconds=None,
+                    )
+                text = "Saved summary" if request_index == 2 else "Finished"
+                for event in assistant_message_events(text):
+                    yield event
+                yield ResponseCompleted(str(request_index), {})
+
+            return stream()
+
+    async def save(state):
+        nonlocal checkpoint
+        assert state.compacted
+        checkpoint = {
+            "input": state.next_input,
+            "loop_state": state.loop_state.to_payload(),
+        }
+        if saved_format == "explicit":
+            checkpoint["compacted"] = True
+        raise ConnectionError("stopped after checkpoint")
+
+    options = dict(
+        root=tmp_path,
+        client=Client(),
+        model="test",
+        parent_policy="disabled",
+        prompt=instructions,
+        max_output_tokens=8192,
+        model_info=ProviderModelInfo(
+            context_window=64_000, source_url="https://test.invalid"
+        ),
+    )
+    with pytest.raises(ConnectionError, match="stopped after checkpoint"):
+        await worker.consolidate(**options, checkpoint=save)
+    assert checkpoint is not None
+    if reject_replacement:
+        with pytest.raises(DeepSeekHTTPError):
+            await worker.consolidate(**options, resume=checkpoint)
+    else:
+        await worker.consolidate(**options, resume=checkpoint)
+    assert len(requests) == 3
+    assert all(request["max_output_tokens"] == 8192 for request in requests)
+    for request in requests:
+        assert request["instructions"] == instructions
+        assert instructions not in json.dumps(request["input"])
+    restored = json.dumps(requests[-1]["input"])
+    assert restored.count("Saved summary") == 1
+    assert restored.count("Organize the changed conversation sources.") == 1

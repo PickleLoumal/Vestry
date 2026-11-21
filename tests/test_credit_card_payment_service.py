@@ -52,17 +52,17 @@ def test_payment_snapshot_fingerprint_changes_with_fifo_settlement() -> None:
 
     approved = credit_card_payment_snapshot_fingerprint(
         **common,
-        paid_amount=Decimal("100.00"),
+        settled_amount=Decimal("100.00"),
     )
     changed = credit_card_payment_snapshot_fingerprint(
         **common,
-        paid_amount=Decimal("150.00"),
+        settled_amount=Decimal("150.00"),
     )
 
     assert approved != changed
     cash_changed = credit_card_payment_snapshot_fingerprint(
         **{**common, "cash_paid_amount": Decimal("100.00")},
-        paid_amount=Decimal("100.00"),
+        settled_amount=Decimal("100.00"),
     )
     assert approved != cash_changed
 
@@ -89,41 +89,41 @@ def test_payment_snapshot_fingerprint_changes_with_fifo_settlement() -> None:
 def test_payment_helpers_use_remaining_due_after_partial_payment() -> None:
     remaining = remaining_statement_due(
         statement_balance=Decimal("2000.00"),
-        paid_amount=Decimal("1500.00"),
+        settled_amount=Decimal("1500.00"),
         currency="HKD",
     )
 
     assert remaining == Decimal("500.00")
     assert resolve_payment_amount(
-        minimum_paid_amount=Decimal("1500.00"),
+        cash_paid_amount=Decimal("1500.00"),
         mode="full",
         custom_amount=None,
         minimum_due=Decimal("800.00"),
         statement_balance=Decimal("2000.00"),
-        paid_amount=Decimal("1500.00"),
+        settled_amount=Decimal("1500.00"),
         currency="HKD",
     ) == Decimal("500.00")
     assert resolve_payment_amount(
-        minimum_paid_amount=Decimal("1500.00"),
+        cash_paid_amount=Decimal("1500.00"),
         mode="minimum",
         custom_amount=None,
         minimum_due=Decimal("800.00"),
         statement_balance=Decimal("2000.00"),
-        paid_amount=Decimal("1500.00"),
+        settled_amount=Decimal("1500.00"),
         currency="HKD",
     ) == Decimal("0.00")
     assert resolve_payment_amount(
-        minimum_paid_amount=Decimal("1500.00"),
+        cash_paid_amount=Decimal("1500.00"),
         mode="custom",
         custom_amount=Decimal("250.00"),
         minimum_due=Decimal("800.00"),
         statement_balance=Decimal("2000.00"),
-        paid_amount=Decimal("1500.00"),
+        settled_amount=Decimal("1500.00"),
         currency="HKD",
     ) == Decimal("250.00")
     assert (
         classify_payment(
-            paid_amount=Decimal("250.00"),
+            payment_amount=Decimal("250.00"),
             statement_balance=remaining,
             currency="HKD",
         )
@@ -131,7 +131,7 @@ def test_payment_helpers_use_remaining_due_after_partial_payment() -> None:
     )
     assert (
         classify_payment(
-            paid_amount=Decimal("500.00"),
+            payment_amount=Decimal("500.00"),
             statement_balance=remaining,
             currency="HKD",
         )
@@ -139,7 +139,7 @@ def test_payment_helpers_use_remaining_due_after_partial_payment() -> None:
     )
     assert (
         classify_payment(
-            paid_amount=Decimal("600.00"),
+            payment_amount=Decimal("600.00"),
             statement_balance=remaining,
             currency="HKD",
         )
@@ -149,12 +149,12 @@ def test_payment_helpers_use_remaining_due_after_partial_payment() -> None:
 
 def test_minimum_payment_only_collects_unpaid_minimum_portion() -> None:
     assert resolve_payment_amount(
-        minimum_paid_amount=Decimal("200.00"),
+        cash_paid_amount=Decimal("200.00"),
         mode="minimum",
         custom_amount=None,
         minimum_due=Decimal("500.00"),
         statement_balance=Decimal("2000.00"),
-        paid_amount=Decimal("200.00"),
+        settled_amount=Decimal("200.00"),
         currency="HKD",
     ) == Decimal("300.00")
 
@@ -162,18 +162,18 @@ def test_minimum_payment_only_collects_unpaid_minimum_portion() -> None:
 def test_payment_helpers_identify_already_paid_statement() -> None:
     remaining = remaining_statement_due(
         statement_balance=Decimal("2000.00"),
-        paid_amount=Decimal("2000.00"),
+        settled_amount=Decimal("2000.00"),
         currency="HKD",
     )
 
     assert remaining == Decimal("0.00")
     assert resolve_payment_amount(
-        minimum_paid_amount=Decimal("2000.00"),
+        cash_paid_amount=Decimal("2000.00"),
         mode="full",
         custom_amount=None,
         minimum_due=Decimal("500.00"),
         statement_balance=Decimal("2000.00"),
-        paid_amount=Decimal("2000.00"),
+        settled_amount=Decimal("2000.00"),
         currency="HKD",
     ) == Decimal("0.00")
 

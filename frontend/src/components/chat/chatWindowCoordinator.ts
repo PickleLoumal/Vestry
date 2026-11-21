@@ -23,6 +23,7 @@ interface CoordinationEnvelope {
   intent?: ChatThreadIntent
   result?: unknown
   error?: string
+  errorCode?: string
   frame?: unknown
   snapshot?: unknown
   forceReplay?: boolean
@@ -42,7 +43,6 @@ interface PendingReply {
 
 const CHANNEL_PREFIX = 'vestry-chat-thread-coordination'
 const OWNER_LOCK_PREFIX = 'vestry-chat-thread-owner'
-const SEND_LOCK_PREFIX = 'vestry-chat-queued-follow-up-send'
 const REPLY_TIMEOUT_MS = 15_000
 const OWNER_HEARTBEAT_MS = 1_500
 const OWNER_UNAVAILABLE_AFTER_MS = 4_500
@@ -94,7 +94,7 @@ export class ChatWindowCoordinator {
   async bindActor(actorId: string | null): Promise<void> {
     await this.cleanupTask
     if (actorId === this.actorId) return
-    const version = ++this.lifecycleVersion
+    const version = this.endBinding()
     await this.releaseAllThreads()
     if (version !== this.lifecycleVersion) return
     this.channel?.close()
@@ -161,9 +161,12 @@ export class ChatWindowCoordinator {
     if (activeElection) return activeElection
 
     const actorId = this.actorId
+    const version = this.lifecycleVersion
+    let rejectDecision: (error: Error) => void = () => undefined
     let decide: (role: ChatThreadRole) => void = () => undefined
-    const decision = new Promise<ChatThreadRole>((resolve) => {
+    const decision = new Promise<ChatThreadRole>((resolve, reject) => {
       decide = resolve
+      rejectDecision = reject
     })
     this.elections.set(threadId, decision)
 
@@ -176,7 +179,11 @@ export class ChatWindowCoordinator {
         `${OWNER_LOCK_PREFIX}:${actorId}:${threadId}`,
         { mode: 'exclusive', ifAvailable: true },
         async (lock) => {
-          if (!lock || this.actorId !== actorId) {
+          if (version !== this.lifecycleVersion || this.actorId !== actorId) {
+            rejectDecision(new Error('Chat actor binding changed.'))
+            return
+          }
+          if (!lock) {
             this.ownerLastSeenAt.set(threadId, Date.now())
             this.setRole(threadId, 'follower')
             decide('follower')
@@ -193,8 +200,9 @@ export class ChatWindowCoordinator {
           await holdLease
         }
       )
-      .then(() => undefined)
+      .then(() => undefined, (error: Error) => { rejectDecision(error) })
       .finally(() => {
+        if (version !== this.lifecycleVersion) return
         const lease = this.leases.get(threadId)
         if (lease?.task === task) this.leases.delete(threadId)
         if (this.roles.get(threadId) === 'owner') this.setRole(threadId, null)
@@ -203,6 +211,7 @@ export class ChatWindowCoordinator {
     if (lease) lease.task = task
 
     const role = await decision
+    this.requireBinding(version)
     const acquiredLease = this.leases.get(threadId)
     if (acquiredLease) acquiredLease.task = task
     this.elections.delete(threadId)
@@ -210,10 +219,14 @@ export class ChatWindowCoordinator {
   }
 
   async requestIntent<TResult>(threadId: string, intent: ChatThreadIntent): Promise<TResult> {
+    const version = this.lifecycleVersion
     const role = await this.ensureThreadRole(threadId)
+    this.requireBinding(version)
     if (role === 'owner') {
       if (!this.intentHandler) throw new Error('Thread owner intent handler is unavailable.')
-      return (await this.intentHandler(threadId, intent)) as TResult
+      const result = await this.intentHandler(threadId, intent)
+      this.requireBinding(version)
+      return result as TResult
     }
 
     const intentId = crypto.randomUUID()
@@ -228,32 +241,25 @@ export class ChatWindowCoordinator {
     })
     this.post({ type: 'intent', threadId, intentId, intent })
     try {
-      return (await reply) as TResult
+      const result = await reply
+      this.requireBinding(version)
+      return result as TResult
     } catch (error) {
-      if (!(error instanceof ThreadOwnerUnavailableError)) throw error
+      this.requireBinding(version)
+      if (!(error instanceof ThreadOwnerUnavailableError) || intent.kind === 'fork' || intent.kind === 'revert') throw error
       if (this.isOwner(threadId) && this.intentHandler) {
-        return (await this.intentHandler(threadId, intent)) as TResult
+        const result = await this.intentHandler(threadId, intent)
+        this.requireBinding(version)
+        return result as TResult
       }
       this.setRole(threadId, null)
       const recoveredRole = await this.ensureThreadRole(threadId)
+      this.requireBinding(version)
       if (recoveredRole !== 'owner' || !this.intentHandler) throw error
-      return (await this.intentHandler(threadId, intent)) as TResult
+      const result = await this.intentHandler(threadId, intent)
+      this.requireBinding(version)
+      return result as TResult
     }
-  }
-
-  async withMessageSendLock<TResult>(
-    threadId: string,
-    messageId: string,
-    action: () => Promise<TResult>
-  ): Promise<TResult> {
-    if (!this.actorId || !this.isOwner(threadId) || !navigator.locks) {
-      throw new Error('Only the thread owner can send a queued follow-up.')
-    }
-    return navigator.locks.request(
-      `${SEND_LOCK_PREFIX}:${this.actorId}:${threadId}:${messageId}`,
-      { mode: 'exclusive' },
-      action
-    )
   }
 
   publishThreadFrame(threadId: string, frame: unknown): void {
@@ -262,10 +268,14 @@ export class ChatWindowCoordinator {
   }
 
   async requestThreadSnapshot<TSnapshot>(threadId: string, options: { forceReplay?: boolean } = {}): Promise<TSnapshot> {
+    const version = this.lifecycleVersion
     const role = await this.ensureThreadRole(threadId)
+    this.requireBinding(version)
     if (role === 'owner') {
       if (!this.snapshotProvider) throw new Error('Thread snapshot provider is unavailable.')
-      return this.snapshotProvider(threadId, options.forceReplay) as TSnapshot
+      const snapshot = await this.snapshotProvider(threadId, options.forceReplay)
+      this.requireBinding(version)
+      return snapshot as TSnapshot
     }
     const intentId = crypto.randomUUID()
     const reply = new Promise<unknown>((resolve, reject) => {
@@ -279,20 +289,29 @@ export class ChatWindowCoordinator {
     })
     this.post({ type: 'snapshot-request', threadId, intentId, forceReplay: options.forceReplay })
     try {
-      return (await reply) as TSnapshot
+      const snapshot = await reply
+      this.requireBinding(version)
+      return snapshot as TSnapshot
     } catch (error) {
+      this.requireBinding(version)
       if (!(error instanceof ThreadOwnerUnavailableError)) throw error
       if (this.isOwner(threadId) && this.snapshotProvider) {
-        return this.snapshotProvider(threadId, options.forceReplay) as TSnapshot
+        const snapshot = await this.snapshotProvider(threadId, options.forceReplay)
+        this.requireBinding(version)
+        return snapshot as TSnapshot
       }
       this.setRole(threadId, null)
       const recoveredRole = await this.ensureThreadRole(threadId)
+      this.requireBinding(version)
       if (recoveredRole !== 'owner' || !this.snapshotProvider) throw error
-      return this.snapshotProvider(threadId, options.forceReplay) as TSnapshot
+      const snapshot = await this.snapshotProvider(threadId, options.forceReplay)
+      this.requireBinding(version)
+      return snapshot as TSnapshot
     }
   }
 
   async releaseThread(threadId: string): Promise<void> {
+    const version = this.lifecycleVersion
     const lease = this.leases.get(threadId)
     if (!lease) {
       this.setRole(threadId, null)
@@ -302,27 +321,38 @@ export class ChatWindowCoordinator {
     this.setRole(threadId, null)
     lease.release()
     await lease.task
-    this.post({ type: 'owner-released', threadId })
+    if (version === this.lifecycleVersion) this.post({ type: 'owner-released', threadId })
   }
 
   dispose(): void {
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer)
     this.heartbeatTimer = null
     const channel = this.channel
-    this.lifecycleVersion += 1
+    this.endBinding()
     this.channel = null
     this.actorId = null
     this.cleanupTask = this.releaseAllThreads().finally(() => channel?.close())
-    for (const pending of this.pendingReplies.values()) {
-      clearTimeout(pending.timeoutId)
-      pending.reject(new Error('Chat window coordinator was disposed.'))
-    }
-    this.pendingReplies.clear()
     this.ownerLastSeenAt.clear()
     this.frameListeners.clear()
     this.roleListeners.clear()
     this.intentHandler = null
     this.snapshotProvider = null
+  }
+
+  private endBinding(): number {
+    this.lifecycleVersion += 1
+    for (const pending of this.pendingReplies.values()) {
+      clearTimeout(pending.timeoutId)
+      pending.reject(new Error('Chat actor binding changed.'))
+    }
+    this.pendingReplies.clear()
+    this.elections.clear()
+    this.intentChains.clear()
+    return this.lifecycleVersion
+  }
+
+  private requireBinding(version: number): void {
+    if (version !== this.lifecycleVersion) throw new Error('Chat actor binding changed.')
   }
 
   private async releaseAllThreads(): Promise<void> {
@@ -406,12 +436,18 @@ export class ChatWindowCoordinator {
     if (!message.intentId || !message.intent || !this.isOwner(message.threadId)) return
     const handler = this.intentHandler
     if (!handler) return
+    const version = this.lifecycleVersion
     const execute = async () => {
+      if (version !== this.lifecycleVersion || !this.isOwner(message.threadId)) return
       try {
         const result = await handler(message.threadId, message.intent as ChatThreadIntent)
-        this.postIntentResult(message, { result })
+        if (version === this.lifecycleVersion) this.postIntentResult(message, { result })
       } catch (error) {
-        this.postIntentResult(message, { error: errorMessage(error) })
+        if (version === this.lifecycleVersion) this.postIntentResult(message, {
+          error: errorMessage(error),
+          ...(error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+            ? { errorCode: error.code } : {}),
+        })
       }
     }
     // History reads do not mutate the owner queue and must not hold up a
@@ -431,7 +467,7 @@ export class ChatWindowCoordinator {
 
   private postIntentResult(
     message: CoordinationEnvelope,
-    outcome: { result?: unknown; error?: string }
+    outcome: { result?: unknown; error?: string; errorCode?: string }
   ): void {
     this.post({
       type: 'intent-result',
@@ -444,10 +480,12 @@ export class ChatWindowCoordinator {
 
   private async handleSnapshotRequest(message: CoordinationEnvelope): Promise<void> {
     if (!message.intentId || !this.isOwner(message.threadId) || !this.snapshotProvider) return
+    const version = this.lifecycleVersion
     try {
-      this.postSnapshotResult(message, { snapshot: await this.snapshotProvider(message.threadId, message.forceReplay) })
+      const snapshot = await this.snapshotProvider(message.threadId, message.forceReplay)
+      if (version === this.lifecycleVersion) this.postSnapshotResult(message, { snapshot })
     } catch (error) {
-      this.postSnapshotResult(message, { error: errorMessage(error) })
+      if (version === this.lifecycleVersion) this.postSnapshotResult(message, { error: errorMessage(error) })
     }
   }
 
@@ -471,7 +509,8 @@ export class ChatWindowCoordinator {
     this.pendingReplies.delete(message.intentId)
     clearTimeout(pending.timeoutId)
     if (message.error) {
-      pending.reject(new Error(message.error))
+      pending.reject(Object.assign(new Error(message.error),
+        message.errorCode ? { code: message.errorCode } : {}))
       return
     }
     pending.resolve(message.type === 'snapshot-result' ? message.snapshot : message.result)

@@ -2,16 +2,17 @@ import budgetPreviewBackground from '@/assets/plugin-backgrounds/budget-preview.
 import goalPreviewBackground from '@/assets/plugin-backgrounds/goal-preview.png'
 import budgetPluginIcon from '@/assets/plugin-icons/budget-tool-mist-sage-fullbleed.png'
 import gmailPluginIcon from '@/assets/plugin-icons/gmail.png'
-import messagesPluginIcon from '@/assets/plugin-icons/messages.png'
 import goalPluginIcon from '@/assets/plugin-icons/goal-tool-ocean-blue-fullbleed.png'
+import messagesPluginIcon from '@/assets/plugin-icons/messages.png'
 import pdfPluginIcon from '@/assets/plugin-icons/pdf-tool.png'
 import spreadsheetPluginIcon from '@/assets/plugin-icons/spreadsheets-tool.png'
 import budgetMetadata from '../../../../vestry/runtime/plugins/budget/plugin.json'
 import gmailMetadata from '../../../../vestry/runtime/plugins/gmail/plugin.json'
-import messagesMetadata from '../../../../vestry/runtime/plugins/messages/plugin.json'
 import goalMetadata from '../../../../vestry/runtime/plugins/goal/plugin.json'
+import messagesMetadata from '../../../../vestry/runtime/plugins/messages/plugin.json'
 import pdfMetadata from '../../../../vestry/runtime/plugins/pdf/plugin.json'
 import spreadsheetsMetadata from '../../../../vestry/runtime/plugins/spreadsheets/plugin.json'
+import type { PlatformPlugin } from './platformApi'
 
 const pluginCatalog = {
   spreadsheets: spreadsheetsMetadata,
@@ -28,11 +29,11 @@ export type VestryPluginSkill = {
 }
 
 export type VestryPlugin = {
-  id: keyof typeof pluginCatalog
+  id: string
   name: string
   description: string
-  category: 'Financial Planning' | 'Communication' | 'Documents & Data'
-  developer: 'Vestry'
+  category: string
+  developer: string
   capabilities: readonly string[]
   prompts: readonly string[]
   overview: string
@@ -41,6 +42,7 @@ export type VestryPlugin = {
   promptAccent: string
   previewBackground: string
   skills: readonly VestryPluginSkill[]
+  installation?: PlatformPlugin
 }
 
 export const VESTRY_PLUGINS: readonly VestryPlugin[] = [

@@ -119,3 +119,90 @@ async def test_two_thousand_subscription_schedules_are_loaded_in_three_queries(
             end=date(2026, 11, 17),
         )
     assert projected == [(Decimal("10.25"), "HKD", date(2026, 11, 1))] * 1995
+
+
+async def test_subscription_editor_example_reads_one_contract_through_sdk(
+    card_case, monkeypatch
+):
+    import asyncio
+    import sys
+
+    from tests.support.vql_publication import NativeRuntime
+    from vestry.analysis_runtime.ledger_bridge import LedgerExecutionBridge
+    from vestry.application.services.ledger_reads import LedgerReadService
+    from vestry.application.services.vql import build_domain_engine
+    from vestry.runtime.skills.registry import SkillRegistry
+    from vestry.vql.sdk import ledger_client
+
+    today = date(2026, 11, 17)
+    provider = card_case["transactions"]._market_data_provider
+    repository = LedgerSubscriptionRepository(market_data_provider=provider)
+    contracts = await repository.apply_changes(
+        [
+            {
+                "action": "create",
+                "name": name,
+                "amount": "88.00",
+                "currency": "HKD",
+                "account_id": card_case["cash"],
+                "tags": [],
+                "auto_post": False,
+                "schedule": {
+                    "frequency": "monthly",
+                    "subscription_date": today,
+                    "timezone": "Asia/Hong_Kong",
+                },
+            }
+            for name in ("Selected", "Another")
+        ],
+        as_of=today,
+    )
+    selected_id = str(contracts[0]["id"])
+    next_start = date(2026, 12, 20)
+    await repository.apply_changes(
+        [
+            {
+                "action": "update",
+                "subscription_id": selected_id,
+                "schedule_change": {
+                    "frequency": "quarterly",
+                    "timezone": "Europe/London",
+                    "subscription_date": next_start,
+                },
+            }
+        ],
+        as_of=today,
+    )
+
+    async def unexpected_inventory(*_args, **_kwargs):
+        pytest.fail("The documented ID lookup expanded the full subscription inventory")
+
+    monkeypatch.setattr(
+        LedgerReadService, "subscriptions_summary", unexpected_inventory
+    )
+    runtime = NativeRuntime(build_domain_engine(provider))
+    bridge = LedgerExecutionBridge(domain_query=runtime.query)
+    monkeypatch.setitem(sys.modules, "ledger_client", ledger_client)
+    body = SkillRegistry.default().load_source_file_markdown(
+        "subscription-editor", "lookup.md"
+    )
+    example = body.split("```python\n")[1].split("```")[0]
+    scope = {"subscription_id": selected_id, "as_of": today.isoformat()}
+    monkeypatch.setenv("VESTRY_LEDGER_SOCKET", str(await bridge.start()))
+    try:
+        await asyncio.to_thread(exec, example, scope)
+    finally:
+        await bridge.close()
+
+    tables = scope["result"]["items"]
+    assert tables.keys() == {"selected"}
+    table = tables["selected"]
+    assert table["row_count"].value == 1
+    (row,) = table["rows"]
+    assert row["id"].value == selected_id
+    assert row["amount"].value == Decimal("88.00")
+    assert row["amount"].ref
+    assert row["schedule.frequency"].value == "quarterly"
+    assert row["schedule.timezone"].value == "Europe/London"
+    assert row["schedule.subscription_date"].value == next_start
+    assert row["schedule.subscription_date"].ref

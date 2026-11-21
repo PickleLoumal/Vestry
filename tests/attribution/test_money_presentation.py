@@ -179,7 +179,7 @@ def test_metadata_projection_retains_original_currency_and_ignores_invalid_amoun
                 "original_currency": "USD",
                 "fee_per_period": "9.99",
             },
-            "paid_amount": "NaN",
+            "settled_amount": "NaN",
             "statement_balance": None,
         }
     )

@@ -20,6 +20,7 @@ from vestry.attribution.history import (
     upgrade_persisted_answer_payload,
     upgrade_persisted_frontier_event,
 )
+from vestry.logging import get_logger
 from vestry.runtime.chat_protocol_error import project_codex_turn_error
 from vestry.runtime.chat_run_events import (
     ITEM_KIND_ATTRIBUTION_FRONTIER,
@@ -28,6 +29,7 @@ from vestry.runtime.chat_run_events import (
     ITEM_KIND_RESPONSE_ITEM,
     ITEM_KIND_THREAD_ITEM,
     ChatRunEventRecord,
+    is_invalid_event_value,
 )
 from vestry.runtime.chat_turn_control import (
     ChatProtocolRecord,
@@ -232,11 +234,105 @@ def _turn_wire_for_event(turn: ChatTurn, event_name: str) -> dict[str, Any]:
     return turn.wire(items=(), items_view="notLoaded")
 
 
+logger = get_logger(__name__)
+
+
+class ProjectionRejection(ValueError):
+    """A durable rollout source cannot be represented on the chat protocol."""
+
+    code = "CHAT_PROTOCOL_PROJECTION_REJECTED"
+
+
+def _rejects_source(exc: Exception) -> bool:
+    return is_invalid_event_value(exc) or (
+        isinstance(exc, ChatTurnControlError)
+        and exc.code
+        in {"INVALID_ASSISTANT_MESSAGE_PHASE", "INVALID_FINAL_RESPONSE_IDENTITY"}
+    )
+
+
 class ChatProtocolProjector:
     """Persist canonical records and render the identical live/replay wire."""
 
     def __init__(self, turn_control: ChatTurnControl) -> None:
         self._turn_control = turn_control
+
+    async def _project_or_record_rejection(
+        self,
+        record: ChatRunEventRecord,
+        *,
+        user_id: str,
+        thread_id: str,
+    ) -> tuple[ChatProtocolRecord, ...]:
+        try:
+            return await self.project(record, user_id=user_id, thread_id=thread_id)
+        except Exception as exc:
+            if (
+                record.user_id != user_id
+                or record.session_id != thread_id
+                or not _rejects_source(exc)
+            ):
+                raise
+            message = f"Chat event {record.global_seq} could not be projected."
+            logger.error(
+                "chat_protocol_projection_rejected",
+                run_id=record.run_id,
+                global_seq=record.global_seq,
+                exc_info=True,
+            )
+            writes = [
+                _record_write(
+                    record,
+                    offset=0,
+                    record_kind="error",
+                    payload={
+                        "error": project_codex_turn_error(
+                            None, fallback_message=message
+                        ),
+                        "projectionRejected": True,
+                        "willRetry": False,
+                    },
+                )
+            ]
+            if record.event.get("event") in {
+                "run_failed",
+                "run_completed",
+                "run_interrupted",
+            }:
+                turn = await self._turn_control.get_turn(
+                    user_id=user_id, thread_id=thread_id, turn_id=record.run_id
+                )
+                if turn is None:
+                    raise ChatTurnControlError(
+                        "TURN_NOT_FOUND", "terminal source has no owning turn"
+                    ) from exc
+                writes.append(
+                    _record_write(
+                        record,
+                        offset=1,
+                        record_kind="turn_completed",
+                        payload={
+                            "turn": _turn_wire_for_event(turn, record.event["event"])
+                        },
+                    )
+                )
+            return await self._turn_control.append_protocol_records(
+                user_id=user_id,
+                thread_id=thread_id,
+                turn_id=record.run_id,
+                records=tuple(writes),
+            )
+
+    async def check_resume(self, *, user_id: str, thread_id: str, run_id: str) -> None:
+        errors = await self._turn_control.protocol_records(
+            user_id=user_id,
+            thread_id=thread_id,
+            turn_ids=(run_id,),
+            record_kinds=("error",),
+        )
+        for error in errors:
+            if error.payload.get("projectionRejected"):
+                raise ProjectionRejection(error.payload["error"]["message"])
 
     async def project_batch(
         self,
@@ -261,51 +357,60 @@ class ChatProtocolProjector:
                 in {"reasoning_delta", "assistant_message_delta"},
             ),
         ):
-            if not is_delta:
-                for record in group:
-                    projected.append(
-                        (
-                            record,
-                            await self.project(
-                                record, user_id=user_id, thread_id=thread_id
-                            ),
+            batch = list(group)
+            if is_delta and len(batch) > 1:
+                try:
+                    projected.extend(
+                        await self._project_deltas(
+                            batch, user_id=user_id, thread_id=thread_id
                         )
                     )
-                continue
-            pending = [
-                (
-                    record,
-                    await self._record_writes(
-                        record, user_id=user_id, thread_id=thread_id
-                    ),
+                    continue
+                except Exception as exc:
+                    if not _rejects_source(exc):
+                        raise
+                    # The atomic batch was rejected. Resolve each source independently.
+            for record in batch:
+                canonical = await self._project_or_record_rejection(
+                    record, user_id=user_id, thread_id=thread_id
                 )
-                for record in group
-            ]
-            writes = tuple(write for _, items in pending for write in items)
-            canonical = (
-                await self._turn_control.append_protocol_records(
-                    user_id=user_id,
-                    thread_id=thread_id,
-                    turn_id=pending[0][0].run_id,
-                    records=writes,
-                )
-                if writes
-                else ()
-            )
-            by_source = {
-                (item.source_key, item.source_sequence): item for item in canonical
-            }
-            projected.extend(
-                (
-                    record,
-                    tuple(
-                        by_source[(write.source_key, write.source_sequence)]
-                        for write in items
-                    ),
-                )
-                for record, items in pending
-            )
+                projected.append((record, canonical))
         return projected
+
+    async def _project_deltas(
+        self, group: list[ChatRunEventRecord], *, user_id: str, thread_id: str
+    ) -> list[tuple[ChatRunEventRecord, tuple[ChatProtocolRecord, ...]]]:
+        pending = [
+            (
+                record,
+                await self._record_writes(record, user_id=user_id, thread_id=thread_id),
+            )
+            for record in group
+        ]
+        writes = tuple(write for _, items in pending for write in items)
+        canonical = (
+            await self._turn_control.append_protocol_records(
+                user_id=user_id,
+                thread_id=thread_id,
+                turn_id=pending[0][0].run_id,
+                records=writes,
+            )
+            if writes
+            else ()
+        )
+        by_source = {
+            (item.source_key, item.source_sequence): item for item in canonical
+        }
+        return [
+            (
+                record,
+                tuple(
+                    by_source[(write.source_key, write.source_sequence)]
+                    for write in items
+                ),
+            )
+            for record, items in pending
+        ]
 
     async def project(
         self,
@@ -413,7 +518,10 @@ class ChatProtocolProjector:
                 )
             terminal = event_name != "run_started"
             writes: list[ChatProtocolRecordWrite] = []
-            if event_name == "run_failed":
+            if (
+                event_name == "run_failed"
+                and (payload.get("error") or {}).get("code") != ProjectionRejection.code
+            ):
                 writes.append(
                     _record_write(
                         record,
@@ -721,6 +829,19 @@ class ChatProtocolProjector:
 
         if event_name == "answer_document":
             identity = _required_final_response_identity(payload)
+            attribution = payload.get("attribution")
+            if (
+                record.user_id != user_id
+                or record.session_id != thread_id
+                or payload.get("run_id") != record.run_id
+                or not isinstance(attribution, dict)
+                or attribution.get("run_id") != record.run_id
+                or attribution.get("session_id") != record.session_id
+            ):
+                raise ChatTurnControlError(
+                    "INVALID_FINAL_RESPONSE_IDENTITY",
+                    "Answer document does not identify its authoring session and turn",
+                )
             document = payload.get("document")
             text = document.get("plain_text") if isinstance(document, dict) else None
             if not isinstance(text, str):
@@ -987,6 +1108,23 @@ def protocol_record_notification(record: ChatProtocolRecord) -> dict[str, Any] |
         params = dict(payload["params"])
         if method == "vestry/answer/document":
             params = upgrade_persisted_answer_payload(params)
+            # Attribution identifies where the answer was authored; a fork
+            # inherits that immutable graph. Delivery membership comes from
+            # the authenticated, thread-owned record, never from its payload.
+            if (
+                params.get("run_id") != record.turn_id
+                or params.get("attribution", {}).get("run_id") != record.turn_id
+            ):
+                raise ChatTurnControlError(
+                    "INVALID_FINAL_RESPONSE_IDENTITY",
+                    "Answer document does not identify its owning turn",
+                )
+            return {
+                "method": method,
+                "params": params,
+                "seq": record.sequence,
+                "scope": {"threadId": record.thread_id, "turnId": record.turn_id},
+            }
         elif method == "vestry/evidence/frontierUpdated":
             params = upgrade_persisted_frontier_event(params)
         return {"method": method, "params": params, "seq": record.sequence}

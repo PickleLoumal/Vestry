@@ -1,3 +1,4 @@
+import type { ChatFileAttachment, ChatImageAttachment } from '@/components/chat/chatTurnQueue'
 import { DEMO_ASK_QUESTION } from '@/components/landing/mockData'
 import { AskQuestionCard } from '@/components/tool-permission/AskQuestionCard'
 import type { ToolPermissionState } from '@/components/tool-permission/types'
@@ -22,6 +23,8 @@ function AskQuestionComposerPreview() {
     arguments: { ...DEMO_ASK_QUESTION.arguments },
   }))
   const [input, setInput] = useState('')
+  const [images, setImages] = useState<ChatImageAttachment[]>([])
+  const [files, setFiles] = useState<ChatFileAttachment[]>([])
   const [mentions, setMentions] = useState<ChatMention[]>([])
   const [model, setModel] = useState('glm-5.2-effort-high')
 
@@ -62,6 +65,10 @@ function AskQuestionComposerPreview() {
                 />
               </div>
               <ChatInput
+                images={images}
+                setImages={setImages}
+                files={files}
+                setFiles={setFiles}
                 input={input}
                 setInput={setInput}
                 mentions={mentions}

@@ -257,7 +257,11 @@ export function useFinancialMission(sessionId: string | null) {
     retry: false,
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
-    structuralSharing: (current, candidate) => preferNewerMission(current, candidate),
+    // Query Core exposes this callback as unknown; this key has one data contract.
+    structuralSharing: (current, candidate) => preferNewerMission(
+      current as FinancialMissionQueryData | undefined,
+      candidate as FinancialMissionQueryData,
+    ),
   })
 
   const mission = missionQuery.data?.mission ?? null

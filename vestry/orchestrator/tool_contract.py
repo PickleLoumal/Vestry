@@ -4,8 +4,8 @@ import hashlib
 import inspect
 import json
 import types
-from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from dataclasses import asdict, dataclass, field, replace
 from enum import Enum, StrEnum
 from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
@@ -377,10 +377,26 @@ type ResourceClaimBuilder = Callable[[ToolArgs], tuple[ResourceClaim, ...]]
 
 
 @dataclass(frozen=True, slots=True)
+class PluginCapabilitySource:
+    """Product and account identity retained independently of the wire name."""
+
+    package_id: str
+    package_name: str
+    installation_id: str
+    connector_id: str
+    connection_id: str
+    account_label: str
+
+
+@dataclass(frozen=True, slots=True)
 class ToolCatalogSpec:
     """Versioned catalog metadata, independent from provider rendering."""
 
     namespace: str = "vestry"
+    # Internal identity is independent of the provider-compatible wire name.
+    capability_id: str | None = None
+    plugin: PluginCapabilitySource | None = None
+    server_instructions: str = ""
     contract_version: str = "1"
     exposure: ToolExposure = "direct"
     provider_compatibility: tuple[str, ...] = ()
@@ -388,6 +404,14 @@ class ToolCatalogSpec:
     permission_class: Literal["read", "write", "dynamic"] = "read"
     resource_claims: tuple[ResourceClaim, ...] | ResourceClaimBuilder = ()
     open_input_schema_paths: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.capability_id is not None and (
+            not self.capability_id.strip()
+            or len(self.capability_id) > 1024
+            or any(ord(char) < 32 for char in self.capability_id)
+        ):
+            raise ValueError("capability_id must be a bounded, nonempty identifier")
 
 
 def always_true(_context: Any = None) -> bool:
@@ -554,6 +578,15 @@ def _resolve_text(
 
 
 @dataclass(frozen=True, slots=True)
+class ToolSearchDocument:
+    """Derived static discovery data shared by immutable catalog views."""
+
+    schema_bytes: int
+    terms: Mapping[str, int]
+    length: int
+
+
+@dataclass(frozen=True, slots=True)
 class ToolDef:
     name: str
     input_schema: Mapping[str, Any] | None
@@ -567,6 +600,19 @@ class ToolDef:
     display: ToolDisplaySpec = field(default_factory=ToolDisplaySpec)
     evidence: ToolEvidenceSpec = field(default_factory=ToolEvidenceSpec)
     catalog: ToolCatalogSpec = field(default_factory=ToolCatalogSpec)
+    _frozen: bool = field(default=False, init=False, repr=False, compare=False)
+    _execution_contract_validated: bool = field(
+        default=False, init=False, repr=False, compare=False
+    )
+    _schema_digest: str | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
+    _contract_digest: str | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
+    _search_document: ToolSearchDocument | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         if not 1 <= len(self.name) <= 64 or any(
@@ -579,10 +625,14 @@ class ToolDef:
 
     @property
     def tool_ref(self) -> str:
-        return f"{self.name}@{self.catalog.contract_version}"
+        return (
+            f"{self.catalog.capability_id or self.name}@{self.catalog.contract_version}"
+        )
 
     @property
     def schema_digest(self) -> str:
+        if self._schema_digest is not None:
+            return self._schema_digest
         input_schema = (
             self.input_schema
             if self.input_schema is not None
@@ -606,6 +656,8 @@ class ToolDef:
         explicit contract change and require ``contract_version`` to advance.
         """
 
+        if self._contract_digest is not None:
+            return self._contract_digest
         claims = self.catalog.resource_claims
         if callable(claims):
             rendered_claims: object = {
@@ -622,6 +674,7 @@ class ToolDef:
             ]
         payload = {
             "tool_ref": self.tool_ref,
+            **({"wire_name": self.name} if self.catalog.capability_id else {}),
             "description": self.render_description(),
             "description_builder": (
                 callable_contract_digest(self.description_builder)
@@ -638,6 +691,21 @@ class ToolDef:
             "output_schema": thaw_json_value(self.results.output_schema),
             "catalog": {
                 "namespace": self.catalog.namespace,
+                **(
+                    {"plugin": asdict(self.catalog.plugin)}
+                    if self.catalog.plugin is not None
+                    else {}
+                ),
+                **(
+                    {"server_instructions": self.catalog.server_instructions}
+                    if self.catalog.server_instructions
+                    else {}
+                ),
+                **(
+                    {"capability_id": self.catalog.capability_id}
+                    if self.catalog.capability_id
+                    else {}
+                ),
                 "exposure": self.catalog.exposure,
                 "provider_compatibility": self.catalog.provider_compatibility,
                 "readiness": self.catalog.readiness,
@@ -841,7 +909,10 @@ class ToolDef:
         return _resolve_text(self.prompt_builder, context)
 
     def matches_name(self, candidate: str) -> bool:
-        return candidate == self.name or candidate in self.semantics.aliases
+        return (
+            candidate in (self.name, self.catalog.capability_id, self.tool_ref)
+            or candidate in self.semantics.aliases
+        )
 
     def render_tool(self, context: Any = None) -> dict[str, Any]:
         if isinstance(self.handler, NativeToolAdapter):
@@ -871,7 +942,9 @@ class ToolDef:
         )
 
     def freeze_contract(self) -> ToolDef:
-        """Return the same contract with every declarative JSON branch frozen."""
+        """Freeze and fingerprint once; safe to share across run-owned views."""
+        if self._frozen:
+            return self
 
         input_schema = (
             freeze_json_value(self.input_schema)
@@ -896,7 +969,7 @@ class ToolDef:
                 raise TypeError("native tool payload must be a JSON object")
             handler = replace(handler, payload=payload)
 
-        return replace(
+        frozen = replace(
             self,
             input_schema=input_schema,
             handler=handler,
@@ -905,3 +978,42 @@ class ToolDef:
                 output_schema=output_schema,
             ),
         )
+        object.__setattr__(frozen, "_schema_digest", frozen.schema_digest)
+        object.__setattr__(frozen, "_contract_digest", frozen.contract_digest)
+        object.__setattr__(frozen, "_frozen", True)
+        return frozen
+
+
+class LazyToolHandlerBindings(Mapping[str, ToolHandler]):
+    """Run-owned wrappers, allocated on first access without copying the catalog."""
+
+    def __init__(
+        self,
+        origins: Mapping[str, ToolHandler],
+        factory: Callable[[str, ToolHandler], ToolHandler],
+    ) -> None:
+        self.origins = origins
+        self._factory = factory
+        self._bound: dict[str, ToolHandler] = {}
+
+    def __getitem__(self, name: str) -> ToolHandler:
+        if name not in self._bound:
+            origin = self.origins[name]
+            wrapper = self._factory(name, origin)
+            if not is_runtime_tool_handler_wrapper(wrapper, origin=origin):
+                raise TypeError("lazy runtime handler must preserve its origin")
+            self._bound[name] = wrapper
+        return self._bound[name]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.origins)
+
+    def __len__(self) -> int:
+        return len(self.origins)
+
+    def __contains__(self, name: object) -> bool:
+        return name in self.origins
+
+    @property
+    def bound_count(self) -> int:
+        return len(self._bound)

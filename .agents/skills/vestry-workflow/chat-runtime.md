@@ -23,6 +23,30 @@ A user request is one logical intent even when it contains many provider turns,
 tool calls, permission pauses, verification passes, revisions, or context
 compactions.
 
+Durable frontier revision and provider-turn count are separate. A restored
+request may compact and save a new frontier before making another provider
+call; permission recovery takes that revision from the claimed checkpoint.
+Loop state does not duplicate it. Never weaken
+the lease/CAS rule to allow changed payloads at the same revision.
+
+Loop-state v17 records `consumed_input_ordinal` independently of projected
+messages. The canonical `chat_turn_inputs` inbox remains authoritative; compacted
+messages may be omitted without making consumed inputs pending again. Each
+projected input retains `{turn_id}:user:{ordinal}` as its item identity. Resume
+ordinary intents and cold permissions through the same inbox source before
+provider dispatch. A v16 payload is hash-checked unchanged before decoding; its
+missing consumption watermark means unknown, never zero. Only provable legacy
+input prefixes can be recovered; ambiguous legacy steers terminate once while
+retaining history. Anonymous initial inputs alone are not ambiguous.
+
+The v17 forward migration preserves intact v16 checkpoints and approvals. Apply
+the writer-capability migration before admitting new writers. RuntimeStore owns
+one transaction-local schema capability alongside tenant scope; the database
+rejects mutation of a newer frontier before an older worker can claim or abandon
+it. Old workers can continue to handle v16, but cannot execute v17. A rollback
+must retain a compatible worker to finish v17 frontiers; history is never
+rewritten to pretend that an older binary understands the new protocol.
+
 ```text
 admission
   -> preparation
@@ -232,6 +256,15 @@ reconciled with the finalized answer through one stable answer identity.
   synthesize missing typed history from legacy emitted events.
 - A failed critic/verification dependency must not leave the run permanently
   active; apply the fail-soft policy in `citation-provenance.md`.
+
+Event persistence has three outcomes: committed, explicitly rejected, and
+unresolved. An explicitly rejected value/contract leaves the pending queue and
+enters the shared failed-turn cleanup. Connection loss, cancellation, and
+transient SQL failures retain source identities for reconciliation. A resumed
+executor drains that queue before allocating new event sequences. An exact
+append retry returns the original committed records so the canonical projector
+can deliver once, including when the original commit acknowledgement was lost.
+Do not retry the failed append from the exception cleanup itself.
 
 ## Context Compaction
 

@@ -19,7 +19,7 @@ from vestry.infrastructure.clients.deepseek_responses import DeepSeekResponsesCl
 from vestry.infrastructure.clients.glm_responses import GLMResponsesClient
 from vestry.infrastructure.clients.inference_transport import (
     inference_http_client,
-    inference_unavailable_message,
+    inference_unavailable_error,
     managed_inference,
 )
 from vestry.infrastructure.clients.openai_responses import OpenAIResponsesClient
@@ -199,8 +199,8 @@ class AsyncLLMClient:
     def _require_enabled(self) -> None:
         if not self.enabled:
             provider_name = self._provider.upper()
-            raise RuntimeError(
-                inference_unavailable_message(
+            raise inference_unavailable_error(
+                RuntimeError(
                     f"{provider_name} API key is not configured. "
                     "Save it in Settings → API keys."
                 )

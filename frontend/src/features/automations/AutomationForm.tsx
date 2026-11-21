@@ -49,7 +49,9 @@ import { createAutomationAvatarDefinition } from './avatar'
 import { useAutomationSkills, useAutomationToolCapabilities } from './hooks'
 import type {
   Automation,
+  AutomationEventCondition,
   AutomationSchedule,
+  AutomationToolCapability,
   AutomationTriggerNode,
   AutomationUpsertInput,
 } from './types'
@@ -1566,7 +1568,8 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
   }, [form.skillIds, skills.data])
 
   const filteredCapabilities = useMemo(() => {
-    const byName = new Map(
+    const byName = new Map<string, Pick<AutomationToolCapability,
+      'name' | 'display_name' | 'description' | 'group' | 'is_executable'>>(
       (capabilities.data ?? []).map((capability) => [capability.name, capability])
     )
     for (const name of form.toolNames) {
@@ -1576,8 +1579,6 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
         display_name: humanizeToolName(name),
         description: 'Saved on this automation but unavailable in the current runtime.',
         group: 'Unavailable',
-        is_read_only: false,
-        requires_user_interaction: false,
         is_executable: false,
       })
     }

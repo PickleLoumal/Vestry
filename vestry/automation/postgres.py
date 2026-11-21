@@ -429,7 +429,10 @@ class PostgresAutomationStore:
                       jsonb_build_object('event_type', to_jsonb($2::text))
                   )
                 ORDER BY id ASC
-                FOR UPDATE SKIP LOCKED
+                -- Event receipt and matching commit together. Skipping a busy
+                -- definition would acknowledge the event without admitting its
+                -- run; an idempotent retry then cannot recover the lost match.
+                FOR UPDATE
                 """,
                 event.user_id,
                 event.event_type,

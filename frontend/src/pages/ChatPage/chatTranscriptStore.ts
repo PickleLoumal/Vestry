@@ -12,6 +12,9 @@
  * {@link ChatTranscriptStore.subscribe} / {@link ChatTranscriptStore.getSnapshot}.
  */
 
+import { LIVE_EVIDENCE_MARKER } from '@/components/widgets/answerMarkdown'
+import { createLiveEvidenceIndex } from '@/components/widgets/liveEvidenceReferences'
+import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
 import type { ChatFileAttachment, ChatImageAttachment } from '@/components/chat/chatTurnQueue'
 import { annotateFailure } from '../../../../packages/telemetry/sentry'
 import {
@@ -78,7 +81,7 @@ import type {
   ToolActivityDetails,
 } from './types'
 
-export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 7
+export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 9
 
 export type TranscriptHydrationSource = 'pending' | 'events'
 
@@ -91,6 +94,8 @@ export interface ChatHistoryPagination {
 }
 
 export interface ChatSessionSnapshot {
+  /** Sequence of the last change to the visible history boundary. */
+  historyRevision: number
   historyPagination: ChatHistoryPagination
   messages: ChatMessage[]
   /** Last provider-observed usage for this session's active context window. */
@@ -110,6 +115,7 @@ export interface ChatSessionSnapshot {
 }
 
 export const EMPTY_SESSION_SNAPSHOT: ChatSessionSnapshot = {
+  historyRevision: 0,
   historyPagination: { beforeSequence: null, hasMore: false, isLoading: false, error: null },
   messages: [],
   contextWindowUsage: null,
@@ -200,6 +206,7 @@ export type ChatTranscriptFrame =
     }
 
 export interface ChatTranscriptReplica {
+  threadId: string
   projectionVersion: number
   materializationId: string
   historyReady: boolean
@@ -219,6 +226,14 @@ export interface ChatTranscriptReplica {
     >
     activeRun: Omit<ActiveTurn, 'thinkingThrottle' | 'timelineThrottle' | 'answerThrottle'> | null
   }
+}
+
+interface EvidenceReadState {
+  runId: string
+  missing: Map<string, number>
+  running: boolean
+  retryEpoch: number
+  failedVersion?: number
 }
 
 interface SessionRuntime {
@@ -394,8 +409,17 @@ export class ChatTranscriptStore {
     runId: string
   ) => void
 
+  private readonly resolveEvidence?: (
+    sessionId: string,
+    runId: string,
+    version: number,
+    references: string[]
+  ) => Promise<Record<string, MaterializedToolEvidence>>
+  private evidenceReads = new WeakMap<SessionRuntime, Map<number, EvidenceReadState>>()
+
   constructor(
     options: {
+      resolveEvidence?: ChatTranscriptStore['resolveEvidence']
       createReplayEffects?: () => ChatReplayEffects
       onDataChanged?: (scope?: 'all') => void
       maxSessions?: number
@@ -408,6 +432,7 @@ export class ChatTranscriptStore {
       ) => void
     } = {}
   ) {
+    this.resolveEvidence = options.resolveEvidence
     this.createReplayEffects = options.createReplayEffects
     this.onDataChanged = options.onDataChanged
     this.maxSessions = options.maxSessions ?? DEFAULT_MAX_SESSIONS
@@ -614,6 +639,93 @@ export class ChatTranscriptStore {
     if (runtime)
       runtime.materializationId = `${this.materializationEpoch}:${++this.materializationSequence}`
     this.pendingSessions.add(sessionId)
+    if (!this.buildingReplay && this.resolveEvidence) {
+      const ids =
+        changedIds ??
+        nextSnapshot.messages.filter((row) => row.evidenceFrontier).map((row) => row.id)
+      for (const id of ids) queueMicrotask(() => this.hydrateEvidence(sessionId, id))
+    }
+  }
+
+  resumeEvidenceReads(sessionId?: string): void {
+    for (const id of sessionId === undefined ? this.runtimes.keys() : [sessionId]) {
+      const runtime = this.runtimes.get(id)
+      if (!runtime) continue
+      for (const [messageId, state] of this.evidenceReads.get(runtime) ?? []) {
+        state.retryEpoch++
+        state.failedVersion = undefined
+        this.hydrateEvidence(id, messageId)
+      }
+    }
+  }
+
+  private hydrateEvidence(sessionId: string, messageId: number): void {
+    const runtime = this.runtimes.get(sessionId)
+    const message = this.getMessage(sessionId, messageId)
+    const frontier = message?.evidenceFrontier
+    if (!runtime || !message || !frontier || !this.resolveEvidence) return
+    let reads = this.evidenceReads.get(runtime)
+    if (!reads) {
+      reads = new Map()
+      this.evidenceReads.set(runtime, reads)
+    }
+    let state = reads.get(messageId)
+    if (!state || state.runId !== frontier.runId) {
+      state = { runId: frontier.runId, missing: new Map(), running: false, retryEpoch: 0 }
+      reads.set(messageId, state)
+    }
+    if (state.running || state.failedVersion === frontier.version) return
+    const index = createLiveEvidenceIndex(message.liveEvidence ?? [])
+    const wanted = new Set<string>()
+    const collect = (value: unknown): void => {
+      if (typeof value === 'string') {
+        for (const match of value.matchAll(LIVE_EVIDENCE_MARKER))
+          for (const ref of match[2].split(',')) wanted.add(ref.trim())
+        for (const match of value.matchAll(/\]\((?:value|cite|fact):([^\s)]+)\)/g))
+          for (const ref of match[1].split(',')) wanted.add(ref.trim())
+      } else if (Array.isArray(value)) value.forEach(collect)
+      else if (value && typeof value === 'object') Object.values(value).forEach(collect)
+    }
+    collect([message.content, message.runTimeline, message.toolPermissions])
+    const references = [...wanted]
+      .filter((ref) => !index.get(ref) && (state.missing.get(ref) ?? -1) < frontier.version)
+      .slice(0, 128)
+    if (!references.length) return
+    state.running = true
+    const retryEpoch = state.retryEpoch
+    void this.resolveEvidence(sessionId, frontier.runId, frontier.version, references)
+      .then((result) => {
+        state.running = false
+        if (this.runtimes.get(sessionId) !== runtime) return
+        const current = this.getMessage(sessionId, messageId)
+        if (current?.evidenceFrontier?.runId !== frontier.runId) return
+        for (const ref of references) {
+          if (!Object.hasOwn(result, ref)) state.missing.set(ref, frontier.version)
+        }
+        this.dispatch(
+          sessionId,
+          chatPageActions.upsertLiveEvidence(
+            messageId,
+            Object.entries(result).map(([reference, evidence]) => ({
+              ...evidence,
+              references: [reference],
+            }))
+          )
+        )
+        this.hydrateEvidence(sessionId, messageId)
+      })
+      .catch((error) => {
+        state.running = false
+        annotateFailure(
+          error,
+          'chat.evidence.resolve',
+          { session_id: sessionId, run_id: frontier.runId },
+          { references }
+        )
+        if (this.runtimes.get(sessionId) !== runtime) return
+        if (state.retryEpoch === retryEpoch) state.failedVersion = frontier.version
+        this.hydrateEvidence(sessionId, messageId)
+      })
   }
 
   // ── Internal helpers ─────────────────────────────────────────────────────
@@ -1156,11 +1268,13 @@ export class ChatTranscriptStore {
 
   // ── Canonical replay ─────────────────────────────────────────────────────
 
-  beginReplay(sessionId: string): void {
-    const runtime = this.ensure(sessionId)
-    if (runtime.replaying) {
-      return
-    }
+  beginReplay(sessionId: string, historyRevision?: number): void {
+    const currentRevision = this.getInternalSnapshot(sessionId).historyRevision
+    const runtime = historyRevision !== undefined && historyRevision > currentRevision
+      ? this.resetRuntime(sessionId)
+      : this.ensure(sessionId)
+    if (runtime.replaying && historyRevision === undefined) return
+    runtime.pendingSessionState = null
     runtime.replaying = true
     runtime.replayFrames = []
     runtime.replayFrameKeys.clear()
@@ -1168,6 +1282,8 @@ export class ChatTranscriptStore {
     this.patch(sessionId, {
       historyReady: false,
       historyError: null,
+      ...(historyRevision === undefined ? {} : { historyRevision }),
+      historyPagination: EMPTY_SESSION_SNAPSHOT.historyPagination,
       hydrationSource: 'pending',
     })
     this.emit()
@@ -1402,34 +1518,20 @@ export class ChatTranscriptStore {
     this.emit()
   }
 
+  private resetRuntime(sessionId: string): SessionRuntime {
+    const previous = this.runtimes.get(sessionId)
+    if (previous) {
+      flushTurnThrottles(previous.activeRun)
+      for (const turn of previous.detachedTurns.values()) flushTurnThrottles(turn)
+      this.runtimes.delete(sessionId)
+    }
+    return this.ensure(sessionId)
+  }
+
   /** Reset a session to empty (new session / cleared conversation). */
   reset(sessionId: string): void {
-    const runtime = this.ensure(sessionId)
-    flushTurnThrottles(runtime.activeRun)
-    runtime.activeRun = null
-    runtime.replaying = false
-    runtime.replayFrames = []
-    runtime.replayFrameKeys.clear()
-    runtime.seenFrameKeys.clear()
-    runtime.replaySeq = 0
-    runtime.sessionState = null
-    runtime.seenThreadItemIds.clear()
-    runtime.pendingSessionState = null
-    runtime.protocolFailedRunIds.clear()
-    runtime.turnRows.clear()
-    runtime.detachedTurns.clear()
-    runtime.nextMessageId = 1
-    this.patch(sessionId, {
-      messages: [],
-      contextWindowUsage: null,
-      isProcessing: false,
-      historyReady: true,
-      historyError: null,
-      hydrationSource: 'events',
-      activeRunId: null,
-      lastRunOutcome: null,
-      latestAttentionGlobalSeq: 0,
-    })
+    this.resetRuntime(sessionId)
+    this.patch(sessionId, { historyReady: true, hydrationSource: 'events' })
     this.emit()
   }
 
@@ -1573,7 +1675,8 @@ export class ChatTranscriptStore {
   async prependHistoryPage(
     sessionId: string,
     frames: ChatTranscriptFrame[],
-    sessionState: ChatSessionStateMessage
+    sessionState: ChatSessionStateMessage,
+    historyRevision = this.getInternalSnapshot(sessionId).historyRevision
   ): Promise<void> {
     const staging = new ChatTranscriptStore()
     staging.beginReplay(sessionId)
@@ -1586,6 +1689,7 @@ export class ChatTranscriptStore {
     )
     const runtime = this.ensure(sessionId)
     const snapshot = this.getInternalSnapshot(sessionId)
+    if (snapshot.historyRevision !== historyRevision || !snapshot.historyReady) return
     const presentTurns = new Set(snapshot.messages.map((row) => row.interactionId).filter(Boolean))
     const older = staging
       .getSnapshot(sessionId)
@@ -1628,6 +1732,7 @@ export class ChatTranscriptStore {
     )
     const snapshot = this.getInternalSnapshot(sessionId)
     return structuredClone({
+      threadId: sessionId,
       projectionVersion: this.projectionVersion,
       materializationId: runtime.materializationId,
       historyReady: snapshot.historyReady,
@@ -1650,24 +1755,26 @@ export class ChatTranscriptStore {
   importReplica(sessionId: string, replica: ChatTranscriptReplica): boolean {
     // Sequence coverage is not proof that an older projector accepted the frames.
     // An incompatible checkpoint has no reusable cursor; its owner must replay.
-    if (replica.projectionVersion !== this.projectionVersion) return false
+    if (replica.projectionVersion !== this.projectionVersion || replica.threadId !== sessionId) return false
     if (!replica.historyReady && !replica.snapshot.historyError) return true
     const runtime = this.ensure(sessionId)
     const snapshot = this.getInternalSnapshot(sessionId)
-    if (replica.snapshot.historyError && snapshot.historyReady) {
+    if (replica.snapshot.historyRevision < snapshot.historyRevision) return true
+    const sameHistory = replica.snapshot.historyRevision === snapshot.historyRevision
+    if (sameHistory && replica.snapshot.historyError && snapshot.historyReady) {
       this.failReplay(sessionId, replica.snapshot.historyError, !replica.snapshot.isProcessing)
       return true
     }
-    if (snapshot.historyReady && replica.replaySeq < runtime.replaySeq) return true
+    if (sameHistory && snapshot.historyReady && replica.replaySeq < runtime.replaySeq) return true
     if (
-      snapshot.historyReady &&
+      sameHistory && snapshot.historyReady &&
       !snapshot.historyError &&
       replica.replaySeq === runtime.replaySeq &&
       runtime.activeRun?.runId === null
     )
       return true
     const alreadyRepresented = runtime.materializationId === replica.materializationId
-    if (snapshot.historyReady && alreadyRepresented) {
+    if (sameHistory && snapshot.historyReady && alreadyRepresented) {
       this.patch(sessionId, { historyError: null })
       if (replica.runtime.sessionState) {
         this.applySessionState(sessionId, structuredClone(replica.runtime.sessionState))
@@ -1680,7 +1787,7 @@ export class ChatTranscriptStore {
       if (!incomingRows.has(key)) incomingRows.set(key, row)
     }
     if (
-      runtime.materializationId !== replica.materializationId &&
+      sameHistory && !alreadyRepresented &&
       snapshot.messages.some((message) => {
         if (!message.document) return false
         const incoming = incomingRows.get(`${message.interactionId}:${message.role}`)
@@ -1713,7 +1820,7 @@ export class ChatTranscriptStore {
     const firstIncomingTurn = snapshot.messages.findIndex((row) =>
       incomingTurns.has(row.interactionId)
     )
-    const olderLocal = firstIncomingTurn > 0 ? snapshot.messages.slice(0, firstIncomingTurn) : []
+    const olderLocal = sameHistory && firstIncomingTurn > 0 ? snapshot.messages.slice(0, firstIncomingTurn) : []
     if (olderLocal.length) {
       const localRows = new Map(
         snapshot.messages.map((row) => [`${row.interactionId}:${row.role}`, row.id])
@@ -2367,6 +2474,10 @@ export class ChatTranscriptStore {
     envelope: RuntimeEnvelope,
     answerRevealOrigin: AnswerRevealOrigin = 'live'
   ): void {
+    if (envelope.scope &&
+      (envelope.scope.threadId !== sessionId || envelope.scope.turnId !== envelope.event.run_id)) {
+      throw new Error('Sidecar does not identify the active conversation')
+    }
     runtime.currentSequence = envelope.globalSeq
     switch (envelope.event.event) {
       case 'financial_mission_updated':
@@ -2393,7 +2504,8 @@ export class ChatTranscriptStore {
           runtime,
           envelope.event,
           envelope.globalSeq,
-          answerRevealOrigin
+          answerRevealOrigin,
+          envelope.scope
         )
         return
       default:
@@ -2553,7 +2665,8 @@ export class ChatTranscriptStore {
     runtime: SessionRuntime,
     event: ChatSidecarEvent,
     globalSeq?: number,
-    answerRevealOrigin: AnswerRevealOrigin = 'live'
+    answerRevealOrigin: AnswerRevealOrigin = 'live',
+    scope?: RuntimeEnvelope['scope']
   ): void {
     const run = runtime.activeRun
     if (!run || run.runId !== event.run_id) {
@@ -2612,7 +2725,17 @@ export class ChatTranscriptStore {
         const previousVersion = run.evidenceFrontierVersionByCall.get(event.cause_call_id) ?? -1
         if (event.frontier_version <= previousVersion) return
         run.evidenceFrontierVersionByCall.set(event.cause_call_id, event.frontier_version)
-        if (event.added.length > 0) {
+        if (event.frontier) {
+          const previous = this.getMessage(sessionId, run.loadingMessageId)?.evidenceFrontier
+          if (!previous || previous.version < event.frontier_version)
+            this.dispatch(
+              sessionId,
+              chatPageActions.setEvidenceFrontier(run.loadingMessageId, {
+                runId: event.run_id,
+                version: event.frontier_version,
+              })
+            )
+        } else if (event.added?.length) {
           this.dispatch(
             sessionId,
             chatPageActions.upsertLiveEvidence(run.loadingMessageId, event.added)
@@ -2653,7 +2776,10 @@ export class ChatTranscriptStore {
         }
         if (
           answer.attribution.run_id !== event.run_id ||
-          answer.attribution.session_id !== sessionId
+          // A scoped durable record authorizes delivery to this thread. The
+          // graph retains its original authoring session through nested forks.
+          // Old servers/frames have no binding and keep the strict legacy rule.
+          (!scope && answer.attribution.session_id !== sessionId)
         )
           throw new Error('Answer document does not identify the active conversation')
         this.dispatch(

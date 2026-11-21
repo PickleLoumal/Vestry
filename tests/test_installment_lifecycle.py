@@ -14,10 +14,10 @@ from vestry.application.services.installments import (
 
 class _CapturingInstallmentRepository:
     def __init__(self) -> None:
-        self.create_kwargs: dict[str, object] | None = None
+        self.command = None
 
-    async def create(self, **kwargs):
-        self.create_kwargs = kwargs
+    async def create(self, command):
+        self.command = command
         return {"id": "installment-1"}
 
 
@@ -76,12 +76,9 @@ async def test_lifecycle_preserves_user_principal_total_through_preview_and_crea
         "3013.60"
     )
     assert result == {"id": "installment-1"}
-    assert repository.create_kwargs is not None
-    assert repository.create_kwargs["contract"] == command.contract
-    assert "origin" not in repository.create_kwargs
-    assert "origin_metadata" not in repository.create_kwargs
+    assert repository.command is command
     assert "origin" not in preview["summary"]
-    assert repository.create_kwargs["input_amount"] == Decimal("2963.80")
+    assert repository.command.amount == Decimal("2963.80")
 
 
 def test_existing_bill_uses_accounting_flags_without_source_metadata() -> None:
@@ -105,3 +102,46 @@ def test_rest_rejects_retired_source_metadata() -> None:
     payload.pop("idempotency_key")
     with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
         InstallmentPreviewRequest.model_validate(payload)
+
+
+@pytest.mark.asyncio
+async def test_agent_can_prepare_uncategorized_installment_without_budget_tag(
+    monkeypatch,
+):
+    from unittest.mock import AsyncMock
+
+    from vestry.application.services.ledger_commands import support
+
+    check_account = AsyncMock()
+    check_category = AsyncMock()
+    monkeypatch.setattr(support, "_assert_account_exists", check_account)
+    monkeypatch.setattr(support, "_assert_category_exists", check_category)
+    payload = _user_contract_payload(
+        category_id=None, tags=[], adjustment_date="2026-06-01"
+    )
+    normalized = await support._normalize_installment_payload(
+        payload, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    assert normalized["category_id"] is None
+    assert normalized["tags"] == []
+    assert normalized["adjustment_date"] == "2026-06-01"
+    check_account.assert_awaited_once()
+    check_category.assert_not_called()
+
+
+def test_conversion_date_and_reporting_rules_have_one_owner(monkeypatch):
+    from datetime import date
+
+    monkeypatch.setattr(
+        "vestry.application.services.installments.ledger_business_date",
+        lambda: date(2026, 11, 15),
+    )
+    command = InstallmentCommand.from_mapping(
+        _user_contract_payload(
+            start_date="2026-12-15", source_transaction_id="purchase-1"
+        )
+    )
+    preview = build_installment_preview(command)["summary"]
+    assert preview["adjustment_date"] == "2026-11-15"
+    assert preview["start_date"] == "2026-12-15"
+    assert preview["exclude_from_budget"] and preview["exclude_from_ei"]

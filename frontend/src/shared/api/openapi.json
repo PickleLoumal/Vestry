@@ -10599,6 +10599,97 @@
         }
       }
     },
+    "/budgets/forecast": {
+      "get": {
+        "tags": [
+          "Budgets"
+        ],
+        "summary": "Get Spending Forecast",
+        "operationId": "get_spending_forecast_budgets_forecast_get",
+        "parameters": [
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "As Of Date"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendingForecastReadResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/budgets/plan/history": {
       "get": {
         "tags": [
@@ -15863,6 +15954,99 @@
         }
       }
     },
+    "/agents/sessions/{session_id}/runs/{run_id}/evidence": {
+      "post": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Resolve Run Evidence",
+        "operationId": "resolve_run_evidence_agents_sessions__session_id__runs__run_id__evidence_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvidenceResolveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceResolveResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agents/runs/{run_id}/accounting-barrier": {
       "get": {
         "tags": [
@@ -20878,6 +21062,964 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/plugins/catalog": {
+      "get": {
+        "tags": [
+          "Plugin Platform"
+        ],
+        "summary": "Catalog",
+        "operationId": "catalog_plugins_catalog_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 256,
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "personal",
+                "builtin"
+              ],
+              "type": "string",
+              "default": "all",
+              "title": "Scope"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/plugins/installations/{installation_id}": {
+      "get": {
+        "tags": [
+          "Plugin Platform"
+        ],
+        "summary": "Installation",
+        "operationId": "installation_plugins_installations__installation_id__get",
+        "parameters": [
+          {
+            "name": "installation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Installation Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginView"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Plugin Platform"
+        ],
+        "summary": "Set Enabled",
+        "operationId": "set_enabled_plugins_installations__installation_id__patch",
+        "parameters": [
+          {
+            "name": "installation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Installation Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnabledRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginView"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Plugin Platform"
+        ],
+        "summary": "Uninstall",
+        "operationId": "uninstall_plugins_installations__installation_id__delete",
+        "parameters": [
+          {
+            "name": "installation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Installation Id"
+            }
+          },
+          {
+            "name": "expected_generation",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Expected Generation"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/plugins/connections": {
+      "get": {
+        "tags": [
+          "Plugin Platform"
+        ],
+        "summary": "Connections",
+        "operationId": "connections_plugins_connections_get",
+        "parameters": [
+          {
+            "name": "connector_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Connector Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 256,
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/plugins/installations": {
+      "post": {
+        "tags": [
+          "Plugin Platform"
+        ],
+        "summary": "Install",
+        "operationId": "install_plugins_installations_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginView"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/plugins/packages": {
+      "post": {
+        "tags": [
+          "Plugin Platform"
+        ],
+        "summary": "Install Package",
+        "description": "Bounded archive ingress; package validation never executes its contents.",
+        "operationId": "install_package_plugins_packages_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginView"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/zip": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/plugins/installations/{installation_id}/rollback": {
+      "post": {
+        "tags": [
+          "Plugin Platform"
+        ],
+        "summary": "Rollback",
+        "operationId": "rollback_plugins_installations__installation_id__rollback_post",
+        "parameters": [
+          {
+            "name": "installation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Installation Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallationMutation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginView"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/plugins/installations/{installation_id}/connectors/{connector_id}": {
+      "put": {
+        "tags": [
+          "Plugin Platform"
+        ],
+        "summary": "Configure",
+        "operationId": "configure_plugins_installations__installation_id__connectors__connector_id__put",
+        "parameters": [
+          {
+            "name": "installation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Installation Id"
+            }
+          },
+          {
+            "name": "connector_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Connector Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CreateConnectionRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UpdateConnectionRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/BindConnectionRequest"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "action",
+                  "mapping": {
+                    "create": "#/components/schemas/CreateConnectionRequest",
+                    "update": "#/components/schemas/UpdateConnectionRequest",
+                    "bind": "#/components/schemas/BindConnectionRequest"
+                  }
+                },
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginView"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/plugins/installations/{installation_id}/refresh": {
+      "post": {
+        "tags": [
+          "Plugin Platform"
+        ],
+        "summary": "Refresh",
+        "operationId": "refresh_plugins_installations__installation_id__refresh_post",
+        "parameters": [
+          {
+            "name": "installation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Installation Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/plugins/connections/{connection_id}": {
+      "delete": {
+        "tags": [
+          "Plugin Platform"
+        ],
+        "summary": "Disconnect",
+        "operationId": "disconnect_plugins_connections__connection_id__delete",
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Connection Id"
+            }
+          },
+          {
+            "name": "expected_revision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Expected Revision"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
           }
         }
       }
@@ -27699,11 +28841,45 @@
         "type": "object",
         "title": "AutomationUpdateRequest"
       },
+      "BindConnectionRequest": {
+        "properties": {
+          "expected_installation_generation": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Installation Generation"
+          },
+          "action": {
+            "type": "string",
+            "const": "bind",
+            "title": "Action"
+          },
+          "connection_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Connection Id"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_installation_generation",
+          "action",
+          "connection_id",
+          "expected_revision"
+        ],
+        "title": "BindConnectionRequest"
+      },
       "Body_upload_chat_attachment_agents_sessions__session_id__attachments_post": {
         "properties": {
           "file": {
             "type": "string",
-            "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File",
             "description": "Chat workspace file"
           }
@@ -27718,7 +28894,7 @@
         "properties": {
           "file": {
             "type": "string",
-            "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File",
             "description": "Transaction CSV file"
           },
@@ -27745,7 +28921,7 @@
         "properties": {
           "file": {
             "type": "string",
-            "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           }
         },
@@ -28002,12 +29178,6 @@
             "type": "array",
             "title": "Months"
           },
-          "calculation": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Calculation",
-            "x-vql-role": "provenance"
-          },
           "mean_amount": {
             "type": "number",
             "title": "Mean Amount",
@@ -28072,6 +29242,11 @@
             "currency_field": "currency",
             "per_unit": "month"
           },
+          "sample_month_count": {
+            "type": "integer",
+            "title": "Sample Month Count",
+            "unit": "month"
+          },
           "active_months": {
             "type": "integer",
             "title": "Active Months",
@@ -28087,7 +29262,6 @@
         "type": "object",
         "required": [
           "months",
-          "calculation",
           "mean_amount",
           "three_month_average_amount",
           "standard_deviation_amount",
@@ -28095,317 +29269,12 @@
           "p75_amount",
           "p90_amount",
           "p95_amount",
+          "sample_month_count",
           "active_months",
           "zero_months"
         ],
         "title": "BudgetAllocationStatistics",
         "description": "Complete-month spending distribution in the plan reporting currency."
-      },
-      "BudgetCategoryCommitment": {
-        "properties": {
-          "occurrence_key": {
-            "type": "string",
-            "title": "Occurrence Key"
-          },
-          "due_date": {
-            "type": "string",
-            "title": "Due Date"
-          },
-          "amount": {
-            "type": "number",
-            "title": "Amount"
-          },
-          "source": {
-            "type": "string",
-            "enum": [
-              "subscription",
-              "installment"
-            ],
-            "title": "Source"
-          },
-          "business_tag": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Business Tag"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "occurrence_key",
-          "due_date",
-          "amount",
-          "source"
-        ],
-        "title": "BudgetCategoryCommitment"
-      },
-      "BudgetCategoryForecast": {
-        "properties": {
-          "method": {
-            "type": "string",
-            "enum": [
-              "completed_day_average",
-              "fixed_adjusted_current_rate",
-              "current_rate",
-              "historical"
-            ],
-            "title": "Method"
-          },
-          "pace": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BudgetPlanPace"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "pending_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pending Amount"
-          },
-          "committed_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Committed Amount"
-          },
-          "commitments_available": {
-            "type": "boolean",
-            "title": "Commitments Available",
-            "default": false
-          },
-          "fixed_spent_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fixed Spent Amount"
-          },
-          "commitments": {
-            "items": {
-              "$ref": "#/components/schemas/BudgetCategoryCommitment"
-            },
-            "type": "array",
-            "title": "Commitments"
-          },
-          "period_state": {
-            "type": "string",
-            "enum": [
-              "current",
-              "past",
-              "future"
-            ],
-            "title": "Period State"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "no_budget",
-              "not_started",
-              "period_complete",
-              "within_budget",
-              "budget_reached",
-              "runs_out"
-            ],
-            "title": "Status"
-          },
-          "observed_day_count": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Observed Day Count",
-            "unit": "day"
-          },
-          "rate_sample_day_count": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Rate Sample Day Count",
-            "unit": "day"
-          },
-          "daily_spend": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "number"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Daily Spend"
-          },
-          "cumulative_spend": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "number"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cumulative Spend"
-          },
-          "projected_cumulative_spend": {
-            "items": {
-              "type": "number"
-            },
-            "type": "array",
-            "title": "Projected Cumulative Spend"
-          },
-          "daily_rate": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Daily Rate"
-          },
-          "even_daily_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Even Daily Amount"
-          },
-          "remaining_daily_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Remaining Daily Amount"
-          },
-          "projected_month_end_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Projected Month End Amount"
-          },
-          "utilization_pct": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Utilization Pct",
-            "unit": "percent"
-          },
-          "projected_utilization_pct": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Projected Utilization Pct",
-            "unit": "percent"
-          },
-          "pace_ratio": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pace Ratio",
-            "unit": "ratio"
-          },
-          "exhaustion_day": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Exhaustion Day"
-          },
-          "exhaustion_date": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Exhaustion Date"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "method",
-          "period_state",
-          "status",
-          "observed_day_count",
-          "rate_sample_day_count",
-          "daily_spend",
-          "cumulative_spend",
-          "projected_cumulative_spend",
-          "daily_rate",
-          "even_daily_amount",
-          "remaining_daily_amount",
-          "projected_month_end_amount",
-          "utilization_pct",
-          "projected_utilization_pct",
-          "pace_ratio",
-          "exhaustion_day",
-          "exhaustion_date"
-        ],
-        "title": "BudgetCategoryForecast"
       },
       "BudgetComparisonItem": {
         "properties": {
@@ -28559,6 +29428,654 @@
         ],
         "title": "BudgetDeleteResponse",
         "description": "Deletion response for budgets."
+      },
+      "BudgetForecast": {
+        "properties": {
+          "availability": {
+            "type": "string",
+            "enum": [
+              "available",
+              "unavailable"
+            ],
+            "title": "Availability"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
+          },
+          "period_state": {
+            "type": "string",
+            "enum": [
+              "current",
+              "past",
+              "future"
+            ],
+            "title": "Period State"
+          },
+          "projection_method": {
+            "type": "string",
+            "enum": [
+              "actual",
+              "historical",
+              "current_rate",
+              "mixed",
+              "none"
+            ],
+            "title": "Projection Method"
+          },
+          "pace_status": {
+            "type": "string",
+            "enum": [
+              "on_pace",
+              "reserve",
+              "deficit",
+              "past",
+              "future",
+              "no_budget"
+            ],
+            "title": "Pace Status"
+          },
+          "health": {
+            "type": "string",
+            "enum": [
+              "on_track",
+              "watch",
+              "at_risk",
+              "critical",
+              "exhausted",
+              "unknown",
+              "complete",
+              "no_budget"
+            ],
+            "title": "Health"
+          },
+          "eta_status": {
+            "type": "string",
+            "enum": [
+              "no_budget",
+              "period_complete",
+              "already_over_budget",
+              "unavailable",
+              "runs_out_before_month_end",
+              "lasts_until_month_end"
+            ],
+            "title": "Eta Status"
+          },
+          "observed_day_count": {
+            "type": "integer",
+            "title": "Observed Day Count"
+          },
+          "rate_sample_day_count": {
+            "type": "integer",
+            "title": "Rate Sample Day Count"
+          },
+          "commitments_available": {
+            "type": "boolean",
+            "title": "Commitments Available"
+          },
+          "daily_points": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetForecastDay"
+            },
+            "type": "array",
+            "title": "Daily Points"
+          },
+          "period_day_count": {
+            "type": "integer",
+            "title": "Period Day Count"
+          },
+          "has_budget": {
+            "type": "boolean",
+            "title": "Has Budget"
+          },
+          "budget_exhausted": {
+            "type": "boolean",
+            "title": "Budget Exhausted"
+          },
+          "actual_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Ratio"
+          },
+          "expected_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Ratio"
+          },
+          "projected_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Ratio"
+          },
+          "observed_daily_average": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Daily Average"
+          },
+          "today_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Today Spend"
+          },
+          "today_budget_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Today Budget Ratio"
+          },
+          "overspend_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overspend Amount"
+          },
+          "headroom_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headroom Ratio"
+          },
+          "pace_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pace Ratio"
+          },
+          "exhaustion_day": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exhaustion Day"
+          },
+          "exhaustion_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exhaustion Date"
+          },
+          "historical_sample_count": {
+            "type": "integer",
+            "title": "Historical Sample Count"
+          },
+          "historical_window_months": {
+            "type": "integer",
+            "title": "Historical Window Months"
+          },
+          "historical_risk_band": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "watch",
+                  "high",
+                  "critical"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Risk Band"
+          },
+          "historical_unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Unavailable Reason"
+          },
+          "spent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spent"
+          },
+          "pending_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Amount"
+          },
+          "committed_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Committed Amount"
+          },
+          "daily_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Rate"
+          },
+          "even_daily_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Even Daily Amount"
+          },
+          "daily_budget_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Budget Amount",
+            "description": "Remaining budget per day, including the cutoff day; zero after the period."
+          },
+          "remaining_daily_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Daily Amount"
+          },
+          "projected_month_end_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Month End Amount"
+          },
+          "projected_remaining_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Remaining Spend"
+          },
+          "expected_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Amount"
+          },
+          "reserve_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reserve Amount"
+          },
+          "deficit_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deficit Amount"
+          },
+          "remaining_budget_after_forecast": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Budget After Forecast"
+          },
+          "historical_projected_p25_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Projected P25 Amount"
+          },
+          "historical_projected_p50_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Projected P50 Amount"
+          },
+          "historical_projected_p75_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Projected P75 Amount"
+          },
+          "actual_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Pct",
+            "unit": "percent"
+          },
+          "expected_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Pct",
+            "unit": "percent"
+          },
+          "delta_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delta Pct",
+            "unit": "percent"
+          },
+          "projected_utilization_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Utilization Pct",
+            "unit": "percent"
+          },
+          "historical_risk_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Risk Pct",
+            "unit": "percent"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "availability",
+          "unavailable_reason",
+          "period_state",
+          "projection_method",
+          "pace_status",
+          "health",
+          "eta_status",
+          "observed_day_count",
+          "rate_sample_day_count",
+          "commitments_available",
+          "daily_points",
+          "period_day_count",
+          "has_budget",
+          "budget_exhausted",
+          "actual_ratio",
+          "expected_ratio",
+          "projected_ratio",
+          "observed_daily_average",
+          "today_spend",
+          "today_budget_ratio",
+          "overspend_amount",
+          "headroom_ratio",
+          "pace_ratio",
+          "exhaustion_day",
+          "exhaustion_date",
+          "historical_sample_count",
+          "historical_window_months",
+          "historical_risk_band",
+          "historical_unavailable_reason",
+          "spent",
+          "pending_amount",
+          "committed_amount",
+          "daily_rate",
+          "even_daily_amount",
+          "daily_budget_amount",
+          "remaining_daily_amount",
+          "projected_month_end_amount",
+          "projected_remaining_spend",
+          "expected_amount",
+          "reserve_amount",
+          "deficit_amount",
+          "remaining_budget_after_forecast",
+          "historical_projected_p25_amount",
+          "historical_projected_p50_amount",
+          "historical_projected_p75_amount",
+          "actual_pct",
+          "expected_pct",
+          "delta_pct",
+          "projected_utilization_pct",
+          "historical_risk_pct"
+        ],
+        "title": "BudgetForecast",
+        "description": "The same backend calculation contract for total, category and tag scopes."
+      },
+      "BudgetForecastDay": {
+        "properties": {
+          "day": {
+            "type": "integer",
+            "title": "Day"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "actual_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Spend"
+          },
+          "actual_cumulative_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Cumulative Spend"
+          },
+          "forecast_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Spend"
+          },
+          "forecast_cumulative_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Cumulative Spend"
+          },
+          "utilization_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Utilization Pct"
+          },
+          "is_over_budget": {
+            "type": "boolean",
+            "title": "Is Over Budget"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "day",
+          "date",
+          "actual_spend",
+          "actual_cumulative_spend",
+          "forecast_spend",
+          "forecast_cumulative_spend",
+          "utilization_pct",
+          "is_over_budget"
+        ],
+        "title": "BudgetForecastDay"
       },
       "BudgetHistoryCategorySpending": {
         "properties": {
@@ -28934,6 +30451,14 @@
             "type": "number",
             "title": "Tag Allocated Amount"
           },
+          "tag_unallocated_amount": {
+            "type": "number",
+            "title": "Tag Unallocated Amount"
+          },
+          "tag_unallocated_pct": {
+            "type": "number",
+            "title": "Tag Unallocated Pct"
+          },
           "unallocated_amount": {
             "type": "number",
             "title": "Unallocated Amount"
@@ -28988,18 +30513,11 @@
             "type": "number",
             "title": "Daily Budget Amount"
           },
-          "pace": {
-            "$ref": "#/components/schemas/BudgetPlanPace"
+          "forecast": {
+            "$ref": "#/components/schemas/BudgetForecast"
           },
-          "progress": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BudgetPlanProgress"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "other_spending_forecast": {
+            "$ref": "#/components/schemas/BudgetForecast"
           },
           "categories": {
             "items": {
@@ -29039,6 +30557,8 @@
           "currency",
           "allocated_amount",
           "tag_allocated_amount",
+          "tag_unallocated_amount",
+          "tag_unallocated_pct",
           "unallocated_amount",
           "spent",
           "remaining",
@@ -29051,7 +30571,8 @@
           "remaining_day_count",
           "period_daily_budget_amount",
           "daily_budget_amount",
-          "pace",
+          "forecast",
+          "other_spending_forecast",
           "categories",
           "tags"
         ],
@@ -29134,14 +30655,7 @@
             "title": "Daily Budget Amount"
           },
           "forecast": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BudgetCategoryForecast"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/BudgetForecast"
           },
           "allocation_stats": {
             "anyOf": [
@@ -29174,7 +30688,8 @@
           "overspend_pct",
           "allocation_pct",
           "period_daily_budget_amount",
-          "daily_budget_amount"
+          "daily_budget_amount",
+          "forecast"
         ],
         "title": "BudgetPlanCategoryItem"
       },
@@ -29206,360 +30721,6 @@
           "amount"
         ],
         "title": "BudgetPlanLeafAllocation"
-      },
-      "BudgetPlanPace": {
-        "properties": {
-          "calculation": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Calculation",
-            "x-vql-role": "provenance"
-          },
-          "health": {
-            "type": "string",
-            "enum": [
-              "on_track",
-              "watch",
-              "at_risk",
-              "critical",
-              "exhausted",
-              "unknown",
-              "complete",
-              "not_started",
-              "no_budget"
-            ],
-            "title": "Health",
-            "default": "unknown"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "on_pace",
-              "reserve",
-              "deficit",
-              "past",
-              "future",
-              "no_budget"
-            ],
-            "title": "Status"
-          },
-          "expected_amount": {
-            "type": "number",
-            "title": "Expected Amount"
-          },
-          "expected_pct": {
-            "type": "number",
-            "title": "Expected Pct",
-            "description": "Expected spending / total budget * 100, according to expected_basis (planned pace or historical blend)."
-          },
-          "actual_pct": {
-            "type": "number",
-            "title": "Actual Pct",
-            "description": "Actual spending / total budget * 100."
-          },
-          "delta_pct": {
-            "type": "number",
-            "title": "Delta Pct"
-          },
-          "reserve_amount": {
-            "type": "number",
-            "title": "Reserve Amount"
-          },
-          "deficit_amount": {
-            "type": "number",
-            "title": "Deficit Amount"
-          },
-          "expected_basis": {
-            "type": "string",
-            "enum": [
-              "planned",
-              "historical_blend"
-            ],
-            "title": "Expected Basis"
-          },
-          "historical_blend_weight": {
-            "type": "number",
-            "title": "Historical Blend Weight"
-          },
-          "projected_month_end_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Projected Month End Amount"
-          },
-          "projected_remaining_spend": {
-            "type": "number",
-            "title": "Projected Remaining Spend"
-          },
-          "headroom_ratio": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Headroom Ratio"
-          },
-          "eta_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Eta Date"
-          },
-          "eta_status": {
-            "type": "string",
-            "title": "Eta Status"
-          },
-          "eta_basis": {
-            "type": "string",
-            "enum": [
-              "actual",
-              "historical",
-              "current_rate",
-              "none"
-            ],
-            "title": "Eta Basis"
-          },
-          "projection_method": {
-            "type": "string",
-            "enum": [
-              "historical",
-              "current_rate"
-            ],
-            "title": "Projection Method"
-          },
-          "historical_risk_pct": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Historical Risk Pct"
-          },
-          "historical_risk_band": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "low",
-                  "watch",
-                  "high",
-                  "critical"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Historical Risk Band"
-          },
-          "historical_sample_count": {
-            "type": "integer",
-            "title": "Historical Sample Count"
-          },
-          "historical_expected_sample_count": {
-            "type": "integer",
-            "title": "Historical Expected Sample Count"
-          },
-          "historical_expected_required_sample_count": {
-            "type": "integer",
-            "title": "Historical Expected Required Sample Count"
-          },
-          "historical_required_sample_count": {
-            "type": "integer",
-            "title": "Historical Required Sample Count"
-          },
-          "historical_effective_sample_count": {
-            "type": "number",
-            "title": "Historical Effective Sample Count"
-          },
-          "historical_window_months": {
-            "type": "integer",
-            "title": "Historical Window Months"
-          },
-          "historical_projected_p25_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Historical Projected P25 Amount"
-          },
-          "historical_projected_p50_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Historical Projected P50 Amount"
-          },
-          "historical_projected_p75_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Historical Projected P75 Amount"
-          },
-          "historical_eta_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Historical Eta Date"
-          },
-          "historical_unavailable_reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Historical Unavailable Reason"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "status",
-          "expected_amount",
-          "expected_pct",
-          "actual_pct",
-          "delta_pct",
-          "reserve_amount",
-          "deficit_amount",
-          "expected_basis",
-          "historical_blend_weight",
-          "projected_remaining_spend",
-          "eta_status",
-          "eta_basis",
-          "projection_method",
-          "historical_sample_count",
-          "historical_expected_sample_count",
-          "historical_expected_required_sample_count",
-          "historical_required_sample_count",
-          "historical_effective_sample_count",
-          "historical_window_months"
-        ],
-        "title": "BudgetPlanPace"
-      },
-      "BudgetPlanProgress": {
-        "properties": {
-          "observed_day_count": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Observed Day Count",
-            "unit": "day"
-          },
-          "daily_spend": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "number"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Daily Spend"
-          },
-          "cumulative_spend": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "number"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cumulative Spend"
-          },
-          "projected_cumulative_spend": {
-            "items": {
-              "type": "number"
-            },
-            "type": "array",
-            "title": "Projected Cumulative Spend"
-          },
-          "exhaustion_day": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Exhaustion Day"
-          },
-          "exhaustion_date": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Exhaustion Date"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "observed_day_count",
-          "daily_spend",
-          "cumulative_spend",
-          "projected_cumulative_spend",
-          "exhaustion_day",
-          "exhaustion_date"
-        ],
-        "title": "BudgetPlanProgress",
-        "description": "Total-plan actuals and the canonical forecast path and crossing date."
       },
       "BudgetPlanQueryScope": {
         "properties": {
@@ -29643,19 +30804,6 @@
       },
       "BudgetPlanSaveRequest": {
         "properties": {
-          "scope": {
-            "type": "string",
-            "enum": [
-              "this_month",
-              "from_month"
-            ],
-            "title": "Scope"
-          },
-          "month": {
-            "type": "string",
-            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
-            "title": "Month"
-          },
           "total_amount": {
             "anyOf": [
               {
@@ -29688,14 +30836,27 @@
             },
             "type": "array",
             "title": "Tag Allocations"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "this_month",
+              "from_month"
+            ],
+            "title": "Scope"
+          },
+          "month": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "title": "Month"
           }
         },
         "type": "object",
         "required": [
-          "scope",
-          "month",
           "total_amount",
-          "currency"
+          "currency",
+          "scope",
+          "month"
         ],
         "title": "BudgetPlanSaveRequest",
         "description": "Save a complete budget plan snapshot."
@@ -29808,14 +30969,7 @@
             "title": "Daily Budget Amount"
           },
           "forecast": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BudgetCategoryForecast"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/BudgetForecast"
           },
           "allocation_stats": {
             "anyOf": [
@@ -29840,7 +30994,8 @@
           "overspend_pct",
           "allocation_pct",
           "period_daily_budget_amount",
-          "daily_budget_amount"
+          "daily_budget_amount",
+          "forecast"
         ],
         "title": "BudgetPlanTagItem"
       },
@@ -30404,6 +31559,49 @@
         "title": "CanonicalQuantity",
         "description": "Exact quantity identity used for validation and derivation.\n\n``decimal_value`` is deliberately a strict ``Decimal`` and serializes as a\ndecimal string. Binary floats are never accepted as canonical identity."
       },
+      "CapabilityPolicy": {
+        "properties": {
+          "enabled_tools": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 4096
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled Tools"
+          },
+          "disabled_tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 4096,
+            "title": "Disabled Tools",
+            "default": []
+          },
+          "tool_approval_modes": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "prompt",
+                "writes",
+                "approve"
+              ]
+            },
+            "type": "object",
+            "title": "Tool Approval Modes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CapabilityPolicy"
+      },
       "CashFlowItem": {
         "properties": {
           "period": {
@@ -30457,6 +31655,44 @@
         ],
         "title": "CashFlowItem",
         "description": "Single month cash flow entry."
+      },
+      "CatalogPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PluginView"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "local_execution_allowed": {
+            "type": "boolean",
+            "title": "Local Execution Allowed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "next_offset",
+          "local_execution_allowed"
+        ],
+        "title": "CatalogPage"
       },
       "CategoryBulkDeleteRequest": {
         "properties": {
@@ -31911,6 +33147,241 @@
         ],
         "title": "ConfirmEntitiesAction"
       },
+      "ConnectionPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SavedConnectionView"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "next_offset"
+        ],
+        "title": "ConnectionPage"
+      },
+      "ConnectorSpec": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "title": "Id"
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "stdio",
+              "http"
+            ],
+            "title": "Transport"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4096
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command"
+          },
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 128,
+            "title": "Args",
+            "default": []
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4096
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Env"
+          },
+          "env_refs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Env Refs"
+          },
+          "startup_timeout_seconds": {
+            "type": "number",
+            "maximum": 120.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Startup Timeout Seconds",
+            "default": 10
+          },
+          "call_timeout_seconds": {
+            "type": "number",
+            "maximum": 600.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Call Timeout Seconds",
+            "default": 60
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "transport"
+        ],
+        "title": "ConnectorSpec"
+      },
+      "ConnectorView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "config": {
+            "$ref": "#/components/schemas/ConnectorSpec"
+          },
+          "connection_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connection Id"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "configured",
+                  "ready",
+                  "disconnected",
+                  "error",
+                  "unsupported"
+                ]
+              },
+              {
+                "type": "string",
+                "const": "not_connected"
+              }
+            ],
+            "title": "Status"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "next_action": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "connect",
+                  "refresh",
+                  "reconnect",
+                  "configure",
+                  "retry",
+                  "upgrade"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Action"
+          },
+          "account_label": {
+            "type": "string",
+            "title": "Account Label"
+          },
+          "has_credentials": {
+            "type": "boolean",
+            "title": "Has Credentials"
+          },
+          "approval_mode": {
+            "type": "string",
+            "enum": [
+              "prompt",
+              "writes",
+              "approve"
+            ],
+            "title": "Approval Mode"
+          },
+          "tool_policy": {
+            "$ref": "#/components/schemas/CapabilityPolicy"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "config",
+          "connection_id",
+          "revision",
+          "status",
+          "error_code",
+          "next_action",
+          "account_label",
+          "has_credentials",
+          "approval_mode",
+          "tool_policy"
+        ],
+        "title": "ConnectorView"
+      },
       "ConsumedPromptRequest": {
         "properties": {
           "title": {
@@ -31939,6 +33410,72 @@
           "id"
         ],
         "title": "ConsumedPromptRequest"
+      },
+      "CreateConnectionRequest": {
+        "properties": {
+          "expected_installation_generation": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Installation Generation"
+          },
+          "config": {
+            "$ref": "#/components/schemas/ConnectorSpec"
+          },
+          "account_label": {
+            "type": "string",
+            "maxLength": 256,
+            "title": "Account Label",
+            "default": ""
+          },
+          "access_token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16384,
+                "minLength": 1,
+                "format": "password",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Access Token"
+          },
+          "approval_mode": {
+            "type": "string",
+            "enum": [
+              "prompt",
+              "writes",
+              "approve"
+            ],
+            "title": "Approval Mode",
+            "default": "prompt"
+          },
+          "tool_policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapabilityPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "action": {
+            "type": "string",
+            "const": "create",
+            "title": "Action"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_installation_generation",
+          "config",
+          "action"
+        ],
+        "title": "CreateConnectionRequest"
       },
       "CredentialStatusResponse": {
         "properties": {
@@ -32617,7 +34154,7 @@
             ],
             "title": "Next Statement Balance"
           },
-          "next_statement_paid_amount": {
+          "next_statement_settled_amount": {
             "anyOf": [
               {
                 "type": "number"
@@ -32626,7 +34163,7 @@
                 "type": "null"
               }
             ],
-            "title": "Next Statement Paid Amount"
+            "title": "Next Statement Settled Amount"
           },
           "next_statement_excluded_carry_amount": {
             "anyOf": [
@@ -33058,9 +34595,9 @@
             "type": "number",
             "title": "Minimum Payment Due"
           },
-          "paid_amount": {
+          "settled_amount": {
             "type": "number",
-            "title": "Paid Amount",
+            "title": "Settled Amount",
             "description": "Post-closing settlement, capped at the positive statement balance."
           },
           "minimum_remaining_due": {
@@ -33074,10 +34611,6 @@
           "minimum_payment_available": {
             "type": "boolean",
             "title": "Minimum Payment Available"
-          },
-          "later_applied_amount": {
-            "type": "number",
-            "title": "Later Applied Amount"
           },
           "previous_balance_display": {
             "type": "number",
@@ -33168,10 +34701,6 @@
             "title": "Ledger Difference",
             "description": "Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable."
           },
-          "planned_payment_amount": {
-            "type": "number",
-            "title": "Planned Payment Amount"
-          },
           "statement_credit_amount": {
             "type": "number",
             "title": "Statement Credit Amount"
@@ -33183,36 +34712,6 @@
           "remaining_due": {
             "type": "number",
             "title": "Remaining Due"
-          },
-          "payment_progress_label": {
-            "type": "string",
-            "title": "Payment Progress Label"
-          },
-          "payment_progress_kind": {
-            "type": "string",
-            "enum": [
-              "paid",
-              "overpaid"
-            ],
-            "title": "Payment Progress Kind"
-          },
-          "payment_progress_paid_percent": {
-            "type": "integer",
-            "maximum": 100.0,
-            "minimum": 0.0,
-            "title": "Payment Progress Paid Percent"
-          },
-          "payment_progress_overpaid_percent": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Payment Progress Overpaid Percent"
           },
           "status": {
             "type": "string",
@@ -33454,11 +34953,10 @@
           "payments_credits",
           "statement_balance",
           "minimum_payment_due",
-          "paid_amount",
+          "settled_amount",
           "minimum_remaining_due",
           "full_payment_available",
           "minimum_payment_available",
-          "later_applied_amount",
           "previous_balance_display",
           "closing_balance_display",
           "closing_balance_kind",
@@ -33469,13 +34967,9 @@
           "cycle_cash_payments",
           "balance_basis_adjustment",
           "ledger_difference",
-          "planned_payment_amount",
           "statement_credit_amount",
           "balance_correction_amount",
           "remaining_due",
-          "payment_progress_label",
-          "payment_progress_kind",
-          "payment_progress_paid_percent",
           "status",
           "source",
           "is_confirmed",
@@ -37610,6 +39104,26 @@
         "title": "DreamProfileWriteRequest",
         "description": "Replace the current-user Dream profile Markdown document."
       },
+      "EnabledRequest": {
+        "properties": {
+          "expected_generation": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Generation"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_generation",
+          "enabled"
+        ],
+        "title": "EnabledRequest"
+      },
       "EntityAssignment": {
         "properties": {
           "row_id": {
@@ -38509,6 +40023,47 @@
         ],
         "title": "EvidencePresentation",
         "description": "Server-derived display; immutable source text and identity stay separate."
+      },
+      "EvidenceResolveRequest": {
+        "properties": {
+          "frontier_version": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Frontier Version"
+          },
+          "references": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 128,
+            "minItems": 1,
+            "title": "References"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "frontier_version",
+          "references"
+        ],
+        "title": "EvidenceResolveRequest"
+      },
+      "EvidenceResolveResponse": {
+        "properties": {
+          "evidence": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MaterializedToolEvidence"
+            },
+            "type": "object",
+            "title": "Evidence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "evidence"
+        ],
+        "title": "EvidenceResolveResponse"
       },
       "ExpenseChartAverages": {
         "properties": {
@@ -40158,7 +41713,7 @@
           },
           "tools": {
             "additionalProperties": {
-              "$ref": "#/components/schemas/vestry__plugins__messages__policy__ToolPreference"
+              "$ref": "#/components/schemas/ToolPreference"
             },
             "type": "object",
             "title": "Tools"
@@ -44446,6 +46001,34 @@
         ],
         "title": "InsightItem"
       },
+      "InstallRequest": {
+        "properties": {
+          "manifest": {
+            "$ref": "#/components/schemas/PluginManifest"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "manifest"
+        ],
+        "title": "InstallRequest"
+      },
+      "InstallationMutation": {
+        "properties": {
+          "expected_generation": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Generation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_generation"
+        ],
+        "title": "InstallationMutation"
+      },
       "InstallmentAmountBasis": {
         "type": "string",
         "enum": [
@@ -44630,6 +46213,19 @@
               }
             ],
             "title": "Notes"
+          },
+          "adjustment_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adjustment Date",
+            "description": "Date the principal is converted out of the card balance; defaults to today's ledger business date, independently of the first due date."
           },
           "idempotency_key": {
             "type": "string",
@@ -45046,6 +46642,19 @@
               }
             ],
             "title": "Notes"
+          },
+          "adjustment_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adjustment Date",
+            "description": "Date the principal is converted out of the card balance; defaults to today's ledger business date, independently of the first due date."
           }
         },
         "additionalProperties": false,
@@ -45162,6 +46771,11 @@
             "format": "date",
             "title": "Start Date"
           },
+          "adjustment_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Adjustment Date"
+          },
           "next_due_date": {
             "anyOf": [
               {
@@ -45253,6 +46867,7 @@
           "installments_paid",
           "frequency",
           "start_date",
+          "adjustment_date",
           "account_id",
           "auto_post",
           "exclude_from_budget",
@@ -45395,6 +47010,18 @@
           "id": {
             "type": "string",
             "title": "Id"
+          },
+          "adjustment_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adjustment Date"
           },
           "name": {
             "type": "string",
@@ -46442,7 +48069,7 @@
             ],
             "title": "Statement Balance"
           },
-          "paid_amount": {
+          "settled_amount": {
             "anyOf": [
               {
                 "type": "number"
@@ -46451,7 +48078,7 @@
                 "type": "null"
               }
             ],
-            "title": "Paid Amount"
+            "title": "Settled Amount"
           },
           "excluded_carry_amount": {
             "anyOf": [
@@ -46567,7 +48194,7 @@
             ],
             "title": "Minimum Payment Due"
           },
-          "paid_amount": {
+          "settled_amount": {
             "anyOf": [
               {
                 "type": "string",
@@ -46577,7 +48204,7 @@
                 "type": "null"
               }
             ],
-            "title": "Paid Amount"
+            "title": "Settled Amount"
           },
           "closing_date": {
             "anyOf": [
@@ -47182,19 +48809,22 @@
           },
           "remaining_due": {
             "type": "number",
-            "title": "Remaining Due"
+            "title": "Remaining Due",
+            "description": "Unsettled portion of the statement balance after payments, credits and corrections allocated to that bill; excluded old debt is not paid twice"
           },
           "minimum_payment_due": {
             "type": "number",
             "title": "Minimum Payment Due"
           },
-          "paid_amount": {
+          "settled_amount": {
             "type": "number",
-            "title": "Paid Amount"
+            "title": "Settled Amount",
+            "description": "Debt reduction allocated to this statement after closing, including cash payments, applicable credits and statement corrections; capped at its balance. A purchase conversion applies only to bills containing that purchase"
           },
           "cash_paid_amount": {
             "type": "number",
-            "title": "Cash Paid Amount"
+            "title": "Cash Paid Amount",
+            "description": "Cash payments after closing, in card currency; used to satisfy the minimum payment"
           },
           "is_confirmed": {
             "type": "boolean",
@@ -47254,7 +48884,7 @@
           "statement_balance",
           "remaining_due",
           "minimum_payment_due",
-          "paid_amount",
+          "settled_amount",
           "cash_paid_amount",
           "is_confirmed",
           "cycle_state",
@@ -48071,9 +49701,9 @@
             "type": "number",
             "title": "Minimum Payment Due"
           },
-          "paid_amount": {
+          "settled_amount": {
             "type": "number",
-            "title": "Paid Amount"
+            "title": "Settled Amount"
           },
           "status": {
             "type": "string",
@@ -48098,7 +49728,7 @@
           "statement_balance",
           "remaining_due",
           "minimum_payment_due",
-          "paid_amount",
+          "settled_amount",
           "status",
           "source",
           "is_confirmed"
@@ -48539,7 +50169,7 @@
             "title": "Auto Post"
           },
           "schedule": {
-            "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"
+            "$ref": "#/components/schemas/SubscriptionScheduleRevisionResponse"
           },
           "source_url": {
             "anyOf": [
@@ -48713,11 +50343,11 @@
             "title": "Currency"
           },
           "schedule": {
-            "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"
+            "$ref": "#/components/schemas/SubscriptionScheduleRevisionResponse"
           },
           "schedule_revisions": {
             "items": {
-              "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"
+              "$ref": "#/components/schemas/SubscriptionScheduleRevisionResponse"
             },
             "type": "array",
             "title": "Schedule Revisions"
@@ -48761,14 +50391,14 @@
           },
           "occurrence_bindings": {
             "items": {
-              "$ref": "#/components/schemas/vestry__presentation__schemas__subscriptions__SubscriptionOccurrenceBindingResponse"
+              "$ref": "#/components/schemas/SubscriptionOccurrenceBindingResponse"
             },
             "type": "array",
             "title": "Occurrence Bindings"
           },
           "pause_intervals": {
             "items": {
-              "$ref": "#/components/schemas/vestry__presentation__schemas__subscriptions__SubscriptionPauseIntervalResponse"
+              "$ref": "#/components/schemas/SubscriptionPauseIntervalResponse"
             },
             "type": "array",
             "title": "Pause Intervals"
@@ -50066,7 +51696,7 @@
           },
           "tools": {
             "additionalProperties": {
-              "$ref": "#/components/schemas/vestry__plugins__messages__policy__ToolPreference"
+              "$ref": "#/components/schemas/ToolPreference"
             },
             "type": "object",
             "title": "Tools"
@@ -51412,6 +53042,250 @@
         ],
         "title": "PeriodEquivalentDerivationDraft",
         "description": "Explicit recurring-rate conversion; ordinary arithmetic never changes cadence."
+      },
+      "PluginManifest": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schema Version",
+            "default": 1
+          },
+          "package_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "title": "Package Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Version"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 4096,
+            "title": "Description",
+            "default": ""
+          },
+          "overview": {
+            "type": "string",
+            "maxLength": 16000,
+            "title": "Overview",
+            "default": ""
+          },
+          "publisher": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher"
+          },
+          "connectors": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorSpec"
+            },
+            "type": "array",
+            "maxItems": 64,
+            "title": "Connectors",
+            "default": []
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/SkillComponent"
+            },
+            "type": "array",
+            "maxItems": 256,
+            "title": "Skills",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "package_id",
+          "name",
+          "version"
+        ],
+        "title": "PluginManifest"
+      },
+      "PluginValidationDetail": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "const": "invalid_plugin_request",
+            "title": "Code"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/PluginValidationIssue"
+            },
+            "type": "array",
+            "title": "Issues"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "issues"
+        ],
+        "title": "PluginValidationDetail"
+      },
+      "PluginValidationErrorResponse": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/PluginValidationDetail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "PluginValidationErrorResponse"
+      },
+      "PluginValidationIssue": {
+        "properties": {
+          "location": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "location",
+          "type"
+        ],
+        "title": "PluginValidationIssue"
+      },
+      "PluginView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "generation": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generation"
+          },
+          "package_id": {
+            "type": "string",
+            "title": "Package Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "overview": {
+            "type": "string",
+            "title": "Overview"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "publisher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher"
+          },
+          "builtin": {
+            "type": "boolean",
+            "title": "Builtin"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "builtin",
+              "disabled",
+              "quarantined",
+              "unavailable",
+              "needs_connection",
+              "configured",
+              "ready",
+              "error",
+              "disconnected",
+              "unsupported"
+            ],
+            "title": "Status"
+          },
+          "connectors": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorView"
+            },
+            "type": "array",
+            "title": "Connectors"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/SkillView"
+            },
+            "type": "array",
+            "title": "Skills"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "generation",
+          "package_id",
+          "name",
+          "description",
+          "overview",
+          "version",
+          "publisher",
+          "builtin",
+          "enabled",
+          "status",
+          "connectors",
+          "skills"
+        ],
+        "title": "PluginView"
       },
       "PositiveDecimalString": {
         "type": "string",
@@ -54850,6 +56724,106 @@
         "title": "RunwayState",
         "description": "Why a survival-runway month value is present or absent."
       },
+      "SavedConnectionView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "connector_id": {
+            "type": "string",
+            "title": "Connector Id"
+          },
+          "account_label": {
+            "type": "string",
+            "title": "Account Label"
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "stdio",
+              "http"
+            ],
+            "title": "Transport"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "configured",
+              "ready",
+              "disconnected",
+              "error",
+              "unsupported"
+            ],
+            "title": "Status"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "next_action": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "connect",
+                  "refresh",
+                  "reconnect",
+                  "configure",
+                  "retry",
+                  "upgrade"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Action"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "approval_mode": {
+            "type": "string",
+            "enum": [
+              "prompt",
+              "writes",
+              "approve"
+            ],
+            "title": "Approval Mode"
+          },
+          "tool_policy": {
+            "$ref": "#/components/schemas/CapabilityPolicy"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "revision",
+          "connector_id",
+          "account_label",
+          "transport",
+          "status",
+          "error_code",
+          "next_action",
+          "enabled",
+          "approval_mode",
+          "tool_policy"
+        ],
+        "title": "SavedConnectionView"
+      },
       "SemanticCheckResult": {
         "properties": {
           "check_id": {
@@ -55628,6 +57602,40 @@
         ],
         "title": "SkillCatalogResponse"
       },
+      "SkillComponent": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "title": "Id"
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Path"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 256,
+            "title": "Name",
+            "default": ""
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 4096,
+            "title": "Description",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "path"
+        ],
+        "title": "SkillComponent"
+      },
       "SkillSourceFileResponse": {
         "properties": {
           "skill_id": {
@@ -55653,6 +57661,294 @@
           "file_name"
         ],
         "title": "SkillSourceFileResponse"
+      },
+      "SkillView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description"
+        ],
+        "title": "SkillView"
+      },
+      "SpendingForecastPoint": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "title": "Month"
+          },
+          "period_state": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "current",
+              "future"
+            ],
+            "title": "Period State"
+          },
+          "actual_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Spend"
+          },
+          "forecast_total_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Total Spend"
+          },
+          "forecast_remaining_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Remaining Spend"
+          },
+          "comparable_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparable Spend"
+          },
+          "comparable_as_of_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparable As Of Date"
+          },
+          "projection_method": {
+            "type": "string",
+            "enum": [
+              "actual",
+              "historical",
+              "current_rate",
+              "mixed",
+              "none"
+            ],
+            "title": "Projection Method"
+          },
+          "availability": {
+            "type": "string",
+            "enum": [
+              "available",
+              "unavailable"
+            ],
+            "title": "Availability"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "month",
+          "period_state",
+          "actual_spend",
+          "forecast_total_spend",
+          "forecast_remaining_spend",
+          "comparable_spend",
+          "comparable_as_of_date",
+          "projection_method",
+          "availability",
+          "unavailable_reason"
+        ],
+        "title": "SpendingForecastPoint"
+      },
+      "SpendingForecastReadResult": {
+        "properties": {
+          "query_scope": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Query Scope"
+          },
+          "scope_fingerprint": {
+            "type": "string",
+            "title": "Scope Fingerprint"
+          },
+          "ledger_id": {
+            "type": "string",
+            "title": "Ledger Id"
+          },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "as_of_date": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of Date"
+          },
+          "current_month": {
+            "type": "string",
+            "title": "Current Month"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/SpendingForecastSeries"
+            },
+            "type": "array",
+            "title": "Series"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "query_scope",
+          "scope_fingerprint",
+          "ledger_id",
+          "account_id",
+          "as_of_date",
+          "current_month",
+          "timezone",
+          "currency",
+          "series"
+        ],
+        "title": "SpendingForecastReadResult"
+      },
+      "SpendingForecastSeries": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "total",
+              "category",
+              "tag",
+              "other"
+            ],
+            "title": "Scope"
+          },
+          "identity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identity"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "average_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Spend"
+          },
+          "current_spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Spend"
+          },
+          "projected_month_end_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Month End Amount"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/SpendingForecastPoint"
+            },
+            "type": "array",
+            "title": "Points"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "scope",
+          "identity",
+          "name",
+          "average_spend",
+          "current_spend",
+          "projected_month_end_amount",
+          "points"
+        ],
+        "title": "SpendingForecastSeries"
       },
       "StoreCredentialRequest": {
         "properties": {
@@ -55949,6 +58245,24 @@
         "type": "object",
         "title": "SubscriptionMetadataPatch"
       },
+      "SubscriptionOccurrenceBindingResponse": {
+        "properties": {
+          "occurrence_key": {
+            "type": "string",
+            "title": "Occurrence Key"
+          },
+          "transaction_id": {
+            "type": "string",
+            "title": "Transaction Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "occurrence_key",
+          "transaction_id"
+        ],
+        "title": "SubscriptionOccurrenceBindingResponse"
+      },
       "SubscriptionOccurrenceListResponse": {
         "properties": {
           "items": {
@@ -56051,6 +58365,33 @@
           "tags"
         ],
         "title": "SubscriptionOccurrenceResponse"
+      },
+      "SubscriptionPauseIntervalResponse": {
+        "properties": {
+          "paused_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Paused From"
+          },
+          "resumed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resumed On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "paused_from",
+          "resumed_on"
+        ],
+        "title": "SubscriptionPauseIntervalResponse"
       },
       "SubscriptionRecurringReviewDetails": {
         "properties": {
@@ -56173,11 +58514,11 @@
             "title": "Currency"
           },
           "schedule": {
-            "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"
+            "$ref": "#/components/schemas/SubscriptionScheduleRevisionResponse"
           },
           "schedule_revisions": {
             "items": {
-              "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"
+              "$ref": "#/components/schemas/SubscriptionScheduleRevisionResponse"
             },
             "type": "array",
             "title": "Schedule Revisions"
@@ -56221,14 +58562,14 @@
           },
           "occurrence_bindings": {
             "items": {
-              "$ref": "#/components/schemas/vestry__presentation__schemas__subscriptions__SubscriptionOccurrenceBindingResponse"
+              "$ref": "#/components/schemas/SubscriptionOccurrenceBindingResponse"
             },
             "type": "array",
             "title": "Occurrence Bindings"
           },
           "pause_intervals": {
             "items": {
-              "$ref": "#/components/schemas/vestry__presentation__schemas__subscriptions__SubscriptionPauseIntervalResponse"
+              "$ref": "#/components/schemas/SubscriptionPauseIntervalResponse"
             },
             "type": "array",
             "title": "Pause Intervals"
@@ -56339,6 +58680,60 @@
           "timezone"
         ],
         "title": "SubscriptionScheduleInput"
+      },
+      "SubscriptionScheduleRevisionResponse": {
+        "properties": {
+          "revision_id": {
+            "type": "string",
+            "title": "Revision Id"
+          },
+          "frequency": {
+            "type": "string",
+            "enum": [
+              "weekly",
+              "monthly",
+              "quarterly",
+              "yearly"
+            ],
+            "title": "Frequency"
+          },
+          "effective_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective From"
+          },
+          "effective_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Until"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "subscription_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Subscription Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision_id",
+          "frequency",
+          "effective_from",
+          "effective_until",
+          "timezone",
+          "subscription_date"
+        ],
+        "title": "SubscriptionScheduleRevisionResponse"
       },
       "SubscriptionUpdateRequest": {
         "properties": {
@@ -56930,6 +59325,35 @@
         "title": "ToolExecuteResponse",
         "description": "Read-only tool playground execution response."
       },
+      "ToolPreference": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "approval_mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "prompt",
+                  "writes",
+                  "approve"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Mode"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ToolPreference"
+      },
       "ToolProofStatus": {
         "properties": {
           "status": {
@@ -57189,18 +59613,6 @@
             "title": "Currency",
             "description": "Currency of amount. When different from the account currency, the ledger preserves the original amount and resolves dated FX settlement. Provide settled_amount for an actual recorded settlement."
           },
-          "entry_kind": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Entry Kind",
-            "description": "Optional journal kind. Omit to derive purchase/income/transfer and foreign_purchase/fx_exchange from type and currencies."
-          },
           "original_amount": {
             "anyOf": [
               {
@@ -57308,19 +59720,6 @@
             ],
             "title": "Fx Fee Currency"
           },
-          "fx_rate_source": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 64
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fx Rate Source",
-            "description": "Source used for executed FX settlement"
-          },
           "description": {
             "type": "string",
             "maxLength": 500,
@@ -57393,6 +59792,31 @@
             ],
             "title": "Notes",
             "description": "Full source/user notes, preserved with the journal revision"
+          },
+          "entry_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Kind",
+            "description": "Optional journal kind. Omit to derive purchase/income/transfer and foreign_purchase/fx_exchange from type and currencies."
+          },
+          "fx_rate_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Rate Source",
+            "description": "Source used for executed FX settlement"
           },
           "idempotency_key": {
             "anyOf": [
@@ -59328,6 +61752,85 @@
         "title": "UnresolvedDerivationObservation",
         "description": "Exact expression whose inputs are not yet attributable evidence."
       },
+      "UpdateConnectionRequest": {
+        "properties": {
+          "expected_installation_generation": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Installation Generation"
+          },
+          "config": {
+            "$ref": "#/components/schemas/ConnectorSpec"
+          },
+          "account_label": {
+            "type": "string",
+            "maxLength": 256,
+            "title": "Account Label",
+            "default": ""
+          },
+          "access_token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16384,
+                "minLength": 1,
+                "format": "password",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Access Token"
+          },
+          "approval_mode": {
+            "type": "string",
+            "enum": [
+              "prompt",
+              "writes",
+              "approve"
+            ],
+            "title": "Approval Mode",
+            "default": "prompt"
+          },
+          "tool_policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapabilityPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "action": {
+            "type": "string",
+            "const": "update",
+            "title": "Action"
+          },
+          "connection_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Connection Id"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_installation_generation",
+          "config",
+          "action",
+          "connection_id",
+          "expected_revision"
+        ],
+        "title": "UpdateConnectionRequest"
+      },
       "UpdateMappingAction": {
         "properties": {
           "kind": {
@@ -59535,6 +62038,13 @@
           "type": {
             "type": "string",
             "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
           }
         },
         "type": "object",
@@ -60247,134 +62757,6 @@
           "body"
         ],
         "title": "WikiWrite"
-      },
-      "vestry__plugins__messages__policy__ToolPreference": {
-        "properties": {
-          "enabled": {
-            "type": "boolean",
-            "title": "Enabled",
-            "default": true
-          },
-          "approval_mode": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "auto",
-                  "prompt",
-                  "writes",
-                  "approve"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Approval Mode"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "ToolPreference"
-      },
-      "vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse": {
-        "properties": {
-          "revision_id": {
-            "type": "string",
-            "title": "Revision Id"
-          },
-          "frequency": {
-            "type": "string",
-            "enum": [
-              "weekly",
-              "monthly",
-              "quarterly",
-              "yearly"
-            ],
-            "title": "Frequency"
-          },
-          "effective_from": {
-            "type": "string",
-            "format": "date",
-            "title": "Effective From"
-          },
-          "effective_until": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Effective Until"
-          },
-          "timezone": {
-            "type": "string",
-            "title": "Timezone"
-          },
-          "subscription_date": {
-            "type": "string",
-            "format": "date",
-            "title": "Subscription Date"
-          }
-        },
-        "type": "object",
-        "required": [
-          "revision_id",
-          "frequency",
-          "effective_from",
-          "effective_until",
-          "timezone",
-          "subscription_date"
-        ],
-        "title": "SubscriptionScheduleRevisionResponse"
-      },
-      "vestry__presentation__schemas__subscriptions__SubscriptionOccurrenceBindingResponse": {
-        "properties": {
-          "occurrence_key": {
-            "type": "string",
-            "title": "Occurrence Key"
-          },
-          "transaction_id": {
-            "type": "string",
-            "title": "Transaction Id"
-          }
-        },
-        "type": "object",
-        "required": [
-          "occurrence_key",
-          "transaction_id"
-        ],
-        "title": "SubscriptionOccurrenceBindingResponse"
-      },
-      "vestry__presentation__schemas__subscriptions__SubscriptionPauseIntervalResponse": {
-        "properties": {
-          "paused_from": {
-            "type": "string",
-            "format": "date",
-            "title": "Paused From"
-          },
-          "resumed_on": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Resumed On"
-          }
-        },
-        "type": "object",
-        "required": [
-          "paused_from",
-          "resumed_on"
-        ],
-        "title": "SubscriptionPauseIntervalResponse"
       }
     }
   }

@@ -13,7 +13,11 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { useInstallments } from '@/components/installments/api'
-import { useTransactionAccounts, useTransactionsList } from '@/components/transactions/api'
+import {
+  useTransaction,
+  useTransactionAccounts,
+  useTransactionsList,
+} from '@/components/transactions/api'
 import { useCategories } from '@/features/categories/hooks'
 import { defaultColorForName } from '@/features/categories/categoryTree'
 import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
@@ -32,7 +36,6 @@ import { OVERVIEW_KPI_TYPOGRAPHY_CLASS_NAME } from '@/components/ui/OverviewKpiC
 import { dateFromLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
-import { useGetTransactionTransactionsTransactionIdGet } from '@/shared/api/generated/endpoints/transactions/transactions'
 import type { InstallmentResponse, Notification } from '@/shared/api/generated/model'
 import './installment-notification.css'
 
@@ -352,9 +355,7 @@ export default function InstallmentNotificationDetails({ item }: { item: Notific
   const timezone = useProfileTimezone()
   const plans = useInstallments()
   const transactionId = new URLSearchParams(item.href.split('?')[1]).get('transaction_id')
-  const transaction = useGetTransactionTransactionsTransactionIdGet(transactionId ?? '', {
-    query: { enabled: Boolean(transactionId), staleTime: 60_000 },
-  })
+  const transaction = useTransaction(transactionId)
   const plan = plans.data?.items.find((candidate) => candidate.id === item.source_id)
   const posted = transaction.data
   const entryLabel =
@@ -406,6 +407,20 @@ export default function InstallmentNotificationDetails({ item }: { item: Notific
   return (
     <article className="installment-notification">
       {loading && <span hidden data-notification-detail-loading />}
+      {transaction.isError && (
+        <p role="alert" className="mb-4 flex items-center gap-2 text-[13px] text-muted-foreground">
+          Could not load transaction details.
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            disabled={transaction.isFetching}
+            onClick={() => void transaction.refetch()}
+          >
+            Retry transaction
+          </Button>
+        </p>
+      )}
       <header>
         <h1 className="text-xl font-medium tracking-[var(--vestry-type-title-tracking)] text-foreground">
           {plan?.name ?? item.title}

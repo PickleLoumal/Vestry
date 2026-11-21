@@ -41,11 +41,17 @@ class ProviderModelInfo:
     def resolved_context_window(self) -> int | None:
         return self.context_window or self.max_context_window
 
-    def effective_context_window(self) -> int | None:
+    def effective_context_window(
+        self, *, reserved_output_tokens: int = 0
+    ) -> int | None:
         resolved = self.resolved_context_window()
         if resolved is None:
             return None
-        return resolved * self.effective_context_window_percent // 100
+        # The estimation margin and the generation allowance share the same window.
+        return min(
+            resolved * self.effective_context_window_percent // 100,
+            resolved - reserved_output_tokens,
+        )
 
     def auto_compact_token_limit(self) -> int | None:
         resolved = self.resolved_context_window()

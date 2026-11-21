@@ -128,7 +128,12 @@ export type MomDisplay =
       reason: 'zero_baseline' | 'crosses_zero' | 'missing_position' | null
     }
   | { mode: 'flat'; pct: string }
-  | { mode: 'trend'; direction: 'up' | 'down'; sentiment: 'up' | 'down'; pct: string }
+  | {
+      mode: 'trend'
+      direction: 'up' | 'down'
+      sentiment: 'up' | 'down'
+      pct: string
+    }
 
 function momCompare(cur: number, prev: number | undefined, invertTrend = false): MomDisplay {
   if (prev == null || !Number.isFinite(prev) || Math.abs(prev) < 1e-9) {
@@ -371,21 +376,19 @@ function expenseBudgetStrip(
   const tb = budgetPlan?.total_amount ?? 0
   const ts = budgetPlan?.spent ?? 0
   const dailyBudget = budgetPlan?.daily_budget_amount ?? 0
-  // Budget totals are reporting-currency values. The persisted Settings value
-  // wins even if a stale API payload still carries an older currency label.
-  const budgetCurrency = reportingCurrency
-  const paceMarker = clamp01((budgetPlan?.pace?.expected_pct ?? 0) / 100)
+  const budgetCurrency = budgetPlan?.currency ?? reportingCurrency
+  const paceMarker = clamp01(budgetPlan?.forecast.expected_ratio ?? 0)
 
   if (budgetPlan && tb > 0) {
     return {
-      tickExpense: clamp01(ts / tb),
+      tickExpense: clamp01(budgetPlan.forecast.actual_ratio ?? 0),
       expenseBudgetLine: {
         spent: ts,
         budget: tb,
         dailyBudget,
         currency: budgetCurrency,
         paceMarker,
-        pace: budgetPlan.pace,
+        forecast: budgetPlan.forecast,
         elapsedDays: budgetPlan.elapsed_day_count,
         plan: budgetPlan,
       },
@@ -455,16 +458,6 @@ export function buildExpenseKpiBlock(
   }
 }
 
-function toolbarTodayVsDailyBudgetRatio(
-  todaySpent: number | null | undefined,
-  dailyBudgetAmount: number
-): number {
-  if (!(dailyBudgetAmount > 0) || todaySpent == null || !Number.isFinite(todaySpent)) {
-    return 0
-  }
-  return Math.min(1, Math.max(0, todaySpent / dailyBudgetAmount))
-}
-
 function MonthlyPaceHoverDisclosure({ block }: { block: ExpenseKpiBlock }) {
   const [open, setOpen] = useState(false)
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -517,14 +510,8 @@ function MonthlyPaceHoverDisclosure({ block }: { block: ExpenseKpiBlock }) {
           ratio={block.tickExpense}
           flat
           paceMarkerRatio={block.expenseBudgetLine?.paceMarker}
-          projectedMarkerRatio={
-            block.expenseBudgetLine?.pace.projected_month_end_amount != null &&
-            block.expenseBudgetLine.budget > 0
-              ? block.expenseBudgetLine.pace.projected_month_end_amount /
-                block.expenseBudgetLine.budget
-              : null
-          }
-          deficitOverPace={block.expenseBudgetLine?.pace.status === 'deficit'}
+          projectedMarkerRatio={block.expenseBudgetLine?.forecast.projected_ratio}
+          deficitOverPace={block.expenseBudgetLine?.forecast.pace_status === 'deficit'}
         />
       </button>
       <MonthlyBudgetHoverCard id={detailsId} open={open} line={block.expenseBudgetLine} />
@@ -610,7 +597,7 @@ function ToolbarDailyBudgetRing({
  */
 export function ExpenseKpiToolbarPanel({
   block,
-  todaySpent,
+  todaySpent: reportedTodaySpent,
   todayCurrency,
   todayLabel = 'Today',
   monthlyLabel = 'Monthly',
@@ -625,9 +612,11 @@ export function ExpenseKpiToolbarPanel({
   className?: string
 }) {
   const budgetCurr = block.expenseBudgetLine?.currency ?? block.currency
-  const spendDayCurr = todayCurrency ?? budgetCurr
+  const forecast = block.expenseBudgetLine?.forecast
+  const spendDayCurr = forecast ? budgetCurr : (todayCurrency ?? budgetCurr)
+  const todaySpent = forecast ? forecast.today_spend : reportedTodaySpent
   const dailyBudgetAmount = block.expenseBudgetLine?.dailyBudget ?? 0
-  const todayRingRatio = toolbarTodayVsDailyBudgetRatio(todaySpent, dailyBudgetAmount)
+  const todayRingRatio = forecast?.today_budget_ratio ?? 0
 
   return (
     <NumberFlowGroup>
@@ -757,13 +746,7 @@ export function OverviewKpiRow({
 
   if (isLoading || !reportingCurrency || !period) {
     return (
-      <div
-        className={cn(
-          OVERVIEW_KPI_GRID_CLASS_NAME,
-          cardGridClassName,
-          className
-        )}
-      >
+      <div className={cn(OVERVIEW_KPI_GRID_CLASS_NAME, cardGridClassName, className)}>
         {KPI_LOADING_CARD_KEYS.map((key) => (
           <OverviewKpiCard
             key={key}
@@ -820,13 +803,7 @@ export function OverviewKpiRow({
   ] as const
 
   return (
-    <div
-      className={cn(
-        OVERVIEW_KPI_GRID_CLASS_NAME,
-        cardGridClassName,
-        className
-      )}
-    >
+    <div className={cn(OVERVIEW_KPI_GRID_CLASS_NAME, cardGridClassName, className)}>
       {cards.map((c) => {
         const href = buildQuantMetricHref({
           route: c.route as QuantMetricRouteKey,

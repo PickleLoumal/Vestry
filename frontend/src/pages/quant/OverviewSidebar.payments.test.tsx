@@ -48,7 +48,7 @@ const INSTALLMENT: InstallmentResponse = {
   fee_per_period: 0,
   regular_payment_amount: 502.27,
   final_payment_amount: 502.24,
-  paid_amount: 2511.35,
+  settled_amount: 2511.35,
   remaining_amount: 502.24,
   start_date: '2026-05-06',
   next_due_date: '2026-10-06',

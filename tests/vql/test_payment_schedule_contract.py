@@ -185,7 +185,7 @@ async def test_obligation_details_keep_exact_money_through_http_and_vql(source_t
                     "due_date": "2026-06-08",
                     "statement_balance": amount,
                     "minimum_payment_due": Decimal("28.19"),
-                    "paid_amount": Decimal("0"),
+                    "settled_amount": Decimal("0"),
                     "remaining_due": amount,
                     "source": "derived",
                     "is_confirmed": False,

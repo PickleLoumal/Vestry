@@ -54,12 +54,12 @@ function KpiCard({
 
 export interface AccountsSummaryKpiRowProps {
   reportingCurrency: string
-  netWorth: number | null
-  liquidAssets: number | null
+  netWorth: number | string | null
+  liquidAssets: number | string | null
   /** Gross liabilities (positive magnitude preferred; abs applied for display). */
-  totalLiabilities: number | null
+  totalLiabilities: number | string | null
   /** Total assets — used for the liabilities share footnote. */
-  totalAssets?: number | null
+  totalAssets?: number | string | null
   /** Total ledger accounts shown in the roster. */
   accountCount: number
   /** Optional asset / liability split for the accounts footnote. */
@@ -82,23 +82,23 @@ function periodChangeSubModel(
 }
 
 function cashSubModel(
-  liquidAssets: number | null,
-  netWorth: number | null
+  liquidAssets: number | string | null,
+  netWorth: number | string | null
 ): { text: string; tone: Tone } | undefined {
-  if (liquidAssets == null || netWorth == null || netWorth <= 0) return undefined
-  return { text: `${Math.round((liquidAssets / netWorth) * 100)}% of net worth`, tone: 'neutral' }
+  if (liquidAssets == null || netWorth == null || Number(netWorth) <= 0) return undefined
+  return { text: `${Math.round((Number(liquidAssets) / Number(netWorth)) * 100)}% of net worth`, tone: 'neutral' }
 }
 
 function liabilitiesSubModel(
-  totalLiabilities: number | null,
-  totalAssets: number | null | undefined
+  totalLiabilities: number | string | null,
+  totalAssets: number | string | null | undefined
 ): { text: string; tone: Tone } | undefined {
   if (totalLiabilities == null) return undefined
-  const magnitude = Math.abs(totalLiabilities)
+  const magnitude = Math.abs(Number(totalLiabilities))
   if (magnitude < 1e-9) return { text: 'No liabilities', tone: 'neutral' }
-  if (totalAssets != null && totalAssets > 0) {
+  if (totalAssets != null && Number(totalAssets) > 0) {
     return {
-      text: `${Math.round((magnitude / totalAssets) * 100)}% of assets`,
+      text: `${Math.round((magnitude / Number(totalAssets)) * 100)}% of assets`,
       tone: 'neutral',
     }
   }
@@ -129,7 +129,7 @@ export function AccountsSummaryKpiRow({
   liabilityAccountCount,
   periodChange,
 }: AccountsSummaryKpiRowProps) {
-  const moneyValue = (amount: number, sign = '') => (
+  const moneyValue = (amount: number | string, sign = '') => (
     <MoneyParts
       amount={amount}
       currency={reportingCurrency}
@@ -144,7 +144,9 @@ export function AccountsSummaryKpiRow({
   const netValue = netWorth == null ? <AccountValueDash /> : moneyValue(netWorth)
   const cashValue = liquidAssets == null ? <AccountValueDash /> : moneyValue(liquidAssets)
   const liabilitiesValue =
-    totalLiabilities == null ? <AccountValueDash /> : moneyValue(Math.abs(totalLiabilities))
+    totalLiabilities == null ? <AccountValueDash /> : moneyValue(
+      typeof totalLiabilities === 'string' ? totalLiabilities.replace(/^-/, '') : Math.abs(totalLiabilities)
+    )
 
   return (
     <section aria-label="Accounts summary" className={OVERVIEW_KPI_GRID_CLASS_NAME}>

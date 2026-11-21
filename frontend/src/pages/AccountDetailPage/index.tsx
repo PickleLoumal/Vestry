@@ -38,6 +38,7 @@ import {
 } from '@/components/accounts/CreditCardRepaymentDialog'
 import { StatementBreakdownDialog } from '@/components/accounts/StatementBreakdownDialog'
 import { StatementStatusIcon } from '@/components/accounts/StatementStatusIcon'
+import { statementPaymentProgress } from '@/components/accounts/StatementPaymentProgress'
 import { StatementStatusPill } from '@/components/accounts/StatementStatusPill'
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import { AccountTransactionDetailSidebar } from '@/components/transactions/AccountTransactionDetailSidebar'
@@ -682,7 +683,7 @@ export function AccountDetailPage() {
               (transaction) =>
                 transaction.date >= historyRange.start && transaction.date <= historyRange.end
             )
-            .toSorted((a, b) => b.date.localeCompare(a.date))
+            .sort((a, b) => b.date.localeCompare(a.date))
         : accountTransactions,
     [accountTransactions, detailView, historyRange.start, historyRange.end]
   )
@@ -1022,14 +1023,7 @@ export function AccountDetailPage() {
                 currency={account.currency_code}
               />
 
-              {detailView === 'overview' && (
-                <AccountSpendingForecast
-                  account={account}
-                  transactions={accountTransactions}
-                  statements={statements}
-                  loading={transactionsLoading || (isCreditCard && statementsLoading)}
-                />
-              )}
+              {detailView === 'overview' && <AccountSpendingForecast account={account} />}
               <div className="flex flex-col">
                 {isSystemAccount && account.type === 'asset' ? (
                   <div className="mb-4 max-w-sm">
@@ -1256,7 +1250,10 @@ export function AccountDetailPage() {
                                             <div className="flex flex-wrap items-center gap-2">
                                               <StatementStatusIcon
                                                 progressPercent={
-                                                  statement.payment_progress_paid_percent
+                                                  statementPaymentProgress(
+                                                    statement.cash_paid_amount,
+                                                    statement.statement_balance
+                                                  ).percent ?? 0
                                                 }
                                                 status={statementDisplayStatus}
                                               />

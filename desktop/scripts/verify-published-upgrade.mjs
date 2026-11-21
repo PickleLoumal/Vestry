@@ -5,49 +5,29 @@ import path from 'node:path'
 import os from 'node:os'
 import crypto from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
-import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+import { preparePublishedBaseline } from './prepare-published-baseline.mjs'
 
-const require = createRequire(import.meta.url)
-const { load } = require('js-yaml')
-const { valid, gt } = require('semver')
 const [candidateDirectory, version, probeDirectory, explicitBaseline] = process.argv.slice(2)
 const releaseRoot = process.env.VESTRY_RELEASE_ROOT
-if (!releaseRoot || !probeDirectory || !candidateDirectory || !valid(version)) throw new Error('Expected candidate directory, version and external probe directory; set VESTRY_RELEASE_ROOT')
+if (!releaseRoot || !probeDirectory || !candidateDirectory || !version) throw new Error('Expected candidate directory, version and external probe directory; set VESTRY_RELEASE_ROOT')
 const probe = path.resolve(probeDirectory)
 // macOS sockaddr_un.sun_path has room for only 104 bytes including the NUL.
 if (Buffer.byteLength(path.join(probe, 'home', 'backend.sock')) >= 104) throw new Error('Choose a shorter external probe path for the backend Unix socket')
-fs.mkdirSync(probe, { recursive: true, mode: 0o700 })
-if (!fs.realpathSync(probe).startsWith(fs.realpathSync(releaseRoot) + path.sep)) throw new Error('Upgrade probe must remain under the external release root')
 if (execFileSync('ps', ['-axo', 'args='], { encoding: 'utf8' }).split('\n').some(line => /\/Contents\/MacOS\/Vestry(?:\s|$)/.test(line))) {
   throw new Error('Close other packaged Vestry processes before running the published-app drill')
 }
-const channel = process.env.RELEASE_CHANNEL ?? 'beta'
-if (!['beta', 'stable'].includes(channel)) throw new Error('Unsupported channel')
-if (explicitBaseline && !valid(explicitBaseline)) throw new Error('Invalid baseline version')
-const manifestName = channel === 'stable' ? 'latest-mac.yml' : 'beta-mac.yml'
-const releases = 'https://github.com/PickleLoumal/Vestry-Releases/releases/download'
-const manifestUrl = `${releases}/${explicitBaseline ? `v${explicitBaseline}` : `channel-${channel}`}/${manifestName}`
-const published = load(execFileSync('curl', ['-fsSL', '--retry', '3', '--max-time', '60', manifestUrl], { encoding: 'utf8' }))
-if (!valid(published.version) || !gt(version, published.version)) throw new Error('Candidate must be newer than the published baseline')
-const oldVersion = published.version
-if (explicitBaseline && oldVersion !== explicitBaseline) throw new Error('Published manifest version differs from requested baseline')
-const oldZip = `Vestry-${oldVersion}-arm64.zip`
+const { oldVersion, oldZip, oldEntry, artifacts, releases, manifestUrl, publishedCache } =
+  await preparePublishedBaseline(version, probe, explicitBaseline)
 const zip = `Vestry-${version}-arm64.zip`
-const oldEntry = published.files?.find(file => path.basename(file.url) === oldZip)
-if (!oldEntry?.sha512 || !Number.isSafeInteger(oldEntry.size)) throw new Error('Published baseline has no ZIP integrity metadata')
-const artifacts = path.join(probe, 'artifacts')
-fs.mkdirSync(artifacts, { recursive: true })
 const digest = async file => {
   const hash = crypto.createHash('sha512')
   for await (const chunk of fs.createReadStream(file)) hash.update(chunk)
   return hash.digest('base64')
 }
-for (const name of [oldZip, `${oldZip}.blockmap`]) {
-  const file = path.join(artifacts, name)
-  if (!fs.existsSync(file)) execFileSync('curl', ['-fSL', '--retry', '3', '--max-time', '900', '-o', file, `${releases}/v${oldVersion}/${name}`], { stdio: 'inherit' })
-}
-if (fs.statSync(path.join(artifacts, oldZip)).size !== oldEntry.size || await digest(path.join(artifacts, oldZip)) !== oldEntry.sha512) throw new Error('Published baseline ZIP does not match its manifest')
+const oldMap = oldZip + '.blockmap'
+execFileSync('curl', ['-fsSL', '--retry', '3', '--max-time', '90', '-o', path.join(artifacts, oldMap),
+  `${releases}/v${oldVersion}/${oldMap}`], { stdio: 'inherit' })
 for (const name of [zip, `${zip}.blockmap`, 'appcast.xml']) fs.copyFileSync(path.join(candidateDirectory, name), path.join(artifacts, name), fs.constants.COPYFILE_FICLONE)
 const internalInstall = process.env.VESTRY_UPGRADE_INTERNAL_INSTALL === 'true'
 let applications
@@ -98,4 +78,5 @@ if (internalInstall) {
   fs.rmSync(applications, { recursive: true })
   fs.writeFileSync(path.join(probe, 'upgrade-installation.json'), JSON.stringify({ applications, internalInstall, cleaned: true }, null, 2))
 }
+fs.rmSync(publishedCache, { recursive: true, force: true })
 console.log(`Published upgrade verified: ${oldVersion} -> ${version}; report: ${probe}/full-update-report.json`)

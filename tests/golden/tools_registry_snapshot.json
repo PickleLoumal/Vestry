@@ -158,7 +158,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:4956ec4cf7998d151393dcf64564a31c87639202567e89c868f9b994eb40e3f4",
+        "schema_digest": "sha256:fdbc504c5586b477d0aa065be3a70112e2d8dd9e6bcd8994e23ec156a6c34e30",
         "tool_ref": "Skill@2"
       },
       "display": {
@@ -191,27 +191,60 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Load a Vestry runtime Skill protocol by id, then read its companion Markdown resources on demand through the same tool. Call this before applying a skill-specific workflow; instructions arrive in tool results, not in the system discovery list.",
+        "description": "Discover or load a runtime Skill. Use action=search with query to find skills omitted from the initial catalog, or omit query to browse a bounded page. Then load an exact returned skill id with skill; read companion Markdown resources on demand with resource. Load before applying a skill's workflow.",
         "name": "Skill",
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "action": {
+              "enum": [
+                "load",
+                "search"
+              ],
+              "type": "string"
+            },
             "args": {
-              "description": "Optional opaque args for the skill (often empty).",
+              "maxLength": 4000,
+              "type": "string"
+            },
+            "installation_id": {
+              "description": "Optional exact installation ID filter for search.",
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "limit": {
+              "maximum": 25,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "offset": {
+              "maximum": 1000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "package_id": {
+              "description": "Optional exact package ID filter for search.",
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "query": {
+              "maxLength": 1000,
               "type": "string"
             },
             "resource": {
-              "description": "Optional relative companion Markdown path advertised by the initial Skill result. Load the skill entry point first.",
+              "maxLength": 1024,
+              "minLength": 1,
               "type": "string"
             },
             "skill": {
-              "description": "Copy the exact skill id from the runtime discovery list. Do not reconstruct it from the display name.",
+              "description": "Exact skill id from discovery; required for load (default action).",
+              "maxLength": 512,
+              "minLength": 1,
               "type": "string"
             }
           },
-          "required": [
-            "skill"
-          ],
           "type": "object"
         },
         "strict": false,
@@ -221,14 +254,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "137",
+        "contract_version": "138",
         "exposure": "direct",
         "namespace": "analysis",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:c685fb682fd8ea18ae9362d74d687e7a3eaacb2e64283d4e407531d754138f63",
-        "tool_ref": "analysis_exec@137"
+        "schema_digest": "sha256:eebe37fb4cfb4e74aa76490e00da361efb12fcf8379149e772b3799eca0777d3",
+        "tool_ref": "analysis_exec@138"
       },
       "display": {
         "activity_surface": "work",
@@ -262,62 +295,11 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Execute code in an isolated workspace. Files persist; each call starts a fresh shell at workdir (default: $VESTRY_WORKSPACE_DIR).\nFor short Python programs use a heredoc (python - <<'PY'\n...\nPY); for reusable scripts use relative paths. $TMPDIR is private writable scratch; do not hardcode /tmp or /var/tmp. Select a subdirectory with workdir instead of combining cd with repeated path prefixes.\nRead attachments from $VESTRY_DATA_DIR/_manifest.json. Write artifacts under $VESTRY_OUTPUTS_DIR and register {artifacts: [...]} in $VESTRY_RESULTS_PATH. Native VQL owns published facts and calculations.\nIf status is running, poll its session_id with analysis_write. On failure, inspect diagnostics and correct the failing step. Completed queries, committed writes and files survive a later script failure; do not blindly repeat writes.\nInstalled ledger_client Python API for this turn:\ndef describe(domain: str | None = None, view: str | None = None, *, action: str | None = None) -> RuntimeCatalog:\n    \"\"\"Return metadata as plain nested dictionaries without executing a query.\n\nUse describe('transaction', 'default')['relations']['transaction.default']\nfor the selected read contract.\nTypedDict results use dictionary keys; catalog['relations'], not catalog.relations.\nEvery operation contains its executable parameters and meaning.\nRelations describe query(). Commands with execution='proposal' are submitted\nthrough the vql_propose tool; execution='direct_write' describes write().\nSelectors filter this mapping; they do not change an operation's shape.\nUse documented queries directly. For unfamiliar operations, select a known\ndomain/view to inspect its parameters and columns, or list names to discover it.\"\"\"\n\ndef query(program: Program) -> RuntimeResult:\n    \"\"\"Execute a composed read/calculation plan and return items[output_name].\n\nQueries bind named domain sources. Views select, filter, order and aggregate;\njoins combine relations; metrics derive values. Program.outputs chooses the\nreturned results. The tool publishes result metadata and evidence references;\nprint selected rows or cells to expose their values and source links to the\nconversation. Use cell.value for Python selection and data export; printing\nthe cell itself retains the source link for dates, text and quantities.\nFor Python work, table = result['items'][name], rows = table['rows'],\ncell = rows[index][field], and cell.value is the native value. The record count\nis table['row_count'].value. Joins use qualified fields such as 'left.name'.\nUse selected cells in an authored answer. To embed a result as a table,\nanswer_token inserts all its rows and default_columns. Program.reuse with\nresult_id continues from the immutable result without repeating source reads;\na View selects the desired rows and columns for a new table. Filtering a\nPython list selects cells locally; the original result_id retains its scope.\"\"\"\n\ndef scalar(table: RuntimeTable, name: str) -> RuntimeValueCell:\n    \"\"\"Select a scalar field from a single-row result, retaining its identity.\n\nFilter or reduce relations in VQL. A returned cell already has its\nown immutable reference; reference(cell) retains that exact cell identity. Scalar\nidentities also serve Program.inputs and Write.bindings.\"\"\"\n\ndef reference(source: str | RuntimeTable | RuntimeValueCell | SourceReference) -> SourceReference:\n    \"\"\"Retain the source identity for a VQL input; no answer is constructed.\"\"\"\n\ntype Expression = str\n\"\\nDecimal arithmetic with source-owned units and evidence. Operators: + - * / **, abs, round, ln (natural logarithm) and exp. ln/exp take dimensionless inputs. quantity(6, 'month') constructs a typed constant; recorded values use source references. Multiplying a recurring rate by a typed duration produces an amount. percent_to_ratio changes 3 percent to 0.03 ratio; ratio_to_percent changes 0.03 ratio to 3 percent. Both retain cadence. period_equivalent(value, 'month') converts recurring rates within calendar periods (month/quarter/year) or fixed periods (day/week); it expresses equivalent cost, not dated cash paid or compound return. convert_currency(value, 'HKD', fx) uses the named financial.fx relation and retains currency, cadence and rate evidence. Functions compose inside arithmetic. Periodic finance: fv(rate, nper, pmt, pv, when=0), pv(rate, nper, pmt, fv=0, when=0), pmt(rate, nper, pv, fv=0, when=0), nper(rate, pmt, pv, fv=0, when=0); arguments are positional. rate is the decimal return per payment period. nper accepts a typed duration or number of payments; recurring payment cadence and duration agree. when is literal 0 for period end or 1 for beginning. Cash received is positive, cash paid/invested is negative. Zero interest uses the linear cash-flow limit. For example fv(0.04/12, quantity(51, 'month'), -monthly_saving, -capital) returns wealth; pmt(0.04/12, quantity(51, 'month'), -capital, target) returns the signed monthly contribution. nper returns the payment cadence's duration or a count for unperiodized payments. When no unique finite real period solves the cash-flow equation, nper returns a calculated null (undefined) with its expression and input sources.\\n\"\ntype Identifier = str\n'\\nLocal expression identifier: start with a letter or underscore; continue with letters, digits or underscores.\\n'\n\nclass Join(TypedDict):\n    name: Identifier\n    left: str\n    right: str\n    on: dict[str, str]\n    \"\\n    Map a column in the left input to a column in the right input, using their existing names before this join. For example {'currency': 'base_currency'} joins those two input columns.\\n    \"\n    how: NotRequired[Literal['inner', 'left', 'semi', 'anti']]\n    \"\\n    inner/left return both inputs' columns, prefixed left. and right. respectively; a following view uses left.amount or right.rate. semi/anti select left rows with/without an exact key match. They return left columns only, prefixed left.; null keys do not match.\\n    \"\n    cardinality: Literal['one_to_one', 'many_to_one', 'one_to_many', 'many_to_many']\n\nclass Metric(TypedDict):\n    \"\"\"\n    A scalar expression, with references to its actual dependencies.\n    \"\"\"\n    name: Identifier\n    expression: Expression\n    \"\\n    Decimal expression over literals, named scalar inputs, named metrics and relation.field references. A constant expression is a scalar relation with no source dependencies. A scalar name selects its value field; table columns use relation.field. Non-reduced fields address relations with at most one row; an empty selection produces SQL NULL. sum, mean, median, min, max and count applied to a column or same-relation column expression reduce its complete relation. Conversions compose before or after reductions, e.g. sum(period_equivalent(convert_currency(subscriptions.amount, 'HKD', fx), 'month')). sum(expenses.amount) / quantity(6, 'month') is a monthly rate.\\n    \"\n    scenario_id: NotRequired[str | None]\n    \"\\n    Named conditional interpretation applied by this expression, including scenarios composed entirely from recorded values. The result belongs to this scenario; its inputs retain their original basis and evidence. When omitted, the result inherits its inputs' scenario basis.\\n    \"\n\nclass Order(TypedDict):\n    field: str\n    descending: NotRequired[bool]\n\nclass Predicate(TypedDict):\n    field: str\n    op: NotRequired[Literal['eq', 'ne', 'lt', 'le', 'gt', 'ge', 'in', 'contains', 'is_null']]\n    value: NotRequired[Any]\n    negate: NotRequired[bool]\n    '\\n    Logical NOT of this predicate; SQL null semantics.\\n    '\n\nclass PredicateGroup(TypedDict):\n    \"\"\"\n    Compose relational conditions with SQL three-valued Boolean logic.\n    \"\"\"\n    op: Literal['and', 'or']\n    predicates: list[Union[Predicate, 'PredicateGroup']]\n    negate: NotRequired[bool]\ntype QuantityUnit = str\n'\\nQuantity unit: a three-uppercase-letter currency code, or percent, percentage_point, month, quarter, year, day, week, count, ratio, multiple, x, rate, bps, basis_points, scalar, 1. An optional /period denominator uses month, quarter, year, day, week; for example HKD/month.\\n'\n\nclass Query(TypedDict):\n    name: Identifier\n    domain: Literal['transaction', 'subscription', 'installment', 'budget', 'goal', 'account', 'category', 'payment', 'financial', 'ledger']\n    view: NotRequired[str]\n    parameters: NotRequired[dict[str, Any]]\n    \"\\n    Operation arguments declared by describe(domain, view)['relations'][domain + '.' + view]['parameters']. Row filters, including date ranges, belong in View.where over the returned columns.\\n    \"\n\nclass Reuse(TypedDict):\n    name: Identifier\n    result_id: str\n    '\\n    Owned result_id returned by query or write, in code or model results.\\n    '\n\nclass RowExpression(TypedDict):\n    \"\"\"\n    Arithmetic over the current relation's fields, preserving every row.\n    \"\"\"\n    name: Identifier\n    op: Literal['expression']\n    expression: Expression\n    '\\n    Decimal arithmetic over fields in this row, including nested or joined names such as reporting_amount.amount or left.amount. Earlier derived fields are available. min/max compare values in this row; reductions belong in aggregates or metrics. For example (income - expense) / income.\\n    '\n\nclass SetUnion(TypedDict):\n    \"\"\"\n    Combine relations by field name, with explicit SQL bag/set semantics.\n    \"\"\"\n    name: Identifier\n    sources: list[str]\n    distinct: NotRequired[bool]\ntype SourceAddress = str | SourceReference\n\nclass WindowField(TypedDict):\n    name: Identifier\n    op: Literal['sum', 'mean', 'min', 'max', 'count', 'lag', 'lead', 'first', 'last', 'row_number', 'rank', 'dense_rank']\n    field: NotRequired[str | None]\n    offset: NotRequired[int]\n\nclass Aggregate(TypedDict):\n    name: Identifier\n    op: Literal['sum', 'mean', 'median', 'min', 'max', 'count']\n    field: NotRequired[str | None]\n\nclass Analytic(TypedDict):\n    \"\"\"\n    Ordered per-partition analysis; filtering belongs in a following view.\n    \"\"\"\n    name: Identifier\n    source: str\n    partition_by: NotRequired[list[str]]\n    order_by: list[Order]\n    rows: NotRequired[tuple[int | None, int | None]]\n    '\\n    SQL ROWS frame: signed offsets, null means unbounded. Default is unbounded preceding through current row. Peer ranks use only the declared order; positional operations break ties by owned row identity.\\n    '\n    functions: list[WindowField]\n\nclass AssumptionInput(TypedDict):\n    \"\"\"\n    A new hypothetical quantity proposed for a scenario.\n\n    Recorded targets, budgets and estimates are source facts, even when they\n    concern the future. Read their native fields, such as goal.rules healthy_boundary.\n    \"\"\"\n    name: Identifier\n    kind: Literal['assumption']\n    value: float | str\n    unit: QuantityUnit\n    label: str\n    scenario_id: str\n\nclass DateBucket(TypedDict):\n    name: Identifier\n    op: Literal['date_bucket']\n    field: str\n    unit: Literal['year', 'quarter', 'month', 'week', 'day']\n    timezone: NotRequired[str]\n    '\\n    IANA timezone for timestamp-to-calendar conversion. Dates and timezone-free timestamps retain their calendar date.\\n    '\n\nclass FactInput(TypedDict):\n    \"\"\"\n    An existing typed fact from any source; its original evidence is retained.\n    \"\"\"\n    name: Identifier\n    kind: Literal['reference']\n    ref: SourceAddress\ntype Derive = DateBucket | RowExpression\n\nclass View(TypedDict):\n    name: Identifier\n    source: str\n    columns: NotRequired[list[str] | None]\n    \"\\n    Output projection after derive, where, group_by and aggregates. For grouped results, names are group keys or aggregate names. Omit to retain the result's columns.\\n    \"\n    where: NotRequired[list[Predicate | PredicateGroup]]\n    '\\n    AND of atomic or nested and/or predicates; SQL null semantics.\\n    '\n    having: NotRequired[list[Predicate | PredicateGroup]]\n    '\\n    Predicates on grouped/aggregate columns, applied after aggregation.\\n    '\n    order_by: NotRequired[list[Order]]\n    '\\n    Sort group keys or aggregate names after aggregation, before column projection; otherwise sort source columns.\\n    '\n    limit: NotRequired[int | None]\n    '\\n    Optional row selection after HAVING and ORDER BY. Omit for all rows.\\n    '\n    group_by: NotRequired[list[str]]\n    aggregates: NotRequired[list[Aggregate]]\n    derive: NotRequired[list[Derive]]\n    '\\n    Column transformations evaluated in order before filtering/grouping. expression composes Decimal arithmetic, currency and period conversions over named fields. date_bucket groups dates or timestamps into calendar dates (Monday weeks), using its timezone for timestamp instants. Every selected row is transformed, with original evidence retained.\\n    '\ntype Inputs = FactInput | AssumptionInput\n\nclass Program(TypedDict):\n    queries: NotRequired[list[Query]]\n    reuse: NotRequired[list[Reuse]]\n    inputs: NotRequired[list[Inputs]]\n    '\\n    Named single-row relations with a value field. References preserve published source types; assumptions explicitly declare a scenario quantity and its unit (e.g. HKD or month). Metrics compose these relations with queried or reused results.\\n    '\n    joins: NotRequired[list[Join]]\n    unions: NotRequired[list[SetUnion]]\n    windows: NotRequired[list[Analytic]]\n    views: NotRequired[list[View]]\n    metrics: NotRequired[list[Metric]]\n    outputs: NotRequired[list[str] | None]\n    '\\n    Named relations to return. Omit to return terminal relations (those not consumed by another operator).\\n    '\n\n@dataclass(frozen=True, slots=True)\nclass SourceReference:\n    ref: str\n\n@dataclass(frozen=True, slots=True)\nclass RuntimeValueCell:\n    \"\"\"An exact typed source value and its immutable evidence identity.\n\n    Printing a cell retains its source-owned display and reference, including\n    dates and text. Select rows using cell.value, then print the selected cells\n    themselves for use in prose, lists or authored tables.\n    Quantity formatting retains that identity: f\"{amount:,.0f}\" or f\"{ratio:.1%}\".\n    amount.format(\".1f\", scale=\"万\") changes display scale without new arithmetic.\n    value is the exact machine value for data interchange; calculations use VQL\n    and reference(cell). Units are resolved from the source's relation metadata.\n    \"\"\"\n    ref: str\n    value: Decimal | date | datetime | str | bool | dict | list | None\n    datatype: str\n    answer_token: str | None = None\n    unit: str = '1'\n    currency: str | None = None\n    per_unit: str | None = None\n\n    def __str__(self) -> str:\n        ...\n\n    def __repr__(self) -> str:\n        ...\n\n    def __format__(self, format_spec: str) -> str:\n        ...\n\n    def format(self, format_spec: str='', *, scale: str='units') -> str:\n        \"\"\"Present this source directly; formatting never changes its exact value.\"\"\"\n        ...\n\n@dataclass(frozen=True, slots=True)\nclass RuntimeMissingCell:\n    \"\"\"A declared field absent from this source row, with no invented evidence.\n\n    This differs from an explicit source NULL, whose datatype is 'null' and\n    whose ref resolves to that stored NULL observation.\n    \"\"\"\n    ref: None = None\n    value: None = None\n    datatype: Literal['missing'] = 'missing'\n\nclass RuntimeTable(TypedDict):\n    \"\"\"A complete immutable relation with typed cells and their source identities.\"\"\"\n    result_id: str\n    ref: str\n    answer_token: str\n    'Embeds all rows and default_columns of this result as an answer table.\\n    Use selected cells for a synthesis, or query a View over Program.reuse to\\n    publish a table with the desired rows and columns.\\n    '\n    row_count: RuntimeValueCell\n    'Source-owned returned-record count, including zero; .value is the count.'\n    columns: dict[str, dict[str, Any]]\n    'Complete field schemas and shared evidence.'\n    rows: list[dict[str, RuntimeValueCell | RuntimeMissingCell]]\n    evidence: NotRequired[dict[str, Any]]\n    row_evidence: NotRequired[list[list[dict[str, Any]]]]\n    cell_evidence: NotRequired[list[dict[str, dict[str, Any]]]]\n    default_columns: list[str]\n    grain: list[str]\n    meaning: str\n    relation: dict[str, str]\n    availability: str\n    coverage: Literal['complete', 'partial']\n    scope: dict[str, Any]\n\nclass RuntimeResult(TypedDict):\n    \"\"\"Named tables with exact typed values, financial definitions and references.\n\n    items['balance'] selects the output named balance. Each row maps field names\n    to cells with value, datatype and ref. Table ref selects the native table;\n    result_id identifies it across calls. Complete evidence stays in the runtime.\n    \"\"\"\n    protocol: Literal['vql/1']\n    committed: NotRequired[bool]\n    items: dict[str, RuntimeTable]\n\nclass RuntimeOperation(TypedDict):\n    \"\"\"An executable operation's argument schema and result field definitions.\"\"\"\n    domain: str\n    parameters: dict[str, Any]\n    'JSON Schema: properties maps argument names to schemas; required lists\\n    mandatory arguments. Local $defs resolve references within this document.\\n    '\n    columns: NotRequired[dict[str, dict[str, Any]]]\n    'Maps each result field name directly to its schema and financial meaning.'\n    default_columns: NotRequired[list[str]]\n    grain: NotRequired[list[str]]\n    meaning: str\n    view: NotRequired[str]\n    action: NotRequired[str]\n    effect: NotRequired[str]\n    effect_when_present: NotRequired[str]\n    execution: NotRequired[str]\n    tool: NotRequired[Literal['vql_propose']]\n    temporal_basis: NotRequired[str]\n    relational_fields: NotRequired[list[str]]\n    results: NotRequired[dict[str, dict[str, Any]]]\n\nclass RuntimeCatalog(TypedDict):\n    \"\"\"Complete operations keyed by domain.view or domain.action.\n\n    Selectors filter the same qualified keys without introducing nested mappings.\n    \"\"\"\n    protocol: Literal['vql/1']\n    relations: dict[str, RuntimeOperation]\n    commands: dict[str, RuntimeOperation]",
+        "description": "Execute code in an isolated workspace. Files persist; each call starts a fresh shell at workdir (default: $VESTRY_WORKSPACE_DIR).\nFor short Python programs use a heredoc (python - <<'PY'\n...\nPY); for reusable scripts use relative paths. $TMPDIR is private writable scratch; do not hardcode /tmp or /var/tmp. Select a subdirectory with workdir instead of combining cd with repeated path prefixes.\nRead attachments from $VESTRY_DATA_DIR/_manifest.json. Write artifacts under $VESTRY_OUTPUTS_DIR. To publish files, write a JSON object to $VESTRY_RESULTS_PATH with an artifacts array; each entry has artifact_id, relative_path (from outputs), and mime_type.\nFor ledger data use Python: from ledger_client import query, describe. query(program)['items'][name]['rows'] contains field-to-cell dictionaries. Use cell.value in Python; print the cell to retain its evidence. Use View.where and Program.outputs to return only the requested rows. describe(domain) lists operations; select view= or action= for one schema. For exact plan syntax use inspect.getsource on an installed ledger_client type such as View or Program.\nIf status is running, poll session_id with analysis_write. On failure, inspect diagnostics; completed queries, committed writes and files survive a later script failure.",
         "name": "analysis_exec",
         "parameters": {
-          "$defs": {
-            "AnalysisArtifactRegistration": {
-              "additionalProperties": false,
-              "properties": {
-                "artifact_id": {
-                  "maxLength": 128,
-                  "minLength": 1,
-                  "title": "Artifact Id",
-                  "type": "string"
-                },
-                "mime_type": {
-                  "maxLength": 255,
-                  "minLength": 1,
-                  "title": "Mime Type",
-                  "type": "string"
-                },
-                "relative_path": {
-                  "minLength": 1,
-                  "title": "Relative Path",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "artifact_id",
-                "relative_path",
-                "mime_type"
-              ],
-              "title": "AnalysisArtifactRegistration",
-              "type": "object"
-            }
-          },
           "additionalProperties": false,
-          "anyOf": [
-            {
-              "required": [
-                "cmd"
-              ]
-            },
-            {
-              "required": [
-                "artifacts"
-              ]
-            }
-          ],
           "properties": {
-            "artifacts": {
-              "default": [],
-              "items": {
-                "$ref": "#/$defs/AnalysisArtifactRegistration"
-              },
-              "title": "Artifacts",
-              "type": "array"
-            },
             "cmd": {
               "description": "Shell command to execute.",
               "maxLength": 1048576,
@@ -351,6 +333,9 @@
               "type": "integer"
             }
           },
+          "required": [
+            "cmd"
+          ],
           "type": "object"
         },
         "strict": false,
@@ -4220,7 +4205,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:344cd195e85cba0df2fda665e1ba9601072e63d10f1c9fbc55c3866d4cc59a5d",
+        "schema_digest": "sha256:963b2528c7f6d34f0fe599262e2ded0d064f3fbc439b5913eb58630c3a31550b",
         "tool_ref": "tool_search@1"
       },
       "display": {
@@ -4258,8 +4243,20 @@
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "connection_id": {
+              "description": "Optional exact plugin connection_id filter.",
+              "type": "string"
+            },
+            "connector_id": {
+              "description": "Optional exact plugin connector_id filter.",
+              "type": "string"
+            },
             "exact": {
               "description": "Optional exact tool_ref, canonical name, or alias lookup.",
+              "type": "string"
+            },
+            "installation_id": {
+              "description": "Optional exact plugin installation_id filter.",
               "type": "string"
             },
             "limit": {
@@ -4278,6 +4275,10 @@
               "description": "Catalog browse/search pagination offset.",
               "minimum": 0,
               "type": "integer"
+            },
+            "package_id": {
+              "description": "Optional exact plugin package_id filter.",
+              "type": "string"
             },
             "query": {
               "description": "BM25 query over capability names, aliases, descriptions, namespaces, and parameter names.",
@@ -4383,14 +4384,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "3",
+        "contract_version": "5",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:73b5f84cab41afe4a418765c9497f80120d564ad7e7e6b884b2b9638660b902d",
-        "tool_ref": "vql_propose@3"
+        "schema_digest": "sha256:6429b9795127bec44e3c56e616e3c46a2bae671900657420da050de64caf6bec",
+        "tool_ref": "vql_propose@5"
       },
       "display": {
         "activity_surface": "work",
@@ -4433,12 +4434,10 @@
               "properties": {
                 "account_id": {
                   "minLength": 1,
-                  "title": "Account Id",
                   "type": "string"
                 },
                 "date": {
                   "format": "date",
-                  "title": "Date",
                   "type": "string"
                 },
                 "notes": {
@@ -4450,8 +4449,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Notes"
+                  "default": null
                 },
                 "target_balance": {
                   "anyOf": [
@@ -4462,8 +4460,7 @@
                       "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     }
-                  ],
-                  "title": "Target Balance"
+                  ]
                 }
               },
               "required": [
@@ -4471,7 +4468,6 @@
                 "target_balance",
                 "date"
               ],
-              "title": "AccountBalanceTarget",
               "type": "object"
             },
             "AccountCreate": {
@@ -4479,7 +4475,6 @@
               "properties": {
                 "action": {
                   "const": "create",
-                  "title": "Action",
                   "type": "string"
                 },
                 "fields": {
@@ -4490,7 +4485,6 @@
                 "action",
                 "fields"
               ],
-              "title": "AccountCreate",
               "type": "object"
             },
             "AccountCreateRequest": {
@@ -4505,7 +4499,6 @@
                     "liability",
                     "credit_card"
                   ],
-                  "title": "Account Type",
                   "type": "string"
                 },
                 "card_last4": {
@@ -4518,8 +4511,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Safe display-only last four digits of the payment card",
-                  "title": "Card Last4"
+                  "description": "Safe display-only last four digits of the payment card"
                 },
                 "card_network": {
                   "default": "generic",
@@ -4532,7 +4524,6 @@
                     "unionpay",
                     "jcb"
                   ],
-                  "title": "Card Network",
                   "type": "string"
                 },
                 "credit_card": {
@@ -4550,7 +4541,6 @@
                 "currency_code": {
                   "maxLength": 3,
                   "minLength": 3,
-                  "title": "Currency Code",
                   "type": "string"
                 },
                 "debt_class": {
@@ -4567,29 +4557,24 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Debt Class"
+                  "default": null
                 },
                 "display_order": {
                   "default": 0,
                   "minimum": 0,
-                  "title": "Display Order",
                   "type": "integer"
                 },
                 "include_net_worth": {
                   "default": true,
-                  "title": "Include Net Worth",
                   "type": "boolean"
                 },
                 "is_liquid": {
                   "default": true,
-                  "title": "Is Liquid",
                   "type": "boolean"
                 },
                 "name": {
                   "maxLength": 255,
                   "minLength": 1,
-                  "title": "Name",
                   "type": "string"
                 },
                 "notes": {
@@ -4601,8 +4586,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Notes"
+                  "default": null
                 },
                 "opening_balance": {
                   "anyOf": [
@@ -4614,8 +4598,7 @@
                       "type": "string"
                     }
                   ],
-                  "default": "0",
-                  "title": "Opening Balance"
+                  "default": "0"
                 },
                 "opening_balance_as_of": {
                   "anyOf": [
@@ -4627,8 +4610,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Opening Balance As Of"
+                  "default": null
                 },
                 "seed_statement": {
                   "anyOf": [
@@ -4647,7 +4629,6 @@
                 "name",
                 "currency_code"
               ],
-              "title": "AccountCreateRequest",
               "type": "object"
             },
             "AccountDelete": {
@@ -4655,12 +4636,10 @@
               "properties": {
                 "account_id": {
                   "minLength": 1,
-                  "title": "Account Id",
                   "type": "string"
                 },
                 "action": {
                   "const": "delete",
-                  "title": "Action",
                   "type": "string"
                 }
               },
@@ -4668,7 +4647,6 @@
                 "action",
                 "account_id"
               ],
-              "title": "AccountDelete",
               "type": "object"
             },
             "AccountUpdate": {
@@ -4676,12 +4654,10 @@
               "properties": {
                 "account_id": {
                   "minLength": 1,
-                  "title": "Account Id",
                   "type": "string"
                 },
                 "action": {
                   "const": "update",
-                  "title": "Action",
                   "type": "string"
                 },
                 "fields": {
@@ -4694,7 +4670,6 @@
                 "account_id",
                 "fields"
               ],
-              "title": "AccountUpdate",
               "type": "object"
             },
             "AccountUpdateRequest": {
@@ -4716,8 +4691,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Primary account type (asset, liability, or credit_card)",
-                  "title": "Account Type"
+                  "description": "Primary account type (asset, liability, or credit_card)"
                 },
                 "card_last4": {
                   "anyOf": [
@@ -4729,8 +4703,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Safe display-only last four digits of the payment card",
-                  "title": "Card Last4"
+                  "description": "Safe display-only last four digits of the payment card"
                 },
                 "card_network": {
                   "anyOf": [
@@ -4750,8 +4723,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)",
-                  "title": "Card Network"
+                  "description": "Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)"
                 },
                 "credit_card": {
                   "anyOf": [
@@ -4775,8 +4747,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Currency code (e.g., HKD, USD)",
-                  "title": "Currency Code"
+                  "description": "Currency code (e.g., HKD, USD)"
                 },
                 "debt_class": {
                   "anyOf": [
@@ -4792,8 +4763,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Debt Class"
+                  "default": null
                 },
                 "display_order": {
                   "anyOf": [
@@ -4805,8 +4775,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Display Order"
+                  "default": null
                 },
                 "include_net_worth": {
                   "anyOf": [
@@ -4818,12 +4787,10 @@
                     }
                   ],
                   "default": null,
-                  "description": "Whether to include this account in net worth calculation",
-                  "title": "Include Net Worth"
+                  "description": "Whether to include this account in net worth calculation"
                 },
                 "is_liquid": {
                   "default": true,
-                  "title": "Is Liquid",
                   "type": "boolean"
                 },
                 "name": {
@@ -4836,8 +4803,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "New account name",
-                  "title": "Name"
+                  "description": "New account name"
                 },
                 "notes": {
                   "anyOf": [
@@ -4849,8 +4815,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Account notes",
-                  "title": "Notes"
+                  "description": "Account notes"
                 },
                 "opening_balance": {
                   "anyOf": [
@@ -4866,8 +4831,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Replacement opening balance in the account currency",
-                  "title": "Opening Balance"
+                  "description": "Replacement opening balance in the account currency"
                 },
                 "opening_balance_as_of": {
                   "anyOf": [
@@ -4879,11 +4843,9 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Opening Balance As Of"
+                  "default": null
                 }
               },
-              "title": "AccountUpdateRequest",
               "type": "object"
             },
             "BudgetScenario": {
@@ -4893,7 +4855,6 @@
                   "items": {
                     "$ref": "#/$defs/CategoryAllocation"
                   },
-                  "title": "Allocations",
                   "type": "array"
                 },
                 "currency": {
@@ -4907,23 +4868,19 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Currency"
+                  "default": null
                 },
                 "rationale": {
                   "default": "",
-                  "title": "Rationale",
                   "type": "string"
                 },
                 "tag_allocations": {
                   "items": {
                     "$ref": "#/$defs/TagAllocation"
                   },
-                  "title": "Tag Allocations",
                   "type": "array"
                 },
                 "title": {
-                  "title": "Title",
                   "type": "string"
                 },
                 "total_amount": {
@@ -4936,8 +4893,7 @@
                       "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     }
-                  ],
-                  "title": "Total Amount"
+                  ]
                 }
               },
               "required": [
@@ -4946,7 +4902,6 @@
                 "tag_allocations",
                 "title"
               ],
-              "title": "BudgetScenario",
               "type": "object"
             },
             "CategoryAllocation": {
@@ -4962,11 +4917,9 @@
                       "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     }
-                  ],
-                  "title": "Amount"
+                  ]
                 },
                 "category_id": {
-                  "title": "Category Id",
                   "type": "string"
                 }
               },
@@ -4974,7 +4927,6 @@
                 "category_id",
                 "amount"
               ],
-              "title": "CategoryAllocation",
               "type": "object"
             },
             "CategoryCreate": {
@@ -4982,7 +4934,6 @@
               "properties": {
                 "action": {
                   "const": "create",
-                  "title": "Action",
                   "type": "string"
                 },
                 "category_type": {
@@ -4991,7 +4942,6 @@
                     "income",
                     "expense"
                   ],
-                  "title": "Category Type",
                   "type": "string"
                 },
                 "color": {
@@ -5004,8 +4954,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Color"
+                  "default": null
                 },
                 "icon_key": {
                   "anyOf": [
@@ -5017,14 +4966,12 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Icon Key"
+                  "default": null
                 },
                 "name": {
                   "description": "Name within an income/expense type and parent. Different types or parents may share the same name; returned IDs identify each category.",
                   "maxLength": 255,
                   "minLength": 1,
-                  "title": "Name",
                   "type": "string"
                 },
                 "notes": {
@@ -5036,8 +4983,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Notes"
+                  "default": null
                 },
                 "parent_id": {
                   "anyOf": [
@@ -5048,8 +4994,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Parent Id"
+                  "default": null
                 },
                 "sort_order": {
                   "anyOf": [
@@ -5061,15 +5006,13 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Sort Order"
+                  "default": null
                 }
               },
               "required": [
                 "name",
                 "action"
               ],
-              "title": "CategoryCreate",
               "type": "object"
             },
             "CategoryDelete": {
@@ -5077,11 +5020,9 @@
               "properties": {
                 "action": {
                   "const": "delete",
-                  "title": "Action",
                   "type": "string"
                 },
                 "category_id": {
-                  "title": "Category Id",
                   "type": "string"
                 }
               },
@@ -5089,7 +5030,6 @@
                 "action",
                 "category_id"
               ],
-              "title": "CategoryDelete",
               "type": "object"
             },
             "CategoryUpdate": {
@@ -5097,11 +5037,9 @@
               "properties": {
                 "action": {
                   "const": "update",
-                  "title": "Action",
                   "type": "string"
                 },
                 "category_id": {
-                  "title": "Category Id",
                   "type": "string"
                 },
                 "category_type": {
@@ -5117,8 +5055,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Category Type"
+                  "default": null
                 },
                 "color": {
                   "anyOf": [
@@ -5130,8 +5067,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Color"
+                  "default": null
                 },
                 "icon_key": {
                   "anyOf": [
@@ -5143,8 +5079,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Icon Key"
+                  "default": null
                 },
                 "name": {
                   "anyOf": [
@@ -5157,8 +5092,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Name"
+                  "default": null
                 },
                 "notes": {
                   "anyOf": [
@@ -5169,8 +5103,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Notes"
+                  "default": null
                 },
                 "parent_id": {
                   "anyOf": [
@@ -5181,8 +5114,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Parent Id"
+                  "default": null
                 },
                 "sort_order": {
                   "anyOf": [
@@ -5194,15 +5126,13 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Sort Order"
+                  "default": null
                 }
               },
               "required": [
                 "action",
                 "category_id"
               ],
-              "title": "CategoryUpdate",
               "type": "object"
             },
             "CreditCardProfileInput": {
@@ -5219,8 +5149,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Apr"
+                  "default": null
                 },
                 "closing_date": {
                   "anyOf": [
@@ -5233,8 +5162,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Statement closing date for the selected cycle; future cycles repeat monthly from this date.",
-                  "title": "Closing Date"
+                  "description": "Statement closing date for the selected cycle; future cycles repeat monthly from this date."
                 },
                 "credit_limit": {
                   "anyOf": [
@@ -5250,8 +5178,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Credit Limit"
+                  "default": null
                 },
                 "default_funding_account_id": {
                   "anyOf": [
@@ -5262,8 +5189,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Default Funding Account Id"
+                  "default": null
                 },
                 "due_date": {
                   "anyOf": [
@@ -5276,8 +5202,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Payment due date for the selected cycle; future cycles preserve its calendar-month offset.",
-                  "title": "Due Date"
+                  "description": "Payment due date for the selected cycle; future cycles preserve its calendar-month offset."
                 },
                 "issuer": {
                   "anyOf": [
@@ -5289,8 +5214,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Issuer"
+                  "default": null
                 },
                 "planned_monthly_payment": {
                   "anyOf": [
@@ -5306,8 +5230,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Planned Monthly Payment"
+                  "default": null
                 },
                 "repayment_behavior": {
                   "anyOf": [
@@ -5323,11 +5246,9 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Repayment Behavior"
+                  "default": null
                 }
               },
-              "title": "CreditCardProfileInput",
               "type": "object"
             },
             "CreditCardSeedStatementInput": {
@@ -5335,12 +5256,10 @@
               "properties": {
                 "closing_date": {
                   "format": "date",
-                  "title": "Closing Date",
                   "type": "string"
                 },
                 "due_date": {
                   "format": "date",
-                  "title": "Due Date",
                   "type": "string"
                 },
                 "minimum_due": {
@@ -5353,8 +5272,7 @@
                       "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     }
-                  ],
-                  "title": "Minimum Due"
+                  ]
                 },
                 "statement_balance": {
                   "anyOf": [
@@ -5365,8 +5283,7 @@
                       "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     }
-                  ],
-                  "title": "Statement Balance"
+                  ]
                 }
               },
               "required": [
@@ -5375,7 +5292,6 @@
                 "due_date",
                 "minimum_due"
               ],
-              "title": "CreditCardSeedStatementInput",
               "type": "object"
             },
             "GoalArchiveFxOverrideArguments": {
@@ -5387,22 +5303,19 @@
                 {
                   "$ref": "#/$defs/GoalArchiveRateOverrideArguments"
                 }
-              ],
-              "title": "GoalArchiveFxOverrideArguments"
+              ]
             },
             "GoalArchiveRateOverrideArguments": {
               "additionalProperties": false,
               "properties": {
                 "executed_fx_rate": {
                   "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                  "title": "Executed Fx Rate",
                   "type": "string"
                 }
               },
               "required": [
                 "executed_fx_rate"
               ],
-              "title": "GoalArchiveRateOverrideArguments",
               "type": "object"
             },
             "GoalArchiveSettlementOverrideArguments": {
@@ -5419,19 +5332,16 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Executed Fx Rate"
+                  "default": null
                 },
                 "settled_amount": {
                   "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                  "title": "Settled Amount",
                   "type": "string"
                 }
               },
               "required": [
                 "settled_amount"
               ],
-              "title": "GoalArchiveSettlementOverrideArguments",
               "type": "object"
             },
             "GoalCreationExistingFundingBinding": {
@@ -5440,16 +5350,13 @@
                 "existing_account_id": {
                   "maxLength": 128,
                   "minLength": 1,
-                  "title": "Existing Account Id",
                   "type": "string"
                 },
                 "funding_mode": {
                   "const": "existing",
-                  "title": "Funding Mode",
                   "type": "string"
                 },
                 "include_account_balance": {
-                  "title": "Include Account Balance",
                   "type": "boolean"
                 }
               },
@@ -5458,7 +5365,6 @@
                 "existing_account_id",
                 "include_account_balance"
               ],
-              "title": "GoalCreationExistingFundingBinding",
               "type": "object"
             },
             "GoalCreationFundingBinding": {
@@ -5477,22 +5383,19 @@
                 {
                   "$ref": "#/$defs/GoalCreationVirtualFundingBinding"
                 }
-              ],
-              "title": "GoalCreationFundingBinding"
+              ]
             },
             "GoalCreationVirtualFundingBinding": {
               "additionalProperties": false,
               "properties": {
                 "funding_mode": {
                   "const": "virtual",
-                  "title": "Funding Mode",
                   "type": "string"
                 }
               },
               "required": [
                 "funding_mode"
               ],
-              "title": "GoalCreationVirtualFundingBinding",
               "type": "object"
             },
             "GoalDefinitionCreateCommandParameters": {
@@ -5500,7 +5403,6 @@
               "properties": {
                 "action": {
                   "const": "create",
-                  "title": "Action",
                   "type": "string"
                 },
                 "definition": {
@@ -5529,15 +5431,13 @@
                     }
                   ],
                   "default": null,
-                  "description": "Optional short explanation shown on the proposal card.",
-                  "title": "Memo"
+                  "description": "Optional short explanation shown on the proposal card."
                 }
               },
               "required": [
                 "definition",
                 "action"
               ],
-              "title": "GoalDefinitionCreateCommandParameters",
               "type": "object"
             },
             "GoalDefinitionInput": {
@@ -5545,7 +5445,6 @@
               "properties": {
                 "effective_from": {
                   "format": "date",
-                  "title": "Effective From",
                   "type": "string"
                 },
                 "factors": {
@@ -5553,7 +5452,6 @@
                     "$ref": "#/$defs/GoalFactorRuleInput"
                   },
                   "maxItems": 12,
-                  "title": "Factors",
                   "type": "array"
                 },
                 "funding_plan": {
@@ -5581,13 +5479,11 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Purpose"
+                  "default": null
                 },
                 "title": {
                   "maxLength": 255,
                   "minLength": 1,
-                  "title": "Title",
                   "type": "string"
                 }
               },
@@ -5595,7 +5491,6 @@
                 "title",
                 "effective_from"
               ],
-              "title": "GoalDefinitionInput",
               "type": "object"
             },
             "GoalDefinitionReviseCommandParameters": {
@@ -5603,7 +5498,6 @@
               "properties": {
                 "action": {
                   "const": "revise",
-                  "title": "Action",
                   "type": "string"
                 },
                 "definition": {
@@ -5612,7 +5506,6 @@
                 "goal_id": {
                   "maxLength": 128,
                   "minLength": 1,
-                  "title": "Goal Id",
                   "type": "string"
                 },
                 "memo": {
@@ -5626,8 +5519,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Optional short explanation shown on the proposal card.",
-                  "title": "Memo"
+                  "description": "Optional short explanation shown on the proposal card."
                 }
               },
               "required": [
@@ -5635,7 +5527,6 @@
                 "action",
                 "goal_id"
               ],
-              "title": "GoalDefinitionReviseCommandParameters",
               "type": "object"
             },
             "GoalFactorDirection": {
@@ -5643,7 +5534,6 @@
                 "at_least",
                 "at_most"
               ],
-              "title": "GoalFactorDirection",
               "type": "string"
             },
             "GoalFactorRole": {
@@ -5651,7 +5541,6 @@
                 "primary",
                 "supporting"
               ],
-              "title": "GoalFactorRole",
               "type": "string"
             },
             "GoalFactorRuleInput": {
@@ -5659,7 +5548,6 @@
               "properties": {
                 "critical_boundary": {
                   "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                  "title": "Critical Boundary",
                   "type": "string"
                 },
                 "direction": {
@@ -5667,7 +5555,6 @@
                 },
                 "enabled": {
                   "default": true,
-                  "title": "Enabled",
                   "type": "boolean"
                 },
                 "health_effect": {
@@ -5676,13 +5563,11 @@
                 },
                 "healthy_boundary": {
                   "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                  "title": "Healthy Boundary",
                   "type": "string"
                 },
                 "metric_key": {
                   "maxLength": 64,
                   "minLength": 1,
-                  "title": "Metric Key",
                   "type": "string"
                 },
                 "presentation_role": {
@@ -5703,7 +5588,6 @@
                 "healthy_boundary",
                 "critical_boundary"
               ],
-              "title": "GoalFactorRuleInput",
               "type": "object"
             },
             "GoalFactorScope": {
@@ -5712,11 +5596,9 @@
                 "type": {
                   "const": "ledger",
                   "default": "ledger",
-                  "title": "Type",
                   "type": "string"
                 }
               },
-              "title": "GoalFactorScope",
               "type": "object"
             },
             "GoalFactorWindow": {
@@ -5728,7 +5610,6 @@
                     "calendar_month",
                     "trailing_months"
                   ],
-                  "title": "Kind",
                   "type": "string"
                 },
                 "months": {
@@ -5742,14 +5623,12 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Months"
+                  "default": null
                 }
               },
               "required": [
                 "kind"
               ],
-              "title": "GoalFactorWindow",
               "type": "object"
             },
             "GoalFundingBindExistingCommandParameters": {
@@ -5757,24 +5636,20 @@
               "properties": {
                 "action": {
                   "const": "bind",
-                  "title": "Action",
                   "type": "string"
                 },
                 "existing_account_id": {
                   "maxLength": 128,
                   "minLength": 1,
-                  "title": "Existing Account Id",
                   "type": "string"
                 },
                 "funding_mode": {
                   "const": "existing",
-                  "title": "Funding Mode",
                   "type": "string"
                 },
                 "goal_id": {
                   "maxLength": 128,
                   "minLength": 1,
-                  "title": "Goal Id",
                   "type": "string"
                 },
                 "include_account_balance": {
@@ -5786,8 +5661,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Include Account Balance"
+                  "default": null
                 },
                 "memo": {
                   "anyOf": [
@@ -5800,8 +5674,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Optional short explanation shown on the proposal card.",
-                  "title": "Memo"
+                  "description": "Optional short explanation shown on the proposal card."
                 }
               },
               "required": [
@@ -5810,7 +5683,6 @@
                 "existing_account_id",
                 "action"
               ],
-              "title": "GoalFundingBindExistingCommandParameters",
               "type": "object"
             },
             "GoalFundingBindVirtualCommandParameters": {
@@ -5818,18 +5690,15 @@
               "properties": {
                 "action": {
                   "const": "bind",
-                  "title": "Action",
                   "type": "string"
                 },
                 "funding_mode": {
                   "const": "virtual",
-                  "title": "Funding Mode",
                   "type": "string"
                 },
                 "goal_id": {
                   "maxLength": 128,
                   "minLength": 1,
-                  "title": "Goal Id",
                   "type": "string"
                 },
                 "memo": {
@@ -5843,8 +5712,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Optional short explanation shown on the proposal card.",
-                  "title": "Memo"
+                  "description": "Optional short explanation shown on the proposal card."
                 }
               },
               "required": [
@@ -5852,7 +5720,6 @@
                 "funding_mode",
                 "action"
               ],
-              "title": "GoalFundingBindVirtualCommandParameters",
               "type": "object"
             },
             "GoalFundingPlanInput": {
@@ -5862,7 +5729,6 @@
                 "currency": {
                   "maxLength": 3,
                   "minLength": 3,
-                  "title": "Currency",
                   "type": "string"
                 },
                 "monthly_contribution": {
@@ -5878,8 +5744,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Monthly Contribution"
+                  "default": null
                 },
                 "start_date": {
                   "anyOf": [
@@ -5892,8 +5757,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Start of the contribution plan; this does not schedule transfers.",
-                  "title": "Start Date"
+                  "description": "Start of the contribution plan; this does not schedule transfers."
                 },
                 "target_amount": {
                   "anyOf": [
@@ -5908,8 +5772,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Target Amount"
+                  "default": null
                 },
                 "target_date": {
                   "anyOf": [
@@ -5922,14 +5785,12 @@
                     }
                   ],
                   "default": null,
-                  "description": "Deadline for the funding target.",
-                  "title": "Target Date"
+                  "description": "Deadline for the funding target."
                 }
               },
               "required": [
                 "currency"
               ],
-              "title": "GoalFundingPlanInput",
               "type": "object"
             },
             "GoalFundingRebindExistingCommandParameters": {
@@ -5937,18 +5798,15 @@
               "properties": {
                 "action": {
                   "const": "rebind",
-                  "title": "Action",
                   "type": "string"
                 },
                 "existing_account_id": {
                   "maxLength": 128,
                   "minLength": 1,
-                  "title": "Existing Account Id",
                   "type": "string"
                 },
                 "funding_mode": {
                   "const": "existing",
-                  "title": "Funding Mode",
                   "type": "string"
                 },
                 "funds_disposition": {
@@ -5956,13 +5814,11 @@
                     "transfer",
                     "return"
                   ],
-                  "title": "Funds Disposition",
                   "type": "string"
                 },
                 "goal_id": {
                   "maxLength": 128,
                   "minLength": 1,
-                  "title": "Goal Id",
                   "type": "string"
                 },
                 "include_account_balance": {
@@ -5974,8 +5830,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Include Account Balance"
+                  "default": null
                 },
                 "memo": {
                   "anyOf": [
@@ -5988,8 +5843,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Optional short explanation shown on the proposal card.",
-                  "title": "Memo"
+                  "description": "Optional short explanation shown on the proposal card."
                 },
                 "reason": {
                   "anyOf": [
@@ -6001,8 +5855,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Reason"
+                  "default": null
                 }
               },
               "required": [
@@ -6012,7 +5865,6 @@
                 "action",
                 "funds_disposition"
               ],
-              "title": "GoalFundingRebindExistingCommandParameters",
               "type": "object"
             },
             "GoalFundingRebindVirtualCommandParameters": {
@@ -6020,12 +5872,10 @@
               "properties": {
                 "action": {
                   "const": "rebind",
-                  "title": "Action",
                   "type": "string"
                 },
                 "funding_mode": {
                   "const": "virtual",
-                  "title": "Funding Mode",
                   "type": "string"
                 },
                 "funds_disposition": {
@@ -6033,13 +5883,11 @@
                     "transfer",
                     "return"
                   ],
-                  "title": "Funds Disposition",
                   "type": "string"
                 },
                 "goal_id": {
                   "maxLength": 128,
                   "minLength": 1,
-                  "title": "Goal Id",
                   "type": "string"
                 },
                 "memo": {
@@ -6053,8 +5901,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Optional short explanation shown on the proposal card.",
-                  "title": "Memo"
+                  "description": "Optional short explanation shown on the proposal card."
                 },
                 "reason": {
                   "anyOf": [
@@ -6066,8 +5913,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Reason"
+                  "default": null
                 }
               },
               "required": [
@@ -6076,7 +5922,6 @@
                 "action",
                 "funds_disposition"
               ],
-              "title": "GoalFundingRebindVirtualCommandParameters",
               "type": "object"
             },
             "GoalFundingUnbindCommandParameters": {
@@ -6084,13 +5929,11 @@
               "properties": {
                 "action": {
                   "const": "unbind",
-                  "title": "Action",
                   "type": "string"
                 },
                 "goal_id": {
                   "maxLength": 128,
                   "minLength": 1,
-                  "title": "Goal Id",
                   "type": "string"
                 },
                 "memo": {
@@ -6104,8 +5947,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Optional short explanation shown on the proposal card.",
-                  "title": "Memo"
+                  "description": "Optional short explanation shown on the proposal card."
                 },
                 "reason": {
                   "anyOf": [
@@ -6117,15 +5959,13 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Reason"
+                  "default": null
                 }
               },
               "required": [
                 "goal_id",
                 "action"
               ],
-              "title": "GoalFundingUnbindCommandParameters",
               "type": "object"
             },
             "GoalFundsContributeCommandParameters": {
@@ -6133,13 +5973,11 @@
               "properties": {
                 "action": {
                   "const": "contribute",
-                  "title": "Action",
                   "type": "string"
                 },
                 "amount": {
                   "description": "Positive canonical decimal string in debited currency.",
                   "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                  "title": "Amount",
                   "type": "string"
                 },
                 "executed_fx_rate": {
@@ -6153,13 +5991,11 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Executed Fx Rate"
+                  "default": null
                 },
                 "goal_id": {
                   "maxLength": 128,
                   "minLength": 1,
-                  "title": "Goal Id",
                   "type": "string"
                 },
                 "memo": {
@@ -6173,8 +6009,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Optional short explanation shown on the proposal card.",
-                  "title": "Memo"
+                  "description": "Optional short explanation shown on the proposal card."
                 },
                 "settled_amount": {
                   "anyOf": [
@@ -6187,13 +6022,11 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Settled Amount"
+                  "default": null
                 },
                 "source_account_id": {
                   "maxLength": 128,
                   "minLength": 1,
-                  "title": "Source Account Id",
                   "type": "string"
                 }
               },
@@ -6203,7 +6036,6 @@
                 "action",
                 "source_account_id"
               ],
-              "title": "GoalFundsContributeCommandParameters",
               "type": "object"
             },
             "GoalFundsContributeWithFeeCommandParameters": {
@@ -6211,13 +6043,11 @@
               "properties": {
                 "action": {
                   "const": "contribute",
-                  "title": "Action",
                   "type": "string"
                 },
                 "amount": {
                   "description": "Positive canonical decimal string in debited currency.",
                   "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                  "title": "Amount",
                   "type": "string"
                 },
                 "executed_fx_rate": {
@@ -6231,24 +6061,20 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Executed Fx Rate"
+                  "default": null
                 },
                 "fx_fee_amount": {
                   "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                  "title": "Fx Fee Amount",
                   "type": "string"
                 },
                 "fx_fee_currency": {
                   "maxLength": 3,
                   "minLength": 3,
-                  "title": "Fx Fee Currency",
                   "type": "string"
                 },
                 "goal_id": {
                   "maxLength": 128,
                   "minLength": 1,
-                  "title": "Goal Id",
                   "type": "string"
                 },
                 "memo": {
@@ -6262,8 +6088,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Optional short explanation shown on the proposal card.",
-                  "title": "Memo"
+                  "description": "Optional short explanation shown on the proposal card."
                 },
                 "settled_amount": {
                   "anyOf": [
@@ -6276,13 +6101,11 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Settled Amount"
+                  "default": null
                 },
                 "source_account_id": {
                   "maxLength": 128,
                   "minLength": 1,
-                  "title": "Source Account Id",
                   "type": "string"
                 }
               },
@@ -6294,7 +6117,6 @@
                 "action",
                 "source_account_id"
               ],
-              "title": "GoalFundsContributeWithFeeCommandParameters",
               "type": "object"
             },
             "GoalFundsReleaseCommandParameters": {
@@ -6302,19 +6124,16 @@
               "properties": {
                 "action": {
                   "const": "release",
-                  "title": "Action",
                   "type": "string"
                 },
                 "amount": {
                   "description": "Positive canonical decimal string in debited currency.",
                   "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                  "title": "Amount",
                   "type": "string"
                 },
                 "destination_account_id": {
                   "maxLength": 128,
                   "minLength": 1,
-                  "title": "Destination Account Id",
                   "type": "string"
                 },
                 "executed_fx_rate": {
@@ -6328,13 +6147,11 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Executed Fx Rate"
+                  "default": null
                 },
                 "goal_id": {
                   "maxLength": 128,
                   "minLength": 1,
-                  "title": "Goal Id",
                   "type": "string"
                 },
                 "memo": {
@@ -6348,8 +6165,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Optional short explanation shown on the proposal card.",
-                  "title": "Memo"
+                  "description": "Optional short explanation shown on the proposal card."
                 },
                 "settled_amount": {
                   "anyOf": [
@@ -6362,8 +6178,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Settled Amount"
+                  "default": null
                 }
               },
               "required": [
@@ -6372,7 +6187,6 @@
                 "action",
                 "destination_account_id"
               ],
-              "title": "GoalFundsReleaseCommandParameters",
               "type": "object"
             },
             "GoalFundsReleaseWithFeeCommandParameters": {
@@ -6380,19 +6194,16 @@
               "properties": {
                 "action": {
                   "const": "release",
-                  "title": "Action",
                   "type": "string"
                 },
                 "amount": {
                   "description": "Positive canonical decimal string in debited currency.",
                   "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                  "title": "Amount",
                   "type": "string"
                 },
                 "destination_account_id": {
                   "maxLength": 128,
                   "minLength": 1,
-                  "title": "Destination Account Id",
                   "type": "string"
                 },
                 "executed_fx_rate": {
@@ -6406,24 +6217,20 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Executed Fx Rate"
+                  "default": null
                 },
                 "fx_fee_amount": {
                   "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                  "title": "Fx Fee Amount",
                   "type": "string"
                 },
                 "fx_fee_currency": {
                   "maxLength": 3,
                   "minLength": 3,
-                  "title": "Fx Fee Currency",
                   "type": "string"
                 },
                 "goal_id": {
                   "maxLength": 128,
                   "minLength": 1,
-                  "title": "Goal Id",
                   "type": "string"
                 },
                 "memo": {
@@ -6437,8 +6244,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Optional short explanation shown on the proposal card.",
-                  "title": "Memo"
+                  "description": "Optional short explanation shown on the proposal card."
                 },
                 "settled_amount": {
                   "anyOf": [
@@ -6451,8 +6257,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Settled Amount"
+                  "default": null
                 }
               },
               "required": [
@@ -6463,7 +6268,6 @@
                 "action",
                 "destination_account_id"
               ],
-              "title": "GoalFundsReleaseWithFeeCommandParameters",
               "type": "object"
             },
             "GoalHealthEffect": {
@@ -6471,7 +6275,6 @@
                 "required",
                 "informational"
               ],
-              "title": "GoalHealthEffect",
               "type": "string"
             },
             "GoalPriority": {
@@ -6482,7 +6285,6 @@
                 "medium",
                 "low"
               ],
-              "title": "GoalPriority",
               "type": "string"
             },
             "Identifier": {
@@ -6498,7 +6300,6 @@
                 "principal_total",
                 "principal_per_period"
               ],
-              "title": "InstallmentAmountBasis",
               "type": "string"
             },
             "InstallmentFeeBasis": {
@@ -6508,7 +6309,6 @@
                 "total",
                 "per_period"
               ],
-              "title": "InstallmentFeeBasis",
               "type": "string"
             },
             "JsonValue": {},
@@ -6520,12 +6320,10 @@
               "additionalProperties": false,
               "properties": {
                 "account_id": {
-                  "title": "Account Id",
                   "type": "string"
                 },
                 "action": {
                   "const": "create",
-                  "title": "Action",
                   "type": "string"
                 },
                 "amount": {
@@ -6538,11 +6336,9 @@
                       "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     }
-                  ],
-                  "title": "Amount"
+                  ]
                 },
                 "auto_post": {
-                  "title": "Auto Post",
                   "type": "boolean"
                 },
                 "category_id": {
@@ -6553,19 +6349,16 @@
                     {
                       "type": "null"
                     }
-                  ],
-                  "title": "Category Id"
+                  ]
                 },
                 "currency": {
                   "maxLength": 3,
                   "minLength": 3,
-                  "title": "Currency",
                   "type": "string"
                 },
                 "name": {
                   "maxLength": 255,
                   "minLength": 1,
-                  "title": "Name",
                   "type": "string"
                 },
                 "schedule": {
@@ -6581,14 +6374,12 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Source Url"
+                  "default": null
                 },
                 "tags": {
                   "items": {
                     "type": "string"
                   },
-                  "title": "Tags",
                   "type": "array"
                 }
               },
@@ -6603,7 +6394,6 @@
                 "auto_post",
                 "action"
               ],
-              "title": "SubscriptionCreateChange",
               "type": "object"
             },
             "SubscriptionDeleteChange": {
@@ -6611,12 +6401,10 @@
               "properties": {
                 "action": {
                   "const": "delete",
-                  "title": "Action",
                   "type": "string"
                 },
                 "subscription_id": {
                   "format": "uuid",
-                  "title": "Subscription Id",
                   "type": "string"
                 }
               },
@@ -6624,7 +6412,6 @@
                 "action",
                 "subscription_id"
               ],
-              "title": "SubscriptionDeleteChange",
               "type": "object"
             },
             "SubscriptionMetadataPatch": {
@@ -6632,7 +6419,6 @@
               "properties": {
                 "account_id": {
                   "default": null,
-                  "title": "Account Id",
                   "type": "string"
                 },
                 "amount": {
@@ -6649,12 +6435,10 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Amount"
+                  "default": null
                 },
                 "auto_post": {
                   "default": null,
-                  "title": "Auto Post",
                   "type": "boolean"
                 },
                 "category_id": {
@@ -6666,21 +6450,18 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Category Id"
+                  "default": null
                 },
                 "currency": {
                   "default": null,
                   "maxLength": 3,
                   "minLength": 3,
-                  "title": "Currency",
                   "type": "string"
                 },
                 "name": {
                   "default": null,
                   "maxLength": 255,
                   "minLength": 1,
-                  "title": "Name",
                   "type": "string"
                 },
                 "source_url": {
@@ -6693,19 +6474,16 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Source Url"
+                  "default": null
                 },
                 "tags": {
                   "default": null,
                   "items": {
                     "type": "string"
                   },
-                  "title": "Tags",
                   "type": "array"
                 }
               },
-              "title": "SubscriptionMetadataPatch",
               "type": "object"
             },
             "SubscriptionScheduleInput": {
@@ -6718,18 +6496,15 @@
                     "quarterly",
                     "yearly"
                   ],
-                  "title": "Frequency",
                   "type": "string"
                 },
                 "subscription_date": {
                   "format": "date",
-                  "title": "Subscription Date",
                   "type": "string"
                 },
                 "timezone": {
                   "maxLength": 64,
                   "minLength": 1,
-                  "title": "Timezone",
                   "type": "string"
                 }
               },
@@ -6737,7 +6512,6 @@
                 "frequency",
                 "timezone"
               ],
-              "title": "SubscriptionScheduleInput",
               "type": "object"
             },
             "SubscriptionUpdateChange": {
@@ -6745,7 +6519,6 @@
               "properties": {
                 "action": {
                   "const": "update",
-                  "title": "Action",
                   "type": "string"
                 },
                 "active": {
@@ -6757,8 +6530,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Active"
+                  "default": null
                 },
                 "patch": {
                   "anyOf": [
@@ -6784,7 +6556,6 @@
                 },
                 "subscription_id": {
                   "format": "uuid",
-                  "title": "Subscription Id",
                   "type": "string"
                 }
               },
@@ -6792,7 +6563,6 @@
                 "action",
                 "subscription_id"
               ],
-              "title": "SubscriptionUpdateChange",
               "type": "object"
             },
             "TagAllocation": {
@@ -6808,11 +6578,9 @@
                       "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                       "type": "string"
                     }
-                  ],
-                  "title": "Amount"
+                  ]
                 },
                 "tag": {
-                  "title": "Tag",
                   "type": "string"
                 }
               },
@@ -6820,7 +6588,6 @@
                 "tag",
                 "amount"
               ],
-              "title": "TagAllocation",
               "type": "object"
             },
             "TransactionChangePatch": {
@@ -6840,8 +6607,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Amount"
+                  "default": null
                 },
                 "category_id": {
                   "anyOf": [
@@ -6852,8 +6618,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Category Id"
+                  "default": null
                 },
                 "currency": {
                   "anyOf": [
@@ -6866,8 +6631,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Currency"
+                  "default": null
                 },
                 "date": {
                   "anyOf": [
@@ -6879,8 +6643,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Date"
+                  "default": null
                 },
                 "description": {
                   "anyOf": [
@@ -6893,8 +6656,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Description"
+                  "default": null
                 },
                 "destination_account_id": {
                   "anyOf": [
@@ -6905,8 +6667,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Destination Account Id"
+                  "default": null
                 },
                 "exclude_from_budget": {
                   "anyOf": [
@@ -6917,8 +6678,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Exclude From Budget"
+                  "default": null
                 },
                 "exclude_from_ei": {
                   "anyOf": [
@@ -6929,8 +6689,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Exclude From Ei"
+                  "default": null
                 },
                 "fx_fee_amount": {
                   "anyOf": [
@@ -6946,8 +6705,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Fx Fee Amount"
+                  "default": null
                 },
                 "fx_fee_currency": {
                   "anyOf": [
@@ -6960,8 +6718,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Fx Fee Currency"
+                  "default": null
                 },
                 "notes": {
                   "anyOf": [
@@ -6972,8 +6729,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Notes"
+                  "default": null
                 },
                 "settled_amount": {
                   "anyOf": [
@@ -6989,8 +6745,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Settled Amount"
+                  "default": null
                 },
                 "settled_currency": {
                   "anyOf": [
@@ -7003,8 +6758,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Settled Currency"
+                  "default": null
                 },
                 "source_account_id": {
                   "anyOf": [
@@ -7015,8 +6769,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Source Account Id"
+                  "default": null
                 },
                 "tags": {
                   "anyOf": [
@@ -7030,8 +6783,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Tags"
+                  "default": null
                 },
                 "type": {
                   "anyOf": [
@@ -7047,11 +6799,9 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Type"
+                  "default": null
                 }
               },
-              "title": "TransactionChangePatch",
               "type": "object"
             },
             "TransactionSource": {
@@ -7067,28 +6817,24 @@
                     }
                   ],
                   "default": null,
-                  "description": "Ledger account for this source record; defaults to the transaction source account.",
-                  "title": "Account Id"
+                  "description": "Ledger account for this source record; defaults to the transaction source account."
                 },
                 "data": {
                   "additionalProperties": {
                     "$ref": "#/$defs/JsonValue"
                   },
                   "description": "Original source fields retained without interpretation.",
-                  "title": "Data",
                   "type": "object"
                 },
                 "external_id": {
                   "maxLength": 255,
                   "minLength": 1,
-                  "title": "External Id",
                   "type": "string"
                 },
                 "provider": {
                   "maxLength": 64,
                   "minLength": 1,
                   "pattern": "^[a-z0-9:_-]+$",
-                  "title": "Provider",
                   "type": "string"
                 },
                 "record_kind": {
@@ -7098,7 +6844,6 @@
                     "transaction",
                     "balance_adjustment"
                   ],
-                  "title": "Record Kind",
                   "type": "string"
                 }
               },
@@ -7106,7 +6851,6 @@
                 "provider",
                 "external_id"
               ],
-              "title": "TransactionSource",
               "type": "object"
             },
             "TransactionWriteRow": {
@@ -7123,8 +6867,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Transaction amount (positive)",
-                  "title": "Amount"
+                  "description": "Transaction amount (positive)"
                 },
                 "balance_effect": {
                   "default": "movement",
@@ -7133,7 +6876,6 @@
                     "movement",
                     "backfill"
                   ],
-                  "title": "Balance Effect",
                   "type": "string"
                 },
                 "category_id": {
@@ -7146,8 +6888,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Category ID (optional; parent or child)",
-                  "title": "Category Id"
+                  "description": "Category ID (optional; parent or child)"
                 },
                 "currency": {
                   "anyOf": [
@@ -7161,19 +6902,16 @@
                     }
                   ],
                   "default": null,
-                  "description": "Currency of amount. When different from the account currency, the ledger preserves the original amount and resolves dated FX settlement. Provide settled_amount for an actual recorded settlement.",
-                  "title": "Currency"
+                  "description": "Currency of amount. When different from the account currency, the ledger preserves the original amount and resolves dated FX settlement. Provide settled_amount for an actual recorded settlement."
                 },
                 "date": {
                   "description": "Transaction date",
                   "format": "date",
-                  "title": "Date",
                   "type": "string"
                 },
                 "description": {
                   "maxLength": 500,
                   "minLength": 1,
-                  "title": "Description",
                   "type": "string"
                 },
                 "destination_account_id": {
@@ -7186,32 +6924,16 @@
                     }
                   ],
                   "default": null,
-                  "description": "Destination account ID (optional, used for transfers)",
-                  "title": "Destination Account Id"
-                },
-                "entry_kind": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "default": null,
-                  "description": "Optional journal kind. Omit to derive purchase/income/transfer and foreign_purchase/fx_exchange from type and currencies.",
-                  "title": "Entry Kind"
+                  "description": "Destination account ID (optional, used for transfers)"
                 },
                 "exclude_from_budget": {
                   "default": false,
                   "description": "Exclude this transaction from budget calculations",
-                  "title": "Exclude From Budget",
                   "type": "boolean"
                 },
                 "exclude_from_ei": {
                   "default": false,
                   "description": "Exclude this transaction from expense/income analytics",
-                  "title": "Exclude From Ei",
                   "type": "boolean"
                 },
                 "executed_fx_rate": {
@@ -7229,8 +6951,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Executed settlement FX rate",
-                  "title": "Executed Fx Rate"
+                  "description": "Executed settlement FX rate"
                 },
                 "fx_fee_amount": {
                   "anyOf": [
@@ -7247,8 +6968,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Optional FX fee/spread amount in account currency",
-                  "title": "Fx Fee Amount"
+                  "description": "Optional FX fee/spread amount in account currency"
                 },
                 "fx_fee_currency": {
                   "anyOf": [
@@ -7261,37 +6981,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Fx Fee Currency"
-                },
-                "fx_rate_source": {
-                  "anyOf": [
-                    {
-                      "maxLength": 64,
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "default": null,
-                  "description": "Source used for executed FX settlement",
-                  "title": "Fx Rate Source"
-                },
-                "idempotency_key": {
-                  "anyOf": [
-                    {
-                      "maxLength": 255,
-                      "minLength": 8,
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "default": null,
-                  "description": "Retry-safe write key. Reusing the key with the same payload returns the original transaction; a different payload is rejected.",
-                  "title": "Idempotency Key"
+                  "default": null
                 },
                 "notes": {
                   "anyOf": [
@@ -7303,8 +6993,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Full source/user notes, preserved with the journal revision",
-                  "title": "Notes"
+                  "description": "Full source/user notes, preserved with the journal revision"
                 },
                 "original_amount": {
                   "anyOf": [
@@ -7321,8 +7010,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Original foreign/billing amount before settlement",
-                  "title": "Original Amount"
+                  "description": "Original foreign/billing amount before settlement"
                 },
                 "original_currency": {
                   "anyOf": [
@@ -7335,8 +7023,7 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Original Currency"
+                  "default": null
                 },
                 "settled_amount": {
                   "anyOf": [
@@ -7353,8 +7040,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Actual account-currency settlement. Required for transfers between different account currencies; it is the received destination amount. For an expense/income, omission uses the dated reference FX rate.",
-                  "title": "Settled Amount"
+                  "description": "Actual account-currency settlement. Required for transfers between different account currencies; it is the received destination amount. For an expense/income, omission uses the dated reference FX rate."
                 },
                 "settled_currency": {
                   "anyOf": [
@@ -7367,12 +7053,10 @@
                       "type": "null"
                     }
                   ],
-                  "default": null,
-                  "title": "Settled Currency"
+                  "default": null
                 },
                 "source_account_id": {
                   "description": "Source account ID",
-                  "title": "Source Account Id",
                   "type": "string"
                 },
                 "sources": {
@@ -7380,7 +7064,6 @@
                   "items": {
                     "$ref": "#/$defs/TransactionSource"
                   },
-                  "title": "Sources",
                   "type": "array"
                 },
                 "tags": {
@@ -7388,7 +7071,6 @@
                   "items": {
                     "type": "string"
                   },
-                  "title": "Tags",
                   "type": "array"
                 },
                 "type": {
@@ -7398,7 +7080,6 @@
                     "income",
                     "transfer"
                   ],
-                  "title": "Type",
                   "type": "string"
                 }
               },
@@ -7409,34 +7090,19 @@
                 "date",
                 "source_account_id"
               ],
-              "title": "TransactionWriteRow",
               "type": "object"
             }
           },
+          "additionalProperties": false,
           "anyOf": [
             {
-              "additionalProperties": false,
               "description": "Record one or many journal transactions with booking-time category history.",
               "properties": {
                 "action": {
-                  "const": "insert",
-                  "type": "string"
-                },
-                "bindings": {
-                  "additionalProperties": {
-                    "$ref": "#/$defs/SourceAddress"
-                  },
-                  "description": "JSON Pointers within parameters mapped to owned VQL field references. The executor resolves these values before the command is validated; code never copies source values.",
-                  "title": "Bindings",
-                  "type": "object"
+                  "const": "insert"
                 },
                 "domain": {
-                  "const": "transaction",
-                  "type": "string"
-                },
-                "name": {
-                  "$ref": "#/$defs/Identifier",
-                  "default": "written"
+                  "const": "transaction"
                 },
                 "parameters": {
                   "additionalProperties": false,
@@ -7446,55 +7112,30 @@
                         "$ref": "#/$defs/TransactionWriteRow"
                       },
                       "minItems": 1,
-                      "title": "Rows",
                       "type": "array"
                     }
                   },
                   "required": [
                     "rows"
                   ],
-                  "title": "TransactionRows",
                   "type": "object"
                 }
-              },
-              "required": [
-                "domain",
-                "action",
-                "parameters"
-              ],
-              "title": "Write",
-              "type": "object"
+              }
             },
             {
-              "additionalProperties": false,
               "description": "Revise an identified posted transaction against its journal revision.",
               "properties": {
                 "action": {
-                  "const": "revise",
-                  "type": "string"
-                },
-                "bindings": {
-                  "additionalProperties": {
-                    "$ref": "#/$defs/SourceAddress"
-                  },
-                  "description": "JSON Pointers within parameters mapped to owned VQL field references. The executor resolves these values before the command is validated; code never copies source values.",
-                  "title": "Bindings",
-                  "type": "object"
+                  "const": "revise"
                 },
                 "domain": {
-                  "const": "transaction",
-                  "type": "string"
-                },
-                "name": {
-                  "$ref": "#/$defs/Identifier",
-                  "default": "written"
+                  "const": "transaction"
                 },
                 "parameters": {
                   "additionalProperties": false,
                   "properties": {
                     "expected_journal_entry_id": {
                       "format": "uuid",
-                      "title": "Expected Journal Entry Id",
                       "type": "string"
                     },
                     "patch": {
@@ -7502,7 +7143,6 @@
                     },
                     "transaction_id": {
                       "format": "uuid",
-                      "title": "Transaction Id",
                       "type": "string"
                     }
                   },
@@ -7511,41 +7151,18 @@
                     "expected_journal_entry_id",
                     "patch"
                   ],
-                  "title": "TransactionChangeArguments",
                   "type": "object"
                 }
-              },
-              "required": [
-                "domain",
-                "action",
-                "parameters"
-              ],
-              "title": "Write",
-              "type": "object"
+              }
             },
             {
-              "additionalProperties": false,
               "description": "Manage account metadata and lifecycle. Opening balance is distinct from current balance.",
               "properties": {
                 "action": {
-                  "const": "change",
-                  "type": "string"
-                },
-                "bindings": {
-                  "additionalProperties": {
-                    "$ref": "#/$defs/SourceAddress"
-                  },
-                  "description": "JSON Pointers within parameters mapped to owned VQL field references. The executor resolves these values before the command is validated; code never copies source values.",
-                  "title": "Bindings",
-                  "type": "object"
+                  "const": "change"
                 },
                 "domain": {
-                  "const": "account",
-                  "type": "string"
-                },
-                "name": {
-                  "$ref": "#/$defs/Identifier",
-                  "default": "written"
+                  "const": "account"
                 },
                 "parameters": {
                   "discriminator": {
@@ -7566,41 +7183,18 @@
                     {
                       "$ref": "#/$defs/AccountDelete"
                     }
-                  ],
-                  "title": "AccountChange"
+                  ]
                 }
-              },
-              "required": [
-                "domain",
-                "action",
-                "parameters"
-              ],
-              "title": "Write",
-              "type": "object"
+              }
             },
             {
-              "additionalProperties": false,
               "description": "Reconcile current native account balances to dated targets.",
               "properties": {
                 "action": {
-                  "const": "reconcile",
-                  "type": "string"
-                },
-                "bindings": {
-                  "additionalProperties": {
-                    "$ref": "#/$defs/SourceAddress"
-                  },
-                  "description": "JSON Pointers within parameters mapped to owned VQL field references. The executor resolves these values before the command is validated; code never copies source values.",
-                  "title": "Bindings",
-                  "type": "object"
+                  "const": "reconcile"
                 },
                 "domain": {
-                  "const": "account",
-                  "type": "string"
-                },
-                "name": {
-                  "$ref": "#/$defs/Identifier",
-                  "default": "written"
+                  "const": "account"
                 },
                 "parameters": {
                   "additionalProperties": false,
@@ -7610,101 +7204,52 @@
                         "$ref": "#/$defs/AccountBalanceTarget"
                       },
                       "minItems": 1,
-                      "title": "Items",
                       "type": "array"
                     },
                     "memo": {
                       "default": "",
-                      "title": "Memo",
                       "type": "string"
                     }
                   },
                   "required": [
                     "items"
                   ],
-                  "title": "AccountReconcile",
                   "type": "object"
                 }
-              },
-              "required": [
-                "domain",
-                "action",
-                "parameters"
-              ],
-              "title": "Write",
-              "type": "object"
+              }
             },
             {
-              "additionalProperties": false,
               "description": "Apply the immutable history reconstruction preview while preserving current balances.",
               "properties": {
                 "action": {
-                  "const": "repair_history",
-                  "type": "string"
-                },
-                "bindings": {
-                  "additionalProperties": {
-                    "$ref": "#/$defs/SourceAddress"
-                  },
-                  "description": "JSON Pointers within parameters mapped to owned VQL field references. The executor resolves these values before the command is validated; code never copies source values.",
-                  "title": "Bindings",
-                  "type": "object"
+                  "const": "repair_history"
                 },
                 "domain": {
-                  "const": "ledger",
-                  "type": "string"
-                },
-                "name": {
-                  "$ref": "#/$defs/Identifier",
-                  "default": "written"
+                  "const": "ledger"
                 },
                 "parameters": {
                   "additionalProperties": false,
                   "properties": {
                     "preview_ref": {
                       "pattern": "^tr_[a-z0-9]+$",
-                      "title": "Preview Ref",
                       "type": "string"
                     }
                   },
                   "required": [
                     "preview_ref"
                   ],
-                  "title": "LedgerHistoryPreviewReference",
                   "type": "object"
                 }
-              },
-              "required": [
-                "domain",
-                "action",
-                "parameters"
-              ],
-              "title": "Write",
-              "type": "object"
+              }
             },
             {
-              "additionalProperties": false,
               "description": "Manage category definitions and lifecycle and preserve historical category ancestry.",
               "properties": {
                 "action": {
-                  "const": "change",
-                  "type": "string"
-                },
-                "bindings": {
-                  "additionalProperties": {
-                    "$ref": "#/$defs/SourceAddress"
-                  },
-                  "description": "JSON Pointers within parameters mapped to owned VQL field references. The executor resolves these values before the command is validated; code never copies source values.",
-                  "title": "Bindings",
-                  "type": "object"
+                  "const": "change"
                 },
                 "domain": {
-                  "const": "category",
-                  "type": "string"
-                },
-                "name": {
-                  "$ref": "#/$defs/Identifier",
-                  "default": "written"
+                  "const": "category"
                 },
                 "parameters": {
                   "additionalProperties": false,
@@ -7732,55 +7277,30 @@
                         ]
                       },
                       "minItems": 1,
-                      "title": "Changes",
                       "type": "array"
                     }
                   },
                   "required": [
                     "changes"
                   ],
-                  "title": "CategoryChanges",
                   "type": "object"
                 }
-              },
-              "required": [
-                "domain",
-                "action",
-                "parameters"
-              ],
-              "title": "Write",
-              "type": "object"
+              }
             },
             {
-              "additionalProperties": false,
               "description": "Pay an identified card statement from an asset funding account.",
               "properties": {
                 "action": {
-                  "const": "pay_statement",
-                  "type": "string"
-                },
-                "bindings": {
-                  "additionalProperties": {
-                    "$ref": "#/$defs/SourceAddress"
-                  },
-                  "description": "JSON Pointers within parameters mapped to owned VQL field references. The executor resolves these values before the command is validated; code never copies source values.",
-                  "title": "Bindings",
-                  "type": "object"
+                  "const": "pay_statement"
                 },
                 "domain": {
-                  "const": "payment",
-                  "type": "string"
-                },
-                "name": {
-                  "$ref": "#/$defs/Identifier",
-                  "default": "written"
+                  "const": "payment"
                 },
                 "parameters": {
                   "additionalProperties": false,
                   "description": "Read account.payment_options and pass its result_id as source_result_id.",
                   "properties": {
                     "account_id": {
-                      "title": "Account Id",
                       "type": "string"
                     },
                     "custom_amount": {
@@ -7797,11 +7317,9 @@
                           "type": "null"
                         }
                       ],
-                      "default": null,
-                      "title": "Custom Amount"
+                      "default": null
                     },
                     "funding_account_id": {
-                      "title": "Funding Account Id",
                       "type": "string"
                     },
                     "funding_amount": {
@@ -7818,12 +7336,10 @@
                           "type": "null"
                         }
                       ],
-                      "default": null,
-                      "title": "Funding Amount"
+                      "default": null
                     },
                     "memo": {
                       "default": "",
-                      "title": "Memo",
                       "type": "string"
                     },
                     "mode": {
@@ -7832,22 +7348,18 @@
                         "full",
                         "custom"
                       ],
-                      "title": "Mode",
                       "type": "string"
                     },
                     "payment_date": {
                       "format": "date",
-                      "title": "Payment Date",
                       "type": "string"
                     },
                     "source_result_id": {
                       "description": "result_id of the required VQL read; the server binds its original snapshot.",
                       "minLength": 1,
-                      "title": "Source Result Id",
                       "type": "string"
                     },
                     "statement_id": {
-                      "title": "Statement Id",
                       "type": "string"
                     }
                   },
@@ -7859,47 +7371,23 @@
                     "funding_account_id",
                     "payment_date"
                   ],
-                  "title": "PaymentStatement",
                   "type": "object"
                 }
-              },
-              "required": [
-                "domain",
-                "action",
-                "parameters"
-              ],
-              "title": "Write",
-              "type": "object"
+              }
             },
             {
-              "additionalProperties": false,
               "description": "Close, reopen or change carry-forward treatment of a card statement.",
               "properties": {
                 "action": {
-                  "const": "statement_control",
-                  "type": "string"
-                },
-                "bindings": {
-                  "additionalProperties": {
-                    "$ref": "#/$defs/SourceAddress"
-                  },
-                  "description": "JSON Pointers within parameters mapped to owned VQL field references. The executor resolves these values before the command is validated; code never copies source values.",
-                  "title": "Bindings",
-                  "type": "object"
+                  "const": "statement_control"
                 },
                 "domain": {
-                  "const": "payment",
-                  "type": "string"
-                },
-                "name": {
-                  "$ref": "#/$defs/Identifier",
-                  "default": "written"
+                  "const": "payment"
                 },
                 "parameters": {
                   "additionalProperties": false,
                   "properties": {
                     "account_id": {
-                      "title": "Account Id",
                       "type": "string"
                     },
                     "action": {
@@ -7909,7 +7397,6 @@
                         "disable_carry_forward",
                         "restore_carry_forward"
                       ],
-                      "title": "Action",
                       "type": "string"
                     },
                     "note": {
@@ -7921,11 +7408,9 @@
                           "type": "null"
                         }
                       ],
-                      "default": null,
-                      "title": "Note"
+                      "default": null
                     },
                     "statement_id": {
-                      "title": "Statement Id",
                       "type": "string"
                     }
                   },
@@ -7934,41 +7419,18 @@
                     "statement_id",
                     "action"
                   ],
-                  "title": "StatementControlArguments",
                   "type": "object"
                 }
-              },
-              "required": [
-                "domain",
-                "action",
-                "parameters"
-              ],
-              "title": "Write",
-              "type": "object"
+              }
             },
             {
-              "additionalProperties": false,
               "description": "Replace a complete monthly budget snapshot.",
               "properties": {
                 "action": {
-                  "const": "plan",
-                  "type": "string"
-                },
-                "bindings": {
-                  "additionalProperties": {
-                    "$ref": "#/$defs/SourceAddress"
-                  },
-                  "description": "JSON Pointers within parameters mapped to owned VQL field references. The executor resolves these values before the command is validated; code never copies source values.",
-                  "title": "Bindings",
-                  "type": "object"
+                  "const": "plan"
                 },
                 "domain": {
-                  "const": "budget",
-                  "type": "string"
-                },
-                "name": {
-                  "$ref": "#/$defs/Identifier",
-                  "default": "written"
+                  "const": "budget"
                 },
                 "parameters": {
                   "additionalProperties": false,
@@ -7976,7 +7438,6 @@
                   "properties": {
                     "memo": {
                       "default": "",
-                      "title": "Memo",
                       "type": "string"
                     },
                     "scenarios": {
@@ -7984,7 +7445,6 @@
                         "$ref": "#/$defs/BudgetScenario"
                       },
                       "minItems": 1,
-                      "title": "Scenarios",
                       "type": "array"
                     },
                     "scope": {
@@ -8001,13 +7461,11 @@
                         }
                       ],
                       "default": null,
-                      "description": "The user's chosen effective period. When omitted, the card asks the user to choose before execution.",
-                      "title": "Scope"
+                      "description": "The user's chosen effective period. When omitted, the card asks the user to choose before execution."
                     },
                     "source_result_id": {
                       "description": "result_id of the required VQL read; the server binds its original snapshot.",
                       "minLength": 1,
-                      "title": "Source Result Id",
                       "type": "string"
                     }
                   },
@@ -8015,48 +7473,24 @@
                     "source_result_id",
                     "scenarios"
                   ],
-                  "title": "BudgetPlan",
                   "type": "object"
                 }
-              },
-              "required": [
-                "domain",
-                "action",
-                "parameters"
-              ],
-              "title": "Write",
-              "type": "object"
+              }
             },
             {
-              "additionalProperties": false,
               "description": "Create, update or delete subscriptions. One update combines metadata, schedule and active state.",
               "properties": {
                 "action": {
-                  "const": "change",
-                  "type": "string"
-                },
-                "bindings": {
-                  "additionalProperties": {
-                    "$ref": "#/$defs/SourceAddress"
-                  },
-                  "description": "JSON Pointers within parameters mapped to owned VQL field references. The executor resolves these values before the command is validated; code never copies source values.",
-                  "title": "Bindings",
-                  "type": "object"
+                  "const": "change"
                 },
                 "domain": {
-                  "const": "subscription",
-                  "type": "string"
-                },
-                "name": {
-                  "$ref": "#/$defs/Identifier",
-                  "default": "written"
+                  "const": "subscription"
                 },
                 "parameters": {
                   "additionalProperties": false,
                   "properties": {
                     "as_of": {
                       "format": "date",
-                      "title": "As Of",
                       "type": "string"
                     },
                     "changes": {
@@ -8082,7 +7516,6 @@
                         ]
                       },
                       "minItems": 1,
-                      "title": "Changes",
                       "type": "array"
                     }
                   },
@@ -8090,49 +7523,38 @@
                     "as_of",
                     "changes"
                   ],
-                  "title": "SubscriptionChanges",
                   "type": "object"
                 }
-              },
-              "required": [
-                "domain",
-                "action",
-                "parameters"
-              ],
-              "title": "Write",
-              "type": "object"
+              }
             },
             {
-              "additionalProperties": false,
               "description": "Create contractual installment terms with explicit amount and fee bases.",
               "properties": {
                 "action": {
-                  "const": "create",
-                  "type": "string"
-                },
-                "bindings": {
-                  "additionalProperties": {
-                    "$ref": "#/$defs/SourceAddress"
-                  },
-                  "description": "JSON Pointers within parameters mapped to owned VQL field references. The executor resolves these values before the command is validated; code never copies source values.",
-                  "title": "Bindings",
-                  "type": "object"
+                  "const": "create"
                 },
                 "domain": {
-                  "const": "installment",
-                  "type": "string"
-                },
-                "name": {
-                  "$ref": "#/$defs/Identifier",
-                  "default": "written"
+                  "const": "installment"
                 },
                 "parameters": {
                   "additionalProperties": false,
-                  "description": "User intent; derived accounting fields are deliberately absent.",
+                  "description": "Preview the authoritative contract and schedule without writing.",
                   "properties": {
                     "account_id": {
-                      "title": "Account Id",
                       "type": "string"
+                    },
+                    "adjustment_date": {
+                      "anyOf": [
+                        {
+                          "format": "date",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Date the principal is converted out of the card balance; defaults to today's ledger business date, independently of the first due date."
                     },
                     "amount": {
                       "anyOf": [
@@ -8144,15 +7566,13 @@
                           "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                           "type": "string"
                         }
-                      ],
-                      "title": "Amount"
+                      ]
                     },
                     "amount_basis": {
                       "$ref": "#/$defs/InstallmentAmountBasis"
                     },
                     "auto_post": {
                       "default": false,
-                      "title": "Auto Post",
                       "type": "boolean"
                     },
                     "category_id": {
@@ -8164,23 +7584,19 @@
                           "type": "null"
                         }
                       ],
-                      "default": null,
-                      "title": "Category Id"
+                      "default": null
                     },
                     "currency": {
                       "maxLength": 3,
                       "minLength": 3,
-                      "title": "Currency",
                       "type": "string"
                     },
                     "exclude_from_budget": {
                       "default": false,
-                      "title": "Exclude From Budget",
                       "type": "boolean"
                     },
                     "exclude_from_ei": {
                       "default": false,
-                      "title": "Exclude From Ei",
                       "type": "boolean"
                     },
                     "fee_amount": {
@@ -8197,8 +7613,7 @@
                           "type": "null"
                         }
                       ],
-                      "default": null,
-                      "title": "Fee Amount"
+                      "default": null
                     },
                     "fee_basis": {
                       "$ref": "#/$defs/InstallmentFeeBasis",
@@ -8214,8 +7629,7 @@
                           "type": "null"
                         }
                       ],
-                      "default": null,
-                      "title": "First Payment Date"
+                      "default": null
                     },
                     "frequency": {
                       "enum": [
@@ -8223,23 +7637,19 @@
                         "monthly",
                         "yearly"
                       ],
-                      "title": "Frequency",
                       "type": "string"
                     },
                     "installments_paid": {
                       "default": 0,
                       "minimum": 0,
-                      "title": "Installments Paid",
                       "type": "integer"
                     },
                     "installments_total": {
-                      "title": "Installments Total",
                       "type": "integer"
                     },
                     "name": {
                       "maxLength": 255,
                       "minLength": 1,
-                      "title": "Name",
                       "type": "string"
                     },
                     "next_due_date": {
@@ -8252,8 +7662,7 @@
                           "type": "null"
                         }
                       ],
-                      "default": null,
-                      "title": "Next Due Date"
+                      "default": null
                     },
                     "notes": {
                       "anyOf": [
@@ -8264,8 +7673,7 @@
                           "type": "null"
                         }
                       ],
-                      "default": null,
-                      "title": "Notes"
+                      "default": null
                     },
                     "regular_payment_amount": {
                       "anyOf": [
@@ -8282,8 +7690,7 @@
                         }
                       ],
                       "default": null,
-                      "description": "Optional assertion, never an independent accounting input",
-                      "title": "Regular Payment Amount"
+                      "description": "Optional assertion, never an independent accounting input"
                     },
                     "source_transaction_id": {
                       "anyOf": [
@@ -8294,19 +7701,16 @@
                           "type": "null"
                         }
                       ],
-                      "default": null,
-                      "title": "Source Transaction Id"
+                      "default": null
                     },
                     "start_date": {
                       "format": "date",
-                      "title": "Start Date",
                       "type": "string"
                     },
                     "tags": {
                       "items": {
                         "type": "string"
                       },
-                      "title": "Tags",
                       "type": "array"
                     }
                   },
@@ -8320,41 +7724,18 @@
                     "start_date",
                     "account_id"
                   ],
-                  "title": "InstallmentTermsRequest",
                   "type": "object"
                 }
-              },
-              "required": [
-                "domain",
-                "action",
-                "parameters"
-              ],
-              "title": "Write",
-              "type": "object"
+              }
             },
             {
-              "additionalProperties": false,
               "description": "Create or revise a factor-based goal definition; funding is optional and separate.",
               "properties": {
                 "action": {
-                  "const": "define",
-                  "type": "string"
-                },
-                "bindings": {
-                  "additionalProperties": {
-                    "$ref": "#/$defs/SourceAddress"
-                  },
-                  "description": "JSON Pointers within parameters mapped to owned VQL field references. The executor resolves these values before the command is validated; code never copies source values.",
-                  "title": "Bindings",
-                  "type": "object"
+                  "const": "define"
                 },
                 "domain": {
-                  "const": "goal",
-                  "type": "string"
-                },
-                "name": {
-                  "$ref": "#/$defs/Identifier",
-                  "default": "written"
+                  "const": "goal"
                 },
                 "parameters": {
                   "description": "Action-discriminated Goal definition proposal arguments.",
@@ -8372,41 +7753,18 @@
                     {
                       "$ref": "#/$defs/GoalDefinitionReviseCommandParameters"
                     }
-                  ],
-                  "title": "GoalDefinitionCommandParameters"
+                  ]
                 }
-              },
-              "required": [
-                "domain",
-                "action",
-                "parameters"
-              ],
-              "title": "Write",
-              "type": "object"
+              }
             },
             {
-              "additionalProperties": false,
               "description": "Transition a goal lifecycle against its current operational state.",
               "properties": {
                 "action": {
-                  "const": "transition",
-                  "type": "string"
-                },
-                "bindings": {
-                  "additionalProperties": {
-                    "$ref": "#/$defs/SourceAddress"
-                  },
-                  "description": "JSON Pointers within parameters mapped to owned VQL field references. The executor resolves these values before the command is validated; code never copies source values.",
-                  "title": "Bindings",
-                  "type": "object"
+                  "const": "transition"
                 },
                 "domain": {
-                  "const": "goal",
-                  "type": "string"
-                },
-                "name": {
-                  "$ref": "#/$defs/Identifier",
-                  "default": "written"
+                  "const": "goal"
                 },
                 "parameters": {
                   "additionalProperties": false,
@@ -8414,7 +7772,6 @@
                     "goal_id": {
                       "maxLength": 128,
                       "minLength": 1,
-                      "title": "Goal Id",
                       "type": "string"
                     },
                     "memo": {
@@ -8428,8 +7785,7 @@
                         }
                       ],
                       "default": null,
-                      "description": "Optional short explanation shown on the proposal card.",
-                      "title": "Memo"
+                      "description": "Optional short explanation shown on the proposal card."
                     },
                     "reason": {
                       "anyOf": [
@@ -8441,8 +7797,7 @@
                           "type": "null"
                         }
                       ],
-                      "default": null,
-                      "title": "Reason"
+                      "default": null
                     },
                     "to_state": {
                       "enum": [
@@ -8450,7 +7805,6 @@
                         "paused",
                         "archived"
                       ],
-                      "title": "To State",
                       "type": "string"
                     }
                   },
@@ -8458,41 +7812,18 @@
                     "goal_id",
                     "to_state"
                   ],
-                  "title": "GoalLifecycleCommandParameters",
                   "type": "object"
                 }
-              },
-              "required": [
-                "domain",
-                "action",
-                "parameters"
-              ],
-              "title": "Write",
-              "type": "object"
+              }
             },
             {
-              "additionalProperties": false,
               "description": "Bind, rebind or unbind a goal funding plan.",
               "properties": {
                 "action": {
-                  "const": "funding",
-                  "type": "string"
-                },
-                "bindings": {
-                  "additionalProperties": {
-                    "$ref": "#/$defs/SourceAddress"
-                  },
-                  "description": "JSON Pointers within parameters mapped to owned VQL field references. The executor resolves these values before the command is validated; code never copies source values.",
-                  "title": "Bindings",
-                  "type": "object"
+                  "const": "funding"
                 },
                 "domain": {
-                  "const": "goal",
-                  "type": "string"
-                },
-                "name": {
-                  "$ref": "#/$defs/Identifier",
-                  "default": "written"
+                  "const": "goal"
                 },
                 "parameters": {
                   "description": "Action-and-mode-discriminated funding-binding proposal arguments.",
@@ -8512,41 +7843,18 @@
                     {
                       "$ref": "#/$defs/GoalFundingUnbindCommandParameters"
                     }
-                  ],
-                  "title": "GoalFundingBindingCommandParameters"
+                  ]
                 }
-              },
-              "required": [
-                "domain",
-                "action",
-                "parameters"
-              ],
-              "title": "Write",
-              "type": "object"
+              }
             },
             {
-              "additionalProperties": false,
               "description": "Contribute or release goal funds with explicit settlement terms.",
               "properties": {
                 "action": {
-                  "const": "transfer",
-                  "type": "string"
-                },
-                "bindings": {
-                  "additionalProperties": {
-                    "$ref": "#/$defs/SourceAddress"
-                  },
-                  "description": "JSON Pointers within parameters mapped to owned VQL field references. The executor resolves these values before the command is validated; code never copies source values.",
-                  "title": "Bindings",
-                  "type": "object"
+                  "const": "transfer"
                 },
                 "domain": {
-                  "const": "goal",
-                  "type": "string"
-                },
-                "name": {
-                  "$ref": "#/$defs/Identifier",
-                  "default": "written"
+                  "const": "goal"
                 },
                 "parameters": {
                   "description": "Action-and-fee-shape-discriminated Goal funds transfer arguments.",
@@ -8563,41 +7871,18 @@
                     {
                       "$ref": "#/$defs/GoalFundsReleaseWithFeeCommandParameters"
                     }
-                  ],
-                  "title": "GoalFundsTransferCommandParameters"
+                  ]
                 }
-              },
-              "required": [
-                "domain",
-                "action",
-                "parameters"
-              ],
-              "title": "Write",
-              "type": "object"
+              }
             },
             {
-              "additionalProperties": false,
               "description": "Archive a goal and return its funded balances through the domain action.",
               "properties": {
                 "action": {
-                  "const": "archive",
-                  "type": "string"
-                },
-                "bindings": {
-                  "additionalProperties": {
-                    "$ref": "#/$defs/SourceAddress"
-                  },
-                  "description": "JSON Pointers within parameters mapped to owned VQL field references. The executor resolves these values before the command is validated; code never copies source values.",
-                  "title": "Bindings",
-                  "type": "object"
+                  "const": "archive"
                 },
                 "domain": {
-                  "const": "goal",
-                  "type": "string"
-                },
-                "name": {
-                  "$ref": "#/$defs/Identifier",
-                  "default": "written"
+                  "const": "goal"
                 },
                 "parameters": {
                   "additionalProperties": false,
@@ -8607,13 +7892,11 @@
                         "$ref": "#/$defs/GoalArchiveFxOverrideArguments"
                       },
                       "description": "Source-id or original-account-id keyed FX settlements.",
-                      "title": "Fx Overrides",
                       "type": "object"
                     },
                     "goal_id": {
                       "maxLength": 128,
                       "minLength": 1,
-                      "title": "Goal Id",
                       "type": "string"
                     },
                     "memo": {
@@ -8627,33 +7910,49 @@
                         }
                       ],
                       "default": null,
-                      "description": "Optional short explanation shown on the proposal card.",
-                      "title": "Memo"
+                      "description": "Optional short explanation shown on the proposal card."
                     },
                     "replacement_account_ids": {
                       "additionalProperties": {
                         "type": "string"
                       },
                       "description": "Source-id to replacement real destination asset-account mapping.",
-                      "title": "Replacement Account Ids",
                       "type": "object"
                     }
                   },
                   "required": [
                     "goal_id"
                   ],
-                  "title": "GoalArchiveCommandParameters",
                   "type": "object"
                 }
-              },
-              "required": [
-                "domain",
-                "action",
-                "parameters"
-              ],
-              "title": "Write",
-              "type": "object"
+              }
             }
+          ],
+          "description": "One domain command; its rows form one transaction at the domain owner.",
+          "properties": {
+            "action": {
+              "type": "string"
+            },
+            "bindings": {
+              "additionalProperties": {
+                "$ref": "#/$defs/SourceAddress"
+              },
+              "description": "JSON Pointers within parameters mapped to owned VQL field references. The executor resolves these values before the command is validated; code never copies source values.",
+              "type": "object"
+            },
+            "domain": {
+              "type": "string"
+            },
+            "name": {
+              "$ref": "#/$defs/Identifier",
+              "default": "written"
+            },
+            "parameters": {}
+          },
+          "required": [
+            "domain",
+            "action",
+            "parameters"
           ],
           "type": "object"
         },

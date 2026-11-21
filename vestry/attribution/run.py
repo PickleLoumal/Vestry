@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from itertools import islice
 
 from vestry.attribution.contracts import (
     AttributionRunSnapshot,
@@ -30,6 +31,7 @@ from vestry.attribution.identity import (
     formula_record_id,
     source_record_id,
 )
+from vestry.attribution.publication import PublishedAttribution, RecordPrefix
 
 
 class EvidenceIdentityConflict(ValueError):
@@ -58,7 +60,8 @@ class AttributionRun:
         self._spans_by_id: dict[str, EvidenceSpan] = {}
         self._formulas_by_id: dict[str, FormulaRecord] = {}
         self._formula_id_by_output: dict[str, str] = {}
-        self._transaction_depth = 0
+        self._in_transaction = False
+        self._published_records: dict[str, list] = {}
 
     @classmethod
     def open(cls, *, run_id: str, session_id: str) -> AttributionRun:
@@ -69,28 +72,36 @@ class AttributionRun:
         """Restore the same run's owned identities without importing it again."""
         run = cls(run_id=snapshot.run_id, session_id=snapshot.session_id)
         run._by_id = {item.evidence_id: item for item in snapshot.evidence}
-        run._ordered_ids = list(run._by_id)
-        run._handle_by_id = {handle.evidence_id: handle for handle in snapshot.handles}
-        run._evidence_id_by_alias = {
-            handle.alias: handle.evidence_id for handle in snapshot.handles
-        }
+        handles = {handle.evidence_id: handle for handle in snapshot.handles}
+        run._handle_by_id = {key: handles[key] for key in run._by_id}
         run._sources_by_id = {source.source_id: source for source in snapshot.sources}
         run._spans_by_id = {span.span_id: span for span in snapshot.evidence_spans}
         run._formulas_by_id = {
             formula.formula_id: formula for formula in snapshot.formulas
         }
-        run._formula_id_by_output = {
-            formula.output_evidence_id: formula.formula_id
-            for formula in snapshot.formulas
-        }
-        for item in snapshot.evidence:
-            if source_identity := item.metadata.get("source_identity"):
-                run._evidence_by_source_identity[source_identity] = item.evidence_id
-            key = (item.origin_call_id, item.locator)
-            run._evidence_ids_by_call_locator.setdefault(key, []).append(
-                item.evidence_id
-            )
+        run._rebuild_indexes()
         return run
+
+    def _index_item(self, item: EvidenceItem) -> None:
+        if source_identity := item.metadata.get("source_identity"):
+            self._evidence_by_source_identity[source_identity] = item.evidence_id
+        self._evidence_ids_by_call_locator.setdefault(
+            (item.origin_call_id, item.locator), []
+        ).append(item.evidence_id)
+
+    def _rebuild_indexes(self) -> None:
+        self._ordered_ids = list(self._by_id)
+        self._formula_id_by_output = {
+            formula.output_evidence_id: formula.formula_id
+            for formula in self._formulas_by_id.values()
+        }
+        self._evidence_id_by_alias = {
+            handle.alias: handle.evidence_id for handle in self._handle_by_id.values()
+        }
+        self._evidence_by_source_identity.clear()
+        self._evidence_ids_by_call_locator.clear()
+        for item in self._by_id.values():
+            self._index_item(item)
 
     @property
     def run_id(self) -> str:
@@ -153,46 +164,30 @@ class AttributionRun:
     def transaction(self) -> Iterator[None]:
         """Rollback all run-local attribution state if an atomic operation fails."""
 
-        is_outermost = self._transaction_depth == 0
-        previous_state = (
-            (
-                dict(self._by_id),
-                dict(self._handle_by_id),
-                dict(self._evidence_id_by_alias),
-                {
-                    key: list(evidence_ids)
-                    for key, evidence_ids in self._evidence_ids_by_call_locator.items()
-                },
-                dict(self._evidence_by_source_identity),
-                list(self._ordered_ids),
-                dict(self._sources_by_id),
-                dict(self._spans_by_id),
-                dict(self._formulas_by_id),
-                dict(self._formula_id_by_output),
-            )
-            if is_outermost
-            else None
+        if self._in_transaction:
+            yield
+            return
+        # Each immutable record is appended in ordinal order.
+        # Save only the cursors. Rebuild indexes only when rolling back.
+        tables = (
+            self._by_id,
+            self._handle_by_id,
+            self._sources_by_id,
+            self._spans_by_id,
+            self._formulas_by_id,
         )
-        self._transaction_depth += 1
+        counts = tuple(map(len, tables))
+        self._in_transaction = True
         try:
             yield
-        except Exception:
-            if previous_state is not None:
-                (
-                    self._by_id,
-                    self._handle_by_id,
-                    self._evidence_id_by_alias,
-                    self._evidence_ids_by_call_locator,
-                    self._evidence_by_source_identity,
-                    self._ordered_ids,
-                    self._sources_by_id,
-                    self._spans_by_id,
-                    self._formulas_by_id,
-                    self._formula_id_by_output,
-                ) = previous_state
+        except BaseException:
+            for table, count in zip(tables, counts, strict=True):
+                while len(table) > count:
+                    table.popitem()
+            self._rebuild_indexes()
             raise
         finally:
-            self._transaction_depth -= 1
+            self._in_transaction = False
 
     def ingest_tool_result(
         self,
@@ -499,8 +494,6 @@ class AttributionRun:
                 ),
             )
         self._by_id[candidate.evidence_id] = candidate
-        if source_identity := candidate.metadata.get("source_identity"):
-            self._evidence_by_source_identity[source_identity] = candidate.evidence_id
         self._ordered_ids.append(candidate.evidence_id)
         handle = EvidenceHandle.create(
             ordinal=len(self._ordered_ids),
@@ -509,10 +502,7 @@ class AttributionRun:
         )
         self._handle_by_id[candidate.evidence_id] = handle
         self._evidence_id_by_alias[handle.alias] = candidate.evidence_id
-        locator_key = (candidate.origin_call_id, candidate.locator)
-        self._evidence_ids_by_call_locator.setdefault(locator_key, []).append(
-            candidate.evidence_id
-        )
+        self._index_item(candidate)
         return source_fields, source_id
 
     def _bind_derivation(self, *, output_id: str, draft: EvidenceDraft) -> None:
@@ -657,10 +647,7 @@ class AttributionRun:
                 )
                 self._handle_by_id[evidence_id] = handle
                 self._evidence_id_by_alias[handle.alias] = evidence_id
-                locator_key = (item.origin_call_id, item.locator)
-                self._evidence_ids_by_call_locator.setdefault(locator_key, []).append(
-                    evidence_id
-                )
+                self._index_item(item)
 
         for output_id in import_ids:
             formula = graph.formulas.get(output_id)
@@ -686,6 +673,33 @@ class AttributionRun:
             self._formula_id_by_output[output_id] = formula.formula_id
 
         return tuple(self._handle_by_id[evidence_id] for evidence_id in requested_ids)
+
+    def publish_records(self) -> PublishedAttribution:
+        """Publish a stable prefix, copying only newly committed ordinals."""
+
+        if self._in_transaction:
+            raise RuntimeError(
+                "Evidence can only be published after its transaction commits"
+            )
+
+        def publish(kind, records):
+            published = self._published_records.setdefault(kind, [])
+            count = len(records) - len(published)
+            if count:
+                published.extend(
+                    reversed(list(islice(reversed(records.values()), count)))
+                )
+            return RecordPrefix(published, range(len(published)))
+
+        return PublishedAttribution(
+            self._run_id,
+            self._session_id,
+            sources=publish("sources", self._sources_by_id),
+            evidence=publish("evidence", self._by_id),
+            evidence_spans=publish("evidence_spans", self._spans_by_id),
+            handles=publish("handles", self._handle_by_id),
+            formulas=publish("formulas", self._formulas_by_id),
+        )
 
     def freeze(self) -> AttributionRunSnapshot:
         return AttributionRunSnapshot.from_records(

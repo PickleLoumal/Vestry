@@ -110,7 +110,7 @@ vi.mock('../ChatPageSummary', () => ({
 }))
 
 const controllerMocks = vi.hoisted(() => ({
-  handleSend: vi.fn(async () => undefined),
+  handleSend: vi.fn(async () => true),
   consume: vi.fn(async () => undefined),
 }))
 const suggestion = {
@@ -276,6 +276,19 @@ describe('ChatPage empty state composer', () => {
       files: [],
     })
     await waitFor(() => expect(controllerMocks.consume).toHaveBeenCalledWith(suggestion))
+  })
+
+  it('retains the selected suggestion after failed admission so a retry can consume it', async () => {
+    controllerMocks.handleSend.mockResolvedValueOnce(false)
+    controllerMocks.consume.mockClear()
+    render(<ChatPage />)
+    fireEvent.pointerDown(screen.getByLabelText('chat-input'), { button: 0 })
+    fireEvent.click(screen.getByText(suggestion.title))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'send' })) })
+    expect(controllerMocks.consume).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('chat-input')).toHaveValue(suggestion.prompt)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'send' })) })
+    expect(controllerMocks.consume).toHaveBeenCalledWith(suggestion)
   })
 
   it('sends an edited prompt without marking the original recommendation used', async () => {

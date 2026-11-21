@@ -9,9 +9,9 @@ from vestry.attribution.contracts import (
     AttributedAnswer,
     AttributionGraphSnapshot,
     CanonicalQuantity,
+    DecimalExpressionFormulaRecord,
     EvidenceDraft,
     EvidenceValueInline,
-    DecimalExpressionFormulaRecord,
 )
 from vestry.attribution.run import AttributionRun
 
@@ -112,7 +112,7 @@ def _replace_graph(
     )
 
 
-def test_guardian_counts_value_mentions_and_sentence_citation_groups() -> None:
+def test_guardian_counts_value_mentions_without_redundant_sentence_citations() -> None:
     answer, aliases = _compile(_draft())
     annotation = value_anchor(aliases[0], answer.attribution.evidence[0].display_value)
     answer, _ = _compile(
@@ -124,7 +124,7 @@ def test_guardian_counts_value_mentions_and_sentence_citation_groups() -> None:
 
     assert report.is_valid is True
     assert report.checked_mention_count == 2
-    assert report.checked_citation_group_count == 2
+    assert report.checked_citation_group_count == 0
     assert report.checked_claim_count == 2
     assert report.checked_formula_count == 0
     assert [issue for issue in report.issues if issue.severity == "error"] == []

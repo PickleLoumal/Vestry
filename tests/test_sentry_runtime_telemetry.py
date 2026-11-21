@@ -134,8 +134,8 @@ async def test_runtime_tool_issues_logs_and_spans_keep_concurrent_identity(
     assert SECRET in serialized
     # Failed invocations retain inputs; successful bodies stay in proof stores.
     assert PAYLOAD in serialized
-    assert 'argument_keys' in serialized
-    assert 'result_keys' in serialized
+    assert "argument_keys" in serialized
+    assert "result_keys" in serialized
     events = [payload for kind, payload in items if kind == "event"]
     transactions = [payload for kind, payload in items if kind == "transaction"]
     logs = [
@@ -443,13 +443,143 @@ async def test_native_search_failure_and_provider_usage_real_sdk(
         )
         assert attributes(failed_attempt)["retry_attempt"] == 1
         assert attributes(provider)["retry_attempt"] == 2
-        retry_event = next(
+        assert not any(
             event
             for event in errors
             if event.get("tags", {}).get("log_event") == "responses_provider_retry"
         )
-        assert retry_event["level"] == "warning"
-        assert retry_event["exception"]["values"][-1]["type"] == "ConnectError"
+        # Recovered attempts remain traceable without opening a failure issue.
+        retry_breadcrumbs = [
+            crumb
+            for event in errors
+            for crumb in event.get("breadcrumbs", {}).get("values", [])
+            if "responses_provider_retry" in str(crumb)
+        ]
+        assert retry_breadcrumbs
+        assert all(crumb["level"] == "info" for crumb in retry_breadcrumbs)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("exhausted", [False, True])
+async def test_provider_retry_issue_belongs_to_terminal_run_owner(
+    monkeypatch, exhausted
+):
+    from tests.support.responses import assistant_message_events
+    from vestry.infrastructure.clients.openai_responses import OpenAIResponseError
+    from vestry.infrastructure.clients.responses_types import ResponseCompleted
+    from vestry.runtime.loop.model_loop import ModelToolLoop, ProviderRetryPolicy
+
+    envelopes = []
+
+    class MemoryTransport(Transport):
+        def capture_envelope(self, envelope):
+            envelopes.append(envelope)
+
+    monkeypatch.setattr(
+        "vestry.infrastructure.telemetry_consent.crash_reports_enabled", lambda: True
+    )
+    for module in ("vestry.runtime.loop.model_loop", "vestry.runtime.loop.engine"):
+        logger = logging.getLogger(module)
+        logger.setLevel(logging.INFO)
+        monkeypatch.setattr(
+            module + ".logger",
+            structlog.wrap_logger(logger, processors=[_wrap_for_formatter]),
+        )
+
+    class Client:
+        attempts = 0
+
+        async def create(self, **_kwargs):
+            self.attempts += 1
+            fail = exhausted or self.attempts == 1
+
+            async def stream():
+                if fail:
+                    raise OpenAIResponseError(
+                        "stream_interrupted", provider="openai", retryable=True
+                    )
+                for event in assistant_message_events("Recovered."):
+                    yield event
+                yield ResponseCompleted(response_id="recovered", usage={})
+
+            return stream()
+
+    client = Client()
+    run, agent = _loop("retry-terminal-owner")
+
+    async def sample_then_answer(context):
+        async for _event in ModelToolLoop(
+            client=client,
+            provider_retry_policy=ProviderRetryPolicy(
+                max_attempts=2, base_delay_seconds=0, max_delay_seconds=0
+            ),
+        ).run(
+            model="synthetic",
+            input=[{"role": "user", "content": "Hello"}],
+            metadata={"run_id": context.request.run_id, "provider": "openai"},
+        ):
+            pass
+        return await agent(context)
+
+    run._services = replace(run._services, agent=sample_then_answer)
+    with sentry_sdk.init(
+        dsn="https://public@example.com/1",
+        transport=MemoryTransport,
+        default_integrations=False,
+        integrations=[
+            LoggingIntegration(event_level=logging.WARNING, sentry_logs_level=None)
+        ],
+        traces_sampler=sample_runtime_trace,
+        before_send=enrich_sentry_event,
+        before_send_transaction=enrich_sentry_event,
+        include_local_variables=False,
+        send_client_reports=False,
+    ):
+        outcome = await run.invoke(
+            TurnRequest(
+                run_id="retry-terminal-owner",
+                session_id="session-1",
+                query="Hello",
+                provider="glm",
+            )
+        )
+        sentry_sdk.flush()
+
+    items = [
+        (item.headers["type"], item.payload.json)
+        for envelope in envelopes
+        for item in envelope.items
+    ]
+    errors = [payload for kind, payload in items if kind == "event"]
+    assert client.attempts == 2
+    assert outcome.status.value == ("failed" if exhausted else "completed")
+    assert len(errors) == int(exhausted)
+    if exhausted:
+        assert errors[0]["tags"]["log_event"] == "vestry_loop_failed"
+        assert errors[0]["level"] == "error"
+        assert errors[0]["exception"]["values"][-1]["type"] == "OpenAIResponseError"
+        assert any(
+            "responses_provider_retry" in str(crumb)
+            for crumb in errors[0]["breadcrumbs"]["values"]
+        )
+    spans = [
+        span
+        for kind, payload in items
+        if kind == "transaction"
+        for span in payload.get("spans", [])
+    ]
+    spans += [
+        span for kind, payload in items if kind == "span" for span in payload["items"]
+    ]
+
+    def attributes(span):
+        return span.get("data") or {
+            key: value["value"] for key, value in span.get("attributes", {}).items()
+        }
+
+    attempts = [span for span in spans if "retry_attempt" in attributes(span)]
+    assert len(attempts) == 2
+    assert attributes(attempts[0])["error.type"] == "OpenAIResponseError"
 
 
 @pytest.mark.asyncio

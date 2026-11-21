@@ -2,21 +2,20 @@
 name: goal-builder
 display_name: Goal builder
 domain: personal_finance
-version: "12"
+version: "13"
 priority: 96
-description: "Builds and changes factor-only, funding-only, or combined factor-and-funding Vestry Goals from plain language using the canonical Goal contract, real ledger observations, and approval-gated proposals."
+description: "Builds and changes factor-only, funding-only, or combined factor-and-funding Vestry Goals from plain language using the canonical Goal contract, real ledger observations and the selected ledger command."
 when_to_use: "Use for creating or revising a Goal definition, changing Goal lifecycle, binding or funding a Goal account, contributing/releasing Goal funds, or archiving a Goal."
 allowed_tools:
   - Skill
   - analysis_exec
   - ask_user_question
   - market_fx_rates
-  - vql_propose
 ---
 
 # Goal builder
 
-Create or change a Goal through the canonical tools and approval cards.
+Use the VQL Goal commands to create or change a Goal.
 
 ## Choose the method
 
@@ -37,9 +36,7 @@ Read `vql` relation `goal.definitions` before changing an existing Goal and
 Choose other reads for missing evidence. Select factors from their catalog
 meaning and relevance to the requested Goal. Ask only for missing decisions that materially change the plan
 or command.
-For creation or a definition revision, load `vql_propose` with
-`tool_search(exact="vql_propose")` if its native schema is not already present,
-then call it directly with `domain="goal"` and `action="define"`.
+Use `goal.define` for creation or a definition revision.
 
 ## Choose useful monitoring
 
@@ -64,15 +61,11 @@ Save an agreed monthly plan in `funding_plan.start_date`, `target_date` and
 the plan; actual transfers use the funding workflow.
 
 When the user has selected an account while creating a Goal, include
-`funding_binding` on the create proposal, with the resolved account id and explicit
-`include_account_balance` choice. One approval creates the Goal and binds this
-account atomically. Show the chosen account and balance-inclusion basis on this
-same card. Creation establishes the binding; contributions use the transfer
-workflow.
+`funding_binding` in the create command, with the resolved account ID and explicit
+`include_account_balance` choice. Creation binds the account atomically.
+Explain the selected account and balance-inclusion basis. Contributions use
+`goal.transfer`.
 
 For an existing Goal, an explicit bind request plus one resolved account is
-complete intent. Propose binding directly. Read `workflow.md` for rebind, funds transfer or archive operations.
-
-Explain material financial reasoning before the proposal. Include each returned
-`[proposal:<group_id>]` token once as its own paragraph, followed by a brief status
-based on the tool result.
+complete intent. Use `goal.funding`. Read `workflow.md` for rebind, funds
+transfer or archive operations. Report the command's returned status.

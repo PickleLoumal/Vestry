@@ -2,15 +2,17 @@ from __future__ import annotations
 
 from functools import partial
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from tests.support.vql_commands import command_harness, patch_command_dependency
 from vestry.application.services.ledger_commands import support as command_support
 from vestry.application.services.proposals import ProposalService
 from vestry.application.services.proposals_store import InMemoryProposalStore
+from vestry.orchestrator.tool_contract import ToolInputContractError
 
 ACCOUNT = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 CATEGORY = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
@@ -60,6 +62,8 @@ def runtime(monkeypatch):
     state.service = ProposalService(
         store=InMemoryProposalStore(), executors={"create_transaction": state.writer}
     )
+    state.create_group = AsyncMock(wraps=state.service.create_group)
+    monkeypatch.setattr(state.service, "create_group", state.create_group)
     _, handlers = command_harness(
         state.service, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
     )
@@ -121,22 +125,142 @@ async def test_adjustment_rows_preserves_semantics_without_posting(runtime):
         {"date": "not-a-date"},
         {"description": ""},
         {"idempotency_key": "injected-key"},
+        {"entry_kind": "purchase"},
+        {"fx_rate_source": "injected-source"},
+        {"fx_gain_loss_amount": "10"},
+        {"fx_gain_loss_currency": "HKD"},
+        {"journal_entry_id": "injected-journal"},
+        {"reference_fx_rate": "1"},
+        {"reference_fx_rate_source": "injected-source"},
+        {"source_id": "injected-source"},
+        {"source_type": "goal"},
         {"unknown": True},
     ],
 )
 async def test_invalid_last_row_does_not_publish_partial_batch(runtime, changes):
     items = [row() for _ in range(1000)] + [row(**changes)]
-    expected = "Row 1001" if "idempotency_key" in changes else r"rows\.1000"
-    with pytest.raises(ValueError, match=expected):
+    with pytest.raises(ToolInputContractError) as rejected:
         await runtime.propose({"rows": items}, session_id="chat", actor="actor")
+    assert rejected.value.cause.errors()[0]["loc"][:2] == ("rows", 1000)
+    runtime.repo.get_account_identities.assert_not_awaited()
+    runtime.repo.get_categories.assert_not_awaited()
+    runtime.create_group.assert_not_awaited()
     runtime.writer.assert_not_awaited()
 
 
+@pytest.mark.parametrize("field", ["idempotency_key", "entry_kind", "fx_rate_source"])
+def test_published_proposal_schema_separates_direct_write_metadata(runtime, field):
+    from vestry.application.services.ledger_commands.contracts import TransactionInsert
+    from vestry.orchestrator.tools.vql import make_vql_proposal_tool
+    from vestry.presentation.schemas.transactions import TransactionCreateRequest
+
+    tool = make_vql_proposal_tool(
+        CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER, runtime.service
+    )
+    request = {
+        "domain": "transaction",
+        "action": "insert",
+        "parameters": {"rows": [row()]},
+    }
+    validator = Draft202012Validator(tool.input_schema)
+    validator.validate(request)
+    request["parameters"]["rows"][0][field] = "synthetic-value"
+    assert not validator.is_valid(request)
+    for value in (None, "synthetic-value"):
+        direct = TransactionInsert.model_validate({"rows": [row(**{field: value})]})
+        assert getattr(direct.rows[0], field) == value
+        rest_input = row(**{field: value})
+        rest_input.pop("sources")
+        rest = TransactionCreateRequest.model_validate(rest_input)
+        assert getattr(rest, field) == value
+
+
+@pytest.mark.parametrize("field", ["idempotency_key", "entry_kind", "fx_rate_source"])
+@pytest.mark.parametrize("value", [None, "synthetic-private-value"])
+async def test_scheduler_rejects_internal_fields_before_handler_and_allows_repair(
+    runtime, monkeypatch, field, value
+):
+    from vestry.attribution.run import AttributionRun
+    from vestry.orchestrator import tool_scheduler
+    from vestry.orchestrator.tool_policy import PermissionDecision
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+    from vestry.orchestrator.tools.vql import make_vql_proposal_tool
+
+    tool = make_vql_proposal_tool(
+        CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER, runtime.service
+    )
+    handlers = build_runtime_tool_handlers(
+        custom_tool_handlers={tool.name: tool.handler},
+        tool_defs=(tool,),
+        attribution_run=AttributionRun.open(run_id="run-9q", session_id="chat"),
+        intent_actor_id="actor",
+    )
+    log = Mock()
+    monkeypatch.setattr(tool_scheduler, "logger", log)
+    call = tool_scheduler.BufferedToolCall(
+        index=0,
+        call_id="invalid-proposal",
+        wire_tool_name=tool.name,
+        effective_tool_name=tool.name,
+        tool_ref=tool.tool_ref,
+        arguments={
+            "domain": "transaction",
+            "action": "insert",
+            "parameters": {"rows": [row(**{field: value})]},
+        },
+        tool_def=tool,
+        handler=handlers[tool.name],
+        permission=PermissionDecision.allow(),
+    )
+    result = await tool_scheduler.ToolSchedulerV2(
+        tool_runtime_state=ToolRuntimeState()
+    ).execute_turn((call,), session_id="chat")
+    event = next(
+        e for e in result.events if isinstance(e, tool_scheduler.SchedulerToolResult)
+    )
+    outcome = event.outcome
+    assert outcome.kind.value == "input_rejected"
+    assert outcome.execution_state.value == "not_started"
+    assert outcome.side_effect_state.value == "none"
+    assert outcome.response_action.value == "repair_call"
+    assert outcome.details["validation_path"] == f"$.parameters.rows[0].{field}"
+    assert outcome.details["validation_keyword"] == "extra_forbidden"
+    assert "synthetic-private-value" not in str(event.output)
+    log.error.assert_not_called()
+    completed = [
+        c for c in log.info.call_args_list if c.args[0] == "tool_invocation_completed"
+    ]
+    assert len(completed) == 1
+    assert completed[0].kwargs["stage"] == "input_validation"
+    runtime.repo.get_account_identities.assert_not_awaited()
+    runtime.create_group.assert_not_awaited()
+    runtime.writer.assert_not_awaited()
+
+    repaired = await runtime.propose(
+        {"rows": [row(sources=[])]}, session_id="chat", actor="actor"
+    )
+    group = repaired["proposal_group"]
+    payload = group["items"][0]["current_revision"]["payload"]
+    assert payload["idempotency_key"].startswith("proposal:transaction:")
+    for _ in range(2):
+        await runtime.service.approve_all(
+            group["group_id"], actor="actor", expected_version=group["version"]
+        )
+    runtime.writer.assert_awaited_once()
+    assert (
+        runtime.writer.call_args.args[0]["idempotency_key"]
+        == payload["idempotency_key"]
+    )
+
+
 async def test_explicit_input_contract_and_uncapped_rows(runtime):
-    with pytest.raises(ValueError, match="Extra inputs"):
+    with pytest.raises(ToolInputContractError) as rejected:
         await runtime.propose(
             {"rows": [row()], "items_artifact": {}}, session_id="chat", actor="actor"
         )
+    assert rejected.value.cause.errors()[0]["type"] == "extra_forbidden"
+    assert rejected.value.cause.errors()[0]["loc"] == ("items_artifact",)
     items = [row(description=f"row-{i}") for i in range(10001)]
     result = await runtime.propose({"rows": items}, session_id="chat", actor="actor")
     assert len(result["proposal_group"]["items"]) == 10001

@@ -17,6 +17,7 @@ from vestry.application.services.session_history import RuntimeSessionHistoryBac
 from vestry.infrastructure.sentry_event_policy import SentryEventPolicy, before_send
 from vestry.logging import _wrap_for_formatter
 from vestry.presentation.routers.agents import _bootstrap_ws_send_loop
+from vestry.runtime.chat_turn_control import ChatReplaySnapshot
 
 
 @pytest.mark.asyncio
@@ -66,7 +67,7 @@ async def test_repeated_bootstrap_reports_one_original_failure(monkeypatch, tmp_
     history = RuntimeSessionHistoryBackend(SimpleNamespace(retrieve_turn_sidecars=read))
     actor = SimpleNamespace(
         replay_snapshot=AsyncMock(
-            return_value=SimpleNamespace(
+            return_value=ChatReplaySnapshot(
                 through_sequence=0, visible_turn_ids=("run-1",), active_turn_id=None
             )
         ),
@@ -169,6 +170,31 @@ def test_alternating_failures_persistence_release_and_recovery(tmp_path):
     assert second.accept(event("A"), {})
     first.close()
     second.close()
+
+
+def test_bootstrap_outages_are_independent_per_session_and_recovery(tmp_path):
+    path = tmp_path / "reports.sqlite3"
+    first = SentryEventPolicy(path)
+    second = SentryEventPolicy(path)
+
+    def bootstrap(session_id):
+        value = event("Database unavailable")
+        value["tags"] = {
+            "session_id": session_id,
+            "error_code": "ws_session_bootstrap_failed",
+        }
+        return value
+
+    try:
+        assert first.accept(bootstrap("session-a"), {})
+        assert second.accept(bootstrap("session-b"), {})
+        assert not first.accept(bootstrap("session-b"), {})
+        second.recovered("ws_session_bootstrap_failed", "session-a")
+        assert not first.accept(bootstrap("session-b"), {})
+        assert first.accept(bootstrap("session-a"), {})
+    finally:
+        first.close()
+        second.close()
 
 
 def _claim_in_process(path):

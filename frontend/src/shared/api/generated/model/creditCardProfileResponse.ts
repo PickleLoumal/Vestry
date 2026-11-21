@@ -41,7 +41,7 @@ export interface CreditCardProfileResponse {
   next_statement_previous_balance?: number | null
   next_statement_payments_credits?: number | null
   next_statement_balance?: number | null
-  next_statement_paid_amount?: number | null
+  next_statement_settled_amount?: number | null
   next_statement_excluded_carry_amount?: number | null
   next_statement_balance_correction_amount?: number | null
   /** Statement closing date for the open cycle */

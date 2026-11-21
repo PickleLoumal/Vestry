@@ -411,10 +411,10 @@ export function AppGlobalSearch({
                     ? 'Searching…'
                     : 'No results found.'}
               </CommandEmpty>
-              {searchQuery.data?.unavailable_entities.includes('memory') && (
-                <p role="status" className="px-0 py-2 text-[12px] text-subtle">
+              {searchQuery.data?.unavailable_entities?.includes('memory') && (
+                <output className="block px-0 py-2 text-[12px] text-subtle">
                   Memory search is unavailable.
-                </p>
+                </output>
               )}
               {groups.map((group) => {
                 const presentation = ENTITY_PRESENTATION.get(group.entity)

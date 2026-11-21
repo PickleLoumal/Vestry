@@ -17,7 +17,7 @@ from vestry.infrastructure.ai_usage import (
 )
 from vestry.infrastructure.clients.inference_transport import (
     inference_http_client,
-    inference_unavailable_message,
+    inference_unavailable_error,
 )
 from vestry.infrastructure.clients.responses_types import (
     AssistantMessagePhase,
@@ -185,8 +185,8 @@ class XAIResponsesClient:
 
     def _require_enabled(self) -> None:
         if not self.enabled:
-            raise RuntimeError(
-                inference_unavailable_message(
+            raise inference_unavailable_error(
+                RuntimeError(
                     "xAI Responses API not configured. "
                     "Set XAI_API_KEY or GROK_API_KEY in config/.env.local"
                 )

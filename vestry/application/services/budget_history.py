@@ -30,7 +30,7 @@ def budget_history_relation(provider):
             start_bound=start,
             end_bound=end,
             tx_type="expense",
-            respect_ei_exclusion=True,
+            respect_budget_exclusion=True,
         )
         categories = select(
             cast(CategoryModel.id, String).label("category_id"),
@@ -49,7 +49,7 @@ def budget_history_relation(provider):
             "start_date": start.isoformat(),
             "end_date": end.isoformat(),
             "transaction_types": ["expense"],
-            "respect_ei_exclusion": True,
+            "respect_budget_exclusion": True,
         }
 
         def capture(records):
@@ -114,7 +114,7 @@ def budget_history_relation(provider):
             "source_posting_count",
         ),
         meaning="Recorded expense cash flow by historical root category and complete "
-        "calendar month, excluding the current partial month and income/expense "
+        "calendar month, excluding the current partial month and budget "
         "exclusions. Dated FX converts each posting to reporting currency. Zero is "
         "recorded activity, not confirmed bookkeeping completeness. Posting month "
         "does not establish consumption period. Labels use the current registry, "

@@ -158,6 +158,8 @@ def upgrade_persisted_answer_payload(payload: dict[str, Any]) -> dict[str, Any]:
 
 def upgrade_persisted_frontier_event(payload: dict[str, Any]) -> dict[str, Any]:
     """Remove retired delivery digests and normalize legacy source names."""
+    if "frontier" in payload:
+        return payload
     updated = {key: value for key, value in payload.items() if key != "snapshot_hash"}
     added = []
     for entry in payload["added"]:

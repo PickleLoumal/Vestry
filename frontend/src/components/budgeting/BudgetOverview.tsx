@@ -16,11 +16,7 @@ export function BudgetOverview({
 }) {
   return (
     <BudgetOverviewPanels className={className}>
-      <BudgetUtilizationHistory
-        timezone={plan.timezone}
-        selectedMonth={plan.month}
-        onSelectMonth={onSelectMonth}
-      />
+      <BudgetUtilizationHistory selectedMonth={plan.month} onSelectMonth={onSelectMonth} />
       <MonthlyPaceCard plan={plan} insight={<BudgetInsight plan={plan} />} />
     </BudgetOverviewPanels>
   )

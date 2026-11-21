@@ -360,7 +360,7 @@ async def test_organization_returns_accepted_and_shutdown_cancels_owned_work(
         finally:
             stopped.set()
 
-    monkeypatch.setattr(service, "organize", organize)
+    monkeypatch.setattr(service, "_organize", organize)
     monkeypatch.setattr(providers, "get_memories", lambda: service)
     app = FastAPI()
     app.include_router(router)
@@ -416,9 +416,9 @@ async def test_organization_startup_failure_does_not_leave_waiting(
     async def unavailable(*_args, **_kwargs):
         raise RuntimeError("Runtime unavailable before the lease was claimed")
 
-    monkeypatch.setattr(service, "organize", unavailable)
-    organization = service.schedule_consolidation("alice")
-    task = service._tasks[("alice", "knowledge-organization")]
+    monkeypatch.setattr(service, "_organize", unavailable)
+    task = service.start_organization("alice")
+    organization = service.organization("alice")
     with pytest.raises(RuntimeError, match="Runtime unavailable"):
         await task
     assert organization.stage == "failed"

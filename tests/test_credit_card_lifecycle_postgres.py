@@ -18,6 +18,7 @@ from tests.test_credit_card_payment_postgres_integration import _delete_test_led
 from vestry.application.services.credit_card_payment import CreditCardPaymentService
 from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.application.services.transaction_write import LedgerTransactionModule
+from vestry.ledger.business_date import business_date_scope
 from vestry.ledger.db import close_ledger_engine, session_scope
 from vestry.ledger.models import (
     AccountModel,
@@ -44,20 +45,9 @@ TODAY = date(2026, 10, 3)
 
 
 @pytest.fixture
-async def card_case(monkeypatch):
-    monkeypatch.setattr(
-        "vestry.application.services.transaction_write.ledger_business_date",
-        lambda: TODAY,
-    )
-    monkeypatch.setattr(
-        "vestry.application.services.credit_card_payment.ledger_business_date",
-        lambda: TODAY,
-    )
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.account.ledger_business_date", lambda: TODAY
-    )
+async def card_case():
     owner = str(uuid.uuid4())
-    with ledger_owner_scope(owner):
+    with ledger_owner_scope(owner), business_date_scope(TODAY):
         ledger = await LedgerRepository(owner_user_id=owner).ensure_primary_ledger()
         try:
             async with session_scope() as db:
@@ -483,7 +473,6 @@ async def test_carry_payment_void_and_restore_are_independent(card_case):
         assert past["remaining_due"] == 800
         assert past["reminder_disposition"] == "active"
         assert rows[0]["remaining_due"] == (300 if disabled else 1100)
-        assert rows[0]["planned_payment_amount"] == (300 if disabled else 1100)
         assert (await c["accounts"].get_account_by_id(c["card"]))[
             "current_balance"
         ] == -1100

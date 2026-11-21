@@ -25,6 +25,7 @@ from vestry.presentation.schemas.accounts import (
 from vestry.presentation.schemas.budgets import BudgetPlanAmounts, BudgetPlanSaveRequest
 from vestry.presentation.schemas.categories import CategoryCreateRequest
 from vestry.presentation.schemas.transactions import (
+    TransactionCreateFields,
     TransactionCreateRequest,
     TransactionUpdateRequest,
 )
@@ -46,7 +47,7 @@ class LedgerHistoryRepair(CommandParameters):
         return self
 
 
-class TransactionWriteRow(TransactionCreateRequest):
+class TransactionWriteRow(TransactionCreateFields):
     sources: list[TransactionSource] = Field(
         default_factory=list,
         description=(
@@ -67,7 +68,12 @@ class TransactionRows(CommandParameters):
     rows: list[TransactionWriteRow] = Field(min_length=1)
 
 
-class TransactionInsert(TransactionRows):
+class TransactionInsertRow(TransactionCreateRequest, TransactionWriteRow):
+    """Direct writes own retry and settlement metadata; proposals derive it."""
+
+
+class TransactionInsert(CommandParameters):
+    rows: list[TransactionInsertRow] = Field(min_length=1)
     ledger_id: str | None = None
 
 

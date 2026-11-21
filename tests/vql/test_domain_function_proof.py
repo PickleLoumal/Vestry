@@ -16,9 +16,10 @@ from vestry.attribution.posthoc_verification import verify_answer_snapshot
 from vestry.attribution.scope import scope_payload_with_fingerprint
 from vestry.attribution.source_snapshot import ToolResultSnapshot
 from vestry.attribution.validation import validate_attribution
-from vestry.ledger.budget_forecast import budget_scope_forecast
-from vestry.ledger.budget_pace import BudgetHistoryMonth, BudgetPaceCalculator
+from vestry.ledger import budget_forecast
+from vestry.ledger.budget_forecast import FORECAST_OUTPUT_UNITS, budget_scope_forecast
 from vestry.ledger.budget_statistics import BudgetStatistics
+from vestry.ledger.spending_forecast import SpendingHistoryMonth
 from vestry.orchestrator.tool_contract import ToolEvidenceSpec
 from vestry.orchestrator.tool_evidence_runtime import materialize_tool_evidence
 from vestry.vql.catalog import Catalog
@@ -139,7 +140,7 @@ async def test_budget_projection_replays_one_invocation_after_serialization(
     monkeypatch, history_count, view
 ):
     history = [
-        BudgetHistoryMonth(
+        SpendingHistoryMonth(
             month_start=date(2026, month, 1),
             daily_total_spend=tuple(
                 Decimal(20 + month * 3) if day < 15 else Decimal(150 + month * 7)
@@ -155,12 +156,15 @@ async def test_budget_projection_replays_one_invocation_after_serialization(
         as_of_date=date(2026, 7, 15),
         currency="HKD",
         allocated=Decimal(5000),
-        spent=Decimal(2400),
-        daily_spend=[Decimal(160)] * 15,
-        daily_fixed_spend=[Decimal(10)] * 15,
-        fixed_allowance=Decimal(300),
-        history=history,
-    )["pace"]
+        components=[
+            {
+                "daily_spend": [Decimal(160)] * 15,
+                "daily_recurring_spend": [Decimal(10)] * 15,
+                "history": history,
+                "commitments": [],
+            }
+        ],
+    )
     source = {
         "availability": "available",
         "month": "2026-07",
@@ -168,12 +172,12 @@ async def test_budget_projection_replays_one_invocation_after_serialization(
         "currency": "HKD",
         "total_amount": 5000,
         "spent": 2400,
-        "pace": pace,
+        "forecast": pace,
         "query_scope": {"ledger_id": "isolated", "as_of": "2026-07-15"},
     }
     source.update(scope_payload_with_fingerprint(source["query_scope"]))
     if view != "default":
-        source.pop("pace")
+        source.pop("forecast")
         source[view] = [
             {
                 **(
@@ -181,7 +185,7 @@ async def test_budget_projection_replays_one_invocation_after_serialization(
                     if view == "categories"
                     else {"tag": "scope"}
                 ),
-                "forecast": {"pace": pace},
+                "forecast": pace,
             }
         ]
 
@@ -191,8 +195,8 @@ async def test_budget_projection_replays_one_invocation_after_serialization(
     relation = replace(build_catalog(None).resolve("budget", view), execute=read)
     assert not any("calculation" in field for field in relation.columns)
     engine = DomainQueryEngine(Catalog([relation]), session_scope=relational_session)
-    prefix = "pace." if view == "default" else "forecast.pace."
-    fields = [prefix + field for field in BudgetPaceCalculator.output_units]
+    prefix = "forecast."
+    fields = [prefix + field for field in FORECAST_OUTPUT_UNITS]
     bundle = await engine.execute(
         {
             "queries": [
@@ -210,13 +214,13 @@ async def test_budget_projection_replays_one_invocation_after_serialization(
     bundle = json.loads(json.dumps(bundle))
     snapshot, projected = materialize(bundle)
     calls = []
-    calculate = BudgetPaceCalculator.calculate
+    calculate = budget_forecast.budget_scope_forecast
 
     def measured(**arguments):
         calls.append(arguments)
         return calculate(**arguments)
 
-    monkeypatch.setattr(BudgetPaceCalculator, "calculate", measured)
+    monkeypatch.setattr(budget_forecast, "budget_scope_forecast", measured)
     answer = AnswerAttributor.compile_results(
         references=(projected["items"]["forecast"]["ref"],),
         evidence=snapshot,
@@ -226,7 +230,7 @@ async def test_budget_projection_replays_one_invocation_after_serialization(
     )
     assert len(calls) == 1
     assert not [issue for issue in report.issues if issue.severity == "error"], report
-    assert len(calls[0]["history"]) == history_count
+    assert len(calls[0]["components"][0]["history"]) == history_count
     attached = materialize_tool_evidence(
         "vql", bundle, ToolEvidenceSpec(extractors=(result_observations,))
     )

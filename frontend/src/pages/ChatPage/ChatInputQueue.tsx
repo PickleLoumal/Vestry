@@ -145,8 +145,7 @@ function ChatInputQueueRow({
   const id = submission.clientUserMessageId
   const label = quoted(submission.query)
   const failed = pausedReason === 'sendFailed'
-  const pending = delivery === 'pendingStart' || delivery === 'pendingSteer'
-  const canSteer = !pending && queue.activeTurnId !== null && queue.pausedReason === null
+  const canSteer = queue.activeTurnId !== null && queue.pausedReason === null
   const [menuOpen, setMenuOpen] = useState(false)
   const {
     attributes,
@@ -225,7 +224,7 @@ function ChatInputQueueRow({
             <TooltipTrigger asChild>
               <button
                 type="button"
-                disabled={pending || (!failed && !canSteer)}
+                disabled={!failed && !canSteer}
                 className={QUEUE_TEXT_BUTTON}
                 onClick={() => (failed ? onRetry(id) : onSteer(id))}
                 aria-label={`${failed ? 'Retry' : 'Steer'} ${label}`}
@@ -323,7 +322,8 @@ export function ChatInputQueue({
   onQueueingPreferenceChange,
 }: ChatInputQueueProps) {
   const reducedMotion = useReducedMotion()
-  const messageIds = queue.items.map((item) => item.submission.clientUserMessageId)
+  const items = queue.items.filter((item) => item.delivery === 'queued')
+  const messageIds = items.map((item) => item.submission.clientUserMessageId)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
 
   const handleDragEnd = ({ active, over }: DragEndEvent) => {
@@ -336,15 +336,12 @@ export function ChatInputQueue({
 
   if (!queue.supported) {
     return (
-      <div
-        className="border-b border-border/70 px-3 py-2 text-[12px] text-amber-ink"
-        role="alert"
-      >
+      <div className="border-b border-border/70 px-3 py-2 text-[12px] text-amber-ink" role="alert">
         {queue.unsupportedReason}
       </div>
     )
   }
-  if (queue.items.length === 0) return null
+  if (items.length === 0) return null
 
   return (
     <TooltipProvider>
@@ -369,12 +366,12 @@ export function ChatInputQueue({
           >
             <SortableContext items={messageIds} strategy={verticalListSortingStrategy}>
               <AnimatePresence initial={false}>
-                {queue.items.map((item) => (
+                {items.map((item) => (
                   <ChatInputQueueRow
                     key={item.submission.clientUserMessageId}
                     item={item}
                     queue={queue}
-                    reorderable={queue.items.length > 1}
+                    reorderable={items.length > 1}
                     reducedMotion={reducedMotion}
                     onSteer={onSteer}
                     onRetry={onRetry}

@@ -94,6 +94,6 @@ features require export/reopen checks; do not use a screenshot as an editable ch
    table/chart counts and intended editable controls. Check unchanged ranges/features
    for narrow edits. Leave original attachments unchanged.
 5. Place the final editable XLSX under `$VESTRY_OUTPUTS_DIR` and register it through
-   `VESTRY_RESULTS_PATH` or analysis artifacts. Register PDF only as a useful preview.
+   `VESTRY_RESULTS_PATH`. Register PDF only as a useful preview.
    Use Vestry artifact references in the answer, not Codex sandbox links/directives.
    Summarize content, important assumptions and concrete verification limits.

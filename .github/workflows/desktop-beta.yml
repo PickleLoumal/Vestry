@@ -341,6 +341,11 @@ jobs:
             echo "Skipping frontend dependency install for restored signed application"
           fi
 
+      - name: Prepare and verify published upgrade baseline
+        timeout-minutes: 90
+        run: |
+          node desktop/scripts/prepare-published-baseline.mjs "$RELEASE_VERSION" "${VESTRY_RELEASE_PROBE_ROOT}/u"
+
       - name: Run desktop release quality gates
         if: steps.notarization-resume.outputs.restored != 'true'
         run: |
@@ -415,6 +420,8 @@ jobs:
           VESTRY_PG_BIN="$PWD/desktop/resources/pg/bin" \
             PYTHONPATH="$release_test_site" \
             desktop/resources/python/bin/python3 -m pytest -q \
+            tests/analysis_runtime/test_bundled_node.py \
+            tests/analysis_runtime/test_native_sandbox.py \
             tests/test_ai_usage.py \
             tests/test_desktop_backups.py \
             tests/test_desktop_serve.py \
@@ -785,6 +792,11 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
 
       - name: Sync completed release to Linear
         env:

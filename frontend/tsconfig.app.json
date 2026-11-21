@@ -29,6 +29,7 @@
     /* Path Aliases */
     "baseUrl": ".",
     "paths": {
+      "react": ["./node_modules/@types/react/index.d.ts"],
       "@/*": ["src/*"],
       "@vestry/runtime-contracts": ["../packages/runtime-contracts/src/index.ts"],
       "@vestry/runtime-contracts/*": ["../packages/runtime-contracts/src/*"]

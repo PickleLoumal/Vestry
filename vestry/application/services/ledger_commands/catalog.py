@@ -20,7 +20,7 @@ from vestry.application.services.goal_commands_contract import (
 from vestry.application.services.subscription_commands_contract import (
     SubscriptionChanges,
 )
-from vestry.presentation.schemas.installments import InstallmentTermsRequest
+from vestry.presentation.schemas.installments import InstallmentPreviewRequest
 
 from .contracts import (
     AccountInsert,
@@ -114,7 +114,7 @@ COMMAND_DEFINITIONS = (
     CommandDefinition(
         "installment",
         "create",
-        InstallmentTermsRequest,
+        InstallmentPreviewRequest,
         "Create contractual installment terms with explicit amount and fee bases.",
         result_view="default",
         result_path="",

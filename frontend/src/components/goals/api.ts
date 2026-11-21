@@ -278,7 +278,10 @@ function useInvalidateGoalQueries() {
 
 export function useCreateGoal() {
   const invalidate = useInvalidateGoalQueries()
-  return useMutation({ mutationFn: createGoalGoalsPost, onSuccess: invalidate })
+  return useMutation({
+    mutationFn: (request: Parameters<typeof createGoalGoalsPost>[0]) => createGoalGoalsPost(request),
+    onSuccess: invalidate,
+  })
 }
 
 export function useBindGoalFunding() {

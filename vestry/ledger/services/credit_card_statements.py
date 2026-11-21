@@ -5,7 +5,7 @@ from __future__ import annotations
 import calendar
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from typing import Any, Literal
 
 from vestry.ledger.business_date import ledger_business_date
@@ -17,7 +17,6 @@ from vestry.ledger.currencies import (
 Money = Decimal
 PaymentMode = Literal["minimum", "full", "custom"]
 PaymentClassification = Literal["under", "exact", "over"]
-PaymentProgressKind = Literal["paid", "overpaid"]
 
 
 @dataclass(frozen=True)
@@ -25,6 +24,29 @@ class CardCycle:
     cycle_start: date
     closing_date: date
     due_date: date
+
+
+@dataclass(frozen=True)
+class StatementSettlement:
+    posted_on: date
+    amount: Money
+    kind: Literal["cash_payment", "credit", "conversion", "correction"]
+    target_closing_date: date | None
+    converted_purchase_date: date | None = None
+
+    def applies_to(self, closing_date: date) -> bool:
+        if self.posted_on <= closing_date:
+            return False
+        if self.kind == "correction":
+            return self.target_closing_date == closing_date
+        if self.kind == "conversion":
+            # Reclassifying a purchase can settle only snapshots containing it.
+            # An unlinked conversion changes card debt without identifying a bill.
+            return (
+                self.converted_purchase_date is not None
+                and self.converted_purchase_date <= closing_date
+            )
+        return True
 
 
 @dataclass(frozen=True)
@@ -36,9 +58,9 @@ class DraftStatement:
     statement_balance: Money
     minimum_payment_due: Money
     is_open: bool
-    paid_amount: Money = Decimal("0.00")
-    cash_payments: Money = Decimal("0.00")
-    settlement_cash_payments: Money = Decimal("0.00")
+    settled_amount: Money = Decimal("0.00")
+    cycle_cash_payments: Money = Decimal("0.00")
+    cash_paid_amount: Money = Decimal("0.00")
     excluded_carry_amount: Money = Decimal("0.00")
     excluded_carry_settlement_amount: Money = Decimal("0.00")
     statement_credits: Money = Decimal("0.00")
@@ -68,14 +90,6 @@ def current_statement(
     if issued:
         return max(issued, key=lambda d: d.cycle.closing_date)
     return next((d for d in drafts if d.is_open), None)
-
-
-@dataclass(frozen=True)
-class PaymentProgress:
-    label: str
-    kind: PaymentProgressKind
-    paid_percent: int
-    overpaid_percent: int | None = None
 
 
 def _money(
@@ -209,13 +223,13 @@ def first_statement_cycle_start(
 def remaining_statement_due(
     *,
     statement_balance: Decimal,
-    paid_amount: Decimal,
+    settled_amount: Decimal,
     currency: str,
 ) -> Decimal:
     return _money(
         max(
             _money(statement_balance, currency=currency)
-            - _money(paid_amount, currency=currency),
+            - _money(settled_amount, currency=currency),
             Decimal("0"),
         ),
         currency=currency,
@@ -228,20 +242,20 @@ def resolve_payment_amount(
     custom_amount: Decimal | None,
     minimum_due: Decimal,
     statement_balance: Decimal,
-    paid_amount: Decimal = Decimal("0.00"),
+    settled_amount: Decimal = Decimal("0.00"),
     currency: str,
-    minimum_paid_amount: Decimal,
+    cash_paid_amount: Decimal,
 ) -> Decimal:
     remaining_due = remaining_statement_due(
         statement_balance=statement_balance,
-        paid_amount=paid_amount,
+        settled_amount=settled_amount,
         currency=currency,
     )
     if mode == "minimum":
         minimum_remaining = max(
             _money(minimum_due, currency=currency)
             - max(
-                _money(minimum_paid_amount, currency=currency),
+                _money(cash_paid_amount, currency=currency),
                 Decimal("0"),
             ),
             Decimal("0"),
@@ -264,73 +278,17 @@ def resolve_payment_amount(
 
 def classify_payment(
     *,
-    paid_amount: Decimal,
+    payment_amount: Decimal,
     statement_balance: Decimal,
     currency: str,
 ) -> PaymentClassification:
-    paid = _money(paid_amount, currency=currency)
+    paid = _money(payment_amount, currency=currency)
     balance = _money(statement_balance, currency=currency)
     if paid < balance:
         return "under"
     if paid > balance:
         return "over"
     return "exact"
-
-
-def payment_progress(
-    *,
-    paid_amount: Decimal,
-    statement_balance: Decimal,
-    currency: str,
-) -> PaymentProgress:
-    paid = max(_money(paid_amount, currency=currency), Decimal("0"))
-    balance = max(_money(statement_balance, currency=currency), Decimal("0"))
-    if balance <= Decimal("0.00"):
-        if paid > Decimal("0.00"):
-            return PaymentProgress(
-                label="Overpaid",
-                kind="overpaid",
-                paid_percent=100,
-                overpaid_percent=None,
-            )
-        return PaymentProgress(label="0% paid", kind="paid", paid_percent=0)
-
-    overpaid = paid - balance
-    if overpaid > Decimal("0.00"):
-        percent = (overpaid / balance * Decimal("100")).quantize(
-            Decimal("1"),
-            rounding=ROUND_HALF_UP,
-        )
-        return PaymentProgress(
-            label=f"{percent}% overpaid",
-            kind="overpaid",
-            paid_percent=100,
-            overpaid_percent=int(percent),
-        )
-
-    percent = (paid / balance * Decimal("100")).quantize(
-        Decimal("1"),
-        rounding=ROUND_HALF_UP,
-    )
-    return PaymentProgress(
-        label=f"{percent}% paid",
-        kind="paid",
-        paid_percent=int(percent),
-        overpaid_percent=0,
-    )
-
-
-def payment_progress_label(
-    *,
-    paid_amount: Decimal,
-    statement_balance: Decimal,
-    currency: str,
-) -> str:
-    return payment_progress(
-        paid_amount=paid_amount,
-        statement_balance=statement_balance,
-        currency=currency,
-    ).label
 
 
 def statement_cycles(
@@ -444,7 +402,7 @@ def build_statement_drafts(
     # and settlement retain the real posting date, independently of this list.
     display_credits: list[list[dict[str, Any]]] = [[] for _ in cycles]
     cycle_index_by_closing = {cycle.closing_date: i for i, cycle in enumerate(cycles)}
-    settlement_events: list[tuple[date, Decimal, bool, date | None, bool]] = []
+    settlement_events: list[StatementSettlement] = []
     for flow in flows:
         day = flow.get("date")
         if day is None or day > as_of:
@@ -471,14 +429,20 @@ def build_statement_drafts(
         }
         if amount > 0:
             settlement_events.append(
-                (
-                    day,
-                    amount,
-                    cash,
-                    flow.get("settlement_closing_date")
+                StatementSettlement(
+                    posted_on=day,
+                    amount=amount,
+                    kind="correction"
+                    if item["correction"]
+                    else "cash_payment"
+                    if cash
+                    else "conversion"
+                    if flow.get("source_type") == "installment"
+                    else "credit",
+                    target_closing_date=flow.get("settlement_closing_date")
                     if item["correction"]
                     else flow.get("payment_closing_date"),
-                    item["correction"],
+                    converted_purchase_date=flow.get("converted_purchase_date"),
                 )
             )
         index = next(
@@ -502,7 +466,9 @@ def build_statement_drafts(
 
     # Dates are the available precision. Cash precedes non-cash credits on the
     # same date, so minimum-payment allocation is stable and conservative.
-    settlement_events.sort(key=lambda event: (event[0], not event[2]))
+    settlement_events.sort(
+        key=lambda event: (event.posted_on, event.kind != "cash_payment")
+    )
     disabled_closings = carry_forward_disabled_closing_dates or set()
 
     def separate_target(closing: date, target: date | None) -> bool:
@@ -523,12 +489,11 @@ def build_statement_drafts(
         # debt as well. Otherwise retain the posting-date settlement contract.
         return sum(
             (
-                amount
-                for day, amount, cash, target, correction in settlement_events
-                if day > closing
-                and (not cash_only or cash)
-                and (not correction or target == closing)
-                and not separate_target(closing, target)
+                event.amount
+                for event in settlement_events
+                if event.applies_to(closing)
+                and (not cash_only or event.kind == "cash_payment")
+                and not separate_target(closing, event.target_closing_date)
             ),
             Decimal(0),
         )
@@ -544,15 +509,14 @@ def build_statement_drafts(
         if boundary not in allocations_by_boundary:
             residual = max(Decimal(0), boundary[1]) if boundary else Decimal(0)
             allocations = []
-            for day, amount, _, target, correction in settlement_events:
+            for event in settlement_events:
                 allocated = Decimal(0)
                 if (
                     boundary
-                    and day > boundary[0]
-                    and not separate_target(boundary[0], target)
-                    and (not correction or target == boundary[0])
+                    and event.applies_to(boundary[0])
+                    and not separate_target(boundary[0], event.target_closing_date)
                 ):
-                    allocated = min(residual, amount)
+                    allocated = min(residual, event.amount)
                     residual -= allocated
                 allocations.append(allocated)
             allocations_by_boundary[boundary] = allocations
@@ -567,7 +531,7 @@ def build_statement_drafts(
                 for event, allocated in zip(
                     settlement_events, excluded_allocations(boundary), strict=True
                 )
-                if event[0] <= day
+                if event.posted_on <= day
             ),
             Decimal(0),
         )
@@ -668,12 +632,16 @@ def build_statement_drafts(
         for event, allocated in zip(
             settlement_events, excluded_allocations(carry_boundary), strict=True
         ):
-            day, amount, cash_event, target, correction = event
-            if day > cycle.closing_date:
+            day, amount, target = (
+                event.posted_on,
+                event.amount,
+                event.target_closing_date,
+            )
+            cash_event = event.kind == "cash_payment"
+            if event.applies_to(cycle.closing_date):
                 if cash_event:
                     excluded_cash += allocated
-                if not correction or target == cycle.closing_date:
-                    excluded_settled += allocated
+                excluded_settled += allocated
             if (
                 cash_event
                 and cycle.cycle_start <= day <= payment_end
@@ -713,9 +681,9 @@ def build_statement_drafts(
                     minimums.get(cycle.closing_date, _money(0, currency=currency)),
                 ),
                 is_open=cycle.closing_date > as_of,
-                paid_amount=paid,
-                cash_payments=_money(cash, currency=currency),
-                settlement_cash_payments=settled_cash,
+                settled_amount=paid,
+                cycle_cash_payments=_money(cash, currency=currency),
+                cash_paid_amount=settled_cash,
                 excluded_carry_amount=_money(excluded, currency=currency),
                 excluded_carry_settlement_amount=_money(
                     excluded_start - excluded, currency=currency

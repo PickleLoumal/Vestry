@@ -14,10 +14,19 @@ import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming
 import type { CanonicalChatNotification } from '@/shared/api/ws'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, renderHook, waitFor } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useChatPageController } from '../useChatPageController'
 import { MODEL_STORAGE_KEY, SESSION_STORAGE_KEY, scopedChatStorageKey } from '../chatStreamUtils'
 
 const mocks = vi.hoisted(() => ({
@@ -94,6 +103,11 @@ vi.mock('@/shared/api', () => ({
   ApiError: FakeApiError,
 }))
 
+vi.mock('@/shared/api/chatAttachments', () => ({
+  discardChatAttachment: vi.fn().mockResolvedValue(undefined),
+  discardChatAttachments: vi.fn().mockResolvedValue(undefined),
+}))
+
 vi.mock('@/components/transactions/api', () => ({
   invalidateLedgerDerivedQueries: mocks.invalidateLedgerDerivedQueries,
 }))
@@ -140,7 +154,10 @@ const wsMocks = vi.hoisted(() => {
     setHandlers(handlers: Record<string, (...args: unknown[]) => void>) {
       this.handlers = handlers
     }
-    connect = vi.fn(async () => {})
+    sessionId = 's'
+    connect = vi.fn(async (sessionId: string, _afterSeq?: number) => {
+      this.sessionId = sessionId
+    })
     close = vi.fn()
     send = vi.fn()
     request = vi.fn(async (request: Record<string, unknown>) => {
@@ -172,7 +189,7 @@ const wsMocks = vi.hoisted(() => {
       this.handlers.onCanonicalNotification?.(message, globalSeq)
     }
     replayComplete(seq = 0) {
-      this.handlers.onReplayComplete?.(seq)
+      return this.handlers.onReplayComplete?.(seq)
     }
   }
   return { FakeChatWsClient }
@@ -183,12 +200,17 @@ vi.mock('@/shared/api/ws', () => ({
   ChatWsClient: wsMocks.FakeChatWsClient,
   // biome-ignore lint/style/useNamingConvention: mock must match exported class.
   ChatWsRequestError: class ChatWsRequestError extends Error {
-    code = 'MOCK'
+    constructor(
+      public code: string,
+      message: string
+    ) {
+      super(message)
+    }
   },
 }))
 
 // Imported after the ws mock so the provider picks up the fake client.
-import { ChatStreamProvider } from '@/components/chat/ChatStreamProvider'
+import { ChatStreamProvider, useChatStream } from '@/components/chat/ChatStreamProvider'
 
 const env = (event: RuntimeStreamEvent, globalSeq = 2): RuntimeEnvelope => ({ globalSeq, event })
 
@@ -247,7 +269,7 @@ const agentItemCompleted = (runId: string, text: string): CanonicalChatNotificat
 })
 
 const answerDocument = (runId: string, text: string): RuntimeStreamEvent => {
-  const answer = attributedAnswerFixture(text, { runId, sessionId: 's' })
+  const answer = attributedAnswerFixture(text, { runId, sessionId: client()?.sessionId ?? 's' })
   return {
     event: 'answer_document',
     run_id: runId,
@@ -354,46 +376,54 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   })
 
   afterEach(() => {
+    cleanup()
     vi.useRealTimers()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
 
   it('flushes a draft when leaving before the debounce fires', async () => {
-    const { useChatPageController } = await import('../useChatPageController')
+
     const { result, unmount } = renderHook(() => useChatPageController(), { wrapper })
     const sessionId = result.current.sessionId
     act(() => result.current.setInput('unfinished navigation draft'))
     unmount()
-    const draft = Object.entries(storage).find(([key]) => key.includes(sessionId) && key.includes('draft'))
+    const draft = Object.entries(storage).find(
+      ([key]) => key.includes(sessionId) && key.includes('draft')
+    )
     expect(draft).toBeDefined()
     expect(JSON.parse(draft![1]).input).toBe('unfinished navigation draft')
   })
 
   it('flushes the outgoing draft without writing it into the next session', async () => {
-    const { useChatPageController } = await import('../useChatPageController')
+
     const { result, unmount } = renderHook(() => useChatPageController(), { wrapper })
     const outgoing = result.current.sessionId
     act(() => result.current.setInput('outgoing draft'))
-    await act(async () => { await result.current.handleSessionSelect('another-session') })
+    await act(async () => {
+      await result.current.handleSessionSelect('another-session')
+    })
     expect(result.current.input).toBe('')
     act(() => result.current.setInput('incoming draft'))
     unmount()
-    const read = (id: string) => JSON.parse(Object.entries(storage).find(([key]) => key.includes(id) && key.includes('draft'))![1]).input
+    const read = (id: string) =>
+      JSON.parse(
+        Object.entries(storage).find(([key]) => key.includes(id) && key.includes('draft'))![1]
+      ).input
     expect(read(outgoing)).toBe('outgoing draft')
     expect(read('another-session')).toBe('incoming draft')
   })
 
   it('falls back to the supported default for an unsupported stored model', async () => {
     storage[MODEL_STORAGE_KEY] = 'deepseek-chat'
-    const { useChatPageController } = await import('../useChatPageController')
+
     const { result } = renderHook(() => useChatPageController(), { wrapper })
     expect(result.current.modelPreference).toBe('glm-5.2-effort-high')
   })
 
   it('falls back to the GLM default for retired non-GLM model ids', async () => {
     storage[MODEL_STORAGE_KEY] = 'reasoning'
-    const { useChatPageController } = await import('../useChatPageController')
+
     const { result } = renderHook(() => useChatPageController(), { wrapper })
     expect(result.current.modelPreference).toBe('glm-5.2-effort-high')
   })
@@ -401,7 +431,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   it('accepts a stored GLM 5.1 model preference', async () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'existing-chat'
     storage[MODEL_STORAGE_KEY] = 'glm-5.1-thinking'
-    const { useChatPageController } = await import('../useChatPageController')
+
     const { result } = renderHook(() => useChatPageController(), { wrapper })
     expect(result.current.modelPreference).toBe('glm-5.1-thinking')
   })
@@ -409,13 +439,13 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   it('accepts a stored canonical GLM max-effort model preference', async () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'existing-chat'
     storage[MODEL_STORAGE_KEY] = 'glm-5.2-effort-max'
-    const { useChatPageController } = await import('../useChatPageController')
+
     const { result } = renderHook(() => useChatPageController(), { wrapper })
     expect(result.current.modelPreference).toBe('glm-5.2-effort-max')
   })
 
   it('starts a fresh session ready and empty when no session is stored', async () => {
-    const { useChatPageController } = await import('../useChatPageController')
+
     const { result } = renderHook(() => useChatPageController(), { wrapper })
 
     await waitFor(() => {
@@ -426,7 +456,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
 
   it('uses the configured default for new chats while keeping an active per-chat override', async () => {
     chatPreferenceMocks.defaultModeId = 'glm-5.2-effort-max'
-    const { useChatPageController } = await import('../useChatPageController')
+
     const { result, rerender } = renderHook(() => useChatPageController(), { wrapper })
     expect(result.current.modelPreference).toBe('glm-5.2-effort-max')
     act(() => result.current.setModelPreference('glm-5.1-thinking'))
@@ -451,7 +481,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       </QueryClientProvider>
     )
 
-    const { useChatPageController } = await import('../useChatPageController')
     renderHook(() => useChatPageController(), { wrapper: freshWrapper })
 
     await waitFor(() => {
@@ -487,7 +516,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       </QueryClientProvider>
     )
 
-    const { useChatPageController } = await import('../useChatPageController')
     renderHook(() => useChatPageController(), { wrapper: mountedWrapper })
 
     // Initial bind restores the stored conversation.
@@ -522,7 +550,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       </QueryClientProvider>
     )
 
-    const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper: prefillWrapper })
 
     await waitFor(() => {
@@ -533,7 +560,9 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   })
 
   it.each([
-    ['goal', 'Goal'], ['pdf', 'PDF'], ['spreadsheets', 'Spreadsheets'],
+    ['goal', 'Goal'],
+    ['pdf', 'PDF'],
+    ['spreadsheets', 'Spreadsheets'],
   ])('restores %s as a typed plugin mention from its prompt', async (pluginId, name) => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'old-session'
     const prefill = `@${name} Help me with this file`
@@ -548,7 +577,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       </QueryClientProvider>
     )
 
-    const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper: prefillWrapper })
 
     await waitFor(() => {
@@ -578,7 +606,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       </QueryClientProvider>
     )
 
-    const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper: deepLinkWrapper })
 
     await waitFor(() => {
@@ -606,7 +633,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       </QueryClientProvider>
     )
 
-    const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper: freshSessionWrapper })
 
     await waitFor(() => {
@@ -635,7 +661,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       </QueryClientProvider>
     )
 
-    const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper: mountedWrapper })
 
     await waitFor(() => {
@@ -654,7 +679,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'ev-session'
     mocks.customFetch.mockResolvedValue([])
 
-    const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper })
 
     await waitFor(() => {
@@ -684,7 +708,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       mocks.customFetch.mockImplementation(async (url: string) =>
         url.endsWith('/feedback') ? { feedback_vote: -1 } : { is_unread: false }
       )
-      const { useChatPageController } = await import('../useChatPageController')
+
       const { result, unmount } = renderHook(() => useChatPageController(), { wrapper })
       await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
       act(() => {
@@ -694,7 +718,9 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       await waitFor(() => expect(result.current.chatHistory).toHaveLength(2))
       const messageId = result.current.chatHistory[1].id
       let finish!: (completed: boolean) => void
-      const animationComplete = new Promise<boolean>((resolve) => { finish = resolve })
+      const animationComplete = new Promise<boolean>((resolve) => {
+        finish = resolve
+      })
       let submission!: Promise<void>
       await act(async () => {
         submission = result.current.handleMessageFeedback(messageId, 'down', animationComplete)
@@ -724,7 +750,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       is_unread: false,
     })
 
-    const { useChatPageController } = await import('../useChatPageController')
     renderHook(() => useChatPageController(), { wrapper })
 
     await waitFor(() => {
@@ -751,13 +776,14 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'read-live-session'
     mocks.customFetch.mockResolvedValue({ is_unread: false })
 
-    const { useChatPageController } = await import('../useChatPageController')
     renderHook(() => useChatPageController(), { wrapper })
 
     await waitFor(() => {
       expect(client()?.connect).toHaveBeenCalledWith('read-live-session', expect.any(Number))
     })
-    act(() => client()?.replayComplete(0))
+    await act(async () => {
+      await client()?.replayComplete(0)
+    })
 
     const permissionRequest = {
       event: 'tool_permission_request',
@@ -772,7 +798,11 @@ describe('useChatPageController (event-sourced subscriber)', () => {
 
     act(() => {
       client()?.emitCanonical(turnStarted('read-live-run'), 2200)
+      client()?.emitCanonical(userItemStarted('read-live-run', 'Bind this account'), 2201)
       client()?.emitSidecar(env(permissionRequest, 2305))
+      client()?.emitCanonical(agentItemStarted('read-live-run'), 3100)
+      client()?.emitCanonical(agentItemCompleted('read-live-run', 'Approved'), 3101)
+      client()?.emitSidecar(env(answerDocument('read-live-run', 'Approved'), 3102))
       client()?.emitCanonical(turnCompleted('read-live-run'), 3196)
     })
 
@@ -790,7 +820,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   it('does not write read state before replay or for a fresh empty session', async () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'fresh-session'
 
-    const { useChatPageController } = await import('../useChatPageController')
     renderHook(() => useChatPageController(), { wrapper })
 
     await waitFor(() => {
@@ -809,7 +838,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   it('retries a rendered read cursor after a transient persistence failure', async () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'retry-read-session'
 
-    const { useChatPageController } = await import('../useChatPageController')
     renderHook(() => useChatPageController(), { wrapper })
 
     await waitFor(() => {
@@ -836,7 +864,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   it('retries until the server acknowledges the rendered attention sequence', async () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'lagging-read-session'
 
-    const { useChatPageController } = await import('../useChatPageController')
     renderHook(() => useChatPageController(), { wrapper })
 
     await waitFor(() => {
@@ -873,7 +900,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   it('does not retry a rendered read cursor after a terminal client error', async () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'missing-read-session'
 
-    const { useChatPageController } = await import('../useChatPageController')
     renderHook(() => useChatPageController(), { wrapper })
 
     await waitFor(() => {
@@ -902,7 +928,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       '11111111-1111-1111-1111-111111111111'
     )
 
-    const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper })
 
     act(() => {
@@ -926,7 +951,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   it('switching sessions never interrupts an in-flight run', async () => {
     const otherSessionId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
     mocks.customFetch.mockResolvedValue([])
-    const { useChatPageController } = await import('../useChatPageController')
+
     const { result } = renderHook(() => useChatPageController(), { wrapper })
 
     await waitFor(() => {
@@ -965,7 +990,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       '22222222-2222-2222-2222-222222222222'
     )
 
-    const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper })
 
     await waitFor(() => {
@@ -983,8 +1007,461 @@ describe('useChatPageController (event-sourced subscriber)', () => {
 
   it('does not expose the legacy single-proposal approval handler', async () => {
     mocks.customFetch.mockResolvedValue([])
-    const { useChatPageController } = await import('../useChatPageController')
+
     const { result } = renderHook(() => useChatPageController(), { wrapper })
     expect(result.current).not.toHaveProperty('handleApprovalDecision')
   })
+  const prepareChat = async (
+    attachments: Pick<
+      import('@/components/chat/chatTurnQueue').ChatTurnSendPayload,
+      'files' | 'images'
+    > = {},
+    options: import('../useChatPageController').UseChatPageControllerOptions = {}
+  ) => {
+
+    const { ChatInput } = await import('@/pages/ChatPage/ChatInput')
+    const { chatPageActions } = await import('@/pages/ChatPage/chatPageReducer')
+    let page: ReturnType<typeof useChatPageController>
+    let stream: ReturnType<typeof useChatStream>
+    function Harness() {
+      const location = useLocation()
+      page = useChatPageController(options)
+      stream = useChatStream()
+      return (
+        <>
+          <output data-testid="page-value">{page.input}</output>
+          <output data-testid="review-url">{location.search}</output>
+          <ChatInput
+            sessionId={page.sessionId}
+            images={page.images}
+            setImages={page.setImages}
+            files={page.files}
+            setFiles={page.setFiles}
+            draftKey={page.composerDraftKey}
+            input={page.input}
+            setInput={page.setInput}
+            mentions={page.mentions}
+            setMentions={page.setMentions}
+            isEditingMessage={page.isEditingMessage}
+            isProcessing={page.isProcessing}
+            sendDisabled={Boolean(page.sessionHistoryError)}
+            handleSend={page.handleSend}
+            model="glm-5.2-effort-high"
+            onModelChange={vi.fn()}
+          />
+        </>
+      )
+    }
+    render(<Harness />, {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={['/chat?session=review-source']}>
+            <ChatStreamProvider>{children}</ChatStreamProvider>
+          </MemoryRouter>
+        </QueryClientProvider>
+      ),
+    })
+    await waitFor(() => expect(client()).not.toBeNull())
+    await act(async () => {
+      client()!.replayComplete()
+    })
+    const source = page!.sessionId
+    act(() =>
+      stream!.store.dispatch(
+        source,
+        chatPageActions.replaceHistory([
+          {
+            id: 1,
+            role: 'user',
+            content: 'original request',
+            ...attachments,
+            interactionId: 'turn-1',
+            mentions: [],
+            time: '12:00',
+          },
+          { id: 2, role: 'strategist', content: 'answer', interactionId: 'turn-1', time: '12:00' },
+        ])
+      )
+    )
+    const sourceClient = client()!
+    const original = sourceClient.request.getMockImplementation()!
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    sourceClient.request.mockImplementation(async (request) => {
+      if (request.method === 'thread/revert') {
+        sourceClient.handlers.onThreadReverted(8)
+        await sourceClient.replayComplete(8)
+        return { thread: { id: source }, historyRevision: 8 }
+      }
+      if (request.method === 'thread/fork') {
+        await gate
+        return { thread: { id: 'review-fork' } }
+      }
+      return original(request)
+    })
+    return { getPage: () => page!, getStream: () => stream!, source, sourceClient, release }
+  }
+
+  async function completeFork(h: Awaited<ReturnType<typeof prepareChat>>) {
+    h.release()
+    await waitFor(() =>
+      expect(
+        client()!.connect.mock.calls.some((call: unknown[]) => call[0] === 'review-fork')
+      ).toBe(true)
+    )
+    await act(async () => {
+      client()!.replayComplete()
+    })
+    await waitFor(() =>
+      expect(client()!.send.mock.calls.some((call) => call[0].method === 'turn/start')).toBe(true)
+    )
+    await act(async () => {})
+  }
+
+  it('reverts on edit selection, restores the prompt and starts one ordinary turn in the same thread', async () => {
+    const h = await prepareChat()
+    const connects = h.sourceClient.connect.mock.calls.length
+    const closes = h.sourceClient.close.mock.calls.length
+    await act(async () => { await h.getPage().handleEditMessage(1) })
+    expect(h.sourceClient.connect).toHaveBeenCalledTimes(connects)
+    expect(h.sourceClient.close).toHaveBeenCalledTimes(closes)
+    expect(h.getPage().input).toBe('original request')
+    expect(h.getStream().store.getSnapshot(h.source).messages).toEqual([])
+    expect(h.sourceClient.request.mock.calls.map(([req]) => req.method)).toEqual(['thread/revert'])
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'edited request' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Review send' }))
+    await waitFor(() => expect(h.getPage().input).toBe(''))
+    expect(h.sourceClient.request.mock.calls.map(([req]) => req.method)).toEqual(['thread/revert','turn/start'])
+    expect(h.sourceClient.request.mock.calls[1][0].params).toMatchObject({
+      threadId: h.source, input: [{ type: 'text', text: 'edited request' }],
+    })
+    expect(h.getPage().sessionId).toBe(h.source)
+  })
+
+  it('waits for the replacement when the edit reply arrives before its history', async () => {
+    const h = await prepareChat()
+    h.sourceClient.request.mockResolvedValueOnce({ thread: { id: h.source }, historyRevision: 8 })
+    let completed = false
+    await act(async () => {
+      const selected = h.getPage().handleEditMessage(1).then(() => { completed = true })
+      await waitFor(() => expect(h.sourceClient.request).toHaveBeenCalledTimes(1))
+      expect(completed).toBe(false)
+      h.sourceClient.handlers.onThreadReverted(8)
+      await h.sourceClient.replayComplete(8)
+      await selected
+    })
+    expect(h.getPage().input).toBe('original request')
+    expect(h.getStream().store.getSnapshot(h.source).historyRevision).toBe(8)
+  })
+
+  it('coalesces a repeated edit selection before the server replies', async () => {
+    const h = await prepareChat()
+    let finish!: () => void
+    const gate = new Promise<void>(resolve => { finish = resolve })
+    const request = h.sourceClient.request.getMockImplementation()!
+    h.sourceClient.request.mockImplementationOnce(async operation => {
+      await gate
+      return request(operation)
+    })
+    await act(async () => {
+      const first = h.getPage().handleEditMessage(1)
+      const second = h.getPage().handleEditMessage(1)
+      await waitFor(() => expect(h.sourceClient.request).toHaveBeenCalledTimes(1))
+      finish()
+      await Promise.all([first, second])
+    })
+    expect(h.sourceClient.request).toHaveBeenCalledTimes(1)
+    expect(h.getPage().input).toBe('original request')
+  })
+
+  it('restores the selected prompt and keeps history when revert is rejected', async () => {
+    const h = await prepareChat()
+    act(() => h.getPage().setInput('other draft'))
+    h.sourceClient.request.mockRejectedValueOnce(Object.assign(new Error('Invalid edit boundary'), { code: 'TURN_NOT_FOUND' }))
+    await act(async () => { await h.getPage().handleEditMessage(1) })
+    expect(h.getPage().input).toBe('original request')
+    expect(h.getStream().store.getSnapshot(h.source).messages).toHaveLength(2)
+    expect(h.sourceClient.request.mock.calls).toHaveLength(1)
+  })
+
+  it('recovers the canonical thread once if the edit reply is lost after commit', async () => {
+    const h = await prepareChat()
+    h.sourceClient.connect.mockImplementationOnce(async () => { queueMicrotask(() => h.sourceClient.replayComplete(8)) })
+    h.sourceClient.request.mockRejectedValueOnce(Object.assign(new Error('Lost response'), { code: 'TRANSPORT_RESET' }))
+    await act(async () => { await h.getPage().handleEditMessage(1) })
+    expect(h.getPage().input).toBe('original request')
+    expect(h.getStream().store.getSnapshot(h.source).messages).toEqual([])
+    expect(h.sourceClient.request.mock.calls.map(([request]) => request.method)).toEqual(['thread/revert'])
+  })
+
+  it('regenerates from the original input in the same conversation', async () => {
+    const h = await prepareChat()
+    await act(async () => { await h.getPage().handleRegenerate(2) })
+    expect(h.sourceClient.request.mock.calls.map(([req]) => req.method)).toEqual(['thread/revert','turn/start'])
+    expect(h.sourceClient.request.mock.calls[1][0].params).toMatchObject({
+      threadId: h.source, input: [{type:'text', text:'original request'}],
+    })
+  })
+
+  it('side chat replay failure must restore the removed queued request', async () => {
+    const h = await prepareChat()
+    act(() => {
+      h.getPage().handleCancelMessageEdit()
+      h.getStream().turnQueue.restoreQueued(h.source, 0, {
+        clientUserMessageId: 'queued-1',
+        query: 'queued request',
+        mentions: [],
+        model: 'glm-5.2',
+        effort: 'high',
+      })
+    })
+    let pending!: Promise<void>
+    let rejected: unknown
+    act(() => {
+      pending = h
+        .getPage()
+        .handleOpenQueuedTurnInSideChat('queued-1')
+        .catch((error) => {
+          rejected = error
+        })
+    })
+    h.release()
+    await waitFor(() => expect(client()).not.toBe(h.sourceClient))
+    await act(async () => {
+      client()!.handlers.onBootstrapError?.(new Error('synthetic replay failure'), false)
+      await pending
+    })
+    expect({
+      rejected: rejected instanceof Error ? rejected.message : null,
+      queue: h
+        .getStream()
+        .turnQueue.snapshot(h.source)
+        .items.map((item) => item.submission.query),
+    }).toEqual({ rejected: null, queue: ['queued request'] })
+  })
+
+  it('delayed side chat cannot steal selection after user moves to another chat', async () => {
+    const h = await prepareChat()
+    act(() => {
+      h.getPage().handleCancelMessageEdit()
+      h.getStream().turnQueue.restoreQueued(h.source, 0, {
+        clientUserMessageId: 'queued-1',
+        query: 'queued request',
+        mentions: [],
+        model: 'glm-5.2',
+        effort: 'high',
+      })
+      void h.getPage().handleOpenQueuedTurnInSideChat('queued-1')
+    })
+    await waitFor(() => expect(h.sourceClient.request).toHaveBeenCalled())
+    await act(async () => {
+      await h.getPage().handleSessionSelect('another-thread')
+    })
+    act(() => h.getPage().setInput('another chat draft'))
+    await completeFork(h)
+    expect({ session: h.getPage().sessionId, draft: h.getPage().input }).toEqual({
+      session: 'another-thread',
+      draft: 'another chat draft',
+    })
+  })
+
+  const savedFile = {
+    id: 'source-file',
+    name: 'invoice.pdf',
+    mediaType: 'application/pdf',
+    sourceId: 'attachment:source-file',
+    relativePath: 'invoice.pdf',
+    sha256: 'a'.repeat(64),
+    byteLength: 100,
+    contentHref: '/invoice.pdf',
+  }
+
+  it('restores original attachments into the ordinary editable draft', async () => {
+    const h = await prepareChat({ files: [savedFile] })
+    await act(async () => { await h.getPage().handleEditMessage(1) })
+    expect(h.getPage().files).toEqual([savedFile])
+    act(() => h.getPage().setFiles([]))
+    await act(async () => { await h.getPage().handleSend() })
+    expect(h.sourceClient.request.mock.calls.at(-1)?.[0].params).toMatchObject({
+      input: [{type:'text', text:'original request'}],
+    })
+  })
+
+  it('keeps a normal composer draft intact when admission cannot reach replay readiness', async () => {
+    const h = await prepareChat({}, { navigateOnSend: true })
+    act(() => {
+      h.getPage().handleCancelMessageEdit()
+      h.getPage().setInput('normal pending request')
+      h.getPage().setFiles([savedFile])
+      h.sourceClient.handlers.onBootstrapError?.(new Error('synthetic offline'), false)
+    })
+    await act(async () => {
+      expect(await h.getPage().handleSend()).toBe(false)
+    })
+    expect(h.getPage().input).toBe('normal pending request')
+    expect(h.getPage().files).toEqual([savedFile])
+    expect(screen.getByTestId('review-url').textContent).toBe('?session=review-source')
+  })
+
+  it('entry-point send activates the admitted session through the canonical navigation owner', async () => {
+    const h = await prepareChat({}, { navigateOnSend: true })
+    act(() => {
+      h.getPage().handleCancelMessageEdit()
+      h.getPage().setInput('entry-point request')
+    })
+    await act(async () => {
+      expect(await h.getPage().handleSend()).toBe(true)
+    })
+    expect(h.getPage().input).toBe('')
+    expect(screen.getByTestId('review-url').textContent).toBe('?session=review-source')
+    expect(
+      h.sourceClient.request.mock.calls.some(([request]) => request.method === 'turn/start')
+    ).toBe(true)
+  })
+
+  it('reports failed provider admission without a second composer retry copy', async () => {
+    const h = await prepareChat({}, { navigateOnSend: true })
+    act(() => {
+      h.getPage().handleCancelMessageEdit()
+      h.getPage().setInput('rejected request')
+      h.getPage().setFiles([savedFile])
+    })
+    h.sourceClient.request.mockRejectedValueOnce(
+      Object.assign(new Error('synthetic admission rejection'), { code: 'TURN_START_FAILED' })
+    )
+    await act(async () => {
+      expect(await h.getPage().handleSend()).toBe(false)
+    })
+    expect(h.getPage().input).toBe('')
+    expect(h.getPage().files).toEqual([])
+    expect(h.getStream().turnQueue.snapshot(h.source).items).toEqual([
+      expect.objectContaining({
+        delivery: 'queued',
+        pausedReason: 'sendFailed',
+        submission: expect.objectContaining({ query: 'rejected request', files: [savedFile] }),
+      }),
+    ])
+    expect(screen.getByTestId('review-url').textContent).toBe('?session=review-source')
+  })
+
+  it('reports failed queued-edit admission while retaining exactly one queue-owned retry', async () => {
+    const h = await prepareChat()
+    act(() => {
+      h.getPage().handleCancelMessageEdit()
+      h.getStream().turnQueue.restoreQueued(h.source, 0, {
+        clientUserMessageId: 'queued-rejection',
+        query: 'queued original',
+        mentions: [],
+        model: 'glm-5.2',
+        effort: 'high',
+      })
+    })
+    await act(async () => {
+      await h.getPage().handleEditQueuedTurn('queued-rejection')
+    })
+    act(() => h.getPage().setInput('queued edited'))
+    h.sourceClient.request.mockRejectedValueOnce(
+      Object.assign(new Error('synthetic admission rejection'), { code: 'TURN_START_FAILED' })
+    )
+    await act(async () => {
+      expect(await h.getPage().handleSend()).toBe(false)
+    })
+    expect(h.getPage().input).toBe('')
+    expect(h.getPage().isEditingMessage).toBe(false)
+    expect(h.getStream().turnQueue.snapshot(h.source).items).toEqual([
+      expect.objectContaining({
+        delivery: 'queued',
+        pausedReason: 'sendFailed',
+        submission: expect.objectContaining({
+          query: 'queued edited',
+          clientUserMessageId: expect.not.stringMatching(/^queued-rejection$/),
+        }),
+      }),
+    ])
+  })
+
+  it('a delayed queue edit restores its removed entry without replacing a newer draft', async () => {
+    const h = await prepareChat()
+    act(() => {
+      h.getPage().handleCancelMessageEdit()
+      h.getStream().turnQueue.restoreQueued(h.source, 0, {
+        clientUserMessageId: 'queued-edit-race',
+        query: 'queued request',
+        mentions: [],
+        model: 'glm-5.2',
+        effort: 'high',
+        files: [savedFile],
+      })
+    })
+    const queue = h.getStream().turnQueue
+    const original = queue.removeQueuedForMutation.bind(queue)
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    vi.spyOn(queue, 'removeQueuedForMutation').mockImplementationOnce(async (...args) => {
+      const removed = await original(...args)
+      await gate
+      return removed
+    })
+    let pending!: Promise<void>
+    act(() => {
+      pending = h.getPage().handleEditQueuedTurn('queued-edit-race')
+    })
+    await waitFor(() => expect(queue.snapshot(h.source).items).toHaveLength(0))
+    act(() => h.getPage().setInput('new draft while queue edit waits'))
+    await act(async () => {
+      release()
+      await pending
+    })
+    expect(h.getPage().input).toBe('new draft while queue edit waits')
+    expect(h.getPage().files).toEqual([])
+    expect(queue.snapshot(h.source).items.map((item) => item.submission)).toEqual([
+      expect.objectContaining({ clientUserMessageId: 'queued-edit-race', files: [savedFile] }),
+    ])
+  })
+
+  it('keeps a rejected side-chat start exclusively in the new conversation', async () => {
+    const h = await prepareChat()
+    h.getStream().turnQueue.restoreQueued(h.source, 0, {
+      clientUserMessageId: 'side', query: 'side input', mentions: [], model:'glm', effort:'high',
+    })
+    let sent!: Promise<void>
+    act(() => { sent = h.getPage().handleOpenQueuedTurnInSideChat('side') })
+    h.release()
+    await waitFor(() => expect(client()).not.toBe(h.sourceClient))
+    client()!.request.mockRejectedValueOnce(Object.assign(new Error('rejected'), {code:'TURN_START_FAILED'}))
+    await act(async () => { await client()!.replayComplete(); await sent })
+    expect(h.getPage().sessionId).toBe('review-fork')
+    expect(h.getStream().turnQueue.snapshot(h.source).items).toEqual([])
+    expect(h.getStream().turnQueue.snapshot('review-fork').items).toMatchObject([
+      { pausedReason: 'sendFailed', submission: { query: 'side input' } },
+    ])
+  })
+
 })
+
+vi.mock('@/pages/ChatPage/ChatModelEffortPicker', () => ({ ChatModelEffortPicker: () => null }))
+vi.mock('@/pages/ChatPage/mentions/ChatComposer', () => ({
+  ChatComposer: ({
+    input,
+    onPayloadChange,
+    onSend,
+  }: {
+    input: string
+    onPayloadChange: (payload: { query: string; mentions: [] }) => void
+    onSend: () => void
+  }) => (
+    <>
+      <input
+        value={input}
+        onChange={(event) => onPayloadChange({ query: event.target.value, mentions: [] })}
+      />
+      <button type="button" onClick={onSend}>
+        Review send
+      </button>
+    </>
+  ),
+}))

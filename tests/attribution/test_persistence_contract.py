@@ -157,32 +157,35 @@ def test_tool_result_snapshot_rejects_cross_ledger_query_scope() -> None:
         )
 
 
-@pytest.mark.parametrize(
-    "field",
-    [
-        "canonical_arguments",
-        "canonical_payload",
-        "snapshot_id",
-        "arguments_hash",
-        "payload_hash",
-        "interaction_id",
-    ],
-)
-def test_captured_proof_revalidates_content_and_seals_on_read(field):
+@pytest.mark.parametrize("field", ["arguments", "payload"])
+def test_capture_seals_changed_content_once(field):
     proof = _tool_result_snapshot()
-    assert ToolResultSnapshot.model_validate_json(proof.model_dump_json()) == proof
-    changed = proof.model_dump(mode="json")
-    changed[field] = (
-        {"tampered": True}
-        if field.startswith("canonical_")
-        else "trs_" + "0" * 40
-        if field == "snapshot_id"
-        else "another-run"
-        if field == "interaction_id"
-        else "0" * 64
+    inputs = {
+        "arguments": proof.canonical_arguments,
+        "payload": proof.canonical_payload,
+    }
+    inputs[field] = {"different": True}
+    changed = ToolResultSnapshot.capture(
+        interaction_id=proof.interaction_id,
+        user_id=proof.user_id,
+        session_id=proof.session_id,
+        run_id=proof.run_id,
+        call_id=proof.call_id,
+        tool_name=proof.tool_name,
+        ledger_id=proof.ledger_id,
+        **inputs,
     )
-    with pytest.raises(ValidationError):
-        ToolResultSnapshot.model_validate_json(json.dumps(changed))
+    assert changed.snapshot_id != proof.snapshot_id
+    assert getattr(changed, field + "_hash") != getattr(proof, field + "_hash")
+    assert ToolResultSnapshot.model_validate_json(proof.model_dump_json()) == proof
+
+
+def test_proof_decoder_retains_seals_and_checks_run_scope():
+    proof = _tool_result_snapshot()
+    stored = proof.model_dump(mode="json")
+    stored["interaction_id"] = "another-run"
+    with pytest.raises(ValidationError, match="interaction_id"):
+        ToolResultSnapshot.model_validate_json(json.dumps(stored))
 
 
 @pytest.mark.asyncio

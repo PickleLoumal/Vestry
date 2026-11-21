@@ -549,6 +549,9 @@ def _validate_quantity_presentations(
         display_identities.add(display_identity)
 
 
+MAX_EVIDENCE_ORDINAL = (1 << 80) - 1
+
+
 class EvidenceHandle(AttributionModel):
     """Run-local synthesis alias for a canonical evidence item."""
 

@@ -91,6 +91,7 @@ describe('InstallmentCreateForm', () => {
           frequency: 'monthly',
           installments_total: 6,
           start_date: '2026-06-18',
+          adjustment_date: '2026-05-15',
           account_id: 'acct-card',
           category_id: 'cat-travel',
         }}
@@ -110,6 +111,7 @@ describe('InstallmentCreateForm', () => {
         fee_amount: 8.3,
         installments_total: 6,
         start_date: '2026-06-18',
+        adjustment_date: '2026-05-15',
       })
     )
   })

@@ -93,61 +93,100 @@ class BudgetAllocationStatistics(BaseModel):
     p95_amount: ExactDecimal = Field(
         json_schema_extra={"currency_field": "currency", "per_unit": "month"}
     )
+    sample_month_count: int = Field(json_schema_extra={"unit": "month"})
     active_months: int = Field(json_schema_extra={"unit": "month"})
     zero_months: int = Field(json_schema_extra={"unit": "month"})
 
 
-class BudgetCategoryCommitment(BaseModel):
+class BudgetForecastDay(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+    day: int
+    date: BusinessDate
+    actual_spend: ExactDecimal | None
+    actual_cumulative_spend: ExactDecimal | None
+    forecast_spend: ExactDecimal | None
+    forecast_cumulative_spend: ExactDecimal | None
+    utilization_pct: float | None
+    is_over_budget: bool
 
-    occurrence_key: str
-    due_date: str
-    amount: ExactDecimal
-    source: Literal["subscription", "installment"]
-    business_tag: str | None = None
 
+class BudgetForecast(BaseModel):
+    """The same backend calculation contract for total, category and tag scopes."""
 
-class BudgetCategoryForecast(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
-
-    method: Literal[
-        "completed_day_average",
-        "fixed_adjusted_current_rate",
-        "current_rate",
-        "historical",
-    ]
-    pace: BudgetPlanPace | None = None
-    pending_amount: ExactDecimal | None = None
-    committed_amount: ExactDecimal | None = None
-    commitments_available: bool = False
-    fixed_spent_amount: ExactDecimal | None = None
-    commitments: list[BudgetCategoryCommitment] = Field(default_factory=list)
+    calculation: dict[str, Any] = Field(json_schema_extra={"x-vql-role": "provenance"})
+    availability: Literal["available", "unavailable"]
+    unavailable_reason: str | None
     period_state: Literal["current", "past", "future"]
-    status: Literal[
-        "pending",
+    projection_method: Literal["actual", "historical", "current_rate", "mixed", "none"]
+    pace_status: Literal["on_pace", "reserve", "deficit", "past", "future", "no_budget"]
+    health: Literal[
+        "on_track",
+        "watch",
+        "at_risk",
+        "critical",
+        "exhausted",
+        "unknown",
+        "complete",
         "no_budget",
-        "not_started",
-        "period_complete",
-        "within_budget",
-        "budget_reached",
-        "runs_out",
     ]
-    observed_day_count: int = Field(ge=0, json_schema_extra={"unit": "day"})
-    rate_sample_day_count: int = Field(ge=0, json_schema_extra={"unit": "day"})
-    daily_spend: list[ExactDecimal] | None
-    cumulative_spend: list[ExactDecimal] | None
-    projected_cumulative_spend: list[ExactDecimal]
+    eta_status: Literal[
+        "no_budget",
+        "period_complete",
+        "already_over_budget",
+        "unavailable",
+        "runs_out_before_month_end",
+        "lasts_until_month_end",
+    ]
+    observed_day_count: int
+    rate_sample_day_count: int
+    commitments_available: bool
+    daily_points: list[BudgetForecastDay]
+    period_day_count: int
+    has_budget: bool
+    budget_exhausted: bool
+    actual_ratio: float | None
+    expected_ratio: float | None
+    projected_ratio: float | None
+    observed_daily_average: ExactDecimal | None
+    today_spend: ExactDecimal | None
+    today_budget_ratio: float | None
+    overspend_amount: ExactDecimal | None
+    headroom_ratio: float | None
+    pace_ratio: float | None
+    exhaustion_day: float | None
+    exhaustion_date: BusinessDate | None
+    historical_sample_count: int
+    historical_window_months: int
+    historical_risk_band: Literal["low", "watch", "high", "critical"] | None
+    historical_unavailable_reason: str | None
+    spent: ExactDecimal | None
+    pending_amount: ExactDecimal | None
+    committed_amount: ExactDecimal | None
     daily_rate: ExactDecimal | None
     even_daily_amount: ExactDecimal | None
+    daily_budget_amount: ExactDecimal | None = Field(
+        description=(
+            "Remaining budget per day, including the cutoff day; zero after the period."
+        )
+    )
     remaining_daily_amount: ExactDecimal | None
     projected_month_end_amount: ExactDecimal | None
-    utilization_pct: float | None = Field(json_schema_extra={"unit": "percent"})
+    projected_remaining_spend: ExactDecimal | None
+    expected_amount: ExactDecimal | None
+    reserve_amount: ExactDecimal | None
+    deficit_amount: ExactDecimal | None
+    remaining_budget_after_forecast: ExactDecimal | None
+    historical_projected_p25_amount: ExactDecimal | None
+    historical_projected_p50_amount: ExactDecimal | None
+    historical_projected_p75_amount: ExactDecimal | None
+    actual_pct: float | None = Field(json_schema_extra={"unit": "percent"})
+    expected_pct: float | None = Field(json_schema_extra={"unit": "percent"})
+    delta_pct: float | None = Field(json_schema_extra={"unit": "percent"})
     projected_utilization_pct: float | None = Field(
         json_schema_extra={"unit": "percent"}
     )
-    pace_ratio: float | None = Field(json_schema_extra={"unit": "ratio"})
-    exhaustion_day: float | None
-    exhaustion_date: str | None
+    historical_risk_pct: float | None = Field(json_schema_extra={"unit": "percent"})
 
 
 class BudgetPlanSubcategorySpend(BaseModel):
@@ -178,7 +217,7 @@ class BudgetPlanCategoryItem(BaseModel):
     allocation_pct: float
     period_daily_budget_amount: ExactDecimal
     daily_budget_amount: ExactDecimal
-    forecast: BudgetCategoryForecast | None = None
+    forecast: BudgetForecast
 
     allocation_stats: BudgetAllocationStatistics | None = None
     subcategories: list[BudgetPlanSubcategorySpend] = Field(default_factory=list)
@@ -211,7 +250,7 @@ class BudgetPlanTagItem(BaseModel):
     allocation_pct: float
     period_daily_budget_amount: ExactDecimal
     daily_budget_amount: ExactDecimal
-    forecast: BudgetCategoryForecast | None = None
+    forecast: BudgetForecast
 
     allocation_stats: BudgetAllocationStatistics | None = None
 
@@ -235,59 +274,6 @@ class BudgetPlanDefinitionTag(BaseModel):
     allocated_amount: ExactDecimal
 
 
-class BudgetPlanPace(BaseModel):
-    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
-
-    calculation: dict[str, Any] | None = Field(
-        default=None, json_schema_extra={"x-vql-role": "provenance"}
-    )
-    health: Literal[
-        "on_track",
-        "watch",
-        "at_risk",
-        "critical",
-        "exhausted",
-        "unknown",
-        "complete",
-        "not_started",
-        "no_budget",
-    ] = "unknown"
-    status: Literal["on_pace", "reserve", "deficit", "past", "future", "no_budget"]
-    expected_amount: ExactDecimal
-    expected_pct: float = Field(
-        description=(
-            "Expected spending / total budget * 100, according to "
-            "expected_basis (planned pace or historical blend)."
-        )
-    )
-    actual_pct: float = Field(description="Actual spending / total budget * 100.")
-    delta_pct: float
-    reserve_amount: ExactDecimal
-    deficit_amount: ExactDecimal
-    expected_basis: Literal["planned", "historical_blend"]
-    historical_blend_weight: float
-    projected_month_end_amount: ExactDecimal | None = None
-    projected_remaining_spend: ExactDecimal
-    headroom_ratio: float | None = None
-    eta_date: BusinessDate | None = None
-    eta_status: str
-    eta_basis: Literal["actual", "historical", "current_rate", "none"]
-    projection_method: Literal["historical", "current_rate"]
-    historical_risk_pct: float | None = None
-    historical_risk_band: Literal["low", "watch", "high", "critical"] | None = None
-    historical_sample_count: int
-    historical_expected_sample_count: int
-    historical_expected_required_sample_count: int
-    historical_required_sample_count: int
-    historical_effective_sample_count: float
-    historical_window_months: int
-    historical_projected_p25_amount: ExactDecimal | None = None
-    historical_projected_p50_amount: ExactDecimal | None = None
-    historical_projected_p75_amount: ExactDecimal | None = None
-    historical_eta_date: BusinessDate | None = None
-    historical_unavailable_reason: str | None = None
-
-
 class _BudgetPlanIdentity(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
 
@@ -307,19 +293,6 @@ class _BudgetPlanIdentity(BaseModel):
         if self.month != self.query_scope.month:
             raise ValueError("budget result month mismatch")
         return self
-
-
-class BudgetPlanProgress(BaseModel):
-    """Total-plan actuals and the canonical forecast path and crossing date."""
-
-    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
-
-    observed_day_count: int = Field(ge=0, json_schema_extra={"unit": "day"})
-    daily_spend: list[ExactDecimal] | None
-    cumulative_spend: list[ExactDecimal] | None
-    projected_cumulative_spend: list[ExactDecimal]
-    exhaustion_day: float | None
-    exhaustion_date: str | None
 
 
 class BudgetPlanAvailable(_BudgetPlanIdentity):
@@ -342,6 +315,8 @@ class BudgetPlanAvailable(_BudgetPlanIdentity):
     currency: str
     allocated_amount: ExactDecimal
     tag_allocated_amount: ExactDecimal
+    tag_unallocated_amount: ExactDecimal
+    tag_unallocated_pct: float
     unallocated_amount: ExactDecimal
     spent: ExactDecimal
     remaining: ExactDecimal
@@ -363,8 +338,8 @@ class BudgetPlanAvailable(_BudgetPlanIdentity):
     remaining_day_count: int
     period_daily_budget_amount: ExactDecimal
     daily_budget_amount: ExactDecimal
-    pace: BudgetPlanPace
-    progress: BudgetPlanProgress | None = None
+    forecast: BudgetForecast
+    other_spending_forecast: BudgetForecast
     categories: list[BudgetPlanCategoryItem]
     leaf_allocations: list[BudgetPlanLeafAllocation] = Field(default_factory=list)
     tags: list[BudgetPlanTagItem]
@@ -559,6 +534,10 @@ _BUDGET_HISTORY_RESULT_ADAPTER = TypeAdapter(BudgetHistoryReadResult)
 
 
 class BudgetPlanReadRepository(Protocol):
+    async def get_forecast(
+        self, *, as_of_date: date, account_id: str | None = None
+    ) -> dict[str, Any]: ...
+
     async def get_plan(
         self,
         *,
@@ -586,6 +565,15 @@ class BudgetPlanService:
 
     def __init__(self, repository: BudgetPlanReadRepository) -> None:
         self._repository = repository
+
+    async def get_forecast(
+        self, *, as_of_date: date, account_id: str | None = None
+    ) -> SpendingForecastReadResult:
+        return SpendingForecastReadResult.model_validate(
+            await self._repository.get_forecast(
+                as_of_date=as_of_date, account_id=account_id
+            )
+        )
 
     async def get_definition(
         self, *, month: str, as_of_date: date
@@ -673,3 +661,51 @@ __all__ = [
     "BudgetPlanService",
     "BudgetPlanUnavailable",
 ]
+
+
+class SpendingForecastPoint(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+    month: str
+    period_state: Literal["complete", "current", "future"]
+    actual_spend: ExactDecimal | None
+    forecast_total_spend: ExactDecimal | None
+    forecast_remaining_spend: ExactDecimal | None
+    comparable_spend: ExactDecimal | None
+    comparable_as_of_date: BusinessDate | None
+    projection_method: Literal["actual", "historical", "current_rate", "mixed", "none"]
+    availability: Literal["available", "unavailable"]
+    unavailable_reason: str | None
+    calculation: dict[str, Any] | None = Field(
+        json_schema_extra={"x-vql-role": "provenance"}
+    )
+
+
+class SpendingForecastSeries(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+    scope: Literal["total", "category", "tag", "other"]
+    identity: str | None
+    name: str
+    average_spend: ExactDecimal | None
+    current_spend: ExactDecimal | None
+    projected_month_end_amount: ExactDecimal | None
+    points: list[SpendingForecastPoint]
+
+
+class SpendingForecastReadResult(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+    query_scope: dict[str, Any]
+    scope_fingerprint: str
+    ledger_id: str
+    account_id: str | None
+    as_of_date: BusinessDate
+    current_month: str
+    timezone: str
+    currency: str
+    series: list[SpendingForecastSeries]
+
+
+class SpendingForecastRecord(SpendingForecastPoint):
+    scope: Literal["total", "category", "tag", "other"]
+    identity: str
+    name: str
+    currency: str

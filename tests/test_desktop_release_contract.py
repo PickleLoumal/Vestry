@@ -37,6 +37,9 @@ def test_published_upgrade_is_a_blocking_gate_before_feed_publication() -> None:
     names = [step.get("name", "") for step in steps]
     index = names.index("Verify previous published app upgrades to this candidate")
     gate = steps[index]
+    prepare = names.index("Prepare and verify published upgrade baseline")
+    assert prepare < names.index("Build and sign macOS application") < index
+    assert not steps[prepare].get("continue-on-error")
     assert names.index("Package notarized DMG and ZIP") < index
     assert index < names.index("Publish GitHub release and updater feed")
     assert not gate.get("continue-on-error")

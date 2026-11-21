@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import pytest
 
+from tests.support.budget_forecast import scope_forecast
 from tests.support.vql_database import relational_session
 from tests.vql.test_domain_protocol import inspect_cell, materialize, restored_rows
 from vestry.application.services.vql import build_catalog
@@ -106,7 +107,7 @@ def rows(model, name):
 
 
 @pytest.mark.asyncio
-async def test_row_metadata_preserves_every_cell_and_entity_exception():
+async def test_row_metadata_and_raw_values_preserve_every_selected_cell():
     from vestry.attribution.references import (
         ModelEvidenceReferenceIndex,
         model_evidence_cell,
@@ -138,8 +139,13 @@ async def test_row_metadata_preserves_every_cell_and_entity_exception():
     bundle, snapshot, model = await project_source("account", ["default"], payload)
     index = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
     assert model["items"]["default"]["row_evidence"]
-    for row in rows(model, "default"):
-        for cell in row.values():
+    for source, row, raw in zip(
+        payload["accounts"],
+        rows(model, "default"),
+        model["items"]["default"]["rows"],
+        strict=True,
+    ):
+        for field, cell in row.items():
             if "ref" not in cell:
                 assert cell == {"state": "unavailable"}
                 continue
@@ -149,7 +155,13 @@ async def test_row_metadata_preserves_every_cell_and_entity_exception():
             )
             expected["scope"] = payload["query_scope"]
             expected.pop("label", None)
-            assert cell == expected
+            for key in ("value_marker", "citation_marker", "value"):
+                expected.pop(key, None)
+            assert {
+                key: value for key, value in cell.items() if key != "value"
+            } == expected
+            if field in source:
+                assert raw[field] == source[field]
     assert payload["accounts"][1]["is_liquid"] is False
     assert bundle["sources"]
 
@@ -352,43 +364,27 @@ async def test_budget_definition_and_execution_preserve_separate_meanings(monkey
                 "remaining_day_count": 10,
                 "period_daily_budget_amount": Decimal("645.16"),
                 "daily_budget_amount": Decimal("95.24"),
-                "pace": {
-                    "status": "deficit",
-                    "expected_amount": Decimal("13548.39"),
-                    "expected_pct": 67.74,
-                    "actual_pct": 95.24,
-                    "delta_pct": 27.5,
-                    "reserve_amount": Decimal("0.0"),
-                    "deficit_amount": Decimal("5499.23"),
-                    "expected_basis": "planned",
-                    "historical_blend_weight": 0.0,
-                    "projected_month_end_amount": Decimal("28121.49"),
-                    "projected_remaining_spend": Decimal("9073.87"),
-                    "headroom_ratio": 0.1,
-                    "eta_date": "2026-07-25",
-                    "eta_status": "runs_out_before_month_end",
-                    "eta_basis": "current_rate",
-                    "projection_method": "current_rate",
-                    "historical_risk_pct": None,
-                    "historical_risk_band": None,
-                    "historical_sample_count": 0,
-                    "historical_expected_sample_count": 0,
-                    "historical_expected_required_sample_count": 3,
-                    "historical_required_sample_count": 5,
-                    "historical_effective_sample_count": 0.0,
-                    "historical_window_months": 6,
-                    "historical_projected_p25_amount": None,
-                    "historical_projected_p50_amount": None,
-                    "historical_projected_p75_amount": None,
-                    "historical_eta_date": None,
-                    "historical_unavailable_reason": "insufficient_history",
-                },
+                "forecast": scope_forecast(
+                    month="2026-07",
+                    day=22,
+                    allocated=Decimal("20000.0"),
+                    spent=Decimal("19047.62"),
+                ),
+                "other_spending_forecast": scope_forecast(month="2026-07", day=22),
+                "tag_unallocated_amount": Decimal(0),
+                "tag_unallocated_pct": 0.0,
                 "categories": [
                     {
                         "category_id": "cat-shopping",
                         "category_name": "Shopping",
                         "allocated_amount": Decimal("500.0"),
                         "spent": Decimal("1015.12"),
+                        "forecast": scope_forecast(
+                            month="2026-07",
+                            day=22,
+                            allocated=Decimal("500.0"),
+                            spent=Decimal("1015.12"),
+                        ),
                         "remaining": Decimal("-515.12"),
                         "utilization_pct": 203.02,
                         "allocation_pct": 2.5,
@@ -411,6 +407,12 @@ async def test_budget_definition_and_execution_preserve_separate_meanings(monkey
                         "tag": "Unexpected Expenses",
                         "allocated_amount": Decimal("1500.0"),
                         "spent": Decimal("1255.98"),
+                        "forecast": scope_forecast(
+                            month="2026-07",
+                            day=22,
+                            allocated=Decimal("1500.0"),
+                            spent=Decimal("1255.98"),
+                        ),
                         "remaining": Decimal("244.02"),
                         "utilization_pct": 83.73,
                         "allocation_pct": 7.5,
@@ -451,7 +453,7 @@ async def test_budget_definition_and_execution_preserve_separate_meanings(monkey
     _snapshot, model = materialize(bundle)
     assert len(bundle["sources"]) == 2  # One read per producer, not per view.
     definition = next(s["data"] for s in bundle["sources"] if "spent" not in s["data"])
-    assert "pace" not in definition
+    assert "forecast" not in definition
     assert set(definition["categories"][0]) == {
         "category_id",
         "category_name",
@@ -482,6 +484,9 @@ async def test_budget_execution_preserves_all_category_and_tag_evidence():
                 "category_name": f"Category {index:02d}",
                 "allocated_amount": allocated,
                 "spent": spent,
+                "forecast": scope_forecast(
+                    month="2026-07", day=22, allocated=allocated, spent=spent
+                ),
                 "remaining": allocated - spent,
                 "utilization_pct": spent / allocated * 100,
                 "allocation_pct": allocated / 20_000 * 100,
@@ -494,6 +499,9 @@ async def test_budget_execution_preserves_all_category_and_tag_evidence():
             "tag": name,
             "allocated_amount": 5_000.0,
             "spent": 3_000.0,
+            "forecast": scope_forecast(
+                month="2026-07", day=22, allocated=5_000.0, spent=3_000.0
+            ),
             "remaining": 2_000.0,
             "utilization_pct": 60.0,
             "allocation_pct": 25.0,
@@ -526,19 +534,15 @@ async def test_budget_execution_preserves_all_category_and_tag_evidence():
         "remaining_day_count": 10,
         "period_daily_budget_amount": 645.16,
         "daily_budget_amount": 700.0,
-        "pace": {
-            "status": "deficit",
-            "expected_amount": 13_548.39,
-            "expected_pct": 67.74,
-            "actual_pct": 75.0,
-            "delta_pct": 7.26,
-            "reserve_amount": 0.0,
-            "deficit_amount": 1_451.61,
-            "projected_month_end_amount": 22_142.86,
-            "projected_remaining_spend": 7_142.86,
-            "eta_status": "runs_out_before_month_end",
-            "eta_basis": "current_rate",
-        },
+        "forecast": scope_forecast(
+            month="2026-07",
+            day=22,
+            allocated=20_000.0,
+            spent=sum(item["spent"] for item in categories),
+        ),
+        "other_spending_forecast": scope_forecast(month="2026-07", day=22),
+        "tag_unallocated_amount": Decimal(0),
+        "tag_unallocated_pct": 0.0,
         "categories": categories,
         "tags": tags,
     }

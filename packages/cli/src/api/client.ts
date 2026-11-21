@@ -314,6 +314,7 @@ export class ApiClient {
             path: (options?.path ?? {}) as never,
           },
           headers: this.buildHeaders(this.adminMutationHeaders(path)) as never,
+          body: options?.body as never,
         } as never
       )
       if (error || !response.ok) {

@@ -80,9 +80,22 @@ async def persistence_store(tmp_path):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("publication_suppressed", [False, True])
-@pytest.mark.parametrize("v2_already_marked", [False, True])
+@pytest.mark.parametrize(
+    "prior_receipt",
+    [
+        None,
+        "20260901-runtime-persistence-hardcut-v2",
+        "20261013-runtime-persistence-hardcut-v3",
+    ],
+)
+@pytest.mark.parametrize("legacy_sidecar", [False, True])
+@pytest.mark.parametrize("source_owner", ["owner", None])
 async def test_hardcut_upgrades_both_durable_tool_projections_without_replay_conflict(
-    persistence_store, publication_suppressed, v2_already_marked
+    persistence_store,
+    publication_suppressed,
+    prior_receipt,
+    legacy_sidecar,
+    source_owner,
 ):
     memory = persistence_store
     control = PostgresChatTurnControl(
@@ -125,19 +138,72 @@ async def test_hardcut_upgrades_both_durable_tool_projections_without_replay_con
         )
     # These are the already persisted v1 protocol records on an upgraded install.
     await projector.project(record, user_id="owner", thread_id="thread")
+    if legacy_sidecar:
+        async with memory._connection() as conn:
+            await conn.execute(
+                "INSERT INTO chat_protocol_records "
+                "(user_id,thread_id,turn_id,sequence,source_key,source_sequence,"
+                "record_kind,payload,context_only,created_at) VALUES "
+                "('owner','thread','run',2,'rollout:run:emitted_event:1',1,"
+                "'sidecar',$1::jsonb,false,$2)",
+                json.dumps(
+                    {
+                        "method": "vestry/tool/result",
+                        "params": {k: v for k, v in event.items() if k != "event"},
+                    }
+                ),
+                now,
+            )
+            await conn.execute("UPDATE chat_protocol_thread_state SET next_sequence=3")
     before = await control.protocol_records(user_id="owner", thread_id="thread")
     async with memory._connection() as conn:
-        if v2_already_marked:
+        await conn.execute("UPDATE chat_run_events SET user_id=$1", source_owner)
+        await conn.execute(
+            "INSERT INTO chat_protocol_records "
+            "SELECT 'other','unrelated',turn_id,sequence,source_key,source_sequence,"
+            "record_kind,payload,context_only,created_at FROM chat_protocol_records "
+            "WHERE record_kind='item_completed' AND user_id='owner'"
+        )
+        unrelated = await conn.fetchval(
+            "SELECT payload FROM chat_protocol_records WHERE user_id='other'"
+        )
+        if prior_receipt:
             # The historical V2 receipt did not yet cover replay repair.
-            await conn.execute("""
-                CREATE TABLE vestry_runtime_persistence_migrations (
-                    name text PRIMARY KEY, applied_at timestamptz DEFAULT now());
-                INSERT INTO vestry_runtime_persistence_migrations (name)
-                VALUES ('20260901-runtime-persistence-hardcut-v2');
-            """)
+            from pathlib import Path
+
+            from vestry.infrastructure.runtime_store import runtime_persistence_hardcut
+
+            if prior_receipt.endswith("v3"):
+                source = (
+                    Path(runtime_persistence_hardcut.__file__).resolve().parents[3]
+                    / "supabase"
+                    / "migrations"
+                    / "20261013030000_runtime_persistence_hardcut_v3.sql"
+                ).read_text()
+                await conn.execute(
+                    source.split("-- vestry-runtime-persistence-hardcut:core:start")[
+                        1
+                    ].split("-- vestry-runtime-persistence-hardcut:core:end")[0]
+                )
+            else:
+                await conn.execute(
+                    "CREATE TABLE vestry_runtime_persistence_migrations "
+                    "(name text PRIMARY KEY, applied_at timestamptz DEFAULT now())"
+                )
+                await conn.execute(
+                    "INSERT INTO vestry_runtime_persistence_migrations "
+                    "(name) VALUES ($1)",
+                    prior_receipt,
+                )
         await apply_runtime_persistence_hardcut(conn)
         upgraded = json.loads(await conn.fetchval("SELECT event FROM chat_run_events"))
         await verify_runtime_persistence_hardcut(conn)
+        assert (
+            await conn.fetchval(
+                "SELECT payload FROM chat_protocol_records WHERE user_id='other'"
+            )
+            == unrelated
+        )
     upgraded_record = ChatRunEventRecord(
         1, "run", "thread", "owner", 1, "emitted_event", upgraded, now
     )
@@ -147,16 +213,15 @@ async def test_hardcut_upgrades_both_durable_tool_projections_without_replay_con
     assert [(r.sequence, r.source_key, r.created_at) for r in after] == [
         (r.sequence, r.source_key, r.created_at) for r in before
     ]
-    sidecar = next(r for r in after if r.record_kind == "sidecar")
-    assert sidecar.payload["params"] == {
-        k: v for k, v in upgraded.items() if k != "event"
-    }
-    ToolResultEvent.model_validate(
-        {"event": "tool_result", **sidecar.payload["params"]}
-    )
-    assert next(r for r in after if r.record_kind == "item_completed").payload["item"][
-        "success"
-    ]
+    if legacy_sidecar:
+        sidecar = next(r for r in after if r.record_kind == "sidecar")
+        assert sidecar.payload["params"] == {
+            k: v for k, v in upgraded.items() if k != "event"
+        }
+    item = next(r for r in after if r.record_kind == "item_completed").payload["item"]
+    assert item["success"]
+    assert item["outcome"] == upgraded["outcome"]
+    ToolResultEvent.model_validate(upgraded)
     async with memory._connection() as conn:
         await apply_runtime_persistence_hardcut(conn)
     assert await control.protocol_records(user_id="owner", thread_id="thread") == after
@@ -208,21 +273,22 @@ async def test_proof_persistence_reuses_committed_identity_and_rejects_changed_r
     persistence_store,
     monkeypatch,
 ):
-    from vestry.attribution import source_snapshot
+    from vestry.attribution import tool_evidence
 
     memory = persistence_store
     proof = _proof()
     hashes = []
-    original_hash = source_snapshot.canonical_tool_result_hash
+    original_hash = tool_evidence.canonical_tool_result_hash
 
     def measured_hash(**kwargs):
         hashes.append(kwargs["tool_name"])
         return original_hash(**kwargs)
 
-    monkeypatch.setattr(source_snapshot, "canonical_tool_result_hash", measured_hash)
+    monkeypatch.setattr(tool_evidence, "canonical_tool_result_hash", measured_hash)
     with ledger_owner_scope("owner"):
         saved = await memory.save_tool_result_snapshot(proof)
         assert await memory.save_tool_result_snapshot(proof) == saved
+        assert hashes == []
         changed = ToolResultSnapshot.capture(
             interaction_id=proof.interaction_id,
             user_id=proof.user_id,
@@ -235,7 +301,7 @@ async def test_proof_persistence_reuses_committed_identity_and_rejects_changed_r
         )
         with pytest.raises(ValueError, match="different result snapshot"):
             await memory.save_tool_result_snapshot(changed)
-        assert hashes == []
+        assert hashes == [proof.tool_name]
         loaded = await memory.get_tool_result_snapshots_for_proofs(
             session_id=proof.session_id,
             user_id=proof.user_id,

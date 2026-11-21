@@ -13,7 +13,8 @@ function paintModel(unit: Workbook, sheet: Worksheet): SheetPaintModel {
   sheet.getCellMatrix().forValue((row, column) => {
     const cell = sheet.getCell(row, column)
     if (!cell) return
-    const cells = cellData[row] ?? (cellData[row] = {})
+    cellData[row] ??= {}
+    const cells = cellData[row]
     cells[column] = { ...cell, s: sheet.getComposedCellStyleByCellData(row, column, cell) }
   })
   const rowData = { ...snapshot.rowData }
@@ -26,8 +27,9 @@ function paintModel(unit: Workbook, sheet: Worksheet): SheetPaintModel {
 
 /** Worker owns cell layout/paint; native Univer retains all input and editing. */
 export function bindWorkbookWorkerRendering(render: IRender, unit: Workbook, runtime: Univer, commands: ICommandService) {
-  const component = render.mainComponent
-  if (!(component instanceof Spreadsheet)) throw new Error('The workbook has no sheet renderer.')
+  const mainComponent = render.mainComponent
+  if (!(mainComponent instanceof Spreadsheet)) throw new Error('The workbook has no sheet renderer.')
+  const component = mainComponent
   const theme = runtime.__getInjector().get(ThemeService)
   const context = runtime.__getInjector().get(IContextService)
   const toastId = `workbook-render:${unit.getUnitId()}`
@@ -88,9 +90,6 @@ export function bindWorkbookWorkerRendering(render: IRender, unit: Workbook, run
     pending = null
     invalidate()
     try {
-      if (typeof component.setRenderDelegate !== 'function') {
-        throw new Error('Restart the frontend to load the updated spreadsheet renderer.')
-      }
       component.setRenderDelegate(paint)
       if (typeof OffscreenCanvas === 'undefined') throw new Error('OffscreenCanvas is required for spreadsheet rendering.')
       const instance = new Worker(new URL('./workbookRender.worker.ts', import.meta.url), { type: 'module' })

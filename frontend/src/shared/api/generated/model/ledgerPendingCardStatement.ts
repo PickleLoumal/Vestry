@@ -14,7 +14,7 @@ export interface LedgerPendingCardStatement {
   statement_balance: number
   remaining_due: number
   minimum_payment_due: number
-  paid_amount: number
+  settled_amount: number
   status: string
   source: string
   is_confirmed: boolean

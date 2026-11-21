@@ -1,3 +1,4 @@
+import asyncio
 import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -158,9 +159,24 @@ async def test_batched_conversation_paths_keep_suggestion_source_exclusion(
 
 
 @pytest.mark.asyncio
-async def test_chat_organization_reuses_the_settings_job_and_reports_queued_truthfully(
+@pytest.mark.parametrize(
+    "stale_stage,cancel_first",
+    [
+        (None, True),
+        (None, False),
+        ("queued", False),
+        ("preparing", False),
+        ("publishing", False),
+    ],
+)
+async def test_chat_organization_joins_the_settings_job_and_waits_for_its_result(
     tmp_path,
+    monkeypatch,
+    stale_stage,
+    cancel_first,
 ):
+    from vestry.memories.wiki import WikiOrganization
+
     service = Memories(
         root=tmp_path,
         runtime=None,
@@ -169,13 +185,47 @@ async def test_chat_organization_reuses_the_settings_job_and_reports_queued_trut
         config=MemoryConfig(),
         online_user_ids=lambda: (),
     )
-    settings_job = service.schedule_consolidation("owner")
+    entered, finish = asyncio.Event(), asyncio.Event()
+    if stale_stage:
+        service._organizations["owner"] = WikiOrganization(
+            id="stale", stage=stale_stage
+        )
+
+    async def organize(_owner, organization):
+        entered.set()
+        await finish.wait()
+        organization.stage = "completed"
+        organization.updated_topics = ["Writing preferences"]
+        return organization
+
+    monkeypatch.setattr(service, "_organize", organize)
+    settings_task = service.start_organization("owner")
     tool = next(
         tool for tool in memory_tools(service) if tool.name == "memories_organize"
     )
     with set_runtime_identity(user_id="owner", session_id="thread"):
-        first = await tool.custom_handler({})
-        second = await tool.custom_handler({})
-    assert first["id"] == second["id"] == settings_job.id
-    assert first["stage"] == second["stage"] == "queued"
+        first_call = asyncio.create_task(tool.custom_handler({}))
+        second_call = asyncio.create_task(tool.custom_handler({}))
+    try:
+        await asyncio.wait_for(entered.wait(), 1)
+        await asyncio.sleep(0)
+        assert not first_call.done()
+        assert not second_call.done()
+        if cancel_first:
+            first_call.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await first_call
+            assert not settings_task.done()
+        finish.set()
+        second = await second_call
+        if not cancel_first:
+            assert await first_call == second
+    finally:
+        finish.set()
+        await service.close()
+        await asyncio.gather(first_call, second_call, return_exceptions=True)
+    assert second["id"] == settings_task.result().id
+    assert second["id"] != "stale"
+    assert second["stage"] == "completed"
+    assert second["updated_topics"] == ["Writing preferences"]
     assert len(service.store("owner").status()["jobs"]) == 1

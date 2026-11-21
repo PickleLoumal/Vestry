@@ -281,7 +281,7 @@ async def test_open_llm_csv_requests_use_resolved_model(
 
 @pytest.mark.asyncio
 async def test_mode_bound_provider_allows_call_specific_option_override() -> None:
-    from vestry.runtime.model_routing.clients import _ModeBoundProviderClient
+    from vestry.runtime.model_routing.clients import _SlotProviderClient
     from vestry.runtime.providers.contracts import ProviderGenerationPolicy
 
     captured: dict[str, Any] = {}
@@ -291,10 +291,11 @@ async def test_mode_bound_provider_allows_call_specific_option_override() -> Non
             captured.update(kwargs)
             return "ok"
 
-    client = _ModeBoundProviderClient(
+    client = _SlotProviderClient(
         RecordingProvider(),
         {"thinking": True, "reasoning_effort": "high"},
         ProviderGenerationPolicy(),
+        output_token_limit=None,
     )
 
     result = await client.create(extra_body={"provider_options": {"thinking": False}})
@@ -971,3 +972,28 @@ def test_subscription_preferences_preserve_models_outside_api_allowlist(model):
     binding = resolve(ModelSlot.CHAT_SUGGESTIONS, prefs=prefs)
     assert (binding.provider, binding.model, binding.mode) == ("chatgpt", model, mode)
     assert binding.enabled is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "slot", [ModelSlot.MEMORY_EXTRACTION, ModelSlot.MEMORY_CONSOLIDATION]
+)
+async def test_memory_ceiling_survives_the_model_modes_thinking_floor(
+    monkeypatch, slot
+):
+    from unittest.mock import AsyncMock
+
+    from vestry.runtime.model_routing.clients import resolve_provider_client
+    from vestry.runtime.providers.base import ProviderRegistry
+
+    _install_settings(monkeypatch)
+    native = AsyncMock(enabled=True)
+    client, binding = resolve_provider_client(
+        slot,
+        provider_registry=ProviderRegistry(deepseek_factory=lambda: native),
+        output_token_limit=8192,
+    )
+    await client.create(model=binding.model, input=[])
+    wire = native.create.await_args.kwargs
+    assert wire["extra_body"]["provider_options"]["thinking"] is True
+    assert wire["max_output_tokens"] == 8192

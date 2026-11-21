@@ -1119,7 +1119,7 @@ describe('AttributedAnswerRenderer', () => {
       closing_date: '2026-06-18',
       statement_balance: 920,
       minimum_payment_due: 230,
-      paid_amount: 250,
+      settled_amount: 250,
       status: 'overdue',
       calculation_method: 'Finalized statement remaining due',
     }
@@ -1128,7 +1128,7 @@ describe('AttributedAnswerRenderer', () => {
       amounts: {
         statement_balance: '920.00 HKD',
         minimum_payment_due: '230.00 HKD',
-        paid_amount: '250.00 HKD',
+        settled_amount: '250.00 HKD',
       },
     }
 

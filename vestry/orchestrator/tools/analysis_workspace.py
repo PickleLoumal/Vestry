@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import shlex
 from collections.abc import Awaitable, Mapping
 from pathlib import PurePosixPath
 from typing import Any, Literal
@@ -32,7 +31,6 @@ from vestry.analysis_runtime import (
 from vestry.analysis_runtime.contracts import (
     DEFAULT_ANALYSIS_OUTPUT_TOKENS,
     DEFAULT_ANALYSIS_SHELL,
-    AnalysisStructuredOutput,
     AnalysisVqlOperation,
 )
 from vestry.attribution.contracts import (
@@ -70,9 +68,8 @@ from vestry.orchestrator.tools.model_projection import (
     _materialized_evidence,
 )
 from vestry.runtime.contracts import ArtifactPayload
-from vestry.vql.runtime_contract import python_api_reference
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "137"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "138"
 _ANALYSIS_CONTROL_CONTRACT_VERSION = "92"
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
@@ -176,24 +173,10 @@ async def _prepare_analysis_exec(
     arguments: dict[str, Any],
     context: ToolRuntimePreparationContext,
 ) -> PreparedToolArguments:
-    command = str(arguments.get("cmd") or "")
-    if "artifacts" in arguments:
-        # A recipe is the same results file that a script writes. Serialize it
-        # once here; the existing executor, materializer and receipt own it.
-        publish = (
-            "printf %s "
-            + shlex.quote(
-                canonical_json_bytes({"artifacts": arguments["artifacts"]}).decode(
-                    "utf-8"
-                )
-            )
-            + ' > "$VESTRY_RESULTS_PATH"'
-        )
-        command = f"(\n{command}\n) && {publish}" if command else publish
     request = AnalysisExecRequest(
         unlimited=context.invocation.unlimited,
         workspace_scope=_workspace_scope_from_context(context),
-        command=str(command),
+        command=arguments["cmd"],
         shell=DEFAULT_ANALYSIS_SHELL,
         workdir=str(arguments.get("workdir") or "."),
         tty=bool(arguments.get("tty", False)),
@@ -565,18 +548,11 @@ def _result_spec() -> ToolResultSpec:
 
 
 def _exec_schema() -> dict[str, Any]:
-    recipe = AnalysisStructuredOutput.model_json_schema()
-    definitions = recipe.pop("$defs")
     return {
         "type": "object",
         "additionalProperties": False,
-        "anyOf": [
-            {"required": ["cmd"]},
-            {"required": ["artifacts"]},
-        ],
-        "$defs": definitions,
+        "required": ["cmd"],
         "properties": {
-            **recipe["properties"],
             "cmd": {
                 "type": "string",
                 "minLength": 1,
@@ -733,7 +709,7 @@ def make_analysis_tool_defs(
         name="analysis_exec",
         input_schema=_exec_schema(),
         handler=execute,
-        description_builder=lambda request: (
+        description_builder=(
             "Execute code in an isolated workspace. Files persist; each call starts "
             "a fresh shell at workdir (default: $VESTRY_WORKSPACE_DIR).\n"
             "For short Python programs use a heredoc (python - <<'PY'\n...\nPY); "
@@ -741,14 +717,19 @@ def make_analysis_tool_defs(
             "do not hardcode /tmp or /var/tmp. Select a subdirectory with workdir "
             "instead of combining cd with repeated path prefixes.\n"
             "Read attachments from $VESTRY_DATA_DIR/_manifest.json. Write artifacts "
-            "under $VESTRY_OUTPUTS_DIR and register {artifacts: [...]} in "
-            "$VESTRY_RESULTS_PATH. Native VQL owns published facts and calculations.\n"
-            "If status is running, poll its session_id with analysis_write. On "
-            "failure, inspect diagnostics and correct the failing step. Completed "
-            "queries, committed writes and files survive a later script failure; "
-            "do not blindly repeat writes.\n"
-            "Installed ledger_client Python API for this turn:\n"
-            + python_api_reference(writable=request is not None and request.unlimited)
+            "under $VESTRY_OUTPUTS_DIR. To publish files, write a JSON object to "
+            "$VESTRY_RESULTS_PATH with an artifacts array; each entry has artifact_id, "
+            "relative_path (from outputs), and mime_type.\n"
+            "For ledger data use Python: from ledger_client import query, describe. "
+            "query(program)['items'][name]['rows'] contains field-to-cell dictionaries. "
+            "Use cell.value in Python; print the cell to retain its evidence. "
+            "Use View.where and Program.outputs to return only the requested rows. "
+            "describe(domain) lists operations; select view= or action= for one schema. "
+            "For exact plan syntax use inspect.getsource on an installed ledger_client "
+            "type such as View or Program.\n"
+            "If status is running, poll session_id with analysis_write. On failure, inspect "
+            "diagnostics; completed queries, committed writes and files survive a later "
+            "script failure."
         ),
         semantics=ToolSemanticsSpec(interrupt_behavior="cancel"),
         runtime=ToolRuntimeSpec(

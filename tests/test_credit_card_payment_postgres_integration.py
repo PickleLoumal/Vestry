@@ -889,7 +889,7 @@ async def test_consecutive_late_statement_payments_are_not_double_counted() -> N
                 )
                 assert statement is not None
                 assert second["statement"]["cash_paid_amount"] == Decimal("1000.00")
-                assert second["statement"]["paid_amount"] == Decimal("1000.00")
+                assert second["statement"]["settled_amount"] == Decimal("1000.00")
         finally:
             if ledger_id is not None:
                 await _delete_test_ledger(ledger_id)
@@ -1364,7 +1364,7 @@ async def test_overdue_status_persists_through_real_statement_constraint() -> No
                 statement_balance=Decimal("500.00"),
                 minimum_payment_due=Decimal("100.00"),
                 is_open=False,
-                paid_amount=Decimal("0.00"),
+                settled_amount=Decimal("0.00"),
             )
             status = CreditCardStatementRepository._status_for_draft(
                 draft,
@@ -1499,7 +1499,7 @@ async def test_payment_close_reopen_close_preserves_binding_and_next_cycle(
                 original = next(row for row in rows if row["id"] == statement_id)
                 assert original["cash_paid_amount"] == 0
                 assert original["payments_credits"] == Decimal("893.71")
-                assert original["payment_progress_paid_percent"] == 0
+                assert original["settled_amount"] == 0
                 assert original["remaining_due"] == Decimal("591.30")
                 assert original["credit_transaction_ids"] == [tx_id]
                 assert [row["id"] for row in rows] == [

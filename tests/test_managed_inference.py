@@ -15,6 +15,7 @@ from vestry.infrastructure.clients.inference_transport import (
 )
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.runtime.online_session import (
+    OnlineSessionRequired,
     bind_online_session,
     clear_online_session,
     online_token,
@@ -437,8 +438,66 @@ def test_managed_deepseek_never_tells_user_to_fill_local_keys(monkeypatch):
             settings, "inference_gateway_url", "https://inference.example"
         )
         clear_online_session()
-        with pytest.raises(RuntimeError, match="online AI session"):
+        with pytest.raises(OnlineSessionRequired, match="online AI session"):
             client._require_enabled()
+
+
+@pytest.mark.parametrize("provider", ["deepseek", "glm", "qwen", "gemini", "xai"])
+def test_provider_adapters_preserve_online_session_exception(provider):
+    from importlib import import_module
+
+    classes = {
+        "deepseek": "DeepSeekResponsesClient",
+        "glm": "GLMResponsesClient",
+        "qwen": "QwenResponsesClient",
+        "gemini": "GeminiResponsesClient",
+        "xai": "XAIResponsesClient",
+    }
+    module = import_module(f"vestry.infrastructure.clients.{provider}_responses")
+    client = getattr(module, classes[provider])()
+    clear_online_session()
+    with ledger_owner_scope(OWNER), pytest.raises(OnlineSessionRequired):
+        client._require_enabled()
+
+
+@pytest.mark.asyncio
+async def test_other_inference_adapters_preserve_online_session_exception():
+    from vestry.infrastructure.clients.deepseek_web_search import (
+        DeepSeekWebSearchClient,
+    )
+    from vestry.infrastructure.clients.llm import AsyncLLMClient
+    from vestry.infrastructure.clients.openai_responses import OpenAIResponsesClient
+    from vestry.infrastructure.clients.typesafe import TypeSafeClient
+
+    clear_online_session()
+    with ledger_owner_scope(OWNER):
+        with pytest.raises(OnlineSessionRequired):
+            DeepSeekWebSearchClient()._credential()
+        with pytest.raises(OnlineSessionRequired):
+            AsyncLLMClient(provider="deepseek")._require_enabled()
+        with pytest.raises(OnlineSessionRequired):
+            await OpenAIResponsesClient()._credential()
+        with pytest.raises(OnlineSessionRequired):
+            await TypeSafeClient().evaluate(model="jev-1.13.0", state={}, questions={})
+
+
+@pytest.mark.asyncio
+async def test_typesafe_http_denial_is_not_a_local_session_expiry():
+    from tests.test_typesafe_client import QUESTION
+    from vestry.infrastructure.clients.typesafe import TypeSafeClient, TypeSafeError
+
+    with ledger_owner_scope(OWNER):
+        before = online_token()
+        client = TypeSafeClient(
+            transport=httpx.MockTransport(
+                lambda _: httpx.Response(403, json={"error": "not authorized"})
+            )
+        )
+        with pytest.raises(TypeSafeError, match="could not authorize"):
+            await client.evaluate(
+                model="jev-1.13.0", state={}, questions={"q": QUESTION}
+            )
+        assert online_token() == before
 
 
 @pytest.mark.asyncio

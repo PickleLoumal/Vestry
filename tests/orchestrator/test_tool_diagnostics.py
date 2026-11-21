@@ -37,7 +37,7 @@ SECRET_CANARY = "DIAGNOSTIC_" + "SECRET"
         "denied",
     ],
 )
-async def test_every_failed_invocation_reaches_sentry_once(monkeypatch, scenario):
+async def test_tool_diagnostics_report_failures_and_keep_input_repairs_local(monkeypatch, scenario):
     envelopes = []
 
     class MemoryTransport(Transport):
@@ -125,8 +125,10 @@ async def test_every_failed_invocation_reaches_sentry_once(monkeypatch, scenario
     events = [e.get_event() for e in envelopes if e.get_event()]
     outcomes = [e for e in result.events if isinstance(e, SchedulerToolResult)]
     assert len(outcomes) == 1
-    if scenario in {"success", "denied"}:
+    if scenario in {"success", "denied", "input"}:
         assert not events
+        if scenario == "input":
+            assert outcomes[0].outcome.details == {"validation_path": "$.query"}
         return
     assert len(events) == 1
     event = events[0]
@@ -142,8 +144,8 @@ async def test_every_failed_invocation_reaches_sentry_once(monkeypatch, scenario
 
     if scenario == "reported":
         assert (
-            event["contexts"]["log"]["details"]["error_message"]
+            event["contexts"]["log"]["failure_details"]["error_message"]
             == "KeyError: missing column"
         )
-        assert event["contexts"]["log"]["details"]["exit_code"] == 1
-        assert event["contexts"]["log"]["details"]["execution_id"] == "exec-test"
+        assert event["contexts"]["log"]["failure_details"]["exit_code"] == 1
+        assert event["contexts"]["log"]["failure_details"]["execution_id"] == "exec-test"

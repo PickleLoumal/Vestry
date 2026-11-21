@@ -307,6 +307,45 @@ def _profile_timezone(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
+async def test_turn_prepares_workspace_skills_before_installing_scope(monkeypatch):
+    prepared = []
+
+    async def prepare_skills(actor, base, *, scope_id):
+        prepared.append((actor, base, scope_id))
+
+    def skill_registry(actor, base, *, scope_id):
+        assert prepared == [(actor, base, scope_id)]
+        return base
+
+    platform = SimpleNamespace(
+        prepare_skills=AsyncMock(side_effect=prepare_skills),
+        skill_registry=skill_registry,
+    )
+    monkeypatch.setattr(
+        "vestry.plugins.platform.runtime.get_plugin_platform", lambda: platform
+    )
+    coordinator = TurnCoordinator(
+        loop=_FakeLoop(_completed_outcome),
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+    )
+    events = [
+        event
+        async for event in coordinator.stream(
+            query="Read workspace context",
+            session_id="workspace-chat",
+            provider="xai",
+            provider_model="grok-test",
+            actor="alice",
+            active_ledger_id="workspace-1",
+        )
+    ]
+    assert any(isinstance(event, RunCompletedEvent) for event in events)
+    platform.prepare_skills.assert_awaited_once()
+    assert prepared[0][0] == "alice"
+    assert prepared[0][2] == "workspace-1"
+
+
+@pytest.mark.asyncio
 async def test_turn_coordinator_persists_only_typed_answer_and_attribution() -> None:
     memory = SimpleNamespace(
         register_session=AsyncMock(), store_interaction_history=AsyncMock()

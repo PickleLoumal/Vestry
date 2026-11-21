@@ -68,7 +68,8 @@ export function InstallmentConfirmationSheet({
 }: InstallmentConfirmationSheetProps) {
   if (!preview || !draft) return null
   const { summary, schedule } = preview
-  const recordsFirstPayment = Boolean(summary.first_payment_date)
+  const firstPaymentDate = 'first_payment_date' in summary ? summary.first_payment_date : null
+  const recordsFirstPayment = Boolean(firstPaymentDate)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -139,7 +140,7 @@ export function InstallmentConfirmationSheet({
                 <div key={String(label)} className="rounded-2xl border border-border-soft p-4">
                   <p className="text-[11px] font-medium text-muted-foreground">{label}</p>
                   <p className="mt-2 text-xl font-semibold text-foreground tabular-nums">
-                    {formatMoney(amount, summary.currency)}
+                    {amount == null ? '—' : formatMoney(amount, summary.currency)}
                   </p>
                 </div>
               ))}
@@ -156,11 +157,17 @@ export function InstallmentConfirmationSheet({
                   <SummaryRow label="Account" value={accountLabel ?? summary.account_id} />
                   <SummaryRow label="Category" value={categoryLabel ?? 'Uncategorized'} />
                   <SummaryRow label="Tenor" value={`${summary.installments_total} periods`} />
+                  {mode === 'create' && (
+                    <SummaryRow
+                      label="Conversion date"
+                      value={formatDate(summary.adjustment_date)}
+                    />
+                  )}
                   <SummaryRow label="First due" value={formatDate(summary.start_date)} />
                   <SummaryRow label="Next due" value={formatDate(summary.next_due_date)} />
                   <SummaryRow
                     label="Record payment 1"
-                    value={formatDate(summary.first_payment_date)}
+                    value={formatDate(firstPaymentDate)}
                   />
                   <SummaryRow
                     label="Fee input"

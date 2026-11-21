@@ -155,6 +155,17 @@ class ContextBudget:
             components=components,
         )
 
+    def with_request_overhead(self, overhead: ContextBudget | None) -> ContextBudget:
+        if overhead is None:
+            return self
+        return ContextBudget(
+            characters=self.characters + overhead.characters,
+            utf8_bytes=self.utf8_bytes + overhead.utf8_bytes,
+            estimated_tokens=self.estimated_tokens + overhead.estimated_tokens,
+            item_count=self.item_count + overhead.item_count,
+            components=self.components + overhead.components,
+        )
+
     def component(self, name: str) -> ContextComponentBudget | None:
         return next((item for item in self.components if item.name == name), None)
 
@@ -416,6 +427,7 @@ class ContextAssembler:
         query: str,
         transcript_store: TranscriptStore,
         include_web_search_calls: bool = False,
+        evidence_catalog: str = "",
         current_user_message: dict[str, Any] | None = None,
         attribution_snapshot: AttributionRunSnapshot | None = None,
         developer_context: tuple[dict[str, Any], ...] = (),
@@ -423,6 +435,7 @@ class ContextAssembler:
     ) -> None:
         self._developer_context = developer_context
         self._system_prompt = system_prompt
+        self._evidence_catalog = evidence_catalog
         self._query = query
         self._store = transcript_store
         self._include_web_search_calls = include_web_search_calls
@@ -434,8 +447,12 @@ class ContextAssembler:
         provider_input: list[dict[str, Any]] = [
             {"role": "system", "content": self._system_prompt}
         ]
+        component_labels = ["system"]
+        if self._evidence_catalog:
+            provider_input.append({"role": "system", "content": self._evidence_catalog})
+            component_labels.append("evidence")
         provider_input.extend(dict(item) for item in self._developer_context)
-        component_labels = ["system", *["memory"] * len(self._developer_context)]
+        component_labels.extend(["memory"] * len(self._developer_context))
         history, history_labels = _safe_provider_history(
             self._history_messages(),
             include_web_search_calls=self._include_web_search_calls,

@@ -2,6 +2,8 @@
   "name": "Goal",
   "description": "Plan, fund, and track your financial goals",
   "overview": "Goal continuously monitors the financial conditions behind each objective. It keeps progress and guardrails in view, helping you stay disciplined and keep your financial behavior aligned with what you want to accomplish.",
-  "skillName": "goal-builder",
-  "pluginNamespace": null
+  "pluginNamespace": null,
+  "skillNames": [
+    "goal-builder"
+  ]
 }

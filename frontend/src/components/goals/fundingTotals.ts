@@ -66,7 +66,7 @@ export function aggregateGoalFundingKpi(
   const fundingTargetTotal = sumExact(
     fundedGoals.flatMap((goal) => {
       const target = goal.definition.funding_plan.target_amount
-      return target === null ? [] : [target]
+      return target == null ? [] : [target]
     })
   )
   return { fundingTotal, fundingTargetTotal, unavailableReason: null }

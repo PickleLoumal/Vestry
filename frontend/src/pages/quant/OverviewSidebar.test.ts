@@ -22,6 +22,14 @@ const FX_RATES: MarketQuote[] = [
 ]
 
 describe('resolveSubscriptionAmountDisplay', () => {
+  it('retains canonical decimal occurrence amounts until display conversion', () => {
+    expect(resolveSubscriptionAmountDisplay({ amount: '258.25', currency: 'HKD' }, 'HKD', []))
+      .toMatchObject({ mainAmount: '258.25', originalAmount: '258.25', showOriginal: false })
+    const converted = resolveSubscriptionAmountDisplay({ amount: '17.25', currency: 'USD' }, 'HKD', FX_RATES)
+    expect(converted).toMatchObject({ originalAmount: '17.25', showOriginal: true })
+    expect(converted.mainAmount).toBeCloseTo(134.55, 2)
+  })
+
   it('uses the reporting currency as the main amount and keeps foreign source amount as secondary', () => {
     expect(
       resolveSubscriptionAmountDisplay({ amount: 17, currency: 'USD' }, 'HKD', FX_RATES)

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.support.responses import assistant_message_events
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import (
     AttributionRunSnapshot,
     CanonicalQuantity,
@@ -91,7 +92,7 @@ async def test_compaction_summary_uses_last_completed_message_only():
     "steer_text", ["Keep the complete calendar months.", "Active question."]
 )
 async def test_compacted_tool_turn_survives_terminal_commit_and_next_turn(
-    monkeypatch, resume_after_compaction, steer_text, automation
+    resume_after_compaction, steer_text, automation
 ):
     from tests.test_context_assembly import _rec
     from tests.test_model_tool_loop import _FakeResponsesClient, _tool_snapshot
@@ -104,11 +105,6 @@ async def test_compacted_tool_turn_survives_terminal_commit_and_next_turn(
     from vestry.runtime.loop.models import PendingTurnInput
     from vestry.runtime.session_actor import SessionActor
 
-    monkeypatch.setattr(
-        execution,
-        "get_settings",
-        lambda: SimpleNamespace(context_compaction_enabled=True),
-    )
     tool_calls = []
 
     async def read(_arguments, *, call_id):
@@ -350,30 +346,26 @@ async def test_compaction_uses_the_same_rebound_history_as_the_provider(monkeypa
         },
     )
     catalog = execution._format_evidence_catalog(snapshot)
-    expected = (
-        ContextAssembler(
-            system_prompt="System.",
-            query=context.request.query,
-            developer_context=developer,
-            transcript_store=store,
-            attribution_snapshot=snapshot,
-        )
-        .assemble()
-        .provider_input()
-    )
-    expected.insert(1, {"role": "system", "content": catalog})
-    plan = execution._transcript_compaction_plan(
-        context=context,
-        transcript_store=store,
+    assembled = ContextAssembler(
         system_prompt="System.",
-        evidence_catalog=catalog,
+        query=context.request.query,
         developer_context=developer,
+        transcript_store=store,
         attribution_snapshot=snapshot,
-        policy=policy_from_model_info(context.provider.model_info, enabled=True),
+        evidence_catalog=catalog,
+    ).assemble()
+    expected = assembled.provider_input()
+    assert expected[1] == {"role": "system", "content": catalog}
+    plan = execution._transcript_compaction_plan(
+        snapshot=assembled,
+        history_start=3,
+        policy=policy_from_model_info(context.provider.model_info),
     )
     assert plan.provider_input == expected
     assert plan.compactable_history == expected[3:-1]
-    assert plan.verification_context == store.verification_context_for_replay()
+    assert plan.input_budget.component("verification").item_count == len(
+        store.verification_context_for_replay()
+    )
     assert "answer_verification" in str(plan.compactable_history)
     tool_output = json.loads(
         next(
@@ -383,8 +375,10 @@ async def test_compaction_uses_the_same_rebound_history_as_the_provider(monkeypa
         )
     )
     assert tool_output["evidence"][0]["ref"] == "v2"
-    assert tool_output["evidence"][0]["value"] == origin.evidence[0].display_value
-    assert "value_marker" not in tool_output["evidence"][0]
+    assert tool_output["evidence"][0]["value_marker"] == value_anchor(
+        "v2", origin.evidence[0].display_value
+    )
+    assert "value" not in tool_output["evidence"][0]
     assert (
         plan.fixed_prefill_tokens
         == estimate_provider_input_budget(
@@ -402,19 +396,12 @@ async def test_compaction_uses_the_same_rebound_history_as_the_provider(monkeypa
             checkpoints.append(kwargs["checkpoint"])
 
     monkeypatch.setattr(execution, "ChatRunEventStore", EventStore)
-    monkeypatch.setattr(
-        execution,
-        "get_settings",
-        lambda: SimpleNamespace(
-            context_compaction_enabled=True,
-        ),
-    )
     executor = execution.AgentTurnExecutor(
         tool_registry=_empty_snapshot(),
         memory_service=_FakeMemory(),
         system_prompt_builder=lambda **_: "System.",
     )
-    compacted = await executor._compact_transcript_if_needed(
+    compacted, prepared = await executor._prepare_transcript_input(
         context=context,
         transcript_store=store,
         session_id="session-compact",
@@ -430,6 +417,7 @@ async def test_compaction_uses_the_same_rebound_history_as_the_provider(monkeypa
         {"role": "user", "content": SUMMARIZATION_PROMPT},
     ]
     assert len(checkpoints) == 1
+    assert prepared[-1] == expected[-1]
     assert compacted.history_messages()[-1]["content"].startswith(SUMMARY_PREFIX)
     assert "unverified context" in str(compacted.verification_context_for_replay())
     assert "answer_verification" not in str(compacted.history_messages())
@@ -469,23 +457,463 @@ async def test_compaction_uses_the_same_rebound_history_as_the_provider(monkeypa
     )
     assert sum("answer_verification" in str(item) for item in replay) == 1
     repeated_plan = execution._transcript_compaction_plan(
-        context=context,
-        transcript_store=restored,
-        system_prompt="System.",
-        evidence_catalog=catalog,
-        developer_context=developer,
-        attribution_snapshot=snapshot,
-        policy=policy_from_model_info(context.provider.model_info, enabled=True),
+        snapshot=ContextAssembler(
+            query=context.request.query,
+            transcript_store=restored,
+            system_prompt="System.",
+            evidence_catalog=catalog,
+            developer_context=developer,
+            attribution_snapshot=snapshot,
+        ).assemble(),
+        history_start=3,
+        policy=policy_from_model_info(context.provider.model_info),
     )
-    assert (
-        repeated_plan.verification_context
-        == compacted.verification_context_for_replay()
+    assert repeated_plan.input_budget.component("verification").item_count == len(
+        compacted.verification_context_for_replay()
     )
     assert "answer_verification" in str(repeated_plan.compactable_history)
 
 
 def _frontier_tool_pool_request() -> dict[str, object]:
     return tool_pool_request_payload(ToolPoolRequest())
+
+
+@pytest.mark.asyncio
+async def test_pre_turn_budget_counts_advertised_schema_before_compaction():
+    from tests.test_model_tool_loop import _tool_snapshot
+    from vestry.runtime.loop import execution
+    from vestry.runtime.loop.model_loop import ModelToolLoop
+
+    context = _context(context_window=1200, auto_compact_token_limit=1100)
+    snapshot = _tool_snapshot({})
+    loop = ModelToolLoop(client=context.provider.client, tool_registry=snapshot)
+    # The response format consumes the same context window as the input.
+    overhead = loop.request_overhead(
+        text={
+            "format": {
+                "type": "json_schema",
+                "name": "answer",
+                "schema": {
+                    "type": "string",
+                    "description": "Required answer structure. " * 300,
+                },
+            }
+        }
+    )
+    assert overhead.estimated_tokens > 1200
+    with pytest.raises(ContextCompactionLimitError, match="fixed provider context"):
+        await execution.AgentTurnExecutor(
+            tool_registry=snapshot,
+            memory_service=_FakeMemory(),
+            system_prompt_builder=lambda **_: "System.",
+        )._prepare_transcript_input(
+            context=context,
+            transcript_store=MessageTranscriptStore(messages=()),
+            session_id=context.request.session_id,
+            system_prompt="System.",
+            attribution_snapshot=_attribution_snapshot(),
+            tool_snapshot_id=snapshot.snapshot_id,
+            request_overhead=overhead,
+        )
+    assert context.provider.client.requests == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("usage_reported", [False, True])
+@pytest.mark.parametrize("resumed", [False, True])
+async def test_discovery_schema_growth_compacts_before_next_provider_request(
+    usage_reported, resumed
+):
+    from tests.test_model_tool_loop import _FakeResponsesClient, _runtime_tool_handler
+    from vestry.infrastructure.clients.responses_types import ResponseToolCall
+    from vestry.orchestrator.tool_contract import (
+        ToolCatalogSpec,
+        ToolDef,
+        ToolDisplaySpec,
+    )
+    from vestry.runtime.loop import execution
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeCompleted
+
+    runtime_state = ToolRuntimeState()
+    discovery_context = SimpleNamespace(catalog_revision="")
+
+    @_runtime_tool_handler
+    async def discover(_arguments):
+        runtime_state.discovered_capabilities["large_read@1"] = DiscoveredCapability(
+            tool_ref="large_read@1",
+            schema_digest=deferred.schema_digest,
+            catalog_revision=discovery_context.catalog_revision,
+            discovered_at_turn=1,
+            source="bm25",
+        )
+        return {"discovered": "large_read@1"}
+
+    @_runtime_tool_handler
+    async def unused(_arguments):
+        raise AssertionError("discovered tools must not execute merely to budget them")
+
+    def tool(name, handler, exposure, description):
+        return ToolDef(
+            name=name,
+            handler=handler,
+            input_schema={
+                "type": "object",
+                "properties": {},
+                "additionalProperties": False,
+            },
+            description_builder=description,
+            catalog=ToolCatalogSpec(namespace="market", exposure=exposure),
+            display=ToolDisplaySpec(capability_kind="read"),
+        )
+
+    deferred = replace(
+        tool("large_read", unused, "searchable", "Read detailed records."),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "criteria": {"type": "string", "description": "Details " * 1800}
+            },
+            "required": ["criteria"],
+            "additionalProperties": False,
+        },
+    )
+    snapshot = compile_tool_execution_snapshot(
+        ToolRegistry((tool("discover", discover, "direct", "Discover."), deferred))
+    )
+    discovery_context.catalog_revision = snapshot.registry.discovery_catalog_revision
+    context = _context(context_window=6000, auto_compact_token_limit=5000)
+    service = execution.AgentTurnExecutor(
+        tool_registry=snapshot,
+        memory_service=_FakeMemory(),
+        system_prompt_builder=lambda **_: "System.",
+    )
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseToolCall(
+                    call_id="discover-1", tool_name="discover", arguments="{}"
+                ),
+                ResponseCompleted(
+                    response_id="before-discovery",
+                    usage={"input_tokens": 5000, "output_tokens": 500},
+                    usage_reported=usage_reported,
+                ),
+            ],
+            [
+                *assistant_message_events("Done."),
+                ResponseCompleted(response_id="done", usage={}),
+            ],
+        ]
+    )
+    loop = ModelToolLoop(
+        client=client, tool_registry=snapshot, tool_runtime_state=runtime_state
+    )
+    initial_input = [
+        {"role": "system", "content": "System."},
+        {"role": "assistant", "content": "Earlier completed work. " * 750},
+        {"role": "user", "content": context.request.query},
+    ]
+    resume_state = (
+        ResponsesLoopState.create(
+            turn_index=1,
+            compaction_initial_input=tuple(initial_input),
+            compaction_prefill=CompactionPrefill(
+                source="estimated",
+                input_tokens=estimate_provider_input_budget(
+                    initial_input, request_overhead=loop.request_overhead()
+                ).estimated_tokens,
+            ),
+        ).to_payload()
+        if resumed
+        else None
+    )
+    observed = []
+
+    async def compact(state):
+        result = await service._compact_intent_frontier_if_needed(
+            context=context,
+            state=state,
+            attribution_run=AttributionRun.open(
+                run_id=context.request.run_id, session_id=context.request.session_id
+            ),
+            system_prompt="System.",
+            tool_runtime_state=runtime_state,
+        )
+        observed.append((state, result))
+        return result
+
+    events = [
+        event
+        async for event in loop.run(
+            model=context.provider.model,
+            input=[] if resumed else initial_input,
+            resume_state=resume_state,
+            previous_response_id="saved" if resumed else None,
+            metadata={"run_id": context.request.run_id, "provider": "xai"},
+            frontier_compactor=compact,
+        )
+    ]
+    assert any(isinstance(event, RuntimeCompleted) for event in events)
+    assert len(observed) == (2 if resumed else 1)
+    if resumed:
+        assert observed[0][1] is None
+    frontier, compacted = observed[-1]
+    assert compacted is not None
+    assert frontier.request_overhead.estimated_tokens > 3000
+    if usage_reported:
+        assert frontier.active_context_tokens > 6000
+    else:
+        assert frontier.active_context_tokens is None
+    assert len(context.provider.client.requests) == 1
+    assert client.create_calls[1]["previous_response_id"] is None
+    assert len(client.create_calls[0]["tools"]) == 1
+    assert len(client.create_calls[1]["tools"]) == 2
+    assert (
+        estimate_provider_input_budget(
+            client.create_calls[1]["input"], request_overhead=loop.request_overhead()
+        ).estimated_tokens
+        < 6000
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("full_replay", [False, True])
+@pytest.mark.parametrize("commit_fails", [False, True])
+async def test_resume_preflight_uses_explicit_projection_and_commits_before_dispatch(
+    full_replay, commit_fails
+):
+    import copy
+
+    from tests.test_model_tool_loop import _FakeResponsesClient
+    from vestry.orchestrator.tool_contract import (
+        ToolCatalogSpec,
+        ToolDef,
+        ToolDisplaySpec,
+    )
+    from vestry.runtime.loop import execution
+    from vestry.runtime.loop.model_loop import ModelToolLoop
+    from vestry.runtime.loop.models import PendingTurnInput
+    from vestry.runtime.transcript_items import (
+        provider_input_from_response_items,
+        response_item_from_message,
+        validate_response_item,
+    )
+
+    async def read(_arguments, *, call_id):
+        del call_id
+        raise AssertionError("a committed read must not execute during resume")
+
+    tool = ToolDef(
+        name="read",
+        handler=read,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "criteria": {"type": "string", "description": "Details " * 1800}
+            },
+            "required": ["criteria"],
+            "additionalProperties": False,
+        },
+        description_builder="Read records.",
+        catalog=ToolCatalogSpec(namespace="market", exposure="searchable"),
+        display=ToolDisplaySpec(capability_kind="read"),
+    )
+    discovery = replace(
+        tool,
+        name="discover",
+        description_builder="Discover tools.",
+        input_schema={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+        catalog=ToolCatalogSpec(namespace="market", exposure="direct"),
+    )
+    snapshot = compile_tool_execution_snapshot(ToolRegistry((discovery, tool)))
+    runtime_state = ToolRuntimeState(
+        discovered_capabilities={
+            "read@1": DiscoveredCapability(
+                tool_ref="read@1",
+                schema_digest=tool.schema_digest,
+                catalog_revision=snapshot.registry.discovery_catalog_revision,
+                discovered_at_turn=0,
+                source="bm25",
+            )
+        }
+    )
+    context = _context(context_window=6000, auto_compact_token_limit=5000)
+    history = [
+        {"role": "system", "content": "System."},
+        {
+            "role": "user" if full_replay else "assistant",
+            "content": (SUMMARY_PREFIX + "\n" if full_replay else "")
+            + "Earlier work. " * 1400,
+        },
+        {"role": "user", "content": context.request.query},
+    ]
+    if full_replay:
+        response_items = tuple(
+            response_item_from_message(
+                role=item["role"],
+                content=item["content"],
+                run_id=context.request.run_id,
+            ).model_dump(mode="json", exclude_none=True)
+            for item in history
+        )
+        next_input = provider_input_from_response_items(
+            validate_response_item(item) for item in response_items
+        )
+    else:
+        response_items = (
+            {
+                "type": "function_call",
+                "call_id": "completed-read",
+                "wire_tool_name": "read",
+                "effective_tool_name": "read",
+                "tool_ref": "read@1",
+                "arguments": "{}",
+            },
+            {
+                "type": "function_call_output",
+                "call_id": "completed-read",
+                "output": "SAVED_READ_RECEIPT",
+            },
+        )
+        next_input = [
+            {
+                "type": "function_call_output",
+                "call_id": "completed-read",
+                "output": "SAVED_READ_RECEIPT",
+            }
+        ]
+    persisted = {
+        "prepared_outputs": next_input,
+        "previous_response_id": None if full_replay else "saved-response",
+        "continuation_state": None,
+        "compacted": full_replay,
+        "frontier_index": 9,
+        "loop_state": ResponsesLoopState.create(
+            turn_index=2,
+            response_items=response_items,
+            compaction_initial_input=() if full_replay else tuple(history),
+            compaction_prefill=CompactionPrefill(
+                source="server_observed", input_tokens=5000
+            ),
+        ).to_payload(),
+    }
+    original = copy.deepcopy(persisted)
+    loop_input = execution._loop_input_from_resume(persisted)
+    assert loop_input.input_kind == ("compacted_history" if full_replay else "request")
+    # Fresh attribution context is an explicit system input, not a reason to
+    # deduplicate user text or lose the saved replacement's input semantics.
+    loop_input.items.insert(1, {"role": "system", "content": "Fresh evidence catalog."})
+    committed = []
+
+    class Client(_FakeResponsesClient):
+        async def create(self, **kwargs):
+            assert len(committed) == 1
+            return await super().create(**kwargs)
+
+    client = Client(
+        streams=[
+            [
+                *assistant_message_events("Done."),
+                ResponseCompleted(response_id="done", usage={}),
+            ]
+        ]
+    )
+    executor = execution.AgentTurnExecutor(
+        tool_registry=snapshot,
+        memory_service=_FakeMemory(),
+        system_prompt_builder=lambda **_: "System.",
+    )
+    pending = [
+        PendingTurnInput(
+            client_user_message_id="distinct-steer",
+            input=({"type": "text", "text": context.request.query},),
+        )
+    ]
+
+    async def drain():
+        return (pending.pop(),) if pending else ()
+
+    async def compact(state):
+        return await executor._compact_intent_frontier_if_needed(
+            context=context,
+            state=state,
+            tool_runtime_state=runtime_state,
+            attribution_run=AttributionRun.open(
+                run_id=context.request.run_id, session_id=context.request.session_id
+            ),
+            system_prompt="System.",
+        )
+
+    async def commit(state):
+        if not committed:
+            assert state.compacted
+            assert state.frontier_index == 10
+            assert state.loop_state.turn_index == 2
+            if commit_fails:
+                raise RuntimeError("checkpoint unavailable")
+        else:
+            assert state.frontier_index == 11
+            assert state.loop_state.turn_index == 3
+        committed.append(state)
+
+    async def run():
+        return [
+            event
+            async for event in ModelToolLoop(
+                client=client, tool_registry=snapshot, tool_runtime_state=runtime_state
+            ).run(
+                model=context.provider.model,
+                input=loop_input.items,
+                resume_state=loop_input.loop_state,
+                previous_response_id=loop_input.previous_response_id,
+                input_kind=loop_input.input_kind,
+                resume_frontier_index=loop_input.frontier_index,
+                metadata={"run_id": context.request.run_id, "provider": "xai"},
+                pending_input_source=drain,
+                frontier_compactor=compact,
+                frontier_checkpoint_sink=commit,
+            )
+        ]
+
+    if commit_fails:
+        with pytest.raises(RuntimeError, match="checkpoint unavailable"):
+            await run()
+        assert client.create_calls == []
+        assert committed == []
+    else:
+        await run()
+        assert len(client.create_calls) == 1
+        assert client.create_calls[0]["previous_response_id"] is None
+        restored_messages = [
+            item.model_dump(mode="json", exclude_none=True)
+            for item in committed[0].loop_state.response_items
+        ]
+        assert (
+            sum(
+                item.get("client_user_message_id") == "distinct-steer"
+                for item in restored_messages
+            )
+            == 1
+        )
+        # Identical wording has two real message identities and survives twice.
+        assert (
+            sum(
+                item.get("content") == context.request.query
+                for item in restored_messages
+            )
+            == 2
+        )
+    assert persisted == original
+    assert len(context.provider.client.requests) == 1
+    summarized = str(context.provider.client.requests[0]["input"])
+    assert summarized.count("Earlier work.") == 1400
+    assert summarized.count("Fresh evidence catalog.") == 1
+    if not full_replay:
+        assert summarized.count("SAVED_READ_RECEIPT") == 1
 
 
 def _attribution_snapshot() -> AttributionRunSnapshot:
@@ -587,9 +1015,9 @@ async def test_agent_executor_compacts_rollout_history_before_provider_input(
     captured_loop_input: list[dict[str, str]] = []
     persisted_checkpoints: list[object] = []
 
-    class _FakeModelToolLoop:
+    class _FakeModelToolLoop(execution.ModelToolLoop):
         def __init__(self, **kwargs):
-            del kwargs
+            super().__init__(**kwargs)
 
         async def run(self, **kwargs):
             captured_loop_input.extend(kwargs["input"])
@@ -676,7 +1104,6 @@ async def test_agent_executor_compacts_rollout_history_before_provider_input(
         "get_settings",
         lambda: SimpleNamespace(
             financial_missions_enabled=False,
-            context_compaction_enabled=True,
         ),
     )
 
@@ -726,11 +1153,6 @@ async def test_transcript_compaction_rejects_an_unshrinkable_fixed_prefix(
             return []
 
     monkeypatch.setattr(execution, "ChatRunEventStore", _FakeEventStore)
-    monkeypatch.setattr(
-        execution,
-        "get_settings",
-        lambda: SimpleNamespace(context_compaction_enabled=True),
-    )
     service = execution.AgentTurnExecutor(
         tool_registry=_empty_snapshot(),
         system_prompt_builder=lambda **_: "System prompt.",
@@ -741,7 +1163,7 @@ async def test_transcript_compaction_rejects_an_unshrinkable_fixed_prefix(
     )
 
     with pytest.raises(ContextCompactionLimitError, match="fixed provider context"):
-        await service._compact_transcript_if_needed(
+        await service._prepare_transcript_input(
             context=_context(context_window=10_000, auto_compact_token_limit=20),
             transcript_store=transcript,
             session_id="session-compact",
@@ -754,16 +1176,9 @@ async def test_transcript_compaction_rejects_an_unshrinkable_fixed_prefix(
 
 
 @pytest.mark.asyncio
-async def test_intent_frontier_rejects_unshrinkable_canonical_context(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_intent_frontier_rejects_unshrinkable_canonical_context() -> None:
     from vestry.runtime.loop import execution
 
-    monkeypatch.setattr(
-        execution,
-        "get_settings",
-        lambda: SimpleNamespace(context_compaction_enabled=True),
-    )
     service = execution.AgentTurnExecutor(
         tool_registry=_empty_snapshot(),
         system_prompt_builder=lambda **_: "System prompt.",
@@ -818,11 +1233,6 @@ async def test_transcript_compaction_fails_if_checkpoint_cannot_commit(
             raise RuntimeError("database unavailable")
 
     monkeypatch.setattr(execution, "ChatRunEventStore", _FailingEventStore)
-    monkeypatch.setattr(
-        execution,
-        "get_settings",
-        lambda: SimpleNamespace(context_compaction_enabled=True),
-    )
     service = execution.AgentTurnExecutor(
         tool_registry=_empty_snapshot(),
         system_prompt_builder=lambda **_: "System prompt.",
@@ -830,7 +1240,7 @@ async def test_transcript_compaction_fails_if_checkpoint_cannot_commit(
     )
 
     with pytest.raises(ContextCompactionLimitError, match="checkpoint commit"):
-        await service._compact_transcript_if_needed(
+        await service._prepare_transcript_input(
             context=_context(context_window=10_000, auto_compact_token_limit=20),
             transcript_store=MessageTranscriptStore(
                 messages=({"role": "user", "content": "historical message " * 20},)
@@ -874,13 +1284,6 @@ async def test_intent_frontier_compaction_preserves_oversized_tool_payload(
             auto_compact_token_limit_override=80_000,
             effective_context_window_percent=100,
             source_url="https://provider.example/models/grok-fallback",
-        ),
-    )
-    monkeypatch.setattr(
-        execution,
-        "get_settings",
-        lambda: SimpleNamespace(
-            context_compaction_enabled=True,
         ),
     )
     service = execution.AgentTurnExecutor(
@@ -999,13 +1402,6 @@ async def test_intent_frontier_rebuild_installs_one_clean_replacement_history(
             return []
 
     monkeypatch.setattr(execution, "ChatRunEventStore", _FakeEventStore)
-    monkeypatch.setattr(
-        execution,
-        "get_settings",
-        lambda: SimpleNamespace(
-            context_compaction_enabled=True,
-        ),
-    )
     service = execution.AgentTurnExecutor(
         tool_registry=_empty_snapshot(),
         system_prompt_builder=lambda **_: "System prompt.",
@@ -1127,7 +1523,7 @@ async def test_intent_frontier_rebuild_installs_one_clean_replacement_history(
     assert "LATEST_EVIDENCE_SENTINEL" not in serialized
     assert "Last 90 days merchant spend" in serialized
     assert serialized.count("Last 90 days merchant spend") == 1
-    assert "ref=v1; value=" in serialized
+    assert "ref=v1; value_marker=" in serialized
     assert attribution_run.freeze().evidence[0].display_value in serialized
     assert attribution_run.freeze().evidence[0].source_revision == "ledger-revision-1"
     assert len(serialized) < 10_000
@@ -1151,16 +1547,9 @@ async def test_intent_frontier_rebuild_installs_one_clean_replacement_history(
 
 
 @pytest.mark.asyncio
-async def test_intent_frontier_compaction_preserves_exact_active_request(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_intent_frontier_compaction_preserves_exact_active_request() -> None:
     from vestry.runtime.loop import execution
 
-    monkeypatch.setattr(
-        execution,
-        "get_settings",
-        lambda: SimpleNamespace(context_compaction_enabled=True),
-    )
     service = execution.AgentTurnExecutor(
         tool_registry=_empty_snapshot(),
         system_prompt_builder=lambda **_: "System prompt.",
@@ -1217,18 +1606,9 @@ async def test_intent_frontier_compaction_preserves_exact_active_request(
 
 
 @pytest.mark.asyncio
-async def test_recompaction_uses_current_window_prefill_baseline(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_recompaction_uses_current_window_prefill_baseline() -> None:
     from vestry.runtime.loop import execution
 
-    monkeypatch.setattr(
-        execution,
-        "get_settings",
-        lambda: SimpleNamespace(
-            context_compaction_enabled=True,
-        ),
-    )
     service = execution.AgentTurnExecutor(
         tool_registry=_empty_snapshot(),
         system_prompt_builder=lambda **_: "System prompt.",
@@ -1275,23 +1655,13 @@ async def test_recompaction_uses_current_window_prefill_baseline(
 
 
 @pytest.mark.asyncio
-async def test_intent_frontier_compaction_reinjects_canonical_discovered_tool(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_intent_frontier_compaction_reinjects_canonical_discovered_tool() -> None:
     from vestry.orchestrator.tool_contract import (
         ToolCatalogSpec,
         ToolDef,
         ToolDisplaySpec,
     )
     from vestry.runtime.loop import execution
-
-    monkeypatch.setattr(
-        execution,
-        "get_settings",
-        lambda: SimpleNamespace(
-            context_compaction_enabled=True,
-        ),
-    )
 
     async def _handler(_arguments):
         return {"summary": "rates"}
@@ -1378,21 +1748,15 @@ async def test_intent_frontier_compaction_reinjects_canonical_discovered_tool(
 
 
 @pytest.mark.asyncio
-async def test_intent_frontier_compaction_drops_previous_catalog_discovery_grant(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_intent_frontier_compaction_drops_previous_catalog_discovery_grant() -> (
+    None
+):
     from vestry.orchestrator.tool_contract import (
         ToolCatalogSpec,
         ToolDef,
         ToolDisplaySpec,
     )
     from vestry.runtime.loop import execution
-
-    monkeypatch.setattr(
-        execution,
-        "get_settings",
-        lambda: SimpleNamespace(context_compaction_enabled=True),
-    )
 
     async def _handler(_arguments):
         return {"summary": "expenses"}
@@ -1475,18 +1839,9 @@ async def test_intent_frontier_compaction_drops_previous_catalog_discovery_grant
 
 
 @pytest.mark.asyncio
-async def test_compaction_drops_orphan_output_like_codex_prompt_normalization(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_compaction_drops_orphan_output_like_codex_prompt_normalization() -> None:
     from vestry.runtime.loop import execution
 
-    monkeypatch.setattr(
-        execution,
-        "get_settings",
-        lambda: SimpleNamespace(
-            context_compaction_enabled=True,
-        ),
-    )
     service = execution.AgentTurnExecutor(
         tool_registry=_empty_snapshot(),
         system_prompt_builder=lambda **_: "System prompt.",
@@ -1541,11 +1896,6 @@ async def test_frontier_under_server_budget_does_not_rebuild_history(monkeypatch
     from vestry.runtime.loop import execution
     from vestry.runtime.transcript_items import response_item_from_message
 
-    monkeypatch.setattr(
-        execution,
-        "get_settings",
-        lambda: SimpleNamespace(context_compaction_enabled=True),
-    )
     service = execution.AgentTurnExecutor(
         tool_registry=_empty_snapshot(),
         memory_service=_FakeMemory(),
@@ -1612,11 +1962,6 @@ async def test_compaction_verification_working_set_stays_bounded_across_cycles(
             checkpoints.append(kwargs["checkpoint"])
 
     monkeypatch.setattr(execution, "ChatRunEventStore", EventStore)
-    monkeypatch.setattr(
-        execution,
-        "get_settings",
-        lambda: SimpleNamespace(context_compaction_enabled=True),
-    )
     service = execution.AgentTurnExecutor(
         tool_registry=_empty_snapshot(),
         memory_service=_FakeMemory(),
@@ -1639,7 +1984,7 @@ async def test_compaction_verification_working_set_stays_bounded_across_cycles(
     monkeypatch.setattr(service, "_summarize_for_compaction", summarize)
     sizes = []
     for _ in range(12):
-        store = await service._compact_transcript_if_needed(
+        store, _ = await service._prepare_transcript_input(
             context=_context(auto_compact_token_limit=1),
             transcript_store=store,
             session_id="session-compact",
@@ -1668,11 +2013,6 @@ async def test_provider_rejection_forces_next_turn_compaction_below_estimate(
     from vestry.runtime.loop import execution
     from vestry.runtime.loop.context_assembly import CanonicalChatTranscriptStore
 
-    monkeypatch.setattr(
-        execution,
-        "get_settings",
-        lambda: SimpleNamespace(context_compaction_enabled=True),
-    )
     checkpoints = []
 
     class EventStore:
@@ -1699,7 +2039,7 @@ async def test_provider_rejection_forces_next_turn_compaction_below_estimate(
         system_prompt_builder=lambda **_: "System.",
     )
     context = _context()
-    result = await service._compact_transcript_if_needed(
+    result, _ = await service._prepare_transcript_input(
         context=context,
         transcript_store=store,
         session_id="session-compact",
@@ -1756,9 +2096,9 @@ async def test_chart_edit_reads_archived_artifact_outside_model_checkpoint(
             proof_reads.append(kwargs)
             return archived_snapshot
 
-    class Loop:
+    class Loop(execution.ModelToolLoop):
         def __init__(self, **_kwargs):
-            pass
+            super().__init__(**_kwargs)
 
         async def run(self, **_kwargs):
             yield RuntimeTextDelta(text="Use a line chart.")
@@ -1794,7 +2134,6 @@ async def test_chart_edit_reads_archived_artifact_outside_model_checkpoint(
         "get_settings",
         lambda: SimpleNamespace(
             financial_missions_enabled=False,
-            context_compaction_enabled=True,
         ),
     )
     await execution.AgentTurnExecutor(
@@ -1819,3 +2158,50 @@ async def test_chart_edit_reads_archived_artifact_outside_model_checkpoint(
             "user_id": "dev-token",
             "artifact_id": archived_chart.artifact_id,
         }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("message_count,window", [(1, 120), (1500, 1_048_576)])
+async def test_below_limit_dispatches_the_once_measured_transcript(
+    monkeypatch, message_count, window
+):
+    from vestry.runtime.loop import execution
+    from vestry.runtime.loop.context_assembly import ContextBudget
+
+    messages = tuple(
+        {"role": "user", "content": f"old-{n}"} for n in range(message_count)
+    )
+    store = MessageTranscriptStore(messages=messages)
+    measured_history = []
+    capture = ContextBudget._capture.__func__
+
+    def measure(cls, items, **kwargs):
+        if any(item.get("content") == "old-0" for item in items):
+            measured_history.append(len(items))
+        return capture(cls, items, **kwargs)
+
+    monkeypatch.setattr(ContextBudget, "_capture", classmethod(measure))
+    service = execution.AgentTurnExecutor(
+        tool_registry=_empty_snapshot(),
+        system_prompt_builder=lambda **_: "System",
+        memory_service=_FakeMemory(),
+    )
+    context = _context(
+        context_window=window, auto_compact_token_limit=window, query="Next"
+    )
+    result, items = await service._prepare_transcript_input(
+        context=context,
+        transcript_store=store,
+        session_id=context.request.session_id,
+        system_prompt="System",
+        attribution_snapshot=_attribution_snapshot(),
+        tool_snapshot_id=_empty_snapshot().snapshot_id,
+    )
+    assert result is store
+    assert items == [
+        {"role": "system", "content": "System"},
+        *messages,
+        {"role": "user", "content": "Next"},
+    ]
+    assert measured_history == [message_count + 2]
+    assert context.provider.client.requests == []

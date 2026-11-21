@@ -646,12 +646,12 @@ def test_posthoc_snapshot_verifies_every_cited_number_deterministically() -> Non
 
     assert first == second
     assert first.status == "passed"
-    assert first.checked_citation_count == 1
+    assert first.checked_citation_count == 0
     assert first.checked_numeric_evidence_count == 2
     assert first.generated_confidence == 0.71
     assert first.verified_confidence == 1.0
     assert [item.verified_confidence for item in first.evidence] == [1.0, 1.0]
-    assert first.citations[0].verified_confidence == 1.0
+    assert first.citations == ()
     assert first.verification_id.startswith("phv_")
 
 

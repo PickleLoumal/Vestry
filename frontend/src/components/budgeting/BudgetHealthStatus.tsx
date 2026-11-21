@@ -13,7 +13,6 @@ const states: Record<BudgetHealth, { health: GoalHealth; label: string }> = {
   exhausted: { health: 'critical', label: 'Budget reached' },
   unknown: { health: 'unknown', label: 'No estimate' },
   complete: { health: 'healthy', label: 'Complete' },
-  not_started: { health: 'unknown', label: 'Not started' },
   no_budget: { health: 'unknown', label: 'No allocation' },
 }
 

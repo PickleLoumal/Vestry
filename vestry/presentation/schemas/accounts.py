@@ -31,7 +31,6 @@ CardNetwork = Literal["generic", "visa", "mastercard", "amex", "unionpay", "jcb"
 AccountType = Literal["asset", "liability", "credit_card"]
 PaymentMode = Literal["minimum", "full", "custom"]
 TimelineSegmentState = Literal["pending", "active", "inactive"]
-PaymentProgressKind = Literal["paid", "overpaid"]
 CreditCardCycleState = Literal["open", "naturally_closed"]
 CreditCardObligationState = Literal["forecast", "unpaid", "partially_paid", "paid"]
 CreditCardReminderDisposition = Literal["active", "user_suppressed"]
@@ -170,7 +169,7 @@ class CreditCardProfileResponse(CreditCardProfileInput):
     next_statement_previous_balance: float | None = Field(None, allow_inf_nan=False)
     next_statement_payments_credits: float | None = Field(None, allow_inf_nan=False)
     next_statement_balance: float | None = Field(None, allow_inf_nan=False)
-    next_statement_paid_amount: float | None = Field(None, allow_inf_nan=False)
+    next_statement_settled_amount: float | None = Field(None, allow_inf_nan=False)
     next_statement_excluded_carry_amount: float | None = Field(
         None, allow_inf_nan=False
     )
@@ -241,13 +240,12 @@ class CreditCardStatementResponse(BaseModel):
     payments_credits: float
     statement_balance: float
     minimum_payment_due: float
-    paid_amount: float = Field(
+    settled_amount: float = Field(
         description="Post-closing settlement, capped at the positive statement balance."
     )
     minimum_remaining_due: float
     full_payment_available: bool
     minimum_payment_available: bool
-    later_applied_amount: float
     previous_balance_display: float
     closing_balance_display: float
     closing_balance_kind: Literal["owing", "overpaid", "settled"]
@@ -271,14 +269,9 @@ class CreditCardStatementResponse(BaseModel):
             "at that closing date; null when ledger history is unavailable."
         )
     )
-    planned_payment_amount: float
     statement_credit_amount: float
     balance_correction_amount: float
     remaining_due: float
-    payment_progress_label: str
-    payment_progress_kind: PaymentProgressKind
-    payment_progress_paid_percent: int = Field(..., ge=0, le=100)
-    payment_progress_overpaid_percent: int | None = Field(None, ge=0)
     status: str
     timeline_node_state: TimelineSegmentState | None = None
     timeline_segment_state: TimelineSegmentState | None = None

@@ -10,7 +10,6 @@ import type { CreditCardStatementResponseActivityAmounts } from './creditCardSta
 import type { CreditCardStatementResponseClosingBalanceKind } from './creditCardStatementResponseClosingBalanceKind'
 import type { CreditCardStatementResponseCycleState } from './creditCardStatementResponseCycleState'
 import type { CreditCardStatementResponseObligationState } from './creditCardStatementResponseObligationState'
-import type { CreditCardStatementResponsePaymentProgressKind } from './creditCardStatementResponsePaymentProgressKind'
 import type { CreditCardStatementResponseReminderDisposition } from './creditCardStatementResponseReminderDisposition'
 import type { CreditCardStatementResponseReminderState } from './creditCardStatementResponseReminderState'
 import type { CreditCardStatementResponseTimelineNodeState } from './creditCardStatementResponseTimelineNodeState'
@@ -31,11 +30,10 @@ export interface CreditCardStatementResponse {
   statement_balance: number
   minimum_payment_due: number
   /** Post-closing settlement, capped at the positive statement balance. */
-  paid_amount: number
+  settled_amount: number
   minimum_remaining_due: number
   full_payment_available: boolean
   minimum_payment_available: boolean
-  later_applied_amount: number
   previous_balance_display: number
   closing_balance_display: number
   closing_balance_kind: CreditCardStatementResponseClosingBalanceKind
@@ -53,18 +51,9 @@ export interface CreditCardStatementResponse {
   balance_basis_adjustment: number
   /** Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable. */
   ledger_difference: number | null
-  planned_payment_amount: number
   statement_credit_amount: number
   balance_correction_amount: number
   remaining_due: number
-  payment_progress_label: string
-  payment_progress_kind: CreditCardStatementResponsePaymentProgressKind
-  /**
-   * @minimum 0
-   * @maximum 100
-   */
-  payment_progress_paid_percent: number
-  payment_progress_overpaid_percent?: number | null
   status: string
   timeline_node_state?: CreditCardStatementResponseTimelineNodeState
   timeline_segment_state?: CreditCardStatementResponseTimelineSegmentState

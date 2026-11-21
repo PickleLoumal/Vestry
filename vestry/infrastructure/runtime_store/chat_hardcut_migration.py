@@ -13,19 +13,21 @@ from __future__ import annotations
 
 import asyncio
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from vestry.infrastructure.runtime_store.migration_contract import (
     MIGRATION_EXECUTION_TIMEOUT_SECONDS,
     MIGRATION_STATEMENT_TIMEOUT_SECONDS,
+    connection_bound_store,
 )
 from vestry.logging import get_logger
 from vestry.runtime.chat_protocol import ChatProtocolProjector
 from vestry.runtime.chat_run_events import ChatRunEventStore
 from vestry.runtime.chat_turn_control import (
     TURN_ABORTED_CONTEXT_MARKER,
+    ChatTurnControlError,
     PostgresChatTurnControl,
 )
 
@@ -138,52 +140,46 @@ async def _legacy_schema_present(conn: Any) -> bool:
 async def _materialize_legacy_turns(memory: RuntimeStore) -> None:
     legacy_turns_sql = _legacy_turns_sql()
     async with memory._connection() as conn, conn.transaction():
-        turn_count = int(await conn.fetchval("SELECT COUNT(*) FROM chat_turns"))
-        if turn_count == 0:
-            await conn.execute(legacy_turns_sql)
-        else:
-            missing_turn_count = int(
-                await conn.fetchval(
-                    """
-                    SELECT COUNT(*)
-                    FROM (
-                        SELECT event.run_id
-                        FROM chat_run_events AS event
-                        LEFT JOIN chat_turns AS turn
-                          ON turn.session_id = event.session_id
-                         AND turn.turn_id = event.run_id
-                        WHERE turn.turn_id IS NULL
-                        GROUP BY event.run_id
-                        HAVING NOT (
-                            COUNT(*) = 1
-                            AND bool_and(
-                                event.item_kind = 'emitted_event'
-                                AND event.seq = 0
-                                AND event.event->>'event' = 'run_failed'
-                            )
-                        )
-                    ) AS invalid_orphan
-                    """
+        # Phase archival may already have materialized failed tombstone turns.
+        # Complete the same SQL materializer without replacing any existing turn,
+        # input, or active-turn state. Only sessions receiving missing turns need
+        # their historical order assigned again.
+        await conn.execute(
+            """CREATE TEMP TABLE chat_hardcut_existing_turns ON COMMIT DROP AS
+               SELECT user_id, session_id, turn_id FROM chat_turns"""
+        )
+        await conn.execute("DROP INDEX IF EXISTS idx_chat_turns_thread_ordinal")
+        await conn.execute(
+            legacy_turns_sql, timeout=_DATA_MIGRATION_COMMAND_TIMEOUT_SECONDS
+        )
+        await conn.execute(
+            """
+            WITH affected AS (
+                SELECT DISTINCT turn.user_id, turn.session_id FROM chat_turns AS turn
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM chat_hardcut_existing_turns AS previous
+                    WHERE previous.user_id = turn.user_id
+                      AND previous.session_id = turn.session_id
+                      AND previous.turn_id = turn.turn_id
                 )
+            ), ranked AS (
+                SELECT turn.user_id, turn.session_id, turn.turn_id,
+                       row_number() OVER (
+                           PARTITION BY turn.user_id, turn.session_id
+                           ORDER BY turn.started_at, turn.turn_id
+                       ) - 1 AS ordinal
+                FROM chat_turns AS turn JOIN affected USING (user_id, session_id)
             )
-            legacy_conversation_count = int(
-                await conn.fetchval(
-                    """
-                    SELECT COUNT(*)
-                    FROM rag_conversations AS conversation
-                    WHERE coalesce(conversation.interaction_kind, 'chat_turn')
-                              = 'chat_turn'
-                      AND NOT EXISTS (
-                          SELECT 1 FROM chat_run_events AS event
-                          WHERE event.run_id = conversation.id
-                      )
-                    """
-                )
-            )
-            if missing_turn_count or legacy_conversation_count:
-                raise RuntimeError(
-                    "chat hard-cut found a partially materialized legacy store"
-                )
+            UPDATE chat_turns AS turn SET ordinal = ranked.ordinal FROM ranked
+            WHERE turn.user_id = ranked.user_id AND turn.session_id = ranked.session_id
+              AND turn.turn_id = ranked.turn_id AND turn.ordinal <> ranked.ordinal
+            """,
+            timeout=_DATA_MIGRATION_COMMAND_TIMEOUT_SECONDS,
+        )
+        await conn.execute(
+            """CREATE UNIQUE INDEX idx_chat_turns_thread_ordinal
+               ON chat_turns (user_id, session_id, ordinal)"""
+        )
         await conn.execute(
             """
             INSERT INTO chat_thread_metadata (user_id, thread_id, metadata)
@@ -206,20 +202,55 @@ async def _project_canonical_records(memory: RuntimeStore) -> None:
     async with memory._connection() as conn:
         rows = await conn.fetch(
             """
-            SELECT event.*, turn.user_id AS turn_user_id
+            WITH owner_claims AS (
+                SELECT session_id, turn_id AS run_id, user_id FROM chat_turns
+                UNION
+                SELECT session_id, run_id, user_id FROM chat_run_events
+                UNION
+                SELECT session_id, id AS run_id, user_id FROM rag_conversations
+                UNION
+                SELECT session_id, run_id, user_id FROM rag_intent_checkpoints
+            ), owners AS (
+                SELECT claim.session_id, claim.run_id,
+                       count(DISTINCT claim.user_id) AS owner_count,
+                       min(claim.user_id) AS owner_user_id
+                FROM owner_claims AS claim
+                GROUP BY claim.session_id, claim.run_id
+            )
+            SELECT event.*, turn.user_id AS turn_user_id,
+                   owners.owner_count, owners.owner_user_id,
+                   session.user_id AS session_user_id
             FROM chat_run_events AS event
             JOIN chat_turns AS turn
               ON turn.session_id = event.session_id
              AND turn.turn_id = event.run_id
+            JOIN owners ON owners.session_id = event.session_id
+                       AND owners.run_id = event.run_id
+            LEFT JOIN rag_session_meta AS session
+              ON session.session_id = event.session_id
             ORDER BY event.global_seq
             """,
             timeout=_DATA_MIGRATION_COMMAND_TIMEOUT_SECONDS,
         )
     for row in rows:
+        owner = str(row["turn_user_id"])
+        if (
+            row["owner_count"] != 1
+            or row["owner_user_id"] != owner
+            or row["session_user_id"] not in (None, owner)
+        ):
+            raise ChatTurnControlError(
+                "INVALID_FINAL_RESPONSE_IDENTITY",
+                "Legacy chat records do not identify one conversation owner",
+            )
         record = ChatRunEventStore.record_from_row(row)
+        # Only this old-format boundary may resolve a missing event owner. The
+        # durable source, attribution graph and live projector remain unchanged.
+        if record.user_id is None:
+            record = replace(record, user_id=owner)
         await projector.project(
             record,
-            user_id=str(row["turn_user_id"]),
+            user_id=owner,
             thread_id=record.session_id,
         )
 
@@ -531,6 +562,32 @@ async def _materialize_legacy_fork_snapshots(memory: RuntimeStore) -> None:
 
 async def _validate_and_drop_legacy_schema(memory: RuntimeStore) -> None:
     async with memory._connection() as conn, conn.transaction():
+        unmaterialized = await conn.fetchval(
+            """
+            SELECT EXISTS (
+                SELECT event.run_id FROM chat_run_events AS event
+                LEFT JOIN chat_turns AS turn
+                  ON turn.session_id = event.session_id AND turn.turn_id = event.run_id
+                WHERE turn.turn_id IS NULL
+                GROUP BY event.run_id
+                HAVING NOT (
+                    COUNT(*) = 1 AND bool_and(
+                        event.item_kind = 'emitted_event' AND event.seq = 0
+                        AND event.event->>'event' = 'run_failed'
+                    )
+                )
+            ) OR EXISTS (
+                SELECT 1 FROM rag_conversations AS conversation
+                WHERE coalesce(conversation.interaction_kind, 'chat_turn') = 'chat_turn'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM chat_run_events AS event
+                      WHERE event.run_id = conversation.id
+                  )
+            )
+            """
+        )
+        if unmaterialized:
+            raise RuntimeError("chat hard-cut could not materialize every legacy turn")
         missing_lifecycle = await conn.fetchval(
             """
             SELECT EXISTS (
@@ -576,19 +633,44 @@ async def _validate_and_drop_legacy_schema(memory: RuntimeStore) -> None:
         )
 
 
+async def migrate_chat_schema(conn: Any) -> None:
+    """Finish the chat cutover on the schema bootstrap owner's connection."""
+    bound = connection_bound_store(conn)
+    legacy_materialized = await migrate_legacy_chat_hardcut(bound)
+    if legacy_materialized:
+        logger.info("canonical_chat_hardcut_prepared")
+    if await migrate_canonical_replay_order(
+        bound, legacy_materialized=legacy_materialized
+    ):
+        logger.info("canonical_chat_replay_order_prepared")
+
+
 async def migrate_legacy_chat_hardcut(memory: RuntimeStore) -> bool:
     """Migrate one local legacy chat store and return whether work was done."""
 
     # Direct callers must preserve the same ownership order as
     # ``RuntimeStore.initialize``: archive/normalize public assistant
     # lifecycles before any legacy materializer can rewrite their source rows.
-    await migrate_assistant_phase_hardcut(memory)
+    async with memory._connection() as lock_conn, lock_conn.transaction():
+        bound = connection_bound_store(lock_conn)
+        phase_report = await migrate_assistant_phase_hardcut(bound)
+        if phase_report.applied:
+            logger.info(
+                "assistant_phase_hardcut_prepared",
+                archived_run_count=phase_report.archived_run_count,
+                archived_row_count=phase_report.archived_row_count,
+                prior_destructive_cutover=phase_report.prior_destructive_cutover,
+            )
+        from vestry.infrastructure.runtime_store import (
+            assistant_stream_phase_migration,
+        )
 
-    async with memory._connection() as lock_conn:
+        if await assistant_stream_phase_migration.migrate_assistant_stream_phase(bound):
+            logger.info("assistant_stream_phase_migration_prepared")
         try:
             await asyncio.wait_for(
                 lock_conn.execute(
-                    "SELECT pg_advisory_lock(hashtextextended($1, 0))",
+                    "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
                     "vestry:canonical-chat-hardcut:v1",
                 ),
                 timeout=_HARD_CUT_LOCK_TIMEOUT_SECONDS,
@@ -597,22 +679,44 @@ async def migrate_legacy_chat_hardcut(memory: RuntimeStore) -> bool:
             raise RuntimeError(
                 "timed out waiting for canonical chat migration ownership"
             ) from exc
-        try:
-            if not await _legacy_schema_present(lock_conn):
-                return False
-            await _materialize_legacy_turns(memory)
-            await _project_canonical_records(memory)
-            await _materialize_legacy_fork_snapshots(memory)
-            await _validate_and_drop_legacy_schema(memory)
-            return True
-        finally:
-            await lock_conn.execute(
-                "SELECT pg_advisory_unlock(hashtextextended($1, 0))",
-                "vestry:canonical-chat-hardcut:v1",
-            )
+        if not await _legacy_schema_present(lock_conn):
+            return False
+        await lock_conn.execute(
+            "LOCK TABLE chat_run_events, chat_turns, rag_session_meta, "
+            "rag_conversations, rag_intent_checkpoints "
+            "IN SHARE ROW EXCLUSIVE MODE"
+        )
+        await lock_conn.execute(
+            """
+            DO $$
+            BEGIN
+                IF EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = 'chat_thread_forks'
+                      AND column_name = 'metadata'
+                ) THEN
+                    EXECUTE $copy$
+                        INSERT INTO chat_thread_metadata (user_id, thread_id, metadata)
+                        SELECT user_id, thread_id, metadata FROM chat_thread_forks
+                        WHERE metadata IS NOT NULL
+                        ON CONFLICT (user_id, thread_id) DO NOTHING
+                    $copy$;
+                END IF;
+            END
+            $$
+            """
+        )
+        await _materialize_legacy_turns(bound)
+        await _project_canonical_records(bound)
+        await _materialize_legacy_fork_snapshots(bound)
+        await _validate_and_drop_legacy_schema(bound)
+        return True
 
 
-async def migrate_canonical_replay_order(memory: RuntimeStore) -> bool:
+async def migrate_canonical_replay_order(
+    memory: RuntimeStore, *, legacy_materialized: bool = False
+) -> bool:
     """Put transcript items before their terminal record exactly once.
 
     The first hard-cut projected legacy rows in raw persistence order. Some
@@ -635,16 +739,29 @@ async def migrate_canonical_replay_order(memory: RuntimeStore) -> bool:
             )
             """
         )
-        if await conn.fetchval(
+        already_applied = await conn.fetchval(
             "SELECT EXISTS (SELECT 1 FROM chat_schema_migrations WHERE name = $1)",
             _REPLAY_ORDER_MIGRATION,
-        ):
+        )
+        if already_applied and not legacy_materialized:
             return False
 
         await conn.execute(
             """
             CREATE TEMP TABLE chat_replay_order_repair ON COMMIT DROP AS
-            WITH misordered_threads AS (
+            WITH turn_starts AS (
+                SELECT record.user_id, record.thread_id, turn.ordinal,
+                       lag(turn.ordinal) OVER (
+                           PARTITION BY record.user_id, record.thread_id
+                           ORDER BY record.sequence
+                       ) AS previous_ordinal
+                FROM chat_protocol_records AS record
+                JOIN chat_turns AS turn
+                  ON turn.user_id = record.user_id
+                 AND turn.session_id = record.thread_id
+                 AND turn.turn_id = record.turn_id
+                WHERE record.record_kind = 'turn_started'
+            ), misordered_threads AS (
                 SELECT record.user_id, record.thread_id
                 FROM chat_protocol_records AS record
                 GROUP BY record.user_id, record.thread_id, record.turn_id
@@ -660,6 +777,9 @@ async def migrate_canonical_replay_order(memory: RuntimeStore) -> bool:
             ), candidate_threads AS (
                 SELECT DISTINCT user_id, thread_id
                 FROM misordered_threads
+                UNION
+                SELECT user_id, thread_id FROM turn_starts
+                WHERE ordinal < previous_ordinal
             ), affected AS (
                 SELECT candidate.user_id, candidate.thread_id
                 FROM candidate_threads AS candidate
@@ -786,7 +906,8 @@ async def migrate_canonical_replay_order(memory: RuntimeStore) -> bool:
             )
 
         await conn.execute(
-            "INSERT INTO chat_schema_migrations (name) VALUES ($1)",
+            "INSERT INTO chat_schema_migrations (name) VALUES ($1) "
+            "ON CONFLICT (name) DO NOTHING",
             _REPLAY_ORDER_MIGRATION,
         )
         return bool(affected_count)
@@ -880,5 +1001,6 @@ __all__ = [
     "assistant_phase_hardcut_sql",
     "migrate_assistant_phase_hardcut",
     "migrate_canonical_replay_order",
+    "migrate_chat_schema",
     "migrate_legacy_chat_hardcut",
 ]

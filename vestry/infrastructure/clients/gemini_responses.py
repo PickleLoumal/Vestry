@@ -30,7 +30,7 @@ from vestry.infrastructure.ai_usage import (
 )
 from vestry.infrastructure.clients.inference_transport import (
     inference_http_client,
-    inference_unavailable_message,
+    inference_unavailable_error,
 )
 from vestry.infrastructure.clients.response_turn_adapter import (
     responses_input_to_gemini,
@@ -339,8 +339,8 @@ class GeminiResponsesClient:
 
     def _require_enabled(self) -> None:
         if not self.enabled:
-            raise RuntimeError(
-                inference_unavailable_message(
+            raise inference_unavailable_error(
+                RuntimeError(
                     "Gemini API not configured. Set GEMINI_API_KEY in config/.env.local"
                 )
             )

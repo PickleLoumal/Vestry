@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 
+from vestry.runtime.native import bundled_node_bin
+
 
 class AnalysisSandboxUnavailableError(RuntimeError):
     """The host cannot provide Vestry's required native sandbox."""
@@ -105,7 +107,9 @@ def sterile_environment(
     from vestry.analysis_runtime.native_runtime import native_environment, native_root
 
     pdf_root = native_root()
+    node_bin = bundled_node_bin()
     path_entries = [
+        *([str(node_bin)] if node_bin else []),
         *([str(pdf_root / "bin")] if pdf_root else []),
         str(Path(sys.executable).parent),
         "/opt/homebrew/bin",

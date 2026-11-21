@@ -14,8 +14,10 @@ from urllib.parse import quote, urlencode
 
 import httpx
 
+from vestry.infrastructure.credentials import CredentialError
+
 from . import contracts as c
-from .credentials import GmailError
+from .errors import GmailError
 from .oauth import GmailAuth
 
 ROOT = "https://gmail.googleapis.com/gmail/v1/users/me"
@@ -540,7 +542,7 @@ class GmailService:
                         self.email,
                         format,
                     )
-                except GmailError as exc:
+                except (GmailError, CredentialError) as exc:
                     return c.Failure(id=identifier, code=exc.code)
 
         async with asyncio.TaskGroup() as group:
@@ -623,7 +625,7 @@ class GmailService:
                     if thread.id not in seen:
                         result.threads.append(thread)
                         seen.add(thread.id)
-                except GmailError as exc:
+                except (GmailError, CredentialError) as exc:
                     result.errors.append(c.Failure(id=identifier, code=exc.code))
         elif name == "read_attachment":
             result.attachment = await self.attachment(request)
@@ -650,7 +652,7 @@ class GmailService:
                 try:
                     await self.modify(ids[offset : offset + 1000], add, remove)
                     result.affected_ids.extend(ids[offset : offset + 1000])
-                except GmailError as exc:
+                except (GmailError, CredentialError) as exc:
                     result.errors.extend(
                         c.Failure(id=identifier, code=exc.code)
                         for identifier in ids[offset:]
@@ -676,7 +678,7 @@ class GmailService:
                 try:
                     await self.modify(chunk, add, ["INBOX"] if request.archive else [])
                     result.affected_ids.extend(chunk)
-                except GmailError as exc:
+                except (GmailError, CredentialError) as exc:
                     result.errors.extend(
                         c.Failure(id=identifier, code=exc.code)
                         for identifier in ids[offset:]
@@ -708,7 +710,7 @@ class GmailService:
                             "POST", f"/messages/{segment(identifier)}/trash"
                         )
                     result.affected_ids.append(identifier)
-                except GmailError as exc:
+                except (GmailError, CredentialError) as exc:
                     result.errors.append(c.Failure(id=identifier, code=exc.code))
         elif name == "list_drafts":
             raw = await self.request(
@@ -740,7 +742,7 @@ class GmailService:
                             ),
                         )
                     )
-                except GmailError as exc:
+                except (GmailError, CredentialError) as exc:
                     result.errors.append(c.Failure(id=item["id"], code=exc.code))
         elif name in {"create_draft", "send_email", "update_draft"}:
             if name == "update_draft":
@@ -826,7 +828,7 @@ class GmailService:
                     )
                     result.messages.append(normalized(sent, self.email, "minimal"))
                     result.affected_ids.append(identifier)
-                except GmailError as exc:
+                except (GmailError, CredentialError) as exc:
                     result.errors.append(c.Failure(id=identifier, code=exc.code))
         result.partial = bool(result.errors) or any(
             thread.truncated for thread in result.threads

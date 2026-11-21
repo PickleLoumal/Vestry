@@ -16,8 +16,10 @@ from vestry.cli._runner import parse_decimal
 def test_installment_cli_rejects_nonfinite_money_before_creation(
     monkeypatch, value: str, field_name: str
 ) -> None:
-    create_command = Mock(side_effect=AssertionError("must reject before creation"))
+    create_command = Mock(wraps=installments.InstallmentCommand.from_mapping)
     monkeypatch.setattr(installments.InstallmentCommand, "from_mapping", create_command)
+    market = Mock(side_effect=AssertionError("must reject before repository setup"))
+    monkeypatch.setattr(installments, "MarketDataEngine", market)
     args = [
         "create",
         "--name",
@@ -45,9 +47,11 @@ def test_installment_cli_rejects_nonfinite_money_before_creation(
     assert result.exit_code == 1
     assert isinstance(result.exception, SystemExit)
     assert json.loads(result.output) == {
-        "error": f"Invalid decimal value for {field_name}: {value}"
+        "error": "Failed to create installment.",
+        "details": "Money amount must be finite",
     }
-    create_command.assert_not_called()
+    create_command.assert_called_once()
+    market.assert_not_called()
 
 
 @pytest.mark.parametrize(

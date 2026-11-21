@@ -7,6 +7,7 @@ import type { PostHocVerificationRecord } from '@/shared/api/posthocVerification
 // Import streaming types for thinking chain + verification
 import type {
   ArtifactPayload,
+  ContextWindowUsageEvent,
   LogChunk,
   NormalizedToolDisplay,
   ToolExecutionGroup,
@@ -205,7 +206,7 @@ export interface ContextWindowUsage {
   activeContextTokens: number
   modelContextWindow: number
   providerModel: string
-  source: 'provider' | 'compaction'
+  source: ContextWindowUsageEvent['source']
 }
 
 export interface ChatMessage {
@@ -249,6 +250,7 @@ export interface ChatMessage {
   attribution?: AttributionGraphSnapshot | null
   /** Run-local references available before the verified answer graph commits. */
   liveEvidence?: MaterializedToolEvidence[]
+  evidenceFrontier?: { runId: string; version: number }
   /** Persisted verification hydrated with session history; null means none exists. */
   postHocVerification?: PostHocVerificationRecord | null
   /** Renderable artifacts referenced inline by the answer document. */

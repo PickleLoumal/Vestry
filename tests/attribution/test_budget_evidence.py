@@ -14,8 +14,7 @@ from vestry.attribution.anchors import value_anchor
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.tool_evidence import observations_to_evidence
-from vestry.ledger.budget_forecast import budget_scope_forecast
-from vestry.ledger.budget_pace import BudgetPaceCalculator
+from vestry.ledger.budget_forecast import FORECAST_OUTPUT_UNITS, budget_scope_forecast
 
 
 @pytest.mark.parametrize(
@@ -31,21 +30,25 @@ def test_each_budget_scope_keeps_the_calculator_units_and_input_closure(
         as_of_date=date(2026, 7, 20),
         currency="HKD",
         allocated=Decimal("1000"),
-        spent=Decimal("50"),
-        daily_spend=[Decimal("0")] * 19 + [Decimal("50")],
-    )["pace"]
+        components=[
+            {
+                "daily_spend": [Decimal("0")] * 19 + [Decimal("50")],
+                "daily_recurring_spend": [Decimal(0)] * 20,
+                "history": [],
+                "commitments": [],
+            }
+        ],
+    )
     payload = _payload([])
-    payload[collection] = [
-        {identity: "scope", key: "scope", "forecast": {"pace": pace}}
-    ]
+    payload[collection] = [{identity: "scope", key: "scope", "forecast": pace}]
     observations = extract_budget_plan_evidence(payload)
-    prefix = f"/budget-plan/2026-07/{collection}/scope/forecast/pace/"
+    prefix = f"/budget-plan/2026-07/{collection}/scope/forecast/"
     fields = {
         o.locator.removeprefix(prefix): o
         for o in observations
         if o.locator.startswith(prefix)
     }
-    assert set(BudgetPaceCalculator.output_units) <= fields.keys()
+    assert set(FORECAST_OUTPUT_UNITS) <= fields.keys()
     assert fields["expected_pct"].unit == "percent"
     assert fields["historical_window_months"].unit == "month"
     assert fields["historical_sample_count"].unit == "count"
@@ -99,6 +102,63 @@ def _payload(categories: list[dict[str, object]]) -> dict[str, object]:
     }
 
 
+def test_saved_budget_answer_reverifies_with_original_formula():
+    from pathlib import Path
+
+    from vestry.attribution.contracts import AttributedAnswer
+    from vestry.attribution.validation import validate_attribution
+
+    # Created through the 32fa96e76 VQL producer and answer compiler.
+    answer = AttributedAnswer.model_validate_json(
+        Path(__file__)
+        .with_name("fixtures")
+        .joinpath("budget_forecast_v1.json")
+        .read_bytes()
+    )
+    assert len(answer.attribution.formulas) == 1
+    assert not validate_attribution(
+        document=answer.document, attribution=answer.attribution
+    ).issues
+
+
+def test_wrong_version_does_not_reinterpret_recorded_inputs():
+    from vestry.attribution.validation import validate_attribution
+
+    forecast = budget_scope_forecast(
+        period_start=date(2026, 7, 1),
+        period_end=date(2026, 7, 31),
+        as_of_date=date(2026, 7, 20),
+        currency="HKD",
+        allocated=Decimal(1000),
+        components=[
+            {
+                "daily_spend": [Decimal(10)] * 20,
+                "daily_recurring_spend": [Decimal(0)] * 20,
+                "history": [],
+                "commitments": [],
+            }
+        ],
+    )
+    forecast["calculation"]["evaluator_version"] = "budget-forecast-v1"
+    payload = {**_payload([]), "forecast": forecast}
+    run = AttributionRun.open(run_id="version-boundary", session_id="version-boundary")
+    handles = run.ingest_tool_result(
+        call_id="budget",
+        tool_name="vql",
+        drafts=observations_to_evidence(
+            extract_budget_plan_evidence(payload), source_revision="versioned"
+        ),
+    )
+    answer = AnswerAttributor.compile(
+        raw_markdown=" ".join(value_anchor(h.alias) for h in handles),
+        evidence=run.freeze(),
+    )
+    report = validate_attribution(
+        document=answer.document, attribution=answer.attribution
+    )
+    assert any(issue.code == "FORMULA_EVALUATION_ERROR" for issue in report.issues)
+
+
 @pytest.mark.parametrize(
     "collection,key,identity",
     [("categories", "category_name", "category_id"), ("tags", "tag", "tag")],
@@ -131,7 +191,7 @@ def test_equal_statistics_keep_their_entity_and_actual_historical_window(
         for o in extract_budget_plan_evidence(payload)
         if "/allocation_stats/" in o.locator and o.numeric_value is not None
     ]
-    assert len(facts) == 20
+    assert len(facts) == 2 * len(BudgetStatistics.output_units)
     by_key = {
         (o.metadata["budget_scope_name"], o.metadata["statistic"]): o for o in facts
     }

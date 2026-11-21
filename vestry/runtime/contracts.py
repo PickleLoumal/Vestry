@@ -16,6 +16,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    InstanceOf,
     JsonValue,
     PlainSerializer,
     StringConstraints,
@@ -36,6 +37,7 @@ from vestry.attribution.contracts import (
     BlockquoteBlock,
     ListBlock,
 )
+from vestry.attribution.publication import PublishedAttribution
 from vestry.attribution.tool_evidence import MaterializedToolEvidence
 from vestry.automation.publication import AutomationPublication
 from vestry.canonical_json import canonical_json_bytes
@@ -726,19 +728,22 @@ class ContextCompactionEvent(RuntimeEventBase):
     duration_ms: int | None = Field(default=None, ge=0)
 
 
+ContextUsageSource = Literal["provider", "compaction", "request_estimate"]
+
+
 class ContextWindowUsageEvent(RuntimeEventBase):
     """Latest active provider context for the session's current model window.
 
     This is deliberately separate from cumulative billing usage and from the
     context-compaction lifecycle. Clients retain the latest event as session
-    state and replace it after every provider response or committed compaction.
+    state with its measurement source for request admission, receipts and compaction.
     """
 
     event: Literal["context_window_usage"] = "context_window_usage"
     active_context_tokens: int = Field(ge=0)
     model_context_window: int = Field(gt=0)
     provider_model: str = Field(min_length=1)
-    source: Literal["provider", "compaction"]
+    source: ContextUsageSource
 
 
 class RetrievalEvent(RuntimeEventBase):
@@ -921,28 +926,48 @@ class ToolResultEvent(RuntimeEventBase):
 
 
 class EvidenceFrontierUpdatedEvent(RuntimeEventBase):
-    """One durable projection of the run-owned canonical evidence frontier.
+    """A claim check over the canonical record store, never a copied catalog.
 
-    ``added`` contains only evidence first exposed by the causal tool result.
-    Proof availability may advance in a later event without duplicating those
-    items. ``frontier_version`` is the run-local state-transition revision (and
-    therefore advances for proof-only transitions); its one-to-one mapping to
-    the durable run sequence makes live delivery and replay idempotent.
-    Source proofs and the final answer graph own attribution; a progress event
-    carries no second whole-run digest.
+    The event store commits the evidence records and this notification atomically. The
+    private record prefix is excluded from JSON and schemas; readers resolve only
+    the references they display, within the advertised immutable frontier.
     """
 
     event: Literal["evidence_frontier_updated"] = "evidence_frontier_updated"
     frontier_version: int = Field(ge=0)
     frontier_size: int = Field(ge=0)
     cause_call_id: str = Field(min_length=1)
-    added: tuple[MaterializedToolEvidence, ...] = ()
+    frontier: FrozenJsonObject = Field(default_factory=dict)
+    # Read persisted 0.5.26 envelopes. Never write the retired inline payload.
+    added: SkipJsonSchema[tuple[MaterializedToolEvidence, ...]] = Field(
+        default=(),
+        exclude=True,
+        repr=False,
+    )
+    evidence_records: SkipJsonSchema[InstanceOf[PublishedAttribution] | None] = Field(
+        default=None,
+        exclude=True,
+        repr=False,
+    )
     proof_status: Literal["pending", "available", "missing"]
     proof_attempts: int = Field(default=0, ge=0)
     proof_error_type: str | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
     def validate_frontier_version(self) -> EvidenceFrontierUpdatedEvent:
+        if self.evidence_records is not None:
+            from vestry.infrastructure.runtime_store.attribution_records import (
+                snapshot_frontier,
+            )
+
+            if (
+                self.evidence_records.run_id != self.run_id
+                or self.frontier_size != len(self.evidence_records.evidence)
+                or self.frontier != snapshot_frontier(self.evidence_records)
+            ):
+                raise ValueError(
+                    "evidence notification must identify its canonical record prefix"
+                )
         if self.frontier_version != self.sequence:
             raise ValueError("evidence frontier version must equal its run sequence")
         if self.proof_status == "pending" and self.proof_attempts != 0:

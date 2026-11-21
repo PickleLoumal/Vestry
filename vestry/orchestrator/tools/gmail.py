@@ -6,6 +6,7 @@ import json
 from pydantic import ValidationError
 
 from vestry.attribution.tool_evidence import EvidenceObservation
+from vestry.infrastructure.credentials import CredentialError
 from vestry.orchestrator.tool_contract import (
     PreparedToolArguments,
     ResourceClaim,
@@ -24,7 +25,7 @@ from vestry.orchestrator.tool_outcome import ToolOutcome
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.orchestrator.tool_runtime_context import get_active_tool_invocation_context
 from vestry.plugins.gmail.contracts import CATALOG, Result
-from vestry.plugins.gmail.credentials import GmailError
+from vestry.plugins.gmail.errors import GmailError
 from vestry.plugins.gmail.policy import requires_approval
 from vestry.plugins.gmail.runtime import get_gmail_auth
 from vestry.plugins.gmail.service import (
@@ -143,7 +144,13 @@ def make_gmail_tools(workspace) -> tuple[ToolDef, ...]:
             )
 
         def permission(context, _capability=capability):
-            preferences = get_gmail_auth().preferences(context.actor_id)
+            try:
+                preferences = get_gmail_auth().preferences(context.actor_id)
+            except CredentialError:
+                return PermissionDecision.deny(
+                    reason="Gmail credentials are unavailable. Reconnect Gmail.",
+                    rule_id="gmail-credentials-unavailable",
+                )
             tool = preferences.tools.get(_capability.name)
             if not preferences.enabled or (tool and not tool.enabled):
                 return PermissionDecision.deny(

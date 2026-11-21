@@ -44,9 +44,11 @@ from vestry.ledger.repositories.credit_card_statement import (
     CreditCardStatementRepository,
 )
 from vestry.ledger.tenancy import ledger_owner_scope
-from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+from vestry.orchestrator.tool_pool import ToolRegistry, compile_tool_execution_snapshot
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+from vestry.orchestrator.tool_search import CapabilitySearchHandler
 from vestry.orchestrator.tools.registry import create_tool_registry
+from vestry.orchestrator.tools.spec import _tool_search_def
 from vestry.presentation.dependencies.auth import get_current_user
 from vestry.presentation.dependencies.ledger import get_account_repository
 from vestry.presentation.routers import accounts as accounts_router
@@ -78,15 +80,12 @@ class ScriptedProvider:
                     domain, action = name.split(".")
                     yield ResponseToolCall(
                         call_id=f"account-{index}",
-                        tool_name="use_tool",
+                        tool_name="vql_propose",
                         arguments=json.dumps(
                             {
-                                "tool_ref": "vql_propose@1",
-                                "arguments": {
-                                    "domain": domain,
-                                    "action": action,
-                                    "parameters": args,
-                                },
+                                "domain": domain,
+                                "action": action,
+                                "parameters": args,
                             }
                         ),
                     )
@@ -122,14 +121,23 @@ async def chat_case(monkeypatch):
                     service = command_service.build_proposal_service(
                         market_data_provider=PROVIDER
                     )
-                    registry = compile_tool_execution_snapshot(
-                        create_tool_registry(
-                            proposal_service=service,
-                            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-                            market_data_provider=PROVIDER,
-                            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+                    full_catalog = create_tool_registry(
+                        proposal_service=service,
+                        analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+                        market_data_provider=PROVIDER,
+                        web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+                    )
+                    # This fixture tests account proposals, not sandbox/web
+                    # execution. Publish exactly the capabilities it owns.
+                    search = CapabilitySearchHandler()
+                    catalog = ToolRegistry(
+                        tool_defs=(
+                            full_catalog.get("vql_propose"),
+                            _tool_search_def(handler=search),
                         )
                     )
+                    search.bind_registry(catalog)
+                    registry = compile_tool_execution_snapshot(catalog)
 
                     async def run(
                         calls,
@@ -140,21 +148,16 @@ async def chat_case(monkeypatch):
                         expected_rejections=0,
                     ):
                         runtime_registry = registry.with_runtime_handlers(
-                            {
-                                **registry.handlers,
-                                **build_runtime_tool_handlers(
-                                    custom_tool_handlers={
-                                        name: handler
-                                        for name, handler in registry.handlers.items()
-                                        if name in {"tool_search", "vql_propose"}
-                                    },
-                                    tool_defs=registry.tool_defs,
-                                    attribution_run=AttributionRun(
-                                        run_id=str(uuid4()),
-                                        session_id="account-runtime-test",
-                                    ),
+                            build_runtime_tool_handlers(
+                                custom_tool_handlers=registry.registry.handlers,
+                                registry=registry.registry,
+                                request_ctx=registry.request,
+                                tool_defs=registry.tool_defs,
+                                attribution_run=AttributionRun(
+                                    run_id=str(uuid4()),
+                                    session_id="account-runtime-test",
                                 ),
-                            }
+                            )
                         )
                         client = provider_client or ScriptedProvider(calls)
                         model = "account-contract-replay"
@@ -170,7 +173,13 @@ async def chat_case(monkeypatch):
                                 api_key=settings.deepseek_api_key, timeout=90
                             )
                             model = settings.deepseek_model
-                            instructions = build_unified_system_prompt()
+                            from vestry.runtime.loop.execution import (
+                                _derive_permission_summary,
+                            )
+
+                            instructions = build_unified_system_prompt(
+                                permissions=_derive_permission_summary(runtime_registry)
+                            )
                         events = [
                             event
                             async for event in ModelToolLoop(
@@ -236,6 +245,72 @@ async def chat_case(monkeypatch):
     await engine.dispose()
 
 
+@pytest.mark.skipif(
+    not os.getenv("VESTRY_TEST_LIVE_DEEPSEEK"), reason="Opt-in real provider calls"
+)
+async def test_live_deepseek_reschedules_selected_subscription(chat_case):
+    from vestry.ledger.models import SubscriptionScheduleRevisionModel
+    from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
+
+    db, owner, run, accounts = chat_case
+    today = date(2026, 11, 17)
+    account = await accounts.create_account(
+        name="Fixture account",
+        currency_code="HKD",
+        opening_balance=Decimal("0"),
+        opening_balance_as_of=today,
+    )
+    repository = LedgerSubscriptionRepository(
+        owner_user_id=owner, market_data_provider=PROVIDER
+    )
+    (plan,) = await repository.apply_changes(
+        [
+            {
+                "action": "create",
+                "name": "Sample Monthly",
+                "amount": "88.00",
+                "currency": "HKD",
+                "account_id": account["id"],
+                "tags": [],
+                "auto_post": False,
+                "schedule": {
+                    "frequency": "monthly",
+                    "subscription_date": date(2026, 11, 18),
+                    "timezone": "Asia/Hong_Kong",
+                },
+            }
+        ],
+        as_of=today,
+    )
+    await run(
+        [None],
+        effort="none",
+        live_query=(
+            f"今天 2026-11-17。订阅 Sample Monthly 的 ID 已核对为 {plan['id']}。"
+            "每月 88.00 HKD。原开始日期 2026-11-18。时区 Asia/Hong_Kong。请将开始日期"
+            "改成 2026-12-20。其余都保持原样。"
+        ),
+    )
+    await db.flush()
+    revision = (
+        await db.scalars(
+            select(SubscriptionScheduleRevisionModel).where(
+                SubscriptionScheduleRevisionModel.subscription_id
+                == UUID(str(plan["id"])),
+                SubscriptionScheduleRevisionModel.effective_until.is_(None),
+            )
+        )
+    ).one()
+    assert revision.subscription_date == date(2026, 12, 20)
+    assert revision.frequency == "monthly"
+    assert revision.timezone == "Asia/Hong_Kong"
+    result = await repository.get_by_id(
+        str(plan["id"]), as_of=revision.subscription_date
+    )
+    assert result["amount"] == Decimal("88.00")
+    assert result["auto_post"] is False
+
+
 FIELD_CASES = [
     ("name", "Renamed"),
     ("currency_code", "USD"),
@@ -251,8 +326,6 @@ FIELD_CASES = [
     ("card_last4", "9876"),
     ("credit_card.issuer", "New issuer"),
     ("credit_card.credit_limit", "1234567890123.45"),
-    ("credit_card.statement_day", 19),
-    ("credit_card.payment_due_day", 20),
     ("credit_card.default_funding_account_id", "funding"),
     ("credit_card.repayment_behavior", "custom"),
     ("credit_card.apr", 18.75),
@@ -362,7 +435,7 @@ async def test_credit_card_http_preserves_unknown_calendar_and_opens_exact_previ
         transport=httpx.ASGITransport(app=app), base_url="http://vestry.test"
     ) as client:
         for index, profile in enumerate(
-            (None, {}, {"statement_day": 31}, {"payment_due_day": 15})
+            (None, {}, {"closing_date": None, "due_date": None})
         ):
             response = await client.post(
                 "/accounts/",
@@ -388,7 +461,7 @@ async def test_credit_card_http_preserves_unknown_calendar_and_opens_exact_previ
             "/accounts/",
             json={
                 **payload,
-                "credit_card": {"statement_day": 31, "payment_due_day": 15},
+                "credit_card": {"closing_date": "2026-01-31", "due_date": "2026-02-15"},
             },
         )
         assert response.status_code == 200, response.text
@@ -402,19 +475,16 @@ async def test_credit_card_http_preserves_unknown_calendar_and_opens_exact_previ
         assert saved["card_last4"] == "1234"
         assert saved["credit_card"]["statement_day"] == 31
         assert saved["credit_card"]["payment_due_day"] == 15
-        for field in ("statement_day", "payment_due_day"):
+        for field in ("closing_date", "due_date"):
             rejected = await client.put(
                 f"/accounts/{account_id}",
-                json={"credit_card": {field: None}},
+                json={"credit_card": {field: "2026-03-15"}},
             )
-            assert rejected.status_code == 200, rejected.text
+            assert rejected.status_code == 422, rejected.text
         unchanged = await client.get(f"/accounts/{account_id}/preview")
         assert unchanged.json()["account"]["name"] == "HSBC Visa"
-        assert unchanged.json()["account"]["credit_card"]["statement_day"] is None
-        assert unchanged.json()["account"]["credit_card"]["payment_due_day"] is None
-        assert (
-            unchanged.json()["account"]["credit_card"]["next_statement_amount"] is None
-        )
+        assert unchanged.json()["account"]["credit_card"]["statement_day"] == 31
+        assert unchanged.json()["account"]["credit_card"]["payment_due_day"] == 15
 
 
 async def test_runtime_multi_card_add_update_delete(chat_case):
@@ -429,7 +499,10 @@ async def test_runtime_multi_card_add_update_delete(chat_case):
                         "name": name,
                         "currency_code": "HKD",
                         "account_type": "credit_card",
-                        "credit_card": {"statement_day": 14, "payment_due_day": 8},
+                        "credit_card": {
+                            "closing_date": "2026-09-14",
+                            "due_date": "2026-10-08",
+                        },
                     },
                 },
             )
@@ -494,7 +567,10 @@ async def test_credit_date_edit_preserves_confirmed_and_reprojects_open_statemen
                     "action": "update",
                     "account_id": card["id"],
                     "fields": {
-                        "credit_card": {"statement_day": 19, "payment_due_day": 20}
+                        "credit_card": {
+                            "closing_date": "2026-10-19",
+                            "due_date": "2026-10-20",
+                        }
                     },
                 },
             )
@@ -561,10 +637,12 @@ async def test_live_deepseek_multi_card_and_balance_routing(chat_case, effort):
         opening_balance_as_of=date(2026, 1, 1),
     )
     query = (
-        "Reconcile Live routing account to HKD 150.25 as of 2026-10-04. "
+        f"Reconcile account {account['id']} (Live routing account) to HKD 150.25 "
+        "as of 2026-10-04. "
         "Add two HKD credit cards: Live Card A, Visa ending 1111, limit 5000.25, "
-        "statement day 14 and payment day 8; and Live Card B, Mastercard ending "
-        "2222, limit 7000.75, statement day 19 and payment day 20."
+        "closing date 2026-10-14 and due date 2026-11-08; and Live Card B, "
+        "Mastercard ending 2222, limit 7000.75, closing date 2026-10-19 "
+        "and due date 2026-11-20."
     )
     groups = await run([None] * 3, live_query=query, effort=effort)
     assert sorted(g.kind for g in groups) == [
@@ -602,8 +680,8 @@ async def test_runtime_create_card_with_seed_statement(chat_case):
                         "opening_balance_as_of": "2026-09-14",
                         "credit_card": {
                             "issuer": "Issuer",
-                            "statement_day": 14,
-                            "payment_due_day": 8,
+                            "closing_date": "2026-09-14",
+                            "due_date": "2026-10-08",
                         },
                         "seed_statement": {
                             "statement_balance": "1000.25",
@@ -684,7 +762,10 @@ async def test_credit_card_identity_can_be_approved_before_calendar_is_known(cha
                     "action": "update",
                     "account_id": cards[0]["id"],
                     "fields": {
-                        "credit_card": {"statement_day": 14, "payment_due_day": 8}
+                        "credit_card": {
+                            "closing_date": "2026-09-14",
+                            "due_date": "2026-10-08",
+                        }
                     },
                 },
             )
@@ -764,7 +845,7 @@ async def test_read_tools_keep_accounts_with_incomplete_card_calendar(
             "source_type": "card_statement",
             "currency": "HKD",
             "payment_effect": "cash_payment",
-            "amount": 456.78,
+            "amount": Decimal("456.78"),
             "count": 1,
         }
     ]

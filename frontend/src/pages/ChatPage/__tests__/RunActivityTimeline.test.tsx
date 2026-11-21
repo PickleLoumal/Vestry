@@ -1,5 +1,5 @@
 import { WebSearchActivity } from '../WebSearchActivity'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
@@ -8,7 +8,6 @@ vi.mock('@/hooks/useReportingCurrency', () => ({
   useReportingCurrency: () => ({ currency: 'HKD' }),
 }))
 
-import { ChatScrollLayoutProvider } from '../ChatScrollLayoutContext'
 import { RunActivityTimeline } from '../RunActivityTimeline'
 import type { RunTimelineRenderContext } from '../RunActivityTimeline'
 import { ToolActivityRow } from '../ThinkingBlock'
@@ -645,6 +644,78 @@ describe('RunActivityTimeline tool groups', () => {
 
 })
 
+
+describe('mixed tool summaries', () => {
+  it.each([
+    ['messages_search_messages', 'Messages', 'Searching messages'],
+    ['gmail_search_emails', 'Gmail', 'Searching emails'],
+  ])('keeps the %s summary readable after a long query finishes', async (toolName, name, runningLabel) => {
+    const user = userEvent.setup()
+    const query = tool({
+      callId: 'ledger', toolName: 'analysis_exec', label: null,
+      collapseKind: 'default', capabilityKind: 'command',
+    })
+    query.details = {
+      status: 'success',
+      output: {
+        status: 'succeeded',
+        vql_activity: [{
+          operation: 'query',
+          queries: [
+            { name: 'defaults', domain: 'transaction', view: 'defaults', parameters: { query: '八达通充值' } },
+            { name: 'tags', domain: 'transaction', view: 'suggested_tags', parameters: { query: '八达通充值' } },
+            { name: 'accounts', domain: 'account', view: 'default', parameters: {} },
+          ],
+        }],
+      },
+    }
+    const plugin = (state: 'running' | 'success') => tool({
+      callId: 'plugin', toolName, label: null, collapseKind: 'search',
+      capabilityKind: 'search', state,
+    })
+    const timeline = (state: 'running' | 'success') => (
+      <RunActivityTimeline
+        active={state === 'running'}
+        messageScopeId="mixed-summary"
+        items={[query, plugin(state)]}
+        renderItem={renderTimelineItem}
+      />
+    )
+    const { rerender } = render(timeline('running'))
+    const header = screen.getByRole('button', { name: runningLabel })
+    expect(header).toHaveTextContent(runningLabel)
+
+    rerender(timeline('success'))
+    const label = `Queried Transactions defaults (八达通充值); Transactions suggested tags (八达通充值); Accounts, used ${name}`
+    expect(screen.getByRole('button', { name: label })).toBe(header)
+    expect(header.textContent).toBe(label)
+    expect(header.querySelector('img')).toBeNull()
+    expect(header).toHaveAttribute('aria-expanded', 'false')
+
+    await user.click(header)
+    expect(header).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getAllByTestId(/^tool-row-/).map(row => row.dataset.testid)).toEqual([
+      'tool-row-ledger', 'tool-row-plugin',
+    ])
+    expect(screen.getAllByAltText(`${name} plugin icon`)).toHaveLength(1)
+  })
+
+  it.each([
+    ['messages_search_messages', 'Messages'],
+    ['gmail_search_emails', 'Gmail'],
+  ])('shows one leading logo for a group belonging to %s', (toolName, name) => {
+    render(<RunActivityTimeline
+      messageScopeId="shared-plugin"
+      items={['first', 'second'].map(callId => tool({
+        callId, toolName, label: null, collapseKind: 'search', capabilityKind: 'search',
+      }))}
+      renderItem={renderTimelineItem}
+    />)
+    const header = screen.getByRole('button', { name: `Used ${name}` })
+    expect(header.textContent).toBe(`Used ${name}`)
+    expect(within(header).getAllByAltText(`${name} plugin icon`)).toHaveLength(1)
+  })
+})
 
 describe('Gmail plugin activities', () => {
   it('hides discovery and keeps each Gmail call once, with a logo through completion and failure', () => {

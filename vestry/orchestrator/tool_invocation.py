@@ -279,13 +279,15 @@ def validate_tool_arguments(
 ) -> dict[str, Any]:
     """Normalize arguments, then validate with the tool's single input owner."""
 
+    validator = tool_def.permissions.validate_input
+    if validator is None and tool_def.runtime.input_validation == "preparation":
+        return dict(arguments)
     schema = thaw_json_value(
         tool_def.input_schema or {"type": "object", "properties": {}}
     )
     if not isinstance(schema, dict):
         raise TypeError("tool input schema must be a JSON object")
     normalized = _normalize_schema_encoded_structures(dict(arguments), schema)
-    validator = tool_def.permissions.validate_input
     if validator is not None:
         try:
             normalized = validator(normalized)
@@ -316,7 +318,7 @@ def validate_tool_arguments(
                     "validation_keyword": keyword,
                 },
             ) from None
-    elif tool_def.runtime.input_validation == "schema":
+    else:
         errors = sorted(
             Draft202012Validator(schema).iter_errors(normalized),
             key=lambda item: list(item.path),
@@ -423,6 +425,13 @@ def resolve_effective_tool_call(
             raise ToolInvocationResolutionError(
                 "search_required",
                 f"Discover {tool_def.name!r} with tool_search before calling it.",
+                details={"tool_ref": tool_ref},
+            )
+        exposed_refs = runtime_state.provider_exposed_tool_refs
+        if exposed_refs is not None and tool_ref not in exposed_refs:
+            raise ToolInvocationResolutionError(
+                "search_required",
+                f"Reactivate {tool_def.name!r} with tool_search before calling it.",
                 details={"tool_ref": tool_ref},
             )
         provenance = grant.to_dict()

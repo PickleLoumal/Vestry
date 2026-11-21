@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from vestry.logging import get_logger
 
 _CHANNEL = "vestry_app_updates"
+_LEDGER_CHANNEL = "vestry_ledger_updates"
 _SUBSCRIBER_QUEUE_SIZE = 128
 
 logger = get_logger(__name__)
@@ -65,7 +66,22 @@ class NotificationProjectionChanged(BaseModel):
     )
 
 
-AppProjectionChanged = AutomationProjectionChanged | NotificationProjectionChanged
+class LedgerProjectionChanged(BaseModel):
+    """Commit hint only; ledger REST projections remain authoritative."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_version: Literal[1] = 1
+    event: Literal["ledger_projection_changed"] = "ledger_projection_changed"
+    ledger_id: UUID
+    recurring_changed: bool
+
+
+AppProjectionChanged = (
+    AutomationProjectionChanged
+    | NotificationProjectionChanged
+    | LedgerProjectionChanged
+)
 
 
 class AppUpdatesSubscribe(BaseModel):
@@ -118,18 +134,44 @@ class AppUpdateBus:
         self,
         *,
         connection_factory: Callable[[], AbstractAsyncContextManager[Connection]],
+        ledger_connection_factory: Callable[[], AbstractAsyncContextManager[Connection]]
+        | None = None,
     ) -> None:
-        self._connection_factory = connection_factory
+        self._listener_sources = [(connection_factory, (_CHANNEL,))]
+        if ledger_connection_factory is connection_factory:
+            self._listener_sources = [(connection_factory, (_CHANNEL, _LEDGER_CHANNEL))]
+        elif ledger_connection_factory is not None:
+            self._listener_sources.append(
+                (ledger_connection_factory, (_LEDGER_CHANNEL,))
+            )
+        self._keep_listening = False
+        self._wake_maintenance: Callable[[str | None], None] | None = None
+        self._wake_relay: Callable[[], None] | None = None
         self._subscribers: dict[
             str,
             set[asyncio.Queue[AppProjectionChanged | _ListenerDisconnected]],
         ] = {}
         self._listener_lock = asyncio.Lock()
         self._listener_scope: AsyncExitStack | None = None
-        self._listener_connection: Connection | None = None
+        self._listener_connections: list[Connection] = []
         self._online_subscriptions: set[asyncio.Queue] = set()
         self._presence_listener: Callable[[str, bool], Awaitable[None]] | None = None
         self._presence_lock = asyncio.Lock()
+
+    def set_maintenance_listener(self, wake: Callable[[str | None], None]) -> None:
+        self._wake_maintenance = wake
+
+    def set_event_relay_listener(self, wake: Callable[[], None]) -> None:
+        self._wake_relay = wake
+
+    async def start(self) -> None:
+        """Listen for ledger commits even when cloud clients are disconnected."""
+        self._keep_listening = True
+        await self._ensure_listener()
+
+    def _wake(self, user_id: str | None = None) -> None:
+        if self._wake_maintenance is not None:
+            self._wake_maintenance(user_id)
 
     def authenticated_user_ids(self) -> tuple[str, ...]:
         """Owners of authenticated App connections, including offline clients."""
@@ -162,6 +204,8 @@ class AppUpdateBus:
             else:
                 self._online_subscriptions.discard(subscription)
             after = user_id in self.online_user_ids()
+            if before != after:
+                self._wake(user_id)
             if before != after and self._presence_listener is not None:
                 await self._presence_listener(user_id, after)
 
@@ -201,6 +245,13 @@ class AppUpdateBus:
             )
             self._on_listener_terminated(_connection)
             return
+        if (
+            isinstance(envelope.update, LedgerProjectionChanged)
+            and envelope.update.recurring_changed
+        ):
+            self._wake(envelope.user_id)
+            if self._wake_relay is not None:
+                self._wake_relay()
         for queue in tuple(self._subscribers.get(envelope.user_id, ())):
             try:
                 queue.put_nowait(envelope.update)
@@ -208,23 +259,27 @@ class AppUpdateBus:
                 self._disconnect(queue)
 
     def _on_listener_terminated(self, _connection: Connection) -> None:
+        self._wake()
         for queues in tuple(self._subscribers.values()):
             for queue in tuple(queues):
                 self._disconnect(queue)
 
     async def _ensure_listener(self) -> None:
         async with self._listener_lock:
-            if (
-                self._listener_connection is not None
-                and not self._listener_connection.is_closed()
+            if self._listener_connections and all(
+                not connection.is_closed() for connection in self._listener_connections
             ):
                 return
             await self._stop_listener_locked()
             scope = AsyncExitStack()
+            connections = []
             try:
-                connection = await scope.enter_async_context(self._connection_factory())
-                await connection.add_listener(_CHANNEL, self._on_notification)
-                connection.add_termination_listener(self._on_listener_terminated)
+                for factory, channels in self._listener_sources:
+                    connection = await scope.enter_async_context(factory())
+                    for channel in channels:
+                        await connection.add_listener(channel, self._on_notification)
+                    connection.add_termination_listener(self._on_listener_terminated)
+                    connections.append(connection)
             except asyncio.CancelledError:
                 with suppress(Exception):
                     await scope.aclose()
@@ -236,17 +291,20 @@ class AppUpdateBus:
                     f"PostgreSQL listen failed: {type(exc).__name__}"
                 ) from exc
             self._listener_scope = scope
-            self._listener_connection = connection
+            self._listener_connections = connections
+            self._wake()
 
     async def _stop_listener_locked(self) -> None:
-        connection = self._listener_connection
+        connections = self._listener_connections
         scope = self._listener_scope
-        self._listener_connection = None
+        self._listener_connections = []
         self._listener_scope = None
-        if connection is not None and not connection.is_closed():
-            with suppress(Exception):
-                await connection.remove_listener(_CHANNEL, self._on_notification)
-            connection.remove_termination_listener(self._on_listener_terminated)
+        for connection in connections:
+            if not connection.is_closed():
+                for channel in (_CHANNEL, _LEDGER_CHANNEL):
+                    with suppress(Exception):
+                        await connection.remove_listener(channel, self._on_notification)
+                connection.remove_termination_listener(self._on_listener_terminated)
         if scope is not None:
             with suppress(Exception):
                 await scope.aclose()
@@ -259,6 +317,11 @@ class AppUpdateBus:
         the following transaction.  A private LISTEN/NOTIFY round trip verifies
         the exact capability required by the application update transport.
         """
+        for factory, _channels in self._listener_sources:
+            await self._verify_source(factory, timeout=timeout)
+
+    @staticmethod
+    async def _verify_source(factory, *, timeout: float) -> None:
         channel = f"vestry_app_probe_{uuid4().hex}"
         token = uuid4().hex
         received = asyncio.Event()
@@ -273,7 +336,7 @@ class AppUpdateBus:
                 received.set()
 
         try:
-            async with self._connection_factory() as connection:
+            async with factory() as connection:
                 await connection.add_listener(channel, on_probe)
                 try:
                     await connection.execute("SELECT pg_notify($1, $2)", channel, token)
@@ -302,6 +365,7 @@ class AppUpdateBus:
         subscribers.add(queue)
         try:
             await self._ensure_listener()
+            self._wake(user_id)
             yield queue
         finally:
             await self.set_online(queue, user_id=user_id, online=False)
@@ -309,7 +373,7 @@ class AppUpdateBus:
             if not subscribers:
                 self._subscribers.pop(user_id, None)
             async with self._listener_lock:
-                if not self._subscribers:
+                if not self._subscribers and not self._keep_listening:
                     await self._stop_listener_locked()
 
     async def receive(
@@ -327,7 +391,12 @@ class AppUpdateBus:
                 "PostgreSQL notification listener disconnected"
             )
         if not isinstance(
-            message, (AutomationProjectionChanged, NotificationProjectionChanged)
+            message,
+            (
+                AutomationProjectionChanged,
+                NotificationProjectionChanged,
+                LedgerProjectionChanged,
+            ),
         ):
             raise AppUpdateTransportError(
                 "PostgreSQL notification listener returned an invalid update"
@@ -347,5 +416,6 @@ __all__ = [
     "AppUpdatesReady",
     "AppUpdatesSubscribe",
     "AutomationProjectionChanged",
+    "LedgerProjectionChanged",
     "NotificationProjectionChanged",
 ]

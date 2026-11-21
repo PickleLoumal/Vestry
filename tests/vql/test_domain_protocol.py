@@ -268,7 +268,7 @@ async def test_catalog_discovery_is_selected_metadata_without_financial_reads():
     index = describe_catalog(catalog, ())
     assert {
         (entry["domain"], entry["view"]) for entry in index["relations"].values()
-    } == {(row["domain"], row["view"]) for row in catalog.describe()}
+    } == {(relation.domain, relation.view) for relation in catalog}
     detail = describe_catalog(catalog, (), domain="goal", view="funding")
     assert (
         detail["relations"]["goal.funding"]
@@ -565,8 +565,9 @@ async def test_native_output_selection_preserves_all_field_evidence():
                 index.evidence_for_reference(cell["ref"]).model_dump(mode="json"),
             )
             expected.pop("citation_marker", None)
+            expected.pop("value_marker", None)
             # Model rows now carry raw scalars; the source owns display formatting.
-            expected.pop("value")
+            expected.pop("value", None)
             expected.pop("label", None)
             cell.pop("value")
             assert cell == expected
@@ -1111,9 +1112,9 @@ def test_native_catalog_fields_and_provider_schema_agree():
     catalog = build_catalog(None)
     schema = Program.model_json_schema()
     jsonschema.Draft202012Validator.check_schema(schema)
-    for relation in catalog.describe():
-        assert set(relation["default_columns"]) <= relation["columns"].keys()
-        assert set(relation["grain"]) <= relation["columns"].keys()
+    for relation in catalog:
+        assert set(relation.default_columns) <= relation.columns.keys()
+        assert set(relation.grain) <= relation.columns.keys()
     jsonschema.validate(
         {
             "queries": [

@@ -91,6 +91,60 @@ async def admit(memory, candidate):
 
 
 @pytest.mark.asyncio
+async def test_same_frontier_preserves_large_toast_value_and_renews_lease(
+    history_database,
+):
+    import random
+    import string
+
+    conn, memory = history_database
+    value = "".join(
+        random.Random(42).choices(string.ascii_letters + string.digits, k=65536)
+    )
+    first = IntentFrontierCheckpoint.model_validate(
+        {
+            **checkpoint().storage_payload(),
+            "next_input": [
+                {
+                    "type": "function_call_output",
+                    "call_id": "synthetic",
+                    "output": value,
+                }
+            ]
+        }
+    )
+    store, lease = await admit(memory, first)
+    assert await store.save(first, lease_id=lease)
+    toast_table = await conn.fetchval(
+        "SELECT reltoastrelid::regclass::text FROM pg_class "
+        "WHERE oid='rag_intent_checkpoints'::regclass"
+    )
+
+    async def chunks():
+        return set(await conn.fetch(f"SELECT chunk_id,chunk_seq FROM {toast_table}"))
+
+    before = await chunks()
+    assert before
+    await conn.execute(
+        "UPDATE rag_intent_checkpoints SET lease_expires_at=now()-interval '1 second'"
+    )
+    assert await store.save(first, lease_id=lease)
+    assert await chunks() == before
+    assert await conn.fetchval(
+        "SELECT lease_expires_at > now() FROM rag_intent_checkpoints"
+    )
+    assert not await store.save(first, lease_id=str(uuid4()))
+    second = IntentFrontierCheckpoint.model_validate(
+        {**first.storage_payload(), "frontier_index": 2, "next_input": []}
+    )
+    assert await store.save(second, lease_id=lease)
+    assert (
+        await store.read_checkpoint(user_id="owner", session_id="session", run_id="run")
+        == second
+    )
+
+
+@pytest.mark.asyncio
 async def test_append_only_suffix_idempotence_cas_and_compaction(
     history_database, monkeypatch
 ):

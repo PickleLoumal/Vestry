@@ -88,10 +88,6 @@ class MemoryClient:
         # renderer's token refresh cannot consume the job's request budget.
         if settings.inference_mode == "managed" and settings.inference_gateway_url:
             require_online_token()
-        kwargs["max_output_tokens"] = min(
-            kwargs.get("max_output_tokens") or self.config.max_request_output_tokens,
-            self.config.max_request_output_tokens,
-        )
         # Supported Memory adapters reserve inside start_provider_usage_attempt,
         # including HTTP/stream retries. A failed/cancelled request stays counted.
         with provider_request_guard(self.reserve):

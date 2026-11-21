@@ -27,6 +27,7 @@ export function BudgetCategoryStatistics({
         p75Amount: stats.p75_amount,
         p90Amount: stats.p90_amount,
         p95Amount: stats.p95_amount,
+        sampleMonthCount: stats.sample_month_count,
         activeMonths: stats.active_months,
         zeroMonths: stats.zero_months,
       },
@@ -38,7 +39,7 @@ export function BudgetCategoryStatistics({
         options={{ maximumFractionDigits: currencyMinorUnits(currency) }}
       />
     )
-  ).filter((group) => group.title !== 'Budget read')
+  )
 
   return (
     <section aria-label="Historical spending statistics" className={cn('mt-5', className)}>

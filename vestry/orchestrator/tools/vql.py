@@ -11,12 +11,14 @@ from vestry.orchestrator.tool_contract import (
     ToolDisplaySpec,
     ToolEvidenceSpec,
     ToolInputContractError,
+    ToolInputRepairError,
     ToolPermissionSpec,
     ToolResultSpec,
     ToolRuntimeSpec,
 )
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.vql.catalog import command_schema
+from vestry.vql.contracts import CommandInputError, Write
 
 
 def make_vql_proposal_tool(market_data_provider, proposal_service, workspace=None):
@@ -50,14 +52,20 @@ def make_vql_proposal_tool(market_data_provider, proposal_service, workspace=Non
         )
 
         try:
-            command, parameters = service.parse(
-                arguments,
+            request = Write.model_validate(arguments)
+        except ValidationError as exc:
+            raise ToolInputContractError("vql_propose", cause=exc) from exc
+        try:
+            command, parameters = service.bind(
+                request,
                 resolve_reference=lambda ref: write_reference_value(ref, context),
             )
         except ValidationError as exc:
             raise ToolInputContractError(
                 "vql_propose", cause=exc, path_prefix=("parameters",)
             ) from exc
+        except CommandInputError as exc:
+            raise ToolInputRepairError(str(exc)) from exc
         source, proof = None, None
         if isinstance(parameters, SourceBoundCommand):
             source, proof = await resolve_vql_command_source(
@@ -100,7 +108,9 @@ def make_vql_proposal_tool(market_data_provider, proposal_service, workspace=Non
             "A proposal block selects the returned group_id and places the card in the answer."
         ),
         runtime=ToolRuntimeSpec(
-            execution_mode=ExecutionMode.EXTERNAL_WRITE, prepare_arguments=prepare
+            execution_mode=ExecutionMode.EXTERNAL_WRITE,
+            prepare_arguments=prepare,
+            input_validation="preparation",
         ),
         permissions=ToolPermissionSpec(
             check_permissions=lambda _context: PermissionDecision.allow()
@@ -114,7 +124,7 @@ def make_vql_proposal_tool(market_data_provider, proposal_service, workspace=Non
             result_kind="approval",
         ),
         catalog=ToolCatalogSpec(
-            contract_version="3",
+            contract_version="5",
             namespace="ledger",
             permission_class="write",
             resource_claims=(ResourceClaim("ledger", access="write"),),

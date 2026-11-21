@@ -462,19 +462,23 @@ def get_runtime_background_tasks() -> set[asyncio.Task]:
 async def close_vestry_runtime() -> None:
     """Close the process-owned Vestry Loop and every resource it owns."""
 
+    async def close_cached(factory, method):
+        # A failed startup may never acquire this owner. Shutdown must not
+        # construct a new service just to close it.
+        if factory.cache_info().currsize:
+            await getattr(factory(), method)()
+            factory.cache_clear()
+
     try:
         try:
-            await get_memories().close()
+            await close_cached(get_memories, "close")
         finally:
-            await get_execution_runtime().close()
-            get_execution_runtime.cache_clear()
+            await close_cached(get_execution_runtime, "close")
     finally:
         try:
-            if get_typesafe_client.cache_info().currsize:
-                await get_typesafe_client().aclose()
-                get_typesafe_client.cache_clear()
+            await close_cached(get_typesafe_client, "aclose")
         finally:
-            await get_analysis_workspace_service().aclose()
+            await close_cached(get_analysis_workspace_service, "aclose")
 
 
 @lru_cache(maxsize=1)
@@ -526,10 +530,24 @@ def get_chat_run_event_store():
 @lru_cache(maxsize=1)
 def get_app_update_bus():
     """Return the shared PostgreSQL application update bus."""
+    from vestry.config import settings
+    from vestry.ledger.db import ledger_notification_connection
     from vestry.runtime.app_updates import AppUpdateBus
 
     memory = get_runtime_store()
-    return AppUpdateBus(connection_factory=memory.notification_connection)
+
+    runtime_factory = memory.notification_connection
+    ledger_dsn = settings.ledger_db_notification_dsn or settings.ledger_db_dsn
+    # Identical endpoints need just one session listening on both channels.
+    ledger_factory = (
+        runtime_factory
+        if ledger_dsn == memory._notification_dsn
+        else ledger_notification_connection
+    )
+    return AppUpdateBus(
+        connection_factory=runtime_factory,
+        ledger_connection_factory=ledger_factory,
+    )
 
 
 @lru_cache(maxsize=1)

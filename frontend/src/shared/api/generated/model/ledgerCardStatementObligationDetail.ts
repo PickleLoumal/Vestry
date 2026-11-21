@@ -16,7 +16,7 @@ export interface LedgerCardStatementObligationDetail {
   remaining_due: string
   statement_balance?: string | null
   minimum_payment_due?: string | null
-  paid_amount?: string | null
+  settled_amount?: string | null
   closing_date?: string | null
   is_confirmed: boolean
   cycle_state?: string | null

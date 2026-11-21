@@ -1,3 +1,4 @@
+import type { ChatFileAttachment, ChatImageAttachment } from '@/components/chat/chatTurnQueue'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -68,6 +69,8 @@ function withQueueCounts(
 
 function SteerComposerPreview() {
   const [input, setInput] = useState('Also account for the annual insurance renewal.')
+  const [images, setImages] = useState<ChatImageAttachment[]>([])
+  const [files, setFiles] = useState<ChatFileAttachment[]>([])
   const [mentions, setMentions] = useState<ChatMention[]>([])
   const [model, setModel] = useState('glm-5.2-effort-high')
   const [queue, setQueue] = useState<ChatTurnQueueSnapshot>(initialQueue)
@@ -109,6 +112,10 @@ function SteerComposerPreview() {
           <div className="pointer-events-none relative z-[1] flex w-full max-w-3xl flex-col">
             <div className="pointer-events-auto relative z-[1] w-full">
               <ChatInput
+                images={images}
+                setImages={setImages}
+                files={files}
+                setFiles={setFiles}
                 input={input}
                 setInput={setInput}
                 mentions={mentions}

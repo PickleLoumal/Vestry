@@ -92,6 +92,7 @@ def _bindings(answer):
         ("boolean", "true"),
         ("boolean", "false"),
         ("identifier", "transaction-018"),
+        ("null", "null"),
     ],
 )
 def test_typed_literal_cell_selects_one_canonical_field_value(datatype, value):
@@ -100,12 +101,12 @@ def test_typed_literal_cell_selects_one_canonical_field_value(datatype, value):
     original = item.model_dump(mode="json")
     cell = model_evidence_cell("v1", original)
 
-    assert "value_marker" not in cell
-    assert cell["value"] == value
+    assert cell["value_marker"] == value_anchor("v1", value)
+    assert "value" not in cell
     assert "citation_marker" not in cell
     assert cell["ref"] == "v1"
     assert item.model_dump(mode="json") == original
-    answer = _compile(value_anchor(cell["ref"]), snapshot)
+    answer = _compile(cell["value_marker"], snapshot)
     assert answer.document.plain_text == value
     assert answer.attribution.evidence == (item,)
     (binding,) = _bindings(answer)
@@ -145,9 +146,9 @@ def test_untyped_quote_and_narrative_cells_still_select_source_citations(kind):
     snapshot = run.freeze()
     cell = model_evidence_cell("v1", snapshot.evidence[0].model_dump(mode="json"))
     assert cell["value"] == text
-    assert "citation_marker" not in cell
+    assert cell["citation_marker"] == "[cite:v1]"
     assert "value_marker" not in cell
-    answer = _compile(text + f"[cite:{cell['ref']}]", snapshot)
+    answer = _compile(text + cell["citation_marker"], snapshot)
     assert len(_bindings(answer)) == 1
     assert all(binding.role == "context" for binding in _bindings(answer))
     assert all(not binding.value_mention_ids for binding in _bindings(answer))
@@ -158,7 +159,7 @@ def test_quote_with_typed_literal_still_uses_a_source_citation():
     item = snapshot.evidence[0]
     cell = model_evidence_cell("v1", item.model_dump(mode="json"))
     assert cell["value"] == "Phone 18"
-    assert "citation_marker" not in cell
+    assert cell["citation_marker"] == "[cite:v1]"
     assert "value_marker" not in cell
 
 
@@ -193,12 +194,13 @@ def test_literal_value_roundtrip_preserves_text_and_exact_binding(value, layout)
     (item,) = snapshot.evidence
     original_snapshot = snapshot.model_dump_json()
     cell = model_evidence_cell("v1", item.model_dump(mode="json"))
-    marker = value_anchor(cell["ref"])
-    assert marker == value_anchor("v1")
-    assert cell["value"] == value
+    marker = cell["value_marker"]
     if "\n" in value or "\r" in value:
+        assert marker == value_anchor("v1")
         assert cell["value"] == value
     else:
+        assert marker == value_anchor("v1", value)
+        assert "value" not in cell
         assert "citation_marker" not in cell
     draft = marker if layout == "paragraph" else f"| Field |\n| --- |\n| {marker} |"
     before = _compile(draft, snapshot)

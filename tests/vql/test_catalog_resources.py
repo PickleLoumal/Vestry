@@ -41,7 +41,7 @@ def references(node):
 def test_all_native_contract_components_are_resolvable(catalog):
     relations, commands = catalog
     operations = [
-        *({"domain": r.domain, "view": r.view} for r in relations._relations.values()),
+        *({"domain": r.domain, "view": r.view} for r in relations),
         *({"domain": c.domain, "action": c.action} for c in commands),
     ]
     for operation in operations:
@@ -67,6 +67,36 @@ def test_proposal_schema_resolves_write_and_parameter_definitions_at_root(catalo
             target = target[component.replace("~1", "/").replace("~0", "~")]
     assert "Identifier" in document["$defs"]
     assert "SourceAddress" in document["$defs"]
+
+
+def test_shared_proposal_envelope_keeps_command_specific_validation():
+    from vestry.application.services.ledger_commands.approval_catalog import (
+        PROPOSAL_COMMANDS,
+    )
+
+    validator = Draft202012Validator(command_schema(PROPOSAL_COMMANDS))
+    row = {
+        "type": "expense",
+        "amount": "10.00",
+        "description": "Fixture",
+        "date": "2026-11-17",
+        "source_account_id": "fixture-account",
+    }
+    command = {
+        "domain": "transaction",
+        "action": "insert",
+        "parameters": {"rows": [row]},
+        "bindings": {"/rows/0/amount": "fixture-field-reference"},
+    }
+    validator.validate(command)
+    for invalid in (
+        {**command, "domain": "subscription"},
+        {**command, "unknown": True},
+        {key: value for key, value in command.items() if key != "parameters"},
+        {**command, "bindings": {"/rows/0/amount": 10}},
+        {**command, "parameters": {"rows": [{**row, "idempotency_key": "external"}]}},
+    ):
+        assert not validator.is_valid(invalid), invalid
 
 
 def test_standard_json_schema_decodes_query_without_external_discovery():
@@ -102,7 +132,9 @@ def test_generated_python_program_has_canonical_fields_and_requiredness():
             name for name, field in native.model_fields.items() if field.is_required()
         }
         if description := native.model_json_schema().get("description"):
-            assert generated.__doc__.strip() == description
+            from inspect import cleandoc
+
+            assert cleandoc(generated.__doc__) == description
     request = ledger_client.Program(
         queries=[ledger_client.Query(name="rows", domain="transaction")],
         views=[
@@ -131,8 +163,9 @@ def test_regenerated_contracts_import_the_public_source_reference(tmp_path):
 
 
 def test_generated_api_retains_shared_identifier_and_unit_vocabulary():
+    from inspect import getsource
+
     from vestry.attribution.formula_semantics import declared_quantity_signature
-    from vestry.vql.runtime_contract import python_api_reference
 
     schema = Program.model_json_schema()
     defs = schema["$defs"]
@@ -140,7 +173,7 @@ def test_generated_api_retains_shared_identifier_and_unit_vocabulary():
     assert defs["AssumptionInput"]["properties"]["unit"] == {
         "$ref": "#/$defs/QuantityUnit"
     }
-    api = python_api_reference(writable=True)
+    api = getsource(ledger_client.program)
     for compiled_type in ("CurrencyConversion", "PeriodEquivalent"):
         assert compiled_type not in defs
         assert not hasattr(ledger_client, compiled_type)
@@ -232,19 +265,19 @@ def test_index_is_complete_and_selection_retains_the_same_operation_path(catalog
     assert "transaction.classification_unresolved" in index["relations"]
     assert "subscription.default" in index["relations"]
     assert set(index) == {"protocol", "relations", "commands"}
-    # Indexing and selecting an operation return the same executable contract.
-    for relation in catalog[0]._relations.values():
-        entry = index["relations"][f"{relation.domain}.{relation.view}"]
-        assert entry == relation.describe()
+    # Discovery can enumerate every operation without constructing a field schema.
+    for relation in catalog[0]:
+        assert index["relations"][f"{relation.domain}.{relation.view}"] == {
+            "domain": relation.domain,
+            "view": relation.view,
+            "meaning": relation.meaning,
+        }
     for command in catalog[1]:
-        entry = index["commands"][f"{command.domain}.{command.action}"]
-        assert entry == command.describe()
-    assert index["relations"]["budget.default"]["parameters"]["required"] == []
-    assert index["relations"]["goal.health_factors"]["parameters"]["required"] == [
-        "goal_ids",
-        "start_date",
-        "end_date",
-    ]
+        assert index["commands"][f"{command.domain}.{command.action}"] == {
+            "domain": command.domain,
+            "action": command.action,
+            "meaning": command.meaning,
+        }
     selected = describe_catalog(*catalog, domain="transaction")
     assert set(selected) == set(index)
     assert {entry["domain"] for entry in selected["relations"].values()} == {
@@ -252,7 +285,6 @@ def test_index_is_complete_and_selection_retains_the_same_operation_path(catalog
     }
     entry = selected["relations"]["transaction.classification_unresolved"]
     assert entry == index["relations"]["transaction.classification_unresolved"]
-    assert entry["parameters"]["required"] == ["items_artifact"]
     assert (
         entry["meaning"]
         == catalog[0].resolve("transaction", "classification_unresolved").meaning
@@ -260,7 +292,7 @@ def test_index_is_complete_and_selection_retains_the_same_operation_path(catalog
     parameters = describe_catalog(
         *catalog, domain="transaction", view="classification_unresolved"
     )["relations"]["transaction.classification_unresolved"]["parameters"]
-    assert parameters == entry["parameters"]
+    assert parameters["required"] == ["items_artifact"]
     assert "$defs" not in index
 
 
@@ -268,12 +300,12 @@ def test_union_commands_describe_wire_parameters_not_pydantic_root(catalog):
     domain = describe_catalog(*catalog, domain="goal")
     for action in ("define", "funding", "transfer"):
         operation = domain["commands"][f"goal.{action}"]
-        assert "root" not in operation["parameters"].get("properties", {})
+        assert "parameters" not in operation
         schema = describe_catalog(*catalog, domain="goal", action=action)["commands"][
             f"goal.{action}"
         ]["parameters"]
         assert schema["oneOf"]
-        assert schema == operation["parameters"]
+        assert "root" not in schema.get("properties", {})
         assert all(
             branch["$ref"].split("/")[-1] in schema["$defs"]
             for branch in schema["oneOf"]
@@ -294,7 +326,7 @@ def test_every_discovered_operation_resolves_one_complete_local_contract(catalog
                 assert set(selected) == set(document)
                 assert set(selected[kind]) == {name}
                 operation = selected[kind][name]
-                assert operation == entry
+                assert {key: operation[key] for key in entry} == entry
                 assert operation["columns"]
                 schema = operation["parameters"]
                 # Nested models/enums resolve without fetching another resource.
@@ -371,29 +403,11 @@ def test_compact_schema_preserves_business_title_values_and_validation():
         ).is_valid(value)
 
 
-def test_code_tool_exposes_the_installed_types_without_an_extra_schema_call():
-    from tests.support.analysis_runtime import CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR
-    from vestry.orchestrator.tool_pool import ToolPoolRequest
-    from vestry.orchestrator.tools.analysis_workspace import make_analysis_tool_defs
-    from vestry.vql.runtime_contract import python_api_reference
+def test_sdk_exposes_its_installed_plan_and_result_types_on_demand():
+    from inspect import getsource
 
-    definition = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)[0]
-    reference = python_api_reference(writable=True)
-    assert (
-        definition.render_description(ToolPoolRequest(unlimited=True)).count(reference)
-        == 1
-    )
-    assert "class Order(TypedDict)" in reference
-    assert "descending: NotRequired[bool]" in reference
-    assert "class RuntimeValueCell:" in reference
-    assert "@dataclass(frozen=True, slots=True)" in reference
-    assert "def materialize" not in reference
-    assert "class RuntimeCatalog(TypedDict)" in reference
-    assert "class RuntimeOperation(TypedDict)" in reference
-    assert "columns: dict[str, dict[str, Any]]" in reference
-    assert "def query(program: Program) -> RuntimeResult" in reference
-    assert "schema=" not in reference
-    assert "def write(" not in python_api_reference(writable=False)
+    assert "where:" in getsource(ledger_client.View)
+    assert "queries:" in getsource(ledger_client.Program)
     assert (
         signature(ledger_client.query).return_annotation is ledger_client.RuntimeResult
     )
@@ -436,67 +450,17 @@ def test_budget_default_period_is_owned_by_observation_date():
     )
 
 
-def test_native_sdk_reference_resolves_exported_types_without_module_aliases():
-    from vestry.vql.runtime_contract import python_api_reference
-
-    text = python_api_reference(writable=True)
-    assert "answer.AnswerNode" not in text
-    assert "program.Program" not in text
-    assert "write.Write" not in text
-    assert "def paragraph(" not in text
-    assert not hasattr(ledger_client, "answer")
-    assert not hasattr(ledger_client, "paragraph")
-    assert "Jinja" not in text
-    assert "data.name.rows" not in text
-    assert "RuntimeField" not in text
-    assert "_payload" not in text
-    assert "named native-source replacement" not in text
-    compile(text, "native_sdk_contract", "exec")
-
-
-def test_every_advertised_native_type_is_importable_from_the_client():
-    """The advertised type namespace is the installed package's public API."""
+def test_generated_native_types_are_importable_from_the_installed_sdk():
     import ast
-
-    from vestry.vql.runtime_contract import python_api_reference
-
-    declarations = ast.parse(python_api_reference(writable=True)).body
-    declared_names = [
-        node.name if isinstance(node, ast.ClassDef) else node.name.id
-        for node in declarations
-        if isinstance(node, (ast.ClassDef, ast.TypeAlias))
-    ]
-    names = set(declared_names)
-    assert len(declared_names) == len(names)
-    # Compact rendering retains every installed input field and its docs.
     from importlib import import_module
     from inspect import getsource
 
-    for module_name in (
-        ledger_client.Program.__module__,
-        ledger_client.Write.__module__,
-    ):
-        original = ast.parse(getsource(import_module(module_name))).body
-        for index, node in enumerate(original):
-            if not isinstance(node, (ast.ClassDef, ast.TypeAlias)):
-                continue
-            rendered = next(
-                position
-                for position, candidate in enumerate(declarations)
-                if ast.dump(candidate) == ast.dump(node)
-            )
-            if index + 1 < len(original) and isinstance(original[index + 1], ast.Expr):
-                assert ast.dump(declarations[rendered + 1]) == ast.dump(
-                    original[index + 1]
-                )
-    namespace = {}
-    exec(
-        f"from {ledger_client.__name__} import {', '.join(sorted(names))}",
-        namespace,
-    )
-    assert names <= namespace.keys()
-    assert namespace["Derive"] is ledger_client.program.Derive
-    assert namespace["Inputs"] is ledger_client.program.Inputs
+    for model in (ledger_client.Program, ledger_client.Write):
+        module = import_module(model.__module__)
+        for node in ast.parse(getsource(module)).body:
+            if isinstance(node, (ast.TypeAlias, ast.ClassDef)):
+                name = node.name if isinstance(node, ast.ClassDef) else node.name.id
+                assert hasattr(ledger_client, name), name
 
 
 @pytest.mark.parametrize("view", ["statements", "payment_options", "funding"])

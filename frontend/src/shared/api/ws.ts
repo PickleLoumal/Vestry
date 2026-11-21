@@ -7,6 +7,8 @@
  * from the last durable event cursor through a Vestry-namespaced bootstrap.
  */
 
+import { Subscription, timer } from 'rxjs'
+
 import {
   adjustWebSocketQueuedOps,
   recordWebSocketEvent,
@@ -86,11 +88,17 @@ export type ChatClientRequest =
     }
   | {
       id: string | number
+      method: 'thread/revert'
+      params: { threadId: string; beforeTurnId: string }
+    }
+  | {
+      id: string | number
       method: 'thread/fork'
       params: {
         threadId: string
         lastTurnId?: string
         beforeTurnId?: string
+        attachmentSourceIds?: string[]
         excludeTurns?: boolean
       }
     }
@@ -281,6 +289,7 @@ export interface ChatWsHandlers {
   onItemCompleted?: (message: ItemCompletedMessage) => void
   onTurnStarted?: (message: TurnLifecycleMessage) => void
   onTurnCompleted?: (message: TurnLifecycleMessage) => void
+  onThreadReverted?: (sequence: number) => void
   onThreadStarted?: (thread: Record<string, unknown>) => void
   /** The sole main-transcript input: one sequenced Codex v2 notification. */
   onCanonicalNotification?: (message: CanonicalChatNotification, globalSeq: number) => void
@@ -317,6 +326,7 @@ export interface ChatHistoryPagination {
 }
 
 export interface ChatHistoryPage extends ChatHistoryPagination {
+  historyRevision: number
   notifications: unknown[]
   sessionState: Record<string, unknown>
 }
@@ -326,6 +336,7 @@ export type ChatHistoryFrame =
   | { kind: 'sidecar'; envelope: RuntimeEnvelope }
 
 type ChatServerEnvelope = {
+  scope?: unknown
   id?: string | number
   method?: string
   seq?: unknown
@@ -346,6 +357,7 @@ const MAX_BACKOFF_MS = 15_000
 const MAX_QUEUED_OPS = 512
 const UNSEQUENCED_CONTROL_NOTIFICATION_METHODS = new Set([
   'thread/started',
+  'thread/reverted',
   'vestry/replay/completed',
   'vestry/session/state',
 ])
@@ -409,17 +421,28 @@ const isChatThreadItem = (value: unknown): value is ChatThreadItem => {
 const dispatchSidecarEvent = (
   event: RuntimeStreamEvent,
   handlers: ChatWsHandlers,
-  globalSeq: number
+  globalSeq: number,
+  scope?: RuntimeEnvelope['scope']
 ): void => {
-  handlers.onSidecarEnvelope?.({ globalSeq, event })
+  handlers.onSidecarEnvelope?.({ globalSeq, event, ...(scope ? { scope } : {}) })
 }
+
+type ConnectionLifecycle =
+  | { kind: 'stopped' }
+  | { kind: 'acquiring'; scope: Subscription }
+  | { kind: 'connected'; scope: Subscription; socket: WebSocket }
+  | { kind: 'backoff'; scope: Subscription }
 
 /**
  * A resident chat WebSocket bound to a single session. Survives route changes
  * (the provider keeps one instance) and reconnects with `after_seq` continuity.
  */
 export class ChatWsClient {
-  private socket: WebSocket | null = null
+  private lifecycle: ConnectionLifecycle = { kind: 'stopped' }
+
+  private get socket(): WebSocket | null {
+    return this.lifecycle.kind === 'connected' ? this.lifecycle.socket : null
+  }
   private sessionId: string | null = null
   private subscribeRequestId: string | null = null
   private handlers: ChatWsHandlers
@@ -428,18 +451,12 @@ export class ChatWsClient {
   private status: ChatWsStatus = 'idle'
   private reconnectAttempts = 0
   private outageReported = false
-  private reconnectTimer: ReturnType<typeof setTimeout> | null = null
-  private connectEpoch = 0
-  // Guards the async window in `open()` (token fetch) so concurrent connect
-  // calls can't race two sockets onto `this.socket`.
-  private connecting = false
-  private closedByCaller = false
   private outboundQueue: ChatClientRequest[] = []
   private pendingRequests = new Map<
     string | number,
     {
       resolve: (result: unknown) => void
-      reject: (error: ChatWsRequestError) => void
+      reject: (error: unknown) => void
       sent: boolean
       method: ChatClientRequest['method']
     }
@@ -481,7 +498,7 @@ export class ChatWsClient {
     this.lastSeq = 0
     this.lastSeqBySession.clear()
     this.reconnectAttempts = 0
-    this.connecting = false
+    this.outageReported = false
     this.rejectAllRequests('TRANSPORT_RESET', 'chat transport state was reset')
     this.clearOutboundQueue()
   }
@@ -490,60 +507,43 @@ export class ChatWsClient {
   async connect(sessionId: string, afterSeq = 0): Promise<void> {
     const previousSessionId = this.sessionId
     const isSessionSwitch = previousSessionId !== sessionId
-    if (isSessionSwitch) {
-      this.connectEpoch += 1
-    }
-
     if (previousSessionId) {
       this.lastSeqBySession.set(previousSessionId, this.lastSeq)
     }
 
     if (isSessionSwitch) {
-      if (this.reconnectTimer) {
-        clearTimeout(this.reconnectTimer)
-        this.reconnectTimer = null
-      }
-      const previousSocket = this.socket
-      this.socket = null
-      previousSocket?.close()
+      this.disposeConnection()
       if (previousSessionId !== null) {
         this.rejectAllRequests('THREAD_CHANGED', 'chat request belongs to the previous thread')
         this.clearOutboundQueue()
       }
-      this.connecting = false
       this.reconnectAttempts = 0
+      this.outageReported = false
     }
 
     this.sessionId = sessionId
     this.lastSeq =
       this.lastSeqBySession.get(sessionId) ?? (previousSessionId === null ? afterSeq : 0)
-    this.closedByCaller = false
-    await this.open(this.connectEpoch)
+    await this.open()
   }
 
-  private async open(epoch = this.connectEpoch): Promise<void> {
-    if (epoch !== this.connectEpoch) return
-    if (!this.sessionId || this.connecting) return
-    if (
-      this.socket &&
-      (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)
-    ) {
-      return
-    }
-
-    // Hold the guard across the whole async body — the token fetch yields, and
-    // a re-entrant open() during that yield must not spawn a second socket.
-    this.connecting = true
+  private async open(): Promise<void> {
+    if (!this.sessionId || this.lifecycle.kind !== 'stopped') return
+    const scope = new Subscription()
+    this.lifecycle = { kind: 'acquiring', scope }
     this.setStatus('connecting')
     try {
       const token = isLocalAppMode() ? '' : ((await getSupabaseAccessToken()) ?? '')
-      if (epoch !== this.connectEpoch || this.closedByCaller || !this.sessionId) return
+      if (scope.closed) return
       const protocols = [VESTRY_WS_SUBPROTOCOL]
 
       const url = apiWebSocketUrl('/agents/ws')
       const socket = new WebSocket(url, protocols)
-      this.socket = socket
-      let bootstrapFailed = false
+      this.lifecycle = { kind: 'connected', scope, socket }
+      scope.add(() => {
+        socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null
+        socket.close()
+      })
       const subscribeRequestId = crypto.randomUUID()
       this.subscribeRequestId = subscribeRequestId
 
@@ -561,33 +561,23 @@ export class ChatWsClient {
           },
         })
           .then(() => {
-            if (epoch === this.connectEpoch) {
+            if (!scope.closed) {
               this.reconnectAttempts = 0
               this.outageReported = false
-              recoverTelemetryFailure('chat_ws_disconnected')
+              recoverTelemetryFailure('chat_ws_disconnected', this.sessionId ?? undefined)
             }
           })
           .catch((error: unknown) => {
-            if (epoch !== this.connectEpoch || this.closedByCaller) return
-            bootstrapFailed = true
+            if (scope.closed) return
             const retryable =
               !(error instanceof ChatWsRequestError) ||
               error.data?.retryable === true ||
               error.code === 'TRANSPORT_DISCONNECTED'
-            if (!retryable) this.close()
+            if (retryable) this.retryConnection(scope)
+            else this.close()
             this.handlers.onBootstrapError?.(error, retryable)
           })
-        const queuedRequests = this.outboundQueue.splice(0)
-        const criticalRequests = queuedRequests.filter((request) =>
-          ChatWsClient.isCriticalRequest(request)
-        )
-        const ordinaryRequests = queuedRequests.filter(
-          (request) => !ChatWsClient.isCriticalRequest(request)
-        )
-        adjustWebSocketQueuedOps(-queuedRequests.length)
-        for (const request of [...criticalRequests, ...ordinaryRequests]) {
-          this.sendNow(request)
-        }
+        this.flushOutboundQueue()
       }
       const incoming: ChatServerEnvelope[] = []
       let draining = false
@@ -652,7 +642,7 @@ export class ChatWsClient {
       }
       socket.onclose = (event) => {
         if (this.socket !== socket) return
-        if (!this.closedByCaller && !bootstrapFailed && !this.outageReported) {
+        if (!this.outageReported) {
           this.outageReported = true
           captureTelemetryError(new Error('Chat WebSocket disconnected'), 'chat_ws_disconnected', {
             session_id: this.sessionId,
@@ -666,8 +656,7 @@ export class ChatWsClient {
             pending_operations: [...this.pendingRequests].map(([id, request]) => ({ id, method: request.method })),
           })
         }
-        this.socket = null
-        if (!this.closedByCaller && [1008, 4400, 4401, 4403].includes(event?.code)) {
+        if ([1008, 4400, 4401, 4403].includes(event?.code)) {
           this.close()
           this.handlers.onBootstrapError?.(
             new ChatWsRequestError('CHAT_SUBSCRIPTION_REJECTED', 'Chat subscription was rejected'),
@@ -675,22 +664,16 @@ export class ChatWsClient {
           )
           return
         }
-        this.rejectSentRequests(
-          'TRANSPORT_DISCONNECTED',
-          'chat transport disconnected before the response arrived'
-        )
-        this.setStatus('closed')
-        if (!this.closedByCaller) {
-          this.scheduleReconnect()
-        }
+        this.retryConnection(scope)
       }
     } catch (error) {
-      captureTelemetryError(error, 'chat_ws_connect_failed', {
-        session_id: this.sessionId,
-      })
+      if (!scope.closed) {
+        captureTelemetryError(error, 'chat_ws_connect_failed', {
+          session_id: this.sessionId,
+        })
+        this.retryConnection(scope)
+      }
       throw error
-    } finally {
-      this.connecting = false
     }
   }
 
@@ -840,8 +823,21 @@ export class ChatWsClient {
           this.handlers.onProtocolViolation?.(error, runId, seq)
           return
         }
+        let scope: RuntimeEnvelope['scope']
+        if (message.scope !== undefined) {
+          const candidate = message.scope
+          if (!isRecord(candidate) ||
+            typeof candidate.threadId !== 'string' || !candidate.threadId ||
+            typeof candidate.turnId !== 'string' || !candidate.turnId ||
+            (this.sessionId !== null && candidate.threadId !== this.sessionId) ||
+            candidate.turnId !== parsed.data.run_id) {
+            reportCanonicalContractViolation('Sidecar does not identify the active conversation', parsed.data.run_id)
+            return
+          }
+          scope = { threadId: candidate.threadId, turnId: candidate.turnId }
+        }
         this.commitDurableSequence(seq)
-        dispatchSidecarEvent(parsed.data, this.handlers, seq)
+        dispatchSidecarEvent(parsed.data, this.handlers, seq, scope)
         return
       }
       case 'vestry/replay/completed': {
@@ -865,6 +861,17 @@ export class ChatWsClient {
         }
         this.handlers.onSessionState?.(parseChatSessionState(params))
         return
+      case 'thread/reverted': {
+        if (!this.sessionId || params?.threadId !== this.sessionId) return
+        const sequence = params?.sequence
+        if (typeof sequence !== 'number' || !Number.isSafeInteger(sequence) || sequence <= 0) {
+          this.reportProtocolError(new ProtocolViolation('Invalid history revision'), {}, message)
+          return
+        }
+        this.resetSessionSeq(this.sessionId)
+        this.handlers.onThreadReverted?.(sequence)
+        return
+      }
       case 'thread/started': {
         if (!isRecord(params?.thread) || typeof params.thread.id !== 'string') {
           this.reportProtocolError(new ProtocolViolation(`Invalid ${message.method} contract`), {}, message)
@@ -1087,11 +1094,14 @@ export class ChatWsClient {
 
   /** Send a request now if open; otherwise queue until the socket reconnects. */
   send(request: ChatClientRequest): void {
+    if (this.lifecycle.kind === 'stopped') {
+      throw new ChatWsRequestError('TRANSPORT_CLOSED', 'connect a session before sending chat requests')
+    }
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
       this.sendNow(request)
       return
     }
-    if (request.method === 'vestry/subscribe') return
+    if (request.method === 'vestry/subscribe') throw new ChatWsRequestError('TRANSPORT_DISCONNECTED', 'subscription socket is not open')
     if (this.outboundQueue.length >= MAX_QUEUED_OPS) {
       const error = new ChatWsRequestError(
         'TURN_QUEUE_FULL',
@@ -1106,7 +1116,6 @@ export class ChatWsClient {
     }
     this.outboundQueue.push(request)
     adjustWebSocketQueuedOps(1)
-    void this.open(this.connectEpoch)
   }
 
   /** Send one correlated Codex method and resolve only its matching response. */
@@ -1133,44 +1142,77 @@ export class ChatWsClient {
       try {
         this.send(request)
       } catch (error) {
+        const pending = this.pendingRequests.get(request.id)
         this.pendingRequests.delete(request.id)
-        reject(error)
+        pending?.reject(error)
       }
     })
   }
 
-  private sendNow(request: ChatClientRequest): void {
-    const sent = this.rawSend(request)
-    if (!sent) return
-    const pending = this.pendingRequests.get(request.id)
-    if (pending) pending.sent = true
-  }
-
-  private rawSend(request: ChatClientRequest): boolean {
-    if (this.socket?.readyState === WebSocket.OPEN) {
+  private flushOutboundQueue(): void {
+    // Keep the queue resident until each operation has actually been attempted.
+    this.outboundQueue.sort((a, b) =>
+      Number(ChatWsClient.isCriticalRequest(b)) - Number(ChatWsClient.isCriticalRequest(a))
+    )
+    while (this.socket?.readyState === WebSocket.OPEN && this.outboundQueue.length) {
+      const request = this.outboundQueue.shift()
+      if (!request) break
+      adjustWebSocketQueuedOps(-1)
       try {
-        this.socket.send(JSON.stringify(request))
-      } catch (error) {
-        captureTelemetryError(error, 'chat_ws_send_failed', {
-          session_id: this.sessionId,
-          request_id: request.id,
-          method: request.method,
-        })
-        throw error
+        this.sendNow(request)
+      } catch {
+        // sendNow settles this operation and retires the connection. The unsent
+        // tail remains owned by the queue for the next connection.
+        break
       }
-      return true
     }
-    return false
   }
 
-  private scheduleReconnect(): void {
-    if (this.reconnectTimer) return
-    const delay = Math.min(MAX_BACKOFF_MS, 500 * 2 ** this.reconnectAttempts)
-    this.reconnectAttempts += 1
-    this.reconnectTimer = setTimeout(() => {
-      this.reconnectTimer = null
-      void this.open(this.connectEpoch)
-    }, delay)
+  private sendNow(request: ChatClientRequest): void {
+    const state = this.lifecycle
+    if (state.kind !== 'connected') {
+      throw new ChatWsRequestError('TRANSPORT_DISCONNECTED', 'chat socket is not connected')
+    }
+    try {
+      if (state.socket.readyState !== WebSocket.OPEN) {
+        throw new ChatWsRequestError('TRANSPORT_DISCONNECTED', 'chat socket is not open')
+      }
+      state.socket.send(JSON.stringify(request))
+      const pending = this.pendingRequests.get(request.id)
+      if (pending) pending.sent = true
+    } catch (error) {
+      captureTelemetryError(error, 'chat_ws_send_failed', {
+        session_id: this.sessionId,
+        request_id: request.id,
+        method: request.method,
+      })
+      const pending = this.pendingRequests.get(request.id)
+      this.pendingRequests.delete(request.id)
+      pending?.reject(error)
+      this.retryConnection(state.scope)
+      if (request.method === 'vestry/subscribe') this.handlers.onBootstrapError?.(error, true)
+      throw error
+    }
+  }
+
+  private disposeConnection(): void {
+    const previous = this.lifecycle
+    this.lifecycle = { kind: 'stopped' }
+    if (previous.kind !== 'stopped') previous.scope.unsubscribe()
+  }
+
+  private retryConnection(scope: Subscription): void {
+    if (scope.closed) return
+    this.disposeConnection()
+    this.rejectSentRequests('TRANSPORT_DISCONNECTED', 'chat transport disconnected before the response arrived')
+    const delay = Math.min(MAX_BACKOFF_MS, 500 * 2 ** this.reconnectAttempts++)
+    const waiting = new Subscription()
+    this.lifecycle = { kind: 'backoff', scope: waiting }
+    waiting.add(timer(delay).subscribe(() => {
+      this.disposeConnection()
+      void this.open().catch(() => {}) // open reports failures and owns recovery
+    }))
+    this.setStatus('closed')
   }
 
   private setStatus(status: ChatWsStatus): void {
@@ -1200,15 +1242,9 @@ export class ChatWsClient {
   }
 
   close(): void {
-    this.closedByCaller = true
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer)
-      this.reconnectTimer = null
-    }
+    this.disposeConnection()
     this.rejectAllRequests('TRANSPORT_CLOSED', 'chat transport was closed')
     this.clearOutboundQueue()
-    this.socket?.close()
-    this.socket = null
     this.setStatus('closed')
   }
 }

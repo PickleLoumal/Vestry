@@ -3,6 +3,21 @@ import { describe, expect, it, vi } from 'vitest'
 import { ChatWindowCoordinator } from '../chatWindowCoordinator'
 
 describe('ChatWindowCoordinator', () => {
+  it('preserves a pre-admission rejection code in a follower reply', async () => {
+    const owner = new ChatWindowCoordinator()
+    const follower = new ChatWindowCoordinator()
+    await owner.bindActor('actor-rejection')
+    await follower.bindActor('actor-rejection')
+    owner.setIntentHandler(async () => {
+      throw Object.assign(new Error('Request queue is full'), { code: 'CHAT_REQUEST_QUEUE_FULL' })
+    })
+    await owner.ensureThreadRole('thread-rejection')
+    await follower.ensureThreadRole('thread-rejection')
+    await expect(follower.requestIntent('thread-rejection', { kind: 'submit', payload: {} }))
+      .rejects.toMatchObject({ message: 'Request queue is full', code: 'CHAT_REQUEST_QUEUE_FULL' })
+    owner.dispose()
+    follower.dispose()
+  })
   it('does not serialize a permission decision behind an older-history read', async () => {
     const owner = new ChatWindowCoordinator()
     const follower = new ChatWindowCoordinator()
@@ -124,4 +139,85 @@ it('can bind the same actor again while effect cleanup is settling', async () =>
   await Promise.resolve()
   await expect(coordinator.ensureThreadRole('remount-thread')).resolves.toBe('owner')
   coordinator.dispose()
+})
+
+
+it('ends forwarded operations at actor rebinding instead of replaying them as the new actor', async () => {
+  const owner = new ChatWindowCoordinator()
+  const follower = new ChatWindowCoordinator()
+  await owner.bindActor('actor-a')
+  await follower.bindActor('actor-a')
+  let finish: () => void = () => undefined
+  let received: () => void = () => undefined
+  const began = new Promise<void>((resolve) => { received = resolve })
+  owner.setIntentHandler(async () => {
+    received()
+    await new Promise<void>((resolve) => { finish = resolve })
+    return 'actor-a-result'
+  })
+  const newActorHandler = vi.fn(async () => 'actor-b-result')
+  follower.setIntentHandler(newActorHandler)
+  await owner.ensureThreadRole('thread-a')
+  await follower.ensureThreadRole('thread-a')
+  const pending = follower.requestIntent('thread-a', { kind: 'submit', payload: {} })
+  const rejected = expect(pending).rejects.toThrow('binding changed')
+  await began
+  await follower.bindActor('actor-b')
+  await rejected
+  expect(newActorHandler).not.toHaveBeenCalled()
+  finish()
+  owner.dispose()
+  follower.dispose()
+})
+
+it('does not publish results from the previous actor onto the new actor channel', async () => {
+  const owner = new ChatWindowCoordinator()
+  const follower = new ChatWindowCoordinator()
+  await owner.bindActor('actor-a')
+  await follower.bindActor('actor-a')
+  let finish: () => void = () => undefined
+  let received: () => void = () => undefined
+  const began = new Promise<void>((resolve) => { received = resolve })
+  owner.setIntentHandler(async () => {
+    received()
+    await new Promise<void>((resolve) => { finish = resolve })
+    return 'private-old-result'
+  })
+  await owner.ensureThreadRole('thread-a')
+  await follower.ensureThreadRole('thread-a')
+  const pending = follower.requestIntent('thread-a', { kind: 'submit', payload: {} }).catch(() => undefined)
+  await began
+  await follower.bindActor('actor-b')
+  await owner.bindActor('actor-b')
+  const post = vi.spyOn(BroadcastChannel.prototype, 'postMessage')
+  finish()
+  await pending
+  await Promise.resolve()
+  await Promise.resolve()
+  expect(post.mock.calls.some(([value]) => value.result === 'private-old-result')).toBe(false)
+  post.mockRestore()
+  owner.dispose()
+  follower.dispose()
+})
+
+
+it('rejects an old owner snapshot that completes after actor rebinding', async () => {
+  const owner = new ChatWindowCoordinator()
+  await owner.bindActor('actor-a')
+  await owner.ensureThreadRole('thread-a')
+  let finish: () => void = () => undefined
+  let started: () => void = () => undefined
+  const began = new Promise<void>((resolve) => { started = resolve })
+  owner.setSnapshotProvider(async () => {
+    started()
+    await new Promise<void>((resolve) => { finish = resolve })
+    return 'old-snapshot'
+  })
+  const pending = owner.requestThreadSnapshot('thread-a')
+  const rejected = expect(pending).rejects.toThrow('binding changed')
+  await began
+  await owner.bindActor('actor-b')
+  finish()
+  await rejected
+  owner.dispose()
 })

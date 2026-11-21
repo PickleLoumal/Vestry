@@ -47,7 +47,7 @@ def test_confirmed_balance_already_contains_preclose_payments(early_day):
         confirmed={closing: D(800)},
     )
     september = next(row for row in rows if row.cycle.closing_date == closing)
-    assert september.statement_balance - september.paid_amount == D(800)
+    assert september.statement_balance - september.settled_amount == D(800)
 
 
 def test_postclose_refund_does_not_change_historical_closing_balance():
@@ -75,7 +75,7 @@ def test_late_payment_does_not_rewrite_later_issued_amount():
     )
     september = next(row for row in rows if row.cycle.closing_date == closing)
     assert september.statement_balance == D(1300)
-    assert september.statement_balance - september.paid_amount == D(300)
+    assert september.statement_balance - september.settled_amount == D(300)
 
 
 @pytest.mark.parametrize("currency", ["HKD", "JPY", "KWD", "CLF"])
@@ -105,13 +105,13 @@ def test_date_snapshot_matches_independent_posting_sum(
     issued, forecast = rows
     expected_issued = D(1300) - (D(payment) if day <= 14 else 0)
     assert issued.statement_balance == expected_issued
-    assert issued.paid_amount == min(
+    assert issued.settled_amount == min(
         max(expected_issued, 0), (D(payment) if day > 14 else 0) + 80
     )
     assert forecast.previous_balance == expected_issued
     assert forecast.statement_balance == D(1220) - D(payment)
-    assert forecast.paid_amount == 0
-    assert sum(row.cash_payments for row in rows) == payment
+    assert forecast.settled_amount == 0
+    assert sum(row.cycle_cash_payments for row in rows) == payment
     assert sum(row.statement_credits for row in rows) == 80
     assert sum(row.new_charges for row in rows) == 300
     assert issued.minimum_payment_due == 0
@@ -153,7 +153,7 @@ def test_carry_control_excludes_residual_without_duplicating_later_payment(
         ],
     )
     assert rows[0].statement_balance == 1000
-    assert rows[0].paid_amount == min(paid, 1000)
+    assert rows[0].settled_amount == min(paid, 1000)
     assert rows[1].statement_balance == (
         300 - max(0, paid - 1000) if disabled else 1300 - paid
     )
@@ -175,7 +175,7 @@ def test_payment_to_separate_forecast_does_not_reintroduce_excluded_carry():
             flow(date(2026, 9, 21), "300", target=date(2026, 10, 14)),
         ],
     )
-    assert rows[0].paid_amount == 0
+    assert rows[0].settled_amount == 0
     assert rows[1].statement_balance == 0
     assert rows[1].excluded_carry_amount == 1000
 
@@ -193,8 +193,8 @@ def test_postclose_refund_reduces_full_due_without_inventing_minimum_settlement(
         flows=[flow(date(2026, 9, 20), "80", kind="income")],
     )
     assert rows[0].statement_balance == 1000
-    assert rows[0].paid_amount == 80
-    assert rows[0].settlement_cash_payments == 0
+    assert rows[0].settled_amount == 80
+    assert rows[0].cash_paid_amount == 0
     assert rows[0].minimum_payment_due == 100
 
 

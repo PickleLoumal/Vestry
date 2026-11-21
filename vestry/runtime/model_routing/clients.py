@@ -25,17 +25,19 @@ def provider_options_for_binding(
     return provider_options_for_chat_model_mode(binding.mode)
 
 
-class _ModeBoundProviderClient:
-    """Per-resolution proxy that injects mode options without mutating a registry."""
+class _SlotProviderClient:
+    """Apply the model slot mode and the caller's output ceiling at dispatch."""
 
     def __init__(
         self,
         client: Any,
         provider_options: dict[str, Any],
         generation_policy: ProviderGenerationPolicy,
+        output_token_limit: int | None,
     ) -> None:
         self._client = client
         self._generation_policy = generation_policy
+        self._output_token_limit = output_token_limit
         self._provider_options = dict(provider_options)
 
     def __getattr__(self, name: str) -> Any:
@@ -52,11 +54,17 @@ class _ModeBoundProviderClient:
             **existing,
         }
         kwargs["extra_body"] = extra_body
-        if kwargs.get("max_output_tokens") is not None:
-            kwargs["max_output_tokens"] = self._generation_policy.output_budget(
-                kwargs["max_output_tokens"],
-                extra_body["provider_options"],
+        budget = self._generation_policy.output_budget(
+            kwargs.get("max_output_tokens"), extra_body["provider_options"]
+        )
+        if self._output_token_limit is not None:
+            budget = (
+                min(budget, self._output_token_limit)
+                if budget is not None
+                else self._output_token_limit
             )
+        if budget is not None:
+            kwargs["max_output_tokens"] = budget
         return await self._client.create(**kwargs)
 
 
@@ -101,6 +109,7 @@ def resolve_provider_client(
     provider_registry: Any,
     prefs: UserModelPreferences | None = None,
     input_modality: Literal["text", "image"] = "text",
+    output_token_limit: int | None = None,
 ) -> tuple[Any, ResolvedModelBinding]:
     """Resolve a runtime provider-registry client for ``slot``."""
 
@@ -116,10 +125,13 @@ def resolve_provider_client(
     )
     provider_options = provider_options_for_binding(binding)
     client = (
-        _ModeBoundProviderClient(
-            resolved.client, provider_options, resolved.generation_policy
+        _SlotProviderClient(
+            resolved.client,
+            provider_options or {},
+            resolved.generation_policy,
+            output_token_limit,
         )
-        if provider_options is not None
+        if provider_options is not None or output_token_limit is not None
         else resolved.client
     )
     return client, binding

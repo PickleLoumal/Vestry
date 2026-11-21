@@ -47,6 +47,7 @@ async def test_native_account_balance_keeps_its_basis_through_net_worth_and_evid
                     "frequency": "monthly",
                     "installments_total": 12,
                     "start_date": TODAY.isoformat(),
+                    "adjustment_date": TODAY.isoformat(),
                     "account_id": case["card"],
                 },
             }
@@ -88,8 +89,8 @@ async def test_native_account_balance_keeps_its_basis_through_net_worth_and_evid
     data = scalar_datasets(result)
     (row,) = data["card"]["rows"]
     assert row["type"] == "credit_card"
-    # Creating the installment posts a principal reclassification on its start
-    # date. The account credit and separate installment liability net to zero.
+    # Conversion posts on adjustment_date. The account credit and separate
+    # installment liability net to zero.
     commitment = Decimal(120) if as_of >= TODAY else Decimal(0)
     posted = opening + commitment
     assert Decimal(str(row["posted_balance"])) == posted

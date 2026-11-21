@@ -394,3 +394,13 @@ class SessionDeleteResponse(BaseModel):
 # Rebuild models to ensure all forward references are resolved
 InteractionFeedbackRequest.model_rebuild()
 InteractionFeedbackResponse.model_rebuild()
+
+
+class EvidenceResolveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    frontier_version: int = Field(ge=0)
+    references: list[str] = Field(min_length=1, max_length=128)
+
+
+class EvidenceResolveResponse(BaseModel):
+    evidence: dict[str, MaterializedToolEvidence]

@@ -12,6 +12,7 @@ import type { InstallmentScheduleItem } from './installmentScheduleItem'
 
 export interface InstallmentResponse {
   id: string
+  adjustment_date?: string | null
   name: string
   amount_basis: string
   amount: number
