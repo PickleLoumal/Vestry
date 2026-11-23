@@ -248,7 +248,7 @@ async def test_noninteractive_command_receives_eof(runtime):
 @pytest.mark.asyncio
 async def test_pty_has_controlling_terminal(runtime):
     result = await runtime.analysis_exec(
-        request("import os; print(os.tcgetpgrp(0) == os.getpgrp())", tty=True)
+        request("import os; print(0 < os.tcgetpgrp(0) == os.getpgrp())", tty=True)
     )
     assert result.status == "succeeded", result.stdout.text
     assert result.stdout.text.strip() == "True"

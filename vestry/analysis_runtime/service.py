@@ -316,6 +316,7 @@ class AnalysisWorkspaceService:
                         command=request.command,
                         login=request.login,
                         workdir=workdir,
+                        tty=request.tty,
                     ),
                 )
                 # Check immediately before synchronous spawn/registration:

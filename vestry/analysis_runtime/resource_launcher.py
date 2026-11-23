@@ -42,7 +42,10 @@ def main() -> None:
         ):
             signal.signal(signum, signal.SIG_DFL)
         signal.pthread_sigmask(signal.SIG_SETMASK, set())
-        fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+        # Bubblewrap creates a new session inside its PID namespace. Its
+        # command attaches the private PTY there, after the session switch.
+        if platform.system() != "Linux":
+            fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
     _limit(resource.RLIMIT_CPU, arguments.cpu_seconds)
     if platform.system() == "Linux":

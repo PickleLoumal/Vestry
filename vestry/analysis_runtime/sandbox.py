@@ -36,6 +36,7 @@ class SandboxCommand:
     command: str
     login: bool
     workdir: Path
+    tty: bool = False
 
     @property
     def argv(self) -> tuple[str, ...]:

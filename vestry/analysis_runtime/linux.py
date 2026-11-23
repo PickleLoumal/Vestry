@@ -48,7 +48,7 @@ def bubblewrap_policy_sha256(*, mount_proc: bool, network: bool = False) -> str:
         "namespaces": ["user", "pid", "network", "ipc"],
         "parent_lifecycle": "die-with-parent",
         "proc": "private" if mount_proc else "not mounted",
-        "version": "vestry-bubblewrap-v7",
+        "version": "vestry-bubblewrap-v8",
         "writable": ["work", "outputs", "home", "tmp", "/tmp"],
     }
     if network:
@@ -231,11 +231,15 @@ def build_bubblewrap_launch(
     )
     if mount_proc:
         argv.extend(("--proc", "/proc"))
+    # The payload is a child of the namespace init. Attach its newly allocated
+    # PTY in the payload session, so job control and signals reach its process group.
+    terminal = ("setsid", "--ctty", "--") if command.tty else ()
     argv.extend(
         (
             "--chdir",
             str(command.workdir.resolve(strict=True)),
             "--",
+            *terminal,
             *command.argv,
         )
     )
