@@ -38,6 +38,11 @@ def qualified_columns(columns, prefix):
     }
 
 
+def parameter_schema(model: type[BaseModel]):
+    """VQL publishes the model field names, including for DTOs shared with HTTP."""
+    return model.model_json_schema(by_alias=False)
+
+
 def schema_resource(document, name):
     """Distribute one complete Pydantic contract with local reusable $defs."""
     document = _schema_without_titles(document)
@@ -149,7 +154,7 @@ class Relation(ResultShape):
         ]
 
     def parameter_schema(self):
-        schema = self.parameters.model_json_schema()
+        schema = parameter_schema(self.parameters)
         if "required" in schema:
             schema["required"] = self.required_parameters
         return schema
@@ -233,17 +238,13 @@ class Command(ResultShape):
     prepare: Callable | None = None
     batch_field: str | None = None
 
-    @property
-    def required_parameters(self):
-        return self.parameters.model_json_schema().get("required", [])
-
     def describe(self):
         return {
             "domain": self.domain,
             "action": self.action,
             "execution": "direct_write",
             "parameters": schema_resource(
-                self.parameters.model_json_schema(),
+                parameter_schema(self.parameters),
                 f"command/{self.domain}/{self.action}",
             ),
             "meaning": self.meaning,
@@ -271,7 +272,7 @@ def command_schema(commands):
     definitions = envelope.setdefault("$defs", {})
     variants = []
     for command in commands:
-        parameters = command.parameters.model_json_schema()
+        parameters = parameter_schema(command.parameters)
         definitions.update(parameters.pop("$defs", {}))
         variants.append(
             {

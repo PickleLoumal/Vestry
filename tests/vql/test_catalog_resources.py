@@ -57,6 +57,20 @@ def test_all_native_contract_components_are_resolvable(catalog):
             assert reference.removeprefix("#/$defs/") in document["$defs"]
 
 
+def test_catalog_advertises_unique_source_paths_and_selectable_grain(catalog):
+    relations, commands = catalog
+    for shape in (
+        *relations,
+        *commands,
+        *(s for c in commands for s in c.results.values()),
+    ):
+        paths = [shape.column_paths.get(name, name) for name in shape.columns]
+        assert len(paths) == len(set(paths)), shape.meaning
+        assert set(shape.grain) | set(shape.default_columns) <= shape.columns.keys(), (
+            shape.meaning
+        )
+
+
 def test_proposal_schema_resolves_write_and_parameter_definitions_at_root(catalog):
     _, commands = catalog
     document = command_schema(commands)
@@ -76,10 +90,10 @@ def test_shared_proposal_envelope_keeps_command_specific_validation():
 
     validator = Draft202012Validator(command_schema(PROPOSAL_COMMANDS))
     row = {
-        "type": "expense",
+        "transaction_type": "expense",
         "amount": "10.00",
         "description": "Fixture",
-        "date": "2026-11-17",
+        "transaction_date": "2026-11-17",
         "source_account_id": "fixture-account",
     }
     command = {
@@ -357,7 +371,8 @@ async def test_transaction_relation_declares_two_time_axes_and_no_page_protocol(
     assert relation.columns["amount"]["currency_field"] == "currency"
     assert relation.columns["recorded_at"]["temporal_basis"] == "journal_recorded_time"
     assert (
-        relation.columns["account_name"]["temporal_basis"] == "current_entity_registry"
+        relation.columns["source_account"]["temporal_basis"]
+        == "current_entity_registry"
     )
     service = DomainQueryEngine(relations, session_scope=relational_session)
     with patch.object(LedgerTransactionRepository, "resolved_ledger_id") as read:

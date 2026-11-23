@@ -234,9 +234,9 @@ async def test_2000_steps_fuse_after_resolving_account_and_category_dependencies
     assert len(bundle["sources"]) == 3
     data = scalar_datasets(bundle)
     account = data["accounts"]["rows"][0]["id"]
-    category = data["categories"]["rows"][0]["id"]
+    category = data["categories"]["rows"][0]["category_id"]
     for name in ("row0", "row1999"):
         row = data[name]["rows"][0]
-        assert row["account_id"] == account and row["category_id"] == category
+        assert row["source_account_id"] == account and row["category_id"] == category
         assert_proof(bundle, name)
     assert len(bundle["sources"][2]["data"]["items"]) == 2000

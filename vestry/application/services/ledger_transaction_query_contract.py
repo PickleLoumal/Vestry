@@ -108,8 +108,8 @@ class LedgerTransactionReportingAmount(BaseModel):
     currency: str = Field(pattern=r"^[A-Z]{3}$")
 
 
-class LedgerTransactionQueryItem(BaseModel):
-    """One immutable transaction record returned by the query."""
+class PostedTransactionFields(BaseModel):
+    """Journal fields available both at commit and when reading a posted transaction."""
 
     model_config = ConfigDict(strict=True, extra="forbid")
 
@@ -119,18 +119,23 @@ class LedgerTransactionQueryItem(BaseModel):
     transaction_type: TransactionTypeValue
     amount: Decimal = Field(strict=False, allow_inf_nan=False)
     currency: str = Field(pattern=r"^[A-Z]{3}$")
-    reporting_amount: LedgerTransactionReportingAmount | None = None
     exclude_from_ei: bool
     exclude_from_budget: bool
     transaction_date: date = Field(strict=False)
     description: str
     notes: str | None = None
     source_account_id: str | None = None
-    source_account: str | None = None
     destination_account_id: str | None = None
+    category_id: str | None = None
+    category: str | None = None
+
+
+class PostedTransactionRecord(PostedTransactionFields):
+    """Posted journal record with its account and valuation context."""
+
+    reporting_amount: LedgerTransactionReportingAmount | None = None
+    source_account: str | None = None
     destination_account: str | None = None
-    account_id: str
-    account_name: str
     card_network: Literal[
         "visa",
         "mastercard",
@@ -142,8 +147,6 @@ class LedgerTransactionQueryItem(BaseModel):
         "generic",
     ]
     card_last4: str | None = Field(default=None, pattern=r"^[0-9]{4}$")
-    category_id: str | None = None
-    category: str | None = None
     tags: list[str] = Field(default_factory=list)
     subscription_id: str | None = Field(
         default=None,
@@ -161,15 +164,12 @@ class LedgerTransactionQueryItem(BaseModel):
     installment_payment_number: int | None = Field(default=None, ge=1)
     installment_payments_total: int | None = Field(default=None, ge=1)
 
-    @model_validator(mode="after")
-    def validate_source_record(self) -> LedgerTransactionQueryItem:
-        amount = Decimal(self.amount)
-        if not amount.is_finite() or (
-            self.reporting_amount is not None
-            and not Decimal(self.reporting_amount.amount).is_finite()
-        ):
-            raise ValueError("transaction query item amount must be finite")
-        return self
+
+class LedgerTransactionQueryItem(PostedTransactionRecord):
+    """Transaction with the primary account labels used on the paged ledger response."""
+
+    account_id: str
+    account_name: str
 
 
 class LedgerTransactionPeriodTotal(BaseModel):
@@ -185,9 +185,6 @@ class LedgerTransactionPeriodTotal(BaseModel):
 
     @model_validator(mode="after")
     def validate_total(self) -> LedgerTransactionPeriodTotal:
-        value = Decimal(self.amount)
-        if not value.is_finite():
-            raise ValueError("transaction period total must be finite")
         date.fromisoformat(f"{self.period}-01")
         return self
 
@@ -202,13 +199,6 @@ class LedgerTransactionDateTotal(BaseModel):
     amount: Decimal = Field(strict=False, allow_inf_nan=False)
     reporting_amount: LedgerTransactionReportingAmount | None = None
     count: int = Field(ge=1)
-
-    @model_validator(mode="after")
-    def validate_total(self) -> LedgerTransactionDateTotal:
-        value = Decimal(self.amount)
-        if not value.is_finite():
-            raise ValueError("transaction date total must be finite")
-        return self
 
 
 class LedgerTransactionMatchFrontier(BaseModel):

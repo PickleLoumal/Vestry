@@ -619,13 +619,24 @@ def extract_posted_transactions_evidence(
     """Exact posted records; relational operators own membership and aggregates."""
     rows: list[dict[str, Any]] = []
     _append_posted_transaction_evidence(
-        rows, payload, authoring_schema_id="ledger.transaction.v2", text_query=""
+        rows,
+        payload,
+        authoring_schema_id="ledger.transaction.v2",
+        text_query="",
+        account_id_field="source_account_id",
+        account_name_field="source_account",
     )
     return _materialize_observations(rows)
 
 
 def _append_posted_transaction_evidence(
-    rows, payload, *, authoring_schema_id, text_query
+    rows,
+    payload,
+    *,
+    authoring_schema_id,
+    text_query,
+    account_id_field,
+    account_name_field,
 ):
     reporting_rates = {}
     for index, rate in enumerate(payload.get("reporting_rates", [])):
@@ -655,8 +666,8 @@ def _append_posted_transaction_evidence(
         currency = str(item.get("currency") or "")
         description = _safe_name(item.get("description"), "Transaction")
         tx_date = str(item.get("transaction_date") or "").strip()
-        account_name = str(item.get("account_name") or "").strip()
-        account_id = str(item.get("account_id") or "").strip()
+        account_name = str(item.get(account_name_field) or "").strip()
+        account_id = str(item.get(account_id_field) or "").strip()
         transaction_id = str(item.get("transaction_id") or "").strip()
         transaction_type = str(item.get("transaction_type") or "").strip()
         metadata = _metadata_with_account_identity(
@@ -704,7 +715,7 @@ def _append_posted_transaction_evidence(
             datatype="string",
             field_id="account_name",
             entity_id=transaction_entity_id,
-            locator=f"items.{idx}.account_name",
+            locator=f"items.{idx}.{account_name_field}",
             api_endpoint="vql:transaction",
             calculation_method="Canonical ledger transaction account name",
             group="transaction_query_items",
@@ -1003,7 +1014,12 @@ def extract_transactions_query_evidence(
         )
 
     _append_posted_transaction_evidence(
-        rows, payload, authoring_schema_id=authoring_schema_id, text_query=text_query
+        rows,
+        payload,
+        authoring_schema_id=authoring_schema_id,
+        text_query=text_query,
+        account_id_field="account_id",
+        account_name_field="account_name",
     )
 
     label_prefix = (
@@ -1644,11 +1660,7 @@ def extract_subscriptions_read_evidence(
         currency = str(subscription.get("currency") or "")
         subscription_id = str(subscription.get("id") or "").strip()
         frequency = (
-            str(
-                subscription.get("frequency")
-                or (subscription.get("schedule") or {}).get("frequency")
-                or ""
-            )
+            str((subscription.get("schedule") or {}).get("frequency") or "")
             .strip()
             .lower()
         )
@@ -1688,7 +1700,6 @@ def extract_subscriptions_read_evidence(
             literal_fields={
                 "name": "string",
                 "active": "boolean",
-                "frequency": "string",
                 "next_due_date": "date",
                 "currency": "string",
                 "account_name": "string",

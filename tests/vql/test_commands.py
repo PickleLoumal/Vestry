@@ -63,9 +63,9 @@ async def test_committed_write_uses_same_result_and_evidence_as_query():
                     "journal_entry_id": "journal",
                     "amount": "100",
                     "currency": "HKD",
-                    "date": "2026-10-14",
+                    "transaction_date": "2026-10-14",
                     "description": "Dinner",
-                    "category_name": "Dining",
+                    "category": "Dining",
                 }
             ],
             "query_scope": {"ledger_id": "L1", "as_of": "2026-10-14"},

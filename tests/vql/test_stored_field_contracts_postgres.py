@@ -118,7 +118,8 @@ async def test_all_stored_fields_keep_one_source_and_exact_values(
     monkeypatch.setattr(LedgerCategoryRepository, "category_relation", forbidden)
     service = build_domain_engine(provider)
     relation = service.catalog.resolve(domain)
-    fields = sorted(relation.execute.native_fields & relation.columns.keys())
+    assert relation.execute.native_fields <= relation.columns.keys()
+    fields = sorted(relation.execute.native_fields)
     assert fields
     intrinsic = {
         "account": {
@@ -130,7 +131,7 @@ async def test_all_stored_fields_keep_one_source_and_exact_values(
             "card_last4",
         },
         "category": {"id", "name", "type"},
-        "subscription": {"id", "name", "currency", "account_id", "frequency"},
+        "subscription": {"id", "name", "currency", "account_id", "schedule.frequency"},
         "installment": {
             "id",
             "name",
@@ -192,8 +193,10 @@ async def test_all_stored_fields_keep_one_source_and_exact_values(
                     if key in shape
                 }
                 category_identity = domain == "category" and field == "category_id"
-                stored_field = "id" if category_identity else field
-                expected = intrinsic | {stored_field} | coordinates
+                stored_field = relation.column_paths.get(field, field)
+                expected = intrinsic | {stored_field} | {
+                    relation.column_paths.get(key, key) for key in coordinates
+                }
                 captured = result["sources"][0]["data"][root]
                 for record in captured:
                     assert leaf_fields(record) == expected, (domain, field, record)
@@ -204,6 +207,7 @@ async def test_all_stored_fields_keep_one_source_and_exact_values(
                 assert_proof(result, "chosen")
             captured = result["sources"][0]["data"][root]
             selected_id = captured[0]["id"]
+            identity = "category_id" if domain == "category" else "id"
             aliases = await service.execute(
                 {
                     "queries": [
@@ -213,7 +217,7 @@ async def test_all_stored_fields_keep_one_source_and_exact_values(
                         {
                             "name": "chosen_" + name,
                             "source": name,
-                            "where": [{"field": "id", "op": op, "value": selected_id}],
+                            "where": [{"field": identity, "op": op, "value": selected_id}],
                             "columns": [field],
                         }
                         for name, op, field in (

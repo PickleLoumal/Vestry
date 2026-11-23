@@ -11,7 +11,7 @@ result = query({
                  "parameters": {"as_of": as_of, "active_only": False}}],
     "views": [{"name": "selected", "source": "plans",
                "where": [{"field": "id", "op": "eq", "value": subscription_id}],
-               "columns": ["id", "name", "amount", "currency", "schedule.frequency",
+               "columns": ["id", "name", "amount", "currency", "frequency",
                            "schedule.timezone", "schedule.subscription_date"]}],
     "outputs": ["selected"],
 })

@@ -169,7 +169,7 @@ async def test_posted_source_join_group_and_projection_use_one_sql_with_full_pro
                         "name": "joined",
                         "left": "tx",
                         "right": "categories",
-                        "on": {"category_id": "id"},
+                        "on": {"category_id": "category_id"},
                         "cardinality": "many_to_one",
                     }
                 ],
@@ -200,7 +200,7 @@ async def test_posted_source_join_group_and_projection_use_one_sql_with_full_pro
                         "columns": [
                             "left.transaction_id",
                             "left.description",
-                            "left.account_name",
+                            "left.source_account",
                             "left.amount",
                             "left.category",
                         ],

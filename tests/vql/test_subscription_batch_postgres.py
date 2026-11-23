@@ -202,7 +202,7 @@ async def test_subscription_editor_example_reads_one_contract_through_sdk(
     assert row["id"].value == selected_id
     assert row["amount"].value == Decimal("88.00")
     assert row["amount"].ref
-    assert row["schedule.frequency"].value == "quarterly"
+    assert row["frequency"].value == "quarterly"
     assert row["schedule.timezone"].value == "Europe/London"
     assert row["schedule.subscription_date"].value == next_start
     assert row["schedule.subscription_date"].ref

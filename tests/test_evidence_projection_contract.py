@@ -166,63 +166,83 @@ async def test_subscription_schedule_and_pause_relations_keep_source_refs():
 
     from tests.vql.test_native_projection import project_source, rows
 
-    source = {
-        "count": 1,
-        "subscriptions": [
-            {
-                "id": "paused-sub",
-                "name": "Membership",
-                "amount": "100.00",
-                "currency": "HKD",
-                "active": False,
-                "schedule": {"frequency": "monthly", "effective_from": "2026-08-01"},
-                "schedule_revisions": [
-                    {
-                        "revision_id": "revision-1",
-                        "frequency": "monthly",
-                        "subscription_date": "2026-08-01",
-                        "effective_from": "2026-08-01",
-                        "effective_until": None,
-                        "timezone": "Asia/Hong_Kong",
-                    }
-                ],
-                "pause_intervals": [{"paused_from": "2026-09-01", "resumed_on": None}],
-                "occurrence_bindings": [
-                    {
-                        "occurrence_key": "revision-1:2026-08-01",
-                        "transaction_id": "tx-1",
-                    }
-                ],
-                "tags": ["Fixed expenses"],
-            }
-        ],
+    identity = {"subscription_id": "paused-sub"}
+    schedule = {
+        "revision_id": "revision-1",
+        "frequency": "monthly",
+        "subscription_date": "2026-08-01",
+        "effective_from": "2026-08-01",
+        "effective_until": None,
+        "timezone": "Asia/Hong_Kong",
     }
-    before = deepcopy(source)
-    bundle, snapshot, model = await project_source(
-        "subscription",
-        ["default", "schedule", "pauses", "bindings"],
-        source,
-        {"as_of": "2026-10-13", "active_only": False},
-    )
-    assert len(bundle["sources"]) == 1
-    refs = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
-    for view, field, path in (
-        ("default", "schedule.frequency", "schedule.frequency"),
-        ("schedule", "effective_from", "schedule_revisions.0.effective_from"),
-        ("pauses", "paused_from", "pause_intervals.0.paused_from"),
-        ("pauses", "resumed_on", "pause_intervals.0.resumed_on"),
-        ("bindings", "transaction_id", "occurrence_bindings.0.transaction_id"),
-    ):
-        cell = rows(model, view)[0][field]
-        evidence = refs.evidence_for_authoring_reference(cell["ref"])
-        assert evidence.locator == "sources.0.data.subscriptions.0." + path
-    assert (
-        refs.evidence_for_authoring_reference(
-            rows(model, "pauses")[0]["resumed_on"]["ref"]
-        ).literal.datatype
-        == "null"
-    )
-    assert source == before
+    sources = {
+        "default": {
+            "count": 1,
+            "subscriptions": [
+                {
+                    "id": identity["subscription_id"],
+                    "name": "Membership",
+                    "amount": "100.00",
+                    "currency": "HKD",
+                    "active": False,
+                    "frequency": "monthly",
+                    "schedule": schedule,
+                }
+            ],
+        },
+        "schedule": {"items": [{**identity, **schedule}]},
+        "pauses": {
+            "items": [
+                {
+                    **identity,
+                    "pause_id": "pause-1",
+                    "paused_from": "2026-09-01",
+                    "resumed_on": None,
+                }
+            ]
+        },
+        "bindings": {
+            "items": [
+                {
+                    **identity,
+                    "occurrence_key": "revision-1:2026-08-01",
+                    "transaction_id": "tx-1",
+                }
+            ]
+        },
+    }
+    fields = {
+        "default": {"frequency": "subscriptions.0.schedule.frequency"},
+        "schedule": {"effective_from": "items.0.effective_from"},
+        "pauses": {
+            "paused_from": "items.0.paused_from",
+            "resumed_on": "items.0.resumed_on",
+        },
+        "bindings": {"transaction_id": "items.0.transaction_id"},
+    }
+    before = deepcopy(sources)
+    for view, source in sources.items():
+        bundle, snapshot, model = await project_source(
+            "subscription",
+            [view],
+            source,
+            {"as_of": "2026-10-13", "active_only": False},
+        )
+        (capture,) = bundle["sources"]
+        assert capture["producer"] == (
+            "subscriptions" if view == "default" else f"subscription.{view}"
+        )
+        refs = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
+        assert "sources.0.data.subscriptions.0.frequency" not in {
+            item.locator for item in snapshot.evidence
+        }
+        for field, path in fields[view].items():
+            cell = rows(model, view)[0][field]
+            evidence = refs.evidence_for_authoring_reference(cell["ref"])
+            assert evidence.locator == "sources.0.data." + path
+            if field == "resumed_on":
+                assert evidence.literal.datatype == "null"
+    assert sources == before
 
 
 @pytest.mark.parametrize("view", ["full", "analysis", "evidence_only"])

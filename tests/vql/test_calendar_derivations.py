@@ -345,7 +345,7 @@ async def test_invalid_derived_schema_reads_nothing(field, name, unit, message):
         ("account", "default", "last_activity_date"),
         ("account", "statements", "due_date"),
         ("account", "payment_options", "closing_date"),
-        ("transaction", "matching_history", "date"),
+        ("transaction", "matching_history", "transaction_date"),
         ("subscription", "default", "next_due_date"),
         ("subscription", "schedule", "effective_from"),
         ("subscription", "pauses", "resumed_on"),

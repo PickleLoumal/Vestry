@@ -62,7 +62,6 @@ def record_source(domain, names):
         )
     elif domain == "subscription":
         revision = SubscriptionScheduleRevisionModel
-        expressions["frequency"] = revision.frequency
         expressions["schedule.revision_id"] = revision.id
         for field in (
             "frequency",
@@ -93,7 +92,7 @@ def record_source(domain, names):
     required = {
         "account": ("name", "type", "currency_code", "card_network", "card_last4"),
         "category": ("name", "type"),
-        "subscription": ("name", "currency", "account_id", "frequency"),
+        "subscription": ("name", "currency", "account_id", "schedule.frequency"),
         "installment": (
             "name",
             "account_id",

@@ -146,8 +146,6 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 cast(destination.linked_account_id, String).label(
                     "destination_account_linked_account_id"
                 ),
-                cast(tx.account_id, String).label("account_id"),
-                source.name.label("account_name"),
                 source.card_network,
                 source.card_last4,
                 cast(tx.category_id, String).label("category_id"),

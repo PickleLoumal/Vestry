@@ -48,6 +48,8 @@ class LedgerHistoryRepair(CommandParameters):
 
 
 class TransactionWriteRow(TransactionCreateFields):
+    model_config = ConfigDict(loc_by_alias=False)
+
     sources: list[TransactionSource] = Field(
         default_factory=list,
         description=(

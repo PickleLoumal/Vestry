@@ -190,7 +190,7 @@ async def test_different_presentations_reuse_the_same_native_valuation_source(
     engine = build_domain_engine(card_case["transactions"]._market_data_provider)
     try:
         with query_session_scope(QuerySession(), str(card_case["ledger"])):
-            for field in ["description", "account_name", "entry_kind"]:
+            for field in ["description", "source_account", "entry_kind"]:
                 program = query()
                 program["views"][0]["columns"].append(field)
                 result = await engine.execute(program)

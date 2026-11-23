@@ -305,7 +305,8 @@ def build_catalog(market_data_provider, workspace=None):
         if fields is not None:
             columns = {name: columns[name] for name in fields}
         column_paths = column_paths or {}
-        columns.update({name: columns[path] for name, path in column_paths.items()})
+        for name, path in column_paths.items():
+            columns[name] = columns.pop(path)
         columns.update({parent.name: dict(parent.schema) for parent in parents})
         temporal_basis = parameters.temporal_basis
         if producer == "subscriptions":
@@ -385,15 +386,17 @@ def build_catalog(market_data_provider, workspace=None):
             execute = DatabaseReader(
                 execute,
                 fields={
-                    **bindings,
-                    **{name: bindings[path] for name, path in column_paths.items()},
+                    name: bindings[path]
+                    for name in columns
+                    if (path := column_paths.get(name, name)) in bindings
                 },
                 column_paths=column_paths,
                 relation=native_source,
-                native_fields=native_fields
-                | {
-                    name for name, path in column_paths.items() if path in native_fields
-                },
+                native_fields=frozenset(
+                    name
+                    for name in columns
+                    if column_paths.get(name, name) in native_fields
+                ),
                 fixed_fields=fixed_fields,
             )
         relations.append(
@@ -483,7 +486,7 @@ def build_catalog(market_data_provider, workspace=None):
             "matching_history",
             "recent_matches",
             "transaction_id",
-            "transaction_id description amount currency category_path source_account",
+            "transaction_id description amount currency category source_account",
         ),
     ):
         relation(
@@ -504,6 +507,8 @@ def build_catalog(market_data_provider, workspace=None):
             "transaction.suggested_tags from the same defaults result.",
             column_paths={"category_id": "id"}
             if view == "candidate_categories"
+            else {"category": "category_path", "transaction_date": "date"}
+            if view == "matching_history"
             else None,
         )
     relation(
@@ -533,9 +538,9 @@ def build_catalog(market_data_provider, workspace=None):
         "category_id",
         CategoryResponse,
         "",
-        "category_id name type parent_id",
+        "category_id name category_type parent_id",
         "Ledger-scoped hierarchy. Use category_id for joins and transaction proposals.",
-        column_paths={"category_id": "id"},
+        column_paths={"category_id": "id", "category_type": "type"},
     )
     relation(
         "subscription",
@@ -554,6 +559,7 @@ def build_catalog(market_data_provider, workspace=None):
         "projection; it does not reconstruct past amounts or contract terms. "
         "Neither a monthly equivalent nor cash already paid. Recorded schedule "
         "revisions are available through subscription.schedule.",
+        column_paths={"frequency": "schedule.frequency"},
     )
     from vestry.application.services.vql_subscriptions import (
         subscription_calendar_relations,
