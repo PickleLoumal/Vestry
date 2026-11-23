@@ -628,7 +628,7 @@ class ChatRunEventStore:
         run_id: str,
         session_id: str,
         checkpoint: ContextCheckpointItem,
-        user_id: str | None = None,
+        user_id: str,
     ) -> list[ChatRunEventRecord]:
         """Persist a compaction checkpoint with replacement history."""
 
@@ -649,7 +649,7 @@ class ChatRunEventStore:
         run_id: str,
         session_id: str,
         checkpoint: ContextCheckpointItem,
-        user_id: str | None = None,
+        user_id: str,
     ) -> list[ChatRunEventRecord]:
         """Append a checkpoint inside the caller's existing transaction."""
 
@@ -682,25 +682,38 @@ class ChatRunEventStore:
             None,
         )
         if existing is not None:
-            return [existing]
-        start = await self._next_item_kind_seq_on_connection(
-            conn,
-            run_id=run_id,
-            item_kind=ITEM_KIND_CONTEXT_CHECKPOINT,
-        )
-        records = await self._append_payloads_on_connection(
-            conn,
-            run_id=run_id,
-            session_id=session_id,
-            user_id=user_id,
-            item_kind=ITEM_KIND_CONTEXT_CHECKPOINT,
-            payloads=[payload],
-            seqs=[start],
-        )
-        if len(records) != 1:
-            raise ChatRunEventInvariantError(
-                "context-checkpoint append did not commit exactly once"
+            records = [existing]
+        else:
+            start = await self._next_item_kind_seq_on_connection(
+                conn,
+                run_id=run_id,
+                item_kind=ITEM_KIND_CONTEXT_CHECKPOINT,
             )
+            records = await self._append_payloads_on_connection(
+                conn,
+                run_id=run_id,
+                session_id=session_id,
+                user_id=user_id,
+                item_kind=ITEM_KIND_CONTEXT_CHECKPOINT,
+                payloads=[payload],
+                seqs=[start],
+            )
+            if len(records) != 1:
+                raise ChatRunEventInvariantError(
+                    "context-checkpoint append did not commit exactly once"
+                )
+        from vestry.runtime.chat_protocol import model_context_marker
+        from vestry.runtime.chat_turn_control import (
+            append_protocol_records_on_connection,
+        )
+
+        await append_protocol_records_on_connection(
+            conn,
+            user_id=user_id,
+            thread_id=session_id,
+            turn_id=run_id,
+            records=[model_context_marker(records[0])],
+        )
         return records
 
     @staticmethod

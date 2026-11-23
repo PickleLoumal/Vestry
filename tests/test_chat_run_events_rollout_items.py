@@ -267,7 +267,13 @@ async def test_append_response_items_uses_kind_scoped_seq() -> None:
 
 
 @pytest.mark.asyncio
-async def test_append_context_checkpoint_uses_context_checkpoint_kind() -> None:
+async def test_append_context_checkpoint_uses_context_checkpoint_kind(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        "vestry.runtime.chat_turn_control.append_protocol_records_on_connection",
+        AsyncMock(),
+    )
     memory = _FakeMemory()
     store = ChatRunEventStore(memory=memory)  # type: ignore[arg-type]
     checkpoint = ContextCheckpointItem(
@@ -284,6 +290,7 @@ async def test_append_context_checkpoint_uses_context_checkpoint_kind() -> None:
     records = await store.append_context_checkpoint(
         run_id="run-compact",
         session_id="session-1",
+        user_id="owner",
         checkpoint=checkpoint,
     )
 
@@ -313,6 +320,7 @@ async def test_append_context_checkpoint_rejects_run_mismatch() -> None:
         await store.append_context_checkpoint(
             run_id="run-compact",
             session_id="session-1",
+            user_id="owner",
             checkpoint=checkpoint,
         )
 
@@ -320,7 +328,13 @@ async def test_append_context_checkpoint_rejects_run_mismatch() -> None:
 
 
 @pytest.mark.asyncio
-async def test_append_context_checkpoint_is_idempotent_for_same_replacement() -> None:
+async def test_append_context_checkpoint_is_idempotent_for_same_replacement(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        "vestry.runtime.chat_turn_control.append_protocol_records_on_connection",
+        AsyncMock(),
+    )
     memory = _FakeMemory()
     store = ChatRunEventStore(memory=memory)  # type: ignore[arg-type]
     checkpoint = ContextCheckpointItem(
@@ -337,11 +351,13 @@ async def test_append_context_checkpoint_is_idempotent_for_same_replacement() ->
     first = await store.append_context_checkpoint(
         run_id="run-compact",
         session_id="session-1",
+        user_id="owner",
         checkpoint=checkpoint,
     )
     second = await store.append_context_checkpoint(
         run_id="run-compact",
         session_id="session-1",
+        user_id="owner",
         checkpoint=checkpoint,
     )
 
@@ -350,9 +366,7 @@ async def test_append_context_checkpoint_is_idempotent_for_same_replacement() ->
 
 
 @pytest.mark.asyncio
-async def test_commit_terminal_commits_items_before_terminal_atomically() -> (
-    None
-):
+async def test_commit_terminal_commits_items_before_terminal_atomically() -> None:
     memory = _FakeMemory()
     store = ChatRunEventStore(memory=memory)  # type: ignore[arg-type]
     items = [

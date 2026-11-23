@@ -130,6 +130,16 @@ def _record_write(
     )
 
 
+def model_context_marker(record: ChatRunEventRecord) -> ChatProtocolRecordWrite:
+    return _record_write(
+        record,
+        offset=0,
+        record_kind="context_marker",
+        payload={"markerKind": record.item_kind, "item": dict(record.event)},
+        context_only=True,
+    )
+
+
 def _sidecar_write(
     record: ChatRunEventRecord,
     *,
@@ -452,18 +462,7 @@ class ChatProtocolProjector:
             ITEM_KIND_CONTEXT_CHECKPOINT,
             ITEM_KIND_ATTRIBUTION_FRONTIER,
         }:
-            return (
-                _record_write(
-                    record,
-                    offset=0,
-                    record_kind="context_marker",
-                    payload={
-                        "markerKind": record.item_kind,
-                        "item": dict(payload),
-                    },
-                    context_only=True,
-                ),
-            )
+            return (model_context_marker(record),)
 
         if record.item_kind == ITEM_KIND_THREAD_ITEM:
             return (

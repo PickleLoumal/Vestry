@@ -107,6 +107,7 @@ from vestry.runtime import (
     AssistantMessageEvent,
     AssistantMessageStartedEvent,
     ChatRunEventStore,
+    ContextCompactionEvent,
     ContextWindowUsageEvent,
     EvidenceFrontierUpdatedEvent,
     FinancialMissionUpdatedEvent,
@@ -745,7 +746,6 @@ class _TurnActivityPublisher:
             "assembling_context",
             "preparing_verification",
             "starting_analysis",
-            "context_compaction",
             "web_search",
         ],
         status: Literal["started", "completed", "failed"],
@@ -780,26 +780,18 @@ class _TurnActivityPublisher:
             key=window_id,
             started_at=self._compaction_started_at,
         )
-        self.work(
-            "context_compaction",
-            status,
+        if status == "completed":
+            self.context_window_usage(
+                metadata["input_tokens_after"],
+                provider_model=metadata["provider_model"],
+                source="compaction",
+            )
+        self._context.emitter.emit(
+            ContextCompactionEvent,
+            node="agent",
+            item_id=self._turn_context.context_compaction_item_id(window_id),
+            status=status,
             duration_ms=duration_ms,
-            metadata={"window_id": window_id, **dict(metadata)},
-            instance_id=window_id,
-        )
-        input_tokens_after = metadata.get("input_tokens_after")
-        if status != "completed" or not isinstance(input_tokens_after, int):
-            return
-        raw_provider_model = metadata.get("provider_model")
-        provider_model = (
-            raw_provider_model
-            if isinstance(raw_provider_model, str) and raw_provider_model.strip()
-            else self._context.provider.model
-        )
-        self.context_window_usage(
-            input_tokens_after,
-            provider_model=provider_model,
-            source="compaction",
         )
 
     def web_search(self, event: RuntimeWebSearchActivity) -> None:
@@ -1599,11 +1591,9 @@ class _CompactionAttempt:
     def __init__(
         self,
         *,
-        input_tokens_before: int,
         publisher: CompactionActivityPublisher | None,
     ) -> None:
         self.window_id = f"cw_{uuid.uuid4().hex}"
-        self._input_tokens_before = input_tokens_before
         self._publisher = publisher
         self._activity_started = False
 
@@ -1618,19 +1608,10 @@ class _CompactionAttempt:
         if self._activity_started and self._publisher is not None:
             self._publisher("failed", self.window_id, {})
 
-    def _started(self, projection: CompactionInputProjection) -> None:
+    def _started(self, _projection: CompactionInputProjection) -> None:
         self._activity_started = True
         if self._publisher is not None:
-            self._publisher(
-                "started",
-                self.window_id,
-                {
-                    "input_tokens": self._input_tokens_before,
-                    "compaction_request_tokens": (
-                        projection.input_budget.estimated_tokens
-                    ),
-                },
-            )
+            self._publisher("started", self.window_id, {})
 
 
 def _frontier_canonical_initial_context(
@@ -1683,7 +1664,7 @@ class _TranscriptCompactionPlan:
     summarization_prefix: list[dict[str, Any]]
     provider_input: list[dict[str, Any]]
     compactable_history: list[dict[str, Any]]
-    fixed_prefill_tokens: int
+    prefill_input_tokens: int
     input_budget: ContextBudget
 
 
@@ -1715,7 +1696,13 @@ def _transcript_compaction_plan(
         # Known claim limits travel with the claims they constrain. Keeping them
         # outside this summary created an immortal, ever-growing second history.
         compactable_history=provider_input[history_start:-1],
-        fixed_prefill_tokens=fixed_prefill_tokens,
+        # The installed window can still be compacted at the hard limit.
+        # Only history accumulated since that boundary counts toward the soft limit.
+        prefill_input_tokens=fixed_prefill_tokens + sum(
+            component.estimated_tokens
+            for component in snapshot.budget.components
+            if component.name == "compacted_history"
+        ),
         input_budget=input_budget,
     )
 
@@ -2306,16 +2293,14 @@ class _DurableFrontierSession:
                 lease_id=self.lease_id,
                 context_checkpoint=state.compaction_checkpoint,
             )
+            if not saved:
+                raise DurableIntentLeaseLost(
+                    "Durable intent checkpoint lease was lost before commit"
+                )
         except Exception:
             if capsule is not None:
                 publish_compaction_activity("failed", capsule.window_id, {})
             raise
-        if not saved:
-            if capsule is not None:
-                publish_compaction_activity("failed", capsule.window_id, {})
-            raise DurableIntentLeaseLost(
-                "Durable intent checkpoint lease was lost before commit"
-            )
         if capsule is not None:
             publish_compaction_activity(
                 "completed",
@@ -3678,10 +3663,7 @@ class AgentTurnExecutor:
         )
         if publish_estimate is not None and state.active_context_tokens is None:
             publish_estimate(input_budget.estimated_tokens)
-        attempt = _CompactionAttempt(
-            input_tokens_before=input_budget.estimated_tokens,
-            publisher=publish_compaction_activity,
-        )
+        attempt = _CompactionAttempt(publisher=publish_compaction_activity)
 
         async def compact(
             on_started: Callable[[CompactionInputProjection], None],
@@ -3860,7 +3842,7 @@ class AgentTurnExecutor:
         if not rejected and not ContextCompactor.needs_compaction(
             policy,
             plan.input_budget.estimated_tokens,
-            prefill_input_tokens=plan.fixed_prefill_tokens,
+            prefill_input_tokens=plan.prefill_input_tokens,
             token_limit_scope=AutoCompactTokenLimitScope.BODY_AFTER_PREFIX,
         ):
             return transcript_store, plan.provider_input
@@ -3884,10 +3866,7 @@ class AgentTurnExecutor:
                 usage_scenario="context_compaction",
             ),
         )
-        attempt = _CompactionAttempt(
-            input_tokens_before=plan.input_budget.estimated_tokens,
-            publisher=publish_compaction_activity,
-        )
+        attempt = _CompactionAttempt(publisher=publish_compaction_activity)
 
         async def compact(
             on_started: Callable[[CompactionInputProjection], None],
@@ -3897,7 +3876,7 @@ class AgentTurnExecutor:
                 provider_input=plan.provider_input,
                 input_budget=plan.input_budget,
                 compaction_required=True,
-                prefill_input_tokens=plan.fixed_prefill_tokens,
+                prefill_input_tokens=plan.prefill_input_tokens,
                 token_limit_scope=AutoCompactTokenLimitScope.BODY_AFTER_PREFIX,
                 run_id=context.request.run_id,
                 on_compaction_started=on_started,

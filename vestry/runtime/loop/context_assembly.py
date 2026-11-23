@@ -453,13 +453,18 @@ class ContextAssembler:
             component_labels.append("evidence")
         provider_input.extend(dict(item) for item in self._developer_context)
         component_labels.extend(["memory"] * len(self._developer_context))
-        history, history_labels = _safe_provider_history(
-            self._history_messages(),
-            include_web_search_calls=self._include_web_search_calls,
-            preserve_native_items=self._provider in {"openai", "chatgpt", "deepseek"},
-        )
-        provider_input.extend(history)
-        component_labels.extend(history_labels)
+        retained, subsequent = self._history_window()
+        for messages, from_checkpoint in ((retained, True), (subsequent, False)):
+            history, labels = _safe_provider_history(
+                messages,
+                include_web_search_calls=self._include_web_search_calls,
+                preserve_native_items=self._provider
+                in {"openai", "chatgpt", "deepseek"},
+            )
+            provider_input.extend(history)
+            component_labels.extend(
+                ["compacted_history"] * len(history) if from_checkpoint else labels
+            )
         verification_context = getattr(
             self._store, "verification_context_for_replay", None
         )
@@ -478,17 +483,15 @@ class ContextAssembler:
             component_labels=component_labels,
         )
 
-    def _history_messages(self) -> list[dict[str, Any]]:
+    def _history_window(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         if isinstance(self._store, CanonicalChatTranscriptStore):
-            if self._attribution_snapshot is not None:
-                return self._store.history_messages_for_attribution(
-                    self._attribution_snapshot, provider=self._provider
-                )
-            return self._store.history_messages(provider=self._provider)
+            return self._store.provider_history_window(
+                self._attribution_snapshot, provider=self._provider
+            )
         project = getattr(self._store, "history_messages_for_attribution", None)
         if self._attribution_snapshot is not None and callable(project):
-            return project(self._attribution_snapshot)
-        return [dict(message) for message in self._store.history_messages()]
+            return [], project(self._attribution_snapshot)
+        return [], self._store.history_messages()
 
 
 @dataclass(frozen=True, slots=True)
@@ -842,6 +845,16 @@ def _latest_context_checkpoint(
     return None
 
 
+@dataclass(frozen=True, slots=True)
+class _RolloutWindow:
+    retained: list[ModelRolloutItem]
+    subsequent: list[ModelRolloutItem]
+
+    def __iter__(self):
+        yield from self.retained
+        yield from self.subsequent
+
+
 def _rollout_response_items(
     records: Sequence[Any],
     *,
@@ -849,7 +862,7 @@ def _rollout_response_items(
     assume_alias_frontiers: bool = False,
     rebind_references: bool = False,
     completed_outputs: dict[str, RunOutput | None] | None = None,
-) -> list[ModelRolloutItem]:
+) -> _RolloutWindow:
     """Reverse-scan the newest checkpoint, then project its committed suffix."""
 
     frontier_run_ids = {
@@ -925,7 +938,7 @@ def _rollout_response_items(
             suffix.extend(run.items)
         else:
             suffix.extend(_message_envelope(run.items))
-    return [*base, *suffix]
+    return _RolloutWindow(base, suffix)
 
 
 _EVIDENCE_ALIAS_RE = re.compile(r"\be_[a-f0-9]{20}\b")
@@ -1309,14 +1322,8 @@ class CanonicalChatTranscriptStore:
         return None
 
     def history_messages(self, *, provider: str | None = None) -> list[dict[str, Any]]:
-        return provider_input_from_response_items(
-            _rollout_response_items(
-                self.records,
-                policy=self.replay_policy,
-                completed_outputs=self._completed_outputs,
-            ),
-            provider=provider,
-        )
+        retained, subsequent = self.provider_history_window(None, provider=provider)
+        return retained + subsequent
 
     def verification_context_for_replay(self) -> list[dict[str, Any]]:
         """Keep verification state outside both durable and replayed answers."""
@@ -1371,11 +1378,30 @@ class CanonicalChatTranscriptStore:
     def history_messages_for_attribution(
         self, snapshot: AttributionRunSnapshot, *, provider: str | None = None
     ) -> list[dict[str, Any]]:
+        retained, subsequent = self.provider_history_window(snapshot, provider=provider)
+        return retained + subsequent
+
+    def provider_history_window(
+        self, snapshot: AttributionRunSnapshot | None, *, provider: str | None = None
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Restore bindings from canonical documents and rebind historical tools.
 
         Persisted answers stay human-readable. Only this provider projection
         renders references, always through immutable evidence IDs.
         """
+        window = _rollout_response_items(
+            self.records,
+            policy=self.replay_policy,
+            rebind_references=snapshot is not None,
+            completed_outputs=self._completed_outputs,
+        )
+        if snapshot is None:
+            return (
+                provider_input_from_response_items(window.retained, provider=provider),
+                provider_input_from_response_items(
+                    window.subsequent, provider=provider
+                ),
+            )
         current = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
         frontiers = self._frontiers
         reference_maps = {
@@ -1405,12 +1431,7 @@ class CanonicalChatTranscriptStore:
                 changes.update(native_provider=None, provider_item=None)
             return item.model_copy(update=changes)
 
-        for item in _rollout_response_items(
-            self.records,
-            policy=self.replay_policy,
-            rebind_references=True,
-            completed_outputs=self._completed_outputs,
-        ):
+        for item in window:
             if (
                 isinstance(item, ModelResponseItem)
                 and item.role == "assistant"
@@ -1490,16 +1511,23 @@ class CanonicalChatTranscriptStore:
                     ),
                 )
             projected.append(item)
-        return provider_input_from_response_items(
-            (
-                item
-                for item in projected
-                if not (
-                    isinstance(item, ModelReasoningItem)
-                    and (item.run_id, item.response_id) in changed_responses
-                )
-            ),
-            provider=provider,
+
+        def provider_items(items):
+            return provider_input_from_response_items(
+                (
+                    item
+                    for item in items
+                    if not (
+                        isinstance(item, ModelReasoningItem)
+                        and (item.run_id, item.response_id) in changed_responses
+                    )
+                ),
+                provider=provider,
+            )
+
+        boundary = len(window.retained)
+        return provider_items(projected[:boundary]), provider_items(
+            projected[boundary:]
         )
 
     def context_window_exceeded(self, *, provider: str, model: str) -> bool:

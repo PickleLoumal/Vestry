@@ -140,6 +140,175 @@ def final_commit(case):
     }
 
 
+@pytest.mark.parametrize(
+    ("next_soft_limit", "next_window"),
+    [(20, 120_000), (80_000, 800)],
+    ids=["new-history-reaches-soft-limit", "total-reaches-hard-limit"],
+)
+async def test_followups_reuse_committed_compaction_in_the_same_thread(
+    case, next_soft_limit, next_window
+):
+    from tests.test_synthesis_context_compaction import _context, _empty_snapshot
+    from vestry.runtime.chat_protocol import ChatProtocolProjector
+    from vestry.runtime.durable_intent import DurableIntentCheckpointStore
+    from vestry.runtime.loop.compaction import SUMMARY_PREFIX
+    from vestry.runtime.loop.context_assembly import CanonicalChatTranscriptStore
+    from vestry.runtime.loop.execution import AgentTurnExecutor
+    from vestry.runtime.transcript_items import ContextCheckpointItem
+
+    control = case.control
+    scope = {"user_id": "owner", "thread_id": "thread"}
+    model = {"provider": "xai", "model": "grok-test"}
+    projector = ChatProtocolProjector(control)
+    store = ChatRunEventStore(memory=case.memory)
+    summary = response_item_from_message(
+        role="user",
+        content=SUMMARY_PREFIX + "\n" + "Retained summary. " * 200,
+        run_id=case.run_id,
+    )
+    checkpoint = ContextCheckpointItem(
+        message=summary.content,
+        replacement_history=[summary],
+        original_item_count=50,
+        reason="token_budget",
+        trigger="auto",
+        created_for_run_id=case.run_id,
+    )
+    await control.append_context_window_exceeded(**scope, turn_id=case.run_id, **model)
+    for _ in range(2):
+        await store.append_context_checkpoint(
+            user_id="owner",
+            session_id="thread",
+            run_id=case.run_id,
+            checkpoint=checkpoint,
+        )
+    service = AgentTurnExecutor(
+        tool_registry=_empty_snapshot(),
+        memory_service=case.memory,
+        system_prompt_builder=lambda **_: "System",
+    )
+
+    async def prepare(transcript, query, *, soft_limit=600, window=120_000):
+        context = _context(
+            context_window=window,
+            auto_compact_token_limit=soft_limit,
+            query=query,
+            run_id=case.run_id,
+            session_id="thread",
+            actor="owner",
+        )
+        prepared, model_input = await service._prepare_transcript_input(
+            context=context,
+            transcript_store=transcript,
+            session_id="thread",
+            system_prompt="System",
+            attribution_snapshot=AttributionRunSnapshot(
+                run_id=case.run_id, session_id="thread"
+            ),
+            tool_snapshot_id=_empty_snapshot().snapshot_id,
+        )
+        return prepared, model_input, context.provider.client.requests
+
+    query = "Test final publication"
+    for i in range(3):
+        commit = final_commit(case)
+        commit["items"].insert(
+            0,
+            response_item_from_message(
+                role="user",
+                content=query,
+                run_id=case.run_id,
+            ),
+        )
+        records = await control.commit_terminal(**commit)
+        await projector.project_batch(records, **scope)
+        await DurableIntentCheckpointStore(memory=case.memory).complete(
+            user_id="owner",
+            session_id="thread",
+            run_id=case.run_id,
+            lease_id=case.lease_id,
+        )
+        case.run_id = "followup-" + uuid4().hex
+        case.lease_id = str(uuid4())
+        query = f"Next question {i}"
+        await control.admit_start(
+            checkpoint=IntentFrontierCheckpoint(
+                phase="admitted",
+                run_id=case.run_id,
+                session_id="thread",
+                user_id="owner",
+                actor="owner",
+                query=query,
+                provider=model["provider"],
+                provider_model=model["model"],
+                runtime_metadata={},
+                frontier_index=0,
+            ),
+            lease_id=case.lease_id,
+            kind="regular",
+            client_user_message_id=None,
+            input_items=({"type": "text", "text": query},),
+        )
+        transcript = await CanonicalChatTranscriptStore.from_turn_control(
+            control,
+            "thread",
+            user_id="owner",
+            exclude_run_id=case.run_id,
+        )
+        assert transcript.latest_context_checkpoint() == checkpoint
+        assert not transcript.context_window_exceeded(**model)
+        messages = [item.get("content") for item in transcript.history_messages()]
+        assert messages.count(summary.content) == 1
+        assert messages.count("Verified answer") == i + 1
+
+        prepared, model_input, requests = await prepare(transcript, query)
+        assert prepared is transcript
+        assert not requests
+        assert model_input[-1]["content"] == query
+        assert sum(item.get("content") == summary.content for item in model_input) == 1
+
+    renewed, _, requests = await prepare(
+        transcript, query, soft_limit=next_soft_limit, window=next_window
+    )
+    assert len(requests) == 1
+    updated = renewed.latest_context_checkpoint()
+    assert updated.created_for_run_id == case.run_id
+    assert updated.capsule.input_tokens_after < next_window
+
+
+async def test_rejected_checkpoint_projection_rolls_back_the_journal(case):
+    from vestry.runtime.transcript_items import ContextCheckpointItem
+
+    store = ChatRunEventStore(memory=case.memory)
+    missing_run = "unadmitted-" + uuid4().hex
+    checkpoint = ContextCheckpointItem(
+        message="Summary",
+        replacement_history=[
+            response_item_from_message(role="user", content="Summary")
+        ],
+        original_item_count=1,
+        reason="token_budget",
+        trigger="auto",
+        created_for_run_id=missing_run,
+    )
+    with pytest.raises(ChatTurnControlError, match="turn does not exist"):
+        await store.append_context_checkpoint(
+            user_id="owner",
+            session_id="thread",
+            run_id=missing_run,
+            checkpoint=checkpoint,
+        )
+    async with case.pool.acquire() as conn:
+        assert not await conn.fetchval(
+            "SELECT EXISTS(SELECT 1 FROM chat_run_events WHERE run_id = $1)",
+            missing_run,
+        )
+        assert not await conn.fetchval(
+            "SELECT EXISTS(SELECT 1 FROM chat_protocol_records WHERE turn_id = $1)",
+            missing_run,
+        )
+
+
 async def test_recovery_reads_only_the_requested_turn_and_permission(case):
     store = ChatRunEventStore(memory=case.memory)
     scope = {"user_id": "owner", "session_id": "thread", "run_id": case.run_id}

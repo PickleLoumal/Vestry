@@ -779,6 +779,175 @@ async def _append_context_window_exceeded(
     )
 
 
+async def append_protocol_records_on_connection(
+    conn,
+    *,
+    user_id: str,
+    thread_id: str,
+    turn_id: str,
+    records: Sequence[ChatProtocolRecordWrite],
+) -> tuple[ChatProtocolRecord, ...]:
+    """Allocate thread sequences inside the transaction that owns the records."""
+    if not records:
+        return ()
+    source_ids = _validate_protocol_record_writes(records)
+    await conn.execute(
+        """
+        INSERT INTO chat_protocol_thread_state (
+            user_id, thread_id, next_sequence
+        )
+        SELECT $1, $2, COALESCE(MAX(sequence) + 1, 1)
+        FROM chat_protocol_records
+        WHERE user_id = $1 AND thread_id = $2
+        ON CONFLICT (user_id, thread_id) DO NOTHING
+        """,
+        user_id,
+        thread_id,
+    )
+    next_sequence = int(
+        await conn.fetchval(
+            """
+            SELECT next_sequence
+            FROM chat_protocol_thread_state
+            WHERE user_id = $1 AND thread_id = $2
+            FOR UPDATE
+            """,
+            user_id,
+            thread_id,
+        )
+    )
+    # Revert reserves its cursor under the same sequence lock. Check
+    # visibility after acquiring it so a late projector cannot publish
+    # an event for a discarded turn into the current subscription.
+    visible = await conn.fetchval(
+        """SELECT reverted_at_sequence IS NULL FROM chat_turns
+           WHERE user_id=$1 AND session_id=$2 AND turn_id=$3""",
+        user_id,
+        thread_id,
+        turn_id,
+    )
+    if visible is None:
+        raise ChatTurnControlError(
+            "TURN_NOT_FOUND",
+            "protocol record turn does not exist",
+            data={"turnId": turn_id},
+        )
+    if not visible:
+        return ()
+    existing_rows = await conn.fetch(
+        """
+        SELECT record.*
+        FROM chat_protocol_records AS record
+        JOIN UNNEST($3::text[], $4::bigint[])
+            AS source(source_key, source_sequence)
+          ON source.source_key = record.source_key
+         AND source.source_sequence = record.source_sequence
+        WHERE record.user_id = $1 AND record.thread_id = $2
+        """,
+        user_id,
+        thread_id,
+        [source_key for source_key, _ in source_ids],
+        [source_sequence for _, source_sequence in source_ids],
+    )
+    existing = {
+        (record.source_key, record.source_sequence): record
+        for record in (_protocol_record_from_row(row) for row in existing_rows)
+    }
+    allocated: dict[tuple[str, int], ChatProtocolRecord] = dict(existing)
+    new_rows: list[tuple[Any, ...]] = []
+    for expected in records:
+        source_id = (expected.source_key, expected.source_sequence)
+        stored = existing.get(source_id)
+        if stored is not None and (
+            stored.turn_id != turn_id
+            or stored.record_kind != expected.record_kind
+            or stored.payload != expected.payload
+            or stored.context_only != expected.context_only
+        ):
+            raise ChatTurnControlError(
+                "PROTOCOL_RECORD_CONFLICT",
+                "protocol record source already owns different content",
+                data={
+                    "turnId": turn_id,
+                    "sourceKey": expected.source_key,
+                    "sourceSequence": expected.source_sequence,
+                },
+            )
+        if stored is not None:
+            continue
+        sequence = next_sequence + len(new_rows)
+        new_rows.append(
+            (
+                user_id,
+                thread_id,
+                turn_id,
+                sequence,
+                expected.source_key,
+                expected.source_sequence,
+                expected.record_kind,
+                json.dumps(
+                    expected.payload,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ),
+                expected.context_only,
+                expected.created_at,
+            )
+        )
+    if new_rows:
+        rows = await conn.fetch(
+            """
+            INSERT INTO chat_protocol_records (
+                user_id, thread_id, turn_id, sequence,
+                source_key, source_sequence, record_kind,
+                payload, context_only, created_at
+            )
+            SELECT batch.user_id, batch.thread_id, batch.turn_id,
+                   batch.sequence, batch.source_key,
+                   batch.source_sequence, batch.record_kind,
+                   batch.payload::jsonb, batch.context_only,
+                   COALESCE(batch.created_at, NOW())
+            FROM UNNEST(
+                $1::text[], $2::text[], $3::text[], $4::bigint[],
+                $5::text[], $6::bigint[], $7::text[], $8::text[],
+                $9::boolean[], $10::timestamptz[]
+            ) AS batch(
+                user_id, thread_id, turn_id, sequence,
+                source_key, source_sequence, record_kind,
+                payload, context_only, created_at
+            )
+            RETURNING *
+            """,
+            *([list(column) for column in zip(*new_rows, strict=True)]),
+        )
+        for row in rows:
+            record = _protocol_record_from_row(row)
+            allocated[(record.source_key, record.source_sequence)] = record
+        await conn.execute(
+            """
+            UPDATE chat_protocol_thread_state
+            SET next_sequence = $3, updated_at = NOW()
+            WHERE user_id = $1 AND thread_id = $2
+            """,
+            user_id,
+            thread_id,
+            next_sequence + len(new_rows),
+        )
+        if any(row[6] == "turn_completed" for row in new_rows):
+            from vestry.runtime.chat_history_projection import (
+                materialize_turn_history,
+            )
+
+            await materialize_turn_history(conn, user_id, thread_id, turn_id)
+    return tuple(
+        sorted(
+            (allocated[source_id] for source_id in source_ids),
+            key=lambda record: record.sequence,
+        )
+    )
+
+
 class PostgresChatTurnControl:
     """Postgres adapter for the Chat turn-control Interface."""
 
@@ -1261,163 +1430,14 @@ class PostgresChatTurnControl:
     ) -> tuple[ChatProtocolRecord, ...]:
         if not records:
             return ()
-        source_ids = _validate_protocol_record_writes(records)
         async with self._memory._connection() as conn, conn.transaction():
-            await conn.execute(
-                """
-                INSERT INTO chat_protocol_thread_state (
-                    user_id, thread_id, next_sequence
-                )
-                SELECT $1, $2, COALESCE(MAX(sequence) + 1, 1)
-                FROM chat_protocol_records
-                WHERE user_id = $1 AND thread_id = $2
-                ON CONFLICT (user_id, thread_id) DO NOTHING
-                """,
-                user_id,
-                thread_id,
+            return await append_protocol_records_on_connection(
+                conn,
+                user_id=user_id,
+                thread_id=thread_id,
+                turn_id=turn_id,
+                records=records,
             )
-            next_sequence = int(
-                await conn.fetchval(
-                    """
-                    SELECT next_sequence
-                    FROM chat_protocol_thread_state
-                    WHERE user_id = $1 AND thread_id = $2
-                    FOR UPDATE
-                    """,
-                    user_id,
-                    thread_id,
-                )
-            )
-            # Revert reserves its cursor under the same sequence lock. Check
-            # visibility after acquiring it so a late projector cannot publish
-            # an event for a discarded turn into the current subscription.
-            visible = await conn.fetchval(
-                """SELECT reverted_at_sequence IS NULL FROM chat_turns
-                   WHERE user_id=$1 AND session_id=$2 AND turn_id=$3""",
-                user_id,
-                thread_id,
-                turn_id,
-            )
-            if visible is None:
-                raise ChatTurnControlError(
-                    "TURN_NOT_FOUND",
-                    "protocol record turn does not exist",
-                    data={"turnId": turn_id},
-                )
-            if not visible:
-                return ()
-            existing_rows = await conn.fetch(
-                """
-                SELECT record.*
-                FROM chat_protocol_records AS record
-                JOIN UNNEST($3::text[], $4::bigint[])
-                    AS source(source_key, source_sequence)
-                  ON source.source_key = record.source_key
-                 AND source.source_sequence = record.source_sequence
-                WHERE record.user_id = $1 AND record.thread_id = $2
-                """,
-                user_id,
-                thread_id,
-                [source_key for source_key, _ in source_ids],
-                [source_sequence for _, source_sequence in source_ids],
-            )
-            existing = {
-                (record.source_key, record.source_sequence): record
-                for record in (_protocol_record_from_row(row) for row in existing_rows)
-            }
-            allocated: dict[tuple[str, int], ChatProtocolRecord] = dict(existing)
-            new_rows: list[tuple[Any, ...]] = []
-            for expected in records:
-                source_id = (expected.source_key, expected.source_sequence)
-                stored = existing.get(source_id)
-                if stored is not None and (
-                    stored.turn_id != turn_id
-                    or stored.record_kind != expected.record_kind
-                    or stored.payload != expected.payload
-                    or stored.context_only != expected.context_only
-                ):
-                    raise ChatTurnControlError(
-                        "PROTOCOL_RECORD_CONFLICT",
-                        "protocol record source already owns different content",
-                        data={
-                            "turnId": turn_id,
-                            "sourceKey": expected.source_key,
-                            "sourceSequence": expected.source_sequence,
-                        },
-                    )
-                if stored is not None:
-                    continue
-                sequence = next_sequence + len(new_rows)
-                new_rows.append(
-                    (
-                        user_id,
-                        thread_id,
-                        turn_id,
-                        sequence,
-                        expected.source_key,
-                        expected.source_sequence,
-                        expected.record_kind,
-                        json.dumps(
-                            expected.payload,
-                            ensure_ascii=False,
-                            sort_keys=True,
-                            separators=(",", ":"),
-                        ),
-                        expected.context_only,
-                        expected.created_at,
-                    )
-                )
-            if new_rows:
-                rows = await conn.fetch(
-                    """
-                    INSERT INTO chat_protocol_records (
-                        user_id, thread_id, turn_id, sequence,
-                        source_key, source_sequence, record_kind,
-                        payload, context_only, created_at
-                    )
-                    SELECT batch.user_id, batch.thread_id, batch.turn_id,
-                           batch.sequence, batch.source_key,
-                           batch.source_sequence, batch.record_kind,
-                           batch.payload::jsonb, batch.context_only,
-                           COALESCE(batch.created_at, NOW())
-                    FROM UNNEST(
-                        $1::text[], $2::text[], $3::text[], $4::bigint[],
-                        $5::text[], $6::bigint[], $7::text[], $8::text[],
-                        $9::boolean[], $10::timestamptz[]
-                    ) AS batch(
-                        user_id, thread_id, turn_id, sequence,
-                        source_key, source_sequence, record_kind,
-                        payload, context_only, created_at
-                    )
-                    RETURNING *
-                    """,
-                    *([list(column) for column in zip(*new_rows, strict=True)]),
-                )
-                for row in rows:
-                    record = _protocol_record_from_row(row)
-                    allocated[(record.source_key, record.source_sequence)] = record
-                await conn.execute(
-                    """
-                    UPDATE chat_protocol_thread_state
-                    SET next_sequence = $3, updated_at = NOW()
-                    WHERE user_id = $1 AND thread_id = $2
-                    """,
-                    user_id,
-                    thread_id,
-                    next_sequence + len(new_rows),
-                )
-                if any(row[6] == "turn_completed" for row in new_rows):
-                    from vestry.runtime.chat_history_projection import (
-                        materialize_turn_history,
-                    )
-
-                    await materialize_turn_history(conn, user_id, thread_id, turn_id)
-        return tuple(
-            sorted(
-                (allocated[source_id] for source_id in source_ids),
-                key=lambda record: record.sequence,
-            )
-        )
 
     async def replay_snapshot(
         self,
