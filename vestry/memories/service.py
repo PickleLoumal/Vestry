@@ -642,7 +642,7 @@ class Memories:
         return self._organizations.get(user_id)
 
     def start_organization(self, user_id: str) -> asyncio.Task[wiki.WikiOrganization]:
-        """Own one explicit organization task shared by chat and settings."""
+        """Own the explicit settings organization task for this user."""
         key = (user_id, "knowledge-organization")
         if key in self._tasks and not self._tasks[key].done():
             return self._tasks[key]
