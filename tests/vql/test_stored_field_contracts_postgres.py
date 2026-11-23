@@ -191,9 +191,16 @@ async def test_all_stored_fields_keep_one_source_and_exact_values(
                     for shape in [relation.columns[field]]
                     if key in shape
                 }
-                expected = intrinsic | {field} | coordinates
-                for record in result["sources"][0]["data"][root]:
+                category_identity = domain == "category" and field == "category_id"
+                stored_field = "id" if category_identity else field
+                expected = intrinsic | {stored_field} | coordinates
+                captured = result["sources"][0]["data"][root]
+                for record in captured:
                     assert leaf_fields(record) == expected, (domain, field, record)
+                if category_identity:
+                    assert {row["category_id"] for row in rows} == {
+                        record["id"] for record in captured
+                    }
                 assert_proof(result, "chosen")
             captured = result["sources"][0]["data"][root]
             selected_id = captured[0]["id"]

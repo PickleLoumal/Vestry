@@ -13,6 +13,7 @@ class DatabaseReader:
     relation: object = None
     native_fields: frozenset[str] = frozenset()
     fixed_fields: frozenset[str] = frozenset()
+    limit_keys: tuple[str, ...] = ()
     column_paths: dict[str, str] = field(default_factory=dict)
 
     def projected_fields(self, fields):
@@ -39,8 +40,12 @@ class DatabaseReader:
             else "function"
         )
 
-    async def __call__(self, parameters, *, where=(), fields=None):
-        selection = DatabaseSelection(tuple(where), self.fields) if where else None
+    async def __call__(self, parameters, *, where=(), fields=None, limit=None):
+        selection = (
+            DatabaseSelection(tuple(where), self.fields, limit, self.limit_keys)
+            if where or limit is not None
+            else None
+        )
         if self.source_kind(parameters, fields) == "relation":
             result = await self.relation(
                 parameters,

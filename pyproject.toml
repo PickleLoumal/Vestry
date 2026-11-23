@@ -216,7 +216,7 @@ line-ending = "auto"
 "vestry/orchestrator/tools/*.py" = ["E501"]
 # Generated field descriptions preserve the canonical schema text.
 "vestry/vql/sdk/ledger_client/program.py" = ["E501"]
-"vestry/vql/sdk/ledger_client/write.py" = ["E501"]
+"vestry/vql/sdk/ledger_client/commands.py" = ["E501"]
 # Alembic migrations: table definitions are intentionally wide.
 "alembic/**/*.py" = ["E501"]
 

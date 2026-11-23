@@ -155,7 +155,7 @@ def test_regenerated_contracts_import_the_public_source_reference(tmp_path):
     from scripts.generate_vql_client import generate
 
     generate(tmp_path)
-    for filename in ("program.py", "write.py"):
+    for filename in ("program.py", "commands.py"):
         source = tmp_path / filename
         namespace = {"__package__": ledger_client.__name__}
         exec(compile(source.read_text(), str(source), "exec"), namespace)
@@ -406,6 +406,14 @@ def test_compact_schema_preserves_business_title_values_and_validation():
 def test_sdk_exposes_its_installed_plan_and_result_types_on_demand():
     from inspect import getsource
 
+    from vestry.vql.sdk.ledger_client import commands
+
+    assert callable(ledger_client.write)
+    assert commands.Write is ledger_client.Write
+    assert (
+        signature(ledger_client.write).parameters["command"].annotation
+        is commands.WriteRequest
+    )
     assert "where:" in getsource(ledger_client.View)
     assert "queries:" in getsource(ledger_client.Program)
     assert (

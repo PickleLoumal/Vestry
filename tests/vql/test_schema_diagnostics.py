@@ -313,6 +313,8 @@ async def test_coding_errors_preserve_the_exact_authored_location(program, locat
     with pytest.raises(ToolInputRepairError) as raised:
         await prepare_vql(program, None, engine=service)
     assert location in str(raised.value)
+    if location.endswith("direction"):
+        assert "accepted fields: field, descending" in str(raised.value)
 
 
 @pytest.mark.asyncio
@@ -539,3 +541,37 @@ async def test_category_id_diagnostics_identify_the_exact_output_scope(
     assert f"Unknown VQL field 'category_id' in {scope}; available:" in error["msg"]
     if operator:
         assert error["msg"].endswith("available: n")
+
+
+@pytest.mark.parametrize(
+    ("program", "hint"),
+    [
+        (
+            {
+                "queries": [
+                    {
+                        "id": "accounts",
+                        "source": "account.default",
+                        "view": {"name": "a"},
+                    }
+                ]
+            },
+            "accepted fields: name, domain, view, all_rows, parameters",
+        ),
+        (
+            {
+                "queries": [{"name": "recent", "domain": "transaction"}],
+                "views": [{"name": "recent", "source": "recent"}],
+            },
+            "repeated: recent",
+        ),
+    ],
+)
+async def test_invalid_envelope_or_reused_name_is_repairable_from_the_error(
+    program, hint
+):
+    from vestry.orchestrator.tool_contract import ToolInputRepairError
+    from vestry.orchestrator.vql_runtime import prepare_vql
+
+    with pytest.raises(ToolInputRepairError, match=hint):
+        await prepare_vql(program, None, engine=None)

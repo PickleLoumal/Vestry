@@ -81,6 +81,8 @@ class DatabaseSelection:
 
     predicates: tuple
     fields: dict
+    limit: int | None = None
+    limit_keys: tuple[str, ...] = ()
 
     def scope(self):
         return [predicate.model_dump(mode="json") for predicate in self.predicates]
@@ -90,13 +92,15 @@ class DatabaseSelection:
 
         relations = PostgresRelations()
         table = relations.bind("vql_source", statement)
-        return relations.statement(
-            filter_relation(
-                table,
-                self.predicates,
-                {f: self.fields[f](table) for p in self.predicates for f in p.fields},
-            )
+        selected = filter_relation(
+            table,
+            self.predicates,
+            {f: self.fields[f](table) for p in self.predicates for f in p.fields},
         )
+        if self.limit is not None:
+            # Select identical members for both valuation and the posted rows.
+            selected = selected.order_by(*self.limit_keys).limit(self.limit)
+        return relations.statement(selected)
 
     def apply(self, statement, model):
         import sqlglot
