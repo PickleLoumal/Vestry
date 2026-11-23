@@ -125,7 +125,16 @@ export type ChatUserInput =
   | ChatImageInput
   | ChatFileInput
 
+export type AnalysisOutcomes = Record<string, {
+  status: 'succeeded' | 'failed' | 'cancelled'
+  duration_ms: number | null
+  exit_code: number | null
+  error_code: string | null
+  error_message: string | null
+}>
+
 export interface ChatTurnWire {
+  analysisOutcomes?: AnalysisOutcomes
   id: string
   items: unknown[]
   itemsView: 'notLoaded' | 'summary' | 'full'
@@ -628,9 +637,13 @@ export class ChatWsClient {
         if (this.socket !== socket) return
         const message = this.parseMessage(raw.data)
         if (!message) return
-        // RPC correlation does not depend on transcript hydration. Canonical
-        // notifications retain their ordered publication queue below.
-        if (!message.method && (typeof message.id === 'string' || typeof message.id === 'number')) {
+        // The server acknowledges a subscription after its replay. Publish that
+        // prefix before declaring recovery. Interrupts and rejections stay immediate.
+        const subscriptionAck = message.id === subscribeRequestId && !message.error
+        if (
+          !message.method && !subscriptionAck &&
+          (typeof message.id === 'string' || typeof message.id === 'number')
+        ) {
           this.handleResponse(message)
           return
         }
