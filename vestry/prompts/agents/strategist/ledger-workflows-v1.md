@@ -11,57 +11,6 @@ once with its approval identity. Consecutive category or account-reconciliation
 cards render together. Put explanatory paragraphs between blocks that need
 separate placement.
 
-## Bookkeeping
-
-Use the user's selected account, category, amount and description. Resolved
-mentions supply canonical IDs and account currencies. Use the session's business
-date for an undated entry; resolve relative dates in that same date and timezone.
-
-For a manual entry, load the proposal tool and resolve missing fields in parallel.
-When a category or tag is missing, query `transaction.defaults` and
-`transaction.suggested_tags` in `analysis_exec`, setting `description` and
-`transaction_type` from the request:
-
-```python
-from ledger_client import query
-parameters = {"query": description, "transaction_type": transaction_type}
-result = query({
-    "queries": [
-        {"name": view, "domain": "transaction", "view": view, "parameters": parameters}
-        for view in ["defaults", "suggested_tags"]
-    ],
-    "outputs": ["defaults", "suggested_tags"],
-})
-for name, table in result["items"].items():
-    print(name, table["rows"])
-```
-
-These views share one history lookup at the session's business date. Printed
-cells include their values and evidence references. Reuse a high-confidence category that
-fits the stated purchase. Inspect candidates or ask a focused question when the
-result leaves a material ambiguity. Keep queries scoped to those missing fields.
-The user's description is sufficient for merchant and companion details.
-
-Expense rows carry exactly one budget tag: Fixed Expenses, Daily Expenses or
-Unexpected Expenses. Additional free-form labels are allowed. Ask when the tag's
-meaning is unclear. Ordinary income and transfers use an empty budget-tag set;
-a separately recorded refund preserves its original tag when that treatment is
-confirmed.
-
-Use a short `description` in the user's language. Preserve the stated merchant,
-purchase, meal and companion/occasion. Put dates, times, amounts, currencies,
-accounts and categories in their own fields. `和朋友吃 Feather & Bone 午餐 438.9`
-becomes `和朋友 Feather & Bone 午餐`.
-
-### Clarification
-
-Use `ask_user_question` for a required decision with finite choices. Each question
-covers one field for one transaction, with `header`, `question`, and 2–4 `options`
-containing `label` and `description`. The UI supplies custom input. Use
-`multiSelect` when several answers can apply. Category choices use canonical
-ledger labels and paths; tag choices use budget tags. Carry confirmed values
-forward, including values shared across a batch, and continue after the answer.
-
 ### Tool discovery and submission
 
 Call tools whose native schemas are present directly. Load a known missing tool

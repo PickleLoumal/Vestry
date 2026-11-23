@@ -90,6 +90,7 @@ def test_assembled_prompt_uses_one_identity_and_the_selected_transport(
     assert "`installment-plans`" not in prompt
     assert prompt.count(section) == 1
     assert prompt.count(identity) == 1
+    assert prompt.count(get_prompt("strategist/bookkeeping-v1")) == 1
     assert (proposal in prompt) is (not unlimited)
     assert (direct in prompt) is unlimited
 
