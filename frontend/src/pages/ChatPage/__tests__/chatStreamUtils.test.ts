@@ -23,7 +23,7 @@ import {
   runtimeEventToRunTimelineItems,
   scopedChatStorageKey,
   setStorageItem,
-  settleRunningRunTimelineTools,
+  finishTimelineTools,
   toolActivityStatus,
   toolPermissionFromRuntimeRequest,
   toolPermissionFromRuntimeResolved,
@@ -525,7 +525,7 @@ describe('runtime timeline projection', () => {
       },
     }
 
-    expect(settleRunningRunTimelineTools([running, complete], 'Stopped')).toMatchObject([
+    expect(finishTimelineTools([running, complete], { errorSummary: 'Stopped' })).toMatchObject([
       {
         callId: 'call-running',
         step: {
@@ -1058,8 +1058,13 @@ it('merges execution polls once and follows process status rather than RPC succe
   expect(items).toHaveLength(1)
   expect(items[0]).toMatchObject({callId:'exec',toolName:'analysis_exec',details:{arguments:{cmd:'python3 report.py'},output:{stdout:{text:'first\nlast\n'}}}})
   expect(toolActivityStatus(items[0] as Extract<RunTimelineItem,{kind:'tool'}>)).toBe('success')
-  const stopped = settleRunningRunTimelineTools([start], 'Run interrupted')
-  expect(toolActivityStatus(stopped[0] as Extract<RunTimelineItem,{kind:'tool'}>)).toBe('cancelled')
+  const stopped = finishTimelineTools([start], { errorSummary: 'Run interrupted' })
+  expect(stopped?.[0]).toMatchObject({details: {output: {status: 'unknown'}}})
+  expect(stopped?.[0]).toMatchObject({step: start.step})
+  const receipt = { status: 'succeeded' as const, exit_code: 0, duration_ms: 520, error_code: null, error_message: null }
+  const recovered = finishTimelineTools(stopped, { outcomes: { e1: receipt } })
+  expect(recovered?.[0]).toMatchObject({ details: { status: 'success', output: receipt } })
+  expect(finishTimelineTools(recovered, { errorSummary: 'Stopped' })?.[0]).toBe(recovered?.[0])
 })
 
 it('does not conflate separate executions or show discovery in replay', () => {

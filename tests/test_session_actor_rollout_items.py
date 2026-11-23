@@ -19,7 +19,7 @@ from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
     tool_pool_request_payload,
 )
-from vestry.runtime.chat_run_events import ChatRunEventRecord
+from vestry.runtime.chat_run_events import TERMINAL_RUNTIME_EVENTS, ChatRunEventRecord
 from vestry.runtime.chat_turn_control import (
     ChatProtocolRecordWrite,
     ChatTurnControlError,
@@ -430,24 +430,49 @@ class _FakeStore:
             events=[*preceding_events, terminal],
         )
 
+    async def next_event_sequence(self, *, run_id, user_id):
+        records = await self.list_events(run_id=run_id, user_id=user_id)
+        return max((row.seq for row in records), default=-1) + 1
+
+    async def terminal_event_name(self, *, run_id, user_id):
+        records = await self.list_events(
+            run_id=run_id, user_id=user_id, event_names=TERMINAL_RUNTIME_EVENTS
+        )
+        return records[-1].event["event"] if records else None
+
+    async def has_permission_resolution(self, *, run_id, session_id, user_id, call_id):
+        records = await self.list_events(
+            run_id=run_id,
+            session_id=session_id,
+            user_id=user_id,
+            event_names=("tool_permission_resolved",),
+        )
+        return any(row.event["call_id"] == call_id for row in records)
+
     async def list_events(
         self,
         *,
         run_id: str | None = None,
+        session_id: str | None = None,
+        event_names=None,
         **_kwargs: Any,
     ) -> list[ChatRunEventRecord]:
         records: list[ChatRunEventRecord] = []
         global_seq = 0
-        for stored_run_id, session_id, batch in self.batches:
-            if run_id is not None and stored_run_id != run_id:
-                continue
+        for stored_run_id, stored_session_id, batch in self.batches:
             for event in batch:
                 global_seq += 1
+                if (
+                    (run_id is not None and stored_run_id != run_id)
+                    or (session_id is not None and stored_session_id != session_id)
+                    or (event_names is not None and event.event not in event_names)
+                ):
+                    continue
                 records.append(
                     ChatRunEventRecord(
                         global_seq=global_seq,
                         run_id=stored_run_id,
-                        session_id=session_id,
+                        session_id=stored_session_id,
                         user_id="dev-token",
                         seq=int(event.sequence),
                         item_kind="emitted_event",
@@ -1517,7 +1542,8 @@ async def test_session_actor_persists_structured_only_turn_for_model_replay() ->
         if message.get("type") == "protocol_record":
             notifications.append(message["data"])
     tool_result_index = next(
-        index for index, notification in enumerate(notifications)
+        index
+        for index, notification in enumerate(notifications)
         if notification["method"] == "item/completed"
         and notification["params"].get("item", {}).get("type") == "dynamicToolCall"
     )
@@ -1525,7 +1551,8 @@ async def test_session_actor_persists_structured_only_turn_for_model_replay() ->
     assert tool_result["success"] is True
     assert tool_result["output"]["proposal_group"]["group_id"] == "grp-bookkeeping"
     answer_index = next(
-        index for index, notification in enumerate(notifications)
+        index
+        for index, notification in enumerate(notifications)
         if notification["method"] == "vestry/answer/document"
     )
     assert tool_result_index < answer_index
@@ -1943,17 +1970,8 @@ async def test_session_actor_builds_typed_rollout_before_verified_final() -> Non
     )
 
     items = actor._completed_response_items(
-        run_id="run-typed",
-        query="晚餐 128",
-        events=[
-            RunStartedEvent(
-                run_id="run-typed",
-                sequence=0,
-                input="晚餐 128",
-                thread_id="session-typed",
-            ),
-            completed,
-        ],
+        completed=completed,
+        provider_visible_query="晚餐 128",
     )
     store.response_items.extend(
         item.model_dump(mode="json", exclude_none=True) for item in items
@@ -3463,7 +3481,13 @@ async def test_interrupt_stops_yielded_analysis_before_terminal_without_write_ga
             await cancel_session(owner_id=owner_id, session_id=session_id)
 
         service.cancel_session = pause_cleanup
+        subscriber = actor.attach(actor="owner")
+        subscriber.register_interrupt(run_id, "stop")
         await actor._request_interrupt(run_id)
+        assert await asyncio.wait_for(subscriber.responses.get(), 1) == {
+            "id": "stop",
+            "result": {},
+        }
         await asyncio.wait_for(cleanup_started.wait(), 1)
         await actor._request_interrupt(run_id)
         assert task.cancelling() == 1
@@ -3479,8 +3503,10 @@ async def test_interrupt_stops_yielded_analysis_before_terminal_without_write_ga
                 yield_time_ms=1000,
             )
         )
-        assert next_result.status == "succeeded"
-        assert next_result.stdout.text == "preserved"
+        next_execution = service.executions[next_result.session_id]
+        await asyncio.wait_for(next_execution.done.wait(), 3)
+        assert next_execution.result.status == "succeeded"
+        assert next_execution.result.stdout.text == "preserved"
         assert not other_execution.done.is_set()
     finally:
         if task is not None and not task.done():
@@ -3782,20 +3808,34 @@ async def test_final_document_waits_for_its_terminal_seal(stop_mode):
     store = _FakeStore()
     coordinator = FinalCoordinator()
     actor = SessionActor(
-        "seal-session", owner_user_id="dev-token", coordinator=coordinator,
-        event_store=store, intent_checkpoint_store=ClaimedFence(),
+        "seal-session",
+        owner_user_id="dev-token",
+        coordinator=coordinator,
+        event_store=store,
+        intent_checkpoint_store=ClaimedFence(),
     )
     run_id = "seal-run"
-    task = asyncio.create_task(_run_admitted_turn(actor, TurnStartOp(
-        kind="turn/start", query="Check answer", actor="dev-token",
-        user_id="dev-token", provider="glm", provider_model="glm-5.2", run_id=run_id,
-    )))
+    task = asyncio.create_task(
+        _run_admitted_turn(
+            actor,
+            TurnStartOp(
+                kind="turn/start",
+                query="Check answer",
+                actor="dev-token",
+                user_id="dev-token",
+                provider="glm",
+                provider_model="glm-5.2",
+                run_id=run_id,
+            ),
+        )
+    )
     actor._active_turn = task
     try:
         await asyncio.wait_for(coordinator.final_consumed.wait(), 2)
         assert not any(
             isinstance(event, AnswerDocumentEvent)
-            for _, _, batch in store.batches for event in batch
+            for _, _, batch in store.batches
+            for event in batch
         )
         assert store.response_items == []
         actor._active_intent_lease_id = "lease"
@@ -3810,7 +3850,8 @@ async def test_final_document_waits_for_its_terminal_seal(stop_mode):
         events = [event for _, _, batch in store.batches for event in batch]
         if stop_mode == "complete":
             assert [event.event for event in store.batches[-1][2]] == [
-                "answer_document", "run_completed"
+                "answer_document",
+                "run_completed",
             ]
             assert store.response_items[-1]["phase"] == "final_answer"
             assert store.response_items[-1]["content"] == "六月预算先稳现金流。"
@@ -3844,23 +3885,37 @@ async def test_permission_final_is_deferred_until_atomic_seal(stop):
     store = _FakeStore()
     coordinator = FinalCoordinator()
     actor = SessionActor(
-        "seal-permission-session", owner_user_id="dev-token", coordinator=coordinator,
-        event_store=store, intent_checkpoint_store=_FakeContinuationIntentStore(),
+        "seal-permission-session",
+        owner_user_id="dev-token",
+        coordinator=coordinator,
+        event_store=store,
+        intent_checkpoint_store=_FakeContinuationIntentStore(),
     )
     await _admit_control_turn(actor, run_id=coordinator.run_id, query="Remember")
-    task = asyncio.create_task(actor._run_tool_permission_continuation(ToolPermissionOp(
-        kind="tool_permission", call_id="call-continue", approved=True,
-        actor="dev-token", user_id="dev-token",
-    )))
+    task = asyncio.create_task(
+        actor._run_tool_permission_continuation(
+            ToolPermissionOp(
+                kind="tool_permission",
+                call_id="call-continue",
+                approved=True,
+                actor="dev-token",
+                user_id="dev-token",
+            )
+        )
+    )
     actor._active_turn = task
     try:
         await asyncio.wait_for(coordinator.final_consumed.wait(), 2)
-        assert not any(isinstance(event, AnswerDocumentEvent)
-                       for _, _, batch in store.batches for event in batch)
+        assert not any(
+            isinstance(event, AnswerDocumentEvent)
+            for _, _, batch in store.batches
+            for event in batch
+        )
         if stop:
             await actor._turn_control.request_interrupt(
-                user_id="dev-token", thread_id=actor.session_id,
-                turn_id=coordinator.run_id
+                user_id="dev-token",
+                thread_id=actor.session_id,
+                turn_id=coordinator.run_id,
             )
         coordinator.release.set()
         await asyncio.gather(task, return_exceptions=True)
@@ -3870,7 +3925,8 @@ async def test_permission_final_is_deferred_until_atomic_seal(stop):
             assert not any(isinstance(event, AnswerDocumentEvent) for event in events)
         else:
             assert [event.event for event in store.batches[-1][2]] == [
-                "answer_document", "run_completed"
+                "answer_document",
+                "run_completed",
             ]
             assert store.response_items[-1]["phase"] == "final_answer"
     finally:
@@ -3918,14 +3974,27 @@ async def test_stop_finishing_intent_latch_does_not_cancel_terminal_cleanup(
     coordinator = FinalCoordinator()
     fence = DelayedFence()
     actor = SessionActor(
-        "seal-cleanup-session", owner_user_id="dev-token", coordinator=coordinator,
-        event_store=store, intent_checkpoint_store=fence,
+        "seal-cleanup-session",
+        owner_user_id="dev-token",
+        coordinator=coordinator,
+        event_store=store,
+        intent_checkpoint_store=fence,
     )
     run_id = "seal-cleanup-run"
-    task = asyncio.create_task(_run_admitted_turn(actor, TurnStartOp(
-        kind="turn/start", query="Check answer", actor="dev-token",
-        user_id="dev-token", provider="glm", provider_model="glm-5.2", run_id=run_id,
-    )))
+    task = asyncio.create_task(
+        _run_admitted_turn(
+            actor,
+            TurnStartOp(
+                kind="turn/start",
+                query="Check answer",
+                actor="dev-token",
+                user_id="dev-token",
+                provider="glm",
+                provider_model="glm-5.2",
+                run_id=run_id,
+            ),
+        )
+    )
     actor._active_turn = task
     try:
         await asyncio.wait_for(coordinator.final_consumed.wait(), 2)
@@ -3982,8 +4051,11 @@ async def test_heartbeat_terminal_read_does_not_cancel_seal_rejection_cleanup(
     fence = PausedAbandonFence()
     coordinator = FinalCoordinator()
     actor = SessionActor(
-        "seal-heartbeat-session", owner_user_id="dev-token", coordinator=coordinator,
-        event_store=store, intent_checkpoint_store=fence,
+        "seal-heartbeat-session",
+        owner_user_id="dev-token",
+        coordinator=coordinator,
+        event_store=store,
+        intent_checkpoint_store=fence,
     )
     run_id = "seal-heartbeat-run"
     terminal_read_entered = asyncio.Event()
@@ -3995,10 +4067,20 @@ async def test_heartbeat_terminal_read_does_not_cancel_seal_rejection_cleanup(
         return False
 
     monkeypatch.setattr(actor, "_has_terminal_event", delayed_terminal_read)
-    task = asyncio.create_task(_run_admitted_turn(actor, TurnStartOp(
-        kind="turn/start", query="Check answer", actor="dev-token",
-        user_id="dev-token", provider="glm", provider_model="glm-5.2", run_id=run_id,
-    )))
+    task = asyncio.create_task(
+        _run_admitted_turn(
+            actor,
+            TurnStartOp(
+                kind="turn/start",
+                query="Check answer",
+                actor="dev-token",
+                user_id="dev-token",
+                provider="glm",
+                provider_model="glm-5.2",
+                run_id=run_id,
+            ),
+        )
+    )
     actor._active_turn = task
     try:
         await asyncio.wait_for(coordinator.final_consumed.wait(), 2)
@@ -4032,40 +4114,62 @@ async def test_late_steer_at_atomic_finish_keeps_turn_active(monkeypatch):
 
     class LateSteer(_FakeCoordinator):
         actor = None
+
         async def stream(self, **kwargs):
             async for event in super().stream(**kwargs):
                 if isinstance(event, RunCompletedEvent):
                     assert await kwargs["_pending_input_source"]() == ()
                     await self.actor._turn_control.steer(
-                        user_id="dev-token", thread_id=self.actor.session_id,
-                        expected_turn_id=event.run_id, client_user_message_id="late",
+                        user_id="dev-token",
+                        thread_id=self.actor.session_id,
+                        expected_turn_id=event.run_id,
+                        client_user_message_id="late",
                         input_items=({"type": "text", "text": "late amendment"},),
                     )
                 yield event
 
     store = _FakeStore()
     coordinator = LateSteer()
-    actor = SessionActor("late-steer", owner_user_id="dev-token",
-        coordinator=coordinator, event_store=store)
+    actor = SessionActor(
+        "late-steer",
+        owner_user_id="dev-token",
+        coordinator=coordinator,
+        event_store=store,
+    )
     coordinator.actor = actor
     recoveries = []
     monkeypatch.setattr(actor, "_schedule_continuation_recovery", recoveries.append)
-    monkeypatch.setattr("vestry.application.services.profiles.ProfileService.get_timezone",
-                        AsyncMock(return_value="UTC"))
+    monkeypatch.setattr(
+        "vestry.application.services.profiles.ProfileService.get_timezone",
+        AsyncMock(return_value="UTC"),
+    )
     run_id = str(uuid4())
     try:
-        await _run_admitted_turn(actor, TurnStartOp(
-            kind="turn/start", query="audit", actor="dev-token", user_id="dev-token",
-            provider="glm", provider_model="glm-5.2", run_id=run_id,
-        ))
+        await _run_admitted_turn(
+            actor,
+            TurnStartOp(
+                kind="turn/start",
+                query="audit",
+                actor="dev-token",
+                user_id="dev-token",
+                provider="glm",
+                provider_model="glm-5.2",
+                run_id=run_id,
+            ),
+        )
         turn = await actor._turn_control.get_turn(
-            user_id="dev-token", thread_id=actor.session_id, turn_id=run_id)
+            user_id="dev-token", thread_id=actor.session_id, turn_id=run_id
+        )
         assert turn.status == ChatTurnStatus.IN_PROGRESS
         assert recoveries == [0]
-        assert not any(event.event in {"run_failed", "run_completed"}
-                       for _, _, batch in store.batches for event in batch)
+        assert not any(
+            event.event in {"run_failed", "run_completed"}
+            for _, _, batch in store.batches
+            for event in batch
+        )
         drain = await actor._turn_control.drain_pending_inputs(
-            user_id="dev-token", thread_id=actor.session_id, turn_id=run_id)
+            user_id="dev-token", thread_id=actor.session_id, turn_id=run_id
+        )
         assert [item.client_user_message_id for item in drain.inputs] == ["late"]
     finally:
         await actor.close()

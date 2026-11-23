@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import './CodexAnalysisShell.css'
 
-type TerminalStatus = 'running' | 'succeeded' | 'failed' | 'cancelled'
+type TerminalStatus = 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown'
 
 export type CodexAnalysisShellProps = {
   command: string
@@ -273,6 +273,7 @@ const terminalFooter = (
   exitCode: number | null,
   validationMessage: string | null
 ): ReactNode => {
+  if (status === 'unknown') return <span>Result unavailable</span>
   if (status === 'running') return null
   if (status === 'cancelled') return <span>Stopped</span>
   if (validationMessage) return <span>{validationMessage}</span>

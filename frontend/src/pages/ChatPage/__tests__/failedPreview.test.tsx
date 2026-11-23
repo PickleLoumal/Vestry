@@ -1,16 +1,23 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { ChatTranscriptStore } from '@/pages/ChatPage/chatTranscriptStore'
 import { ChatWsClient } from '@/shared/api/ws'
 import { StructuredStrategistRow } from '@/pages/ChatPage/StructuredStrategistRow'
 
+vi.mock('@/contexts/UserAuthContext', () => ({
+  useUserAuth: () => ({ me: { id: 'reader', timezone: 'UTC', capabilities: {} } }),
+}))
+
 it('canonical failure stops busy state while preserving the draft and explicit alert', () => {
   const store = new ChatTranscriptStore()
   const sid = 'audit-session'
-  const client = new ChatWsClient({ onCanonicalNotification: (n, seq) => store.ingestCanonical(sid,n,seq) })
   let seq=0
-  const send=(method:string,params:unknown)=>(client as unknown as {handleMessage(data:string):unknown}).handleMessage(JSON.stringify({method,seq:++seq,params}))
+  const send = (method: string, params: unknown) => {
+    const [frame] = ChatWsClient.parseHistoryNotifications([{ method, seq: ++seq, params }])
+    if (frame.kind !== 'canonical') throw new Error('Expected a canonical chat notification')
+    store.ingestCanonical(sid, frame.notification, frame.globalSeq)
+  }
   const turn={id:'audit-run',items:[],itemsView:'full',status:'inProgress',error:null,startedAt:1,completedAt:null,durationMs:null}
   send('turn/started',{threadId:sid,turn})
   send('item/started',{threadId:sid,turnId:turn.id,startedAtMs:1000,item:{id:'draft',type:'agentMessage',phase:null,text:''}})

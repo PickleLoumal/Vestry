@@ -180,6 +180,11 @@ function completedActivityLabel(items: ToolItem[]) {
   const actions = new Map<string, number>()
   const vqlGroups = new Map<string, VqlActivity[]>()
   for (const item of items) {
+    const status = toolActivityStatus(item)
+    if (status !== 'success') {
+      actions.set(status, (actions.get(status) ?? 0) + 1)
+      continue
+    }
     const toolName = item.toolName.split('.').pop() ?? item.toolName
     if (Object.hasOwn(TOOL_ACTIONS, toolName)) {
       actions.set(`named:${toolName}`, 1)
@@ -221,6 +226,12 @@ function completedActivityLabel(items: ToolItem[]) {
     const vqlGroup = vqlGroups.get(action)
     if (vqlGroup) return `${vqlGroup[0].completed.toLowerCase()} ${vqlGroupTarget(vqlGroup)}`
     switch (action) {
+      case 'unknown':
+        return count === 1 ? 'command result unavailable' : `${count} command results unavailable`
+      case 'error':
+      case 'cancelled':
+      case 'running':
+        return `${count} tool ${count === 1 ? 'call' : 'calls'} ${action === 'error' ? 'failed' : action}`
       case 'command':
         return count === 1 ? 'ran a command' : 'ran commands'
       case 'skill':

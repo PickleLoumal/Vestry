@@ -1397,6 +1397,41 @@ describe('ChatTranscriptStore canonical projection', () => {
     }
   )
 
+  it.each(['completed', 'interrupted', 'failed'] as const)(
+    'closes yielded commands on %s with their own process outcomes in live delivery and replay',
+    async status => {
+      for (const replaying of [false, true]) {
+        const thread = 'thread-1'
+        const localStore = new ChatTranscriptStore()
+        if (replaying) localStore.beginReplay(thread)
+        localStore.ingestCanonical(thread, canonicalTurn('turn/started', 'inProgress'), 1)
+        for (const [offset, id] of ['has-receipt', 'missing-receipt'].entries()) {
+          localStore.ingestCanonical(thread, {
+            type: 'item/completed', threadId: thread, turnId: 'turn-1', completedAtMs: 10,
+            item: { type: 'dynamicToolCall', id, callId: id, tool: 'analysis_exec',
+              namespace: null, arguments: {cmd: 'python'}, status: 'completed', success: true,
+              contentItems: null, durationMs: 10, output: {execution_id: id, status: 'running'} },
+          }, 2 + offset)
+        }
+        localStore.ingestCanonical(thread, {
+          type: 'turn/completed', threadId: thread,
+          turn: {...turn('turn-1', status), analysisOutcomes: {
+            'has-receipt': {status: 'failed', duration_ms: 51986, exit_code: 1,
+              error_code: 'command_execution_failed', error_message: null},
+          }},
+        }, 4)
+        if (replaying) await localStore.completeReplayAsync(thread, 4)
+        const rows = localStore.getSnapshot(thread).messages.flatMap(m => m.runTimeline ?? [])
+          .filter(item => item.kind === 'tool')
+        expect(rows).toMatchObject([
+          {callId:'has-receipt', details: {output: {status:'failed', duration_ms:51986, exit_code:1}}},
+          {callId:'missing-receipt', details: {output: {status:'unknown', duration_ms:null}}},
+        ])
+        localStore.clearAll()
+      }
+    }
+  )
+
   it('keeps partial reasoning inactive after interruption without inventing item completion', () => {
     ingestFlow(store, flow().slice(0, 4))
     store.ingestCanonical('thread-1', canonicalTurn('turn/completed', 'interrupted'), 5)

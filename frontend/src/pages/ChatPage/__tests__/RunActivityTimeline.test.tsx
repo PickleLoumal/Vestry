@@ -1,3 +1,5 @@
+import { vqlActivity } from '../vqlActivity'
+import { pluginActivityLabel } from '@/lib/pluginPresentation'
 import { WebSearchActivity } from '../WebSearchActivity'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -646,6 +648,15 @@ describe('RunActivityTimeline tool groups', () => {
 
 
 describe('mixed tool summaries', () => {
+  it('counts failed calls without reporting a successful query or a Gmail request', () => {
+    const query = tool({ callId: 'query', toolName: 'analysis_exec', collapseKind: 'default', label: null, state: 'error' })
+    query.details = { status: 'error', output: { status: 'failed', vql_activity: [{ operation: 'query' }] } }
+    const gmail = tool({ callId: 'mail', toolName: 'gmail_search_emails', collapseKind: 'search', label: null, state: 'error' })
+    render(<RunActivityTimeline active={false} messageScopeId="failed-group"
+      items={[query, gmail]} renderItem={renderTimelineItem} />)
+    expect(screen.getByRole('button', { name: '2 tool calls failed' })).toBeInTheDocument()
+  })
+
   it.each([
     ['messages_search_messages', 'Messages', 'Searching messages'],
     ['gmail_search_emails', 'Gmail', 'Searching emails'],
@@ -815,4 +826,14 @@ it('keeps web results compact and lets users reveal the remaining sources', asyn
   await user.click(screen.getByRole('button',{name:'+2 more'}))
   expect(screen.getAllByRole('link')).toHaveLength(5)
   expect(screen.queryByRole('button',{name:'+2 more'})).not.toBeInTheDocument()
+})
+
+it('labels a malformed historical plan and a local Gmail rejection', () => {
+  const malformed = {
+    vql_activity: [{ operation: 'query', queries: [{ view: { name: 'accounts' } }] }],
+  }
+  expect(vqlActivity(malformed)?.target).toBe('VQL')
+  const rejected = { recovery: { code: 'search_required' } }
+  expect(pluginActivityLabel('gmail_search_emails', 'error', {}, rejected))
+    .toBe('Gmail tool was not active')
 })

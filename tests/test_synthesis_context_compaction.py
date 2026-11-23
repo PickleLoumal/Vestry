@@ -249,7 +249,7 @@ async def test_compacted_tool_turn_survives_terminal_commit_and_next_turn(
         event_store=object(),
     )
     items = actor._completed_response_items(
-        run_id=context.request.run_id, query="Active question.", events=[terminal]
+        completed=terminal, provider_visible_query="Active question."
     )
     records = [
         _rec(

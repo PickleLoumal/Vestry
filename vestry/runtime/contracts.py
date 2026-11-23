@@ -1188,6 +1188,9 @@ class _FinancialMissionTerminalEvent(RuntimeEventBase):
         default_factory=tuple, exclude=True, repr=False
     )
 
+    analysis_outcomes: dict[str, dict[str, JsonValue]] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     financial_mission: FrozenJsonObject | None = None
 
     @field_validator("financial_mission", mode="before")

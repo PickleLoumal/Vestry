@@ -25,6 +25,7 @@ from vestry.runtime.contracts import (
     RunCompletedEvent,
     RunInterruptedEvent,
     RunOutput,
+    ToolPermissionResolvedEvent,
 )
 from vestry.runtime.durable_intent import IntentFrontierCheckpoint
 from vestry.runtime.transcript_items import response_item_from_message
@@ -137,6 +138,34 @@ def final_commit(case):
             final_response_identity=identity,
         ),
     }
+
+
+async def test_recovery_reads_only_the_requested_turn_and_permission(case):
+    store = ChatRunEventStore(memory=case.memory)
+    scope = {"user_id": "owner", "session_id": "thread", "run_id": case.run_id}
+    await store.append_batch(
+        **scope,
+        events=[
+            ToolPermissionResolvedEvent(
+                run_id=case.run_id,
+                sequence=0,
+                call_id="call-1",
+                tool_name="remember",
+                decision="allow",
+            )
+        ],
+    )
+    assert await store.has_permission_resolution(**scope, call_id="call-1")
+    for field in ("user_id", "session_id", "run_id", "call_id"):
+        other = {**scope, "call_id": "call-1", field: "other"}
+        assert not await store.has_permission_resolution(**other)
+    assert await store.terminal_event_name(run_id=case.run_id, user_id="owner") is None
+    await case.control.commit_terminal(**final_commit(case))
+    assert (
+        await store.terminal_event_name(run_id=case.run_id, user_id="owner")
+        == "run_completed"
+    )
+    assert await store.terminal_event_name(run_id=case.run_id, user_id="other") is None
 
 
 async def wait_for_row_lock(case, task):

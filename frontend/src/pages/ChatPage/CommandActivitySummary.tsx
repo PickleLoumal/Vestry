@@ -39,7 +39,7 @@ export const CommandActivitySummary = memo(function CommandActivitySummary({
   activity,
 }: {
   command: string
-  status: 'running' | 'succeeded' | 'failed' | 'cancelled'
+  status: 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown'
   startedAtMs?: number | null
   durationMs?: number | null
   expanded: boolean
@@ -60,7 +60,7 @@ export const CommandActivitySummary = memo(function CommandActivitySummary({
   const label =
     status === 'running'
       ? `${activity ? `${activity.running} ${target}` : 'Running command'}${elapsed ? ` for ${elapsed}` : ''}`
-      : status === 'cancelled'
+      : status === 'unknown' ? `Result unavailable for ${target}` : status === 'cancelled'
         ? `Stopped ${target}${elapsed ? ` after ${elapsed}` : ''}`
         : `${status === 'failed' ? 'Failed' : activity?.completed ?? 'Ran'} ${target}${elapsed ? ` in ${elapsed}` : ''}`
   return (

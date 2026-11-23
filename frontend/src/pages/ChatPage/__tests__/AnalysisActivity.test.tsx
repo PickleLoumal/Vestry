@@ -16,6 +16,22 @@ it('shows calculation names and values without expression text or the generated 
   expect(table.getByText('42')).toBeVisible()
 })
 
+it('reads only the visible rows when opening a large saved result', async () => {
+  const user = userEvent.setup()
+  const rows = Array.from({ length: 21 }, (_, amount) => ({ amount }))
+  Object.defineProperty(rows, 20, { get() { throw Error('read past the preview') } })
+  render(<AnalysisActivity isActive={false} details={{
+    status: 'success',
+    arguments: { values: [{ key: 'total', label: 'Total' }] },
+    output: { status: 'succeeded', ledger_results: [{ rows }] },
+  }} />)
+  await user.click(screen.getByRole('button', { name: 'Calculated Total' }))
+  const table = within(await screen.findByRole('table', { name: 'Ledger query results' }))
+  expect(table.getAllByRole('row')).toHaveLength(21) // Header and twenty data rows.
+  expect(table.getByText('19')).toBeVisible()
+  expect(screen.getByText('Showing first 20 rows')).toBeVisible()
+})
+
 it('keeps concrete recipe titles and does not read ledger rows while collapsed', async () => {
   const user = userEvent.setup()
   let ledgerReads = 0
