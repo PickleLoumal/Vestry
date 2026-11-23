@@ -846,3 +846,46 @@ async def test_unreadable_credentials_are_sanitized_at_http_boundaries(
         response = await client.delete("/plugins/gmail")
         assert response.status_code == 409
         assert response.json() == {"detail": {"code": "secure_storage_unavailable"}}
+
+
+def test_primary_mail_reads_are_declared_after_resume_and_respect_admission():
+    from vestry.orchestrator.tool_invocation import (
+        ToolInvocationResolutionError,
+        resolve_effective_tool_call,
+    )
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+
+    registry = ToolRegistry(make_gmail_tools(None))
+    reads = {
+        "gmail_search_emails": {"query": "receipt"},
+        "gmail_read_email": {"message_id": "m"},
+        "gmail_read_email_thread": {"thread_id": "t"},
+    }
+    resumed = ToolRuntimeState.from_dict(ToolRuntimeState().to_dict())
+    snapshot = compile_tool_execution_snapshot(registry)
+    assert {tool["name"] for tool in snapshot.provider_tools()} == set(reads)
+    for name, arguments in reads.items():
+        result = resolve_effective_tool_call(
+            call_id="read",
+            wire_tool_name=name,
+            wire_arguments=arguments,
+            snapshot=snapshot,
+            runtime_state=resumed,
+        )
+        assert result.tool_def.name == name
+    for request in (
+        ToolPoolRequest(disabled_tool_names=frozenset(reads)),
+        ToolPoolRequest(mode="automation"),
+    ):
+        restricted = compile_tool_execution_snapshot(registry, request)
+        assert restricted.provider_tools() == []
+        with pytest.raises(ToolInvocationResolutionError) as error:
+            resolve_effective_tool_call(
+                call_id="read",
+                wire_tool_name="gmail_search_emails",
+                wire_arguments={},
+                snapshot=restricted,
+                runtime_state=resumed,
+            )
+        assert error.value.code == "capability_not_admitted"

@@ -203,28 +203,26 @@ def test_discovery_history_does_not_bypass_step_activation():
             source="exact",
         )
     )
-    state.provider_exposed_tool_refs = frozenset()
     with pytest.raises(ToolInvocationResolutionError, match="Reactivate"):
         resolve_effective_tool_call(
             call_id="old-discovery",
+            advertised_names=snapshot.prepared_provider_tools().function_names,
             wire_tool_name=definition.name,
             wire_arguments={},
             snapshot=snapshot,
             runtime_state=state,
         )
-    state.provider_exposed_tool_refs = frozenset({definition.tool_ref})
     resolved = resolve_effective_tool_call(
         call_id="reactivated",
+        advertised_names=snapshot.prepared_provider_tools(
+            (definition.tool_ref,)
+        ).function_names,
         wire_tool_name=definition.name,
         wire_arguments={},
         snapshot=snapshot,
         runtime_state=state,
     )
     assert resolved.tool_ref == definition.tool_ref
-    # Durable resume rebuilds the model step; stale declaration state is omitted.
-    assert (
-        ToolRuntimeState.from_dict(state.to_dict()).provider_exposed_tool_refs is None
-    )
 
 
 def test_lazy_run_closures_are_not_retained_in_shared_registry():

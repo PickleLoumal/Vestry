@@ -105,7 +105,6 @@ class ToolResultRef:
     session_id: str
     tool_name: str
     call_id: str
-    path: str
     size_bytes: int
     created_at: str
     summary: str
@@ -133,7 +132,6 @@ class ToolResultRef:
             "session_id": self.session_id,
             "tool_name": self.tool_name,
             "call_id": self.call_id,
-            "path": self.path,
             "size_bytes": self.size_bytes,
             "created_at": self.created_at,
             "summary": self.summary,
@@ -150,7 +148,6 @@ class ToolResultRef:
             session_id=str(payload["session_id"]),
             tool_name=str(payload["tool_name"]),
             call_id=str(payload["call_id"]),
-            path=str(payload["path"]),
             size_bytes=int(payload["size_bytes"]),
             created_at=str(payload["created_at"]),
             summary=str(payload.get("summary") or ""),
@@ -222,9 +219,6 @@ class ToolRuntimeState:
     financial_mission_binding: FinancialMissionBinding | None = None
     nonretryable_tool_failures: dict[str, str] = field(default_factory=dict)
     uncertain_tool_operations: dict[str, str] = field(default_factory=dict)
-    # Model-step admission only. Never persisted or merged into discovery history:
-    # each provider request replaces it from its actual declaration set.
-    provider_exposed_tool_refs: frozenset[str] | None = None
     _content_replacements: dict[str, ContentReplacementRecord] = field(
         default_factory=dict,
         init=False,

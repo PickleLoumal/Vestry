@@ -55,6 +55,9 @@
     "analysis_exec",
     "analysis_write",
     "ask_user_question",
+    "gmail_read_email",
+    "gmail_read_email_thread",
+    "gmail_search_emails",
     "spreadsheet_read",
     "tool_result_fetch",
     "tool_search",
@@ -2076,7 +2079,7 @@
       "aliases": [],
       "catalog": {
         "contract_version": "2",
-        "exposure": "searchable",
+        "exposure": "direct",
         "namespace": "gmail",
         "permission_class": "read",
         "provider_compatibility": [],
@@ -2152,7 +2155,7 @@
       "aliases": [],
       "catalog": {
         "contract_version": "2",
-        "exposure": "searchable",
+        "exposure": "direct",
         "namespace": "gmail",
         "permission_class": "read",
         "provider_compatibility": [],
@@ -2341,7 +2344,7 @@
       "aliases": [],
       "catalog": {
         "contract_version": "2",
-        "exposure": "searchable",
+        "exposure": "direct",
         "namespace": "gmail",
         "permission_class": "read",
         "provider_compatibility": [],
@@ -4123,14 +4126,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "runtime",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:d93796df10b7da44e0bf806d6a532c640d3d5dc5102e32dafe2dca0ee70ac20b",
-        "tool_ref": "tool_result_fetch@1"
+        "schema_digest": "sha256:aad2f26f7cb07aa249d716c8d68c725dd886af77c56cac336858a6f05df09505",
+        "tool_ref": "tool_result_fetch@2"
       },
       "display": {
         "activity_surface": "work",
@@ -4162,11 +4165,16 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Fetch a persisted tool result reference.",
+        "description": "Read a session-owned result by reference. Use select_path for a specific field. References are not workspace files.",
         "name": "tool_result_fetch",
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "offset": {
+              "description": "For a paged JSON value use its next_offset with the same reference and selection. Concatenate json_text in order.",
+              "minimum": 0,
+              "type": "integer"
+            },
             "reference_id": {
               "description": "Reference id from a prior tool_result_reference payload. It always starts with tr_. Never pass a vN evidence ref; paginate a source tool with its cursor instead.",
               "pattern": "^tr_[A-Za-z0-9_-]+$",
@@ -4177,12 +4185,10 @@
               "type": "string"
             },
             "view": {
-              "default": "preview",
-              "description": "Return the preview, full value, or persisted file path.",
+              "description": "Defaults to preview, or full when selecting a field or page. Large values return json_text pages.",
               "enum": [
                 "preview",
-                "full",
-                "path"
+                "full"
               ],
               "type": "string"
             }

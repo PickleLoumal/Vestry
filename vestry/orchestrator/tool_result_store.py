@@ -20,7 +20,7 @@ from vestry.orchestrator.tool_runtime_state import ToolResultRef, ToolRuntimeSta
 # remain in the artifact; producer-owned never_persist projections opt out.
 DEFAULT_MODEL_TOOL_RESULT_CHARS = 40_000
 
-ToolResultFetchView = Literal["preview", "full", "path"]
+ToolResultFetchView = Literal["preview", "full"]
 
 
 def project_tool_event_output(output, tool_def, *, succeeded):
@@ -227,7 +227,6 @@ class FileToolResultStore:
             session_id=session_id,
             tool_name=tool_name,
             call_id=call_id,
-            path=str(path),
             size_bytes=len(serialized_output.encode("utf-8")),
             created_at=created_at,
             summary=summary,
@@ -250,20 +249,24 @@ class FileToolResultStore:
         *,
         session_id: str,
         reference_id: str,
-        view: ToolResultFetchView,
+        view: ToolResultFetchView | None = None,
         select_path: str | None = None,
+        offset: int | None = None,
     ) -> dict[str, Any]:
         reference, output = self._load_reference_payload(
             session_id=session_id,
             reference_id=_validate_reference_id(reference_id),
         )
 
+        if view is None:
+            selected = select_path is not None or offset is not None
+            view = "full" if selected else "preview"
         if view == "preview":
-            value = copy.deepcopy(reference.preview)
-        elif view == "path":
-            value = reference.path
-        else:
-            value = copy.deepcopy(output)
+            if offset is not None or select_path is not None:
+                raise ValueError("select_path and offset apply to the full view")
+            value = reference.preview
+        elif view == "full":
+            value = output
             if select_path is not None:
                 try:
                     value = _select_json_path(value, select_path)
@@ -282,23 +285,27 @@ class FileToolResultStore:
                         "preview": copy.deepcopy(reference.preview),
                     }
             serialized = _serialize_json(value)
-            if (
-                self._max_fetch_chars is not None
-                and len(serialized) > self._max_fetch_chars
+            length = len(serialized)
+            if offset is not None or (
+                self._max_fetch_chars is not None and length > self._max_fetch_chars
             ):
+                start = 0 if offset is None else offset
+                if type(start) is not int or not 0 <= start < length:
+                    raise ValueError(
+                        f"offset must be a character index from 0 to {length - 1}"
+                    )
+                stop = min(length, start + (self._max_fetch_chars or length))
                 return {
-                    "kind": "tool_result_fetch_limit_exceeded",
-                    "reference_id": reference.reference_id,
+                    "kind": "tool_result_json_page",
+                    "reference_id": reference_id,
                     "tool_name": reference.tool_name,
-                    "requested_view": view,
-                    "max_chars": self._max_fetch_chars,
-                    "summary": (
-                        "Result exceeds the model context budget. Fetch a specific "
-                        "select_path, or use view=path to analyze the "
-                        "complete artifact."
-                    ),
-                    "preview": copy.deepcopy(reference.preview),
+                    "selected_path": select_path,
+                    "offset": start,
+                    "json_text": serialized[start:stop],
+                    "next_offset": stop if stop < length else None,
                 }
+        else:
+            raise ValueError("view must be preview or full")
 
         payload: dict[str, Any] = {
             "kind": "tool_result_fetch_result",

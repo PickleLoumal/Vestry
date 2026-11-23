@@ -6141,7 +6141,15 @@ async def test_large_tool_output_keeps_live_output_and_uses_persisted_model_refe
 
     persisted = runtime_state.reference_for_call("call_heavy_1")
     assert persisted is not None
-    assert Path(persisted.path).exists()
+    assert (
+        result_store.fetch(
+            session_id="sess-1",
+            reference_id=persisted.reference_id,
+            view="full",
+            select_path="metrics.runway_months",
+        )["value"]
+        == 7.5
+    )
     assert client.create_calls[1]["previous_response_id"] == "resp_heavy_1"
     provider_output = json.loads(client.create_calls[1]["input"][0]["output"])
     assert provider_output["kind"] == "tool_result_reference"

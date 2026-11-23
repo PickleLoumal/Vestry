@@ -57,8 +57,8 @@ from vestry.orchestrator.stream_coalescing import coalesce_response_stream
 from vestry.orchestrator.tool_contract import ToolApprovalResolutionContext, ToolDef
 from vestry.orchestrator.tool_invocation import (
     ToolInvocationResolutionError,
+    record_search_result,
     resolve_effective_tool_call,
-    validated_discovery_grant,
 )
 from vestry.orchestrator.tool_outcome import (
     ToolOutcome,
@@ -909,13 +909,6 @@ class ModelToolLoop:
                 raise RuntimeError(
                     "Tool snapshot has wire declarations without provider request tools"
                 )
-            self._tool_runtime_state.provider_exposed_tool_refs = frozenset(
-                tool.tool_ref
-                for declaration in prepared
-                if isinstance(declaration.get("name"), str)
-                and (tool := self._execution_snapshot.get_tool_def(declaration["name"]))
-                is not None
-            )
             self._prepared_tools = prepared
             self._prepared_tools_key = key
         return self._prepared_tools
@@ -942,26 +935,12 @@ class ModelToolLoop:
             or not outcome.succeeded
         ):
             return
-        output = outcome.canonical_payload()
-        if (
-            not isinstance(output, dict)
-            or output.get("catalog_revision") != registry.discovery_catalog_revision
-        ):
-            return
-        raw_grants = output.get("discovery_grants")
-        if not isinstance(raw_grants, list):
-            return
-        for raw_grant in raw_grants:
-            if not isinstance(raw_grant, Mapping):
-                continue
-            grant = validated_discovery_grant(
-                raw_grant=raw_grant,
-                registry=registry,
-                discovered_at_turn=call.provider_turn,
-            )
-            if grant is None:
-                continue
-            self._tool_runtime_state.grant_capability(grant)
+        record_search_result(
+            outcome.canonical_payload(),
+            registry=registry,
+            runtime_state=self._tool_runtime_state,
+            provider_turn=call.provider_turn,
+        )
 
     def _resolve_handler(
         self,
@@ -996,6 +975,7 @@ class ModelToolLoop:
         metadata: dict[str, str] | None,
         index: int,
         provider_turn: int,
+        advertised_names: frozenset[str] | None = None,
     ) -> BufferedToolCall:
         wire_arguments: dict[str, Any] = {}
         try:
@@ -1003,6 +983,7 @@ class ModelToolLoop:
             effective_call = resolve_effective_tool_call(
                 call_id=item.call_id,
                 wire_tool_name=item.tool_name,
+                advertised_names=advertised_names,
                 wire_arguments=wire_arguments,
                 snapshot=self._execution_snapshot,
                 runtime_state=self._tool_runtime_state,
@@ -1213,20 +1194,6 @@ class ModelToolLoop:
                 ),
                 "reference_id": reference_id,
             }
-        view = arguments.get("view", "preview")
-        if view not in {"preview", "full", "path"}:
-            return {
-                "error": True,
-                "summary": "Tool result fetch failed: unsupported view.",
-                "reference_id": reference_id,
-            }
-        select_path = arguments.get("select_path")
-        if select_path is not None and not isinstance(select_path, str):
-            return {
-                "error": True,
-                "summary": "Tool result fetch failed: select_path must be a string.",
-                "reference_id": reference_id,
-            }
         session_id = metadata.get("session_id") if metadata is not None else None
         if (
             self._tool_result_store is None
@@ -1242,8 +1209,9 @@ class ModelToolLoop:
             return self._tool_result_store.fetch(
                 session_id=session_id,
                 reference_id=reference_id,
-                view=view,
-                select_path=select_path,
+                view=arguments.get("view"),
+                select_path=arguments.get("select_path"),
+                offset=arguments.get("offset"),
             )
         except Exception as exc:
             return {
@@ -3049,6 +3017,9 @@ class ModelToolLoop:
                             metadata=metadata,
                             index=len(buffered_tool_calls),
                             provider_turn=turn_index,
+                            advertised_names=resolved_tools.function_names
+                            if resolved_tools
+                            else frozenset(),
                         )
                         latency_run_id = run_id_from_metadata(metadata)
                         if latency_run_id is not None:
