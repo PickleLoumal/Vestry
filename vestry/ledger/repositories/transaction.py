@@ -555,6 +555,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         max_pages: int = 20,
         *,
         as_of: date | None = None,
+        transaction_type: str | None = None,
     ) -> list[Transaction]:
         total_limit = max(1, limit) * max(1, max_pages)
         async with session_scope() as session:
@@ -564,9 +565,12 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             )
             if as_of is not None:
                 stmt = stmt.where(CurrentTransactionModel.date <= as_of)
+            if transaction_type is not None:
+                stmt = stmt.where(CurrentTransactionModel.type == transaction_type)
             stmt = stmt.order_by(
                 CurrentTransactionModel.date.desc(),
                 CurrentTransactionModel.created_at.desc(),
+                CurrentTransactionModel.id.desc(),
             ).limit(total_limit)
             rows = (await session.execute(stmt)).scalars().all()
             return await self._map_many(session, rows)

@@ -45,11 +45,11 @@ async def test_suggest_prefers_hsbc_for_mcdonalds_and_amount(monkeypatch: pytest
     out = await BookkeepingDefaultsService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).suggest(query='记账:晚餓58麦当劳', amount=58, transaction_type='expense', as_of=date(2026, 3, 31))
     validate_bookkeeping_defaults_result(out)
     assert set(out['matched_transaction_ids']) >= {item['transaction_id'] for item in out['recent_matches']}
-    assert out['top_account'] is not None
-    assert out['top_account']['id'] == hsbc_id
-    assert out['top_account']['name'] == '汇丰One(3197)'
-    assert out['top_category'] is not None
-    assert out['top_category']['id'] == cat_id
+    assert out['top_accounts']
+    assert out['top_accounts'][0]['id'] == hsbc_id
+    assert out['top_accounts'][0]['name'] == '汇丰One(3197)'
+    assert out['top_categories']
+    assert out['top_categories'][0]['id'] == cat_id
     assert out['match_count'] >= 1
     assert 'summary' in out and 'Ledger habit:' in out['summary']
 
@@ -67,8 +67,8 @@ async def test_suggest_does_not_infer_a_category_from_amount_alone(monkeypatch: 
         return txs
     monkeypatch.setattr(bd_mod.LedgerTransactionRepository, 'get_all', fake_get_all)
     out = await BookkeepingDefaultsService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).suggest(query='午餐106.9', amount=106.9, transaction_type='expense', as_of=date(2026, 3, 31))
-    assert out['top_account'] is None
-    assert out['top_category'] is None
+    assert out['top_accounts'] == []
+    assert out['top_categories'] == []
     assert out['match_count'] == 0
 
 @pytest.mark.asyncio
@@ -102,8 +102,8 @@ async def test_suggest_matches_short_chinese_lifestyle_description_without_same_
     monkeypatch.setattr(bd_mod.LedgerTransactionRepository, 'get_all', fake_get_all)
     out = await BookkeepingDefaultsService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).suggest(query='午餐', amount=Decimal('150.40'), transaction_type='expense', as_of=date(2026, 3, 31))
     assert out['match_basis'] == 'text_similarity'
-    assert out['top_account']['id'] == hsbc_id
-    assert out['top_category']['id'] == dining_id
+    assert out['top_accounts'][0]['id'] == hsbc_id
+    assert out['top_categories'][0]['id'] == dining_id
     assert out['confidence'] in {'medium', 'high'}
     assert out['top_account_confidence'] in {'medium', 'high'}
     assert out['top_category_confidence'] in {'medium', 'high'}
@@ -125,8 +125,8 @@ async def test_suggest_amount_only_boost_does_not_block_text_match(monkeypatch: 
     monkeypatch.setattr(bd_mod.LedgerTransactionRepository, 'get_all', fake_get_all)
     out = await BookkeepingDefaultsService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).suggest(query='早餐麦当劳', amount=Decimal('999.00'), transaction_type='expense', as_of=date(2026, 3, 31))
     assert out['match_basis'] == 'text_similarity'
-    assert out['top_account']['id'] == hsbc_id
-    assert out['top_category']['id'] == dining_id
+    assert out['top_accounts'][0]['id'] == hsbc_id
+    assert out['top_categories'][0]['id'] == dining_id
     assert out['top_category_confidence'] in {'medium', 'high'}
 
 @pytest.mark.asyncio
@@ -142,7 +142,7 @@ async def test_suggest_keeps_overall_low_when_account_evidence_is_split(monkeypa
         return txs
     monkeypatch.setattr(bd_mod.LedgerTransactionRepository, 'get_all', fake_get_all)
     out = await BookkeepingDefaultsService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).suggest(query='午餐', amount=Decimal('150.40'), transaction_type='expense', as_of=date(2026, 3, 31))
-    assert out['top_category']['id'] == dining_id
+    assert out['top_categories'][0]['id'] == dining_id
     assert out['top_category_confidence'] in {'medium', 'high'}
     assert out['top_account_confidence'] == 'low'
     assert out['confidence'] == 'low'
@@ -162,8 +162,8 @@ async def test_suggest_applies_new_matcher_to_income_rows(monkeypatch: pytest.Mo
     monkeypatch.setattr(bd_mod.LedgerTransactionRepository, 'get_all', fake_get_all)
     out = await BookkeepingDefaultsService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).suggest(query='四月工资', amount=Decimal('50000.00'), transaction_type='income', as_of=date(2026, 3, 31))
     assert out['match_basis'] == 'text_similarity'
-    assert out['top_account']['id'] == account_id
-    assert out['top_category']['id'] == income_id
+    assert out['top_accounts'][0]['id'] == account_id
+    assert out['top_categories'][0]['id'] == income_id
     assert out['confidence'] in {'medium', 'high'}
 
 @pytest.mark.asyncio
@@ -180,8 +180,8 @@ async def test_suggest_does_not_replace_description_with_same_amount_history(mon
         return txs
     monkeypatch.setattr(bd_mod.LedgerTransactionRepository, 'get_all', fake_get_all)
     out = await BookkeepingDefaultsService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).suggest(query='代写定金200', amount=200, transaction_type='expense', as_of=date(2026, 3, 31))
-    assert out['top_account'] is None
-    assert out['top_category'] is None
+    assert out['top_accounts'] == []
+    assert out['top_categories'] == []
     assert out['match_basis'] == 'none'
 
 @pytest.mark.asyncio
@@ -239,3 +239,51 @@ async def test_defaults_reject_invalid_query_before_read():
     from pydantic import ValidationError
     with pytest.raises(ValidationError):
         await build_domain_engine(None).execute({'queries': [{'name': 'defaults', 'domain': 'transaction', 'view': 'defaults', 'parameters': {'query': '', 'as_of': '2026-03-31'}}]})
+
+
+@pytest.mark.asyncio
+async def test_expanding_income_history_scores_each_row_once_and_skips_transfer_history(monkeypatch):
+    from collections import Counter
+    from unittest.mock import AsyncMock
+    from vestry.application.services import bookkeeping_defaults as defaults
+
+    income = [
+        _tx(
+            tid=str(i),
+            description="现金收入" if i == 200 else "工资",
+            amount="15",
+            source_id="eur-cash",
+            source_name="欧元现金",
+            category_id="income",
+            category_path="收入",
+            transaction_type=TransactionType.INCOME,
+            tags=["Daily Expenses"],
+        )
+        for i in range(201)
+    ]
+    read = AsyncMock(return_value=income)
+    monkeypatch.setattr(LedgerTransactionRepository, "get_all", read)
+    score = defaults._score_transaction
+    counts = Counter()
+
+    def counted(tx, **kwargs):
+        counts[tx.id] += 1
+        return score(tx, **kwargs)
+
+    monkeypatch.setattr(defaults, "_score_transaction", counted)
+    service = defaults.BookkeepingDefaultsService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    day = date(2026, 3, 31)
+    result = await service.suggest(
+        query="现金收入", transaction_type="income", as_of=day
+    )
+    assert result["matched_transaction_ids"] == ["200"]
+    assert result["candidate_source"] == "expanded_history"
+    assert counts == {tx.id: 1 for tx in income}
+    assert result["suggested_tags"] == []
+    result = await service.suggest(query="转账", transaction_type="transfer", as_of=day)
+    assert result["match_count"] == 0 and result["candidate_source"] == "none"
+    read.assert_awaited_once_with(
+        limit=1000, max_pages=1, as_of=day, transaction_type="income"
+    )

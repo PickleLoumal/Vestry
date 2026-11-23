@@ -472,8 +472,7 @@ def build_catalog(market_data_provider, workspace=None):
             "defaults",
             "",
             "",
-            "confidence match_count match_basis top_account.id top_account.name "
-            "top_category.id top_category.path suggested_title",
+            "confidence match_count match_basis suggested_title",
         ),
         ("candidate_accounts", "top_accounts", "id", "id name count score"),
         (

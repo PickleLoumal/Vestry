@@ -59964,33 +59964,11 @@
             "enum": [
               "none",
               "text_similarity",
-              "tag_similarity",
-              "amount_only_fallback",
               "amount_only",
               "category_profile",
               "jev_choice"
             ],
             "title": "Match Basis"
-          },
-          "top_account": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BookkeepingRankedAccount"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "top_category": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BookkeepingRankedCategory"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "top_accounts": {
             "items": {
@@ -60052,19 +60030,6 @@
             "type": "string",
             "title": "Description Signal"
           },
-          "match_strategy": {
-            "type": "string",
-            "enum": [
-              "none",
-              "text_similarity",
-              "tag_similarity",
-              "amount_only_fallback",
-              "amount_only",
-              "category_profile",
-              "jev_choice"
-            ],
-            "title": "Match Strategy"
-          },
           "overall_score": {
             "anyOf": [
               {
@@ -60077,32 +60042,6 @@
               }
             ],
             "title": "Overall Score"
-          },
-          "top_account_score": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 1.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Top Account Score"
-          },
-          "top_category_score": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 1.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Top Category Score"
           },
           "matched_terms": {
             "items": {
@@ -60162,8 +60101,6 @@
           "top_category_confidence",
           "match_count",
           "match_basis",
-          "top_account",
-          "top_category",
           "top_accounts",
           "top_categories",
           "suggested_tags",
@@ -60172,10 +60109,7 @@
           "recent_matches",
           "matched_transaction_ids",
           "description_signal",
-          "match_strategy",
           "overall_score",
-          "top_account_score",
-          "top_category_score",
           "matched_terms",
           "candidate_source",
           "tag_confidence",

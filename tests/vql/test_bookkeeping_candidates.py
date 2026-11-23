@@ -26,13 +26,9 @@ async def test_candidate_counts_and_scores_survive_shared_defaults_projection():
         "as_of": "2026-11-05",
         "matched_transaction_ids": [str(i) for i in range(11)],
         "match_count": 11,
-        "top_account": accounts[0],
-        "top_category": categories[0],
         "top_accounts": accounts,
         "top_categories": categories,
         "overall_score": 0.9,
-        "top_account_score": 0.9,
-        "top_category_score": 0.9,
         "suggested_tags": ["Daily Expenses", "Friends"],
         "tag_confidence": "high",
     }
@@ -44,6 +40,13 @@ async def test_candidate_counts_and_scores_survive_shared_defaults_projection():
 
     views = ["defaults", "candidate_accounts", "candidate_categories", "suggested_tags"]
     catalog = build_catalog(None)
+    (extract,) = catalog.resolve("transaction", "defaults").extractors
+    locators = [observation.locator for observation in extract(source)]
+    assert locators.count("top_categories.0.score") == 1
+    assert locators.count("top_accounts.0.score") == 1
+    assert not any(
+        path.startswith(("top_category.", "top_account.")) for path in locators
+    )
     engine = DomainQueryEngine(
         Catalog(
             [replace(catalog.resolve("transaction", v), execute=read) for v in views]
@@ -87,8 +90,7 @@ async def test_candidate_counts_and_scores_survive_shared_defaults_projection():
     assert Decimal(data["candidate_accounts"]["rows"][0]["count"]) == 8
     assert Decimal(data["candidate_accounts"]["rows"][0]["score"]) == Decimal("0.9")
     defaults = data["defaults"]["rows"][0]
-    assert Decimal(defaults["top_category.count"]) == 9
-    assert Decimal(defaults["top_category.score"]) == Decimal("0.9")
+    assert "top_category.score" not in defaults
     assert Decimal(defaults["overall_score"]) == Decimal("0.9")
     assert defaults["tag_confidence"] == "high"
     assert [row["tag"] for row in data["suggested_tags"]["rows"]] == [
@@ -106,7 +108,15 @@ async def test_candidate_counts_and_scores_survive_shared_defaults_projection():
         patch.dict(sys.modules, ledger_client=ledger_client),
         patch.object(ledger_client, "query") as query,
     ):
-        exec(example, {"description": "晚餐", "transaction_type": "expense"})
+        exec(
+            example,
+            {
+                "description": "晚餐",
+                "transaction_type": "expense",
+                "needs_budget_tag": True,
+                "needs_category": True,
+            },
+        )
     program = query.call_args.args[0]
     # The host binds this observation date in a live turn.
     for source_query in program["queries"]:
@@ -114,8 +124,41 @@ async def test_candidate_counts_and_scores_survive_shared_defaults_projection():
     reads.clear()
     example_data = scalar_datasets(await engine.execute(program))
     assert len(reads) == 1
-    assert example_data["defaults"]["rows"][0]["top_category.id"] == "dining"
+    assert example_data["categories"]["rows"][0]["category_id"] == "dining"
     assert [row["tag"] for row in example_data["suggested_tags"]["rows"]] == [
         "Daily Expenses",
         "Friends",
     ]
+
+    for kind, category, tag, expected in [
+        ("income", True, True, ["candidate_categories"]),
+        ("income", False, True, []),
+        ("expense", False, True, ["suggested_tags"]),
+        ("expense", True, False, ["candidate_categories"]),
+        ("expense", False, False, []),
+        ("transfer", True, True, []),
+    ]:
+        with (
+            patch.dict(sys.modules, ledger_client=ledger_client),
+            patch.object(ledger_client, "query") as query,
+        ):
+            exec(
+                example,
+                {
+                    "description": "现金",
+                    "transaction_type": kind,
+                    "needs_category": category,
+                    "needs_budget_tag": tag,
+                },
+            )
+        if expected:
+            query.assert_called_once()
+            plan = query.call_args.args[0]
+            assert [q["view"] for q in plan["queries"]] == expected
+            for binding in plan["queries"]:
+                binding["parameters"]["as_of"] = "2026-11-05"
+            assert set(scalar_datasets(await engine.execute(plan))) == {
+                q["name"] for q in plan["queries"]
+            }
+        else:
+            query.assert_not_called()

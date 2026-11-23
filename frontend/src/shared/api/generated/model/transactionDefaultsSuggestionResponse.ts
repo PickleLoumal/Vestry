@@ -11,7 +11,6 @@ import type { BookkeepingRankedCategory } from './bookkeepingRankedCategory'
 import type { TransactionDefaultsSuggestionResponseCandidateSource } from './transactionDefaultsSuggestionResponseCandidateSource'
 import type { TransactionDefaultsSuggestionResponseConfidence } from './transactionDefaultsSuggestionResponseConfidence'
 import type { TransactionDefaultsSuggestionResponseMatchBasis } from './transactionDefaultsSuggestionResponseMatchBasis'
-import type { TransactionDefaultsSuggestionResponseMatchStrategy } from './transactionDefaultsSuggestionResponseMatchStrategy'
 import type { TransactionDefaultsSuggestionResponseTagConfidence } from './transactionDefaultsSuggestionResponseTagConfidence'
 import type { TransactionDefaultsSuggestionResponseTitleConfidence } from './transactionDefaultsSuggestionResponseTitleConfidence'
 import type { TransactionDefaultsSuggestionResponseTopAccountConfidence } from './transactionDefaultsSuggestionResponseTopAccountConfidence'
@@ -29,8 +28,6 @@ export interface TransactionDefaultsSuggestionResponse {
   /** @minimum 0 */
   match_count: number
   match_basis: TransactionDefaultsSuggestionResponseMatchBasis
-  top_account: BookkeepingRankedAccount | null
-  top_category: BookkeepingRankedCategory | null
   top_accounts: BookkeepingRankedAccount[]
   top_categories: BookkeepingRankedCategory[]
   suggested_tags: string[]
@@ -39,10 +36,7 @@ export interface TransactionDefaultsSuggestionResponse {
   recent_matches: BookkeepingMatchedTransaction[]
   matched_transaction_ids: string[]
   description_signal: string
-  match_strategy: TransactionDefaultsSuggestionResponseMatchStrategy
   overall_score: number | null
-  top_account_score: number | null
-  top_category_score: number | null
   matched_terms: string[]
   candidate_source: TransactionDefaultsSuggestionResponseCandidateSource
   tag_confidence: TransactionDefaultsSuggestionResponseTagConfidence

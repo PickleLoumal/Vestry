@@ -15,40 +15,36 @@ A single-purchase email can use its message ID. A statement containing several
 purchases needs a distinct identity per purchase. Reuse that identity on retry.
 If a previous entry could be the same purchase, compare its account, date,
 amount and description. Ask the user if multiple purchases still match.
-When a category or tag is missing, query `transaction.defaults` and
-`transaction.suggested_tags` in `analysis_exec`, setting `description` and
-`transaction_type` from the request:
+
+For income, `source_account_id` is the account receiving the money. On a
+transfer, `source_account_id` pays and `destination_account_id` receives.
+Reuse the account and currency established for the batch. For expenses and
+income, look up a missing category once per distinct description and purpose.
+If history leaves the purpose ambiguous, ask for that fact. Read individual
+transactions when the request concerns a specific booking.
+Include tag suggestions only for an expense missing its budget tag.
 
 ```python
 from ledger_client import query
-parameters = {"query": description, "transaction_type": transaction_type}
-result = query({
-    "queries": [
-        {"name": "history", "domain": "transaction", "view": "defaults", "parameters": parameters},
-        {"name": "suggested_tags", "domain": "transaction", "view": "suggested_tags", "parameters": parameters},
-    ],
-    "views": [{"name": "defaults", "source": "history", "columns": [
-        "top_category.id", "top_category.path", "top_category.score", "tag_confidence"
-    ]}],
-    "outputs": ["defaults", "suggested_tags"],
-})
-for name, table in result["items"].items():
-    print(name, table["rows"])
-```
 
-These views share one history lookup at the session's business date. Printed
-cells include their values and evidence references. Reuse a high-confidence category that
-fits the stated purchase. Inspect candidates or ask a focused question when the
-result leaves a material ambiguity. Keep queries scoped to those missing fields.
-The user's description is sufficient for merchant and companion details.
+parameters = {"query": description, "transaction_type": transaction_type}
+queries = []
+if needs_category and transaction_type in ("income", "expense"):
+    queries.append({"name": "categories", "domain": "transaction", "view": "candidate_categories", "parameters": parameters})
+if needs_budget_tag and transaction_type == "expense":
+    queries.append({"name": "suggested_tags", "domain": "transaction", "view": "suggested_tags", "parameters": parameters})
+if queries:
+    result = query({"queries": queries})
+    for name, table in result["items"].items():
+        print(name, table["rows"])
+```
 
 Once the selected submission returns its receipt, report its status.
 
-Expense rows carry exactly one budget tag: Fixed Expenses, Daily Expenses or
+Income and transfers use no budget tag. Expense rows carry exactly one: Fixed Expenses, Daily Expenses or
 Unexpected Expenses. Additional free-form labels are allowed. Ask when the tag's
-meaning is unclear. Ordinary income and transfers use an empty budget-tag set;
-a separately recorded refund preserves its original tag when that treatment is
-confirmed.
+meaning is unclear. A separately recorded refund preserves its original tag
+when that treatment is confirmed.
 
 Use a short `description` in the user's language. Preserve the stated merchant,
 purchase, meal and companion/occasion. Put dates, times, amounts, currencies,
@@ -57,9 +53,9 @@ becomes `和朋友 Feather & Bone 午餐`.
 
 ### Clarification
 
-Use `ask_user_question` for a required decision with finite choices. Each question
-covers one field for one transaction, with `header`, `question`, and 2–4 `options`
-containing `label` and `description`. The UI supplies custom input. Use
+Use `ask_user_question` once per unresolved decision with finite choices. Name
+the affected entries when one answer applies to several. Supply `header`,
+`question`, and 2–4 `options` with `label` and `description`. The UI supplies custom input. Use
 `multiSelect` when several answers can apply. Category choices use canonical
 ledger labels and paths; tag choices use budget tags. Carry confirmed values
 forward, including values shared across a batch, and continue after the answer.

@@ -12,8 +12,6 @@ export type TransactionDefaultsSuggestionResponseMatchBasis =
 export const TransactionDefaultsSuggestionResponseMatchBasis = {
   none: 'none',
   text_similarity: 'text_similarity',
-  tag_similarity: 'tag_similarity',
-  amount_only_fallback: 'amount_only_fallback',
   amount_only: 'amount_only',
   category_profile: 'category_profile',
   jev_choice: 'jev_choice',

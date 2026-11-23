@@ -6,10 +6,10 @@ import asyncio
 from decimal import Decimal
 from typing import Any
 
+from vestry.application.services.bookkeeping_defaults import read_bookkeeping_history
 from vestry.application.services.bookkeeping_defaults_contract import (
     validate_bookkeeping_defaults_result,
 )
-from vestry.attribution.scope import scope_fingerprint
 from vestry.domain.entities import Transaction
 from vestry.infrastructure.clients.typesafe import (
     ChoiceAnswer,
@@ -19,7 +19,6 @@ from vestry.infrastructure.clients.typesafe import (
 )
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
-from vestry.ledger.transaction_query import transaction_source_revision
 from vestry.market.tools import MarketDataProvider
 from vestry.runtime.model_routing import ModelSlot, resolve_binding
 
@@ -125,9 +124,12 @@ class TransactionDefaultsSuggestionService:
     async def _suggest(
         self, *, query: str, amount: Any, transaction_type: str
     ) -> dict[str, Any]:
-        as_of = ledger_business_date()
-        ledger_id = await self._repository.resolved_ledger_id()
-        history = await self._repository.get_all(limit=1000, max_pages=1, as_of=as_of)
+        history, scope = await read_bookkeeping_history(
+            self._repository,
+            ledger_business_date(),
+            transaction_type,
+            producer="transaction_quick_suggestions",
+        )
         result: dict[str, Any] = {
             "summary": "No applicable Quick suggestions.",
             "confidence": "none",
@@ -135,9 +137,6 @@ class TransactionDefaultsSuggestionService:
             "top_category_confidence": "none",
             "match_count": 0,
             "match_basis": "none",
-            "match_strategy": "none",
-            "top_account": None,
-            "top_category": None,
             "top_accounts": [],
             "top_categories": [],
             "suggested_tags": [],
@@ -147,23 +146,10 @@ class TransactionDefaultsSuggestionService:
             "matched_transaction_ids": [],
             "description_signal": query,
             "overall_score": None,
-            "top_account_score": None,
-            "top_category_score": None,
             "matched_terms": [],
             "candidate_source": "none",
             "tag_confidence": "none",
-            "ledger_id": ledger_id,
-            "as_of": as_of.isoformat(),
-            "scope_fingerprint": scope_fingerprint(
-                {
-                    "tool_name": "transaction_quick_suggestions",
-                    "ledger_id": ledger_id,
-                    "as_of": as_of.isoformat(),
-                    "history_limit": 1000,
-                    "transaction_type": transaction_type,
-                }
-            ),
-            "source_revision": transaction_source_revision(history),
+            **scope,
         }
         if transaction_type == "transfer":
             return validate_bookkeeping_defaults_result(result)
@@ -254,11 +240,7 @@ class TransactionDefaultsSuggestionService:
         for tx in history:
             title = tx.description.strip()
             identity = (title.casefold(), tx.category_id)
-            if (
-                tx.transaction_type.value != transaction_type
-                or not 1 <= len(title) <= 80
-                or identity in seen
-            ):
+            if not 1 <= len(title) <= 80 or identity in seen:
                 continue
             seen.add(identity)
             titles[f"h{len(titles)}"] = tx
@@ -295,14 +277,15 @@ class TransactionDefaultsSuggestionService:
         category_id = category_answer.choice if category_answer else None
         category = categories.get(category_id)
         if category:
-            result["top_category"] = {
-                "id": category_id,
-                "name": category["name"],
-                "path": category.get("full_path") or category["name"],
-                "count": 0,
-                "score": category_answer.probabilities[category_id],
-            }
-            result["top_categories"] = [result["top_category"]]
+            result["top_categories"].append(
+                {
+                    "id": category_id,
+                    "name": category["name"],
+                    "path": category.get("full_path") or category["name"],
+                    "count": 0,
+                    "score": category_answer.probabilities[category_id],
+                }
+            )
             result["top_category_confidence"] = _confidence(category_answer)
         account_answer = answers.get("explicit_account")
         account_id = account_answer.choice if account_answer else None
@@ -314,12 +297,8 @@ class TransactionDefaultsSuggestionService:
         if habitual:
             usage = {key: [0.0, 0.0] for key in accounts}
             for index, tx in enumerate(history):
-                key = (
-                    tx.destination_account_id
-                    if transaction_type == "income"
-                    else tx.source_account_id
-                )
-                if tx.transaction_type.value != transaction_type or key not in usage:
+                key = tx.source_account_id
+                if key not in usage:
                     continue
                 weight = 1.0 / (1.0 + index / 30.0)
                 usage[key][1] += weight
@@ -331,13 +310,16 @@ class TransactionDefaultsSuggestionService:
             account_id = ranked[0] if ranked and usage[ranked[0]][1] > 0 else None
         account = accounts.get(account_id)
         if account:
-            result["top_account"] = {
-                "id": account_id,
-                "name": account["name"],
-                "count": 0,
-                "score": None if habitual else account_answer.probabilities[account_id],
-            }
-            result["top_accounts"] = [result["top_account"]]
+            result["top_accounts"].append(
+                {
+                    "id": account_id,
+                    "name": account["name"],
+                    "count": 0,
+                    "score": None
+                    if habitual
+                    else account_answer.probabilities[account_id],
+                }
+            )
             result["top_account_confidence"] = (
                 "low" if habitual else _confidence(account_answer)
             )
@@ -354,18 +336,14 @@ class TransactionDefaultsSuggestionService:
             if title.casefold() != query.casefold():
                 result["suggested_title"] = title
                 result["title_confidence"] = _confidence(match_answer)
-        result["top_account_score"] = (
-            result["top_account"]["score"] if account else None
+        result["overall_score"] = max(
+            (
+                item["score"]
+                for item in (*result["top_accounts"], *result["top_categories"])
+                if item["score"] is not None
+            ),
+            default=None,
         )
-        result["top_category_score"] = (
-            result["top_category"]["score"] if category else None
-        )
-        scores = [
-            value
-            for value in (result["top_account_score"], result["top_category_score"])
-            if value is not None
-        ]
-        result["overall_score"] = max(scores) if scores else None
         result["confidence"] = (
             "medium"
             if account and category
@@ -382,7 +360,6 @@ class TransactionDefaultsSuggestionService:
                 "unstated accounts use recorded habits."
             ),
             match_basis="jev_choice",
-            match_strategy="jev_choice",
             candidate_source="model_canonical",
         )
         return validate_bookkeeping_defaults_result(result)
