@@ -34,7 +34,7 @@ from vestry.orchestrator.tool_display import (
     build_tool_permission_resolved_display,
     build_tool_result_display,
 )
-from vestry.orchestrator.tool_invocation import validated_discovery_grant
+from vestry.orchestrator.tool_invocation import record_search_result
 from vestry.orchestrator.tool_outcome import (
     ToolOutcome,
     function_call_output,
@@ -257,7 +257,7 @@ def _merge_discovery_grants_from_prepared_outputs(
     if search_def is None:
         return
     response_item_rows = loop_state.response_items
-    search_calls: dict[str, tuple[int, dict[str, Any]]] = {}
+    search_calls: dict[str, int] = {}
     for response_item in response_item_rows:
         item = dict(response_item)
         if not (
@@ -281,10 +281,7 @@ def _merge_discovery_grants_from_prepared_outputs(
             continue
         if not isinstance(parsed_arguments, dict):
             continue
-        search_calls[str(item["call_id"])] = (
-            int(item.get("provider_turn") or 0),
-            parsed_arguments,
-        )
+        search_calls[item["call_id"]] = int(item.get("provider_turn") or 0)
     if not search_calls:
         return
     for prepared_output in prepared_outputs:
@@ -302,26 +299,12 @@ def _merge_discovery_grants_from_prepared_outputs(
             continue
         if not isinstance(parsed_output, dict) or parsed_output.get("error") is True:
             continue
-        if (
-            parsed_output.get("catalog_revision")
-            != capability_registry.discovery_catalog_revision
-        ):
-            continue
-        search_turn, _search_arguments = search_calls[call_id]
-        raw_grants = parsed_output.get("discovery_grants")
-        if not isinstance(raw_grants, list):
-            continue
-        for raw_grant in raw_grants:
-            if not isinstance(raw_grant, Mapping):
-                continue
-            grant = validated_discovery_grant(
-                raw_grant=raw_grant,
-                registry=capability_registry,
-                discovered_at_turn=search_turn,
-            )
-            if grant is None:
-                continue
-            tool_runtime_state.grant_capability(grant)
+        record_search_result(
+            parsed_output,
+            registry=capability_registry,
+            runtime_state=tool_runtime_state,
+            provider_turn=search_calls[call_id],
+        )
 
 
 def _failed_run_usage(run_id: str) -> dict[str, object | None]:

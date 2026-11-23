@@ -159,21 +159,9 @@ async def test_batched_conversation_paths_keep_suggestion_source_exclusion(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "stale_stage,cancel_first",
-    [
-        (None, True),
-        (None, False),
-        ("queued", False),
-        ("preparing", False),
-        ("publishing", False),
-    ],
-)
-async def test_chat_organization_joins_the_settings_job_and_waits_for_its_result(
-    tmp_path,
-    monkeypatch,
-    stale_stage,
-    cancel_first,
+@pytest.mark.parametrize("stale_stage", [None, "queued", "preparing", "publishing"])
+async def test_settings_organization_reuses_only_the_active_task(
+    tmp_path, monkeypatch, stale_stage
 ):
     from vestry.memories.wiki import WikiOrganization
 
@@ -200,32 +188,15 @@ async def test_chat_organization_joins_the_settings_job_and_waits_for_its_result
 
     monkeypatch.setattr(service, "_organize", organize)
     settings_task = service.start_organization("owner")
-    tool = next(
-        tool for tool in memory_tools(service) if tool.name == "memories_organize"
-    )
-    with set_runtime_identity(user_id="owner", session_id="thread"):
-        first_call = asyncio.create_task(tool.custom_handler({}))
-        second_call = asyncio.create_task(tool.custom_handler({}))
     try:
         await asyncio.wait_for(entered.wait(), 1)
-        await asyncio.sleep(0)
-        assert not first_call.done()
-        assert not second_call.done()
-        if cancel_first:
-            first_call.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await first_call
-            assert not settings_task.done()
+        assert service.start_organization("owner") is settings_task
         finish.set()
-        second = await second_call
-        if not cancel_first:
-            assert await first_call == second
+        result = await asyncio.wait_for(settings_task, 5)
     finally:
         finish.set()
         await service.close()
-        await asyncio.gather(first_call, second_call, return_exceptions=True)
-    assert second["id"] == settings_task.result().id
-    assert second["id"] != "stale"
-    assert second["stage"] == "completed"
-    assert second["updated_topics"] == ["Writing preferences"]
+    assert result.id != "stale"
+    assert result.stage == "completed"
+    assert result.updated_topics == ["Writing preferences"]
     assert len(service.store("owner").status()["jobs"]) == 1

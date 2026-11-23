@@ -664,12 +664,7 @@ async def _send_ws_replay(
             ),
             error=str(exc),
         )
-        if subscribe_request_id is not None:
-            await _reject_ws_subscription(websocket, subscribe_request_id, exc)
-        else:
-            await websocket.close(
-                code=1011 if _bootstrap_error_retryable(exc) else 4400
-            )
+        await _reject_ws_subscription(websocket, subscribe_request_id, exc)
         return None
 
 
@@ -695,23 +690,22 @@ def _bootstrap_error_retryable(exc: BaseException) -> bool:
 
 async def _reject_ws_subscription(
     websocket: WebSocket,
-    request_id: str | int,
+    request_id: str | int | None,
     exc: BaseException,
 ) -> None:
-    await websocket.send_json(
-        {
-            "id": request_id,
-            "error": {
-                "code": -32603,
-                "message": "Chat session bootstrap failed",
-                "data": {
-                    "code": "CHAT_BOOTSTRAP_FAILED",
-                    "retryable": _bootstrap_error_retryable(exc),
+    retryable = _bootstrap_error_retryable(exc)
+    if request_id is not None:
+        await websocket.send_json(
+            {
+                "id": request_id,
+                "error": {
+                    "code": -32603,
+                    "message": "Chat session bootstrap failed",
+                    "data": {"code": "CHAT_BOOTSTRAP_FAILED", "retryable": retryable},
                 },
-            },
-        }
-    )
-    await websocket.close(code=1011)
+            }
+        )
+    await websocket.close(code=1011 if retryable else 4400)
 
 
 class _WebSocketWriter:

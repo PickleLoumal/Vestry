@@ -1051,6 +1051,32 @@ class DurableIntentCheckpointStore:
                 journal_call_id=journal_call_id,
             )
 
+    async def analysis_outcomes(self, *, user_id, session_id, turn_ids):
+        """Small lifecycle projections for yielded commands, even if Stop cut off a poll event."""
+        async with self._memory._connection() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT DISTINCT ON (run_id, cmd.execution_id)
+                       run_id, cmd.execution_id, cmd.workspace_id, cmd.status,
+                       cmd.duration_ms, cmd.exit_code, cmd.error_code, cmd.error_message
+                FROM rag_intent_tool_executions e
+                CROSS JOIN LATERAL jsonb_to_record(e.output->'canonical_output') AS cmd(
+                    execution_id text, workspace_id text, status text, duration_ms bigint,
+                    exit_code int, error_code text, error_message text)
+                WHERE user_id = $1 AND session_id = $2 AND run_id = ANY($3::text[])
+                  AND e.status = 'completed' AND tool_name IN ('analysis_exec', 'analysis_write')
+                  AND jsonb_typeof(e.output->'canonical_output') = 'object'
+                  AND cmd.execution_id IS NOT NULL
+                  AND (tool_name = 'analysis_write' OR cmd.status = 'running')
+                ORDER BY run_id, cmd.execution_id, (cmd.status <> 'running') DESC,
+                         updated_at DESC, call_id
+                """,
+                user_id,
+                session_id,
+                list(turn_ids),
+            )
+        return [dict(row) for row in rows]
+
     async def read_completed_tool_executions(
         self,
         *,
@@ -1827,6 +1853,9 @@ class DurableIntentCheckpointStore:
 
 class NullDurableIntentCheckpointStore:
     """Adapter for runtimes/tests without the durable memory database."""
+
+    async def analysis_outcomes(self, **_kwargs):
+        return []
 
     async def read_terminal_snapshot(
         self, **_kwargs: Any

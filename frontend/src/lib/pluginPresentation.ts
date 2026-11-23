@@ -94,6 +94,9 @@ export function pluginActivityLabel(
   }
   const activity = (isMessages ? messageActivities : gmailActivities)[operation]
   if (!activity) return null
+  const recovery = record(record(outputValue).recovery)
+  if (state === 'error' && recovery.code === 'search_required')
+    return `${isMessages ? 'Messages' : 'Gmail'} tool was not active`
   const label = state === 'error'
     ? `Failed to ${operation === 'read_attachment' ? 'get attachment' : operation.replaceAll('_', ' ')}`
     : state === 'success' ? activity[1]

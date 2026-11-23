@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import struct
 from contextlib import nullcontext
 
@@ -519,3 +520,166 @@ async def test_failed_e1_export_path_is_removed():
         LedgerExecutionBridge(), {"operation": "vql_export", "result_id": "retired"}
     )
     assert "error" in response
+
+
+async def test_invalid_plan_reports_native_error_without_publishing_raw_query_labels():
+    from vestry.orchestrator.vql_runtime import prepare_vql
+
+    async def execute(program):
+        return await prepare_vql(program, None, engine=None)
+
+    bridge = LedgerExecutionBridge(domain_query=execute)
+    for malformed in ({"queries": [{"view": {"name": "cards"}}]}, {"queries": 23}):
+        response = await exchange(bridge, {"operation": "vql", "program": malformed})
+        assert response["error"]["message"].startswith("Invalid VQL plan: queries")
+    operations = [(entry.operation, entry.queries) for entry in bridge.activity]
+    assert operations == [("query", ())]
+
+
+async def test_detail_schema_sample_and_explicit_export(monkeypatch):
+    """The SDK must select sample members before native capture or proof publication."""
+    from dataclasses import replace
+    from decimal import Decimal
+
+    from sqlalchemy import Integer, func, literal_column, select
+
+    from tests.vql.test_domain_protocol import engine
+    from vestry.attribution.tool_evidence import EvidenceObservation
+    from vestry.vql.catalog import Catalog, describe_catalog
+    from vestry.vql.native_plan import NativeSource
+    from vestry.vql.sdk.ledger_client import VQLError, describe, query, sample
+
+    def ids(payload):
+        return [
+            EvidenceObservation(
+                source="ledger",
+                kind="metric",
+                label="Row ID",
+                display_value=str(row["id"]),
+                numeric_value=Decimal(row["id"]),
+                unit="count",
+                locator=f"items.{i}.id",
+            )
+            for i, row in enumerate(payload["items"])
+        ]
+
+    engine_, _ = engine()
+    source_calls = []
+    captures = []
+
+    def capture(rows):
+        captures.append(len(rows))
+        return {"items": rows}
+
+    async def source(_parameters):
+        source_calls.append(True)
+        number = literal_column("n", Integer)
+        statement = select(number.label("id")).select_from(
+            func.generate_series(1, 4074).alias("n")
+        )
+        return NativeSource(statement, ("id",), capture)
+
+    engine_.catalog = Catalog(
+        [
+            replace(
+                engine_.catalog.resolve("transaction"),
+                execute=source,
+                detail_output=True,
+                keys=("id",),
+                columns={"id": {"type": "integer"}},
+                default_columns=("id",),
+                extractors=(ids,),
+            )
+        ]
+    )
+    runtime = NativeRuntime(engine_)
+    bridge = LedgerExecutionBridge(
+        domain_query=runtime.query,
+        domain_catalog=lambda **kw: describe_catalog(
+            engine_.catalog, (), **{k: v for k, v in kw.items() if k != "writable"}
+        ),
+    )
+    monkeypatch.setenv("VESTRY_LEDGER_SOCKET", await bridge.start())
+    raw = {"queries": [{"name": "t", "domain": "transaction"}], "outputs": ["t"]}
+    try:
+        schema = await asyncio.to_thread(describe, "transaction", "default")
+        assert "id" in schema["relations"]["transaction.default"]["columns"]
+        with pytest.raises(VQLError, match="sample"):
+            await asyncio.to_thread(query, raw)
+        assert source_calls == [] and runtime.proofs == []
+        table = await asyncio.to_thread(sample, "transaction", limit=2, columns=["id"])
+        assert table["row_count"].value == len(table["rows"]) == 2
+        assert captures == [2]
+        assert all(row["id"].ref for row in table["rows"])
+        assert len(observation_records(runtime.bundles[-1])) < 12
+        empty = await asyncio.to_thread(sample, "transaction", limit=0)
+        assert empty["row_count"].value == 0 and captures[-1] == 0
+        count = await asyncio.to_thread(
+            query,
+            {
+                **raw,
+                "views": [
+                    {
+                        "name": "counted",
+                        "source": "t",
+                        "aggregates": [{"name": "n", "op": "count"}],
+                    }
+                ],
+                "outputs": ["counted"],
+            },
+        )
+        assert count["items"]["counted"]["rows"][0]["n"].value == 4074
+        complete = await asyncio.to_thread(
+            query,
+            {"queries": [{**raw["queries"][0], "all_rows": True}], "outputs": ["t"]},
+        )
+        assert complete["items"]["t"]["row_count"].value == 4074
+    finally:
+        await bridge.close()
+
+
+@pytest.mark.skipif(
+    not os.getenv("VESTRY_TEST_POSTGRES_DSN"), reason="Requires isolated PostgreSQL"
+)
+async def test_closing_bridge_cancels_active_database_request_before_waiting_for_client():
+    """A socket waiting for its query cannot close before that query is cancelled."""
+    from sqlalchemy import text
+
+    backend_pid = asyncio.get_running_loop().create_future()
+    cancelled = asyncio.Event()
+
+    async def execute(program):
+        async with relational_session() as db:
+            backend_pid.set_result(await db.scalar(text("SELECT pg_backend_pid()")))
+            try:
+                await db.execute(text("SELECT pg_sleep(30)"))
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+
+    bridge = LedgerExecutionBridge(domain_query=execute)
+    socket = await bridge.start()
+    reader, writer = await asyncio.open_unix_connection(socket)
+    message = json.dumps({"operation": "vql", "program": {}}).encode()
+    writer.write(struct.pack("!Q", len(message)) + message)
+    await writer.drain()
+    try:
+        async with asyncio.timeout(5):
+            pid = await backend_pid
+            async with relational_session() as observer:
+                while not await observer.scalar(
+                    text(
+                        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid=:pid "
+                        "AND state='active' AND query='SELECT pg_sleep(30)')"
+                    ),
+                    {"pid": pid},
+                ):
+                    await observer.rollback()
+                    await asyncio.sleep(0.01)
+        await asyncio.wait_for(bridge.close(), 2)
+        assert cancelled.is_set() and not bridge.tasks
+        assert await reader.read() == b""
+    finally:
+        writer.close()
+        await writer.wait_closed()
+        await bridge.close()

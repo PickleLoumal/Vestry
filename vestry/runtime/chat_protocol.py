@@ -222,8 +222,8 @@ def _context_compaction_item(payload: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def _turn_wire_for_event(turn: ChatTurn, event_name: str) -> dict[str, Any]:
-    if event_name == "run_started":
+def _turn_wire_for_event(turn: ChatTurn, event: dict[str, Any]) -> dict[str, Any]:
+    if event["event"] == "run_started":
         turn = replace(
             turn,
             status=ChatTurnStatus.IN_PROGRESS,
@@ -231,7 +231,10 @@ def _turn_wire_for_event(turn: ChatTurn, event_name: str) -> dict[str, Any]:
             completed_at=None,
             interrupt_requested=False,
         )
-    return turn.wire(items=(), items_view="notLoaded")
+    wire = turn.wire(items=(), items_view="notLoaded")
+    if event.get("analysis_outcomes") is not None:
+        wire["analysisOutcomes"] = event["analysis_outcomes"]
+    return wire
 
 
 logger = get_logger(__name__)
@@ -254,8 +257,11 @@ def _rejects_source(exc: Exception) -> bool:
 class ChatProtocolProjector:
     """Persist canonical records and render the identical live/replay wire."""
 
-    def __init__(self, turn_control: ChatTurnControl) -> None:
+    def __init__(
+        self, turn_control: ChatTurnControl, *, analysis_outcomes=None
+    ) -> None:
         self._turn_control = turn_control
+        self._analysis_outcomes = analysis_outcomes
 
     async def _project_or_record_rejection(
         self,
@@ -311,9 +317,7 @@ class ChatProtocolProjector:
                         record,
                         offset=1,
                         record_kind="turn_completed",
-                        payload={
-                            "turn": _turn_wire_for_event(turn, record.event["event"])
-                        },
+                        payload={"turn": _turn_wire_for_event(turn, record.event)},
                     )
                 )
             return await self._turn_control.append_protocol_records(
@@ -540,12 +544,13 @@ class ChatProtocolProjector:
                         },
                     )
                 )
+            turn_wire = _turn_wire_for_event(turn, payload)
             writes.append(
                 _record_write(
                     record,
                     offset=1 if event_name == "run_failed" else 0,
                     record_kind="turn_completed" if terminal else "turn_started",
-                    payload={"turn": _turn_wire_for_event(turn, str(event_name))},
+                    payload={"turn": turn_wire},
                 )
             )
             if terminal:
@@ -556,7 +561,11 @@ class ChatProtocolProjector:
                         record_kind="context_marker",
                         payload={
                             "markerKind": ITEM_KIND_EMITTED_EVENT,
-                            "item": dict(payload),
+                            "item": {
+                                k: v
+                                for k, v in payload.items()
+                                if k != "analysis_outcomes"
+                            },
                         },
                         context_only=True,
                     )
@@ -962,7 +971,7 @@ class ChatProtocolProjector:
             before_sequence=before_sequence,
         )
 
-    def replay_pages(
+    async def replay_pages(
         self,
         *,
         user_id: str,
@@ -971,12 +980,45 @@ class ChatProtocolProjector:
         through_sequence: int | None = None,
         turn_ids: Sequence[str] | None = None,
     ):
-        return self._turn_control.history_record_pages(
+        async for page in self._turn_control.history_record_pages(
             user_id=user_id,
             thread_id=thread_id,
             after_sequence=after_sequence,
             through_sequence=through_sequence,
             turn_ids=turn_ids,
+        ):
+            yield await self._hydrate_archived_turns(
+                page, user_id=user_id, thread_id=thread_id
+            )
+
+    async def _hydrate_archived_turns(self, records, *, user_id, thread_id):
+        missing = [
+            r
+            for r in records
+            if r.record_kind == "turn_completed"
+            and "analysisOutcomes" not in r.payload["turn"]
+        ]
+        if not missing or self._analysis_outcomes is None:
+            return records
+        outcomes = await self._analysis_outcomes(
+            user_id=user_id,
+            thread_id=thread_id,
+            turn_ids=tuple(r.turn_id for r in missing),
+        )
+        return tuple(
+            replace(
+                r,
+                payload={
+                    **r.payload,
+                    "turn": {
+                        **r.payload["turn"],
+                        "analysisOutcomes": outcomes[r.turn_id],
+                    },
+                },
+            )
+            if r.record_kind == "turn_completed" and r.turn_id in outcomes
+            else r
+            for r in records
         )
 
     async def replay(
@@ -992,10 +1034,10 @@ class ChatProtocolProjector:
             after_sequence=after_sequence,
             include_context=False,
         )
-        if after_sequence:
-            return records
-
-        return compact_protocol_records(records)
+        records = await self._hydrate_archived_turns(
+            records, user_id=user_id, thread_id=thread_id
+        )
+        return records if after_sequence else compact_protocol_records(records)
 
 
 def compact_protocol_records(

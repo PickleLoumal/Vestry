@@ -3,9 +3,10 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 from graphlib import TopologicalSorter
+from typing import get_args, get_origin
 from uuid import uuid4
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from vestry.orchestrator.tool_contract import (
     PreparedToolArguments,
@@ -200,10 +201,35 @@ async def resolve_vql_command_source(result_id, relation, context):
     return source["data"], proof
 
 
+def _plan_fields_at(path):
+    """Find the owning request model without parsing the rejected program again."""
+    owner = Program
+    for part in path:
+        if isinstance(part, int) and get_origin(owner) is list:
+            owner = get_args(owner)[0]
+        elif (
+            isinstance(owner, type)
+            and issubclass(owner, BaseModel)
+            and part in owner.model_fields
+        ):
+            owner = owner.model_fields[part].annotation
+        else:
+            return ()
+    return (
+        tuple(owner.model_fields)
+        if isinstance(owner, type) and issubclass(owner, BaseModel)
+        else ()
+    )
+
+
 def _validation_error(error, *, plan=None, catalog=None):
     errors = error.errors(include_input=False, include_url=False, include_context=False)
     for item in errors:
         path = item["loc"]
+        if plan is None and item["type"] == "extra_forbidden":
+            fields = _plan_fields_at(path[:-1])
+            if fields:
+                item["msg"] += f"; accepted fields: {', '.join(fields)}"
         if (
             plan is not None
             and len(path) >= 3
@@ -271,6 +297,21 @@ async def prepare_vql(arguments, context, *, engine):
             proofs[proof.snapshot_id] = proof
     try:
         query = engine.prepare(plan, reused=resolved, evidence_bindings=bindings)
+        for read in query.plan.reads:
+            name = read.query.name
+            if (
+                read.relation.detail_output
+                and name in query.plan.outputs
+                and not read.query.all_rows
+            ):
+                domain, view = read.relation.domain, read.relation.view
+                raise ValueError(
+                    f"Output {name!r} selects the entire {domain}.{view} detail source. "
+                    f"For column metadata use describe({domain!r}, {view!r}). "
+                    f"For a sample use sample({domain!r}, view={view!r}, limit=2). "
+                    "For analysis output a named View with your selection or aggregates. "
+                    "For an intentional full export set all_rows=True on this Query."
+                )
     except ValidationError as exc:
         raise _validation_error(exc, plan=plan, catalog=engine.catalog) from exc
     except ValueError as exc:

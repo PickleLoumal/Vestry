@@ -1,5 +1,6 @@
 """Typed VQL requests shared by query and command transports."""
 
+from collections import Counter
 from decimal import Decimal
 from functools import cached_property
 from typing import Annotated, Any, Literal
@@ -86,6 +87,11 @@ class Query(Contract):
         "ledger",
     ]
     view: str = "default"
+    all_rows: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+        description="Publish this entire detail source as an output. For a sample, use a limited View.",
+    )
     parameters: dict[str, Any] = Field(
         default_factory=dict,
         description=(
@@ -459,7 +465,7 @@ class Program(Contract):
 
     @model_validator(mode="after")
     def unique_names(self):
-        names = [
+        names = Counter(
             q.name
             for q in (
                 *self.queries,
@@ -471,9 +477,11 @@ class Program(Contract):
                 *self.views,
                 *self.metrics,
             )
-        ]
-        if len(names) != len(set(names)):
-            raise ValueError("Plan names must be unique")
+        )
+        duplicates = [name for name, count in names.items() if count > 1]
+        if duplicates:
+            repeated = ", ".join(duplicates)
+            raise ValueError(f"Plan names must be unique; repeated: {repeated}")
         if not names:
             raise ValueError("Provide at least one named relation")
         for view in self.views:

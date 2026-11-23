@@ -11,7 +11,14 @@ import uvicorn
 
 class DesktopServer(uvicorn.Server):
     async def startup(self, sockets=None) -> None:
+        if self.should_exit:
+            return
         await super().startup(sockets=sockets)
+        # Uvicorn skips shutdown when should_exit becomes true during startup.
+        # Pair a completed startup with its lifespan shutdown in this case.
+        if self.started and self.should_exit:
+            await self.shutdown(sockets=sockets)
+            return
         if self.started:
             api_port = os.environ.get("VESTRY_DESKTOP_API_PORT")
             if api_port:
@@ -20,8 +27,7 @@ class DesktopServer(uvicorn.Server):
                 print(f"VESTRY_DESKTOP_READY port={api_port}", flush=True)
 
     def handle_exit(self, sig, frame) -> None:
-        # HTTP notification is best effort. Signals (including parent-pipe EOF)
-        # must establish the same budget even when the API is unavailable.
+        # Stop admitting work before Uvicorn starts draining connections.
         if os.environ.get("VESTRY_DESKTOP_LIFECYCLE") == "1":
             from vestry.desktop.lifecycle import admission
 
@@ -37,6 +43,10 @@ class DesktopServer(uvicorn.Server):
             for sig in (signal.SIGINT, signal.SIGTERM)
         }
         try:
+            from vestry.desktop.lifecycle import admission
+
+            if admission.draining:
+                self.should_exit = True
             yield
         finally:
             for sig, handler in originals.items():

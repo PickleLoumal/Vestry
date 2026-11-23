@@ -128,6 +128,10 @@ class Relation(ResultShape):
     temporal_basis: str = "current_state"
     execution: Literal["relation", "function"] = "function"
 
+    # A detail source can span the entire journal. Interactive callers must
+    # select the rows they want to publish before the source is opened.
+    detail_output: bool = False
+
     def bound_effect(self, parameters: BaseModel):
         if (
             self.effect_when_present is not None
@@ -168,6 +172,7 @@ class Relation(ResultShape):
                 if getattr(self.execute, "relation", None)
                 else {}
             ),
+            **({"detail_output": True} if self.detail_output else {}),
             "temporal_basis": self.temporal_basis,
             "parameters": schema_resource(
                 self.parameter_schema(), f"relation/{self.domain}/{self.view}"

@@ -120,6 +120,8 @@ class RuntimeOperation(TypedDict):
     """
     columns: NotRequired[dict[str, dict[str, Any]]]
     """Maps each result field name directly to its schema and financial meaning."""
+    detail_output: NotRequired[bool]
+    """Interactive reads publish this detail source through a View or sample()."""
     default_columns: NotRequired[list[str]]
     grain: NotRequired[list[str]]
     meaning: str

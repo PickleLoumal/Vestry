@@ -633,7 +633,16 @@ async def test_session_state_history_failure_is_not_reported_as_empty() -> None:
 
 
 @pytest.mark.asyncio
-async def test_session_state_bootstrap_failure_rejects_subscription() -> None:
+@pytest.mark.parametrize(
+    "failure,retryable,close_code",
+    [
+        (RuntimeError("invalid sidecar"), False, 4400),
+        (TimeoutError("db timeout"), True, 1011),
+    ],
+)
+async def test_session_state_bootstrap_failure_rejects_subscription(
+    failure, retryable, close_code
+) -> None:
     class _WebSocket:
         def __init__(self) -> None:
             self.sent: list[dict[str, Any]] = []
@@ -686,7 +695,7 @@ async def test_session_state_bootstrap_failure_rejects_subscription() -> None:
             self, turn_ids: list[str], *, user_id: str | None = None
         ) -> list[dict[str, Any]]:
             del turn_ids, user_id
-            raise RuntimeError("session sidecar unavailable")
+            raise failure
 
     websocket = _WebSocket()
     ready = asyncio.Event()
@@ -709,11 +718,11 @@ async def test_session_state_bootstrap_failure_rejects_subscription() -> None:
             "error": {
                 "code": -32603,
                 "message": "Chat session bootstrap failed",
-                "data": {"code": "CHAT_BOOTSTRAP_FAILED", "retryable": False},
+                "data": {"code": "CHAT_BOOTSTRAP_FAILED", "retryable": retryable},
             },
         }
     ]
-    assert websocket.closed == [1011]
+    assert websocket.closed == [close_code]
 
 
 @pytest.mark.asyncio
@@ -846,7 +855,7 @@ async def test_failed_bootstrap_does_not_admit_buffered_mutation(monkeypatch):
     socket = Socket()
     await agents_module.agents_ws(socket, analysis_service=None, workspace_service=None)
     admitted.assert_not_awaited()
-    assert socket.closed == [1011]
+    assert socket.closed == [4400]
 
 
 @pytest.mark.parametrize(

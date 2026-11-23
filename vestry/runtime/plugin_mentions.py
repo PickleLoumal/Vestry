@@ -97,7 +97,8 @@ def render_plugin_mention_context(plugin_ids: Iterable[str]) -> str | None:
         )
         if definition.plugin_namespace:
             lines.append(
-                f"  Tools: tool_search namespace `{definition.plugin_namespace}`."
+                "  Use declared tools directly. Find additional tools with "
+                f"tool_search namespace `{definition.plugin_namespace}`."
             )
     return "\n".join(lines)
 

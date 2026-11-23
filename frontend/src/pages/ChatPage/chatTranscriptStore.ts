@@ -34,6 +34,7 @@ import type {
   ToolExecutionGroup,
 } from '@/shared/api/streaming'
 import type {
+  AnalysisOutcomes,
   CanonicalChatNotification,
   ChatErrorNotification,
   ChatItemDeltaMessage,
@@ -1921,14 +1922,15 @@ export class ChatTranscriptStore {
         }
         const status = notification.turn.status
         if (status !== 'inProgress') {
-          if (matchingRun) this.finalizeTurn(sessionId, status)
+          if (matchingRun) this.finalizeTurn(sessionId, status, true, notification.turn.analysisOutcomes)
           else
             this.finalizeHistoricalTurn(
               sessionId,
               notification.turn.id,
               status,
               notification.turn.startedAt,
-              notification.turn.durationMs
+              notification.turn.durationMs,
+              notification.turn.analysisOutcomes
             )
         }
         return
@@ -2148,7 +2150,8 @@ export class ChatTranscriptStore {
     turnId: string,
     outcome: 'completed' | 'failed' | 'interrupted',
     startedAt: number | null,
-    durationMs: number | null
+    durationMs: number | null,
+    analysisOutcomes?: AnalysisOutcomes
   ): void {
     const rowId = this.runtimes.get(sessionId)?.turnRows.get(turnId)
     const message = rowId === undefined ? undefined : this.getMessage(sessionId, rowId)
@@ -2162,7 +2165,7 @@ export class ChatTranscriptStore {
           typeof durationMs === 'number' && Number.isFinite(durationMs) ? durationMs : null,
       })
     )
-    this.dispatch(sessionId, chatPageActions.markStreamComplete(message.id, outcome))
+    this.dispatch(sessionId, chatPageActions.markStreamComplete(message.id, outcome, analysisOutcomes))
   }
 
   private projectCanonicalItem(
@@ -2821,7 +2824,8 @@ export class ChatTranscriptStore {
   private finalizeTurn(
     sessionId: string,
     outcome: 'completed' | 'interrupted' | 'failed',
-    emit = true
+    emit = true,
+    analysisOutcomes?: AnalysisOutcomes
   ): void {
     const runtime = this.runtimes.get(sessionId)
     const run = runtime?.activeRun
@@ -2843,7 +2847,7 @@ export class ChatTranscriptStore {
     }
     this.dispatchSilent(
       sessionId,
-      chatPageActions.markStreamComplete(run.loadingMessageId, outcome)
+      chatPageActions.markStreamComplete(run.loadingMessageId, outcome, analysisOutcomes)
     )
     if (run.runId) runtime.detachedTurns.delete(run.runId)
     runtime.activeRun = null

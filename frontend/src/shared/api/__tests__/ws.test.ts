@@ -12,6 +12,7 @@ vi.mock('../runtime', () => ({
 }))
 
 import { ChatWsClient } from '../ws'
+import { recoverTelemetryFailure } from '@/lib/telemetry'
 import { getSupabaseAccessToken } from '@/lib/supabaseClient'
 
 class MockSocket {
@@ -58,6 +59,19 @@ const drive = async (client: ChatWsClient): Promise<MockSocket> => {
 }
 
 describe('ChatWsClient canonical notifications', () => {
+  it('never queues first-paint telemetry on a closing socket', async () => {
+    const client = new ChatWsClient()
+    try {
+      const socket = await drive(client)
+      socket.readyState = MockSocket.CLOSING
+      await expect(client.request({
+        id: 'paint', method: 'vestry/latencyObservation',
+        params: { runId: 'run', clientTurnId: 'turn', milestone: 'browser_first_agent_message_paint', elapsedMs: 10 },
+      })).rejects.toMatchObject({ code: 'TRANSPORT_DISCONNECTED' })
+      expect(socket.sent).not.toContainEqual(expect.objectContaining({ id: 'paint' }))
+    } finally { client.close() }
+  })
+
   it('settles a failed queued write and retains only the unattempted tail for recovery', async () => {
     vi.useFakeTimers()
     const client = new ChatWsClient()
@@ -129,6 +143,46 @@ describe('ChatWsClient canonical notifications', () => {
     second.onclose?.({ code: 1006 })
     expect(captureError.mock.calls.filter((call) => call[1] === 'chat_ws_disconnected')).toHaveLength(2)
     client.close()
+  })
+
+  it('keeps one outage and its backoff until the replacement socket publishes replay', async () => {
+    vi.useFakeTimers()
+    vi.mocked(recoverTelemetryFailure).mockClear()
+    let publish!: () => void
+    const client = new ChatWsClient({
+      onReplayComplete: () => new Promise<void>((resolve) => { publish = resolve }),
+    })
+    try {
+      const first = await drive(client)
+      first.onclose?.({ code: 1006 })
+      await vi.advanceTimersByTimeAsync(500)
+      const second = MockSocket.instances[1]
+      second.open()
+      const replayAndAck = (socket: MockSocket) => {
+        socket.emit({ method: 'vestry/replay/completed', params: { seq: 0 } })
+        socket.emit({ id: (socket.sent[0] as { id: string }).id, result: {} })
+      }
+      replayAndAck(second)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(recoverTelemetryFailure).not.toHaveBeenCalled()
+      second.onclose?.({ code: 1006 })
+      publish()
+      await vi.advanceTimersByTimeAsync(999)
+      expect(MockSocket.instances).toHaveLength(2)
+      expect(captureError).toHaveBeenCalledTimes(1)
+      expect(recoverTelemetryFailure).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      const third = MockSocket.instances[2]
+      third.open()
+      replayAndAck(third)
+      publish()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(recoverTelemetryFailure).toHaveBeenCalledExactlyOnceWith('chat_ws_disconnected', 'thread-1')
+      third.onclose?.({ code: 1006 })
+      expect(captureError).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(500)
+      expect(MockSocket.instances).toHaveLength(4)
+    } finally { client.close(); vi.useRealTimers() }
   })
 
   it('cancels old backoff when connecting a different session', async () => {

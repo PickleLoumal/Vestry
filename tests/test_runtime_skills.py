@@ -274,7 +274,7 @@ async def test_savings_methods_are_loaded_only_on_demand() -> None:
 def test_skill_registry_loads_real_source_file_content() -> None:
     registry = SkillRegistry.default()
 
-    workflow = registry.load_source_file_markdown("budget-reallocation", "workflow.md")
+    workflow = registry.load_source_file_markdown("pf-savings-goals", "funding-plan.md")
     nested = registry.load_source_file_markdown(
         "mkt-etf-premium", "references/etf_premium_reference.md"
     )
@@ -285,7 +285,7 @@ def test_skill_registry_loads_real_source_file_content() -> None:
     missing = registry.load_source_file_markdown("budget-reallocation", "missing.md")
 
     assert workflow is not None
-    assert workflow.startswith("# Budget proposal workflow")
+    assert workflow.startswith("# Goal funding from the personal ledger")
     assert nested is not None
     assert "ETF premium and discount reference" in nested
     assert traversal is None
@@ -404,10 +404,9 @@ async def test_skill_tool_loads_budget_reallocation() -> None:
     assert result["protocol_markdown"].startswith("Base directory for this skill:")
     assert "# Budget reallocation" in result["protocol_markdown"]
     assert "allowed_tools" not in result
-    skill_root = Path(result["skill_root"])
-    workflow = (skill_root / "workflow.md").read_text()
-    assert "workflow.md" in result["protocol_markdown"]
-    assert workflow not in result["protocol_markdown"]
+    assert "`budget.plan`" in result["protocol_markdown"]
+    assert "`budget.history`" in result["protocol_markdown"]
+    assert not result.get("available_resources")
 
 
 @pytest.mark.asyncio

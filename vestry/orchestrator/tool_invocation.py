@@ -381,6 +381,33 @@ def validated_discovery_grant(
     )
 
 
+def record_search_result(
+    output: object,
+    *,
+    registry: ToolRegistry,
+    runtime_state: ToolRuntimeState,
+    provider_turn: int,
+) -> None:
+    """Activate the same contracts on live completion and durable replay."""
+    if (
+        not isinstance(output, dict)
+        or output.get("catalog_revision") != registry.discovery_catalog_revision
+    ):
+        return
+    grants = output.get("discovery_grants")
+    if not isinstance(grants, list):
+        return
+    for raw in grants:
+        if isinstance(raw, Mapping):
+            grant = validated_discovery_grant(
+                raw_grant=raw,
+                registry=registry,
+                discovered_at_turn=provider_turn,
+            )
+            if grant is not None:
+                runtime_state.grant_capability(grant)
+
+
 def reconcile_discovery_grants(
     *,
     runtime_state: ToolRuntimeState,
@@ -408,6 +435,7 @@ def resolve_effective_tool_call(
     wire_arguments: dict[str, Any],
     snapshot: ToolExecutionSnapshot,
     runtime_state: ToolRuntimeState,
+    advertised_names: frozenset[str] | None = None,
 ) -> EffectiveToolCall:
     registry = snapshot.registry
     resolved_request = snapshot.request
@@ -419,23 +447,6 @@ def resolve_effective_tool_call(
         )
     tool_ref = tool_def.tool_ref
     arguments = wire_arguments
-    if tool_def.catalog.exposure == "searchable":
-        grant = runtime_state.capability_grant(tool_ref)
-        if grant is None:
-            raise ToolInvocationResolutionError(
-                "search_required",
-                f"Discover {tool_def.name!r} with tool_search before calling it.",
-                details={"tool_ref": tool_ref},
-            )
-        exposed_refs = runtime_state.provider_exposed_tool_refs
-        if exposed_refs is not None and tool_ref not in exposed_refs:
-            raise ToolInvocationResolutionError(
-                "search_required",
-                f"Reactivate {tool_def.name!r} with tool_search before calling it.",
-                details={"tool_ref": tool_ref},
-            )
-        provenance = grant.to_dict()
-
     if tool_def.catalog.readiness != "ready":
         raise ToolInvocationResolutionError(
             "capability_not_ready",
@@ -448,33 +459,22 @@ def resolve_effective_tool_call(
                 "readiness": tool_def.catalog.readiness,
             },
         )
-    if not tool_def.supports_provider(resolved_request.provider):
-        raise ToolInvocationResolutionError(
-            "provider_incompatible",
-            (
-                f"Capability {tool_def.tool_ref!r} is not compatible with "
-                f"provider {resolved_request.provider!r}."
-            ),
-            details={
-                "tool_ref": tool_def.tool_ref,
-                "provider": resolved_request.provider,
-            },
-        )
-    admitted = is_tool_admitted(tool_def, resolved_request)
-    if (
-        not admitted
-        and provenance is not None
-        and resolved_request.mode == "chat"
-        and resolved_request.automation_id is None
+    if not is_tool_admitted(
+        tool_def,
+        resolved_request,
+        ignore_enabled_name_allowlist=(
+            tool_def.catalog.exposure == "searchable"
+            and resolved_request.mode == "chat"
+            and resolved_request.automation_id is None
+        ),
     ):
-        # Discovered Chat tools share the same admission checks as direct tools;
-        # discovery expands only the initial model-facing name selection.
-        admitted = is_tool_admitted(
-            tool_def,
-            resolved_request,
-            ignore_enabled_name_allowlist=True,
-        )
-    if not admitted:
+        if not tool_def.supports_provider(resolved_request.provider):
+            raise ToolInvocationResolutionError(
+                "provider_incompatible",
+                f"Capability {tool_ref!r} is not compatible with "
+                f"provider {resolved_request.provider!r}.",
+                details={"tool_ref": tool_ref, "provider": resolved_request.provider},
+            )
         raise ToolInvocationResolutionError(
             "capability_not_admitted",
             (
@@ -483,6 +483,20 @@ def resolve_effective_tool_call(
             ),
             details={"tool_ref": tool_def.tool_ref},
         )
+    if tool_def.catalog.exposure == "searchable":
+        if advertised_names is None:
+            advertised_names = snapshot.prepared_provider_tools(
+                runtime_state.discovered_capabilities
+            ).function_names
+        grant = runtime_state.capability_grant(tool_ref)
+        if tool_def.name not in advertised_names:
+            action = "Reactivate" if grant else "Discover"
+            raise ToolInvocationResolutionError(
+                "search_required",
+                f"{action} {tool_def.name!r} with tool_search before calling it.",
+                details={"tool_ref": tool_ref},
+            )
+        provenance = grant.to_dict() if grant else None
     arguments = validate_tool_arguments(tool_def, arguments)
     return EffectiveToolCall(
         call_id=call_id,

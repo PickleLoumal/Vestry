@@ -238,7 +238,7 @@ export class SidecarManager {
    * Prefer a healthy existing sidecar on the preferred port (dev hot-reload),
    * otherwise spawn a new one.
    */
-  async ensureReady(secretsEnv: Record<string, string | undefined>): Promise<void> {
+  async ensureReady(secretsEnv: Record<string, string | undefined>, signal?: AbortSignal): Promise<void> {
     const apiPort = this.preferredApiPort()
     const healthUrl = `http://127.0.0.1:${apiPort}/ready`
     const probe = await probeSidecar(healthUrl, this.socketPath)
@@ -302,6 +302,7 @@ export class SidecarManager {
         await killListenersOnPort(apiPort)
       }
     }
+    signal?.throwIfAborted()
     this.start(secretsEnv)
   }
 
@@ -503,26 +504,6 @@ export class SidecarManager {
     })
   }
 
-  /** Recovery is requested only after a completed update shutdown. Never start
-   * a replacement while an owned process/session is still stopping. */
-  async recoverAfterExit(secretsEnv: Record<string, string | undefined>, timeoutMs = 25_000): Promise<void> {
-    const deadline = performance.now() + timeoutMs
-    const remaining = () => Math.max(1, deadline - performance.now())
-    if (this.child) {
-      if (this.stopRequestedChildren.has(this.child)) {
-        throw new Error('Backend shutdown is still completing; quit Vestry before reopening it')
-      }
-      await this.waitUntilReady(remaining())
-      return
-    }
-    await this.waitForOwnedRuntimeExit(remaining())
-    if (performance.now() >= deadline) throw new Error('Runtime recovery deadline exceeded')
-    // The previous owned runtime has exited. Bind failures are reported by the
-    // new child; recovery must never scan/kill a foreign listener on this port.
-    this.start(secretsEnv)
-    await this.waitUntilReady(remaining())
-  }
-
   /** Application exit: signal the launcher only; it closes services before PostgreSQL.
    * No session-wide SIGTERM/SIGKILL on the normal update path. */
   async stopGracefully(timeoutMs: number): Promise<void> {
@@ -530,8 +511,9 @@ export class SidecarManager {
     const deadline = performance.now() + timeoutMs
     const remaining = () => Math.max(0, deadline - performance.now())
     if (child && this.ownsChild) {
-      this.stopRequestedChildren.add(child)
-      signalOwnedChild(child, false, 'SIGTERM')
+      if (!this.stopRequestedChildren.has(child) && child.kill('SIGTERM')) {
+        this.stopRequestedChildren.add(child)
+      }
       if (!await waitForChildToExit(child, remaining())) {
         throw new Error('Backend did not finish its graceful shutdown')
       }
@@ -597,10 +579,10 @@ export class SidecarManager {
       return
     }
     if (!child) return
-    signalOwnedChild(child, false, 'SIGTERM')
+    child.kill('SIGTERM')
     await waitForChildToExit(child, timeoutMs)
     if (child.exitCode === null && child.signalCode === null) {
-      signalOwnedChild(child, false, 'SIGKILL')
+      child.kill('SIGKILL')
       await waitForChildToExit(child, OWNED_PROCESS_GROUP_KILL_WAIT_MS)
     }
   }
@@ -965,27 +947,6 @@ async function signalProcessTree(
     process.platform !== 'win32' && processGroupId === pid ? -processGroupId : pid
   try {
     process.kill(target, signal)
-  } catch {
-    // Already gone.
-  }
-}
-
-function signalOwnedChild(
-  child: ChildProcess,
-  detached: boolean,
-  signal: NodeJS.Signals
-): void {
-  const pid = child.pid
-  if (detached && process.platform !== 'win32' && pid) {
-    try {
-      process.kill(-pid, signal)
-      return
-    } catch {
-      // The process group may already be gone; fall back to the direct child.
-    }
-  }
-  try {
-    child.kill(signal)
   } catch {
     // Already gone.
   }

@@ -33,6 +33,7 @@ from vestry.analysis_runtime.contracts import (
     AnalysisExecutionPolicy,
     AnalysisExecutionReceipt,
     AnalysisExecutionResult,
+    AnalysisLogSnapshot,
     AnalysisStatus,
     AnalysisStoredArtifact,
     AnalysisWorkspaceFile,
@@ -230,6 +231,7 @@ class AnalysisWorkspaceService:
             request.workspace_scope.workspace_id,
             asyncio.Lock(),
         )
+        ledger_bridge = None
         try:
             async with workspace_lock:
                 active_session_id = self.active_workspaces.get(
@@ -259,7 +261,6 @@ class AnalysisWorkspaceService:
                 workdir = self._workdir(layout, request.workdir)
                 spreadsheet_sdk = Path(__file__).resolve().parent / "sdk"
                 environment = {"PYTHONPATH": str(spreadsheet_sdk)}
-                ledger_bridge = None
                 ledger_socket = None
                 read_roots = (
                     layout.receipts_dir,
@@ -315,6 +316,7 @@ class AnalysisWorkspaceService:
                         command=request.command,
                         login=request.login,
                         workdir=workdir,
+                        tty=request.tty,
                     ),
                 )
                 # Check immediately before synchronous spawn/registration:
@@ -338,12 +340,16 @@ class AnalysisWorkspaceService:
                     cwd=workdir,
                 )
                 execution.ledger_bridge = ledger_bridge
+                ledger_bridge = None  # The process monitor now owns the open listener.
                 self.executions[execution.session_id] = execution
                 self.active_workspaces[request.workspace_scope.workspace_id] = (
                     execution.session_id
                 )
         except (AnalysisWorkspaceError, OSError, ValueError) as exc:
             raise AnalysisRuntimePreparationError(str(exc)) from exc
+        finally:
+            if ledger_bridge is not None:
+                await ledger_bridge.close()
 
         execution.monitor_task = asyncio.create_task(
             self._monitor(execution),
@@ -365,14 +371,51 @@ class AnalysisWorkspaceService:
         self, request: AnalysisWriteRequest
     ) -> AnalysisExecutionResult:
         self._require_initialized()
-        execution = self.executions.get(request.session_id)
+        if request.execution_id is not None:
+            execution = next(
+                (
+                    item
+                    for item in self.executions.values()
+                    if item.execution_id == request.execution_id
+                ),
+                None,
+            )
+            if execution is None:
+                receipt = await self.archived_execution(
+                    request.workspace_id,
+                    request.execution_id,
+                    session_scope_id=request.session_scope_id,
+                )
+                if receipt is not None:
+                    if request.chars and not request.terminate:
+                        raise ProcessError(
+                            "Cannot write stdin to a finished analysis command"
+                        )
+                    # The archived receipt has no live cursor. Return its status
+                    # without publishing old output or ledger proofs again.
+                    return receipt.model_copy(
+                        update={
+                            "stdout": AnalysisLogSnapshot(),
+                            "stderr": AnalysisLogSnapshot(),
+                            "ledger_results": (),
+                            "ledger_errors": (),
+                        }
+                    )
+        else:
+            execution = self.executions.get(request.session_id)
         if execution is None:
             raise AnalysisUnknownExecutionError(
-                f"unknown analysis session: {request.session_id}"
+                f"unknown analysis session: "
+                f"{request.execution_id or request.session_id}"
             )
         if (
             execution.request.workspace_scope.session_scope_id
             != request.session_scope_id
+            or (
+                request.workspace_id is not None
+                and execution.request.workspace_scope.workspace_id
+                != request.workspace_id
+            )
         ):
             raise PermissionError("analysis session belongs to another Chat session")
 
@@ -740,6 +783,20 @@ class AnalysisWorkspaceService:
             "detail": selection.detail,
         }
 
+    async def archived_execution(self, workspace_id, execution_id, *, session_scope_id):
+        result = await asyncio.to_thread(
+            self.store.terminal_result, workspace_id, execution_id
+        )
+        if (
+            result is None
+            or result.workspace_scope.session_scope_id != session_scope_id
+            or result.workspace_id != workspace_id
+            or result.execution_id != execution_id
+            or not result.terminal
+        ):
+            return None
+        return result
+
     async def cancel_session(self, *, owner_id: str, session_id: str) -> None:
         self._require_initialized()
         session_scope_id = analysis_session_scope_id(
@@ -862,39 +919,43 @@ class AnalysisWorkspaceService:
 
     async def _monitor(self, execution: _ManagedExecution) -> None:
         try:
-            started = time.monotonic()
-            while execution.process.poll() is None:
-                if (
-                    not execution.request.tty
-                    and time.monotonic() - started
-                    > self.execution_policy.wall_time_seconds
-                ):
-                    execution.forced_error = "analysis_timeout"
-                    await execution.terminate(
-                        self.execution_policy.terminate_grace_seconds
-                    )
-                    break
-                usage = await asyncio.to_thread(execution.process_group.usage)
-                if (
-                    usage.processes > self.execution_policy.max_processes
-                    or usage.memory_bytes > self.execution_policy.memory_bytes
-                    or usage.cpu_seconds > self.execution_policy.cpu_time_seconds
-                    or await asyncio.to_thread(
-                        self.store.workspace_size_exceeded,
-                        execution.request.workspace_scope.workspace_id,
-                    )
-                ):
-                    execution.forced_error = "analysis_resource_limit"
-                    await execution.terminate(
-                        self.execution_policy.terminate_grace_seconds
-                    )
-                    break
-                await asyncio.sleep(0.1)
-            # A completed command owns no background jobs. Retain the cached
-            # group identity after leader exit and stop descendants before
-            # accepting any generated files.
-            await execution.terminate(self.execution_policy.terminate_grace_seconds)
-            await execution.finish_output(self.execution_policy.terminate_grace_seconds)
+            try:
+                started = time.monotonic()
+                while execution.process.poll() is None:
+                    if (
+                        not execution.request.tty
+                        and time.monotonic() - started
+                        > self.execution_policy.wall_time_seconds
+                    ):
+                        execution.forced_error = (
+                            execution.forced_error or "analysis_timeout"
+                        )
+                        break
+                    usage = await asyncio.to_thread(execution.process_group.usage)
+                    if (
+                        usage.processes > self.execution_policy.max_processes
+                        or usage.memory_bytes > self.execution_policy.memory_bytes
+                        or usage.cpu_seconds > self.execution_policy.cpu_time_seconds
+                        or await asyncio.to_thread(
+                            self.store.workspace_size_exceeded,
+                            execution.request.workspace_scope.workspace_id,
+                        )
+                    ):
+                        execution.forced_error = (
+                            execution.forced_error or "analysis_resource_limit"
+                        )
+                        break
+                    await asyncio.sleep(0.1)
+                # A completed command owns no background jobs. Retain the cached
+                # group identity after leader exit and stop descendants before
+                # accepting any generated files.
+                await execution.terminate(self.execution_policy.terminate_grace_seconds)
+                await execution.finish_output(
+                    self.execution_policy.terminate_grace_seconds
+                )
+            finally:
+                if execution.ledger_bridge is not None:
+                    await execution.ledger_bridge.close()
             result = (
                 await self._final_result(execution)
                 if execution.forced_error is None
@@ -915,15 +976,6 @@ class AnalysisWorkspaceService:
                     error_code=execution.forced_error,
                 )
             assert result is not None
-            if execution.ledger_bridge is not None:
-                await execution.ledger_bridge.close()
-                result = result.model_copy(
-                    update={
-                        "ledger_results": tuple(execution.ledger_bridge.results),
-                        "vql_activity": tuple(execution.ledger_bridge.activity),
-                        "ledger_errors": tuple(execution.ledger_bridge.errors),
-                    }
-                )
             execution.result = result
             await asyncio.to_thread(self.store.persist_terminal, result)
         except Exception as exc:
@@ -957,20 +1009,8 @@ class AnalysisWorkspaceService:
                     execution.result,
                 )
         finally:
-            if execution.ledger_bridge is not None:
-                await execution.ledger_bridge.close()
             execution.done.set()
-            # Wake an input operation waiting on pipe backpressure before its
-            # descriptor is closed. Output tasks have already relinquished it.
-            await asyncio.sleep(0)
-            for stream in (
-                execution.process.stdout,
-                execution.process.stderr,
-            ):
-                if stream is not None:
-                    stream.close()
-            if execution.pty_master is not None:
-                os.close(execution.pty_master)
+            execution.close_streams()
             workspace_id = execution.request.workspace_scope.workspace_id
             if self.active_workspaces.get(workspace_id) == execution.session_id:
                 self.active_workspaces.pop(workspace_id, None)
@@ -1150,29 +1190,26 @@ class AnalysisWorkspaceService:
         max_output_tokens: int,
         return_on_output: bool,
     ) -> AnalysisExecutionResult:
-        output_pending = (
+        if not return_on_output or not (
             execution.stdout.has_pending() or execution.stderr.has_pending()
-        )
-        if not (return_on_output and output_pending):
-            execution.output_ready.clear()
-            output_pending = (
-                execution.stdout.has_pending() or execution.stderr.has_pending()
-            )
-            if not (return_on_output and output_pending):
-                waiters = [asyncio.create_task(execution.done.wait())]
-                if return_on_output:
-                    waiters.append(asyncio.create_task(execution.output_ready.wait()))
-                try:
-                    await asyncio.wait(
-                        waiters,
-                        timeout=yield_time_ms / 1000,
-                        return_when=asyncio.FIRST_COMPLETED,
-                    )
-                finally:
-                    for waiter in waiters:
-                        if not waiter.done():
-                            waiter.cancel()
-                    await asyncio.gather(*waiters, return_exceptions=True)
+        ):
+            waiters = [asyncio.create_task(execution.done.wait())]
+            if return_on_output:
+                # The pipe readers append and signal on this event loop. No
+                # await separates the buffer check from clearing the signal.
+                execution.output_ready.clear()
+                waiters.append(asyncio.create_task(execution.output_ready.wait()))
+            try:
+                await asyncio.wait(
+                    waiters,
+                    timeout=yield_time_ms / 1000,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+            finally:
+                for waiter in waiters:
+                    if not waiter.done():
+                        waiter.cancel()
+                await asyncio.gather(*waiters, return_exceptions=True)
         base = (
             execution.result
             if execution.done.is_set()

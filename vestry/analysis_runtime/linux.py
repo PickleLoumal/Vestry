@@ -48,7 +48,7 @@ def bubblewrap_policy_sha256(*, mount_proc: bool, network: bool = False) -> str:
         "namespaces": ["user", "pid", "network", "ipc"],
         "parent_lifecycle": "die-with-parent",
         "proc": "private" if mount_proc else "not mounted",
-        "version": "vestry-bubblewrap-v6",
+        "version": "vestry-bubblewrap-v8",
         "writable": ["work", "outputs", "home", "tmp", "/tmp"],
     }
     if network:
@@ -211,11 +211,16 @@ def build_bubblewrap_launch(
         "--dev",
         "/dev",
     ]
+    # Mount the parent first: workspaces and the ledger socket may live under /tmp.
+    argv.extend(("--bind", str(layout.tmp_dir.resolve(strict=True)), "/tmp"))
     for root in read_only_roots:
         argv.extend(("--ro-bind", str(root), str(root)))
+    # Shebangs and ELF interpreters use these ABI paths on merged-/usr Linux.
+    for platform_root in map(Path, _PLATFORM_READ_ROOTS):
+        if platform_root.is_symlink() and platform_root.exists():
+            argv.extend(("--symlink", str(platform_root.resolve()), str(platform_root)))
     for root in writable_roots:
         argv.extend(("--bind", str(root), str(root)))
-    argv.extend(("--bind", str(layout.tmp_dir.resolve(strict=True)), "/tmp"))
     argv.extend(
         (
             "--unshare-user",
@@ -226,11 +231,15 @@ def build_bubblewrap_launch(
     )
     if mount_proc:
         argv.extend(("--proc", "/proc"))
+    # The payload is a child of the namespace init. Attach its newly allocated
+    # PTY in the payload session, so job control and signals reach its process group.
+    terminal = ("setsid", "--ctty", "--") if command.tty else ()
     argv.extend(
         (
             "--chdir",
             str(command.workdir.resolve(strict=True)),
             "--",
+            *terminal,
             *command.argv,
         )
     )

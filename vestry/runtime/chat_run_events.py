@@ -916,6 +916,43 @@ class ChatRunEventStore:
         )
         return [self.record_from_row(row) for row in rows]
 
+    async def next_event_sequence(self, *, run_id: str, user_id: str) -> int:
+        async with self._memory._connection() as conn:
+            return await conn.fetchval(
+                """SELECT COALESCE(MAX(seq), -1) + 1 FROM chat_run_events
+                   WHERE run_id=$1 AND user_id=$2 AND item_kind='emitted_event'""",
+                run_id,
+                user_id,
+            )
+
+    async def terminal_event_name(self, *, run_id: str, user_id: str) -> str | None:
+        async with self._memory._connection() as conn:
+            return await conn.fetchval(
+                """SELECT event->>'event' FROM chat_run_events
+                   WHERE run_id=$1 AND user_id=$2 AND item_kind='emitted_event'
+                     AND event->>'event' = ANY($3::text[])
+                   ORDER BY global_seq DESC LIMIT 1""",
+                run_id,
+                user_id,
+                list(TERMINAL_RUNTIME_EVENTS),
+            )
+
+    async def has_permission_resolution(
+        self, *, run_id: str, session_id: str, user_id: str, call_id: str
+    ) -> bool:
+        async with self._memory._connection() as conn:
+            return await conn.fetchval(
+                """SELECT EXISTS (SELECT 1 FROM chat_run_events
+                   WHERE run_id=$1 AND session_id=$2 AND user_id=$3
+                     AND item_kind='emitted_event'
+                     AND event->>'event' = 'tool_permission_resolved'
+                     AND event->>'call_id' = $4)""",
+                run_id,
+                session_id,
+                user_id,
+                call_id,
+            )
+
     async def list_events(
         self,
         *,
@@ -927,6 +964,7 @@ class ChatRunEventStore:
         run_ids: Sequence[str] | None = None,
         user_id: str | None = None,
         limit: int | None = None,
+        event_names: Sequence[str] | None = None,
     ) -> list[ChatRunEventRecord]:
         """List events ordered by the session-monotonic ``global_seq``.
 
@@ -961,6 +999,9 @@ class ChatRunEventStore:
         if run_ids is not None:
             params.append(list(run_ids))
             conditions.append(f"run_id = ANY(${len(params)}::text[])")
+        if event_names is not None:
+            params.append(list(event_names))
+            conditions.append(f"event->>'event' = ANY(${len(params)}::text[])")
         if item_kinds is not None:
             params.append(list(item_kinds))
             conditions.append(f"item_kind = ANY(${len(params)}::text[])")

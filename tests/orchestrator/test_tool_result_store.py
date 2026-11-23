@@ -51,7 +51,7 @@ def test_file_tool_result_store_persists_preview_and_fetches_views(
             "rows.length": 2,
         },
     }
-    assert Path(reference.path).exists()
+    assert "path" not in reference.to_dict()
 
     preview = store.fetch(
         session_id="sess-1",
@@ -94,20 +94,6 @@ def test_file_tool_result_store_persists_preview_and_fetches_views(
         "selected_path": "metrics.runway_months",
         "value": 7.5,
     }
-
-    path_view = store.fetch(
-        session_id="sess-1",
-        reference_id=reference.reference_id,
-        view="path",
-    )
-    assert path_view == {
-        "kind": "tool_result_fetch_result",
-        "reference_id": reference.reference_id,
-        "tool_name": "quant_deep_scan",
-        "view": "path",
-        "value": reference.path,
-    }
-
 
 def test_file_tool_result_store_rejects_cross_session_fetch(tmp_path: Path) -> None:
     from vestry.orchestrator.tool_result_store import FileToolResultStore
@@ -249,13 +235,14 @@ def test_default_model_result_budget_preserves_full_financial_rows(tmp_path):
     assert prepared.reference is not None
     assert prepared.event_output == output
     assert prepared.model_output["kind"] == "tool_result_reference"
-    artifact = json.loads(Path(prepared.reference.path).read_text())
+    path = tmp_path / "s" / f"{prepared.reference.reference_id}.json"
+    artifact = json.loads(path.read_text())
     assert artifact["output"] == output
     assert json.loads(prepared.serialized_model_output) == prepared.model_output
     identifier = prepared.reference.reference_id
     assert (
         store.fetch(session_id="s", reference_id=identifier, view="full")["kind"]
-        == "tool_result_fetch_limit_exceeded"
+        == "tool_result_json_page"
     )
     assert (
         store.fetch(
@@ -263,3 +250,36 @@ def test_default_model_result_budget_preserves_full_financial_rows(tmp_path):
         )["value"]
         == output["rows"][499]
     )
+
+
+def test_large_selected_json_is_losslessly_paged_within_its_session(tmp_path):
+    import json
+
+    from vestry.orchestrator.tool_result_store import FileToolResultStore
+
+    store = FileToolResultStore(base_dir=tmp_path, max_fetch_chars=9)
+    body = '秋田 "HK$72" 🥢\n' * 10
+    ref = store.persist(
+        session_id="lunch",
+        call_id="read",
+        tool_name="gmail_read_email",
+        output={"message": body},
+        summary="notification",
+        reference_kind="json_ref",
+        fetch_tool_name="tool_result_fetch",
+    )
+    args = {"reference_id": ref.reference_id, "view": "full", "select_path": "message"}
+    offset = None
+    pages = []
+    while True:
+        page = store.fetch(session_id="lunch", **args, offset=offset)
+        assert len(page["json_text"]) <= 9 and page["offset"] == sum(map(len, pages))
+        pages.append(page["json_text"])
+        offset = page["next_offset"]
+        if offset is None:
+            break
+    assert json.loads("".join(pages)) == body
+    with pytest.raises(PermissionError):
+        store.fetch(session_id="other", **args, offset=9)
+    with pytest.raises(ValueError, match="offset"):
+        store.fetch(session_id="lunch", **args, offset=sum(map(len, pages)))

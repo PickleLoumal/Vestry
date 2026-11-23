@@ -1,6 +1,5 @@
 """Knowledge and source tools on Vestry's existing invocation path."""
 
-import asyncio
 import json
 
 from vestry.attribution.contracts import CanonicalLiteral, LiteralSemanticKey
@@ -25,7 +24,6 @@ from vestry.orchestrator.tool_contract import (
 from .contracts import (
     ListArguments,
     ListOutput,
-    MemoryArguments,
     ReadArguments,
     ReadOutput,
     SearchArguments,
@@ -35,7 +33,6 @@ from .wiki import (
     CITE,
     WikiDeleteArguments,
     WikiDeleteOutput,
-    WikiOrganization,
     WikiPageEdit,
     WikiSaveArguments,
     WikiWrite,
@@ -152,7 +149,6 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
         "search": SearchOutput,
         "save_page": WikiPageEdit,
         "delete_page": WikiDeleteOutput,
-        "organize": WikiOrganization,
     }
     for name, model, description in (
         (
@@ -179,18 +175,6 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
             "together "
             "and role=user to read user messages in one call; queries may be omitted. "
             "Do not search JSON role/session_meta syntax or repeat searches per file.",
-        ),
-        (
-            "organize",
-            MemoryArguments,
-            "Organize memory from new or recent conversations after an explicit "
-            "user request. Starts now using the same organization pipeline as Memory "
-            "settings: extracts unprocessed conversations, consolidates topics, "
-            "then publishes. Waits for the result and returns actual updated topics "
-            "and failures. Report that result, not a promise of a later notification. "
-            "This processes conversations, not a fresh ledger query; use VQL for "
-            "current transactions. Do not start a parallel scan/save loop. For one "
-            "specific correction use save_page instead.",
         ),
         (
             "save_page",
@@ -244,9 +228,6 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
                 and not preferences(service.files(user_id).root).use_in_answers
             ):
                 raise RuntimeError("Memory use is disabled in your settings")
-            if operation == "organize":
-                organization = await asyncio.shield(service.start_organization(user_id))
-                return organization.model_dump()
             if operation == "save_page":
                 request = WikiWrite.model_validate(
                     parsed.model_dump(exclude={"page_id"})
@@ -286,7 +267,7 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
                     str(exc), details={"path": parsed.path}
                 ) from exc
 
-        write = name in {"save_page", "delete_page", "organize"}
+        write = name in {"save_page", "delete_page"}
         definitions.append(
             ToolDef(
                 name=f"memories_{name}",
@@ -300,7 +281,6 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
                         "search": "Memory",
                         "save_page": "Memory topic",
                         "delete_page": "Memory topic",
-                        "organize": "Organize memories",
                     }[name],
                     capability_kind="action" if write else "read",
                 ),

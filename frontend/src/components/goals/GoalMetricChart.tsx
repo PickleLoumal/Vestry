@@ -121,15 +121,6 @@ function formatGoalAxisTick(value: number, unit: string) {
   return formatted
 }
 
-function goalYAxisWidth(points: MetricPoint[], baseline: number | null, unit: string) {
-  const labels = points.flatMap((point) =>
-    point.value === null ? [] : [formatGoalAxisTick(point.value, unit)]
-  )
-  if (baseline !== null) labels.push(formatGoalAxisTick(baseline, unit))
-  const longest = Math.max(0, ...labels.map((label) => label.length))
-  return Math.max(56, Math.ceil((longest + 2) * 6))
-}
-
 export function GoalMetricValue({
   value,
   unit,
@@ -218,7 +209,7 @@ export function GoalMetricChart({
           <YAxis
             axisLine={false}
             tickLine={false}
-            width={goalYAxisWidth(points, baseline, unit)}
+            width="auto"
             fontSize={11}
             stroke="var(--muted-foreground)"
             domain={['auto', 'auto']}

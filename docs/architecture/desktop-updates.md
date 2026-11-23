@@ -77,27 +77,13 @@ packaged run must validate those boundaries before release.
 
 ## Runtime lifecycle
 
-`RuntimeLifecycle` owns normal quit and explicit update shutdown. It closes backend
-admission using the installation-bound startup token. Existing requests and work
-finish; new HTTP work/WS turns/background scheduling are rejected or deferred.
-Busy work gets a bounded opportunity to finish. If still busy, exit is aborted,
-admission resumes, and the current process is preserved. This deliberately does
-not cancel an active financial transaction or claim every model turn has a durable
-mid-turn checkpoint.
-
-A 25-second shared deadline is passed as a remaining budget. The ASGI resource
-cleanup reserves time for PostgreSQL. The Electron manager signals the launcher
-only. DesktopServer returns normally after SIGTERM cleanup, then the launcher
-stops its owned PostgreSQL child. Session-wide termination remains crash/orphan
-recovery, not the normal update path. Failure to exit or a nonzero launcher exit
-cancels installation. Recovery never starts a second backend while the old session
-still owns processes and never reuses a changed app bundle.
-
-Electron before-quit is intercepted once, drain is awaited, then app.quit resumes.
-Explicit installation drains before quitAndInstall. Async EventEmitter handlers
-are not treated as awaitable native shutdown hooks. app.exit is not the normal
-completion path. A failed native handoff is timed and diagnosed; a changed bundle
-requires reopening rather than starting code from an uncertain installation.
+Sparkle installation and ordinary Quit both use Electron's before-quit event.
+RuntimeLifecycle checks for an active backup or restore, joins repeated Quit
+requests and signals the owned launcher once. On SIGTERM, DesktopServer closes
+admission and Uvicorn drains connections. Scheduler, insight and chat owners
+settle their work before provider and database teardown. PostgreSQL stops after
+ASGI shutdown. Electron waits for owned descendants before resuming app.quit.
+A retry waits for the same launcher. Forced termination is an explicit user action.
 
 ## Release and migration
 

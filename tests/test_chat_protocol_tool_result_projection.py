@@ -310,29 +310,40 @@ async def test_answer_document_rejects_an_incomplete_final_identity() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mismatch", ["user", "session", "origin", "run", "event_run"])
-async def test_answer_projection_cannot_mint_scope_for_a_foreign_origin(mismatch) -> None:
+async def test_answer_projection_cannot_mint_scope_for_a_foreign_origin(
+    mismatch,
+) -> None:
     control = _TurnControl()
     record = ChatRunEventRecord(
-        global_seq=3, run_id="turn-1", seq=2, item_kind="emitted_event",
+        global_seq=3,
+        run_id="turn-1",
+        seq=2,
+        item_kind="emitted_event",
         session_id="other" if mismatch == "session" else "thread-1",
         user_id="other" if mismatch == "user" else "user-1",
         event={
             "event": "answer_document",
             "run_id": "other" if mismatch == "event_run" else "turn-1",
-            "sequence": 2, "document": {"plain_text": "answer"},
+            "sequence": 2,
+            "document": {"plain_text": "answer"},
             "attribution": {
                 "run_id": "other" if mismatch == "run" else "turn-1",
                 "session_id": "other" if mismatch == "origin" else "thread-1",
             },
             "final_response_identity": {
-                "item_id": "answer", "response_id": None, "output_index": 0,
-                "provider_turn": 0, "phase": "final_answer",
+                "item_id": "answer",
+                "response_id": None,
+                "output_index": 0,
+                "provider_turn": 0,
+                "phase": "final_answer",
             },
         },
         created_at=datetime.now(UTC),
     )
     with pytest.raises(ChatTurnControlError, match="authoring session and turn"):
-        await ChatProtocolProjector(control).project(record, user_id="user-1", thread_id="thread-1")
+        await ChatProtocolProjector(control).project(
+            record, user_id="user-1", thread_id="thread-1"
+        )
     assert control.writes == ()
 
 
@@ -496,6 +507,7 @@ async def test_terminal_projects_committed_mission_as_same_run_sidecar() -> None
             "sequence": 6,
             "reason": "interrupted",
             "financial_mission": projection,
+            "analysis_outcomes": {"exec_1": {"status": "failed", "exit_code": 1}},
         },
         created_at=datetime(2026, 8, 15, tzinfo=UTC),
     )
@@ -507,7 +519,12 @@ async def test_terminal_projects_committed_mission_as_same_run_sidecar() -> None
         "context_marker",
         "sidecar",
     ]
+    assert (
+        turn_control.writes[0].payload["turn"]["analysisOutcomes"]
+        == record.event["analysis_outcomes"]
+    )
     assert turn_control.writes[1].context_only is True
+    assert "analysis_outcomes" not in turn_control.writes[1].payload["item"]
     assert turn_control.writes[1].payload["item"]["event"] == "run_interrupted"
     mission_write = turn_control.writes[2]
     assert mission_write.payload == {
@@ -648,3 +665,46 @@ async def test_tool_start_preserves_scheduler_group_and_visibility() -> None:
     assert item["executionGroup"] == group
     assert item["display"] == display
     assert item["arguments"] == record.event["arguments"]
+
+
+async def test_archived_yielded_command_uses_turn_owned_execution_receipt():
+    from datetime import UTC, datetime
+    from vestry.runtime.chat_turn_control import ChatProtocolRecord
+
+    calls = []
+
+    async def read_outcomes(*, user_id, thread_id, turn_ids):
+        calls.append((user_id, thread_id, turn_ids))
+        return {
+            "turn-a": {
+                "exec_a": {"status": "failed", "duration_ms": 51986, "exit_code": 1}
+            }
+        }
+
+    item = ChatProtocolRecord(
+        user_id="actor",
+        thread_id="thread",
+        turn_id="turn-a",
+        sequence=12,
+        source_key="terminal",
+        source_sequence=31,
+        record_kind="turn_completed",
+        payload={"turn": {"id": "turn-a", "status": "interrupted"}},
+        context_only=False,
+        created_at=datetime.now(UTC),
+    )
+
+    class History:
+        async def history_record_pages(self, **kwargs):
+            yield (item,)
+
+    projector = ChatProtocolProjector(History(), analysis_outcomes=read_outcomes)
+    pages = [
+        p async for p in projector.replay_pages(user_id="actor", thread_id="thread")
+    ]
+    assert calls == [("actor", "thread", ("turn-a",))]
+    assert (
+        pages[0][0].payload["turn"]["analysisOutcomes"]["exec_a"]["duration_ms"]
+        == 51986
+    )
+    assert "analysisOutcomes" not in item.payload["turn"]

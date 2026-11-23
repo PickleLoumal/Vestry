@@ -485,9 +485,16 @@ def _tool_result_fetch_def() -> ToolDef:
                 },
                 "view": {
                     "type": "string",
-                    "enum": ["preview", "full", "path"],
-                    "default": "preview",
-                    "description": "Return the preview, full value, or persisted file path.",
+                    "enum": ["preview", "full"],
+                    "description": (
+                        "Defaults to preview, or full when selecting a field or page. "
+                        "Large values return json_text pages."
+                    ),
+                },
+                "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "For a paged JSON value use its next_offset with the same reference and selection. Concatenate json_text in order.",
                 },
                 "select_path": {
                     "type": "string",
@@ -505,7 +512,8 @@ def _tool_result_fetch_def() -> ToolDef:
             "additionalProperties": False,
         },
         handler=_tool_result_fetch_unavailable,
-        description_builder="Fetch a persisted tool result reference.",
+        catalog=ToolCatalogSpec(contract_version="2"),
+        description_builder="Read a session-owned result by reference. Use select_path for a specific field. References are not workspace files.",
         results=ToolResultSpec(
             persist_above_chars=None,
             never_persist=True,

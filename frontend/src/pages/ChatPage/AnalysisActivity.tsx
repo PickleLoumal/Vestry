@@ -1,4 +1,5 @@
 import { CommandActivitySummary } from './CommandActivitySummary'
+import { analysisExecutionStatus } from './chatStreamUtils'
 import { vqlActivity } from './vqlActivity'
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { CodexAnalysisShell } from '@/components/codex/CodexAnalysisShell'
@@ -37,24 +38,13 @@ export function AnalysisActivity({
   const recipes = rows(input.values)
   const formulaOnly = recipes.length > 0 && !text(input.cmd)
   const command = formulaOnly ? '' : text(input.cmd) || text(output.command)
-  const activity = vqlActivity(output)
-  const status =
-    output.status === 'running' ||
-    output.status === 'succeeded' ||
-    output.status === 'failed' ||
-    output.status === 'cancelled'
-      ? output.status
-      : details?.status === 'error'
-        ? 'failed'
-        : details?.status === 'success'
-          ? 'succeeded'
-          : 'running'
+  const status = analysisExecutionStatus(output, details?.status)
   const verb =
     status === 'running'
       ? formulaOnly
         ? 'Calculating'
         : 'Running'
-      : status === 'cancelled'
+      : status === 'unknown' ? 'Result unavailable for' : status === 'cancelled'
         ? 'Stopped'
         : status === 'failed'
           ? 'Failed'
@@ -99,7 +89,7 @@ export function AnalysisActivity({
           </>
         ) : (
           <CommandActivitySummary
-            activity={activity}
+            activity={vqlActivity(output)}
             command={command}
             status={status}
             expanded={expanded}
@@ -142,7 +132,7 @@ const AnalysisDetails = memo(function AnalysisDetails({
 }: {
   details: ToolActivityDetails | null
   command: string
-  status: 'running' | 'succeeded' | 'failed' | 'cancelled'
+  status: 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown'
 }) {
   const input = record(details?.arguments)
   const output = record(details?.output)
@@ -194,12 +184,13 @@ const AnalysisDetails = memo(function AnalysisDetails({
         </dl>
       )}
       {ledger.map((result, index) => {
-        const resultRows = rows(result.rows)
+        const resultRows = Array.isArray(result.rows) ? result.rows : []
+        const previewRows = resultRows.slice(0, 20).map(record)
         const statements = Array.isArray(result.statements)
           ? result.statements.map(text).filter(Boolean).join(';\n')
           : ''
         if (resultRows.length === 0 && !statements) return null
-        const columns = Object.keys(resultRows[0] ?? {})
+        const columns = Object.keys(previewRows[0] ?? {})
         return (
           <div key={text(result.source_revision) || index} data-ledger-operation>
             {statements && (
@@ -220,7 +211,7 @@ const AnalysisDetails = memo(function AnalysisDetails({
                     </tr>
                   </thead>
                   <tbody>
-                    {resultRows.slice(0, 20).map((row, rowIndex) => (
+                    {previewRows.map((row, rowIndex) => (
                       <tr key={rowIndex}>
                         {columns.map((column) => (
                           <td key={column} className="px-2 py-1">

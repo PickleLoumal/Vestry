@@ -56,6 +56,7 @@ class Read:
     parameters: BaseModel
     where: tuple[Predicate | PredicateGroup, ...] = ()
     fields: frozenset[str] = frozenset()
+    limit: int | None = None
 
     @property
     def effect(self):
@@ -140,17 +141,21 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
             else source
         )
         location = locations[owner]
+        qualified = [
+            field for field in (f"left.{name}", f"right.{name}") if field in schema
+        ]
         raise ValidationError.from_exception_data(
             "VQL field resolution",
             [
                 {
                     "type": PydanticCustomError(
                         "unknown_field",
-                        "Unknown VQL field {field} in {scope}; available: {available}",
+                        "Unknown VQL field {field} in {scope}; {hint}: {available}",
                         {
                             "field": repr(name),
                             "scope": scope,
-                            "available": ", ".join(schema),
+                            "hint": "qualify the field" if qualified else "available",
+                            "available": ", ".join(qualified or schema),
                         },
                     ),
                     "loc": location if len(location) > 2 else (*location, *path),
@@ -791,70 +796,73 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
         reads[name] = replace(read, fields=frozenset(fields))
     from vestry.canonical_json import canonical_json_bytes
 
-    source_fields = {}
-    for read in reads.values():
-        identity = (
-            read.relation.producer,
-            canonical_json_bytes(read.parameters.model_dump(mode="json")),
-            canonical_json_bytes([p.model_dump(mode="json") for p in read.where]),
-        )
-        source_fields.setdefault(identity, set()).update(read.fields)
-    reads = {
-        name: replace(
-            read,
-            fields=frozenset(
-                source_fields[
-                    (
-                        read.relation.producer,
-                        canonical_json_bytes(read.parameters.model_dump(mode="json")),
-                        canonical_json_bytes(
-                            [p.model_dump(mode="json") for p in read.where]
-                        ),
-                    )
-                ]
-            ),
-        )
-        for name, read in reads.items()
-    }
-    # All aliases of one native source share its projection and common
-    # predicates. Apply those before source dependencies such as dated quotes;
-    # alias-specific predicates remain in the consumer graph.
-    native = {
-        name
-        for name, read in reads.items()
-        if read.relation.execution == "relation"
-        or (
-            isinstance(read.relation.execute, DatabaseReader)
-            and read.relation.execute.source_kind(read.parameters, read.fields)
-            == "relation"
-        )
-    }
-    native_fields = {}
-    native_predicates = {}
-    for name in native:
-        read = reads[name]
-        identity = (
+    # Decide the row set before sharing physical reads. A bounded sample can
+    # have different valuation and evidence requirements from a full count.
+    for index, view in enumerate(operators):
+        if not isinstance(view, View) or view.limit is None:
+            continue
+        read = reads.get(view.source)
+        if (
+            read is None
+            or view.source in outputs
+            or consumers[view.source] != [view.name]
+            or not isinstance(read.relation.execute, DatabaseReader)
+            or not read.relation.execute.limit_keys
+            or read.relation.execute.source_kind(read.parameters, read.fields)
+            != "relation"
+            or any(predicate not in read.where for predicate in view.where)
+            or view.order_by
+            or view.aggregates
+            or view.group_by
+            or view.having
+            or view.derive
+        ):
+            continue
+        reads[view.source] = replace(read, limit=view.limit)
+        operators[index] = view.model_copy(update={"limit": None})
+
+    selections_by_source = {}
+    for name, read in reads.items():
+        source = (
             read.relation.producer,
             canonical_json_bytes(read.parameters.model_dump(mode="json")),
         )
-        native_fields.setdefault(identity, set()).update(read.fields)
-        if identity not in native_predicates:
-            native_predicates[identity] = read.where
-        else:
-            native_predicates[identity] = tuple(
-                p for p in native_predicates[identity] if p in read.where
-            )
-    for name in native:
-        read = reads[name]
-        identity = (
-            read.relation.producer,
-            canonical_json_bytes(read.parameters.model_dump(mode="json")),
+        predicates = canonical_json_bytes(
+            [p.model_dump(mode="json") for p in read.where]
         )
-        reads[name] = replace(
-            read,
-            where=native_predicates[identity],
-            fields=frozenset(native_fields[identity]),
+        selections_by_source.setdefault((source, read.limit, predicates), []).append(
+            name
         )
+
+    native_groups = {}
+    native = set()
+    for (source, limit, predicates), names in selections_by_source.items():
+        fields = frozenset().union(*(reads[name].fields for name in names))
+        for name in names:
+            read = reads[name] = replace(reads[name], fields=fields)
+            if read.relation.execution == "relation" or (
+                isinstance(read.relation.execute, DatabaseReader)
+                and read.relation.execute.source_kind(read.parameters, fields)
+                == "relation"
+            ):
+                native.add(name)
+                # Unbounded aliases can share their common predicate and apply
+                # residual filters above it. Filtering after LIMIT changes members.
+                key = (source, limit, predicates if limit is not None else None)
+                native_groups.setdefault(key, []).append(name)
+
+    for names in native_groups.values():
+        if len(names) == 1:
+            continue
+        fields = frozenset().union(*(reads[name].fields for name in names))
+        common_where = tuple(
+            p
+            for p in reads[names[0]].where
+            if all(p in reads[name].where for name in names[1:])
+        )
+        for name in names:
+            reads[name] = replace(reads[name], where=common_where, fields=fields)
+
     for index, (name, pushed) in selections.items():
         applied = reads[name].where if name in native else pushed
         operator = operators[index]

@@ -243,6 +243,7 @@ def transaction_relations(provider):
                     if "." not in name
                 },
                 relation=execute,
+                limit_keys=("transaction_id",),
                 native_fields=frozenset(columns),
                 fixed_fields=frozenset(
                     name for name in columns if not name.startswith("reporting_amount.")
@@ -256,6 +257,7 @@ def transaction_relations(provider):
             view=view,
             producer=producer,
             parameters=PostedTransactions,
+            detail_output=True,
             execution="relation",
             temporal_basis="journal_revision_by_business_and_recorded_time",
             execute=reader(entry_kind),
@@ -299,6 +301,7 @@ def transaction_relations(provider):
             view="tags",
             producer="transaction.tags",
             parameters=PostedTransactions,
+            detail_output=True,
             execution="relation",
             temporal_basis="journal_revision_by_business_and_recorded_time",
             execute=reader(tags=True),

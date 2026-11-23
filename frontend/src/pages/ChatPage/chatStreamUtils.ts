@@ -1,3 +1,4 @@
+import type { AnalysisOutcomes } from '@/shared/api/ws'
 import {
   type PostHocVerificationRecord,
   parsePostHocVerificationRecord,
@@ -895,22 +896,32 @@ export const isRenderableRunTimelineItem = (
 
 type TimelineTool = Extract<RunTimelineItem, { kind: 'tool' }>
 const recordValue = (value: unknown): Record<string, unknown> => (isPlainRecord(value) ? value : {})
-const isAnalysisTool = (item: RunTimelineItem): item is TimelineTool =>
-  item.kind === 'tool' &&
+export const isAnalysisTool = (item: TimelineTool): boolean =>
   ['analysis_exec', 'analysis_write'].includes(item.toolName.split('.').pop() ?? '')
 
-/** Execution status, not the successful return of an exec/poll RPC, owns the visible lifecycle. */
+/** A successful tool call may have yielded a command that is still running. */
+export function analysisExecutionStatus(output: unknown, toolStatus: unknown) {
+  const status = recordValue(output).status
+  switch (status) {
+    case 'running':
+    case 'succeeded':
+    case 'failed':
+    case 'cancelled':
+    case 'unknown':
+      return status
+    default:
+      return toolStatus === 'success' ? 'succeeded' : toolStatus === 'error' ? 'failed' : 'running'
+  }
+}
+
 export const toolActivityStatus = (
   item: TimelineTool
-): 'running' | 'success' | 'error' | 'cancelled' => {
-  const output = recordValue(item.details?.output)
-  if (isAnalysisTool(item)) {
-    if (output.status === 'running') return 'running'
-    if (output.status === 'cancelled') return 'cancelled'
-    if (output.status === 'failed') return 'error'
-    if (output.status === 'succeeded') return 'success'
-  }
+): 'running' | 'success' | 'error' | 'cancelled' | 'unknown' => {
   const status = item.details?.status ?? item.display?.state ?? item.step.metadata?.status
+  if (isAnalysisTool(item)) {
+    const execution = analysisExecutionStatus(item.details?.output, status)
+    return execution === 'succeeded' ? 'success' : execution === 'failed' ? 'error' : execution
+  }
   return status === 'success' ? 'success' : status === 'error' ? 'error' : 'running'
 }
 
@@ -918,7 +929,8 @@ const sameAnalysisExecution = (left: TimelineTool, right: TimelineTool): boolean
   if (left.callId === right.callId || left.executionCalls?.[right.callId]) return true
   const a = recordValue(left.details?.output)
   const b = recordValue(right.details?.output)
-  if (a.execution_id && b.execution_id) return a.execution_id === b.execution_id
+  const executionId = b.execution_id ?? recordValue(right.details?.arguments).execution_id
+  if (a.execution_id && executionId) return a.execution_id === executionId
   const session = b.session_id ?? recordValue(right.details?.arguments).session_id
   return a.session_id != null && session != null && a.session_id === session
 }
@@ -991,9 +1003,9 @@ export const mergeRunTimelineItems = (
   for (const nextItem of next ?? []) {
     const key = runTimelineItemKey(nextItem)
     let index = indexByKey.get(key) ?? -1
-    if (isAnalysisTool(nextItem)) {
+    if (nextItem.kind === 'tool' && isAnalysisTool(nextItem)) {
       index = merged.findIndex(
-        (item) => isAnalysisTool(item) && sameAnalysisExecution(item, nextItem)
+        (item) => item.kind === 'tool' && isAnalysisTool(item) && sameAnalysisExecution(item, nextItem)
       )
     }
     if (!isRenderableRunTimelineItem(nextItem)) {
@@ -1058,57 +1070,49 @@ export const mergeRunTimelineItems = (
   return merged
 }
 
-/** Convert unfinished tool rows into a terminal error state on stop/failure. */
-export const settleRunningRunTimelineTools = (
-  items: RunTimelineItem[] | null | undefined,
-  summary: string
-): RunTimelineItem[] =>
-  (items ?? []).map((item) => {
-    if (item.kind !== 'tool') {
-      return item
+/** A turn boundary closes the live observation. Only a receipt establishes
+ * how a yielded command exited; a missing poll does not establish cancellation. */
+export function finishTimelineTools(
+  items: RunTimelineItem[] | undefined,
+  { outcomes, errorSummary }: { outcomes?: AnalysisOutcomes; errorSummary?: string }
+): RunTimelineItem[] | undefined {
+  return items?.map((item) => {
+    if (item.kind !== 'tool') return item
+    const status = toolActivityStatus(item)
+    if (isAnalysisTool(item)) {
+      if (status !== 'running' && status !== 'unknown') return item
+      const output = recordValue(item.details?.output)
+      const receipt = typeof output.execution_id === 'string' ? outcomes?.[output.execution_id] : undefined
+      if (status === 'unknown' && !receipt) return item
+      return {
+        ...item,
+        details: {
+          ...item.details,
+          status: receipt?.status === 'succeeded' ? 'success' : 'error',
+          durationMs: receipt?.duration_ms ?? null,
+          output: { ...output, ...(receipt ?? { status: 'unknown', duration_ms: null }) },
+        },
+      }
     }
-    const metadata = isPlainRecord(item.step.metadata) ? item.step.metadata : {}
-    const display = isPlainRecord(metadata.display) ? metadata.display : null
-    const isTerminal = toolActivityStatus(item) !== 'running'
-    if (isTerminal) {
-      return item
-    }
+    if (status !== 'running' || errorSummary === undefined) return item
+    const metadata = recordValue(item.step.metadata)
+    const display = metadata.display
     return {
       ...item,
-      details: {
-        ...item.details,
-        status: 'error',
-        summary,
-        ...(isAnalysisTool(item)
-          ? {
-              output: {
-                ...recordValue(item.details?.output),
-                status: 'cancelled',
-                error_message: summary,
-              },
-            }
-          : {}),
-      },
+      details: { ...item.details, status: 'error', summary: errorSummary },
       step: {
         ...item.step,
-        action: `Failed ${item.toolName}: ${summary}`,
+        action: `Failed ${item.toolName}: ${errorSummary}`,
         metadata: {
           ...metadata,
           status: 'error',
-          summary,
-          ...(display
-            ? {
-                display: {
-                  ...display,
-                  state: 'error',
-                  label: summary,
-                },
-              }
-            : {}),
+          summary: errorSummary,
+          ...(isPlainRecord(display) ? { display: { ...display, state: 'error', label: errorSummary } } : {}),
         },
       },
     }
   })
+}
 
 const isThinkingReasoningDelta = (
   event: ThinkingTimelineEvent

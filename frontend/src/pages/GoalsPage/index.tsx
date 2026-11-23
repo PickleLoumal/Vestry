@@ -97,6 +97,8 @@ const GOAL_MONEY_FORMAT = { minimumFractionDigits: 2, maximumFractionDigits: 2 }
 const INVALID_CONTROL_CLASS =
   'border-destructive outline-2 outline-destructive/20 outline-offset-0 focus:border-destructive'
 const CODEX_CHART_BLUE = '#2e9bf4'
+const METRIC_SELECTOR_CLASS =
+  'h-auto min-h-8 w-fit max-w-full rounded-[9px] px-2.5 py-1 text-[14px] [overflow-wrap:anywhere]'
 const METRIC_CHART_COLORS = [
   CODEX_CHART_BLUE,
   '#8b5cf6',
@@ -576,7 +578,7 @@ function GoalIdentityFields({
   onTitleChange: (value: string) => void
   onPurposeChange: (value: string) => void
   onBlur?: () => void
-  onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void
+  onKeyDown?: (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => void
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
@@ -598,10 +600,11 @@ function GoalIdentityFields({
         onBlur={onBlur}
         onKeyDown={onKeyDown}
       />
-      <input
+      <textarea
+        rows={1}
         aria-label="Goal purpose"
         className={cn(
-          'w-full border-0 bg-transparent text-muted-foreground outline-none placeholder:text-subtle disabled:opacity-50',
+          'field-sizing-content w-full resize-none border-0 bg-transparent text-muted-foreground outline-none placeholder:text-subtle disabled:opacity-50',
           appearance === 'creation'
             ? 'mt-2 p-0 text-[13px] tracking-[-0.01em]'
             : '-mx-1 mt-1.5 px-1 text-xs'
@@ -1025,8 +1028,8 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
                 className={factorIndex > 0 ? 'mt-4 border-t border-border pt-4' : ''}
                 aria-label={`${item.label} metric rule`}
               >
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                  <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
                     <VestryItemAlignedSelection
                       ariaLabel={`${item.label} metric type`}
                       disabled={definitionDisabled}
@@ -1039,7 +1042,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
                             !selectedMetricKeys.includes(candidate.key)
                         )
                         .map((candidate) => ({ value: candidate.key, label: candidate.label }))}
-                      triggerClassName="h-8 w-44 rounded-[9px] px-2.5 text-[14px]"
+                      triggerClassName={METRIC_SELECTOR_CLASS}
                       contentClassName="w-56"
                       itemClassName="text-[14px]"
                     />
@@ -1056,7 +1059,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
                         { value: 'required', label: 'Required' },
                         { value: 'informational', label: 'Informational' },
                       ]}
-                      triggerClassName="h-8 w-36 rounded-[9px] px-2.5 text-[14px]"
+                      triggerClassName={METRIC_SELECTOR_CLASS}
                       itemClassName="text-[14px]"
                     />
                   </div>
@@ -1104,13 +1107,13 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
                             value: window,
                             label: window.replaceAll('_', ' '),
                           }))}
-                          triggerClassName="h-8 w-40 rounded-[9px] px-2.5 text-[14px]"
+                          triggerClassName={METRIC_SELECTOR_CLASS}
                           itemClassName="text-[14px]"
                         />
                       </>
                     )}
                     {draft.windowKind === 'trailing_months' ? (
-                      <>
+                      <label className="inline-flex items-center gap-2.5">
                         <span>over</span>
                         <input
                           aria-label={`${item.label} trailing months`}
@@ -1129,7 +1132,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
                           }
                         />
                         <span>months</span>
-                      </>
+                      </label>
                     ) : null}
                     <span>{usesPeriodEndBalance ? 'Healthy at' : 'healthy at'}</span>
                     <GoalBoundaryInput
@@ -1815,7 +1818,9 @@ function GoalInlineIdentity({ goal }: { goal: Goal }) {
     }
   }
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing) return
+    if (event.shiftKey && event.key === 'Enter' && event.currentTarget instanceof HTMLTextAreaElement) return
     if (event.key === 'Enter') {
       event.preventDefault()
       event.currentTarget.blur()

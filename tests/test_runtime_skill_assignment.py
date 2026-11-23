@@ -122,22 +122,28 @@ async def test_assigned_skill_can_read_companion_without_inlining_it():
     token = set_active_tool_runtime_state(state)
     try:
         with skill_invocation_scope(
-            actor="actor-1", allowed_skill_ids=("budget-reallocation",)
+            actor="actor-1", allowed_skill_ids=("pf-savings-goals",)
         ):
             denied = await skill_tool_handler(
-                {"skill": "budget-reallocation", "resource": "workflow.md"}
+                {"skill": "pf-savings-goals", "resource": "funding-plan.md"}
             )
             assert denied.get("error") is True
-            loaded = await skill_tool_handler({"skill": "budget-reallocation"})
-            assert "workflow.md" in loaded["available_resources"]
+            loaded = await skill_tool_handler({"skill": "pf-savings-goals"})
+            assert "funding-plan.md" in loaded["available_resources"]
             companion = await skill_tool_handler(
-                {"skill": "budget-reallocation", "resource": "workflow.md"}
+                {"skill": "pf-savings-goals", "resource": "funding-plan.md"}
             )
             assert not companion.get("error")
-            assert "# Budget proposal workflow" in companion["protocol_markdown"]
-            assert "# Budget proposal workflow" not in loaded["protocol_markdown"]
+            assert (
+                "# Goal funding from the personal ledger"
+                in companion["protocol_markdown"]
+            )
+            assert (
+                "# Goal funding from the personal ledger"
+                not in loaded["protocol_markdown"]
+            )
             traversal = await skill_tool_handler(
-                {"skill": "budget-reallocation", "resource": "../SKILL.md"}
+                {"skill": "pf-savings-goals", "resource": "../SKILL.md"}
             )
             assert traversal.get("error") is True
     finally:

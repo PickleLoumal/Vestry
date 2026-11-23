@@ -101,7 +101,7 @@ async def test_candidate_counts_and_scores_survive_shared_defaults_projection():
     from vestry.prompts.registry import get_prompt
     from vestry.vql.sdk import ledger_client
 
-    example = get_prompt("strategist/ledger-workflows-v1").split("```python\n")[1]
+    example = get_prompt("strategist/bookkeeping-v1").split("```python\n")[1]
     example = example.split("```", 1)[0]
     with (
         patch.dict(sys.modules, ledger_client=ledger_client),

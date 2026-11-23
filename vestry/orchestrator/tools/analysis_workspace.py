@@ -51,7 +51,6 @@ from vestry.orchestrator.tool_contract import (
     ToolDisplaySpec,
     ToolEvidenceSpec,
     ToolInputRepairError,
-    ToolPermissionSpec,
     ToolResultSnapshotPolicy,
     ToolResultSpec,
     ToolRuntimePreparationContext,
@@ -62,15 +61,14 @@ from vestry.orchestrator.tool_outcome import (
     ToolDependencyUnavailableError,
     ToolRuntimeFatalError,
 )
-from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.orchestrator.tools.model_projection import (
     _locator_index,
     _materialized_evidence,
 )
 from vestry.runtime.contracts import ArtifactPayload
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "138"
-_ANALYSIS_CONTROL_CONTRACT_VERSION = "92"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "139"
+_ANALYSIS_CONTROL_CONTRACT_VERSION = "93"
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
 
@@ -212,9 +210,12 @@ def _prepare_analysis_write(
     terminate = bool(arguments.get("terminate", False))
     default_yield = 250 if chars else 5_000
     yield_time_ms = int(arguments.get("yield_time_ms", default_yield))
+    scope = _workspace_scope_from_context(context)
     request = AnalysisWriteRequest(
-        session_scope_id=_workspace_scope_from_context(context).session_scope_id,
-        session_id=int(arguments["session_id"]),
+        session_scope_id=scope.session_scope_id,
+        workspace_id=scope.workspace_id,
+        execution_id=arguments.get("execution_id"),
+        session_id=arguments.get("session_id"),
         chars=chars,
         yield_time_ms=yield_time_ms,
         max_output_tokens=int(
@@ -472,7 +473,7 @@ def _model_projection(value: Any) -> Any:
             if value.get(key) is not None
         },
         **(
-            {"session_id": value.get("session_id")}
+            {"execution_id": value["execution_id"]}
             if value.get("status") == "running"
             else {}
         ),
@@ -594,7 +595,7 @@ def _write_schema() -> dict[str, Any]:
         "type": "object",
         "additionalProperties": False,
         "properties": {
-            "session_id": {"type": "integer", "minimum": 1},
+            "execution_id": {"type": "string", "pattern": _IDENTIFIER_PATTERN},
             "chars": {
                 "type": "string",
                 "default": "",
@@ -620,7 +621,7 @@ def _write_schema() -> dict[str, Any]:
                 "description": "Terminate this process instead of writing stdin.",
             },
         },
-        "required": ["session_id"],
+        "required": ["execution_id"],
     }
 
 
@@ -638,7 +639,9 @@ def _write_claims(arguments: dict[str, Any]) -> tuple[ResourceClaim, ...]:
     return (
         ResourceClaim(
             resource_type="analysis_execution",
-            resource_id=str(arguments.get("session_id") or "*"),
+            resource_id=str(
+                arguments.get("execution_id") or arguments.get("session_id") or "*"
+            ),
             access="write",
         ),
     )
@@ -695,9 +698,6 @@ def make_analysis_tool_defs(
         )
         return output
 
-    permission_spec = ToolPermissionSpec(
-        check_permissions=lambda _context: PermissionDecision.allow(),
-    )
     evidence_spec = ToolEvidenceSpec(
         extractors=(_analysis_evidence,),
         source_override=None,
@@ -720,14 +720,20 @@ def make_analysis_tool_defs(
             "under $VESTRY_OUTPUTS_DIR. To publish files, write a JSON object to "
             "$VESTRY_RESULTS_PATH with an artifacts array; each entry has artifact_id, "
             "relative_path (from outputs), and mime_type.\n"
-            "For ledger data use Python: from ledger_client import query, describe. "
+            "For ledger data use Python: from ledger_client import query, describe, sample. "
             "query(program)['items'][name]['rows'] contains field-to-cell dictionaries. "
             "Use cell.value in Python; print the cell to retain its evidence. "
-            "Use View.where and Program.outputs to return only the requested rows. "
+            "For column metadata use describe('transaction', 'default'); no rows are read. "
+            "For examples use sample('transaction', limit=2, columns=[...]). "
+            "Use table['columns'] for returned fields and table['row_count'].value for returned count. "
+            "Python slicing happens after materialization. Publish a filtered, aggregated or "
+            "bounded View for detail reads; set Query.all_rows=True for an intentional full export. "
             "describe(domain) lists operations; select view= or action= for one schema. "
-            "For exact plan syntax use inspect.getsource on an installed ledger_client "
-            "type such as View or Program.\n"
-            "If status is running, poll session_id with analysis_write. On failure, inspect "
+            'Example: query({"queries":[{"name":"cards","domain":"account"}],'
+            '"views":[{"name":"matches","source":"cards","where":[{"field":"card_last4",'
+            '"op":"eq","value":"1234"}],"columns":["id","name","currency_code"],'
+            '"order_by":[{"field":"name","descending":False}]}],"outputs":["matches"]})\n'
+            "If status is running, poll execution_id with analysis_write. On failure, inspect "
             "diagnostics; completed queries, committed writes and files survive a later "
             "script failure."
         ),
@@ -736,7 +742,6 @@ def make_analysis_tool_defs(
             execution_mode=ExecutionMode.WORKSPACE_WRITE,
             prepare_arguments=_prepare_analysis_exec,
         ),
-        permissions=permission_spec,
         results=_result_spec(),
         display=ToolDisplaySpec(
             user_facing_name="Analysis command",
@@ -766,7 +771,6 @@ def make_analysis_tool_defs(
             execution_mode=ExecutionMode.WORKSPACE_WRITE,
             prepare_arguments=_prepare_analysis_write,
         ),
-        permissions=permission_spec,
         results=_result_spec(),
         display=ToolDisplaySpec(
             user_facing_name="Analysis command",

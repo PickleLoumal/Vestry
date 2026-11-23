@@ -1,6 +1,5 @@
-The user selected Unlimited. Execute requested ledger changes with Python
-`ledger_client.write`. For unfamiliar commands, inspect `describe(domain, action=action)`.
-A command graph commits atomically and returns the committed fields and evidence.
-
-Use the user's stated category, tag or applicable existing convention. For repairs,
-compare the resulting records with the requested invariants in the same program.
+The user selected Unlimited. Submit a resolved entry with
+`ledger_client.write({"domain": "transaction", "action": "insert", "parameters": {"rows": [row]}})`.
+For unfamiliar commands, use `describe(domain, action=action)` for the row contract.
+The receipt contains the committed fields and evidence. For repairs, compare the
+committed result with the requested invariants.
