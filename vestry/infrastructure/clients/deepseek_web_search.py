@@ -159,20 +159,23 @@ class DeepSeekWebSearchClient:
             "deepseek-web-fetch",
             {"url": str(original)},
         )
-        content = payload.get("content")
-        if not isinstance(content, str) or not content.strip():
-            raise DeepSeekWebSearchError("DeepSeek fetch returned no page content")
+        content = payload["content"]
+        if not content.strip():
+            raise DeepSeekWebSearchError(
+                "The retrieval service returned no readable page text."
+            )
+        truncated = len(content) > 60_000
         return {
-            "requested_url": url,
-            "url": str(original),
-            "status_code": 200,
-            "content_type": "text/markdown",
-            "title": _text(payload.get("title")) or original.host,
-            "content": content[:60_000],
-            "fetched_at": datetime.now(UTC).isoformat(),
-            "published_at": None,
-            "truncated": len(content) > 60_000,
-            "trust": "external_untrusted",
+            "sources": [
+                {
+                    "url": str(original),
+                    "title": _text(payload.get("title")) or original.host,
+                    "content": content[:60_000],
+                    "content_truncated": truncated,
+                    "fetched_at": datetime.now(UTC).isoformat(),
+                }
+            ],
+            "truncated": truncated,
         }
 
     async def _request(
@@ -222,7 +225,12 @@ class DeepSeekWebSearchClient:
                     raw.extend(chunk)
                     if len(raw) > 12_000_000:
                         raise DeepSeekWebSearchError("DeepSeek web response too large")
-                payload = json.loads(raw)
+                try:
+                    payload = json.loads(raw)
+                except ValueError as exc:
+                    raise DeepSeekWebSearchError(
+                        "The retrieval service returned invalid JSON."
+                    ) from exc
             if not isinstance(payload, Mapping):
                 raise DeepSeekWebSearchError(
                     "DeepSeek web search returned a non-object response"

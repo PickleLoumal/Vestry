@@ -38,7 +38,6 @@ _PROVIDER_METADATA_KEYS = frozenset(
         "provider_model",
     }
 )
-_AUTOMATION_WEB_TOOL_NAMES = ("web_search", "web_fetch")
 TURN_RESUME_SCHEMA_VERSION = 2
 
 
@@ -682,7 +681,7 @@ class TurnContextSnapshot:
             if self.automation_skill_ids():
                 system_tool_names.append(SKILL_TOOL_NAME)
             if self.web_search_enabled:
-                system_tool_names.extend(_AUTOMATION_WEB_TOOL_NAMES)
+                system_tool_names.append("web_search")
             enabled_tool_names = tuple(dict.fromkeys(system_tool_names))
         raw_grants = self.extra_metadata.get("automation_grants")
         grants = (

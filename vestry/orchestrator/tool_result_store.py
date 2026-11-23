@@ -381,6 +381,12 @@ def _project_model_evidence(
                 cell[name] = item[name]
         if metadata.get("url"):
             cell["url"] = metadata["url"]
+        if item.get("source") == "web":
+            published_at = metadata.get("published_at") or metadata.get("page_age")
+            if published_at:
+                cell["published_at"] = published_at
+            if metadata.get("truncated"):
+                cell["truncated"] = True
         scope = output.get("query_scope")
         if isinstance(scope, dict):
             for name in ("ledger_id", "entity_scope"):

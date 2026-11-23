@@ -1,5 +1,9 @@
 import type { AttributionGraphSnapshot, EvidenceItem } from '@vestry/runtime-contracts'
 
+export function isWebPageBody(item: EvidenceItem): boolean {
+  return item.source === 'web' && (item.locator === 'content' || item.locator.endsWith('.content'))
+}
+
 /** Display only located source quotes for this citation, never a fetched page body. */
 export function webCitationExcerpt(
   attribution: Pick<AttributionGraphSnapshot, 'edges' | 'evidence_spans'>,
@@ -20,7 +24,7 @@ export function webCitationExcerpt(
         if (span?.kind !== 'text') continue
         const quote = span.quote.trim()
         // A whole-page binding is not an excerpt. Keep it in the original graph.
-        if (item.tool_name === 'web_fetch' && quote === item.display_value.trim()) continue
+        if (isWebPageBody(item) && quote === item.display_value.trim()) continue
         if (!quote || quote.length > 600) continue
         quotes.add(quote)
       }

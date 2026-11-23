@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import socket
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -256,8 +258,8 @@ async def test_direct_tools_meter_requests_and_preserve_citations(
         ToolRegistry,
         compile_tool_execution_snapshot,
     )
+    from vestry.orchestrator.tool_result_store import project_tool_model_output
     from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
-    from vestry.orchestrator.tools_web import make_web_fetch_tool_def
 
     recorded = []
 
@@ -288,24 +290,22 @@ async def test_direct_tools_meter_requests_and_preserve_citations(
     monkeypatch.setattr(web_fetch, "_public_addresses", public)
     async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http:
         client = DeepSeekWebSearchClient(api_key="test", http=http)
-        tool = (
-            make_web_search_tool_def(client)
-            if operation == "search"
-            else make_web_fetch_tool_def(client)
-        )
+        tool = make_web_search_tool_def(client)
         snapshot = compile_tool_execution_snapshot(ToolRegistry((tool,)))
         run = AttributionRun.open(run_id="web-citations", session_id="web-session")
         handler = build_runtime_tool_handlers(
             custom_tool_handlers=dict(snapshot.handlers),
             attribution_run=run,
             tool_defs=snapshot.tool_defs,
-        )[f"web_{operation}"]
+        )["web_search"]
         arguments = (
             {"query": "Norway"}
             if operation == "search"
             else {"url": "https://example.com/norway"}
         )
-        await handler(arguments, call_id="web-call")
+        outcome = await handler(arguments, call_id="web-call")
+    assert outcome.succeeded
+    assert len(recorded) == 1
     assert recorded[0]["usage"] == {"billable_requests": int(nonempty)}
     assert recorded[0]["strict_credit_receipt"] is True
     ticks, source = _resolve_cost(
@@ -322,9 +322,13 @@ async def test_direct_tools_meter_requests_and_preserve_citations(
     frozen = run.freeze()
     evidence = frozen.evidence[0]
     assert evidence.display_value == "Original page evidence"
-    assert evidence.locator == (
-        "sources.0.content" if operation == "search" else "content"
-    )
+    assert evidence.locator == "sources.0.content"
+    model = project_tool_model_output(outcome.public_payload(), tool)
+    (cell,) = model["evidence"]
+    assert cell["field"] == evidence.locator
+    assert cell["url"] == evidence.metadata["url"]
+    assert cell.get("published_at") == ("2026-08-20" if operation == "search" else None)
+    assert "sources" not in model and "status_code" not in model
     restored = AttributionRun.from_snapshot(frozen)
     # Alias resolution follows the same evidence snapshot used by live/history answers.
     answer = AnswerAttributor.compile(
@@ -365,6 +369,94 @@ async def test_http_failures_are_not_empty_successes(monkeypatch, status):
         with pytest.raises(httpx.HTTPStatusError):
             await DeepSeekWebSearchClient(api_key="test", http=http).search("query")
     assert len(uncertain) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure,code",
+    [
+        (socket.gaierror("lookup failed"), "web_dns_failed"),
+        (httpx.ReadTimeout("private-context"), "web_timeout"),
+        (httpx.ConnectError("private-context"), "web_connection_failed"),
+        (
+            httpx.HTTPStatusError(
+                "private-context",
+                request=httpx.Request("POST", "https://example.org"),
+                response=httpx.Response(429),
+            ),
+            "web_rate_limited",
+        ),
+        (
+            DeepSeekWebSearchError(
+                "The retrieval service returned no readable page text."
+            ),
+            "web_retrieval_error",
+        ),
+    ],
+)
+async def test_page_failure_preserves_a_safe_reason_without_reissuing_a_request(
+    failure, code
+):
+    from vestry.attribution.run import AttributionRun
+    from vestry.orchestrator.tool_pool import (
+        ToolRegistry,
+        compile_tool_execution_snapshot,
+    )
+    from vestry.orchestrator.tool_result_store import project_tool_model_output
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+
+    client = SimpleNamespace(fetch=AsyncMock(side_effect=failure), search=AsyncMock())
+    tool = make_web_search_tool_def(client)
+    snapshot = compile_tool_execution_snapshot(ToolRegistry((tool,)))
+    run = AttributionRun.open(run_id="read-failed", session_id="read-failed")
+    handler = build_runtime_tool_handlers(
+        custom_tool_handlers=dict(snapshot.handlers),
+        attribution_run=run,
+        tool_defs=snapshot.tool_defs,
+    )["web_search"]
+    outcome = await handler({"url": "https://example.org/"}, call_id="read")
+    assert not outcome.succeeded
+    assert outcome.diagnostic_exception is failure
+    projected = project_tool_model_output(outcome.public_payload(), tool)
+    assert projected["error_code"] == code
+    assert "private-context" not in projected["summary"]
+    assert "failed during execution" not in projected["summary"]
+    assert run.evidence_count == 0
+    client.fetch.assert_awaited_once()
+    client.search.assert_not_awaited()
+
+
+@pytest.mark.parametrize("provider", ["openai", "chatgpt"])
+def test_openai_turn_advertises_one_web_tool_under_one_setting(provider):
+    from jsonschema import Draft202012Validator
+
+    from vestry.orchestrator.tool_pool import (
+        ToolPoolRequest,
+        ToolRegistry,
+        compile_tool_execution_snapshot,
+    )
+    from vestry.runtime.loop.execution import compile_tool_snapshot_for_turn
+
+    tool = make_web_search_tool_def(SimpleNamespace())
+    registry = compile_tool_execution_snapshot(
+        ToolRegistry((tool,)), ToolPoolRequest(provider=provider)
+    )
+
+    def declarations(enabled):
+        turn = compile_tool_snapshot_for_turn(
+            registry, request_metadata={"web_search_enabled": enabled}
+        )
+        wire = turn.prepared_provider_tools().projection.mutable_declarations()
+        return wire[0]["tools"] if wire and provider == "chatgpt" else wire
+
+    assert declarations(False) == []
+    (function,) = declarations(True)
+    assert function["name"] == "web_search" and function["type"] == "function"
+    schema = Draft202012Validator(function["parameters"])
+    assert schema.is_valid({"query": "site:ird.gov.hk tax"})
+    assert schema.is_valid({"url": "https://www.ird.gov.hk/"})
+    assert not schema.is_valid({"query": "tax", "url": "https://www.ird.gov.hk/"})
+    assert not schema.is_valid({})
 
 
 def test_request_pricing_has_durable_version_and_historical_cost():

@@ -1,4 +1,4 @@
-import { WebSearchActivity } from './WebSearchActivity'
+import { WebSearchActivity, webToolAction } from './WebSearchActivity'
 import { pluginForTool } from '@/lib/pluginPresentation'
 import { GmailActivity } from './GmailActivity'
 import { MessagesActivity } from './MessagesActivity'
@@ -2773,16 +2773,22 @@ export const ToolActivityRow = memo(function ToolActivityRow(props: Parameters<t
   if (effectiveToolName && pluginForTool(effectiveToolName)?.id === 'gmail') {
     return <GmailActivity toolName={effectiveToolName} details={details} isActive={isActive} leadingVisual={leadingVisual} />
   }
-  if (effectiveToolName?.split('.').pop() === 'web_search') {
+  const webAction = webToolAction(effectiveToolName, details?.arguments)
+  if (webAction) {
     const args = asRecord(details?.arguments)
     const query = toStringValue(metadata.query) ?? toStringValue(args?.query)
+    const url = toStringValue(args?.url) ?? toStringValue(metadata.url)
+    const sources = Array.isArray(metadata.sources) ? toRecordArray(metadata.sources)
+      : webAction === 'open_page' && details?.status === 'success' && metadata.url ? [metadata] : []
     return <WebSearchActivity active={isActive} item={{kind: 'work_activity',
       itemId: toStringValue(eventMetadata.call_id) ?? 'web-search', activityKey: 'web_search',
       status: details?.status === 'error' ? 'failed' : details?.status === 'success' ? 'completed' : 'started',
       durationMs: details?.durationMs ?? null, metadata: {}, details: {
-        schema_version: 2, action: 'search', query, queries: query ? [query] : [], url: null, pattern: null,
-        error: toStringValue(metadata.error_message) ?? toStringValue(metadata.error),
-        sources: toRecordArray(metadata.sources).flatMap(source => typeof source.url === 'string' ? [{
+        schema_version: 2, action: webAction, query, queries: [], url, pattern: null,
+        error: details?.status === 'error'
+          ? toStringValue(metadata.summary) ?? toStringValue(details.error) ?? toStringValue(details.summary) ?? toStringValue(metadata.error_message) ?? toStringValue(metadata.error)
+          : null,
+        sources: sources.flatMap(source => typeof source.url === 'string' ? [{
           url: source.url, title: toStringValue(source.title), published_at: toStringValue(source.published_at), source: toStringValue(source.source),
         }] : []),
       }}} />

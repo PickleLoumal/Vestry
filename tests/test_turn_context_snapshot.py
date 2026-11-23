@@ -534,7 +534,7 @@ def test_automation_web_access_adds_search_and_fetch_tools() -> None:
     restored = TurnContextSnapshot.from_turn_request(context.to_turn_request())
 
     assert restored.tool_pool_request().enabled_tool_names == frozenset(
-        {"automation_finalize", "web_search", "web_fetch"}
+        {"automation_finalize", "web_search"}
     )
     assert restored.allowed_skill_ids_for_turn() == ()
 

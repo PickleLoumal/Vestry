@@ -92,6 +92,9 @@ class ConstructionOnlyWebSearchClient:
         del query, max_results
         raise AssertionError("construction-only web-search client was invoked")
 
+    async def fetch(self, url: str):
+        raise AssertionError("construction-only page reader was invoked")
+
 
 CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT = ConstructionOnlyWebSearchClient()
 

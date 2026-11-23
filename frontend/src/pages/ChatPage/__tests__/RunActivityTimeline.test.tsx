@@ -373,6 +373,32 @@ describe('RunActivityTimeline tool groups', () => {
     expect(screen.getByText(/example.net/)).toBeInTheDocument()
   })
 
+  it('replays a recorded page read using its URL instead of the old transport label', () => {
+    const url = 'https://www.ird.gov.hk/example'
+    render(<ToolActivityRow
+      step={{ type: 'log', agent: 'orchestrator', action: 'Read page (HTTP None)', metadata: {
+        tool: 'web_fetch', status: 'success', summary: 'Read page (HTTP None)',
+        output: { url, title: 'Tax guidance', status_code: 200 }
+      } }}
+    />)
+    expect(screen.getByText(url)).toBeInTheDocument()
+    expect(screen.getByText('Read')).toBeInTheDocument()
+    expect(screen.queryByText(/HTTP None/)).not.toBeInTheDocument()
+  })
+
+  it('shows the supplied URL and the retrieval failure in the existing web activity', async () => {
+    const user = userEvent.setup()
+    const url = 'https://www.ird.gov.hk/example'
+    const reason = 'The retrieval service is rate-limited.'
+    render(<ToolActivityRow
+      step={{ type: 'log', agent: 'orchestrator', action: 'web_search', metadata: { tool: 'web_search' } }}
+      details={{ status: 'error', arguments: { url }, output: { error: true, summary: reason } }}
+    />)
+    await user.click(screen.getByRole('button', { name: `Could not read ${url}` }))
+    expect(screen.getByRole('alert')).toHaveTextContent(reason)
+    expect(screen.queryByText(/HTTP None/)).not.toBeInTheDocument()
+  })
+
   it('renders structured custom web-search results instead of query placeholders', async () => {
     const user = userEvent.setup()
     render(

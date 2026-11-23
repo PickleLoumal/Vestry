@@ -1,3 +1,4 @@
+import { isWebPageBody } from './webCitationExcerpt'
 import type { EvidenceItem } from '@vestry/runtime-contracts'
 
 const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
@@ -25,7 +26,7 @@ export function webPublicationDate(item: EvidenceItem): string | null {
     const value = metadata[key]
     if (typeof value === 'string' && value.trim()) return value.trim()
   }
-  if (item.tool_name !== 'web_fetch') return null
+  if (!isWebPageBody(item)) return null
   // Legacy captures retain text only. Restrict recovery to the article header,
   // with an explicit publication label or a date immediately before reading time.
   const lines = item.display_value.slice(0, 12000).split('\n').map(line => line.trim()).filter(Boolean)
