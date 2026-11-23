@@ -7537,7 +7537,7 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     'See how an analysis ended and what changed in memory',
     'Chat keeps the outcome of an analysis when you reopen a conversation. You can review individual memory page edits and use connected Gmail messages to prepare ledger entries.',
     [
-      group('Changed', [
+      group('Highlights', [
         item('Review memory edits in Chat', 'Chat can update individual topic pages and show their changes. You can still start a full organization from Memory settings.'),
         item('Read a bank notice and apply a budget plan', 'Chat can search and open messages from a connected Gmail account directly. When you agree to a budget allocation, Chat can use the saved plan and its receipt to report the change.'),
         item('Inspect a sample of transactions', 'Chat can look up transaction fields or request a few example rows. Large ledgers can answer these requests without returning the entire transaction history.'),
