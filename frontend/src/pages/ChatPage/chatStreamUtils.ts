@@ -896,8 +896,7 @@ export const isRenderableRunTimelineItem = (
 
 type TimelineTool = Extract<RunTimelineItem, { kind: 'tool' }>
 const recordValue = (value: unknown): Record<string, unknown> => (isPlainRecord(value) ? value : {})
-export const isAnalysisTool = (item: RunTimelineItem): item is TimelineTool =>
-  item.kind === 'tool' &&
+export const isAnalysisTool = (item: TimelineTool): boolean =>
   ['analysis_exec', 'analysis_write'].includes(item.toolName.split('.').pop() ?? '')
 
 /** A successful tool call may have yielded a command that is still running. */
