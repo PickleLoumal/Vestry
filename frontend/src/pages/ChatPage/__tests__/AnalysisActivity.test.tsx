@@ -3,6 +3,16 @@ import userEvent from '@testing-library/user-event'
 import {it, expect} from 'vitest'
 import {AnalysisActivity} from '../AnalysisActivity'
 
+it('attributes a failed Python report to the command even when a VQL read returned rows', () => {
+  render(<AnalysisActivity isActive={false} details={{status:'success',
+    arguments:{cmd:'python report.py'},
+    output:{status:'failed',exit_code:1,vql_activity:[{operation:'query',targets:['budget.definition']}],
+      stdout:{text:'rows 46'},stderr:{text:'TypeError: unsupported format string'}},
+  }}/>)
+  expect(screen.getByRole('button',{name:'Failed command'})).toBeInTheDocument()
+  expect(screen.queryByText(/Failed .*Budgets/)).not.toBeInTheDocument()
+})
+
 it('shows calculation names and values without expression text or the generated shell wrapper', async () => {
   const user = userEvent.setup()
   render(<AnalysisActivity isActive={false} details={{status:'success',arguments:{values:[{key:'total',label:'Total',expression:'2 + 3'}]},output:{status:'succeeded',command:'printf generated-internal-json',values:[{key:'total',value:5,unit:'items'}],ledger_results:[{operation:'sql',committed:true,statements:['SELECT amount FROM transactions'],row_count:1,rows:[{amount:'42',currency:'HKD'}]}]}}}/> )

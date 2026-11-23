@@ -56,7 +56,10 @@ export const CommandActivitySummary = memo(function CommandActivitySummary({
   const elapsed = commandElapsedLabel(
     status === 'running' && start != null ? now - start : (durationMs ?? 0)
   )
-  const target = activity?.target ?? (expanded ? 'command' : command || 'command')
+  const interrupted = status === 'failed' || status === 'cancelled'
+  const target = interrupted && activity
+    ? 'command'
+    : activity?.target ?? (expanded ? 'command' : command || 'command')
   const label =
     status === 'running'
       ? `${activity ? `${activity.running} ${target}` : 'Running command'}${elapsed ? ` for ${elapsed}` : ''}`

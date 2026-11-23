@@ -38,8 +38,7 @@ export function AnalysisActivity({
   const recipes = rows(input.values)
   const formulaOnly = recipes.length > 0 && !text(input.cmd)
   const command = formulaOnly ? '' : text(input.cmd) || text(output.command)
-  const activity = formulaOnly ? null : vqlActivity(output)
-  const status = analysisExecutionStatus(output.status, details?.status)
+  const status = analysisExecutionStatus(output, details?.status)
   const verb =
     status === 'running'
       ? formulaOnly
@@ -90,7 +89,7 @@ export function AnalysisActivity({
           </>
         ) : (
           <CommandActivitySummary
-            activity={activity}
+            activity={vqlActivity(output)}
             command={command}
             status={status}
             expanded={expanded}

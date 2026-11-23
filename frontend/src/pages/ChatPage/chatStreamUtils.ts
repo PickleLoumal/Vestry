@@ -896,11 +896,13 @@ export const isRenderableRunTimelineItem = (
 
 type TimelineTool = Extract<RunTimelineItem, { kind: 'tool' }>
 const recordValue = (value: unknown): Record<string, unknown> => (isPlainRecord(value) ? value : {})
-const isAnalysisTool = (item: TimelineTool): boolean =>
+export const isAnalysisTool = (item: RunTimelineItem): item is TimelineTool =>
+  item.kind === 'tool' &&
   ['analysis_exec', 'analysis_write'].includes(item.toolName.split('.').pop() ?? '')
 
 /** A successful tool call may have yielded a command that is still running. */
-export function analysisExecutionStatus(status: unknown, toolStatus: unknown) {
+export function analysisExecutionStatus(output: unknown, toolStatus: unknown) {
+  const status = recordValue(output).status
   switch (status) {
     case 'running':
     case 'succeeded':
@@ -918,7 +920,7 @@ export const toolActivityStatus = (
 ): 'running' | 'success' | 'error' | 'cancelled' | 'unknown' => {
   const status = item.details?.status ?? item.display?.state ?? item.step.metadata?.status
   if (isAnalysisTool(item)) {
-    const execution = analysisExecutionStatus(recordValue(item.details?.output).status, status)
+    const execution = analysisExecutionStatus(item.details?.output, status)
     return execution === 'succeeded' ? 'success' : execution === 'failed' ? 'error' : execution
   }
   return status === 'success' ? 'success' : status === 'error' ? 'error' : 'running'

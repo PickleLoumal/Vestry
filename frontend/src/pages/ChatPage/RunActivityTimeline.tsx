@@ -16,7 +16,7 @@ import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
 import { memo, useId, useMemo } from 'react'
 import type { ReactNode } from 'react'
 import { StreamingAgentMessage } from './StreamingAgentMessage'
-import { isRenderableRunTimelineItem, toolActivityStatus } from './chatStreamUtils'
+import { isAnalysisTool, isRenderableRunTimelineItem, toolActivityStatus } from './chatStreamUtils'
 import type { RunTimelineItem } from './types'
 import { vqlActivity, vqlGroupTarget, type VqlActivity } from './vqlActivity'
 
@@ -129,7 +129,7 @@ const ToolIcon = ({ item }: { item: ToolItem }) => {
   if (plugin) return <PluginLogo plugin={plugin} size="mention" />
   const display = item.display ?? normalizeToolDisplay(item.step.metadata?.display)
   const Icon =
-    display?.capability_kind === 'command' || item.toolName.startsWith('analysis_')
+    display?.capability_kind === 'command' || isAnalysisTool(item)
       ? CommentaryTerminalIcon
       : display?.capability_kind === 'search'
         ? CommentarySearchIcon
@@ -180,9 +180,15 @@ function completedActivityLabel(items: ToolItem[]) {
   const actions = new Map<string, number>()
   const vqlGroups = new Map<string, VqlActivity[]>()
   for (const item of items) {
+    const analysis = isAnalysisTool(item)
     const status = toolActivityStatus(item)
     if (status !== 'success') {
-      actions.set(status, (actions.get(status) ?? 0) + 1)
+      let action: string = status
+      if (analysis && item.details?.status === 'success') {
+        if (status === 'error') action = 'failed-command'
+        if (status === 'cancelled') action = 'stopped-command'
+      }
+      actions.set(action, (actions.get(action) ?? 0) + 1)
       continue
     }
     const toolName = item.toolName.split('.').pop() ?? item.toolName
@@ -197,7 +203,7 @@ function completedActivityLabel(items: ToolItem[]) {
     }
     const display = item.display ?? normalizeToolDisplay(item.step.metadata?.display)
     const kind = display?.capability_kind
-    const vql = toolName.startsWith('analysis_') ? vqlActivity(item.details?.output) : null
+    const vql = analysis ? vqlActivity(item.details?.output) : null
     if (vql) {
       const key = `vql:${vql.operation}`
       const group = vqlGroups.get(key) ?? []
@@ -206,7 +212,7 @@ function completedActivityLabel(items: ToolItem[]) {
     }
     const action =
       vql ? `vql:${vql.operation}`
-      : kind === 'command' || item.toolName.startsWith('analysis_')
+      : kind === 'command' || analysis
         ? 'command'
         : kind === 'read'
           ? `read:${display?.user_facing_name || toolName.replaceAll('_', ' ')}`
@@ -232,6 +238,10 @@ function completedActivityLabel(items: ToolItem[]) {
       case 'cancelled':
       case 'running':
         return `${count} tool ${count === 1 ? 'call' : 'calls'} ${action === 'error' ? 'failed' : action}`
+      case 'failed-command':
+        return count === 1 ? 'command failed' : `${count} commands failed`
+      case 'stopped-command':
+        return count === 1 ? 'command stopped' : `${count} commands stopped`
       case 'command':
         return count === 1 ? 'ran a command' : 'ran commands'
       case 'skill':
