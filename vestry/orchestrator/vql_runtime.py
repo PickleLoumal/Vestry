@@ -14,7 +14,7 @@ from vestry.orchestrator.tool_contract import (
     ToolInputRepairError,
 )
 from vestry.query_session import read_source, result_in_session
-from vestry.vql.contracts import Program
+from vestry.vql.contracts import Program, View
 from vestry.vql.observation_storage import observation_records
 
 _execution_context = ContextVar("vql_execution_context", default=None)
@@ -228,7 +228,16 @@ def _validation_error(error, *, plan=None, catalog=None):
         path = item["loc"]
         if plan is None and item["type"] == "extra_forbidden":
             fields = _plan_fields_at(path[:-1])
-            if fields:
+            if (
+                len(path) == 3
+                and path[0] == "queries"
+                and path[-1] in View.model_fields
+            ):
+                item["msg"] += (
+                    f"; put {path[-1]!r} on a named views[] entry with source set "
+                    "to the query name and select that view in outputs"
+                )
+            elif fields:
                 item["msg"] += f"; accepted fields: {', '.join(fields)}"
         if (
             plan is not None
@@ -306,10 +315,12 @@ async def prepare_vql(arguments, context, *, engine):
             ):
                 domain, view = read.relation.domain, read.relation.view
                 raise ValueError(
-                    f"Output {name!r} selects the entire {domain}.{view} detail source. "
+                    f"Output {name!r} selects the entire {domain}.{view} "
+                    "detail source. "
                     f"For column metadata use describe({domain!r}, {view!r}). "
                     f"For a sample use sample({domain!r}, view={view!r}, limit=2). "
-                    "For analysis output a named View with your selection or aggregates. "
+                    "For analysis output a named View with your selection "
+                    "or aggregates. "
                     "For an intentional full export set all_rows=True on this Query."
                 )
     except ValidationError as exc:

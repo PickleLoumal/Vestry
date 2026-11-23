@@ -621,3 +621,85 @@ async def test_join_repair_lists_only_matching_qualified_fields(field, candidate
         error["msg"]
         == f"Unknown VQL field {field!r} in joined; qualify the field: {candidates}"
     )
+
+
+@pytest.mark.asyncio
+async def test_source_projection_points_to_view_and_unknown_columns_report_together():
+    from unittest.mock import Mock
+
+    from vestry.orchestrator.tool_contract import ToolInputRepairError
+    from vestry.orchestrator.vql_runtime import prepare_vql
+
+    read = Mock(side_effect=AssertionError("Planning must not open the ledger"))
+    engine = DomainQueryEngine(build_catalog(None), session_scope=read)
+    source = {"name": "tx", "domain": "transaction"}
+    with pytest.raises(ToolInputRepairError, match=r"named views\[\].*outputs"):
+        await prepare_vql(
+            {
+                "queries": [
+                    {
+                        "name": "c",
+                        "domain": "category",
+                        "view": "default",
+                        "columns": [
+                            "id",
+                            "name",
+                            "full_path",
+                            "type",
+                            "is_leaf",
+                            "transaction_count",
+                        ],
+                    }
+                ],
+                "outputs": ["c"],
+            },
+            None,
+            engine=engine,
+        )
+
+    view = {
+        "name": "income",
+        "source": "tx",
+        "where": [{"field": "type", "value": "income"}],
+        "order_by": [{"field": "date", "descending": True}],
+        "columns": [
+            "date",
+            "description",
+            "amount",
+            "currency",
+            "category_path",
+            "account_id",
+            "counter_account_id",
+            "entry_kind",
+        ],
+        "limit": 15,
+    }
+    with pytest.raises(ToolInputRepairError) as raised:
+        await prepare_vql({"queries": [source], "views": [view]}, None, engine=engine)
+    assert [tuple(e["loc"]) for e in raised.value.details["errors"]] == [
+        ("views", 0, "where", 0),
+        ("views", 0, "order_by", 0, "field"),
+        ("views", 0, "columns", 0),
+        ("views", 0, "columns", 4),
+        ("views", 0, "columns", 5),
+        ("views", 0, "columns", 6),
+    ]
+    assert str(raised.value).count("available:") == 1
+    read.assert_not_called()
+
+
+def test_invalid_reduction_reports_independent_input_fields():
+    engine = DomainQueryEngine(build_catalog(None), session_scope=relational_session)
+    query = {"name": "tx", "domain": "transaction"}
+    view = {
+        "name": "total",
+        "source": "tx",
+        "group_by": ["old_category"],
+        "aggregates": [{"name": "total", "op": "sum", "field": "old_amount"}],
+    }
+    with pytest.raises(ValidationError) as raised:
+        engine.prepare(Program.model_validate({"queries": [query], "views": [view]}))
+    assert [item["loc"] for item in raised.value.errors()] == [
+        ("views", 0, "group_by", 0),
+        ("views", 0, "aggregates", 0, "field"),
+    ]
