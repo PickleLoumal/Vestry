@@ -38,7 +38,7 @@ it('reads only the visible rows when opening a large saved result', async () => 
   await user.click(screen.getByRole('button', { name: 'Calculated Total' }))
   const table = within(await screen.findByRole('table', { name: 'Ledger query results' }))
   expect(table.getAllByRole('row')).toHaveLength(21) // Header and twenty data rows.
-  expect(table.getByText('19')).toBeVisible()
+  await waitFor(() => expect(table.getByText('19')).toBeVisible())
   expect(screen.getByText('Showing first 20 rows')).toBeVisible()
 })
 
