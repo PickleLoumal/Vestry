@@ -51,7 +51,6 @@ if TYPE_CHECKING:
         RunFailedEvent,
         RunInterruptedEvent,
         RuntimeStreamEvent,
-        WorkActivityEvent,
     )
     from vestry.runtime.transcript_items import (
         ContextCheckpointItem,
@@ -419,7 +418,7 @@ class ChatRunEventStore:
         items: Sequence[ModelRolloutItem],
         terminal: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
         user_id: str | None = None,
-        preceding_events: Sequence[WorkActivityEvent | AnswerDocumentEvent] = (),
+        preceding_events: Sequence[AnswerDocumentEvent] = (),
     ) -> list[ChatRunEventRecord]:
         """CAS-commit exactly one terminal and its optional typed rollout.
 
@@ -450,7 +449,7 @@ class ChatRunEventStore:
         items: Sequence[ModelRolloutItem],
         terminal: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
         user_id: str | None = None,
-        preceding_events: Sequence[WorkActivityEvent | AnswerDocumentEvent] = (),
+        preceding_events: Sequence[AnswerDocumentEvent] = (),
     ) -> list[ChatRunEventRecord]:
         """Commit a terminal inside the caller's lifecycle transaction."""
 
@@ -463,25 +462,20 @@ class ChatRunEventStore:
         from vestry.runtime.contracts import (
             AnswerDocumentEvent,
             RunCompletedEvent,
-            WorkActivityEvent,
         )
 
         for event in preceding_events:
             if event.run_id != run_id:
                 raise ValueError("terminal events must belong to the same run")
-            if isinstance(event, AnswerDocumentEvent):
-                if (
-                    not isinstance(terminal, RunCompletedEvent)
-                    or len(preceding_events) != 1
-                    or event.document != terminal.output.document
-                    or event.attribution != terminal.output.attribution
-                    or event.final_response_identity != terminal.final_response_identity
-                ):
-                    raise ValueError("final document must match its completed terminal")
-            elif not isinstance(event, WorkActivityEvent) or event.status != "failed":
-                raise ValueError(
-                    "terminal activities must close the same run in sequence"
-                )
+            if (
+                not isinstance(event, AnswerDocumentEvent)
+                or not isinstance(terminal, RunCompletedEvent)
+                or len(preceding_events) != 1
+                or event.document != terminal.output.document
+                or event.attribution != terminal.output.attribution
+                or event.final_response_identity != terminal.final_response_identity
+            ):
+                raise ValueError("final document must match its completed terminal")
         if [event.sequence for event in preceding_events] != list(
             range(terminal.sequence - len(preceding_events), terminal.sequence)
         ):

@@ -29,7 +29,6 @@ from vestry.runtime.contracts import (
     RunCompletedEvent,
     RunFailedEvent,
     RunInterruptedEvent,
-    WorkActivityEvent,
 )
 from vestry.runtime.durable_intent import (
     DurableIntentCheckpointStore,
@@ -563,7 +562,7 @@ class ChatTurnControl(Protocol):
         items: Sequence[ModelRolloutItem],
         terminal: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
         intent_lease_id: str | None = None,
-        preceding_events: Sequence[WorkActivityEvent | AnswerDocumentEvent] = (),
+        preceding_events: Sequence[AnswerDocumentEvent] = (),
     ) -> list[ChatRunEventRecord]: ...
 
 
@@ -2361,7 +2360,7 @@ class PostgresChatTurnControl:
         items: Sequence[ModelRolloutItem],
         terminal: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
         intent_lease_id: str | None = None,
-        preceding_events: Sequence[WorkActivityEvent | AnswerDocumentEvent] = (),
+        preceding_events: Sequence[AnswerDocumentEvent] = (),
     ) -> list[ChatRunEventRecord]:
         if terminal.run_id != turn_id:
             raise ValueError("terminal run identity must match the turn identity")
@@ -3545,7 +3544,7 @@ class InMemoryChatTurnControl:
         items: Sequence[ModelRolloutItem],
         terminal: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
         intent_lease_id: str | None = None,
-        preceding_events: Sequence[WorkActivityEvent | AnswerDocumentEvent] = (),
+        preceding_events: Sequence[AnswerDocumentEvent] = (),
     ) -> list[ChatRunEventRecord]:
         if terminal.run_id != turn_id:
             raise ValueError("terminal run identity must match the turn identity")

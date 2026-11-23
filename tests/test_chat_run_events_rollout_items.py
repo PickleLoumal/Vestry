@@ -465,7 +465,9 @@ async def test_commit_terminal_rejects_partial_response_item_insert() -> None:
 
 
 @pytest.mark.asyncio
-async def test_read_session_rollout_uses_exact_run_ids_across_inherited_sessions() -> None:
+async def test_read_session_rollout_uses_exact_run_ids_across_inherited_sessions() -> (
+    None
+):
     memory = _FakeMemory()
     store = ChatRunEventStore(memory=memory)  # type: ignore[arg-type]
     store.list_events = AsyncMock(return_value=[])  # type: ignore[method-assign]
@@ -491,8 +493,9 @@ async def test_read_session_rollout_uses_exact_run_ids_across_inherited_sessions
         user_id="user-1",
     )
 
+
 @pytest.mark.asyncio
-async def test_terminal_work_closure_is_atomic_and_idempotent() -> None:
+async def test_interrupt_cannot_publish_synthetic_failed_steps() -> None:
     from vestry.runtime.contracts import RunInterruptedEvent, WorkActivityEvent
 
     memory = _FakeMemory()
@@ -504,42 +507,7 @@ async def test_terminal_work_closure_is_atomic_and_idempotent() -> None:
         activity_key="checking_evidence",
         status="failed",
     )
-    terminal = RunInterruptedEvent(run_id="run-1", sequence=9, reason="interrupted")
-    kwargs = {
-        "run_id": "run-1",
-        "session_id": "session-1",
-        "items": [],
-        "terminal": terminal,
-        "preceding_events": [activity],
-    }
-    records = await store.commit_terminal(**kwargs)
-    assert memory.conn.transaction_count == 1
-    assert [record.event["event"] for record in records] == [
-        "work_activity",
-        "run_interrupted",
-    ]
-    assert [record.seq for record in records] == [8, 9]
-    assert await store.commit_terminal(**kwargs) == []
-    assert len(memory.conn.rows) == 2
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "updates", [{"run_id": "other-run"}, {"sequence": 7}, {"status": "started"}]
-)
-async def test_terminal_rejects_invalid_work_closure(updates) -> None:
-    from vestry.runtime.contracts import RunInterruptedEvent, WorkActivityEvent
-
-    memory = _FakeMemory()
-    store = ChatRunEventStore(memory=memory)
-    activity = WorkActivityEvent(
-        run_id="run-1",
-        sequence=8,
-        item_id="checking",
-        activity_key="checking_evidence",
-        status="failed",
-    ).model_copy(update=updates)
-    with pytest.raises(ValueError, match=r"same run|in sequence"):
+    with pytest.raises(ValueError, match="final document"):
         await store.commit_terminal(
             run_id="run-1",
             session_id="session-1",

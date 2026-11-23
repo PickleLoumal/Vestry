@@ -647,9 +647,12 @@ export const chatPageReducer = (
           // Only a successful canonical outcome resolves retry notifications.
           // Settling an orphan replay tail is not evidence of recovery.
           runTimeline: finishTimelineTools(
-            action.outcome === 'completed'
-              ? message.runTimeline?.filter((item) => item.kind !== 'error' || !item.retryable)
-              : message.runTimeline,
+            message.runTimeline?.filter((item) => {
+              if (item.kind === 'work_activity' || item.kind === 'context_compaction') {
+                return item.status !== 'started'
+              }
+              return action.outcome !== 'completed' || item.kind !== 'error' || !item.retryable
+            }),
             { outcomes: action.analysisOutcomes }
           ),
         })
