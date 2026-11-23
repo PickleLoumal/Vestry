@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import shlex
+import signal
 import sys
 import tempfile
 import time
@@ -52,15 +53,19 @@ async def execute(service, command, **kwargs):
 
 @pytest.mark.asyncio
 async def test_scratch_program_persists_across_native_calls(service):
-    first = await execute(
-        service,
+    async def run_script(command):
+        snapshot = await execute(service, command)
+        execution = service.executions[snapshot.session_id]
+        await asyncio.wait_for(execution.done.wait(), 5)
+        return execution.result
+
+    first = await run_script(
         'cat > "$TMPDIR/scenario.py" <<\'PY\'\nprint(41)\nPY\n'
         'python3 "$TMPDIR/scenario.py"',
     )
     assert first.status == "succeeded", first.stderr.text
     assert first.stdout.text.strip() == "41"
-    second = await execute(
-        service,
+    second = await run_script(
         'cd "$TMPDIR" && python3 - <<\'PY\'\n'
         "from pathlib import Path\n"
         "source = Path('scenario.py')\n"
@@ -81,14 +86,15 @@ async def test_default_shell_runs_heredoc_from_readonly_data(service, padding):
     command = (
         "cd \"$VESTRY_DATA_DIR\" && python3 << 'PY'\n"
         "#" + "x" * padding + "\n"
-        "import os, tempfile\n"
+        "import errno, tempfile\n"
         "with tempfile.TemporaryFile() as f:\n"
         "    f.write('多行分析'.encode())\n"
         "    f.seek(0)\n"
         "    print(f.read().decode())\n"
         "try:\n"
         "    open('must-stay-readonly', 'w')\n"
-        "except PermissionError:\n"
+        "except OSError as exc:\n"
+        "    if exc.errno not in (errno.EROFS, errno.EACCES, errno.EPERM): raise\n"
         "    print('data-is-readonly')\n"
         "PY"
     )
@@ -288,7 +294,17 @@ def test_fork_copies_only_selected_sources(tmp_path):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("budget", ["memory", "processes", "timeout"])
-async def test_native_group_budgets_stop_descendants(tmp_path, budget):
+async def test_native_group_budgets_stop_descendants(tmp_path, budget, monkeypatch):
+    from vestry.analysis_runtime.service import _ManagedExecution
+
+    stops = []
+    terminate = _ManagedExecution.terminate
+
+    async def count_stop(execution, grace_seconds):
+        stops.append(execution.execution_id)
+        await terminate(execution, grace_seconds)
+
+    monkeypatch.setattr(_ManagedExecution, "terminate", count_stop)
     policy = AnalysisExecutionPolicy(
         wall_time_seconds=1 if budget == "timeout" else 5,
         memory_bytes=128 * 1024**2 if budget == "memory" else 2 * 1024**3,
@@ -297,7 +313,15 @@ async def test_native_group_budgets_stop_descendants(tmp_path, budget):
     value = AnalysisWorkspaceService(tmp_path / "store", execution_policy=policy)
     await value.initialize(resolve_native_analysis_sandbox())
     programs = {
-        "memory": 'import time; x=bytearray(b"x"*(160*1024**2)); time.sleep(5)',
+        # Each worker fits its own address-space limit. Their combined RSS
+        # exceeds the process-group budget on both Linux and macOS.
+        "memory": (
+            "import subprocess,sys,time; "
+            "workers=[subprocess.Popen([sys.executable,'-c',"
+            "'import time; data=bytearray(56*1024**2); time.sleep(5)']) "
+            "for _ in range(3)]; "
+            "time.sleep(5)"
+        ),
         "processes": (
             "import subprocess,time; "
             "children=[subprocess.Popen(['sleep','5']) for _ in range(5)]; "
@@ -319,6 +343,7 @@ async def test_native_group_budgets_stop_descendants(tmp_path, budget):
             "analysis_timeout" if budget == "timeout" else "analysis_resource_limit"
         )
         assert not execution.process_group.members()
+        assert stops == [execution.execution_id]
         assert all(task.done() for task in execution.readers)
     finally:
         await value.aclose()
@@ -337,10 +362,26 @@ def test_generated_artifact_cannot_follow_symlink_parent(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_terminate_bypasses_a_blocked_stdin_interaction(service):
+async def test_terminate_bypasses_a_blocked_stdin_interaction(service, monkeypatch):
     import tty as terminal
 
     from vestry.analysis_runtime.service import ProcessError
+    from vestry.runtime import command_process
+
+    blocked = asyncio.Event()
+    wait_io = command_process._wait_io
+    stop_requested = False
+    waits_after_stop = 0
+
+    async def wait_for_io(fd, *, writing=False):
+        nonlocal waits_after_stop
+        if writing:
+            blocked.set()
+            if stop_requested:
+                waits_after_stop += 1
+        await wait_io(fd, writing=writing)
+
+    monkeypatch.setattr(command_process, "_wait_io", wait_for_io)
 
     result = await service.analysis_exec(
         AnalysisExecRequest(
@@ -361,7 +402,8 @@ async def test_terminate_bypasses_a_blocked_stdin_interaction(service):
             )
         )
     )
-    await asyncio.sleep(0.05)
+    await asyncio.wait_for(blocked.wait(), 2)
+    stop_requested = True
     cancelled = await asyncio.wait_for(
         service.analysis_write(
             AnalysisWriteRequest(
@@ -375,11 +417,14 @@ async def test_terminate_bypasses_a_blocked_stdin_interaction(service):
     )
     with pytest.raises(ProcessError, match="stdin"):
         await writer
+    assert waits_after_stop == 0
     assert cancelled.status == "cancelled"
 
 
 @pytest.mark.asyncio
-async def test_cancel_session_reaps_yielded_process_and_preserves_other_owners(service):
+async def test_cancel_session_reaps_yielded_process_and_preserves_other_owners(
+    service, monkeypatch
+):
     own_scope = AnalysisWorkspaceScope(
         workspace_id="cancel-own",
         session_scope_id=analysis_session_scope_id(owner_id="owner", session_id="chat"),
@@ -403,8 +448,20 @@ async def test_cancel_session_reaps_yielded_process_and_preserves_other_owners(s
         )
     )
     assert own.status == other.status == "running"
-    await service.cancel_session(owner_id="owner", session_id="chat")
     execution = service.executions[own.session_id]
+    signals = []
+    send = execution.process_group.signal
+
+    def record_signal(signum):
+        signals.append(signum)
+        send(signum)
+
+    monkeypatch.setattr(execution.process_group, "signal", record_signal)
+    await asyncio.gather(
+        service.cancel_session(owner_id="owner", session_id="chat"),
+        service.cancel_session(owner_id="owner", session_id="chat"),
+    )
+    assert signals == [signal.SIGTERM, signal.SIGKILL]
     assert execution.done.is_set()
     assert not execution.process_group.members()
     assert execution.result.status == "cancelled"

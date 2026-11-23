@@ -90,7 +90,7 @@ def test_analysis_tools_expose_codex_unified_exec_protocol() -> None:
 
     write_schema = by_name["analysis_write"].input_schema
     assert write_schema["type"] == "object"
-    assert write_schema["required"] == ["session_id"]
+    assert write_schema["required"] == ["execution_id"]
     assert {"chars", "yield_time_ms", "max_output_tokens", "terminate"} <= set(
         write_schema["properties"]
     )
@@ -122,7 +122,7 @@ def test_analysis_model_projection_marks_incremental_output_as_diagnostic() -> N
     )
     assert projected["diagnostics"]["stdout"]["text"] == "42"
     assert "session_id" not in projected
-    assert projector({"status": "running", "session_id": 123})["session_id"] == 123
+    assert projector({"status": "running", "execution_id": "exec_123"})["execution_id"] == "exec_123"
 
 
 def test_analysis_model_projection_exposes_structured_output_validation_error() -> None:
@@ -251,7 +251,7 @@ PYTHON"""
         assert published.public_payload()["artifacts"][0]["artifact_id"] == "synthetic"
 
         closed_stdin = await handlers["analysis_write"](
-            {"session_id": repaired.public_payload()["session_id"], "chars": "input"},
+            {"execution_id": repaired.public_payload()["execution_id"], "chars": "input"},
             call_id="closed-stdin",
         )
         assert closed_stdin.kind is ToolOutcomeKind.INPUT_REJECTED
@@ -273,7 +273,7 @@ PYTHON"""
         )
         partial_stdin = await handlers["analysis_write"](
             {
-                "session_id": partial_reader.public_payload()["session_id"],
+                "execution_id": partial_reader.public_payload()["execution_id"],
                 "chars": "abcd" * 100000,
             },
             call_id="partial-stdin",
@@ -283,7 +283,7 @@ PYTHON"""
         assert "Do not resend" in partial_stdin.summary
         # Poll the existing process; retrying the input would duplicate effects.
         await handlers["analysis_write"](
-            {"session_id": partial_reader.public_payload()["session_id"]},
+            {"execution_id": partial_reader.public_payload()["execution_id"]},
             call_id="partial-reader-poll",
         )
         consumed = await handlers["analysis_exec"](
@@ -296,7 +296,7 @@ PYTHON"""
             call_id="running-command",
         )
         stopped = await handlers["analysis_write"](
-            {"session_id": running.public_payload()["session_id"], "terminate": True},
+            {"execution_id": running.public_payload()["execution_id"], "terminate": True},
             call_id="stop-command",
         )
         assert stopped.public_payload()["status"] == "cancelled"
@@ -438,7 +438,7 @@ def test_code_tool_provides_compact_instructions_for_installed_sdk():
     tool = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)[0]
     description = tool.render_description(None)
     assert "cell.value" in description
-    assert "inspect.getsource" in description
+    assert '"descending":False' in description
     assert len(description.encode()) < 2048
 
 

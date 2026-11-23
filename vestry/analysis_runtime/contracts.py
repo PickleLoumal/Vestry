@@ -522,7 +522,9 @@ class AnalysisExecRequest(AnalysisContract):
 
 class AnalysisWriteRequest(AnalysisContract):
     session_scope_id: str = Field(min_length=1, max_length=128)
-    session_id: int = Field(ge=1)
+    workspace_id: str | None = None
+    execution_id: str | None = None
+    session_id: int | None = Field(default=None, ge=1)
     chars: str = Field(default="", max_length=1024 * 1024)
     yield_time_ms: int = Field(default=5_000, ge=250, le=300_000)
     max_output_tokens: int = Field(
@@ -533,6 +535,12 @@ class AnalysisWriteRequest(AnalysisContract):
     @model_validator(mode="after")
     def validate_request(self) -> AnalysisWriteRequest:
         validate_identifier(self.session_scope_id, label="session_scope_id")
+        if (self.execution_id is None) == (self.session_id is None):
+            raise ValueError("Supply exactly one execution handle")
+        if self.execution_id is not None:
+            validate_identifier(self.execution_id, label="execution_id")
+            if self.workspace_id is None:
+                raise ValueError("An execution ID requires its workspace scope")
         return self
 
 

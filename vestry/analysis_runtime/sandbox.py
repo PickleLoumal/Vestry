@@ -111,7 +111,7 @@ def sterile_environment(
     path_entries = [
         *([str(node_bin)] if node_bin else []),
         *([str(pdf_root / "bin")] if pdf_root else []),
-        str(Path(sys.executable).parent),
+        str(Path(sys.executable).parent.resolve()),
         "/opt/homebrew/bin",
         "/usr/local/bin",
         "/usr/bin",

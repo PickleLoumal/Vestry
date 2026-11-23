@@ -31,6 +31,7 @@ from vestry.analysis_runtime.contracts import (
     AnalysisWorkspaceScope,
     analysis_data_manifest_sha256,
     sha256_hex,
+    validate_identifier,
 )
 from vestry.canonical_json import canonical_json_bytes
 
@@ -1117,12 +1118,15 @@ class AnalysisWorkspaceStore:
         workspace_id: str,
         execution_id: str,
     ) -> AnalysisExecutionResult | None:
-        path = self._workspace_path(workspace_id) / "receipts" / f"{execution_id}.json"
-        if not path.exists():
-            return None
-        return AnalysisExecutionResult.model_validate_json(
-            path.read_bytes(), strict=True
+        validate_identifier(execution_id, label="execution_id")
+        path = self._contained(
+            self._workspace_path(workspace_id), f"receipts/{execution_id}.json"
         )
+        try:
+            contents = path.read_bytes()
+        except FileNotFoundError:
+            return None
+        return AnalysisExecutionResult.model_validate_json(contents, strict=True)
 
     def _published_execution(
         self, session_scope_id: str, workspace_id: str, execution_id: str
