@@ -8,6 +8,7 @@ import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin'
 import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
 import {
+  $addUpdateTag,
   $createParagraphNode,
   $createTextNode,
   $getRoot,
@@ -103,7 +104,6 @@ function ChangeBridge({
     <OnChangePlugin
       ignoreSelectionChange
       onChange={(editorState: EditorState, _editor, tags) => {
-        if (tags.has(EXTERNAL_TEXT_SYNC_TAG)) return
         editorState.read(() => {
           const payload = serializeCurrentEditor()
           const previous = lastPayloadRef.current
@@ -114,7 +114,7 @@ function ChangeBridge({
             return
           }
           lastPayloadRef.current = payload
-          onChange(payload)
+          if (!tags.has(EXTERNAL_TEXT_SYNC_TAG)) onChange(payload)
         })
       }}
     />
@@ -189,40 +189,37 @@ function ExternalTextSyncPlugin({ input, mentions }: { input: string; mentions: 
   const [editor] = useLexicalComposerContext()
   useEffect(() => {
     const safeMentions = Array.isArray(mentions) ? mentions : []
-    let current = { query: '', mentions: [] as ChatMention[] }
-    editor.getEditorState().read(() => {
-      current = serializeCurrentEditor()
+    editor.update(() => {
+      // Compare against the pending editor state: a newly mounted follow-up
+      // composer can receive its prefill and its clear before Lexical commits.
+      const current = serializeCurrentEditor()
+      if (current.query === input && current.mentions.length > 0 && safeMentions.length === 0) {
+        return
+      }
+      if (current.query === input && chatMentionsEqual(current.mentions, safeMentions)) {
+        return
+      }
+      $addUpdateTag(EXTERNAL_TEXT_SYNC_TAG)
+      const root = $getRoot()
+      root.clear()
+      const paragraph = $createParagraphNode()
+      let cursor = 0
+      for (const mention of safeMentions) {
+        const token = `@${mention.label_snapshot}`
+        const foundAt = input.indexOf(token, cursor)
+        if (foundAt === -1) continue
+        if (foundAt > cursor) {
+          paragraph.append($createTextNode(input.slice(cursor, foundAt)))
+        }
+        paragraph.append($createAccountMentionNode(mention))
+        cursor = foundAt + token.length
+      }
+      if (cursor < input.length) {
+        paragraph.append($createTextNode(input.slice(cursor)))
+      }
+      root.append(paragraph)
+      paragraph.selectEnd()
     })
-    if (current.query === input && current.mentions.length > 0 && safeMentions.length === 0) {
-      return
-    }
-    if (current.query === input && chatMentionsEqual(current.mentions, safeMentions)) {
-      return
-    }
-    editor.update(
-      () => {
-        const root = $getRoot()
-        root.clear()
-        const paragraph = $createParagraphNode()
-        let cursor = 0
-        for (const mention of safeMentions) {
-          const token = `@${mention.label_snapshot}`
-          const foundAt = input.indexOf(token, cursor)
-          if (foundAt === -1) continue
-          if (foundAt > cursor) {
-            paragraph.append($createTextNode(input.slice(cursor, foundAt)))
-          }
-          paragraph.append($createAccountMentionNode(mention))
-          cursor = foundAt + token.length
-        }
-        if (cursor < input.length) {
-          paragraph.append($createTextNode(input.slice(cursor)))
-        }
-        root.append(paragraph)
-        paragraph.selectEnd()
-      },
-      { tag: EXTERNAL_TEXT_SYNC_TAG }
-    )
   }, [editor, input, mentions])
   return null
 }
