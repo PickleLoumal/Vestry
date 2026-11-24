@@ -33,6 +33,24 @@ def current_vql_context():
     return _execution_context.get()
 
 
+class CommittedResultError(RuntimeError):
+    def __init__(self, bundle, cause):
+        outputs = {
+            name: bundle["items"][name]["result_id"] for name in bundle["outputs"]
+        }
+        self.details = {
+            "committed": True,
+            "result_ids": outputs,
+            "publication_error": type(cause).__name__,
+        }
+        message = "Ledger write committed. Result publication failed."
+        if outputs:
+            message += (
+                f" Recover the output with Program.reuse in this session: {outputs}"
+            )
+        super().__init__(message)
+
+
 async def publish_vql_result(arguments, bundle, context):
     """Capture the native proof and assign field handles before returning to code."""
     from vestry.attribution.source_snapshot import ToolResultProofRef
@@ -95,16 +113,25 @@ async def publish_vql_result(arguments, bundle, context):
             proof_refs=(publication.proof.model_dump(mode="json"),),
         )
 
-    result, _reused = await read_source(
-        (
-            "vql_publication",
-            bundle.get("committed"),
-            tuple(
-                (name, bundle["items"][name]["result_id"]) for name in bundle["outputs"]
+    try:
+        result, _reused = await read_source(
+            (
+                "vql_publication",
+                bundle.get("committed"),
+                tuple(
+                    (name, bundle["items"][name]["result_id"])
+                    for name in bundle["outputs"]
+                ),
             ),
-        ),
-        publish,
-    )
+            publish,
+        )
+        # Materialize the public receipt here, inside the same error boundary.
+        if bundle.get("committed"):
+            _ = result.receipt
+    except Exception as exc:
+        if bundle.get("committed"):
+            raise CommittedResultError(bundle, exc) from exc
+        raise
     return result
 
 
