@@ -263,28 +263,23 @@ class Command(ResultShape):
 
 
 def command_schema(commands):
-    """Use the same typed domain catalog for direct and proposal transports."""
+    """Advertise command selectors. The domain catalog owns each parameter schema."""
     from vestry.vql.contracts import Write
 
     envelope = Write.model_json_schema()
-    # The closed envelope declares the name; the selected variant defines its type.
-    envelope["properties"]["parameters"] = {}
-    definitions = envelope.setdefault("$defs", {})
-    variants = []
+    actions = {}
     for command in commands:
-        parameters = parameter_schema(command.parameters)
-        definitions.update(parameters.pop("$defs", {}))
-        variants.append(
-            {
-                "description": command.meaning,
-                "properties": {
-                    "domain": {"const": command.domain},
-                    "action": {"const": command.action},
-                    "parameters": parameters,
-                },
-            }
-        )
-    envelope["anyOf"] = variants
+        actions.setdefault(command.domain, []).append(command.action)
+    properties = envelope["properties"]
+    properties["domain"]["enum"] = sorted(actions)
+    properties["action"]["description"] = ". ".join(
+        f"{domain}: {', '.join(sorted(names))}"
+        for domain, names in sorted(actions.items())
+    )
+    properties["parameters"]["description"] = (
+        "Fields of the selected command. Use "
+        "ledger_client.describe(domain, action=action) for its parameter schema."
+    )
     return _schema_without_titles(envelope)
 
 

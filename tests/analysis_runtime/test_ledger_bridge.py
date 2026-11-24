@@ -59,10 +59,14 @@ async def test_python_client_retains_error_details_without_printing_them(monkeyp
     monkeypatch.setenv("VESTRY_LEDGER_SOCKET", await bridge.start())
     try:
         with pytest.raises(VQLError) as raised:
-            await asyncio.to_thread(query, {"queries": []})
+            await asyncio.to_thread(
+                query, {"queries": [{"domain": "transaction", "view": "default"}]}
+            )
         assert str(raised.value) == "period must be a string"
         assert raised.value.error_type == "ToolInputRepairError"
         assert raised.value.details == details
+        assert bridge.activity[0].targets == ("transaction.default",)
+        assert bridge.activity[0].queries == ()
         assert bridge.results == []
         assert bridge.errors == [
             {
@@ -612,6 +616,16 @@ async def test_detail_schema_sample_and_explicit_export(monkeypatch):
         assert captures == [2]
         assert all(row["id"].ref for row in table["rows"])
         assert len(observation_records(runtime.bundles[-1])) < 12
+        selected = await asyncio.to_thread(
+            sample,
+            "transaction",
+            limit=2,
+            columns=["id"],
+            where=[{"field": "id", "op": "le", "value": 20}],
+            order_by=[{"field": "id", "descending": True}],
+        )
+        assert [row["id"].value for row in selected["rows"]] == [20, 19]
+        assert captures[-1] == 2
         empty = await asyncio.to_thread(sample, "transaction", limit=0)
         assert empty["row_count"].value == 0 and captures[-1] == 0
         count = await asyncio.to_thread(

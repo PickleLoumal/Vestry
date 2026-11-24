@@ -71,7 +71,7 @@ def test_catalog_advertises_unique_source_paths_and_selectable_grain(catalog):
         )
 
 
-def test_proposal_schema_resolves_write_and_parameter_definitions_at_root(catalog):
+def test_proposal_schema_exposes_only_envelope_and_command_selectors(catalog):
     _, commands = catalog
     document = command_schema(commands)
     Draft202012Validator.check_schema(document)
@@ -79,7 +79,8 @@ def test_proposal_schema_resolves_write_and_parameter_definitions_at_root(catalo
         target = document
         for component in reference.removeprefix("#/").split("/"):
             target = target[component.replace("~1", "/").replace("~0", "~")]
-    assert "Identifier" in document["$defs"]
+    assert set(document["$defs"]) == {"Identifier", "SourceAddress"}
+    assert set(document["properties"]["domain"]["enum"]) == {c.domain for c in commands}
     assert "SourceAddress" in document["$defs"]
 
 
@@ -104,13 +105,24 @@ def test_shared_proposal_envelope_keeps_command_specific_validation():
     }
     validator.validate(command)
     for invalid in (
-        {**command, "domain": "subscription"},
+        {**command, "domain": "unknown"},
         {**command, "unknown": True},
         {key: value for key, value in command.items() if key != "parameters"},
         {**command, "bindings": {"/rows/0/amount": 10}},
-        {**command, "parameters": {"rows": [{**row, "idempotency_key": "external"}]}},
     ):
         assert not validator.is_valid(invalid), invalid
+
+    from vestry.application.services.ledger_commands.service import LedgerCommandService
+    from vestry.vql.contracts import CommandInputError, Write
+
+    service = LedgerCommandService(None)
+    service.bind(Write.model_validate(command | {"bindings": {}}))
+    for invalid in (
+        {**command, "domain": "missing"},
+        {**command, "parameters": {"rows": [{**row, "unknown": True}]}},
+    ):
+        with pytest.raises((ValidationError, CommandInputError)):
+            service.bind(Write.model_validate(invalid | {"bindings": {}}))
 
 
 def test_standard_json_schema_decodes_query_without_external_discovery():

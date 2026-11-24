@@ -226,6 +226,18 @@ def _validation_error(error, *, plan=None, catalog=None):
     errors = error.errors(include_input=False, include_url=False, include_context=False)
     for item in errors:
         path = item["loc"]
+        # Discriminated predicate branches are internal, never authored path segments.
+        path = tuple(
+            part
+            for i, part in enumerate(path)
+            if not (
+                i >= 2
+                and path[i - 2] in ("where", "having", "predicates")
+                and isinstance(path[i - 1], int)
+                and part in ("predicate", "predicate_group")
+            )
+        )
+        item["loc"] = path
         if plan is None and item["type"] == "extra_forbidden":
             fields = _plan_fields_at(path[:-1])
             if (
@@ -306,23 +318,21 @@ async def prepare_vql(arguments, context, *, engine):
             proofs[proof.snapshot_id] = proof
     try:
         query = engine.prepare(plan, reused=resolved, evidence_bindings=bindings)
-        for read in query.plan.reads:
-            name = read.query.name
-            if (
-                read.relation.detail_output
-                and name in query.plan.outputs
-                and not read.query.all_rows
-            ):
-                domain, view = read.relation.domain, read.relation.view
-                raise ValueError(
-                    f"Output {name!r} selects the entire {domain}.{view} "
-                    "detail source. "
-                    f"For column metadata use describe({domain!r}, {view!r}). "
-                    f"For a sample use sample({domain!r}, view={view!r}, limit=2). "
-                    "For analysis output a named View with your selection "
-                    "or aggregates. "
-                    "For an intentional full export set all_rows=True on this Query."
+        if exports := query.plan.detail_exports:
+            outputs = ", ".join(dict.fromkeys(repr(name) for name, _ in exports))
+            sources = ", ".join(
+                dict.fromkeys(
+                    f"{read.query.name!r} ({read.relation.domain}.{read.relation.view})"
+                    for _, read in exports
                 )
+            )
+            raise ValueError(
+                f"Unbounded detail in outputs {outputs} from queries {sources}. "
+                "For column names use describe(domain, view). For a few rows use "
+                "sample(domain, view=view, limit=2). For analysis select or aggregate "
+                "the rows. For a full export set all_rows=True on the named "
+                "source queries."
+            )
     except ValidationError as exc:
         raise _validation_error(exc, plan=plan, catalog=engine.catalog) from exc
     except ValueError as exc:

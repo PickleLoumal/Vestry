@@ -124,7 +124,8 @@ def make_vql_proposal_tool(market_data_provider, proposal_service, workspace=Non
             result_kind="approval",
         ),
         catalog=ToolCatalogSpec(
-            contract_version="5",
+            contract_version="6",
+            open_input_schema_paths=("$.properties.parameters",),
             namespace="ledger",
             permission_class="write",
             resource_claims=(ResourceClaim("ledger", access="write"),),
