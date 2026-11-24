@@ -11,6 +11,30 @@ class ReadFlight:
     task: asyncio.Task
     waiters: int = 0
 
+    async def wait(self, cache, key, *, retain=lambda _result: True):
+        """Share the in-flight result; only cache an accepted completion."""
+        self.waiters += 1
+        try:
+            return await asyncio.shield(self.task)
+        finally:
+            self.waiters -= 1
+            if not self.waiters and not self.task.done():
+                self.task.cancel()
+                # Detach before awaiting cancellation, so new callers can start.
+                if cache.get(key) is self:
+                    del cache[key]
+                await asyncio.gather(self.task, return_exceptions=True)
+            if (
+                self.task.done()
+                and cache.get(key) is self
+                and (
+                    self.task.cancelled()
+                    or self.task.exception() is not None
+                    or not retain(self.task.result())
+                )
+            ):
+                del cache[key]
+
 
 class QuerySession:
     def __init__(self, on_invalidate=lambda: None):
@@ -32,20 +56,7 @@ class QuerySession:
         if flight is None:
             flight = ReadFlight(asyncio.create_task(operation()))
             self.reads[key] = flight
-        flight.waiters += 1
-        try:
-            return await asyncio.shield(flight.task), reused
-        finally:
-            flight.waiters -= 1
-            if not flight.waiters and not flight.task.done():
-                flight.task.cancel()
-                await asyncio.gather(flight.task, return_exceptions=True)
-            if (
-                flight.task.cancelled()
-                or (flight.task.done() and flight.task.exception() is not None)
-                or (not flight.waiters and not flight.task.done())
-            ) and self.reads.get(key) is flight:
-                self.reads.pop(key)
+        return await flight.wait(self.reads, key), reused
 
     @contextmanager
     def writing(self):
@@ -70,11 +81,9 @@ def read_version_scope(version):
         session, scope = active
         previous = session.versions.get(scope)
         if previous != version:
-            session.reads = {
-                key: flight
-                for key, flight in session.reads.items()
-                if key[0] != scope or key[1] is None or key[1] == version
-            }
+            for key in tuple(session.reads):
+                if key[0] == scope and key[1] is not None and key[1] != version:
+                    del session.reads[key]
             session.versions[scope] = version
     token = _read_version.set(version)
     try:

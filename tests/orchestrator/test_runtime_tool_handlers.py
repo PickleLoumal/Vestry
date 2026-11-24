@@ -505,6 +505,7 @@ async def test_build_runtime_tool_handlers_materializes_evidence_and_wraps_error
     assert materialized["item"]["origin_call_id"] == "call-1"
     assert materialized["item"]["tool_name"] == "quant_deep_scan"
     assert failing_result == {
+        "response_action": "continue_without_result",
         "error": True,
         "kind": "tool_error",
         "error_code": "tool_execution_failed",
@@ -558,23 +559,43 @@ async def test_runtime_tool_surfaces_financial_mission_conflict_for_refresh() ->
             expected_version=1,
         )
 
+    from dataclasses import replace
+
+    from vestry.orchestrator.tool_contract import ExecutionMode
+    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+    from vestry.orchestrator.tool_scheduler import BufferedToolCall, ToolSchedulerV2
+
+    definition = replace(
+        _runtime_def("financial_mission_manage", _conflict),
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
+    )
     handler = build_runtime_tool_handlers(
-        custom_tool_handlers={"financial_mission_manage": _conflict},
-        tool_defs=(_runtime_def("financial_mission_manage", _conflict),),
+        custom_tool_handlers={definition.name: _conflict},
+        tool_defs=(definition,),
         attribution_run=AttributionRun.open(
             run_id="run-mission-conflict",
             session_id="session-mission-conflict",
         ),
-    )["financial_mission_manage"]
-
-    outcome = await handler(
-        {
+    )[definition.name]
+    call = BufferedToolCall(
+        index=0,
+        call_id="call-mission-conflict",
+        wire_tool_name=definition.name,
+        effective_tool_name=definition.name,
+        tool_ref=definition.tool_ref,
+        arguments={
             "action": "update_progress",
             "mission_id": mission_id,
             "expected_version": 1,
         },
-        call_id="call-mission-conflict",
+        tool_def=definition,
+        handler=handler,
+        permission=None,
     )
+    scheduler = ToolSchedulerV2(tool_runtime_state=ToolRuntimeState())
+    outcome = (
+        await scheduler._execute_call_body(call, cancel_on_interrupt=False)
+    ).outcome
     payload = _public(outcome)
 
     assert payload["error_code"] == "financial_mission_conflict"
@@ -1297,3 +1318,40 @@ async def test_durable_replay_restores_proof_without_execution(
     assert physical_calls == 0
     assert preparation_calls == 0
     assert snapshot_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_failed_read_is_shared_only_with_current_waiters():
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from vestry.attribution.run import AttributionRun
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def read(_arguments):
+        if producer.await_count == 1:
+            entered.set()
+            await release.wait()
+            raise TimeoutError
+        return {"value": 42}
+
+    producer = AsyncMock(side_effect=read)
+    handler = build_runtime_tool_handlers(
+        custom_tool_handlers={"read": producer},
+        tool_defs=(_runtime_def("read", producer),),
+        attribution_run=AttributionRun.open(run_id="run", session_id="session"),
+    )["read"]
+    first = asyncio.create_task(handler({}, call_id="a"))
+    await entered.wait()
+    second = asyncio.create_task(handler({}, call_id="b"))
+    await asyncio.sleep(0)
+    release.set()
+    one, two = await asyncio.gather(first, second)
+    assert one is two and one.error_code == "tool_timeout"
+    assert one.response_action.value == "retry_runtime"
+    recovered = await handler({}, call_id="c")
+    assert recovered.succeeded
+    assert await handler({}, call_id="d") is recovered
+    assert producer.await_count == 2
