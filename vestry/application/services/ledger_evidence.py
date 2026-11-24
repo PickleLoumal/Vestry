@@ -449,7 +449,8 @@ def extract_bookkeeping_defaults_evidence(
             measure="transaction_count",
         )
 
-    top_account = payload.get("top_account")
+    accounts = payload.get("top_accounts") or []
+    top_account = accounts[0] if accounts else None
     if isinstance(top_account, dict):
         account_id = str(top_account.get("id") or "").strip()
         account_name = str(top_account.get("name") or account_id).strip()
@@ -461,7 +462,7 @@ def extract_bookkeeping_defaults_evidence(
                 datatype="string",
                 field_id="account_name",
                 entity_id=f"account:{account_id}",
-                locator="top_account.name",
+                locator="top_accounts.0.name",
                 api_endpoint="vql:transaction.defaults",
                 calculation_method=(
                     "Highest-ranked account among the matched transaction frontier"
@@ -479,7 +480,8 @@ def extract_bookkeeping_defaults_evidence(
                 raw_fields=top_account,
             )
 
-    top_category = payload.get("top_category")
+    categories = payload.get("top_categories") or []
+    top_category = categories[0] if categories else None
     if isinstance(top_category, dict):
         category_id = str(top_category.get("id") or "").strip()
         category_path_value = str(top_category.get("path") or "").strip()
@@ -496,7 +498,7 @@ def extract_bookkeeping_defaults_evidence(
                 datatype="string",
                 field_id="category_path",
                 entity_id=f"category:{category_id}",
-                locator=f"top_category.{category_label_field}",
+                locator=f"top_categories.0.{category_label_field}",
                 api_endpoint="vql:transaction.defaults",
                 calculation_method=(
                     "Highest-ranked category among the matched transaction frontier"
@@ -514,19 +516,14 @@ def extract_bookkeeping_defaults_evidence(
                 raw_fields=top_category,
             )
 
-    # The singleton default and candidate lists are different source coordinates.
-    # Publish every advertised numeric field at its own coordinate; otherwise
-    # VQL correctly treats an unbound number as missing during projection.
     ranked = [
-        ("top_account", "account", top_account),
-        ("top_category", "category", top_category),
         *(
             (f"top_accounts.{i}", "account", item)
-            for i, item in enumerate(payload.get("top_accounts") or [])
+            for i, item in enumerate(accounts)
         ),
         *(
             (f"top_categories.{i}", "category", item)
-            for i, item in enumerate(payload.get("top_categories") or [])
+            for i, item in enumerate(categories)
         ),
     ]
     for path, entity, candidate in ranked:
@@ -560,23 +557,20 @@ def extract_bookkeeping_defaults_evidence(
                 entity_scope=f"{entity}:{entity_id}",
                 measure="transaction_count" if field == "count" else "ranking_score",
             )
-    for field in ("overall_score", "top_account_score", "top_category_score"):
-        value = payload.get(field)
-        _add_scalar_evidence(
-            rows,
-            label=field,
-            value=value,
-            display_value=str(value),
-            unit=None,
-            locator=field,
-            api_endpoint="vql:transaction.defaults",
-            calculation_method="History-derived ranking score",
-            group="bookkeeping_ranked_defaults",
-            metadata=_clean_metadata(
-                {**scope_metadata, "source_record_keys": frontier}
-            ),
-            measure="ranking_score",
-        )
+    value = payload.get("overall_score")
+    _add_scalar_evidence(
+        rows,
+        label="overall_score",
+        value=value,
+        display_value=str(value),
+        unit=None,
+        locator="overall_score",
+        api_endpoint="vql:transaction.defaults",
+        calculation_method="History-derived ranking score",
+        group="bookkeeping_ranked_defaults",
+        metadata=_clean_metadata({**scope_metadata, "source_record_keys": frontier}),
+        measure="ranking_score",
+    )
 
     for index, item in enumerate(payload.get("recent_matches") or []):
         if not isinstance(item, dict):
@@ -619,13 +613,24 @@ def extract_posted_transactions_evidence(
     """Exact posted records; relational operators own membership and aggregates."""
     rows: list[dict[str, Any]] = []
     _append_posted_transaction_evidence(
-        rows, payload, authoring_schema_id="ledger.transaction.v2", text_query=""
+        rows,
+        payload,
+        authoring_schema_id="ledger.transaction.v2",
+        text_query="",
+        account_id_field="source_account_id",
+        account_name_field="source_account",
     )
     return _materialize_observations(rows)
 
 
 def _append_posted_transaction_evidence(
-    rows, payload, *, authoring_schema_id, text_query
+    rows,
+    payload,
+    *,
+    authoring_schema_id,
+    text_query,
+    account_id_field,
+    account_name_field,
 ):
     reporting_rates = {}
     for index, rate in enumerate(payload.get("reporting_rates", [])):
@@ -655,8 +660,8 @@ def _append_posted_transaction_evidence(
         currency = str(item.get("currency") or "")
         description = _safe_name(item.get("description"), "Transaction")
         tx_date = str(item.get("transaction_date") or "").strip()
-        account_name = str(item.get("account_name") or "").strip()
-        account_id = str(item.get("account_id") or "").strip()
+        account_name = str(item.get(account_name_field) or "").strip()
+        account_id = str(item.get(account_id_field) or "").strip()
         transaction_id = str(item.get("transaction_id") or "").strip()
         transaction_type = str(item.get("transaction_type") or "").strip()
         metadata = _metadata_with_account_identity(
@@ -704,7 +709,7 @@ def _append_posted_transaction_evidence(
             datatype="string",
             field_id="account_name",
             entity_id=transaction_entity_id,
-            locator=f"items.{idx}.account_name",
+            locator=f"items.{idx}.{account_name_field}",
             api_endpoint="vql:transaction",
             calculation_method="Canonical ledger transaction account name",
             group="transaction_query_items",
@@ -1003,7 +1008,12 @@ def extract_transactions_query_evidence(
         )
 
     _append_posted_transaction_evidence(
-        rows, payload, authoring_schema_id=authoring_schema_id, text_query=text_query
+        rows,
+        payload,
+        authoring_schema_id=authoring_schema_id,
+        text_query=text_query,
+        account_id_field="account_id",
+        account_name_field="account_name",
     )
 
     label_prefix = (
@@ -1644,11 +1654,7 @@ def extract_subscriptions_read_evidence(
         currency = str(subscription.get("currency") or "")
         subscription_id = str(subscription.get("id") or "").strip()
         frequency = (
-            str(
-                subscription.get("frequency")
-                or (subscription.get("schedule") or {}).get("frequency")
-                or ""
-            )
+            str((subscription.get("schedule") or {}).get("frequency") or "")
             .strip()
             .lower()
         )
@@ -1688,7 +1694,6 @@ def extract_subscriptions_read_evidence(
             literal_fields={
                 "name": "string",
                 "active": "boolean",
-                "frequency": "string",
                 "next_due_date": "date",
                 "currency": "string",
                 "account_name": "string",

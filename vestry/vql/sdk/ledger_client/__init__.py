@@ -14,6 +14,9 @@ from collections import ChainMap
 from datetime import date, datetime
 from decimal import Decimal
 
+from .commands import MutationProgram as MutationProgram
+from .commands import Write as Write
+from .commands import WriteRequest
 from .data import RuntimeCatalog as RuntimeCatalog
 from .data import RuntimeMissingCell as RuntimeMissingCell
 from .data import RuntimeOperation as RuntimeOperation
@@ -73,9 +76,6 @@ from .program import (
 from .program import WindowField as WindowField
 from .references import SourceReference as SourceReference
 from .references import reference as reference
-from .write import MutationProgram as MutationProgram
-from .write import Write as Write
-from .write import WriteRequest
 
 
 class VQLError(RuntimeError):
@@ -145,6 +145,46 @@ def query(program: Program) -> RuntimeResult:
     Python list selects cells locally; the original result_id retains its scope.
     """
     return _decode_result(_request({"operation": "vql", "program": program}))
+
+
+def sample(
+    domain: str,
+    *,
+    limit: int,
+    view: str = "default",
+    parameters: dict | None = None,
+    columns: list[str] | None = None,
+    where: list[Predicate | PredicateGroup] | None = None,
+    order_by: list[Order] | None = None,
+) -> RuntimeTable:
+    """Read up to limit rows using the native VQL planner and evidence pipeline.
+
+    The returned table has columns, rows and row_count (the sample size).
+    Filter and sort by columns of the selected relation before applying the limit.
+    """
+    if limit is None:
+        raise ValueError("sample requires a row limit")
+    selected: View = {"name": "sample", "source": "source", "limit": limit}
+    if where is not None:
+        selected["where"] = where
+    if order_by is not None:
+        selected["order_by"] = order_by
+    if columns is not None:
+        selected["columns"] = columns
+    return query(
+        {
+            "queries": [
+                {
+                    "name": "source",
+                    "domain": domain,
+                    "view": view,
+                    "parameters": parameters or {},
+                }
+            ],
+            "views": [selected],
+            "outputs": ["sample"],
+        }
+    )["items"]["sample"]
 
 
 def write(command: WriteRequest) -> RuntimeResult:

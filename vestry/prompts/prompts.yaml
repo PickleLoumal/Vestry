@@ -6,6 +6,13 @@ prompts:
     source: agents/strategist/unlimited-commands-v1.md
     runtime_entrypoint: vestry.orchestrator.prompts.fragments.permissions.render_permissions_fragment
     status: active
+  - id: strategist/bookkeeping-v1
+    purpose: Resolve ordinary ledger entries in all write modes.
+    owner: orchestrator
+    agent: strategist
+    source: agents/strategist/bookkeeping-v1.md
+    runtime_entrypoint: vestry.orchestrator.prompts.fragments.permissions.render_permissions_fragment
+    status: active
   - id: strategist/ledger-workflows-v1
     purpose: Domain workflows for the proposal command transport.
     owner: orchestrator

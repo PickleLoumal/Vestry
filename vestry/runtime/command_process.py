@@ -16,9 +16,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from vestry.analysis_runtime.buffers import IncrementalOutputBuffer
-from vestry.analysis_runtime.process_group import AnalysisProcessGroup
+if TYPE_CHECKING:
+    from vestry.analysis_runtime.buffers import IncrementalOutputBuffer
+    from vestry.analysis_runtime.process_group import AnalysisProcessGroup
 
 
 class ProcessError(RuntimeError):
@@ -75,6 +77,8 @@ class ProcessSession:
     process_group: AnalysisProcessGroup
     interaction_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     termination_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    _stdin_closed: asyncio.Event = field(default_factory=asyncio.Event, init=False)
+    _terminated: bool = field(default=False, init=False)
     output_ready: asyncio.Event = field(default_factory=asyncio.Event)
     done: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -90,6 +94,9 @@ class ProcessSession:
         max_output_bytes: int,
         **domain,
     ):
+        from vestry.analysis_runtime.buffers import IncrementalOutputBuffer
+        from vestry.analysis_runtime.process_group import AnalysisProcessGroup
+
         stdout_buffer = IncrementalOutputBuffer(max_output_bytes)
         stderr_buffer = IncrementalOutputBuffer(max_output_bytes)
         pty_master: int | None = None
@@ -153,7 +160,12 @@ class ProcessSession:
         )
 
     async def terminate(self, grace_seconds: float) -> None:
+        # A PTY can report writable on hangup while a full write still returns
+        # EAGAIN. End input before signalling, independently of output draining.
+        self._stdin_closed.set()
         async with self.termination_lock:
+            if self._terminated:
+                return
             try:
                 await asyncio.to_thread(self.process_group.signal, signal.SIGTERM)
                 deadline = time.monotonic() + grace_seconds
@@ -167,6 +179,7 @@ class ProcessSession:
                 # kill. Preserve the error for the domain owner's terminal result.
                 await asyncio.to_thread(self.process_group.signal, signal.SIGKILL)
                 await asyncio.to_thread(self.process.wait)
+            self._terminated = True
 
     async def finish_output(self, grace_seconds: float) -> None:
         # EOF can outlive the leader, including through a detached pipe owner.
@@ -180,7 +193,7 @@ class ProcessSession:
         await asyncio.gather(*self.readers, return_exceptions=True)
 
     async def write_stdin(self, value: bytes) -> None:
-        if self.done.is_set() or self.process.poll() is not None:
+        if self._stdin_closed.is_set() or self.process.poll() is not None:
             raise ProcessError("command process has already exited")
         descriptor = self.pty_master
         if descriptor is None:
@@ -199,13 +212,13 @@ class ProcessSession:
             )
 
         while remaining:
-            if self.done.is_set():
+            if self._stdin_closed.is_set():
                 raise delivery_error()
             try:
                 written = os.write(descriptor, remaining)
             except BlockingIOError:
                 writable = asyncio.create_task(_wait_io(descriptor, writing=True))
-                closed = asyncio.create_task(self.done.wait())
+                closed = asyncio.create_task(self._stdin_closed.wait())
                 try:
                     await asyncio.wait(
                         (writable, closed), return_when=asyncio.FIRST_COMPLETED

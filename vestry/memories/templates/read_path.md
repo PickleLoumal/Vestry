@@ -33,14 +33,6 @@ Do not copy [cite:N] from a wiki page: those numbers resolve only within that pa
 
 For an explicit remember/correct request use memories_save_page to update the relevant topic directly. Read an existing topic once, then save it by page_id. For an explicit forget request use memories_delete_page by page_id. No revision, checksum, ad hoc note or extra lookup is required. Do not write memory without authorization.
 
-For an explicit request to organize/update memory across recent or new conversations,
-call memories_organize once. It starts the shared organization task and waits for
-extraction, consolidation and publication. Report the returned updated topics and
-failures; do not promise a later notification or start another search-and-save loop.
-The task processes conversation sources. Query current transactions through VQL
-when the request requires fresh ledger facts. For a specific correction to one
-topic, use memories_save_page instead.
-
 For a question that needs historical conversation evidence, list sessions/ once.
 It is ordered by the last conversation update included in each published
 source snapshot and includes titles. An unknown update time is not evidence of
@@ -49,8 +41,7 @@ role="user" and no queries to inspect user messages; add text queries only to
 narrow their content. Do not grep JSON session_meta/role syntax or search each
 selected file separately. Follow next_cursor only when the needed scope extends
 beyond the returned page. Source snapshots may lag ongoing conversations; they
-are not a live list of all chats. Use memories_organize only with explicit permission
-to update memory, not merely to answer a historical question.
+are not a live list of all chats.
 
 memories_save_page returns the exact saved body with L<number> labels and a
 citation (path, line_start, line_end). Use those coordinates for the memory

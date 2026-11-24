@@ -5876,7 +5876,7 @@ wheels = [
 
 [[package]]
 name = "vestry"
-version = "0.5.27"
+version = "0.5.29"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },

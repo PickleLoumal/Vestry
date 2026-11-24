@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def generate(output=ROOT / "vestry/vql/sdk/ledger_client"):
     with TemporaryDirectory() as directory:
-        for model, filename in ((Program, "program.py"), (WriteRequest, "write.py")):
+        for model, filename in ((Program, "program.py"), (WriteRequest, "commands.py")):
             source = Path(directory) / f"{model.__name__}.json"
             source.write_text(json.dumps(model.model_json_schema()))
             subprocess.run(

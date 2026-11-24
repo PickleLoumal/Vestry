@@ -296,14 +296,13 @@ def test_native_output_schema_is_declarative_without_second_validator(tmp_path):
     )
     definitions = memory_tools(service)
     compiled = compile_tool_execution_snapshot(ToolRegistry(tool_defs=definitions))
-    assert len(compiled.provider_tools()) == 6
     note = next(tool for tool in definitions if tool.name == "memories_delete_page")
     assert note.results.validate_output is None
     Draft202012Validator(dict(note.results.output_schema)).validate(
         {"id": "preferences/writing", "title": "Writing", "changes": []}
     )
     # Codex keeps output_schema internal; it is not sent as a function field.
-    assert "output_schema" not in note.render_tool()
+    assert all("output_schema" not in tool for tool in compiled.provider_tools())
 
 
 def test_model_only_configuration_keeps_the_host_memory_tools_available(tmp_path):
@@ -324,7 +323,6 @@ def test_model_only_configuration_keeps_the_host_memory_tools_available(tmp_path
         "memories_search",
         "memories_save_page",
         "memories_delete_page",
-        "memories_organize",
     }
 
 

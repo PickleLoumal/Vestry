@@ -20,13 +20,10 @@ USER = "lifecycle-test-owner"
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("cancel", [False, True])
-async def test_explicit_chat_organization_publishes_without_updates_socket(
-    memory, monkeypatch, cancel
+async def test_settings_organization_publishes_without_updates_socket(
+    memory, monkeypatch
 ):
     from vestry.memories.store import PHASE2
-    from vestry.memories.tools import memory_tools
-    from vestry.orchestrator.runtime_context import set_runtime_identity
 
     memory._online_user_ids = lambda: ()
     monkeypatch.setattr(memory, "extract_changes", AsyncMock(return_value=[]))
@@ -38,11 +35,7 @@ async def test_explicit_chat_organization_publishes_without_updates_socket(
         write_summary(root, "Explicitly updated memory")
 
     monkeypatch.setattr("vestry.memories.worker.consolidate", worker)
-    tool = next(
-        tool for tool in memory_tools(memory) if tool.name == "memories_organize"
-    )
-    with set_runtime_identity(user_id=USER, session_id="chat"):
-        call = asyncio.create_task(tool.custom_handler({}))
+    call = memory.start_organization(USER)
     try:
         await asyncio.wait_for(entered.wait(), 1)
         assert not call.done()
@@ -53,19 +46,10 @@ async def test_explicit_chat_organization_publishes_without_updates_socket(
             "Original memory"
             in (memory.files(USER).root / "memory_summary.md").read_text()
         )
-        if cancel:
-            job = memory.start_organization(USER)
-            call.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await call
-            assert memory.organization(USER).stage == "organizing"
-            assert memory.store(USER).job(PHASE2, "global")["ownership_token"]
-            assert memory.start_organization(USER) is job
-            finish.set()
-            result = (await asyncio.wait_for(job, 5)).model_dump()
-        else:
-            finish.set()
-            result = await asyncio.wait_for(call, 5)
+        assert memory.store(USER).job(PHASE2, "global")["ownership_token"]
+        assert memory.start_organization(USER) is call
+        finish.set()
+        result = (await asyncio.wait_for(call, 5)).model_dump()
         assert result["stage"] == "completed"
         assert result["updated_topics"] == ["Current memory"]
         assert (
@@ -80,13 +64,11 @@ async def test_explicit_chat_organization_publishes_without_updates_socket(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", ["sign_in", "connection"])
-async def test_explicit_chat_organization_returns_connection_failure_instead_of_queue(
+async def test_settings_organization_returns_connection_failure_instead_of_queue(
     memory, monkeypatch, failure
 ):
     import vestry.memories.service as module
     from vestry.memories.store import PHASE2
-    from vestry.memories.tools import memory_tools
-    from vestry.orchestrator.runtime_context import set_runtime_identity
     from vestry.runtime.online_session import OnlineSessionRequired
 
     memory._online_user_ids = lambda: ()
@@ -98,11 +80,7 @@ async def test_explicit_chat_organization_returns_connection_failure_instead_of_
         raise OnlineSessionRequired()
 
     monkeypatch.setattr(module, "load_actor_provider_credentials", credentials)
-    tool = next(
-        tool for tool in memory_tools(memory) if tool.name == "memories_organize"
-    )
-    with set_runtime_identity(user_id=USER, session_id="chat"):
-        result = await asyncio.wait_for(tool.custom_handler({}), 5)
+    result = (await asyncio.wait_for(memory.start_organization(USER), 5)).model_dump()
     assert result["stage"] == "failed"
     assert "connection" in result["detail"]
     assert result["updated_topics"] == []

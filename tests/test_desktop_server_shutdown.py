@@ -61,6 +61,79 @@ finally:
         child.wait()
 
 
+def test_sigterm_during_database_startup_unwinds_before_provisioning(tmp_path):
+    # Signal the production launcher after it has acquired an owned resource,
+    # while Uvicorn has no signal handlers installed yet.
+    script = """
+from pathlib import Path
+import os, time
+from vestry.desktop import serve
+root = Path(os.environ["HOME_FIXTURE"])
+class ProbeDatabase:
+    def __init__(self, *args, **kwargs): pass
+    def ensure_running(self):
+        (root / "started").touch()
+        while not (root / "release").exists(): time.sleep(.01)
+    def stop(self, *, timeout_seconds, force):
+        assert not force and timeout_seconds > 0
+        (root / "stopped").touch()
+serve.EmbeddedPostgres = ProbeDatabase
+raise SystemExit(serve.main(["--home", str(root)]))
+"""
+    child = subprocess.Popen(
+        [sys.executable, "-c", script],
+        env={
+            **os.environ,
+            "HOME_FIXTURE": str(tmp_path),
+            "VESTRY_DESKTOP_LIFECYCLE": "1",
+        },
+    )
+    try:
+        deadline = time.monotonic() + 10
+        while not (tmp_path / "started").exists():
+            assert child.poll() is None and time.monotonic() < deadline
+            time.sleep(0.01)
+        child.send_signal(signal.SIGTERM)
+        (tmp_path / "release").touch()
+        assert child.wait(timeout=5) == 0
+        assert (tmp_path / "stopped").exists()
+    finally:
+        if child.poll() is None:
+            child.kill()
+        child.wait()
+
+
+async def test_quit_during_asgi_startup_delivers_lifespan_shutdown(monkeypatch):
+    import asyncio
+
+    import uvicorn
+
+    from vestry.desktop import lifecycle
+    from vestry.desktop.server import DesktopServer
+
+    starting, resume = asyncio.Event(), asyncio.Event()
+    received = []
+
+    async def application(scope, receive, send):
+        assert scope["type"] == "lifespan"
+        received.append((await receive())["type"])
+        starting.set()
+        await resume.wait()
+        await send({"type": "lifespan.startup.complete"})
+        received.append((await receive())["type"])
+        await send({"type": "lifespan.shutdown.complete"})
+
+    monkeypatch.setattr(lifecycle, "admission", lifecycle.RuntimeAdmission())
+    monkeypatch.setenv("VESTRY_DESKTOP_LIFECYCLE", "1")
+    server = DesktopServer(uvicorn.Config(application, host="127.0.0.1", port=0))
+    task = asyncio.create_task(server.serve())
+    await asyncio.wait_for(starting.wait(), timeout=3)
+    server.handle_exit(signal.SIGTERM, None)
+    resume.set()
+    await asyncio.wait_for(task, timeout=3)
+    assert received == ["lifespan.startup", "lifespan.shutdown"]
+
+
 async def test_cleanup_child_cancellation_does_not_swallow_shutdown_deadline(
     monkeypatch,
 ):
@@ -151,9 +224,12 @@ async def test_shutdown_cancels_all_producers_and_continues_after_component_erro
     from vestry.presentation.dependencies import providers
 
     calls = []
+    sessions_drained = asyncio.Event()
 
     async def record(name, fail=False):
         calls.append(name)
+        if name == "sessions":
+            sessions_drained.set()
         if fail:
             raise RuntimeError(name)
 
@@ -161,6 +237,7 @@ async def test_shutdown_cancels_all_producers_and_continues_after_component_erro
         try:
             await asyncio.Event().wait()
         finally:
+            await sessions_drained.wait()
             calls.append(name)
 
     app = app_module.create_app()
@@ -188,8 +265,8 @@ async def test_shutdown_cancels_all_producers_and_continues_after_component_erro
     monkeypatch.setattr(admission, "shutdown_failed", False)
     await asyncio.wait_for(app_module._shutdown(app), timeout=1)
     assert all(task.cancelled() for task in tasks)
-    assert set(calls[: len(names)]) == set(names)
-    assert calls[len(names) :] == ["insights", "sessions", "runtime", "ledger"]
+    assert sorted(calls[:-2]) == sorted([*names, "insights", "sessions"])
+    assert calls[-2:] == ["runtime", "ledger"]
     assert admission.shutdown_failed
 
 

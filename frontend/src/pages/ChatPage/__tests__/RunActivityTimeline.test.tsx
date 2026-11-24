@@ -1,3 +1,5 @@
+import { vqlActivity } from '../vqlActivity'
+import { pluginActivityLabel } from '@/lib/pluginPresentation'
 import { WebSearchActivity } from '../WebSearchActivity'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -371,6 +373,32 @@ describe('RunActivityTimeline tool groups', () => {
     expect(screen.getByText(/example.net/)).toBeInTheDocument()
   })
 
+  it('replays a recorded page read using its URL instead of the old transport label', () => {
+    const url = 'https://www.ird.gov.hk/example'
+    render(<ToolActivityRow
+      step={{ type: 'log', agent: 'orchestrator', action: 'Read page (HTTP None)', metadata: {
+        tool: 'web_fetch', status: 'success', summary: 'Read page (HTTP None)',
+        output: { url, title: 'Tax guidance', status_code: 200 }
+      } }}
+    />)
+    expect(screen.getByText(url)).toBeInTheDocument()
+    expect(screen.getByText('Read')).toBeInTheDocument()
+    expect(screen.queryByText(/HTTP None/)).not.toBeInTheDocument()
+  })
+
+  it('shows the supplied URL and the retrieval failure in the existing web activity', async () => {
+    const user = userEvent.setup()
+    const url = 'https://www.ird.gov.hk/example'
+    const reason = 'The retrieval service is rate-limited.'
+    render(<ToolActivityRow
+      step={{ type: 'log', agent: 'orchestrator', action: 'web_search', metadata: { tool: 'web_search' } }}
+      details={{ status: 'error', arguments: { url }, output: { error: true, summary: reason } }}
+    />)
+    await user.click(screen.getByRole('button', { name: `Could not read ${url}` }))
+    expect(screen.getByRole('alert')).toHaveTextContent(reason)
+    expect(screen.queryByText(/HTTP None/)).not.toBeInTheDocument()
+  })
+
   it('renders structured custom web-search results instead of query placeholders', async () => {
     const user = userEvent.setup()
     render(
@@ -646,6 +674,30 @@ describe('RunActivityTimeline tool groups', () => {
 
 
 describe('mixed tool summaries', () => {
+  it('counts failed calls without reporting a successful query or a Gmail request', () => {
+    const query = tool({ callId: 'query', toolName: 'analysis_exec', collapseKind: 'default', label: null, state: 'error' })
+    query.details = { status: 'error', output: { status: 'failed', vql_activity: [{ operation: 'query' }] } }
+    const gmail = tool({ callId: 'mail', toolName: 'gmail_search_emails', collapseKind: 'search', label: null, state: 'error' })
+    render(<RunActivityTimeline active={false} messageScopeId="failed-group"
+      items={[query, gmail]} renderItem={renderTimelineItem} />)
+    expect(screen.getByRole('button', { name: '2 tool calls failed' })).toBeInTheDocument()
+  })
+
+  it('separates a successful read from a failed report in the same activity group', () => {
+    const command = (callId: string, status: 'succeeded' | 'failed', target: string) => {
+      const item = tool({callId, toolName:'analysis_exec', label:null, collapseKind:'default', capabilityKind:'command'})
+      item.details = {status:'success', output:{
+        status, vql_activity:[{operation:'query', targets:[target]}],
+      }}
+      return item
+    }
+    render(<RunActivityTimeline active={false} messageScopeId="partial-success"
+      items={[command('read','succeeded','transaction'),command('report','failed','budget.definition')]}
+      renderItem={renderTimelineItem}/>)
+    expect(screen.getByRole('button', { name: /queried .*transactions, command failed/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /queried .*budgets/i })).not.toBeInTheDocument()
+  })
+
   it.each([
     ['messages_search_messages', 'Messages', 'Searching messages'],
     ['gmail_search_emails', 'Gmail', 'Searching emails'],
@@ -815,4 +867,14 @@ it('keeps web results compact and lets users reveal the remaining sources', asyn
   await user.click(screen.getByRole('button',{name:'+2 more'}))
   expect(screen.getAllByRole('link')).toHaveLength(5)
   expect(screen.queryByRole('button',{name:'+2 more'})).not.toBeInTheDocument()
+})
+
+it('labels a malformed historical plan and a local Gmail rejection', () => {
+  const malformed = {
+    vql_activity: [{ operation: 'query', queries: [{ view: { name: 'accounts' } }] }],
+  }
+  expect(vqlActivity(malformed)?.target).toBe('VQL')
+  const rejected = { recovery: { code: 'search_required' } }
+  expect(pluginActivityLabel('gmail_search_emails', 'error', {}, rejected))
+    .toBe('Gmail tool was not active')
 })

@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 from dataclasses import replace
 from decimal import Decimal
+from functools import partial
 from uuid import uuid4
 
 from pydantic_core import to_jsonable_python
@@ -104,13 +105,7 @@ class DomainQueryEngine:
                 parameters, key = self._read_arguments(read)
                 if key not in preloaded:
                     preloaded[key] = (
-                        await self._capture(
-                            read.relation,
-                            read.parameters,
-                            parameters,
-                            read.where,
-                            read.fields,
-                        ),
+                        await self._capture(read, parameters),
                         False,
                     )
         async with self.read_context(prepared.plan.reads):
@@ -142,6 +137,7 @@ class DomainQueryEngine:
         return parameters, (
             read.relation.producer,
             source_kind,
+            read.limit,
             canonical_json_bytes(parameters),
             canonical_json_bytes([p.model_dump(mode="json") for p in read.where]),
             # A projected SQL source is a different executable relation. Full
@@ -186,11 +182,7 @@ class DomainQueryEngine:
             if key not in reads:
                 reads[key] = await read_source(
                     key,
-                    lambda r=prepared.relation,
-                    p=prepared.parameters,
-                    a=parameters,
-                    w=prepared.where,
-                    f=prepared.fields: self._capture(r, p, a, w, f),
+                    partial(self._capture, prepared, parameters),
                 )
         for prepared, _parameters, key in read_arguments:
             query, read = prepared.query, prepared.relation
@@ -236,15 +228,18 @@ class DomainQueryEngine:
         return seal_result(output, observations)
 
     @staticmethod
-    async def _capture(read, parameters, arguments, where=(), fields=frozenset()):
+    async def _capture(read, arguments):
+        execute = read.relation.execute
         data = (
-            await read.execute(parameters, where=where, fields=fields)
-            if isinstance(read.execute, DatabaseReader)
-            else await read.execute(parameters)
+            await execute(
+                read.parameters, where=read.where, fields=read.fields, limit=read.limit
+            )
+            if isinstance(execute, DatabaseReader)
+            else await execute(read.parameters)
         )
         if isinstance(data, NativeSource):
             return data
-        return CapturedSource.capture(read, arguments, data)
+        return CapturedSource.capture(read.relation, arguments, data)
 
     async def _execute_native(self, program, compiled, reads, output, observations):
         """Compose source SELECTs through relational consumers before capture.

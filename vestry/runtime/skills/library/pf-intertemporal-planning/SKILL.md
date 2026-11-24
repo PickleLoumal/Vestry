@@ -10,7 +10,6 @@ allowed_tools:
   - Skill
   - market_fx_rates
   - web_search
-  - web_fetch
   - analysis_exec
 ---
 

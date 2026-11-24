@@ -69,11 +69,11 @@ test('shutdown timeout permits retry while the original launcher finishes; no re
   fs.writeFileSync(path.join(dir, 'vestry/__init__.py'), '')
   fs.writeFileSync(path.join(pkg, '__init__.py'), '')
   fs.writeFileSync(path.join(pkg, 'serve.py'), `
-import signal, time
+import signal, sys, time
 from pathlib import Path
 Path('starts').write_text('one')
 def stop(*args):
-    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(12))
     time.sleep(.3)
     Path('closed').touch()
     raise SystemExit(0)
@@ -87,7 +87,6 @@ while True: time.sleep(.01)
   try {
     manager.start({}); await manager.waitUntilReady(3000)
     await assert.rejects(manager.stopGracefully(20), /did not finish/)
-    await assert.rejects(manager.recoverAfterExit({}, 100), /still completing/)
     await manager.stopGracefully(3000)
     assert.equal(fs.existsSync(path.join(dir, 'closed')), true)
     assert.equal(fs.readFileSync(path.join(dir, 'starts'), 'utf8'), 'one')

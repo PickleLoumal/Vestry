@@ -1,6 +1,7 @@
 """Dependent domain commands use one transaction, typed fields and one proof."""
 
 import os
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import event, select
@@ -44,7 +45,7 @@ def program(count=1):
                         for i in range(count)
                     },
                     **{
-                        f"/rows/{i}/category_id": "vql://steps/categories#/rows/0/id"
+                        f"/rows/{i}/category_id": "vql://steps/categories#/rows/0/category_id"
                         for i in range(count)
                     },
                 },
@@ -97,7 +98,7 @@ async def test_dependent_set_commands_commit_once_with_sources(card_case, count)
     account = result["sources"][0]["data"]["accounts"][0]["id"]
     category = result["sources"][1]["data"]["items"][0]["id"]
     assert all(
-        row["account_id"] == account and row["category_id"] == category
+        row["source_account_id"] == account and row["category_id"] == category
         for row in result["sources"][2]["data"]["items"]
     )
     assert_proof(result, "transactions")
@@ -228,7 +229,93 @@ async def test_dependency_cycle_and_invalid_coordinates_do_not_start_transaction
         await executor.execute(request)
     request = program()
     request["commands"][0]["bindings"]["/rows/0/category_id"] = (
-        "vql://steps/categories#/rows/-1/id"
+        "vql://steps/categories#/rows/-1/category_id"
     )
     with pytest.raises(ValueError, match="zero-based"):
         await executor.execute(request)
+
+
+async def test_cash_income_receipts_and_posted_rows_use_identical_fields(card_case):
+    from tests.support.vql_projection import scalar_datasets
+    from vestry.application.services.vql import build_domain_engine
+
+    provider = card_case["transactions"]._market_data_provider
+    executor = build_command_executor(provider)
+    engine = build_domain_engine(provider)
+    receipt = executor.commands["transaction", "insert"]
+    posted = engine.catalog.resolve("transaction")
+    assert receipt.columns == {f: posted.columns[f] for f in receipt.columns}
+    rows = [
+        {
+            "transaction_type": "income",
+            "transaction_date": "2026-10-03",
+            "source_account_id": "pending",
+            "amount": amount,
+            "currency": currency,
+            "description": "Cash income",
+        }
+        for currency, amount in [
+            ("EUR", "70"),
+            ("EUR", "15"),
+            ("EUR", "500"),
+            ("GBP", "60"),
+        ]
+    ]
+    result = await executor.execute(
+        {
+            "commands": [
+                {
+                    "name": "accounts",
+                    "domain": "account",
+                    "action": "insert",
+                    "parameters": {
+                        "rows": [
+                            {"name": f"{ccy} cash", "currency_code": ccy}
+                            for ccy in ("EUR", "GBP")
+                        ]
+                    },
+                },
+                {
+                    "name": "income",
+                    "domain": "transaction",
+                    "action": "insert",
+                    "parameters": {"rows": rows},
+                    "bindings": {
+                        f"/rows/{i}/source_account_id": f"vql://steps/accounts#/rows/{int(row['currency'] == 'GBP')}/id"
+                        for i, row in enumerate(rows)
+                    },
+                },
+            ]
+        }
+    )
+    datasets = scalar_datasets(result)
+    accounts = {r["currency_code"]: r["id"] for r in datasets["accounts"]["rows"]}
+    written = datasets["income"]["rows"]
+    assert sorted((r["currency"], Decimal(r["amount"])) for r in written) == sorted(
+        (r["currency"], Decimal(r["amount"])) for r in rows
+    )
+    assert all(r["source_account_id"] == accounts[r["currency"]] for r in written)
+    assert all(r["destination_account_id"] is None for r in written)
+    query = await engine.execute(
+        {
+            "queries": [{"name": "tx", "domain": "transaction"}],
+            "views": [
+                {
+                    "name": "income",
+                    "source": "tx",
+                    "where": [{"field": "transaction_type", "value": "income"}],
+                    "order_by": [{"field": "transaction_date", "descending": True}],
+                    "columns": list(receipt.columns),
+                    "limit": 15,
+                }
+            ],
+            "outputs": ["income"],
+        }
+    )
+    read = scalar_datasets(query)["income"]["rows"]
+    assert len(read) == len(written) == 4
+    assert {r["transaction_id"]: r for r in read} == {
+        r["transaction_id"]: r for r in written
+    }
+    assert_proof(result, "income")
+    assert_proof(query, "income")

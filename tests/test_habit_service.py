@@ -21,12 +21,14 @@ async def test_habit_adapter_projects_canonical_defaults(
         captured.update(kwargs)
         return {
             "ledger_id": "11111111-1111-1111-1111-111111111111",
-            "top_account": {"id": "account-1", "name": "HSBC One"},
-            "top_category": {
-                "id": "category-1",
-                "name": "Dining",
-                "path": "Living / Dining",
-            },
+            "top_accounts": [{"id": "account-1", "name": "HSBC One"}],
+            "top_categories": [
+                {
+                    "id": "category-1",
+                    "name": "Dining",
+                    "path": "Living / Dining",
+                }
+            ],
             "suggested_tags": ["Daily"],
         }
 
@@ -76,8 +78,8 @@ async def test_habit_adapter_preserves_empty_canonical_suggestion(
     async def suggest(_self: object, **_kwargs: object) -> dict[str, object]:
         return {
             "ledger_id": "11111111-1111-1111-1111-111111111111",
-            "top_account": None,
-            "top_category": None,
+            "top_accounts": [],
+            "top_categories": [],
             "suggested_tags": [],
         }
 

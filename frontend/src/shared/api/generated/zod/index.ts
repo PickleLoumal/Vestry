@@ -4258,16 +4258,6 @@ export const SuggestTransactionDefaultsTransactionsSuggestDefaultsPostBody = zod
 
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseMatchCountMin = 0
 
-export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountOneCountMin = 0
-
-export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountOneScoreOneMin = 0
-export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountOneScoreOneMax = 1
-
-export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryOneCountMin = 0
-
-export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryOneScoreOneMin = 0
-export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryOneScoreOneMax = 1
-
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountsItemCountMin = 0
 
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountsItemScoreOneMin = 0
@@ -4286,12 +4276,6 @@ export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseRe
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseOverallScoreOneMin = 0
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseOverallScoreOneMax = 1
 
-export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreOneMin = 0
-export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreOneMax = 1
-
-export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreOneMin = 0
-export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreOneMax = 1
-
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseScopeFingerprintRegExp =
   new RegExp('^[a-f0-9]{64}$')
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseSourceRevisionRegExp =
@@ -4309,62 +4293,9 @@ export const SuggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse =
     match_basis: zod.enum([
       'none',
       'text_similarity',
-      'tag_similarity',
-      'amount_only_fallback',
       'amount_only',
       'category_profile',
       'jev_choice',
-    ]),
-    top_account: zod.union([
-      zod.object({
-        id: zod.string().min(1),
-        name: zod.string().min(1),
-        count: zod
-          .number()
-          .min(
-            suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountOneCountMin
-          ),
-        score: zod
-          .union([
-            zod
-              .number()
-              .min(
-                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountOneScoreOneMin
-              )
-              .max(
-                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountOneScoreOneMax
-              ),
-            zod.null(),
-          ])
-          .optional(),
-      }),
-      zod.null(),
-    ]),
-    top_category: zod.union([
-      zod.object({
-        id: zod.string().min(1),
-        name: zod.string(),
-        path: zod.string(),
-        count: zod
-          .number()
-          .min(
-            suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryOneCountMin
-          ),
-        score: zod
-          .union([
-            zod
-              .number()
-              .min(
-                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryOneScoreOneMin
-              )
-              .max(
-                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryOneScoreOneMax
-              ),
-            zod.null(),
-          ])
-          .optional(),
-      }),
-      zod.null(),
     ]),
     top_accounts: zod.array(
       zod.object({
@@ -4451,40 +4382,11 @@ export const SuggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse =
     ),
     matched_transaction_ids: zod.array(zod.string()),
     description_signal: zod.string(),
-    match_strategy: zod.enum([
-      'none',
-      'text_similarity',
-      'tag_similarity',
-      'amount_only_fallback',
-      'amount_only',
-      'category_profile',
-      'jev_choice',
-    ]),
     overall_score: zod.union([
       zod
         .number()
         .min(suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseOverallScoreOneMin)
         .max(suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseOverallScoreOneMax),
-      zod.null(),
-    ]),
-    top_account_score: zod.union([
-      zod
-        .number()
-        .min(suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreOneMin)
-        .max(
-          suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreOneMax
-        ),
-      zod.null(),
-    ]),
-    top_category_score: zod.union([
-      zod
-        .number()
-        .min(
-          suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreOneMin
-        )
-        .max(
-          suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreOneMax
-        ),
       zod.null(),
     ]),
     matched_terms: zod.array(zod.string()),

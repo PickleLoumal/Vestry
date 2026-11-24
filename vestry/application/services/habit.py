@@ -50,8 +50,8 @@ class HabitService:
             as_of=as_of or ledger_business_date(),
         )
         resolved_ledger_id = str(result["ledger_id"])
-        top_account = result.get("top_account")
-        top_category = result.get("top_category")
+        top_account = next(iter(result["top_accounts"]), None)
+        top_category = next(iter(result["top_categories"]), None)
 
         ledger = await LedgerRepository(ledger_id=resolved_ledger_id).get_ledger(
             resolved_ledger_id
@@ -65,13 +65,13 @@ class HabitService:
             ledger_name=ledger_name,
             account_name=(
                 str(top_account.get("name") or "").strip() or None
-                if isinstance(top_account, dict)
+                if top_account
                 else None
             ),
             category_name=(
                 str(top_category.get("path") or top_category.get("name") or "").strip()
                 or None
-                if isinstance(top_category, dict)
+                if top_category
                 else None
             ),
             tags=[str(value) for value in result.get("suggested_tags") or []],

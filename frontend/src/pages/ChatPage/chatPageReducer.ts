@@ -1,3 +1,4 @@
+import type { AnalysisOutcomes } from '@/shared/api/ws'
 import type { PostHocVerificationRecord } from '@/shared/api/posthocVerification'
 import type { ArtifactPayload } from '@/shared/api/streaming'
 import type {
@@ -8,8 +9,8 @@ import type {
 import {
   appendThinkingSteps,
   mergeRunTimelineItems,
+  finishTimelineTools,
   resolveTimelineToolPermission,
-  settleRunningRunTimelineTools,
   upsertProposalGroups,
   upsertToolPermissions,
 } from './chatStreamUtils'
@@ -86,10 +87,10 @@ export type ChatPageAction =
       memoryCitation?: ChatMessage['memoryCitation']
     }
   | { type: 'commit_assistant_error'; messageId: number; errorMessage: string }
-  | { type: 'settle_run_timeline_tools'; messageId: number; summary: string }
   | {
       type: 'mark_stream_complete'
       messageId: number
+      analysisOutcomes?: AnalysisOutcomes
       outcome?: 'completed' | 'failed' | 'interrupted'
     }
   | {
@@ -409,17 +410,14 @@ export const chatPageActions = {
     messageId,
     errorMessage,
   }),
-  settleRunTimelineTools: (messageId: number, summary: string): ChatPageAction => ({
-    type: 'settle_run_timeline_tools',
-    messageId,
-    summary,
-  }),
   markStreamComplete: (
     messageId: number,
-    outcome?: 'completed' | 'failed' | 'interrupted'
+    outcome?: 'completed' | 'failed' | 'interrupted',
+    analysisOutcomes?: AnalysisOutcomes
   ): ChatPageAction => ({
     type: 'mark_stream_complete',
     messageId,
+    analysisOutcomes,
     outcome,
   }),
   mergeSessionState: (input: {
@@ -610,10 +608,9 @@ export const chatPageReducer = (
       return updateMessageById(state, action.messageId, (message) => {
         const hasVisibleAnswer =
           message.content.trim().length > 0 || Boolean(message.document && message.attribution)
-        const settledTimeline = settleRunningRunTimelineTools(
-          message.runTimeline,
-          action.errorMessage
-        )
+        const settledTimeline = finishTimelineTools(message.runTimeline, {
+          errorSummary: action.errorMessage,
+        })
         return {
           ...message,
           isLoading: false,
@@ -640,12 +637,6 @@ export const chatPageReducer = (
         }
       })
 
-    case 'settle_run_timeline_tools':
-      return updateMessageById(state, action.messageId, (message) => ({
-        ...message,
-        runTimeline: settleRunningRunTimelineTools(message.runTimeline, action.summary),
-      }))
-
     case 'mark_stream_complete':
       return updateMessageById(state, action.messageId, (message) =>
         clearPendingInteractions({
@@ -655,10 +646,15 @@ export const chatPageReducer = (
           answerRevealOrigin: 'immediate',
           // Only a successful canonical outcome resolves retry notifications.
           // Settling an orphan replay tail is not evidence of recovery.
-          runTimeline:
-            action.outcome === 'completed'
-              ? message.runTimeline?.filter((item) => item.kind !== 'error' || !item.retryable)
-              : message.runTimeline,
+          runTimeline: finishTimelineTools(
+            message.runTimeline?.filter((item) => {
+              if (item.kind === 'work_activity' || item.kind === 'context_compaction') {
+                return item.status !== 'started'
+              }
+              return action.outcome !== 'completed' || item.kind !== 'error' || !item.retryable
+            }),
+            { outcomes: action.analysisOutcomes }
+          ),
         })
       )
 

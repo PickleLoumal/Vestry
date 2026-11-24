@@ -40,7 +40,7 @@ class ProposalCommand(CommandDefinition):
     prepare_method: str
 
     def describe(self):
-        from vestry.vql.catalog import schema_resource
+        from vestry.vql.catalog import parameter_schema, schema_resource
 
         return {
             "domain": self.domain,
@@ -48,7 +48,7 @@ class ProposalCommand(CommandDefinition):
             "execution": "proposal",
             "tool": "vql_propose",
             "parameters": schema_resource(
-                self.parameters.model_json_schema(),
+                parameter_schema(self.parameters),
                 f"proposal/{self.domain}/{self.action}",
             ),
             "meaning": self.meaning,

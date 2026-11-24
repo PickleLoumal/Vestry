@@ -72,7 +72,11 @@ class Repository:
 
     async def get_all(self, **kwargs):
         assert kwargs["limit"] == 1000
-        return self.history
+        return [
+            tx
+            for tx in self.history
+            if tx.transaction_type.value == kwargs["transaction_type"]
+        ]
 
     async def get_account_identities(self):
         return self.accounts
@@ -128,13 +132,13 @@ async def test_independent_jev_choices_and_code_owned_habit():
     result = await service(client=client).suggest(
         query="客户午餐", amount=None, transaction_type="expense"
     )
-    assert result["top_category"]["id"] == "client"
-    assert result["top_account"]["id"] == "cash"
-    assert result["top_account"]["score"] is None
+    assert result["top_categories"][0]["id"] == "client"
+    assert result["top_accounts"][0]["id"] == "cash"
+    assert result["top_accounts"][0]["score"] is None
     assert result["top_account_confidence"] == "low"
     assert result["match_count"] == 0
     assert result["suggested_tags"] == ["Daily Expenses"]
-    assert result["match_strategy"] == "jev_choice"
+    assert result["match_basis"] == "jev_choice"
     assert len(result["source_revision"]) == 64
     assert len(client.calls) == 1
     call = client.calls[0]
@@ -157,7 +161,7 @@ async def test_explicit_account_and_abstentions_override_habits(choice, expected
     result = await service(client=Client(explicit_account=choice)).suggest(
         query="coffee", transaction_type="expense"
     )
-    assert (result["top_account"]["id"] if result["top_account"] else None) == expected
+    assert (result["top_accounts"][0]["id"] if result["top_accounts"] else None) == expected
 
 
 @pytest.mark.asyncio
@@ -170,7 +174,7 @@ async def test_category_specific_habits_win_over_global_habits():
         + [transaction()]
     )
     result = await service(repo=repo).suggest(query="咖啡", transaction_type="expense")
-    assert result["top_account"]["id"] == "cash"
+    assert result["top_accounts"][0]["id"] == "cash"
 
 
 @pytest.mark.asyncio
@@ -179,10 +183,10 @@ async def test_no_history_does_not_invent_an_account_or_title():
     result = await service(repo=Repository([]), client=client).suggest(
         query="咖啡", transaction_type="expense"
     )
-    assert result["top_account"] is None
+    assert result["top_accounts"] == []
     assert result["suggested_title"] is None
     assert "history" not in client.calls[0]["questions"]
-    assert result["top_category"]["id"] == "coffee"
+    assert result["top_categories"][0]["id"] == "coffee"
 
 
 @pytest.mark.asyncio
@@ -192,8 +196,8 @@ async def test_income_uses_receiving_account_and_never_expense_tags():
             transaction(
                 transaction_type=TransactionType.INCOME,
                 category_id="salary",
-                source_account_id="card",
-                destination_account_id="cash",
+                source_account_id="cash",
+                destination_account_id=None,
             )
         ]
     )
@@ -201,7 +205,7 @@ async def test_income_uses_receiving_account_and_never_expense_tags():
     result = await service(repo=repo, client=client).suggest(
         query="salary", transaction_type="income"
     )
-    assert result["top_account"]["id"] == "cash"
+    assert result["top_accounts"][0]["id"] == "cash"
     assert result["suggested_tags"] == []
     assert "tag" not in client.calls[0]["questions"]
 
@@ -239,7 +243,7 @@ async def test_unknown_category_and_tag_stay_empty():
     result = await service(
         client=Client(category="none", tag="none", explicit_account="ambiguous")
     ).suggest(query="something", transaction_type="expense")
-    assert result["top_category"] is None
+    assert result["top_categories"] == []
     assert result["suggested_tags"] == []
     assert result["confidence"] == "none"
 
@@ -311,8 +315,8 @@ async def test_uncertain_unstated_account_does_not_trigger_habit():
     result = await service(client=client).suggest(
         query="用没登记的XYZ银行买咖啡", transaction_type="expense"
     )
-    assert result["top_account"] is None
-    assert result["top_category"]["id"] == "coffee"
+    assert result["top_accounts"] == []
+    assert result["top_categories"][0]["id"] == "coffee"
 
 
 @pytest.mark.asyncio
@@ -320,4 +324,4 @@ async def test_parent_category_can_be_suggested():
     result = await service(client=Client(category="parent")).suggest(
         query="Dining", amount=None, transaction_type="expense"
     )
-    assert result["top_category"]["id"] == "parent"
+    assert result["top_categories"][0]["id"] == "parent"

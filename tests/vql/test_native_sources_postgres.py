@@ -129,7 +129,7 @@ async def test_production_join_aggregate_pushes_into_source_and_keeps_all_member
                                 "value": [f"row-{i}" for i in range(0, 2000, 100)],
                             }
                         ],
-                        "group_by": ["right.type"],
+                        "group_by": ["right.category_type"],
                         "aggregates": [{"name": "records", "op": "count"}],
                     }
                 ],
@@ -194,7 +194,10 @@ async def test_native_source_aliases_share_capture_and_metric_consumes_sql_reduc
                 },
             ],
             "metrics": [
-                {"name": "total", "expression": "count(first.id)+count(second.id)"}
+                {
+                    "name": "total",
+                    "expression": "count(first.category_id)+count(second.category_id)",
+                }
             ],
             "outputs": ["first", "second", "total"],
         }

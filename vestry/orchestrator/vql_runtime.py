@@ -3,9 +3,10 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 from graphlib import TopologicalSorter
+from typing import get_args, get_origin
 from uuid import uuid4
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from vestry.orchestrator.tool_contract import (
     PreparedToolArguments,
@@ -13,7 +14,7 @@ from vestry.orchestrator.tool_contract import (
     ToolInputRepairError,
 )
 from vestry.query_session import read_source, result_in_session
-from vestry.vql.contracts import Program
+from vestry.vql.contracts import Program, View
 from vestry.vql.observation_storage import observation_records
 
 _execution_context = ContextVar("vql_execution_context", default=None)
@@ -200,10 +201,56 @@ async def resolve_vql_command_source(result_id, relation, context):
     return source["data"], proof
 
 
+def _plan_fields_at(path):
+    """Find the owning request model without parsing the rejected program again."""
+    owner = Program
+    for part in path:
+        if isinstance(part, int) and get_origin(owner) is list:
+            owner = get_args(owner)[0]
+        elif (
+            isinstance(owner, type)
+            and issubclass(owner, BaseModel)
+            and part in owner.model_fields
+        ):
+            owner = owner.model_fields[part].annotation
+        else:
+            return ()
+    return (
+        tuple(owner.model_fields)
+        if isinstance(owner, type) and issubclass(owner, BaseModel)
+        else ()
+    )
+
+
 def _validation_error(error, *, plan=None, catalog=None):
     errors = error.errors(include_input=False, include_url=False, include_context=False)
     for item in errors:
         path = item["loc"]
+        # Discriminated predicate branches are internal, never authored path segments.
+        path = tuple(
+            part
+            for i, part in enumerate(path)
+            if not (
+                i >= 2
+                and path[i - 2] in ("where", "having", "predicates")
+                and isinstance(path[i - 1], int)
+                and part in ("predicate", "predicate_group")
+            )
+        )
+        item["loc"] = path
+        if plan is None and item["type"] == "extra_forbidden":
+            fields = _plan_fields_at(path[:-1])
+            if (
+                len(path) == 3
+                and path[0] == "queries"
+                and path[-1] in View.model_fields
+            ):
+                item["msg"] += (
+                    f"; put {path[-1]!r} on a named views[] entry with source set "
+                    "to the query name and select that view in outputs"
+                )
+            elif fields:
+                item["msg"] += f"; accepted fields: {', '.join(fields)}"
         if (
             plan is not None
             and len(path) >= 3
@@ -271,6 +318,21 @@ async def prepare_vql(arguments, context, *, engine):
             proofs[proof.snapshot_id] = proof
     try:
         query = engine.prepare(plan, reused=resolved, evidence_bindings=bindings)
+        if exports := query.plan.detail_exports:
+            outputs = ", ".join(dict.fromkeys(repr(name) for name, _ in exports))
+            sources = ", ".join(
+                dict.fromkeys(
+                    f"{read.query.name!r} ({read.relation.domain}.{read.relation.view})"
+                    for _, read in exports
+                )
+            )
+            raise ValueError(
+                f"Unbounded detail in outputs {outputs} from queries {sources}. "
+                "For column names use describe(domain, view). For a few rows use "
+                "sample(domain, view=view, limit=2). For analysis select or aggregate "
+                "the rows. For a full export set all_rows=True on the named "
+                "source queries."
+            )
     except ValidationError as exc:
         raise _validation_error(exc, plan=plan, catalog=engine.catalog) from exc
     except ValueError as exc:

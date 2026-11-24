@@ -89,6 +89,8 @@ def test_bubblewrap_projects_the_unified_exec_workspace(tmp_path) -> None:
     assert launch.argv[-3:] == ("/bin/sh", "-c", command.command)
     assert "--unshare-net" in launch.argv
     tmp_bind = launch.argv.index("/tmp")
+    assert tmp_bind < launch.argv.index(str(layout.work_dir))
+    assert tmp_bind < launch.argv.index(str(layout.data_dir))
     assert launch.argv[tmp_bind - 2 : tmp_bind + 1] == (
         "--bind",
         str(layout.tmp_dir.resolve(strict=True)),

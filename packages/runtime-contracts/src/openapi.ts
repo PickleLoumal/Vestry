@@ -17340,9 +17340,7 @@ export interface components {
              * Match Basis
              * @enum {string}
              */
-            match_basis: "none" | "text_similarity" | "tag_similarity" | "amount_only_fallback" | "amount_only" | "category_profile" | "jev_choice";
-            top_account: components["schemas"]["BookkeepingRankedAccount"] | null;
-            top_category: components["schemas"]["BookkeepingRankedCategory"] | null;
+            match_basis: "none" | "text_similarity" | "amount_only" | "category_profile" | "jev_choice";
             /** Top Accounts */
             top_accounts: components["schemas"]["BookkeepingRankedAccount"][];
             /** Top Categories */
@@ -17362,17 +17360,8 @@ export interface components {
             matched_transaction_ids: string[];
             /** Description Signal */
             description_signal: string;
-            /**
-             * Match Strategy
-             * @enum {string}
-             */
-            match_strategy: "none" | "text_similarity" | "tag_similarity" | "amount_only_fallback" | "amount_only" | "category_profile" | "jev_choice";
             /** Overall Score */
             overall_score: number | null;
-            /** Top Account Score */
-            top_account_score: number | null;
-            /** Top Category Score */
-            top_category_score: number | null;
             /** Matched Terms */
             matched_terms: string[];
             /**

@@ -65,7 +65,8 @@ async def test_collector_publishes_manifest_and_complete_evidence_separately():
     assert event.output["items"]["records"]["row_count"] == 2000
     assert "sources" not in event.output and "observations" not in event.output
     assert "rows" not in event.output["items"]["records"]
-    assert frontier.snapshot == snapshot
+    assert tuple(frontier.evidence_records.evidence) == tuple(snapshot.evidence)
+    assert frontier.frontier_size == len(snapshot.evidence)
     from vestry.runtime.chat_run_events import ChatRunEventStore
     from vestry.runtime.contracts import EvidenceFrontierUpdatedEvent
 
@@ -74,7 +75,7 @@ async def test_collector_publishes_manifest_and_complete_evidence_separately():
     assert "added" not in public and "snapshot" not in public
     delivered = EvidenceFrontierUpdatedEvent.model_validate_json(json.dumps(public))
     assert delivered.frontier == frontier.frontier
-    assert delivered.snapshot is None
+    assert delivered.evidence_records is None
     assert any("scope_payload" in item.metadata for item in snapshot.evidence)
     assert run.freeze() == snapshot
     assert len(json.dumps(event.model_dump(mode="json")["output"])) < 5000

@@ -100,7 +100,8 @@ export function vqlGroupTarget(activities: VqlActivity[]): string {
 
 /** A comparison is named only when the executed plan actually joins the periods. */
 function queryNames(operation: Record<string, unknown>): QueryDescription[] {
-  const queries = list(operation.queries).map(record)
+  const queries = list(operation.queries).map(record).filter(query =>
+    typeof query.domain === 'string' && (query.view === undefined || typeof query.view === 'string'))
   const views = list(operation.views).map(record)
   const describe = (query: Record<string, unknown>) => {
     const parameters = record(query.parameters)
@@ -181,7 +182,7 @@ export function vqlActivity(value: unknown): VqlActivity | null {
       const items = Object.values(record(result.items))
       const targets = items.flatMap(item => {
         const relation = record(record(item).relation)
-        return typeof relation.domain === 'string'
+        return typeof relation.domain === 'string' && (relation.view == null || typeof relation.view === 'string')
           ? [[relation.domain, relation.view].filter(Boolean).join('.')] : []
       })
       const queries = items.flatMap(value => {

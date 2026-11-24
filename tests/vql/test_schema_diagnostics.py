@@ -7,11 +7,7 @@ from pydantic import ValidationError
 from tests.support.vql_database import relational_session
 from vestry.application.services.vql import build_catalog
 from vestry.application.services.vql_commands import build_command_executor
-from vestry.orchestrator.tool_invocation import (
-    _most_actionable_schema_error,
-    _schema_error_path,
-)
-from vestry.vql.catalog import command_schema
+from vestry.orchestrator.tool_invocation import _schema_issues
 from vestry.vql.contracts import Program
 from vestry.vql.engine import DomainQueryEngine
 
@@ -234,27 +230,27 @@ def test_each_native_relation_reports_its_own_unknown_parameter():
 
 def test_each_native_command_reports_its_own_parameter_contract():
     commands = build_command_executor(None).commands.values()
-    validator = Draft202012Validator(command_schema(commands))
     for command in commands:
-        request = {
-            "domain": command.domain,
-            "action": command.action,
-            "parameters": {"undeclared_parameter": True},
-        }
-        error = _most_actionable_schema_error(list(validator.iter_errors(request)))
-        assert _schema_error_path(error) == "$.parameters.undeclared_parameter", command
-        assert error.validator == "additionalProperties", command
+        validator = Draft202012Validator(command.describe()["parameters"])
+        issues = _schema_issues(validator.iter_errors({"undeclared_parameter": True}))
+        assert any(
+            issue["path"] == "$.undeclared_parameter"
+            and issue["code"] == "additionalProperties"
+            for issue in issues
+        ), command
 
 
 def test_unknown_wrapper_reports_its_owner_and_actual_allowed_fields():
-    from vestry.orchestrator.tool_invocation import _schema_error_summary
+    from vestry.orchestrator.tool_invocation import ToolInvocationResolutionError
 
     error = next(
         Draft202012Validator(Program.model_json_schema()).iter_errors(
             {"program": {"queries": []}}
         )
     )
-    message = _schema_error_summary(tool_ref="vql@1", error=error)
+    message = str(
+        ToolInvocationResolutionError.invalid_schema("vql@1", _schema_issues([error]))
+    )
     assert "$.program: field is not declared" in message
     assert 'allowed fields on $ are ["queries"' in message
     assert '"catalog"' not in message
@@ -313,6 +309,8 @@ async def test_coding_errors_preserve_the_exact_authored_location(program, locat
     with pytest.raises(ToolInputRepairError) as raised:
         await prepare_vql(program, None, engine=service)
     assert location in str(raised.value)
+    if location.endswith("direction"):
+        assert "accepted fields: field, descending" in str(raised.value)
 
 
 @pytest.mark.asyncio
@@ -355,7 +353,7 @@ async def test_coding_errors_preserve_the_exact_authored_location(program, locat
                     }
                 ]
             },
-            "PredicateGroup.predicates.0.function-after[unary_null(), Predicate].op",
+            "views.0.where.0.predicates.0.op",
         ),
     ],
 )
@@ -539,3 +537,273 @@ async def test_category_id_diagnostics_identify_the_exact_output_scope(
     assert f"Unknown VQL field 'category_id' in {scope}; available:" in error["msg"]
     if operator:
         assert error["msg"].endswith("available: n")
+
+
+@pytest.mark.parametrize(
+    ("program", "hint"),
+    [
+        (
+            {
+                "queries": [
+                    {
+                        "id": "accounts",
+                        "source": "account.default",
+                        "view": {"name": "a"},
+                    }
+                ]
+            },
+            "accepted fields: name, domain, view, all_rows, parameters",
+        ),
+        (
+            {
+                "queries": [{"name": "recent", "domain": "transaction"}],
+                "views": [{"name": "recent", "source": "recent"}],
+            },
+            "repeated: recent",
+        ),
+    ],
+)
+async def test_invalid_envelope_or_reused_name_is_repairable_from_the_error(
+    program, hint
+):
+    from vestry.orchestrator.tool_contract import ToolInputRepairError
+    from vestry.orchestrator.vql_runtime import prepare_vql
+
+    with pytest.raises(ToolInputRepairError, match=hint):
+        await prepare_vql(program, None, engine=None)
+
+
+@pytest.mark.parametrize(
+    ("field", "candidates"),
+    [
+        ("transaction_date", "left.transaction_date"),
+        ("transaction_id", "left.transaction_id, right.transaction_id"),
+    ],
+)
+async def test_join_repair_lists_only_matching_qualified_fields(field, candidates):
+    from vestry.orchestrator.tool_contract import ToolInputRepairError
+    from vestry.orchestrator.vql_runtime import prepare_vql
+
+    service = DomainQueryEngine(build_catalog(None), session_scope=relational_session)
+    program = {
+        "queries": [
+            {"name": "tx", "domain": "transaction"},
+            {"name": "tags", "domain": "transaction", "view": "tags"},
+        ],
+        "joins": [
+            {
+                "name": "joined",
+                "left": "tx",
+                "right": "tags",
+                "on": {"transaction_id": "transaction_id"},
+                "how": "left",
+                "cardinality": "one_to_many",
+            }
+        ],
+        "views": [
+            {
+                "name": "selected",
+                "source": "joined",
+                "where": [{"field": field, "op": "eq", "value": "example"}],
+            }
+        ],
+        "outputs": ["selected"],
+    }
+    with pytest.raises(ToolInputRepairError) as raised:
+        await prepare_vql(program, None, engine=service)
+    (error,) = raised.value.details["errors"]
+    assert tuple(error["loc"]) == ("views", 0, "where", 0)
+    assert (
+        error["msg"]
+        == f"Unknown VQL field {field!r} in joined; qualify the field: {candidates}"
+    )
+
+
+@pytest.mark.asyncio
+async def test_source_projection_points_to_view_and_unknown_columns_report_together():
+    from unittest.mock import Mock
+
+    from vestry.orchestrator.tool_contract import ToolInputRepairError
+    from vestry.orchestrator.vql_runtime import prepare_vql
+
+    read = Mock(side_effect=AssertionError("Planning must not open the ledger"))
+    engine = DomainQueryEngine(build_catalog(None), session_scope=read)
+    source = {"name": "tx", "domain": "transaction"}
+    with pytest.raises(ToolInputRepairError, match=r"named views\[\].*outputs"):
+        await prepare_vql(
+            {
+                "queries": [
+                    {
+                        "name": "c",
+                        "domain": "category",
+                        "view": "default",
+                        "columns": [
+                            "id",
+                            "name",
+                            "full_path",
+                            "type",
+                            "is_leaf",
+                            "transaction_count",
+                        ],
+                    }
+                ],
+                "outputs": ["c"],
+            },
+            None,
+            engine=engine,
+        )
+
+    view = {
+        "name": "income",
+        "source": "tx",
+        "where": [{"field": "type", "value": "income"}],
+        "order_by": [{"field": "date", "descending": True}],
+        "columns": [
+            "date",
+            "description",
+            "amount",
+            "currency",
+            "category_path",
+            "account_id",
+            "counter_account_id",
+            "entry_kind",
+        ],
+        "limit": 15,
+    }
+    with pytest.raises(ToolInputRepairError) as raised:
+        await prepare_vql({"queries": [source], "views": [view]}, None, engine=engine)
+    assert [tuple(e["loc"]) for e in raised.value.details["errors"]] == [
+        ("views", 0, "where", 0),
+        ("views", 0, "order_by", 0, "field"),
+        ("views", 0, "columns", 0),
+        ("views", 0, "columns", 4),
+        ("views", 0, "columns", 5),
+        ("views", 0, "columns", 6),
+    ]
+    assert str(raised.value).count("available:") == 1
+    read.assert_not_called()
+
+
+def test_invalid_reduction_reports_independent_input_fields():
+    engine = DomainQueryEngine(build_catalog(None), session_scope=relational_session)
+    query = {"name": "tx", "domain": "transaction"}
+    view = {
+        "name": "total",
+        "source": "tx",
+        "group_by": ["old_category"],
+        "aggregates": [{"name": "total", "op": "sum", "field": "old_amount"}],
+    }
+    with pytest.raises(ValidationError) as raised:
+        engine.prepare(Program.model_validate({"queries": [query], "views": [view]}))
+    assert [item["loc"] for item in raised.value.errors()] == [
+        ("views", 0, "group_by", 0),
+        ("views", 0, "aggregates", 0, "field"),
+    ]
+
+
+def test_invalid_predicate_operator_has_one_authored_diagnostic():
+    from vestry.orchestrator.vql_runtime import _validation_error
+
+    with pytest.raises(ValidationError) as caught:
+        Program.model_validate(
+            {
+                "queries": [{"name": "t", "domain": "transaction"}],
+                "views": [
+                    {
+                        "name": "v",
+                        "source": "t",
+                        "where": [
+                            {
+                                "op": "and",
+                                "predicates": [
+                                    {"field": "transaction_date", "op": "gte"}
+                                ],
+                            }
+                        ],
+                    }
+                ],
+            }
+        )
+    items = _validation_error(caught.value).details["errors"]
+    assert [tuple(item["loc"]) for item in items] == [
+        ("views", 0, "where", 0, "predicates", 0, "op")
+    ]
+    assert "'ge'" in items[0]["msg"]
+
+
+@pytest.mark.asyncio
+async def test_renaming_and_projecting_detail_cannot_publish_an_implicit_full_export():
+    from vestry.orchestrator.tool_contract import ToolInputRepairError
+    from vestry.orchestrator.vql_runtime import prepare_vql
+
+    service = DomainQueryEngine(build_catalog(None), session_scope=relational_session)
+    program = {
+        "queries": [{"name": "tx", "domain": "transaction"}],
+        "views": [
+            {"name": "first", "source": "tx", "columns": ["description"]},
+            {"name": "copy", "source": "first"},
+        ],
+        "outputs": ["copy"],
+    }
+    with pytest.raises(ToolInputRepairError, match="all_rows"):
+        await prepare_vql(program, None, engine=service)
+    program["views"][0]["limit"] = 2
+    await prepare_vql(program, None, engine=service)
+    del program["views"][0]["limit"]
+    program["queries"][0]["all_rows"] = True
+    await prepare_vql(program, None, engine=service)
+
+
+@pytest.mark.asyncio
+async def test_full_export_diagnostic_identifies_each_underlying_source_of_a_union():
+    from vestry.orchestrator.tool_contract import ToolInputRepairError
+    from vestry.orchestrator.vql_runtime import prepare_vql
+
+    service = DomainQueryEngine(build_catalog(None), session_scope=relational_session)
+    queries = [{"name": name, "domain": "transaction"} for name in ("earlier", "later")]
+    program = {
+        "queries": queries,
+        "unions": [{"name": "combined", "sources": ["earlier", "later"]}],
+        "outputs": ["combined"],
+    }
+    with pytest.raises(ToolInputRepairError) as caught:
+        await prepare_vql(program, None, engine=service)
+    for name in ("combined", "earlier", "later"):
+        assert repr(name) in str(caught.value)
+    for q in queries:
+        q["all_rows"] = True
+    await prepare_vql(program, None, engine=service)
+
+
+def test_duplicate_names_identify_both_authored_declarations():
+    with pytest.raises(ValidationError) as exc:
+        Program.model_validate(
+            {
+                "queries": [{"name": "accounts", "domain": "account"}],
+                "views": [{"name": "accounts", "source": "accounts"}],
+            }
+        )
+    assert [item["loc"] for item in exc.value.errors()] == [
+        ("queries", 0, "name"),
+        ("views", 0, "name"),
+    ]
+
+
+def test_field_binding_reports_independent_siblings_without_dependent_noise():
+    service = DomainQueryEngine(build_catalog(None), session_scope=relational_session)
+    plan = Program.model_validate(
+        {
+            "queries": [{"name": "tx", "domain": "transaction"}],
+            "views": [
+                {"name": "a", "source": "tx", "columns": ["date"]},
+                {"name": "b", "source": "tx", "columns": ["type"]},
+                {"name": "c", "source": "a", "columns": ["extra"]},
+            ],
+        }
+    )
+    with pytest.raises(ValidationError) as exc:
+        service.prepare(plan)
+    assert [item["loc"] for item in exc.value.errors()] == [
+        ("views", 0, "columns", 0),
+        ("views", 1, "columns", 0),
+    ]

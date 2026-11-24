@@ -10,6 +10,7 @@ import asyncio
 import json
 import struct
 from collections.abc import Mapping
+from contextlib import suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -49,34 +50,26 @@ class LedgerExecutionBridge:
     async def close(self):
         if self.server is not None:
             self.server.close()
-            await self.server.wait_closed()
         if self.tasks:
             pending = tuple(self.tasks)
             for task in pending:
                 task.cancel()
             await asyncio.gather(*pending, return_exceptions=True)
+        if self.server is not None:
+            await self.server.wait_closed()
         if self.socket_directory is not None:
             self.socket_directory.cleanup()
 
-    def _record_activity(self, request):
-        operation = {
-            "vql_catalog": "catalog",
-            "vql": "query",
-            "vql_write": "write",
-        }.get(request.get("operation"))
-        if operation is None:
-            return
+    def _record_activity(self, operation, program, *, completed):
+        program = program if isinstance(program, Mapping) else {}
         if operation == "catalog":
-            sources = (request,)
+            sources = (program,)
+        elif operation == "query":
+            sources = program.get("queries", ())
         else:
-            program = request.get("program")
-            if not isinstance(program, Mapping):
-                return
-            sources = (
-                program.get("queries", ())
-                if operation == "query"
-                else program.get("commands", (program,) if "domain" in program else ())
-            )
+            sources = program.get("commands", (program,) if "domain" in program else ())
+        if not isinstance(sources, (tuple, list)):
+            sources = ()
         targets = tuple(
             dict.fromkeys(
                 ".".join(
@@ -95,7 +88,7 @@ class LedgerExecutionBridge:
         # View predicates and join endpoints retain the actual filter/comparison
         # relationship; result rows and executable expressions stay in their owner.
         context = {}
-        if operation == "query":
+        if completed and operation == "query":
             context = {
                 key: tuple(
                     {field: item[field] for field in fields if field in item}
@@ -117,10 +110,23 @@ class LedgerExecutionBridge:
         task = asyncio.current_task()
         self.tasks.add(task)
         try:
+            if self.server is None or self.server.is_serving():
+                await self._serve_request(reader, writer)
+        finally:
+            self.tasks.discard(task)
+            writer.close()
+            with suppress(ConnectionError):
+                await writer.wait_closed()
+
+    async def _serve_request(self, reader, writer):
+        operation = None
+        coordinates = {}
+        try:
             length = struct.unpack("!Q", await reader.readexactly(8))[0]
             request = json.loads(await reader.readexactly(length))
-            self._record_activity(request)
             if request.get("operation") == "vql_catalog":
+                operation = "catalog"
+                coordinates = request
                 response = self.domain_catalog(
                     writable=self.domain_write is not None,
                     **{
@@ -129,24 +135,20 @@ class LedgerExecutionBridge:
                         if key != "operation"
                     },
                 )
-            elif request.get("operation") in {"vql", "vql_write"}:
+            elif request.get("operation") in ("vql", "vql_write"):
+                operation = "write" if request["operation"] == "vql_write" else "query"
+                coordinates = request["program"]
                 execute = (
-                    self.domain_write
-                    if request["operation"] == "vql_write"
-                    else self.domain_query
+                    self.domain_write if operation == "write" else self.domain_query
                 )
                 if execute is None:
                     raise ValueError("Direct writes require Unlimited mode")
-                result = await execute(request["program"])
+                result = await execute(coordinates)
                 if result.receipt["result"]["items"]:
                     self.results.append(result.receipt)
                 response = result.result
             else:
                 raise ValueError(f"Unknown VQL operation: {request.get('operation')}")
-        except asyncio.CancelledError:
-            writer.close()
-            self.tasks.discard(task)
-            raise
         except Exception as exc:
             if isinstance(exc, DBAPIError):
                 logger.exception("vql_database_execution_failed")
@@ -160,11 +162,11 @@ class LedgerExecutionBridge:
                 }
             }
             self.errors.append(response["error"])
-        try:
-            data = json.dumps(response).encode()
-            writer.write(struct.pack("!Q", len(data)) + data)
+        if operation is not None:
+            self._record_activity(
+                operation, coordinates, completed="error" not in response
+            )
+        data = json.dumps(response).encode()
+        writer.write(struct.pack("!Q", len(data)) + data)
+        with suppress(ConnectionError):
             await writer.drain()
-        finally:
-            writer.close()
-            await writer.wait_closed()
-            self.tasks.discard(task)

@@ -14,7 +14,7 @@ from decimal import Decimal
 from typing import Any
 
 from vestry.attribution.scope import scope_fingerprint
-from vestry.domain.entities.transaction import Transaction, TransactionType
+from vestry.domain.entities.transaction import Transaction
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.ledger.tag_query import extract_business_tag_from_stored
 from vestry.ledger.transaction_query import transaction_source_revision
@@ -267,50 +267,6 @@ def _amount_only_candidates(
     return [item for item in scored if item.amount_score >= 0.08]
 
 
-def rank_matching_transactions(
-    rows: list[Transaction],
-    *,
-    query: str,
-    amount: Decimal | str | float | int | None = None,
-    tags: list[str] | None = None,
-    limit: int | None = None,
-) -> list[_ScoredTransaction]:
-    """Rank ledger rows using the same text matcher as bookkeeping defaults."""
-    description = _strip_bookkeeping_prefix(query)
-    query_text = _normalize_match_text(description)
-    query_terms = _extract_match_terms(description)
-    has_desc_signal = bool(query_text or query_terms)
-    if not has_desc_signal:
-        return []
-
-    amount_dec = _coerce_amount(amount)
-    tags_set = _normalize_tag_set(tags)
-    scored = [
-        _score_transaction(
-            tx,
-            query_text=query_text,
-            amount=amount_dec,
-            index=index,
-            candidate_source="provided_rows",
-        )
-        for index, tx in enumerate(rows)
-    ]
-    candidates = _text_candidates(scored)
-
-    if tags_set:
-        tag_hits = [item for item in candidates if _tag_overlap(item.tx.tags, tags_set)]
-        if tag_hits:
-            candidates = tag_hits
-
-    if not candidates and amount_dec is not None:
-        candidates = _amount_only_candidates(scored)
-
-    candidates.sort(key=lambda item: item.score * item.recency_weight, reverse=True)
-    if limit is None:
-        return candidates
-    return candidates[: max(0, int(limit))]
-
-
 def _category_profile_suggestion(
     rows: list[Transaction],
     *,
@@ -393,41 +349,10 @@ def _build_reasoning_summary(
     top_account: dict[str, Any] | None,
     top_category: dict[str, Any] | None,
     confidence: str,
-    top_account_confidence: str,
     top_category_confidence: str,
-    match_basis: str,
 ) -> str:
-    if match_count <= 0:
-        return (
-            "No similar recent transactions in the last 200 rows; "
-            "ask the user which account paid before proposing."
-        )
-    if match_basis == "amount_only_fallback":
-        account_name = top_account["name"] if top_account else "the account"
-        category_label = ""
-        if top_category:
-            category_label = top_category.get("path") or top_category.get("name") or ""
-        category_clause = (
-            f" category {category_label} is only a weak guess."
-            if category_label
-            else " category is still ambiguous."
-        )
-        return (
-            "Description keywords found no similar rows, so the match fell back "
-            "to same-amount history. Account "
-            f"{account_name} is a soft default ({top_account_confidence});"
-            f"{category_clause} Ask the user to confirm before proposing."
-        )
-    if confidence == "none" and not top_account and not top_category:
-        return (
-            f"Found {match_count} loosely matched rows but no account/category "
-            "metadata; ask the user to confirm the account/category."
-        )
-    if confidence == "none":
-        return (
-            "No strong ledger habit signal; ask the user to confirm the "
-            "account/category instead of guessing."
-        )
+    if not top_account and not top_category:
+        return "No matching account or category in the observed history."
     parts: list[str] = []
     if top_account:
         acct = top_account["name"]
@@ -439,17 +364,33 @@ def _build_reasoning_summary(
             f"category {label} "
             f"({top_category['count']} hits, {top_category_confidence})"
         )
-    if not parts:
-        return (
-            f"Found {match_count} loosely related rows; verify account and "
-            "category in the proposal."
+    return "Ledger habit: " + "; ".join(parts) + f". Confidence: {confidence}."
+
+
+async def read_bookkeeping_history(repository, as_of, transaction_type, *, producer):
+    ledger_id = await repository.resolved_ledger_id()
+    limit = 0 if transaction_type == "transfer" else 1000
+    rows = (
+        await repository.get_all(
+            limit=limit, max_pages=1, as_of=as_of, transaction_type=transaction_type
         )
-    tail = (
-        "Strong default."
-        if confidence == "high"
-        else "Use as a soft default; user may override."
+        if limit
+        else []
     )
-    return "Ledger habit: " + "; ".join(parts) + f". {tail}"
+    scope = {"ledger_id": ledger_id, "as_of": as_of.isoformat()}
+    return rows, {
+        **scope,
+        "scope_fingerprint": scope_fingerprint(
+            {
+                **scope,
+                "producer": producer,
+                "entity_scope": f"ledger:{ledger_id}",
+                "history_limit": limit,
+                "transaction_type": transaction_type or "any",
+            }
+        ),
+        "source_revision": transaction_source_revision(rows),
+    }
 
 
 class BookkeepingDefaultsService:
@@ -473,84 +414,37 @@ class BookkeepingDefaultsService:
             ledger_id=ledger_id,
             market_data_provider=self._market_data_provider,
         )
-        resolved_ledger_id = await repo.resolved_ledger_id()
-        all_rows = await repo.get_all(limit=1000, max_pages=1, as_of=as_of)
-        source_revision = transaction_source_revision(all_rows)
-        scope = {
-            "producer": "transaction.defaults",
-            "ledger_id": resolved_ledger_id,
-            "entity_scope": f"ledger:{resolved_ledger_id}",
-            "as_of": as_of.isoformat(),
-            "history_limit": 1000,
-            "transaction_type": transaction_type or "any",
-        }
-        scope_fields = {
-            "ledger_id": resolved_ledger_id,
-            "as_of": as_of.isoformat(),
-            "scope_fingerprint": scope_fingerprint(scope),
-            "source_revision": source_revision,
-        }
-        recent = all_rows[:200]
-        expanded = list(all_rows)
-
-        if transaction_type in ("expense", "income", "transfer"):
-            tt_filter = {
-                "expense": TransactionType.EXPENSE,
-                "income": TransactionType.INCOME,
-                "transfer": TransactionType.TRANSFER,
-            }[transaction_type]
-            recent = [tx for tx in recent if tx.transaction_type == tt_filter]
-            expanded = [tx for tx in expanded if tx.transaction_type == tt_filter]
-
-        if transaction_type == "transfer":
-            return {
-                **self._empty_result(description_signal=description),
-                **scope_fields,
-            }
-
+        history, scope_fields = await read_bookkeeping_history(
+            repo, as_of, transaction_type, producer="transaction.defaults"
+        )
         amount_dec = _coerce_amount(amount)
         tags_set = _normalize_tag_set(tags)
         query_text = _normalize_match_text(description)
         query_terms = _extract_match_terms(description)
         has_desc_signal = bool(query_text or query_terms)
 
-        scored_recent = [
-            _score_transaction(
-                tx,
-                query_text=query_text,
-                amount=amount_dec,
-                index=index,
-                candidate_source="recent_rows",
-            )
-            for index, tx in enumerate(recent)
-        ]
-        candidates = _text_candidates(scored_recent) if has_desc_signal else []
-        candidate_source = "recent_rows"
-        match_strategy = "text_similarity" if candidates else "none"
-
-        if len(candidates) < 3:
-            scored_expanded = [
+        def score_rows(start, stop, source):
+            return [
                 _score_transaction(
                     tx,
                     query_text=query_text,
                     amount=amount_dec,
                     index=index,
-                    candidate_source=(
-                        "expanded_history" if index >= 200 else "recent_rows"
-                    ),
+                    candidate_source=source,
                 )
-                for index, tx in enumerate(expanded)
+                for index, tx in enumerate(history[start:stop], start=start)
             ]
-            expanded_candidates = (
-                _text_candidates(scored_expanded) if has_desc_signal else []
-            )
-            if len(expanded_candidates) > len(candidates):
-                candidates = expanded_candidates
+
+        scored = score_rows(0, 200, "recent_rows")
+        candidates = _text_candidates(scored) if has_desc_signal else []
+        candidate_source = "recent_rows" if candidates else "none"
+        if len(candidates) < 3:
+            older = score_rows(200, None, "expanded_history")
+            if has_desc_signal and (additional := _text_candidates(older)):
+                candidates.extend(additional)
                 candidate_source = "expanded_history"
-                match_strategy = "text_similarity"
-            scored_all = scored_expanded
-        else:
-            scored_all = scored_recent
+            scored.extend(older)
+        match_basis = "text_similarity" if candidates else "none"
 
         if tags_set:
             tag_hits = [
@@ -558,12 +452,9 @@ class BookkeepingDefaultsService:
             ]
             if tag_hits:
                 candidates = tag_hits
-                match_strategy = (
-                    "tag_similarity" if match_strategy == "none" else match_strategy
-                )
 
         if not candidates and not has_desc_signal and amount_dec is not None:
-            candidates = _amount_only_candidates(scored_all)
+            candidates = _amount_only_candidates(scored)
             if candidates:
                 candidate_source = (
                     "expanded_history"
@@ -573,17 +464,14 @@ class BookkeepingDefaultsService:
                     )
                     else "recent_rows"
                 )
-                match_strategy = "amount_only"
+                match_basis = "amount_only"
 
-        profile = _category_profile_suggestion(expanded, query_terms=query_terms)
-        candidates.sort(key=lambda item: item.score * item.recency_weight, reverse=True)
+        profile = _category_profile_suggestion(history, query_terms=query_terms)
+        candidates.sort(
+            key=lambda item: (item.score * item.recency_weight, item.tx.date),
+            reverse=True,
+        )
         matches = [item.tx for item in candidates]
-
-        if not candidates and profile is None:
-            return {
-                **self._empty_result(description_signal=description),
-                **scope_fields,
-            }
 
         match_count = len(candidates)
         total_weight = sum(item.score * item.recency_weight for item in candidates)
@@ -637,7 +525,7 @@ class BookkeepingDefaultsService:
                 profile_only = True
                 total_weight = max(total_weight, profile_weight)
                 candidate_source = "category_profile"
-                match_strategy = "category_profile"
+                match_basis = "category_profile"
                 cat_hits[profile.category_id] = 0
 
         acc_ranked = acc_counter.most_common()
@@ -672,59 +560,6 @@ class BookkeepingDefaultsService:
             cat_scores.get(str(top_category.get("id"))) if top_category else None
         )
 
-        if not top_account and not top_category:
-            recent = [
-                {
-                    "transaction_id": item.tx.id,
-                    "description": (item.tx.description or "")[:120],
-                    "amount": str(item.tx.amount),
-                    "currency": item.tx.currency.upper(),
-                    "date": item.tx.date.isoformat(),
-                    "score": _round_score(item.score),
-                }
-                for item in sorted(
-                    candidates,
-                    key=lambda item: (item.score * item.recency_weight, item.tx.date),
-                    reverse=True,
-                )[:3]
-            ]
-            suggested_title, title_confidence = _suggest_line_item_title(
-                description, recent
-            )
-            return {
-                "summary": (
-                    f"Found {match_count} loosely matched rows but no account/category "
-                    "metadata; ask the user to confirm the account/category."
-                ),
-                "confidence": "none",
-                "top_account_confidence": "none",
-                "top_category_confidence": "none",
-                "match_count": match_count,
-                "match_basis": match_strategy,
-                "top_account": None,
-                "top_category": None,
-                "top_accounts": [],
-                "top_categories": [],
-                "suggested_tags": _top_tags_from_matches(matches, limit=8),
-                "suggested_title": suggested_title,
-                "title_confidence": title_confidence,
-                "recent_matches": recent,
-                "matched_transaction_ids": [item.tx.id for item in candidates],
-                "description_signal": description[:500],
-                "match_strategy": match_strategy,
-                "overall_score": _round_score(
-                    max((item.score for item in candidates), default=0.0)
-                ),
-                "top_account_score": None,
-                "top_category_score": None,
-                "matched_terms": sorted(
-                    {term for item in candidates for term in item.matched_terms}
-                )[:8],
-                "candidate_source": candidate_source,
-                "tag_confidence": "none",
-                **scope_fields,
-            }
-
         acc_conf = _confidence_from_weighted_votes(
             acc_ranked,
             total_weight=max(total_weight, 0.0001),
@@ -739,7 +574,11 @@ class BookkeepingDefaultsService:
             cat_conf = _cap_confidence(cat_conf, "medium")
         confidence = _overall_confidence(acc_conf, cat_conf)
 
-        suggested_tags = _top_tags_from_matches(matches, limit=8)
+        suggested_tags = (
+            _top_tags_from_matches(matches, limit=8)
+            if transaction_type != "income"
+            else []
+        )
         tag_confidence = "none"
         if suggested_tags and candidates:
             tag_counter: Counter[str] = Counter()
@@ -756,11 +595,6 @@ class BookkeepingDefaultsService:
                 ),
             )
 
-        sorted_recent = sorted(
-            candidates,
-            key=lambda item: (item.score * item.recency_weight, item.tx.date),
-            reverse=True,
-        )[:3]
         recent_matches = [
             {
                 "transaction_id": item.tx.id,
@@ -775,7 +609,7 @@ class BookkeepingDefaultsService:
                 "score": _round_score(item.score),
                 "matched_terms": item.matched_terms,
             }
-            for item in sorted_recent
+            for item in candidates[:3]
         ]
         matched_terms = sorted(
             {term for item in candidates[:8] for term in item.matched_terms}
@@ -787,9 +621,7 @@ class BookkeepingDefaultsService:
             top_account=top_account,
             top_category=top_category,
             confidence=confidence,
-            top_account_confidence=acc_conf,
             top_category_confidence=cat_conf,
-            match_basis=match_strategy,
         )
         suggested_title, title_confidence = _suggest_line_item_title(
             description, recent_matches
@@ -801,9 +633,7 @@ class BookkeepingDefaultsService:
             "top_account_confidence": acc_conf,
             "top_category_confidence": cat_conf,
             "match_count": match_count,
-            "match_basis": match_strategy,
-            "top_account": top_account,
-            "top_category": top_category,
+            "match_basis": match_basis,
             "top_accounts": top_accounts,
             "top_categories": top_categories,
             "suggested_tags": suggested_tags,
@@ -812,49 +642,14 @@ class BookkeepingDefaultsService:
             "recent_matches": recent_matches,
             "matched_transaction_ids": [item.tx.id for item in candidates],
             "description_signal": description[:500],
-            "match_strategy": match_strategy,
             "overall_score": _round_score(
                 max(
                     (item.score for item in candidates),
-                    default=profile.score if profile else 0.0,
+                    default=profile.score if profile else None,
                 )
             ),
-            "top_account_score": _round_score(top_account_score),
-            "top_category_score": _round_score(top_category_score),
             "matched_terms": matched_terms,
             "candidate_source": candidate_source,
             "tag_confidence": tag_confidence,
             **scope_fields,
-        }
-
-    @staticmethod
-    def _empty_result(*, description_signal: str = "") -> dict[str, Any]:
-        summary = (
-            "No similar recent transactions in the last 200 rows; "
-            "ask the user which account paid before proposing."
-        )
-        return {
-            "summary": summary,
-            "confidence": "none",
-            "top_account_confidence": "none",
-            "top_category_confidence": "none",
-            "match_count": 0,
-            "match_basis": "none",
-            "top_account": None,
-            "top_category": None,
-            "top_accounts": [],
-            "top_categories": [],
-            "suggested_tags": [],
-            "suggested_title": None,
-            "title_confidence": "none",
-            "recent_matches": [],
-            "matched_transaction_ids": [],
-            "description_signal": description_signal[:500],
-            "match_strategy": "none",
-            "overall_score": None,
-            "top_account_score": None,
-            "top_category_score": None,
-            "matched_terms": [],
-            "candidate_source": "none",
-            "tag_confidence": "none",
         }

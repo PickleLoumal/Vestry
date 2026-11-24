@@ -7530,4 +7530,40 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.5.28',
+    'November 23, 2026',
+    ['Chat', 'Memory', 'Budgets', 'Goals', 'Desktop'],
+    'See how an analysis ended and what changed in memory',
+    'Chat keeps the outcome of an analysis when you reopen a conversation. You can review individual memory page edits and use connected Gmail messages to prepare ledger entries.',
+    [
+      group('Highlights', [
+        item('Review memory edits in Chat', 'Chat can update individual topic pages and show their changes. You can still start a full organization from Memory settings.'),
+        item('Read a bank notice and apply a budget plan', 'Chat can search and open messages from a connected Gmail account directly. When you agree to a budget allocation, Chat can use the saved plan and its receipt to report the change.'),
+        item('Inspect a sample of transactions', 'Chat can look up transaction fields or request a few example rows. Large ledgers can answer these requests without returning the entire transaction history.'),
+      ]),
+      group('Fixed', [
+        item('Stop and reopen an analysis', 'Stopping an analysis cancels its running command and ledger request. When you return, Chat shows the saved outcome or marks the result unavailable if the command has no final receipt.'),
+        item('Read longer Goal descriptions', 'Goal descriptions and metric labels fit their controls, and chart tick labels keep values with their units.'),
+        item('Quit during startup or a running session', 'Quitting or installing an update follows the same shutdown sequence. The app releases its local database, active sessions and background work during shutdown.'),
+      ]),
+    ]
+  ),
+  release(
+    '0.5.29',
+    'November 24, 2026',
+    ['Chat', 'Bookkeeping', 'Web research'],
+    'Continue long chats and reuse the right bookkeeping defaults',
+    'Chat carries its condensed conversation into follow-up questions. When you record income or spending, it can draw on previous entries of the same kind.',
+    [
+      group('Highlights', [
+        item('Continue after a long conversation is condensed', 'Follow-up questions use the saved summary and the messages that came after it. An interruption closes the active steps, and a message that has already appeared in the conversation clears from the input box.'),
+        item('Record income using income history', 'Chat ranks bookkeeping suggestions using the kind of entry you are recording. Income entries can use earlier income categories and accounts even when you record expenses more often.'),
+      ]),
+      group('Fixed', [
+        item('Look up a source during research', 'Chat can search for sources and open a specific page through the same research tool. Page activity no longer displays an empty HTTP status.'),
+        item('Correct ledger queries in fewer attempts', 'When an analysis uses several invalid fields, Chat receives their locations together and can correct them in one attempt. Reading and preparing entries use consistent field names.'),
+      ]),
+    ]
+  ),
 ]

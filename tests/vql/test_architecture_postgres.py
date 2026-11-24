@@ -403,10 +403,7 @@ async def test_budget_domain_contract_keeps_exact_stored_amounts(card_case):
     assert result.model_dump(mode="json")["total_amount"] == str(amount)
 
 
-@pytest.mark.parametrize("category_key", ["id", "category_id"])
-async def test_join_preserves_currency_and_cadence_coordinates(
-    card_case, monkeypatch, category_key
-):
+async def test_join_preserves_currency_and_cadence_coordinates(card_case, monkeypatch):
     from tests.support.vql_projection import scalar_datasets
     from vestry.application.services.ledger_reads import LedgerReadService
     from vestry.ledger.repositories.category import LedgerCategoryRepository
@@ -447,7 +444,7 @@ async def test_join_preserves_currency_and_cadence_coordinates(
                     "name": "joined",
                     "left": "plans",
                     "right": "categories",
-                    "on": {"category_id": category_key},
+                    "on": {"category_id": "category_id"},
                     "cardinality": "many_to_one",
                 }
             ],

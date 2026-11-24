@@ -30,6 +30,9 @@ from vestry.application.services.ledger_evidence import (
     extract_categories_read_evidence,
 )
 from vestry.application.services.ledger_read_contract import LedgerStatementHistoryItem
+from vestry.application.services.ledger_transaction_query_contract import (
+    PostedTransactionFields,
+)
 from vestry.application.services.reconciliation_contract import ReconciliationRecord
 from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.attribution.tool_evidence import EvidenceObservation
@@ -42,12 +45,11 @@ from vestry.ledger.db import (
 )
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.category import LedgerCategoryRepository
-from vestry.ledger.transaction_sources import TransactionSourceRecord, source_record
+from vestry.ledger.transaction_sources import source_record
 from vestry.presentation.schemas.accounts import (
     AccountResponse,
     CreditCardStatementResponse,
 )
-from vestry.presentation.schemas.categories import CategoryResponse
 from vestry.vql.catalog import Command, ParentColumn, ResultShape
 from vestry.vql.commands import CommandExecutor
 
@@ -71,38 +73,29 @@ def transaction_evidence(data):
         )
 
 
-def transaction_receipt(rows, *, ledger_id, operation):
+def transaction_receipt_row(row):
+    category = row.category_snapshot or {}
     return {
-        "items": [
-            {
-                "transaction_id": str(r.id),
-                "journal_entry_id": str(r.journal_entry_id),
-                "account_id": str(r.account_id),
-                "counter_account_id": str(r.counter_account_id)
-                if r.counter_account_id
-                else None,
-                "type": r.type,
-                "entry_kind": r.entry_kind,
-                "category_id": str(r.category_id) if r.category_id else None,
-                "category_snapshot": r.category_snapshot,
-                "category_name": (r.category_snapshot or {}).get("name"),
-                "category_path": (r.category_snapshot or {}).get("path"),
-                "date": r.date.isoformat(),
-                "description": r.description,
-                "notes": r.notes,
-                "tags": r.tags,
-                "exclude_from_budget": r.exclude_from_budget,
-                "exclude_from_ei": r.exclude_from_ei,
-                "amount": str(r.amount),
-                "currency": r.currency,
-            }
-            for r in rows
-        ],
-        "query_scope": {
-            "ledger_id": str(ledger_id),
-            "as_of": ledger_business_date().isoformat(),
-            "operation": operation,
-        },
+        "transaction_id": str(row.id),
+        "journal_entry_id": str(row.journal_entry_id),
+        "source_account_id": str(row.account_id),
+        "destination_account_id": str(row.counter_account_id)
+        if row.counter_account_id
+        else None,
+        "transaction_type": row.type,
+        "entry_kind": row.entry_kind,
+        "category_id": str(row.category_id) if row.category_id else None,
+        "category": category["path"]
+        if category.get("path") is not None
+        else category.get("name"),
+        "transaction_date": row.date.isoformat(),
+        "description": row.description,
+        "notes": row.notes,
+        "tags": row.tags,
+        "exclude_from_budget": row.exclude_from_budget,
+        "exclude_from_ei": row.exclude_from_ei,
+        "amount": str(row.amount),
+        "currency": row.currency,
     }
 
 
@@ -186,12 +179,19 @@ def build_command_executor(market_data_provider):
         # Seal values and evidence before this transaction commits. The
         # writer's returned rows supply the receipt without another read.
         yield {
-            **transaction_receipt(
-                batch.rows, ledger_id=ledger_id, operation="transaction.insert"
-            ),
+            "items": [transaction_receipt_row(row) for row in batch.rows],
+            "query_scope": {
+                "ledger_id": str(ledger_id),
+                "as_of": ledger_business_date().isoformat(),
+                "operation": "transaction.insert",
+            },
             "source_records": [source_record(source) for source in batch.sources],
         }
 
+    from vestry.application.services.vql import build_catalog
+
+    record_relations = build_catalog(market_data_provider)
+    posted = record_relations.resolve("transaction")
     commands = [
         Command(
             domain="transaction",
@@ -237,64 +237,36 @@ def build_command_executor(market_data_provider):
                         "Committed external records linked to their transaction, "
                         "including original source fields."
                     ),
-                    columns=columns_for_model(TransactionSourceRecord),
-                    default_columns=(
-                        "transaction_id",
-                        "provider",
-                        "external_id",
-                        "account_id",
-                        "record_kind",
-                        "is_primary",
-                        "data_json",
-                    ),
+                    columns=record_relations.resolve("transaction", "sources").columns,
+                    default_columns=record_relations.resolve(
+                        "transaction", "sources"
+                    ).default_columns,
                 ),
             },
             columns={
-                **{
-                    name: {"type": "string"}
-                    for name in (
-                        "transaction_id",
-                        "journal_entry_id",
-                        "type",
-                        "entry_kind",
-                        "account_id",
-                        "category_id",
-                        "category_name",
-                        "category_path",
-                        "date",
-                        "description",
-                        "currency",
-                    )
-                },
-                "counter_account_id": {
-                    "type": "string",
-                    "format": "uuid",
-                    "nullable": True,
-                },
-                "exclude_from_budget": {"type": "boolean"},
-                "exclude_from_ei": {"type": "boolean"},
-                "notes": {"type": "string", "nullable": True},
-                "amount": {"type": "quantity", "unit": "currency"},
+                field: posted.columns[field]
+                for field in PostedTransactionFields.model_fields
             },
-            default_columns=("description", "date", "amount", "category_name"),
+            default_columns=("description", "transaction_date", "amount", "category"),
         ),
     ]
-    for domain, response, extractor, rows, defaults in (
+    for domain, columns, extractor, rows, defaults in (
         (
             "account",
-            AccountResponse,
+            columns_for_model(AccountResponse),
             extract_accounts_read_evidence,
             "accounts",
             ("name", "type", "currency_code", "current_balance"),
         ),
         (
             "category",
-            CategoryResponse,
+            record_relations.resolve("category").columns,
             extract_categories_read_evidence,
             "items",
-            ("name", "type", "full_path"),
+            ("name", "category_type", "full_path"),
         ),
     ):
+        record = record_relations.resolve(domain)
         commands.append(
             Command(
                 domain=domain,
@@ -305,9 +277,10 @@ def build_command_executor(market_data_provider):
                 batch_field="rows",
                 extractors=(extractor,),
                 rows=rows,
-                keys=("id",),
+                keys=record.keys,
+                column_paths=record.column_paths,
                 meaning=resolve_command(domain, "insert").meaning,
-                columns=columns_for_model(response),
+                columns=columns,
                 default_columns=defaults,
             )
         )
@@ -372,9 +345,6 @@ def build_command_executor(market_data_provider):
         )
     )
 
-    from vestry.application.services.vql import build_catalog
-
-    record_relations = build_catalog(market_data_provider)
     budget_definition = record_relations.resolve("budget", "definition")
     budget_command = resolve_command("budget", "plan")
     commands.append(
@@ -420,9 +390,7 @@ def build_command_executor(market_data_provider):
             if record
             else "fields"
         )
-        column_paths = (
-            {"frequency": "schedule.frequency"} if domain == "subscription" else {}
-        )
+        column_paths = record.column_paths if record else {}
         columns = (
             {
                 **record.columns,
@@ -501,7 +469,7 @@ def build_command_executor(market_data_provider):
                     ),
                 ),
                 rows=result_rows,
-                keys=record.keys if record else ("source_locator",),
+                keys=record.keys if record else ("field",),
                 column_references={} if record else {"value": "source_locator"},
                 column_paths=column_paths,
                 meaning=meaning,

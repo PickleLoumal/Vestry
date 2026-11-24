@@ -250,3 +250,60 @@ async def test_incremental_source_import_reuses_existing_source_and_calculation_
         answer, interaction_id="vql-test", source_snapshots=(proof(imported, "query"),)
     )
     assert checked.status == "passed", checked
+
+
+@pytest.mark.asyncio
+async def test_published_account_column_survives_a_catalog_rename():
+    from tests.support.vql_database import relational_session
+    from vestry.application.services.vql import build_catalog
+    from vestry.vql.engine import DomainQueryEngine
+
+    previous, calls = engine(n=1)
+    bundle = await previous.execute(
+        {
+            "queries": [{"name": "tx", "domain": "transaction"}],
+            "views": [
+                {"name": "rows", "source": "tx", "columns": ["account_id", "amount"]}
+            ],
+            "outputs": ["rows"],
+        }
+    )
+    snapshot, model = materialize(bundle)
+    current = DomainQueryEngine(build_catalog(None), session_scope=relational_session)
+    assert "account_id" not in current.catalog.resolve("transaction").columns
+    reused = await reuse(
+        current,
+        snapshot,
+        {"query": proof(bundle, "query")},
+        {
+            "reuse": [
+                {"name": "saved", "result_id": model["items"]["rows"]["result_id"]}
+            ],
+            "views": [
+                {
+                    "name": "original",
+                    "source": "saved",
+                    "columns": ["account_id", "amount"],
+                }
+            ],
+            "outputs": ["original"],
+        },
+    )
+    assert reused["reads"]["executed"] == 0
+    restored, published = materialize(
+        reused, call_id="reuse", run=AttributionRun.from_snapshot(snapshot)
+    )
+    (row,) = restored_rows(published, "original")
+    (original,) = restored_rows(model, "rows")
+    assert row["account_id"]["value"] == original["account_id"]["value"] == "a1"
+    assert row["amount"]["value"] == original["amount"]["value"]
+    answer = AnswerAttributor.compile_results(
+        references=(published["items"]["original"]["ref"],), evidence=restored
+    )
+    checked = verify_answer_snapshot(
+        answer,
+        interaction_id="vql-test",
+        source_snapshots=(proof(bundle, "query"), proof(reused, "reuse")),
+    )
+    assert checked.status == "passed", checked
+    assert len(calls) == 1

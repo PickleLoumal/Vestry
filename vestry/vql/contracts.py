@@ -1,5 +1,6 @@
 """Typed VQL requests shared by query and command transports."""
 
+from collections import defaultdict
 from decimal import Decimal
 from functools import cached_property
 from typing import Annotated, Any, Literal
@@ -9,12 +10,15 @@ from jsonpointer import JsonPointer, JsonPointerException
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Discriminator,
     Field,
     RootModel,
+    Tag,
+    ValidationError,
     field_validator,
     model_validator,
 )
-from pydantic_core import to_json
+from pydantic_core import PydanticCustomError, to_json
 
 from vestry.attribution.formula_semantics import quantity_unit_syntax
 from vestry.financial_formulas import PERIODIC_FORMULA_SYNTAX
@@ -72,6 +76,8 @@ class Contract(BaseModel):
 
 
 class Query(Contract):
+    """Bind a data source. Use a View over its name to select, filter and order."""
+
     name: Identifier
     domain: Literal[
         "transaction",
@@ -86,6 +92,14 @@ class Query(Contract):
         "ledger",
     ]
     view: str = "default"
+    all_rows: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+        description=(
+            "Publish this entire detail source as an output. For a sample, "
+            "use a limited View."
+        ),
+    )
     parameters: dict[str, Any] = Field(
         default_factory=dict,
         description=(
@@ -117,16 +131,33 @@ class Predicate(Contract):
         return self
 
 
+def _predicate_kind(value):
+    if isinstance(value, dict):
+        return (
+            "predicate_group"
+            if "predicates" in value or value.get("op") in ("and", "or")
+            else "predicate"
+        )
+    return "predicate_group" if isinstance(value, PredicateGroup) else "predicate"
+
+
 class PredicateGroup(Contract):
     """Compose relational conditions with SQL three-valued Boolean logic."""
 
     op: Literal["and", "or"]
-    predicates: list["Predicate | PredicateGroup"]
+    predicates: list["Condition"]
     negate: bool = False
 
     @property
     def fields(self):
         return frozenset(f for p in self.predicates for f in p.fields)
+
+
+Condition = Annotated[
+    Annotated[Predicate, Tag("predicate")]
+    | Annotated[PredicateGroup, Tag("predicate_group")],
+    Discriminator(_predicate_kind),
+]
 
 
 class Order(Contract):
@@ -227,11 +258,11 @@ class View(Contract):
             "Omit to retain the result's columns."
         ),
     )
-    where: list[Predicate | PredicateGroup] = Field(
+    where: list[Condition] = Field(
         default_factory=list,
         description="AND of atomic or nested and/or predicates; SQL null semantics.",
     )
-    having: list[Predicate | PredicateGroup] = Field(
+    having: list[Condition] = Field(
         default_factory=list,
         description=(
             "Predicates on grouped/aggregate columns, applied after aggregation."
@@ -457,23 +488,43 @@ class Program(Contract):
         ),
     )
 
+    def relation_groups(self):
+        return (
+            (name, getattr(self, name))
+            for name in (
+                "queries",
+                "reuse",
+                "inputs",
+                "joins",
+                "unions",
+                "windows",
+                "views",
+                "metrics",
+            )
+        )
+
     @model_validator(mode="after")
     def unique_names(self):
-        names = [
-            q.name
-            for q in (
-                *self.queries,
-                *self.reuse,
-                *self.inputs,
-                *self.joins,
-                *self.unions,
-                *self.windows,
-                *self.views,
-                *self.metrics,
-            )
+        names = defaultdict(list)
+        for group, relations in self.relation_groups():
+            for index, relation in enumerate(relations):
+                names[relation.name].append((group, index, "name"))
+        duplicates = [
+            {
+                "type": PydanticCustomError(
+                    "duplicate_relation",
+                    "Plan names must be unique; repeated: {name}",
+                    {"name": name},
+                ),
+                "loc": path,
+                "input": name,
+            }
+            for name, paths in names.items()
+            if len(paths) > 1
+            for path in paths
         ]
-        if len(names) != len(set(names)):
-            raise ValueError("Plan names must be unique")
+        if duplicates:
+            raise ValidationError.from_exception_data("VQL relation names", duplicates)
         if not names:
             raise ValueError("Provide at least one named relation")
         for view in self.views:

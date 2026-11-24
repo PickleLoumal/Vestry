@@ -173,6 +173,7 @@ export function useChatPageController({
   const composerOperation = useRef({
     revision: 0,
     pendingRevision: -1,
+    draftMessageId: null as string | null,
     key: '',
     pending: null as Promise<boolean> | null,
   })
@@ -766,11 +767,33 @@ export function useChatPageController({
     setFiles,
   ])
 
+  const consumeSubmittedDraft = useCallback((clientId: string) => {
+    const operation = composerOperation.current
+    if (operation.draftMessageId !== clientId || operation.pendingRevision !== operation.revision) return
+    operation.draftMessageId = null
+    if (pendingDraftSave.current) window.clearTimeout(pendingDraftSave.current.timeoutId)
+    pendingDraftSave.current = null
+    setStorageItem(draftStorageKey(sessionId, userId), JSON.stringify({ input: '', mentions: [] }))
+    // Consuming this submission is not a new user edit.
+    updateInput('')
+    setMentions([])
+    updateImages([])
+    updateFiles([])
+    setQueuedEditDraft(null)
+  }, [sessionId, userId])
+
+  // The queue owns the input as soon as the transcript projects the start.
+  // A slow turn/start reply must not leave a second, sendable copy in the editor.
+  const activeRequestId = store.peekActiveRun(sessionId)?.requestId
+  useEffect(() => {
+    if (activeRequestId) consumeSubmittedDraft(activeRequestId)
+  }, [activeRequestId, consumeSubmittedDraft])
+
   const submitComposerOperation = useCallback(
     (
       key: string,
       start: () => Promise<{ accepted: boolean; threadId?: string } | null>,
-      consumeDraft: boolean,
+      draftMessageId: string | null,
       errorTitle: string
     ): Promise<boolean> => {
       const operation = composerOperation.current
@@ -785,21 +808,7 @@ export function useChatPageController({
         .then(start)
         .then((result) => {
           if (!result || operation.revision !== revision) return false
-          if (consumeDraft) {
-            // Session-switch cleanup must not flush the pre-submit draft back over
-            // the consumed value while React batches these state changes.
-            if (pendingDraftSave.current) window.clearTimeout(pendingDraftSave.current.timeoutId)
-            pendingDraftSave.current = null
-            setStorageItem(
-              draftStorageKey(sessionId, userId),
-              JSON.stringify({ input: '', mentions: [] })
-            )
-            setInput('')
-            setComposerMentions([])
-            setImages([])
-            setFiles([])
-            setQueuedEditDraft(null)
-          }
+          if (draftMessageId) consumeSubmittedDraft(draftMessageId)
           if (result.threadId) activateSession(result.threadId)
           return result.accepted
         })
@@ -811,14 +820,18 @@ export function useChatPageController({
           return false
         })
         .finally(() => {
-          if (operation.pending === pending) operation.pending = null
+          if (operation.pending === pending) {
+            operation.pending = null
+            operation.draftMessageId = null
+          }
         })
       operation.key = key
+      operation.draftMessageId = draftMessageId
       operation.pendingRevision = revision
       operation.pending = pending
       return pending
     },
-    [activateSession, sessionId, setComposerMentions, setInput, setImages, setFiles, userId]
+    [activateSession, consumeSubmittedDraft]
   )
 
   const handleOpenQueuedTurnInSideChat = useCallback(
@@ -843,7 +856,7 @@ export function useChatPageController({
             throw error
           }
         },
-        false,
+        null,
         'Could not open side chat'
       )
     },
@@ -857,7 +870,7 @@ export function useChatPageController({
         async () => {
           return runRegenerate(messageId)
         },
-        false,
+        null,
         'Could not regenerate the answer'
       )
     },
@@ -867,17 +880,18 @@ export function useChatPageController({
   const handleSend = useCallback(
     async (payload?: ChatTurnSendPayload) => {
       const submission = payload ?? { query: input, mentions, images, files }
+      const clientId = crypto.randomUUID()
       return submitComposerOperation(
         'send',
         async () => {
-          const outcome = await runSend(submission)
+          const outcome = await runSend(submission, clientId)
           if (!outcome) return null
           return {
             accepted: outcome !== 'failed',
             ...(outcome !== 'failed' && navigateOnSend ? { threadId: sessionId } : {}),
           }
         },
-        true,
+        clientId,
         'Could not send message'
       )
     },

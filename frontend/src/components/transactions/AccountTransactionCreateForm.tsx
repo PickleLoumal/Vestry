@@ -1521,13 +1521,15 @@ export function AccountTransactionCreateForm({
           }
         : null
   const suggestion = suggestionsReady ? suggestionsQuery.data : undefined
+  const rankedAccount = suggestion?.top_accounts[0]
+  const rankedCategory = suggestion?.top_categories[0]
   const suggestedAccount =
-    suggestion?.top_account && suggestion.top_account.id !== sourceAccountId
-      ? sourceAccounts.find((account) => account.id === suggestion.top_account?.id)
+    rankedAccount && rankedAccount.id !== sourceAccountId
+      ? sourceAccounts.find((account) => account.id === rankedAccount.id)
       : undefined
   const suggestedCategory =
-    suggestion?.top_category && suggestion.top_category.id !== categoryId
-      ? categoryRows.find((category) => category.id === suggestion.top_category?.id)
+    rankedCategory && rankedCategory.id !== categoryId
+      ? categoryRows.find((category) => category.id === rankedCategory.id)
       : undefined
   const suggestedTag = suggestion
     ? (suggestion.suggested_tags
@@ -2155,7 +2157,7 @@ export function AccountTransactionCreateForm({
                     <AccountPillIdentity account={suggestedAccount} />
                   </SuggestionCandidate>
                 ) : null}
-                {suggestionsMatching && !suggestion?.top_account && !sourceAccountId ? (
+                {suggestionsMatching && !rankedAccount && !sourceAccountId ? (
                   <SuggestionSkeleton label="Matching account" width="w-[208px]" />
                 ) : null}
                 {suggestedCategory ? (
@@ -2175,7 +2177,7 @@ export function AccountTransactionCreateForm({
                     </span>
                   </SuggestionCandidate>
                 ) : null}
-                {suggestionsMatching && !suggestion?.top_category && !categoryId ? (
+                {suggestionsMatching && !rankedCategory && !categoryId ? (
                   <SuggestionSkeleton label="Matching category" width="w-[104px]" />
                 ) : null}
                 {suggestedTag ? (

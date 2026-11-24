@@ -2544,7 +2544,9 @@ async def test_nonretryable_tool_failure_preserves_other_tools_for_recovery() ->
         _tool_schema("primary_read"),
         _tool_schema("fallback_read"),
     ]
-    assert "non-retryable" in client.create_calls[1]["input"][-1]["content"]
+    next_input = client.create_calls[1]["input"]
+    assert [item["type"] for item in next_input] == ["function_call_output"]
+    assert json.loads(next_input[0]["output"])["retryable"] is False
     assert fallback_calls == 1
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
         "主读取服务暂不可用, 我用备用读取完成了请求。"
@@ -6141,7 +6143,15 @@ async def test_large_tool_output_keeps_live_output_and_uses_persisted_model_refe
 
     persisted = runtime_state.reference_for_call("call_heavy_1")
     assert persisted is not None
-    assert Path(persisted.path).exists()
+    assert (
+        result_store.fetch(
+            session_id="sess-1",
+            reference_id=persisted.reference_id,
+            view="full",
+            select_path="metrics.runway_months",
+        )["value"]
+        == 7.5
+    )
     assert client.create_calls[1]["previous_response_id"] == "resp_heavy_1"
     provider_output = json.loads(client.create_calls[1]["input"][0]["output"])
     assert provider_output["kind"] == "tool_result_reference"

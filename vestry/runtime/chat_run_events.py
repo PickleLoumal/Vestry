@@ -51,7 +51,6 @@ if TYPE_CHECKING:
         RunFailedEvent,
         RunInterruptedEvent,
         RuntimeStreamEvent,
-        WorkActivityEvent,
     )
     from vestry.runtime.transcript_items import (
         ContextCheckpointItem,
@@ -419,7 +418,7 @@ class ChatRunEventStore:
         items: Sequence[ModelRolloutItem],
         terminal: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
         user_id: str | None = None,
-        preceding_events: Sequence[WorkActivityEvent | AnswerDocumentEvent] = (),
+        preceding_events: Sequence[AnswerDocumentEvent] = (),
     ) -> list[ChatRunEventRecord]:
         """CAS-commit exactly one terminal and its optional typed rollout.
 
@@ -450,7 +449,7 @@ class ChatRunEventStore:
         items: Sequence[ModelRolloutItem],
         terminal: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
         user_id: str | None = None,
-        preceding_events: Sequence[WorkActivityEvent | AnswerDocumentEvent] = (),
+        preceding_events: Sequence[AnswerDocumentEvent] = (),
     ) -> list[ChatRunEventRecord]:
         """Commit a terminal inside the caller's lifecycle transaction."""
 
@@ -463,25 +462,20 @@ class ChatRunEventStore:
         from vestry.runtime.contracts import (
             AnswerDocumentEvent,
             RunCompletedEvent,
-            WorkActivityEvent,
         )
 
         for event in preceding_events:
             if event.run_id != run_id:
                 raise ValueError("terminal events must belong to the same run")
-            if isinstance(event, AnswerDocumentEvent):
-                if (
-                    not isinstance(terminal, RunCompletedEvent)
-                    or len(preceding_events) != 1
-                    or event.document != terminal.output.document
-                    or event.attribution != terminal.output.attribution
-                    or event.final_response_identity != terminal.final_response_identity
-                ):
-                    raise ValueError("final document must match its completed terminal")
-            elif not isinstance(event, WorkActivityEvent) or event.status != "failed":
-                raise ValueError(
-                    "terminal activities must close the same run in sequence"
-                )
+            if (
+                not isinstance(event, AnswerDocumentEvent)
+                or not isinstance(terminal, RunCompletedEvent)
+                or len(preceding_events) != 1
+                or event.document != terminal.output.document
+                or event.attribution != terminal.output.attribution
+                or event.final_response_identity != terminal.final_response_identity
+            ):
+                raise ValueError("final document must match its completed terminal")
         if [event.sequence for event in preceding_events] != list(
             range(terminal.sequence - len(preceding_events), terminal.sequence)
         ):
@@ -628,7 +622,7 @@ class ChatRunEventStore:
         run_id: str,
         session_id: str,
         checkpoint: ContextCheckpointItem,
-        user_id: str | None = None,
+        user_id: str,
     ) -> list[ChatRunEventRecord]:
         """Persist a compaction checkpoint with replacement history."""
 
@@ -649,7 +643,7 @@ class ChatRunEventStore:
         run_id: str,
         session_id: str,
         checkpoint: ContextCheckpointItem,
-        user_id: str | None = None,
+        user_id: str,
     ) -> list[ChatRunEventRecord]:
         """Append a checkpoint inside the caller's existing transaction."""
 
@@ -682,25 +676,38 @@ class ChatRunEventStore:
             None,
         )
         if existing is not None:
-            return [existing]
-        start = await self._next_item_kind_seq_on_connection(
-            conn,
-            run_id=run_id,
-            item_kind=ITEM_KIND_CONTEXT_CHECKPOINT,
-        )
-        records = await self._append_payloads_on_connection(
-            conn,
-            run_id=run_id,
-            session_id=session_id,
-            user_id=user_id,
-            item_kind=ITEM_KIND_CONTEXT_CHECKPOINT,
-            payloads=[payload],
-            seqs=[start],
-        )
-        if len(records) != 1:
-            raise ChatRunEventInvariantError(
-                "context-checkpoint append did not commit exactly once"
+            records = [existing]
+        else:
+            start = await self._next_item_kind_seq_on_connection(
+                conn,
+                run_id=run_id,
+                item_kind=ITEM_KIND_CONTEXT_CHECKPOINT,
             )
+            records = await self._append_payloads_on_connection(
+                conn,
+                run_id=run_id,
+                session_id=session_id,
+                user_id=user_id,
+                item_kind=ITEM_KIND_CONTEXT_CHECKPOINT,
+                payloads=[payload],
+                seqs=[start],
+            )
+            if len(records) != 1:
+                raise ChatRunEventInvariantError(
+                    "context-checkpoint append did not commit exactly once"
+                )
+        from vestry.runtime.chat_protocol import model_context_marker
+        from vestry.runtime.chat_turn_control import (
+            append_protocol_records_on_connection,
+        )
+
+        await append_protocol_records_on_connection(
+            conn,
+            user_id=user_id,
+            thread_id=session_id,
+            turn_id=run_id,
+            records=[model_context_marker(records[0])],
+        )
         return records
 
     @staticmethod
@@ -916,6 +923,43 @@ class ChatRunEventStore:
         )
         return [self.record_from_row(row) for row in rows]
 
+    async def next_event_sequence(self, *, run_id: str, user_id: str) -> int:
+        async with self._memory._connection() as conn:
+            return await conn.fetchval(
+                """SELECT COALESCE(MAX(seq), -1) + 1 FROM chat_run_events
+                   WHERE run_id=$1 AND user_id=$2 AND item_kind='emitted_event'""",
+                run_id,
+                user_id,
+            )
+
+    async def terminal_event_name(self, *, run_id: str, user_id: str) -> str | None:
+        async with self._memory._connection() as conn:
+            return await conn.fetchval(
+                """SELECT event->>'event' FROM chat_run_events
+                   WHERE run_id=$1 AND user_id=$2 AND item_kind='emitted_event'
+                     AND event->>'event' = ANY($3::text[])
+                   ORDER BY global_seq DESC LIMIT 1""",
+                run_id,
+                user_id,
+                list(TERMINAL_RUNTIME_EVENTS),
+            )
+
+    async def has_permission_resolution(
+        self, *, run_id: str, session_id: str, user_id: str, call_id: str
+    ) -> bool:
+        async with self._memory._connection() as conn:
+            return await conn.fetchval(
+                """SELECT EXISTS (SELECT 1 FROM chat_run_events
+                   WHERE run_id=$1 AND session_id=$2 AND user_id=$3
+                     AND item_kind='emitted_event'
+                     AND event->>'event' = 'tool_permission_resolved'
+                     AND event->>'call_id' = $4)""",
+                run_id,
+                session_id,
+                user_id,
+                call_id,
+            )
+
     async def list_events(
         self,
         *,
@@ -927,6 +971,7 @@ class ChatRunEventStore:
         run_ids: Sequence[str] | None = None,
         user_id: str | None = None,
         limit: int | None = None,
+        event_names: Sequence[str] | None = None,
     ) -> list[ChatRunEventRecord]:
         """List events ordered by the session-monotonic ``global_seq``.
 
@@ -961,6 +1006,9 @@ class ChatRunEventStore:
         if run_ids is not None:
             params.append(list(run_ids))
             conditions.append(f"run_id = ANY(${len(params)}::text[])")
+        if event_names is not None:
+            params.append(list(event_names))
+            conditions.append(f"event->>'event' = ANY(${len(params)}::text[])")
         if item_kinds is not None:
             params.append(list(item_kinds))
             conditions.append(f"item_kind = ANY(${len(params)}::text[])")

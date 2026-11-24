@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hmac
-import math
 import os
 import time
 from contextlib import contextmanager
@@ -38,44 +36,15 @@ admission = RuntimeAdmission()
 
 
 class RuntimeAdmissionMiddleware:
-    """Reject new work after one authenticated shutdown notification.
+    """Reject new work from the moment the launcher receives its quit signal."""
 
-    Existing HTTP requests are drained/cancelled by Uvicorn, business work by
-    its service owner. Idle WebSockets cannot admit a new turn while stopping.
-    There is no global-idle poll or rollback after shutdown has committed.
-    """
-
-    def __init__(self, app, *, token: str, gate=admission):
+    def __init__(self, app, *, gate=admission):
         self.app = app
-        self.token = token
         self.gate = gate
 
     async def __call__(self, scope, receive, send):
         kind = scope["type"]
         route = scope.get("path", "")
-        if kind == "http" and route == "/_desktop/lifecycle/shutdown":
-            headers = dict(scope.get("headers", ()))
-            supplied = headers.get(b"x-vestry-startup-token", b"").decode(
-                "ascii", "ignore"
-            )
-            if scope["method"] != "POST":
-                response = JSONResponse({}, status_code=405)
-            elif not self.token or not hmac.compare_digest(supplied, self.token):
-                response = JSONResponse({}, status_code=403)
-            else:
-                try:
-                    remaining = (
-                        float(headers.get(b"x-vestry-deadline-ms", b"25000")) / 1000
-                    )
-                    if not math.isfinite(remaining) or remaining <= 0:
-                        raise ValueError("Invalid shutdown deadline")
-                except ValueError:
-                    response = JSONResponse({}, status_code=400)
-                else:
-                    self.gate.begin_shutdown(min(SHUTDOWN_SECONDS, remaining))
-                    response = JSONResponse({"stopping": True})
-            await response(scope, receive, send)
-            return
         if kind not in {"http", "websocket"} or route in {"/health", "/ready"}:
             await self.app(scope, receive, send)
             return
@@ -102,7 +71,4 @@ class RuntimeAdmissionMiddleware:
 def install_runtime_admission(app: Any) -> None:
     if os.environ.get("VESTRY_DESKTOP_LIFECYCLE") != "1":
         return
-    token = os.environ.get("VESTRY_DESKTOP_STARTUP_TOKEN", "")
-    if not token:
-        raise RuntimeError("Desktop runtime admission requires a startup token")
-    app.add_middleware(RuntimeAdmissionMiddleware, token=token)
+    app.add_middleware(RuntimeAdmissionMiddleware)

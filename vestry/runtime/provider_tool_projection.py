@@ -40,7 +40,7 @@ class PreparedProviderTools(Sequence[Mapping[str, Any]]):
     projection: ProviderToolProjection
     gemini_vertex: bool = False
     schema_bytes: int = field(init=False)
-    function_count: int = field(init=False)
+    function_names: frozenset[str] = field(init=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -55,8 +55,12 @@ class PreparedProviderTools(Sequence[Mapping[str, Any]]):
             ),
         )
         object.__setattr__(
-            self, "function_count", len(_projected_function_names(self.projection))
+            self, "function_names", _projected_function_names(self.projection)
         )
+
+    @property
+    def function_count(self) -> int:
+        return len(self.function_names)
 
     def __len__(self) -> int:
         return len(self.declarations)
@@ -516,7 +520,12 @@ def resolve_provider_tool_policy(
         materialized_tools,
         gemini_vertex=gemini_vertex,
     )
-    projected_names = _projected_function_names(projection)
+    projected_names = (
+        materialized_tools.function_names
+        if isinstance(materialized_tools, PreparedProviderTools)
+        and projection is materialized_tools.projection
+        else _projected_function_names(projection)
+    )
 
     required_name = _specific_function_name(tool_choice)
 

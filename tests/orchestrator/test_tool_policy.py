@@ -51,6 +51,29 @@ def test_default_policy_allows_read_only_tools() -> None:
     assert decision == PermissionDecision.allow()
 
 
+def test_registered_analysis_tools_use_the_session_policy():
+    from tests.support.analysis_runtime import CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR
+    from vestry.orchestrator.tools.analysis_workspace import make_analysis_tool_defs
+
+    tools = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
+    policy = build_default_tool_policy_engine()
+    restricted = build_default_tool_policy_engine(
+        rules=(
+            ToolPermissionRule(
+                rule_id="session-rule", tool_names=("analysis_exec",), decision="deny"
+            ),
+        ),
+    )
+    execute, control = map(_context_for, tools)
+    assert (
+        policy.evaluate(execute)
+        == policy.evaluate(control)
+        == PermissionDecision.allow()
+    )
+    assert restricted.evaluate(execute).rule_id == "session-rule"
+    assert restricted.evaluate(control) == PermissionDecision.allow()
+
+
 def test_policy_uses_permission_class_not_execution_mode() -> None:
     workspace = ToolDef(
         name="analysis_exec",

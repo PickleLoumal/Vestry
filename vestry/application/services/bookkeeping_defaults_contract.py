@@ -14,8 +14,6 @@ BookkeepingConfidence = Literal["none", "low", "medium", "high"]
 BookkeepingMatchStrategy = Literal[
     "none",
     "text_similarity",
-    "tag_similarity",
-    "amount_only_fallback",
     "amount_only",
     "category_profile",
     "jev_choice",
@@ -81,8 +79,6 @@ class BookkeepingDefaultsResult(BaseModel):
     top_category_confidence: BookkeepingConfidence
     match_count: int = Field(ge=0)
     match_basis: BookkeepingMatchStrategy
-    top_account: BookkeepingRankedAccount | None
-    top_category: BookkeepingRankedCategory | None
     top_accounts: list[BookkeepingRankedAccount]
     top_categories: list[BookkeepingRankedCategory]
     suggested_tags: list[str]
@@ -91,10 +87,7 @@ class BookkeepingDefaultsResult(BaseModel):
     recent_matches: list[BookkeepingMatchedTransaction]
     matched_transaction_ids: list[str]
     description_signal: str
-    match_strategy: BookkeepingMatchStrategy
     overall_score: float | None = Field(ge=0, le=1)
-    top_account_score: float | None = Field(ge=0, le=1)
-    top_category_score: float | None = Field(ge=0, le=1)
     matched_terms: list[str]
     candidate_source: BookkeepingCandidateSource
     tag_confidence: BookkeepingConfidence
@@ -129,12 +122,6 @@ class BookkeepingDefaultsResult(BaseModel):
             raise ValueError("bookkeeping account votes exceed the match frontier")
         if any(item.count > self.match_count for item in self.top_categories):
             raise ValueError("bookkeeping category votes exceed the match frontier")
-        if self.top_account != (self.top_accounts[0] if self.top_accounts else None):
-            raise ValueError("bookkeeping top account does not match its ranking")
-        if self.top_category != (
-            self.top_categories[0] if self.top_categories else None
-        ):
-            raise ValueError("bookkeeping top category does not match its ranking")
         return self
 
 

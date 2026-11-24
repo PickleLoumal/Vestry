@@ -27,7 +27,7 @@ from vestry.orchestrator.tool_runtime_state import (
     DiscoveredCapability,
     ToolRuntimeState,
 )
-from vestry.runtime.contracts import WorkActivityEvent
+from vestry.runtime.contracts import ContextCompactionEvent, ContextWindowUsageEvent
 from vestry.runtime.durable_intent import IntentFrontierState, stable_payload_sha256
 from vestry.runtime.loop.compaction import (
     SUMMARIZATION_PROMPT,
@@ -249,7 +249,7 @@ async def test_compacted_tool_turn_survives_terminal_commit_and_next_turn(
         event_store=object(),
     )
     items = actor._completed_response_items(
-        run_id=context.request.run_id, query="Active question.", events=[terminal]
+        completed=terminal, provider_visible_query="Active question."
     )
     records = [
         _rec(
@@ -380,7 +380,7 @@ async def test_compaction_uses_the_same_rebound_history_as_the_provider(monkeypa
     )
     assert "value" not in tool_output["evidence"][0]
     assert (
-        plan.fixed_prefill_tokens
+        plan.prefill_input_tokens
         == estimate_provider_input_budget(
             [*expected[:3], expected[-1]]
         ).estimated_tokens
@@ -965,14 +965,17 @@ def _context(
     context_window: int = 120_000,
     auto_compact_token_limit: int = 80_000,
     query: str = "继续细化六月预算",
+    run_id: str = "run-compact",
+    session_id: str = "session-compact",
+    actor: str = "dev-token",
 ) -> TurnExecutionContext:
     request = TurnRequest(
-        run_id="run-compact",
+        run_id=run_id,
         query=query,
         provider=ProviderName.XAI,
         provider_model="grok-test",
-        session_id="session-compact",
-        metadata={"session_id": "session-compact", "actor": "dev-token"},
+        session_id=session_id,
+        metadata={"session_id": session_id, "actor": actor},
     )
     return TurnExecutionContext(
         tool_pool_request=TurnContextSnapshot.from_turn_request(
@@ -1073,7 +1076,7 @@ async def test_agent_executor_compacts_rollout_history_before_provider_input(
         def history_messages(self):
             return [
                 {"role": "user", "content": "那我最近有点财务焦虑怎么办"},
-                {"role": "assistant", "content": "先拆现金流和缓冲金。"},
+                {"role": "assistant", "content": "先拆现金流和缓冲金。" * 120},
                 {
                     "role": "user",
                     "content": (
@@ -1129,11 +1132,21 @@ async def test_agent_executor_compacts_rollout_history_before_provider_input(
     compaction_events = [
         event
         for event in context.emitter.events
-        if isinstance(event, WorkActivityEvent)
-        and event.activity_key == "context_compaction"
+        if isinstance(event, ContextCompactionEvent)
     ]
     assert [event.status for event in compaction_events] == ["started", "completed"]
     assert compaction_events[0].item_id == compaction_events[1].item_id
+    estimates = [
+        event
+        for event in context.emitter.events
+        if isinstance(event, ContextWindowUsageEvent)
+    ]
+    assert estimates[-1].source == "compaction"
+    assert estimates[-1].active_context_tokens == persisted_capsule.input_tokens_after
+    assert estimates[-1].active_context_tokens < estimates[0].active_context_tokens
+    assert context.emitter.events.index(estimates[-1]) < context.emitter.events.index(
+        compaction_events[-1]
+    )
 
 
 @pytest.mark.asyncio

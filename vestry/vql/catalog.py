@@ -38,6 +38,11 @@ def qualified_columns(columns, prefix):
     }
 
 
+def parameter_schema(model: type[BaseModel]):
+    """VQL publishes the model field names, including for DTOs shared with HTTP."""
+    return model.model_json_schema(by_alias=False)
+
+
 def schema_resource(document, name):
     """Distribute one complete Pydantic contract with local reusable $defs."""
     document = _schema_without_titles(document)
@@ -128,6 +133,10 @@ class Relation(ResultShape):
     temporal_basis: str = "current_state"
     execution: Literal["relation", "function"] = "function"
 
+    # A detail source can span the entire journal. Interactive callers must
+    # select the rows they want to publish before the source is opened.
+    detail_output: bool = False
+
     def bound_effect(self, parameters: BaseModel):
         if (
             self.effect_when_present is not None
@@ -145,7 +154,7 @@ class Relation(ResultShape):
         ]
 
     def parameter_schema(self):
-        schema = self.parameters.model_json_schema()
+        schema = parameter_schema(self.parameters)
         if "required" in schema:
             schema["required"] = self.required_parameters
         return schema
@@ -168,6 +177,7 @@ class Relation(ResultShape):
                 if getattr(self.execute, "relation", None)
                 else {}
             ),
+            **({"detail_output": True} if self.detail_output else {}),
             "temporal_basis": self.temporal_basis,
             "parameters": schema_resource(
                 self.parameter_schema(), f"relation/{self.domain}/{self.view}"
@@ -228,17 +238,13 @@ class Command(ResultShape):
     prepare: Callable | None = None
     batch_field: str | None = None
 
-    @property
-    def required_parameters(self):
-        return self.parameters.model_json_schema().get("required", [])
-
     def describe(self):
         return {
             "domain": self.domain,
             "action": self.action,
             "execution": "direct_write",
             "parameters": schema_resource(
-                self.parameters.model_json_schema(),
+                parameter_schema(self.parameters),
                 f"command/{self.domain}/{self.action}",
             ),
             "meaning": self.meaning,
@@ -257,28 +263,23 @@ class Command(ResultShape):
 
 
 def command_schema(commands):
-    """Use the same typed domain catalog for direct and proposal transports."""
+    """Advertise command selectors. The domain catalog owns each parameter schema."""
     from vestry.vql.contracts import Write
 
     envelope = Write.model_json_schema()
-    # The closed envelope declares the name; the selected variant defines its type.
-    envelope["properties"]["parameters"] = {}
-    definitions = envelope.setdefault("$defs", {})
-    variants = []
+    actions = {}
     for command in commands:
-        parameters = command.parameters.model_json_schema()
-        definitions.update(parameters.pop("$defs", {}))
-        variants.append(
-            {
-                "description": command.meaning,
-                "properties": {
-                    "domain": {"const": command.domain},
-                    "action": {"const": command.action},
-                    "parameters": parameters,
-                },
-            }
-        )
-    envelope["anyOf"] = variants
+        actions.setdefault(command.domain, []).append(command.action)
+    properties = envelope["properties"]
+    properties["domain"]["enum"] = sorted(actions)
+    properties["action"]["description"] = ". ".join(
+        f"{domain}: {', '.join(sorted(names))}"
+        for domain, names in sorted(actions.items())
+    )
+    properties["parameters"]["description"] = (
+        "Fields of the selected command. Use "
+        "ledger_client.describe(domain, action=action) for its parameter schema."
+    )
     return _schema_without_titles(envelope)
 
 

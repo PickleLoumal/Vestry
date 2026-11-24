@@ -120,13 +120,21 @@ async def test_declared_account_columns_are_present_with_owned_nulls(
     from vestry.analysis_runtime.ledger_bridge import LedgerExecutionBridge
     from vestry.vql.sdk.ledger_client import query
 
+    await card_case["repo"].create_confirmed_statement(
+        account_id=card_case["card"],
+        statement_balance=Decimal(1000),
+        closing_date=TODAY - timedelta(days=1),
+        due_date=TODAY + timedelta(days=5),
+        minimum_payment_due=Decimal(75),
+    )
     service = build_domain_engine(card_case["transactions"]._market_data_provider)
     runtime = NativeRuntime(service)
     bridge = LedgerExecutionBridge(domain_query=runtime.query)
     monkeypatch.setenv("VESTRY_LEDGER_SOCKET", await bridge.start())
     try:
         result = await asyncio.to_thread(
-            query, {"queries": [{"name": "accounts", "domain": "account"}]}
+            query,
+            {"queries": [{"name": "accounts", "domain": "account", "all_rows": True}]},
         )
     finally:
         await bridge.close()

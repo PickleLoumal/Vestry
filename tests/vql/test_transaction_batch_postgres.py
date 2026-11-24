@@ -562,9 +562,9 @@ async def test_multiple_sources_commit_and_return_bound_evidence_in_one_batch(
     posted = scalar_datasets(first)["posted"]["rows"]
     assert len(posted) == 24
     for i, row in enumerate(posted):
-        assert row["type"] == "transfer"
+        assert row["transaction_type"] == "transfer"
         assert row["entry_kind"] == "transfer"
-        assert row["counter_account_id"] == case["card"]
+        assert row["destination_account_id"] == case["card"]
         assert row["notes"] == f"Original note {i}"
         assert row["exclude_from_budget"] is True
         assert row["exclude_from_ei"] is True
@@ -715,7 +715,7 @@ account = scalar(account["items"]["written"], "id")
 category = write({"domain":"category", "action":"insert", "parameters":{
     "ledger_id":ledger,
     "rows":[{"name":"Runtime category", "category_type":"expense"}]}})
-category = scalar(category["items"]["written"], "id")
+category = scalar(category["items"]["written"], "category_id")
 bindings = {f"/rows/{i}/{key}": ref for i in range(2000)
     for key, ref in [("source_account_id", account), ("category_id", category)]}
 result = write({"domain":"transaction", "action":"insert",

@@ -258,3 +258,82 @@ async def test_committed_budget_uses_definition_receipts_without_execution_metri
         as_of_date=TODAY,
     )
     assert Decimal(plan["total_amount"]) == Decimal("27000")
+
+
+async def test_budget_receipt_can_be_reused_after_python_report_fails(card_case):
+    import asyncio
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from tests.support.vql_publication import NativeRuntime
+    from vestry.analysis_runtime.ledger_bridge import LedgerExecutionBridge
+    from vestry.application.services.ledger_commands.context import (
+        command_request_scope,
+    )
+    from vestry.application.services.vql_commands import build_command_executor
+
+    provider = card_case["transactions"]._market_data_provider
+    runtime = NativeRuntime(build_domain_engine(provider))
+    executor = build_command_executor(provider)
+    writes = []
+
+    async def write(program):
+        with command_request_scope(
+            session_id="budget-report", actor=card_case["owner"]
+        ):
+            publication = await runtime.publish(
+                await executor.execute(program), program
+            )
+        writes.append(publication)
+        return publication
+
+    bridge = LedgerExecutionBridge(domain_query=runtime.query, domain_write=write)
+    socket = await bridge.start()
+    sdk = Path(__file__).resolve().parents[2] / "vestry/vql/sdk"
+    env = {**os.environ, "VESTRY_LEDGER_SOCKET": socket, "PYTHONPATH": str(sdk)}
+
+    async def run_report(script):
+        return await asyncio.to_thread(
+            subprocess.run,
+            [sys.executable, "-c", script],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=25,
+        )
+
+    try:
+        command = {
+            "domain": "budget",
+            "action": "plan",
+            "parameters": {
+                "scope": "this_month",
+                "month": TODAY.strftime("%Y-%m"),
+                "currency": "HKD",
+                "total_amount": "27000",
+            },
+        }
+        failed = await run_report(
+            f"from ledger_client import write\nreceipt = write({command!r})\n"
+            "print(receipt['items']['written']['result_id'])\n"
+            "print(format(None, '+,.2f'))"
+        )
+        assert failed.returncode != 0
+        assert "NoneType.__format__" in failed.stderr
+        assert len(writes) == 1
+        result_id = writes[0].receipt["result"]["items"]["written"]["result_id"]
+        assert failed.stdout.strip() == result_id
+        reuse = {
+            "reuse": [{"name": "saved", "result_id": result_id}],
+            "outputs": ["saved"],
+        }
+        recovered = await run_report(
+            "from ledger_client import query\n"
+            f"print(query({reuse!r})['items']['saved']['rows'][0]['total_amount'].value)"
+        )
+        assert recovered.returncode == 0, recovered.stderr
+        assert Decimal(recovered.stdout.strip()) == Decimal("27000")
+        assert len(writes) == 1
+    finally:
+        await bridge.close()

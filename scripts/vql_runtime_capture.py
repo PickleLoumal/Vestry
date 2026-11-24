@@ -102,8 +102,6 @@ def capture_runtime(directory):
             elif stage == "evidence_extract":
                 owner = getattr(kwargs.get("evidence_id_for_source"), "__self__", None)
                 details = {"run_id": owner.run_id} if owner is not None else {}
-            elif stage == "evidence_event_decode":
-                details = {"run_id": args[0].run_id}
             else:
                 details = {}
             span, started = begin(stage, details)
@@ -240,11 +238,6 @@ def capture_runtime(directory):
         for owner, name, stage in (
             (tool_runtime_handlers, "materialize_tool_evidence", "evidence_extract"),
             (tool_runtime_handlers, "_materialize_attributed_output", "evidence_bind"),
-            (
-                execution,
-                "_materialized_evidence_from_run",
-                "evidence_event_decode",
-            ),
         ):
             stack.enter_context(
                 patch.object(owner, name, decorate_sync(getattr(owner, name), stage))
@@ -304,16 +297,13 @@ def capture_runtime(directory):
                     decorate(
                         DomainQueryEngine._capture,
                         "source",
-                        lambda read,
-                        _parameters,
-                        arguments,
-                        where=(),
-                        fields=frozenset(): {
-                            "producer": read.producer,
-                            "fields": sorted(fields),
+                        lambda read, arguments: {
+                            "producer": read.relation.producer,
+                            "fields": sorted(read.fields),
                             "parameters": arguments,
                             "where": [
-                                predicate.model_dump(mode="json") for predicate in where
+                                predicate.model_dump(mode="json")
+                                for predicate in read.where
                             ],
                         },
                     )

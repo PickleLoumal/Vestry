@@ -703,21 +703,22 @@ async def _shutdown_resources(app: FastAPI, *, deadline: float | None):
         if task is not None:
             task.cancel()
             tasks.append((name, task))
+    # All producers have been signalled. Start the other work owners draining
+    # before joining any producer, which may still be waiting on their work.
+    drains = [close_resource("prompts", lambda: stop_prompt_sync(app))]
+    insight_worker = getattr(app.state, "insight_worker", None)
+    if insight_worker is not None:
+        drains.append(close_resource("insight_worker", insight_worker.close))
+    session_manager = getattr(app.state, "session_manager", None)
+    if session_manager is not None:
+        drains.append(close_resource("sessions", session_manager.shutdown))
     await asyncio.gather(
-        close_resource("prompts", lambda: stop_prompt_sync(app)),
+        *drains,
         *(
             close_resource(name, lambda task=task: settle_shutdown_task(task))
             for name, task in tasks
         ),
     )
-
-    insight_worker = getattr(app.state, "insight_worker", None)
-    if insight_worker is not None:
-        await close_resource("insight_worker", lambda: insight_worker.close())
-    session_manager = getattr(app.state, "session_manager", None)
-    if session_manager is not None:
-        # SessionActor owns cancellation, durable interruption and event flush.
-        await close_resource("sessions", lambda: session_manager.shutdown())
 
     background = getattr(app.state, "background_tasks", ())
     pending = [task for task in list(background) if not task.done()]

@@ -3,6 +3,16 @@ import userEvent from '@testing-library/user-event'
 import {it, expect} from 'vitest'
 import {AnalysisActivity} from '../AnalysisActivity'
 
+it('attributes a failed Python report to the command even when a VQL read returned rows', () => {
+  render(<AnalysisActivity isActive={false} details={{status:'success',
+    arguments:{cmd:'python report.py'},
+    output:{status:'failed',exit_code:1,vql_activity:[{operation:'query',targets:['budget.definition']}],
+      stdout:{text:'rows 46'},stderr:{text:'TypeError: unsupported format string'}},
+  }}/>)
+  expect(screen.getByRole('button',{name:'Failed command'})).toBeInTheDocument()
+  expect(screen.queryByText(/Failed .*Budgets/)).not.toBeInTheDocument()
+})
+
 it('shows calculation names and values without expression text or the generated shell wrapper', async () => {
   const user = userEvent.setup()
   render(<AnalysisActivity isActive={false} details={{status:'success',arguments:{values:[{key:'total',label:'Total',expression:'2 + 3'}]},output:{status:'succeeded',command:'printf generated-internal-json',values:[{key:'total',value:5,unit:'items'}],ledger_results:[{operation:'sql',committed:true,statements:['SELECT amount FROM transactions'],row_count:1,rows:[{amount:'42',currency:'HKD'}]}]}}}/> )
@@ -14,6 +24,22 @@ it('shows calculation names and values without expression text or the generated 
   expect(screen.getByText('SELECT amount FROM transactions')).toBeVisible()
   const table = within(screen.getByRole('table',{name:'Ledger query results'}))
   expect(table.getByText('42')).toBeVisible()
+})
+
+it('reads only the visible rows when opening a large saved result', async () => {
+  const user = userEvent.setup()
+  const rows = Array.from({ length: 21 }, (_, amount) => ({ amount }))
+  Object.defineProperty(rows, 20, { get() { throw Error('read past the preview') } })
+  render(<AnalysisActivity isActive={false} details={{
+    status: 'success',
+    arguments: { values: [{ key: 'total', label: 'Total' }] },
+    output: { status: 'succeeded', ledger_results: [{ rows }] },
+  }} />)
+  await user.click(screen.getByRole('button', { name: 'Calculated Total' }))
+  const table = within(await screen.findByRole('table', { name: 'Ledger query results' }))
+  expect(table.getAllByRole('row')).toHaveLength(21) // Header and twenty data rows.
+  await waitFor(() => expect(table.getByText('19')).toBeVisible())
+  expect(screen.getByText('Showing first 20 rows')).toBeVisible()
 })
 
 it('keeps concrete recipe titles and does not read ledger rows while collapsed', async () => {

@@ -149,23 +149,22 @@ async def test_invalid_last_row_does_not_publish_partial_batch(runtime, changes)
 
 
 @pytest.mark.parametrize("field", ["idempotency_key", "entry_kind", "fx_rate_source"])
-def test_published_proposal_schema_separates_direct_write_metadata(runtime, field):
+def test_published_proposal_schema_separates_direct_write_metadata(field):
+    from vestry.application.services.ledger_commands.approval_catalog import (
+        resolve_proposal_command,
+    )
     from vestry.application.services.ledger_commands.contracts import TransactionInsert
-    from vestry.orchestrator.tools.vql import make_vql_proposal_tool
     from vestry.presentation.schemas.transactions import TransactionCreateRequest
 
-    tool = make_vql_proposal_tool(
-        CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER, runtime.service
-    )
-    request = {
-        "domain": "transaction",
-        "action": "insert",
-        "parameters": {"rows": [row()]},
-    }
-    validator = Draft202012Validator(tool.input_schema)
-    validator.validate(request)
-    request["parameters"]["rows"][0][field] = "synthetic-value"
-    assert not validator.is_valid(request)
+    schema = resolve_proposal_command("transaction", "insert").describe()["parameters"]
+    validator = Draft202012Validator(schema)
+    example = row()
+    example["transaction_date"] = example.pop("date")
+    example["transaction_type"] = example.pop("type")
+    parameters = {"rows": [example]}
+    validator.validate(parameters)
+    parameters["rows"][0][field] = "synthetic-value"
+    assert not validator.is_valid(parameters)
     for value in (None, "synthetic-value"):
         direct = TransactionInsert.model_validate({"rows": [row(**{field: value})]})
         assert getattr(direct.rows[0], field) == value

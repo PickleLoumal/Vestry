@@ -248,7 +248,7 @@ async def test_noninteractive_command_receives_eof(runtime):
 @pytest.mark.asyncio
 async def test_pty_has_controlling_terminal(runtime):
     result = await runtime.analysis_exec(
-        request("import os; print(os.tcgetpgrp(0) == os.getpgrp())", tty=True)
+        request("import os; print(0 < os.tcgetpgrp(0) == os.getpgrp())", tty=True)
     )
     assert result.status == "succeeded", result.stdout.text
     assert result.stdout.text.strip() == "True"
@@ -456,3 +456,37 @@ async def test_finalize_failure_preserves_actual_exit_code_and_cause(
     assert result.exit_code == 0
     assert "fingerprint failure" in result.error_message
     assert result.stdout.text.strip() == "finished"
+
+
+async def test_stable_execution_receipt_after_restart(runtime):
+    result = await runtime.analysis_exec(
+        request("raise KeyError('fields')", yield_time_ms=1000)
+    )
+    assert result.status == "failed"
+    reopened = AnalysisWorkspaceService(
+        runtime.root, execution_policy=runtime.execution_policy
+    )
+    await runtime.aclose()
+    await reopened.initialize(resolve_native_analysis_sandbox())
+    control = AnalysisWriteRequest(
+        workspace_id=result.workspace_id,
+        session_scope_id=result.workspace_scope.session_scope_id,
+        execution_id=result.execution_id,
+        terminate=True,
+    )
+    try:
+        recovered = await reopened.analysis_write(control)
+        assert (recovered.status, recovered.duration_ms, recovered.exit_code) == (
+            result.status,
+            result.duration_ms,
+            1,
+        )
+        assert not reopened.executions and not recovered.ledger_results
+        from vestry.analysis_runtime.service import AnalysisUnknownExecutionError
+
+        with pytest.raises(AnalysisUnknownExecutionError):
+            await reopened.analysis_write(
+                control.model_copy(update={"session_scope_id": "another"})
+            )
+    finally:
+        await reopened.aclose()

@@ -36,6 +36,7 @@ from vestry.orchestrator.tool_runtime_state import (
     ToolRuntimeState,
 )
 from vestry.orchestrator.tool_search import build_tool_search_handler
+from vestry.orchestrator.tools.spec import _tool_search_def
 
 
 async def _handler(arguments: dict[str, object]) -> dict[str, object]:
@@ -241,7 +242,8 @@ def test_discovered_tool_resolves_to_granted_target_and_validates_target_schema(
     assert resolved.tool_def.tool_ref == target.tool_ref
 
 
-def test_discovered_tool_bare_name_still_requires_discovery_grant() -> None:
+@pytest.mark.parametrize("can_search", [False, True])
+def test_undiscovered_tool_recovery_uses_the_advertised_capabilities(can_search):
     target = ToolDef(
         name="market_fx_rates",
         input_schema={
@@ -259,17 +261,20 @@ def test_discovered_tool_bare_name_still_requires_discovery_grant() -> None:
         ),
     )
 
+    tools = (target, _tool_search_def(handler=_handler)) if can_search else (target,)
     with pytest.raises(ToolInvocationResolutionError) as raised:
         resolve_effective_tool_call(
             call_id="call-undiscovered",
             wire_tool_name="market_fx_rates",
             wire_arguments={"base_currency": "HKD"},
-            registry=ToolRegistry(tool_defs=(target,)),
+            registry=ToolRegistry(tool_defs=tools),
             runtime_state=ToolRuntimeState(),
             provider="glm",
         )
 
-    assert raised.value.code == "search_required"
+    assert raised.value.code == (
+        "search_required" if can_search else "capability_not_admitted"
+    )
     assert raised.value.details["tool_ref"] == "market_fx_rates@1"
 
 
@@ -377,7 +382,7 @@ def test_schema_validation_failure_does_not_echo_unrecoverable_model_arguments(
         )
 
     error = raised.value
-    output = error.to_output()
+    output = error.outcome(target.name).public_payload()
     assert error.code == "schema_validation_failed"
     assert error.details == {
         "tool_ref": "structured_report@5",
@@ -444,6 +449,9 @@ def test_union_schema_failure_reports_the_actionable_field(
     error = raised.value
     assert error.code == "schema_validation_failed"
     assert expected_reason in str(error)
+    if arguments["action"] == "unsupported":
+        assert "validation_issues" not in error.details
+        assert error.details["validation_path"] == "$.action"
 
 
 def test_schema_directed_normalization_recurses_without_scalar_coercion() -> None:
@@ -696,7 +704,6 @@ def test_discovered_tool_chat_discovery_grant_preserves_tool_owned_enablement() 
 def test_model_loop_mints_discovery_grants_only_from_tool_search() -> None:
     from vestry.orchestrator.tool_outcome import ToolOutcome
     from vestry.orchestrator.tool_scheduler import BufferedToolCall
-    from vestry.orchestrator.tools.spec import _tool_search_def
     from vestry.runtime.loop.model_loop import ModelToolLoop
 
     target = ToolDef(
@@ -865,7 +872,6 @@ async def test_search_loads_native_schema_once_and_retains_it_after_execution(
     execution_count: int,
 ) -> None:
     from vestry.orchestrator.tool_search import build_tool_search_handler
-    from vestry.orchestrator.tools.spec import _tool_search_def
     from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeToolEnd
 
     executions: list[dict[str, object]] = []
@@ -976,7 +982,6 @@ async def test_search_loads_native_schema_once_and_retains_it_after_execution(
 
 
 async def test_repeated_tool_searches_follow_codex_and_execute_normally() -> None:
-    from vestry.orchestrator.tools.spec import _tool_search_def
     from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeToolEnd
 
     targets = tuple(
@@ -1156,14 +1161,15 @@ def test_incompatible_grant_requires_a_fresh_search() -> None:
         )
     )
 
-    reconcile_discovery_grants(runtime_state=state, registry=ToolRegistry((target,)))
+    registry = ToolRegistry((target, _tool_search_def(handler=_handler)))
+    reconcile_discovery_grants(runtime_state=state, registry=registry)
 
     with pytest.raises(ToolInvocationResolutionError) as raised:
         resolve_effective_tool_call(
             call_id="call-stale",
             wire_tool_name=target.name,
             wire_arguments={},
-            registry=ToolRegistry((target,)),
+            registry=registry,
             runtime_state=state,
             provider="glm",
         )
@@ -1205,3 +1211,60 @@ async def test_search_pages_complete_schemas_and_resolves_known_query_names(
     assert known["confidence"] == "exact"
     assert known["next_offset"] is None
     assert len(known["results"]) == 1
+
+
+def test_false_schema_alternative_still_returns_a_repairable_input_error():
+    from vestry.orchestrator.tool_invocation import validate_tool_arguments
+
+    target = ToolDef(
+        name="lookup",
+        handler=_handler,
+        input_schema={
+            "type": "object",
+            "properties": {"n": {"anyOf": [False, {"type": "integer"}]}},
+        },
+    )
+    with pytest.raises(ToolInvocationResolutionError) as failure:
+        validate_tool_arguments(target, {"n": "private"})
+    assert failure.value.details["validation_path"] == "$.n"
+    assert failure.value.outcome("lookup").response_action.value == "repair_call"
+    assert "private" not in str(failure.value)
+
+
+def test_one_repair_describes_all_missing_and_unknown_fields():
+    from vestry.orchestrator.tool_invocation import validate_tool_arguments
+
+    target = ToolDef(
+        name="lookup",
+        handler=_handler,
+        input_schema={
+            "type": "object",
+            "properties": {"a": {"type": "string"}, "b": {"type": "string"}},
+            "required": ["a", "b"],
+            "additionalProperties": False,
+        },
+    )
+    with pytest.raises(ToolInvocationResolutionError) as exc:
+        validate_tool_arguments(target, {"c": "secret", "d": "private"})
+    issues = exc.value.details["validation_issues"]
+    assert {i["path"] for i in issues} == {"$.a", "$.b", "$.c", "$.d"}
+    assert len(issues) == 4
+    assert "secret" not in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    ("code", "action"),
+    [
+        ("capability_not_ready", "continue_without_result"),
+        ("provider_incompatible", "continue_without_result"),
+        ("capability_not_admitted", "continue_without_result"),
+        ("search_required", "discover"),
+        ("unknown_tool", "continue_without_result"),
+        ("schema_validation_failed", "repair_call"),
+    ],
+)
+def test_resolution_recovery_preserves_execution_boundary(code, action):
+    outcome = ToolInvocationResolutionError(code, "Unavailable").outcome("lookup")
+    assert outcome.public_payload()["response_action"] == action
+    assert outcome.execution_state.value == "not_started"
+    assert outcome.side_effect_state.value == "none"

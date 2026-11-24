@@ -57,7 +57,21 @@ def test_all_native_contract_components_are_resolvable(catalog):
             assert reference.removeprefix("#/$defs/") in document["$defs"]
 
 
-def test_proposal_schema_resolves_write_and_parameter_definitions_at_root(catalog):
+def test_catalog_advertises_unique_source_paths_and_selectable_grain(catalog):
+    relations, commands = catalog
+    for shape in (
+        *relations,
+        *commands,
+        *(s for c in commands for s in c.results.values()),
+    ):
+        paths = [shape.column_paths.get(name, name) for name in shape.columns]
+        assert len(paths) == len(set(paths)), shape.meaning
+        assert set(shape.grain) | set(shape.default_columns) <= shape.columns.keys(), (
+            shape.meaning
+        )
+
+
+def test_proposal_schema_exposes_only_envelope_and_command_selectors(catalog):
     _, commands = catalog
     document = command_schema(commands)
     Draft202012Validator.check_schema(document)
@@ -65,7 +79,8 @@ def test_proposal_schema_resolves_write_and_parameter_definitions_at_root(catalo
         target = document
         for component in reference.removeprefix("#/").split("/"):
             target = target[component.replace("~1", "/").replace("~0", "~")]
-    assert "Identifier" in document["$defs"]
+    assert set(document["$defs"]) == {"Identifier", "SourceAddress"}
+    assert set(document["properties"]["domain"]["enum"]) == {c.domain for c in commands}
     assert "SourceAddress" in document["$defs"]
 
 
@@ -76,10 +91,10 @@ def test_shared_proposal_envelope_keeps_command_specific_validation():
 
     validator = Draft202012Validator(command_schema(PROPOSAL_COMMANDS))
     row = {
-        "type": "expense",
+        "transaction_type": "expense",
         "amount": "10.00",
         "description": "Fixture",
-        "date": "2026-11-17",
+        "transaction_date": "2026-11-17",
         "source_account_id": "fixture-account",
     }
     command = {
@@ -90,13 +105,24 @@ def test_shared_proposal_envelope_keeps_command_specific_validation():
     }
     validator.validate(command)
     for invalid in (
-        {**command, "domain": "subscription"},
+        {**command, "domain": "unknown"},
         {**command, "unknown": True},
         {key: value for key, value in command.items() if key != "parameters"},
         {**command, "bindings": {"/rows/0/amount": 10}},
-        {**command, "parameters": {"rows": [{**row, "idempotency_key": "external"}]}},
     ):
         assert not validator.is_valid(invalid), invalid
+
+    from vestry.application.services.ledger_commands.service import LedgerCommandService
+    from vestry.vql.contracts import CommandInputError, Write
+
+    service = LedgerCommandService(None)
+    service.bind(Write.model_validate(command | {"bindings": {}}))
+    for invalid in (
+        {**command, "domain": "missing"},
+        {**command, "parameters": {"rows": [{**row, "unknown": True}]}},
+    ):
+        with pytest.raises((ValidationError, CommandInputError)):
+            service.bind(Write.model_validate(invalid | {"bindings": {}}))
 
 
 def test_standard_json_schema_decodes_query_without_external_discovery():
@@ -155,7 +181,7 @@ def test_regenerated_contracts_import_the_public_source_reference(tmp_path):
     from scripts.generate_vql_client import generate
 
     generate(tmp_path)
-    for filename in ("program.py", "write.py"):
+    for filename in ("program.py", "commands.py"):
         source = tmp_path / filename
         namespace = {"__package__": ledger_client.__name__}
         exec(compile(source.read_text(), str(source), "exec"), namespace)
@@ -357,7 +383,8 @@ async def test_transaction_relation_declares_two_time_axes_and_no_page_protocol(
     assert relation.columns["amount"]["currency_field"] == "currency"
     assert relation.columns["recorded_at"]["temporal_basis"] == "journal_recorded_time"
     assert (
-        relation.columns["account_name"]["temporal_basis"] == "current_entity_registry"
+        relation.columns["source_account"]["temporal_basis"]
+        == "current_entity_registry"
     )
     service = DomainQueryEngine(relations, session_scope=relational_session)
     with patch.object(LedgerTransactionRepository, "resolved_ledger_id") as read:
@@ -406,6 +433,14 @@ def test_compact_schema_preserves_business_title_values_and_validation():
 def test_sdk_exposes_its_installed_plan_and_result_types_on_demand():
     from inspect import getsource
 
+    from vestry.vql.sdk.ledger_client import commands
+
+    assert callable(ledger_client.write)
+    assert commands.Write is ledger_client.Write
+    assert (
+        signature(ledger_client.write).parameters["command"].annotation
+        is commands.WriteRequest
+    )
     assert "where:" in getsource(ledger_client.View)
     assert "queries:" in getsource(ledger_client.Program)
     assert (

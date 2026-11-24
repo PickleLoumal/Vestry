@@ -63,9 +63,9 @@ async def test_committed_write_uses_same_result_and_evidence_as_query():
                     "journal_entry_id": "journal",
                     "amount": "100",
                     "currency": "HKD",
-                    "date": "2026-10-14",
+                    "transaction_date": "2026-10-14",
                     "description": "Dinner",
-                    "category_name": "Dining",
+                    "category": "Dining",
                 }
             ],
             "query_scope": {"ledger_id": "L1", "as_of": "2026-10-14"},
@@ -391,7 +391,18 @@ async def test_proposal_and_direct_write_resolve_the_same_native_operands(monkey
         validate_tool_arguments(tool, arguments), runtime.context
     )
     proposal = prepared.handler_arguments["parameters"]
-    assert proposal.rows == direct.rows
+    # The direct row also has execution-only fields. Compare every shared field.
+    (proposal_row,) = proposal.rows
+    (direct_row,) = direct.rows
+    assert proposal_row.model_dump() == direct_row.model_dump(
+        include=set(type(proposal_row).model_fields)
+    )
+    assert all(
+        value is None
+        for value in direct_row.model_dump(
+            exclude=set(type(proposal_row).model_fields)
+        ).values()
+    )
     assert str(proposal.rows[0].amount) == "1"
     assert proposal.rows[0].source_account_id == "t0"
     assert arguments == original == prepared.snapshot_arguments

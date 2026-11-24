@@ -169,7 +169,7 @@ async def test_posted_source_join_group_and_projection_use_one_sql_with_full_pro
                         "name": "joined",
                         "left": "tx",
                         "right": "categories",
-                        "on": {"category_id": "id"},
+                        "on": {"category_id": "category_id"},
                         "cardinality": "many_to_one",
                     }
                 ],
@@ -200,7 +200,7 @@ async def test_posted_source_join_group_and_projection_use_one_sql_with_full_pro
                         "columns": [
                             "left.transaction_id",
                             "left.description",
-                            "left.account_name",
+                            "left.source_account",
                             "left.amount",
                             "left.category",
                         ],
@@ -403,3 +403,148 @@ async def test_posted_contract_links_and_all_fields_replay_without_label_rewrite
             set(row) == set(view["columns"]) for row in rows[view["name"]]["rows"]
         )
     replay(bundle)
+
+
+async def test_sample_bounds_valuation_and_proofs_without_truncating_shared_input(
+    card_case, monkeypatch
+):
+    from sqlalchemy import func, select
+
+    from vestry.ledger.db import session_scope
+    from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
+    from vestry.query_session import QuerySession, query_session_scope
+
+    await write(card_case, [payload(card_case, i) for i in range(7)])
+    engine = build_domain_engine(card_case["transactions"]._market_data_provider)
+    original = LedgerAnalyticsRepository.reporting_rates
+    priced = []
+
+    async def measure(self, statement, **kwargs):
+        async with session_scope() as db:
+            priced.append(
+                await db.scalar(select(func.count()).select_from(statement.subquery()))
+            )
+        return await original(self, statement, **kwargs)
+
+    monkeypatch.setattr(LedgerAnalyticsRepository, "reporting_rates", measure)
+    raw = {"queries": [{"name": "tx", "domain": "transaction"}]}
+    sample = {
+        "name": "example",
+        "source": "tx",
+        "limit": 2,
+        "columns": ["transaction_id", "reporting_amount.amount"],
+    }
+    with query_session_scope(QuerySession(), "sample-test-ledger"):
+        bounded = await engine.execute(
+            {**raw, "views": [sample], "outputs": ["example"]}
+        )
+        assert len(bounded["sources"][0]["data"]["items"]) == 2
+        replay(bounded)
+        assert priced == [2]
+        mixed = await engine.execute(
+            {
+                **raw,
+                "views": [
+                    sample,
+                    {
+                        "name": "counted",
+                        "source": "tx",
+                        "aggregates": [{"name": "n", "op": "count"}],
+                    },
+                ],
+                "outputs": ["example", "counted"],
+            }
+        )
+        assert len(mixed["items"]["example"]["rows"]) == 2
+        assert int(scalar_datasets(mixed)["counted"]["rows"][0]["n"]) == 7
+        assert priced == [2, 7]
+        replay(mixed)
+
+    # Two names can select different physical reads of a single ledger.
+    # The full count does not require a reporting-currency valuation.
+    priced.clear()
+    aliased = await engine.execute(
+        {
+            "queries": [*raw["queries"], {"name": "all_tx", "domain": "transaction"}],
+            "views": [
+                sample,
+                {
+                    "name": "counted",
+                    "source": "all_tx",
+                    "aggregates": [{"name": "n", "op": "count"}],
+                },
+            ],
+            "outputs": ["example", "counted"],
+        }
+    )
+    assert len(aliased["items"]["example"]["rows"]) == 2
+    assert int(scalar_datasets(aliased)["counted"]["rows"][0]["n"]) == 7
+    assert priced == [2]
+    replay(aliased)
+
+
+@pytest.mark.parametrize("effect", ["read", "external"])
+async def test_limited_aliases_keep_distinct_predicates_before_sampling(
+    card_case, effect
+):
+    from dataclasses import replace
+
+    from vestry.vql.catalog import Catalog
+
+    await write(card_case, [payload(card_case, i) for i in range(4)])
+    engine = build_domain_engine(card_case["transactions"]._market_data_provider)
+    # Exercise both capture lifetimes against the same local relation.
+    engine.catalog = Catalog(
+        [replace(engine.catalog.resolve("transaction"), effect=effect)]
+    )
+    result = await engine.execute(
+        {
+            "queries": [{"name": name, "domain": "transaction"} for name in ("a", "b")],
+            "views": [
+                {
+                    "name": name,
+                    "source": source,
+                    "columns": ["description"],
+                    "limit": 1,
+                    "where": [
+                        {"field": "description", "op": "contains", "value": pattern}
+                    ],
+                }
+                for name, source, pattern in (
+                    ("first", "a", "Source row"),
+                    ("fourth", "b", "row 3"),
+                )
+            ],
+            "outputs": ["first", "fourth"],
+        }
+    )
+    data = scalar_datasets(result)
+    assert len(data["first"]["rows"]) == 1
+    assert data["fourth"]["rows"] == [{"description": "Source row 3"}]
+    replay(result)
+
+
+async def test_income_history_filters_before_applying_the_row_limit(card_case):
+    from vestry.ledger.repositories.transaction import LedgerTransactionRepository
+
+    await write(
+        card_case,
+        [
+            payload(
+                card_case,
+                0,
+                type="income",
+                date="2026-09-21",
+                description="Cash received",
+            ),
+            payload(card_case, 1, date="2026-09-22", description="Later expense"),
+        ],
+    )
+    repo = LedgerTransactionRepository(
+        ledger_id=str(card_case["ledger"]),
+        market_data_provider=card_case["transactions"]._market_data_provider,
+    )
+    rows = await repo.get_all(
+        as_of=TODAY, transaction_type="income", limit=1, max_pages=1
+    )
+    assert [row.description for row in rows] == ["Cash received"]

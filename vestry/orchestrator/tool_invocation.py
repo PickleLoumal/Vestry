@@ -11,6 +11,13 @@ from jsonschema.exceptions import ValidationError as JsonSchemaValidationError
 from pydantic import ValidationError as PydanticValidationError
 
 from vestry.orchestrator.tool_contract import ToolDef, render_json_path
+from vestry.orchestrator.tool_outcome import (
+    ToolHandlerExecutionState,
+    ToolOutcome,
+    ToolOutcomeKind,
+    ToolResponseAction,
+    ToolSideEffectState,
+)
 from vestry.orchestrator.tool_pool import (
     ToolExecutionSnapshot,
     ToolRegistry,
@@ -80,124 +87,33 @@ def _normalize_schema_encoded_structures(
     return value
 
 
-def _schema_error_location(error: JsonSchemaValidationError) -> tuple[Any, ...]:
-    """Locate the authored field owned by a JSON Schema validation failure."""
-
-    location = list(error.absolute_path)
+def _schema_error_locations(error: JsonSchemaValidationError) -> list[tuple[Any, ...]]:
+    """Locate authored keys, including every missing or undeclared property."""
+    location = tuple(error.absolute_path)
     if error.validator == "required" and isinstance(error.instance, Mapping):
-        required = error.validator_value
-        if isinstance(required, list):
-            missing = [str(field) for field in required if field not in error.instance]
-            if missing:
-                location.append(missing[0])
-    elif error.validator == "additionalProperties" and isinstance(
+        return [
+            (*location, key)
+            for key in error.validator_value
+            if key not in error.instance
+        ]
+    if error.validator == "additionalProperties" and isinstance(
         error.instance, Mapping
     ):
-        properties = error.schema.get("properties")
-        declared = set(properties) if isinstance(properties, Mapping) else set()
-        pattern_properties = error.schema.get("patternProperties")
-        patterns = (
-            tuple(str(pattern) for pattern in pattern_properties)
-            if isinstance(pattern_properties, Mapping)
-            else ()
-        )
-        undeclared = sorted(
-            str(field)
-            for field in error.instance
-            if field not in declared
-            and not any(re.search(pattern, str(field)) for pattern in patterns)
-        )
-        if undeclared:
-            location.append(undeclared[0])
-    return tuple(location)
+        declared = error.schema.get("properties", {})
+        patterns = error.schema.get("patternProperties", {})
+        extras = [
+            (*location, key)
+            for key in sorted(error.instance)
+            if key not in declared and not any(re.search(p, key) for p in patterns)
+        ]
+        return extras or [location]
+    return [location]
 
 
-def _schema_error_path(error: JsonSchemaValidationError) -> str:
-    """Return the exact value-free JSON path for a provider argument error."""
-
-    return render_json_path(_schema_error_location(error))
-
-
-def _matching_discriminated_union_errors(
-    error: JsonSchemaValidationError,
-) -> list[JsonSchemaValidationError] | None:
-    if error.validator not in {"anyOf", "oneOf"} or not isinstance(
-        error.instance, Mapping
-    ):
-        return None
-    branches = error.validator_value
-    discriminants = {
-        name
-        for branch in branches
-        for name, schema in branch.get("properties", {}).items()
-        if isinstance(schema, Mapping) and ("const" in schema or "enum" in schema)
-    }
-    if not discriminants:
-        return None
-
-    def matches(branch: Mapping[str, Any]) -> bool:
-        properties = branch.get("properties", {})
-        return all(
-            Draft202012Validator(properties[name]).is_valid(error.instance[name])
-            if name in error.instance
-            else name not in branch.get("required", ())
-            for name in discriminants
-            if name in properties
-        )
-
-    selected = {index for index, branch in enumerate(branches) if matches(branch)}
-    if not selected:
-        return None
-    return [
-        child
-        for child in error.context
-        if child.relative_schema_path and child.relative_schema_path[0] in selected
-    ]
-
-
-def _most_actionable_schema_error(
-    errors: list[JsonSchemaValidationError],
-) -> JsonSchemaValidationError:
-    """Select the authored branch and report its concrete field constraint."""
-    leaves: list[JsonSchemaValidationError] = []
-
-    def collect(candidate: JsonSchemaValidationError) -> None:
-        if candidate.context:
-            matching = _matching_discriminated_union_errors(candidate)
-            for child in candidate.context if matching is None else matching:
-                collect(child)
-        else:
-            leaves.append(candidate)
-
-    for error in errors:
-        collect(error)
-    return (
-        min(
-            leaves,
-            key=lambda candidate: (
-                # A nullable branch's type failure does not explain what is wrong
-                # with a value that matched the other branch's type.
-                candidate.validator == "type",
-                {"additionalProperties": 0, "enum": 0, "const": 0, "required": 1}.get(
-                    str(candidate.validator), 2
-                ),
-                -len(candidate.absolute_path),
-                len(candidate.absolute_schema_path),
-            ),
-        )
-        if leaves
-        else errors[0]
-    )
-
-
-def _schema_error_summary(
-    *,
-    tool_ref: str,
-    error: JsonSchemaValidationError,
-) -> str:
+def _schema_issue(error: JsonSchemaValidationError, location) -> dict[str, str]:
     """Describe a schema mismatch without echoing model-authored values."""
 
-    path = _schema_error_path(error)
+    path = render_json_path(location)
     validator = str(error.validator or "schema")
     if validator == "type":
         expected = error.validator_value
@@ -207,22 +123,7 @@ def _schema_error_summary(
             expected_text = str(expected)
         reason = f"expected type {expected_text}"
     elif validator == "required":
-        required = error.validator_value
-        instance = error.instance
-        missing = (
-            [
-                str(field)
-                for field in required
-                if isinstance(instance, Mapping) and field not in instance
-            ]
-            if isinstance(required, list)
-            else []
-        )
-        reason = (
-            f"missing required field {missing[0]!r}"
-            if missing
-            else "a required field is missing"
-        )
+        reason = f"missing required field {location[-1]!r}"
     elif validator == "additionalProperties":
         owner = render_json_path(tuple(error.absolute_path))
         fields = json.dumps(
@@ -237,10 +138,108 @@ def _schema_error_summary(
         reason = "expected " + json.dumps(error.validator_value, ensure_ascii=False)
     else:
         reason = f"violates the declared {validator!r} constraint"
-    return (
-        f"Arguments for {tool_ref} do not satisfy the declared schema at "
-        f"{path}: {reason}. Revise that field and retry."
-    )
+    return {"path": path, "code": str(validator or "schema"), "message": reason}
+
+
+def _union_issues(error: JsonSchemaValidationError):
+    """Use the validator's actual branch failures, without validating inputs twice."""
+    branches = {}
+    for child in error.context:
+        # A literal false schema admits no inputs and has no keyword path.
+        if child.relative_schema_path:
+            branches.setdefault(child.relative_schema_path[0], []).append(child)
+
+    # Ignore alternative JSON types if at least one branch accepted the type.
+    compatible = [
+        children
+        for children in branches.values()
+        if not any(c.validator == "type" and not c.relative_path for c in children)
+    ]
+    if len(compatible) > 1:
+        mismatches = [
+            {
+                tuple(c.absolute_path): c
+                for c in children
+                if c.validator in ("const", "enum") and len(c.relative_path) == 1
+            }
+            for children in compatible
+        ]
+        matching = [
+            children
+            for children, tags in zip(compatible, mismatches, strict=True)
+            if not tags
+        ]
+        if matching:
+            compatible = matching
+        else:
+            issues = []
+            for path in sorted(
+                set.intersection(*(set(tags) for tags in mismatches)),
+                key=render_json_path,
+            ):
+                allowed = []
+                for tags in mismatches:
+                    constraint = tags[path]
+                    values = constraint.validator_value
+                    for value in (
+                        [values] if constraint.validator == "const" else values
+                    ):
+                        if value not in allowed:
+                            allowed.append(value)
+                issues.append(
+                    {
+                        "path": render_json_path(path),
+                        "code": "enum",
+                        "message": "expected one of "
+                        + json.dumps(allowed, ensure_ascii=False),
+                    }
+                )
+            if issues:
+                return issues
+    alternatives = [_schema_issues(children) for children in compatible]
+    if len(alternatives) == 1:
+        return alternatives[0]
+    if alternatives:
+        # Only report repairs required by every remaining alternative.
+        shared = []
+        for issue in alternatives[0]:
+            if all(issue in alternative for alternative in alternatives[1:]):
+                shared.append(issue)
+            elif issue["code"] == "additionalProperties" and all(
+                any(
+                    i["path"] == issue["path"] and i["code"] == issue["code"]
+                    for i in alt
+                )
+                for alt in alternatives[1:]
+            ):
+                shared.append(
+                    {
+                        **issue,
+                        "message": "field is not declared by any matching alternative",
+                    }
+                )
+        if shared:
+            return shared
+    return [_schema_issue(error, tuple(error.absolute_path))]
+
+
+def _schema_issues(errors):
+    seen_constraints = set()
+    issues = []
+    for error in errors:
+        # jsonschema emits one "required" error per missing sibling, owned
+        # by the same keyword. Expand that keyword once per object.
+        key = (tuple(error.absolute_path), tuple(error.absolute_schema_path))
+        if key in seen_constraints:
+            continue
+        seen_constraints.add(key)
+        if error.context and error.validator in ("anyOf", "oneOf"):
+            issues.extend(_union_issues(error))
+            continue
+        issues.extend(
+            _schema_issue(error, loc) for loc in _schema_error_locations(error)
+        )
+    return issues
 
 
 class ToolInvocationResolutionError(ValueError):
@@ -251,15 +250,61 @@ class ToolInvocationResolutionError(ValueError):
         self.code = code
         self.details = details or {}
 
-    def to_output(self) -> dict[str, Any]:
-        return {
-            "error": True,
-            "retryable": True,
-            "kind": "tool_invocation_resolution_error",
-            "code": self.code,
-            "summary": str(self),
-            **self.details,
-        }
+    @classmethod
+    def invalid_schema(cls, tool_ref, issues):
+        issues = list(
+            {(i["path"], i["code"], i["message"]): i for i in issues}.values()
+        )
+        first = issues[0]
+        summary = "; ".join(f"{i['path']}: {i['message']}" for i in issues)
+        return cls(
+            "schema_validation_failed",
+            f"Arguments for {tool_ref} do not satisfy the declared schema "
+            f"at {summary}. "
+            + (
+                "Revise that field and retry."
+                if len(issues) == 1
+                else "Revise these fields and retry."
+            ),
+            details={
+                "tool_ref": tool_ref,
+                "validation_path": first["path"],
+                "validation_keyword": first["code"],
+                **({"validation_issues": issues} if len(issues) > 1 else {}),
+            },
+        )
+
+    def outcome(self, tool_name: str) -> ToolOutcome:
+        if self.code in {
+            "unknown_tool",
+            "search_required",
+            "capability_not_ready",
+            "provider_incompatible",
+            "capability_not_admitted",
+        }:
+            discover = self.code == "search_required"
+            return ToolOutcome(
+                tool_name=tool_name,
+                kind=ToolOutcomeKind.BLOCKED,
+                execution_state=ToolHandlerExecutionState.NOT_STARTED,
+                side_effect_state=ToolSideEffectState.NONE,
+                response_action=(
+                    ToolResponseAction.DISCOVER
+                    if discover
+                    else ToolResponseAction.CONTINUE_WITHOUT_RESULT
+                ),
+                error_code=self.code,
+                summary=str(self),
+                details=self.details,
+            )
+        return ToolOutcome.input_rejected(
+            tool_name=tool_name,
+            summary=str(self),
+            details={
+                "retryable": True,
+                "recovery": {"code": self.code, **self.details},
+            },
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -292,50 +337,31 @@ def validate_tool_arguments(
         try:
             normalized = validator(normalized)
         except PydanticValidationError as exc:
-            error = exc.errors(
-                include_url=False, include_input=False, include_context=False
-            )[0]
-            path = render_json_path(error["loc"])
-            keyword = error["type"]
-            # A custom validator's message can interpolate private arguments.
-            # Expose the field and constraint, never the authored input or ctx.
-            reason = (
-                "expected a date-time with an explicit timezone: use Z for UTC "
-                "or an offset such as +08:00, for example "
-                "2026-01-01T00:00:00+08:00. Preserve the intended timezone; "
-                "do not assume UTC for a local date-time"
-                if keyword == "timezone_aware"
-                else f"violates the declared {keyword!r} constraint"
-            )
-            raise ToolInvocationResolutionError(
-                "schema_validation_failed",
-                f"Arguments for {tool_def.tool_ref} do not satisfy the declared "
-                f"schema at {path}: {reason}. "
-                "Revise that field and retry.",
-                details={
-                    "tool_ref": tool_def.tool_ref,
-                    "validation_path": path,
-                    "validation_keyword": keyword,
-                },
+            issues = [
+                {
+                    "path": render_json_path(error["loc"]),
+                    "code": error["type"],
+                    "message": (
+                        "expected a date-time with an explicit timezone: use Z for UTC "
+                        "or an offset such as +08:00, for example "
+                        "2026-01-01T00:00:00+08:00. Preserve the intended timezone; "
+                        "do not assume UTC for a local date-time"
+                        if error["type"] == "timezone_aware"
+                        else f"violates the declared {error['type']!r} constraint"
+                    ),
+                }
+                for error in exc.errors(
+                    include_url=False, include_input=False, include_context=False
+                )
+            ]
+            raise ToolInvocationResolutionError.invalid_schema(
+                tool_def.tool_ref, issues
             ) from None
     else:
-        errors = sorted(
-            Draft202012Validator(schema).iter_errors(normalized),
-            key=lambda item: list(item.path),
-        )
-        if errors:
-            first_error = _most_actionable_schema_error(errors)
-            raise ToolInvocationResolutionError(
-                "schema_validation_failed",
-                _schema_error_summary(
-                    tool_ref=tool_def.tool_ref,
-                    error=first_error,
-                ),
-                details={
-                    "tool_ref": tool_def.tool_ref,
-                    "validation_path": _schema_error_path(first_error),
-                    "validation_keyword": str(first_error.validator or "schema"),
-                },
+        issues = _schema_issues(Draft202012Validator(schema).iter_errors(normalized))
+        if issues:
+            raise ToolInvocationResolutionError.invalid_schema(
+                tool_def.tool_ref, issues
             )
     if not isinstance(normalized, dict):
         raise ToolInvocationResolutionError(
@@ -381,6 +407,33 @@ def validated_discovery_grant(
     )
 
 
+def record_search_result(
+    output: object,
+    *,
+    registry: ToolRegistry,
+    runtime_state: ToolRuntimeState,
+    provider_turn: int,
+) -> None:
+    """Activate the same contracts on live completion and durable replay."""
+    if (
+        not isinstance(output, dict)
+        or output.get("catalog_revision") != registry.discovery_catalog_revision
+    ):
+        return
+    grants = output.get("discovery_grants")
+    if not isinstance(grants, list):
+        return
+    for raw in grants:
+        if isinstance(raw, Mapping):
+            grant = validated_discovery_grant(
+                raw_grant=raw,
+                registry=registry,
+                discovered_at_turn=provider_turn,
+            )
+            if grant is not None:
+                runtime_state.grant_capability(grant)
+
+
 def reconcile_discovery_grants(
     *,
     runtime_state: ToolRuntimeState,
@@ -408,6 +461,7 @@ def resolve_effective_tool_call(
     wire_arguments: dict[str, Any],
     snapshot: ToolExecutionSnapshot,
     runtime_state: ToolRuntimeState,
+    advertised_names: frozenset[str] | None = None,
 ) -> EffectiveToolCall:
     registry = snapshot.registry
     resolved_request = snapshot.request
@@ -415,27 +469,10 @@ def resolve_effective_tool_call(
     tool_def = registry.get(wire_tool_name)
     if tool_def is None:
         raise ToolInvocationResolutionError(
-            "unknown_tool", f"Unknown tool {wire_tool_name!r}."
+            "unknown_tool", f"Unknown tool {wire_tool_name!r}. Use an advertised tool."
         )
     tool_ref = tool_def.tool_ref
     arguments = wire_arguments
-    if tool_def.catalog.exposure == "searchable":
-        grant = runtime_state.capability_grant(tool_ref)
-        if grant is None:
-            raise ToolInvocationResolutionError(
-                "search_required",
-                f"Discover {tool_def.name!r} with tool_search before calling it.",
-                details={"tool_ref": tool_ref},
-            )
-        exposed_refs = runtime_state.provider_exposed_tool_refs
-        if exposed_refs is not None and tool_ref not in exposed_refs:
-            raise ToolInvocationResolutionError(
-                "search_required",
-                f"Reactivate {tool_def.name!r} with tool_search before calling it.",
-                details={"tool_ref": tool_ref},
-            )
-        provenance = grant.to_dict()
-
     if tool_def.catalog.readiness != "ready":
         raise ToolInvocationResolutionError(
             "capability_not_ready",
@@ -448,33 +485,22 @@ def resolve_effective_tool_call(
                 "readiness": tool_def.catalog.readiness,
             },
         )
-    if not tool_def.supports_provider(resolved_request.provider):
-        raise ToolInvocationResolutionError(
-            "provider_incompatible",
-            (
-                f"Capability {tool_def.tool_ref!r} is not compatible with "
-                f"provider {resolved_request.provider!r}."
-            ),
-            details={
-                "tool_ref": tool_def.tool_ref,
-                "provider": resolved_request.provider,
-            },
-        )
-    admitted = is_tool_admitted(tool_def, resolved_request)
-    if (
-        not admitted
-        and provenance is not None
-        and resolved_request.mode == "chat"
-        and resolved_request.automation_id is None
+    if not is_tool_admitted(
+        tool_def,
+        resolved_request,
+        ignore_enabled_name_allowlist=(
+            tool_def.catalog.exposure == "searchable"
+            and resolved_request.mode == "chat"
+            and resolved_request.automation_id is None
+        ),
     ):
-        # Discovered Chat tools share the same admission checks as direct tools;
-        # discovery expands only the initial model-facing name selection.
-        admitted = is_tool_admitted(
-            tool_def,
-            resolved_request,
-            ignore_enabled_name_allowlist=True,
-        )
-    if not admitted:
+        if not tool_def.supports_provider(resolved_request.provider):
+            raise ToolInvocationResolutionError(
+                "provider_incompatible",
+                f"Capability {tool_ref!r} is not compatible with "
+                f"provider {resolved_request.provider!r}.",
+                details={"tool_ref": tool_ref, "provider": resolved_request.provider},
+            )
         raise ToolInvocationResolutionError(
             "capability_not_admitted",
             (
@@ -483,6 +509,27 @@ def resolve_effective_tool_call(
             ),
             details={"tool_ref": tool_def.tool_ref},
         )
+    if tool_def.catalog.exposure == "searchable":
+        if advertised_names is None:
+            advertised_names = snapshot.prepared_provider_tools(
+                runtime_state.discovered_capabilities
+            ).function_names
+        grant = runtime_state.capability_grant(tool_ref)
+        if tool_def.name not in advertised_names:
+            if "tool_search" not in advertised_names:
+                raise ToolInvocationResolutionError(
+                    "capability_not_admitted",
+                    f"{tool_def.name!r} is unavailable in this turn. "
+                    "Use an advertised tool.",
+                    details={"tool_ref": tool_ref},
+                )
+            action = "Reactivate" if grant else "Discover"
+            raise ToolInvocationResolutionError(
+                "search_required",
+                f"{action} {tool_def.name!r} with tool_search before calling it.",
+                details={"tool_ref": tool_ref},
+            )
+        provenance = grant.to_dict() if grant else None
     arguments = validate_tool_arguments(tool_def, arguments)
     return EffectiveToolCall(
         call_id=call_id,

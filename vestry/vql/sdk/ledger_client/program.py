@@ -82,6 +82,10 @@ Quantity unit: a three-uppercase-letter currency code, or percent, percentage_po
 
 
 class Query(TypedDict):
+    """
+    Bind a data source. Use a View over its name to select, filter and order.
+    """
+
     name: Identifier
     domain: Literal[
         "transaction",
@@ -96,6 +100,10 @@ class Query(TypedDict):
         "ledger",
     ]
     view: NotRequired[str]
+    all_rows: NotRequired[bool]
+    """
+    Publish this entire detail source as an output. For a sample, use a limited View.
+    """
     parameters: NotRequired[dict[str, Any]]
     """
     Operation arguments declared by describe(domain, view)['relations'][domain + '.' + view]['parameters']. Row filters, including date ranges, belong in View.where over the returned columns.

@@ -207,7 +207,12 @@ def make_gmail_tools(workspace) -> tuple[ToolDef, ...]:
                 + " Connect/reconnect Gmail in Plugins > Gmail if needed.",
                 catalog=ToolCatalogSpec(
                     namespace="gmail",
-                    exposure="searchable",
+                    exposure=(
+                        "direct"
+                        if capability.name
+                        in {"search_emails", "read_email", "read_email_thread"}
+                        else "searchable"
+                    ),
                     contract_version="2",
                     permission_class="write" if capability.write else "read",
                     resource_claims=(

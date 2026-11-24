@@ -860,34 +860,52 @@ class ToolPermissionResolvedEvent(RuntimeEventBase):
         return self
 
 
+class ToolOutcomeKind(StrEnum):
+    SUCCEEDED = "succeeded"
+    BLOCKED = "blocked"
+    DEFERRED = "deferred"
+    INPUT_REJECTED = "input_rejected"
+    PREPARATION_FAILED = "preparation_failed"
+    HANDLER_FAILED = "handler_failed"
+    OUTPUT_REJECTED = "output_rejected"
+    DEPENDENCY_UNAVAILABLE = "dependency_unavailable"
+    TIMED_OUT = "timed_out"
+    CANCELLED = "cancelled"
+    EXECUTION_UNCERTAIN = "execution_uncertain"
+
+
+class ToolHandlerExecutionState(StrEnum):
+    NOT_STARTED = "not_started"
+    STARTED = "started"
+    COMPLETED = "completed"
+    UNCERTAIN = "uncertain"
+
+
+class ToolSideEffectState(StrEnum):
+    NONE = "none"
+    POSSIBLE = "possible"
+    UNCERTAIN = "uncertain"
+
+
+class ToolResponseAction(StrEnum):
+    CONTINUE = "continue"
+    REPAIR_CALL = "repair_call"
+    DISCOVER = "discover"
+    CONTINUE_WITHOUT_RESULT = "continue_without_result"
+    RETRY_RUNTIME = "retry_runtime"
+    RECONCILE = "reconcile"
+
+
 class ToolInvocationOutcomePayload(BaseModel):
     """Public audit projection of the canonical in-process ToolOutcome."""
 
     model_config = RUNTIME_MODEL_CONFIG
 
     schema_version: Literal[2] = 2
-    kind: Literal[
-        "succeeded",
-        "blocked",
-        "deferred",
-        "input_rejected",
-        "preparation_failed",
-        "handler_failed",
-        "output_rejected",
-        "dependency_unavailable",
-        "timed_out",
-        "cancelled",
-        "execution_uncertain",
-    ]
-    execution_state: Literal["not_started", "started", "completed", "uncertain"]
-    side_effect_state: Literal["none", "possible", "uncertain"]
-    response_action: Literal[
-        "continue",
-        "repair_call",
-        "continue_without_result",
-        "retry_runtime",
-        "reconcile",
-    ]
+    kind: ToolOutcomeKind = Field(strict=False)
+    execution_state: ToolHandlerExecutionState = Field(strict=False)
+    side_effect_state: ToolSideEffectState = Field(strict=False)
+    response_action: ToolResponseAction = Field(strict=False)
     error_code: str | None = Field(default=None)
 
 
@@ -1188,6 +1206,9 @@ class _FinancialMissionTerminalEvent(RuntimeEventBase):
         default_factory=tuple, exclude=True, repr=False
     )
 
+    analysis_outcomes: dict[str, dict[str, JsonValue]] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     financial_mission: FrozenJsonObject | None = None
 
     @field_validator("financial_mission", mode="before")
