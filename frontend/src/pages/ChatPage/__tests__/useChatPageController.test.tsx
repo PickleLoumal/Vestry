@@ -1305,6 +1305,43 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     expect(screen.getByTestId('review-url').textContent).toBe('?session=review-source')
   })
 
+  it('restores the complete saved draft on a canonical session URL', async () => {
+    const key = scopedChatStorageKey('vestry_chat_draft:review-source', 'user-1')
+    storage[key] = JSON.stringify({ input: 'unfinished', files: [savedFile] })
+    const h = await prepareChat()
+    expect(h.getPage().input).toBe('unfinished')
+    expect(h.getPage().files).toEqual([savedFile])
+  })
+
+  it('updates an idle composer from another window and protects an edit awaiting persistence', async () => {
+    const h = await prepareChat()
+    const key = scopedChatStorageKey('vestry_chat_draft:review-source', 'user-1')
+    function remoteDraft(input: string) {
+      storage[key] = JSON.stringify({ input })
+      window.dispatchEvent(new StorageEvent('storage', { key, newValue: storage[key] }))
+    }
+    act(() => remoteDraft('other window'))
+    expect(h.getPage().input).toBe('other window')
+    act(() => {
+      h.getPage().setInput('editing locally')
+      remoteDraft('')
+    })
+    expect(h.getPage().input).toBe('editing locally')
+    await waitFor(() => expect(JSON.parse(storage[key]).input).toBe('editing locally'))
+  })
+
+  it('a second window closing a restored draft cannot resurrect a sent message', async () => {
+    const h = await prepareChat()
+    const key = scopedChatStorageKey('vestry_chat_draft:review-source', 'user-1')
+    act(() => h.getPage().setInput('prior draft'))
+    await waitFor(() => expect(JSON.parse(storage[key] ?? '{}').input).toBe('prior draft'))
+    const second = renderHook(() => useChatPageController(), { wrapper })
+    expect(second.result.current.input).toBe('prior draft')
+    await act(async () => { expect(await h.getPage().handleSend()).toBe(true) })
+    second.unmount()
+    expect(JSON.parse(storage[key] ?? '{}').input ?? '').toBe('')
+  })
+
   it('hands off the draft when its own message appears, even while the start reply is pending', async () => {
     const h = await prepareChat()
     act(() => h.getPage().setInput('sent text'))
@@ -1326,6 +1363,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     } finally {
       await act(async () => { release(); await sent })
     }
+    expect(await sent).toBe(true)
     expect(h.getPage().input).toBe('next draft')
     expect(h.sourceClient.request.mock.calls.filter(([r]) => r.method === 'turn/start')).toHaveLength(1)
   })
