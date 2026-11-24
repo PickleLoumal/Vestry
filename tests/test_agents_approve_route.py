@@ -448,6 +448,18 @@ def test_agents_tools_execute_runs_read_only_handler(
     assert invalid_detail["validation_path"] == "$.query"
     assert invalid_detail["validation_keyword"] == "required"
 
+    multiple = client.post(
+        "/agents/tools/execute",
+        json={"tool_name": "sample_read", "arguments": {"unknown": "private"}},
+        headers={"Authorization": "Bearer dev-token"},
+    )
+    assert multiple.status_code == 422
+    assert {i["path"] for i in multiple.json()["detail"]["validation_issues"]} == {
+        "$.query",
+        "$.unknown",
+    }
+    assert "private" not in multiple.text
+
     token = body["attribution_token"]
     token_prefix, signature = token.rsplit(".", 1)
     tampered_signature = f"{'A' if signature[0] != 'A' else 'B'}{signature[1:]}"

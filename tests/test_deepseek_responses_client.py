@@ -703,6 +703,7 @@ async def test_correctable_calls_recover_through_loop_and_finish_usage_accountin
     handlers = {"calculate": calculate}
     if recovery_code == "search_required":
         handlers["quant_deep_scan"] = calculate
+        handlers["tool_search"] = calculate
     snapshot = _tool_snapshot(handlers)
     if recovery_code == "search_required":
         snapshot = _tool_snapshot(
@@ -740,8 +741,16 @@ async def test_correctable_calls_recover_through_loop_and_finish_usage_accountin
             x["output"] for x in repair_input if x.get("type") == "function_call_output"
         )
     )
-    assert error["retryable"] is True
-    assert error["recovery"]["code"] == recovery_code
+    if recovery_code == "invalid_arguments_json":
+        assert error["response_action"] == "repair_call"
+        assert error["recovery"]["code"] == recovery_code
+    else:
+        assert error["response_action"] == (
+            "discover"
+            if recovery_code == "search_required"
+            else "continue_without_result"
+        )
+        assert error["error_code"] == recovery_code
     assert len(provider_usage_spy["recorded"]) == 3
     assert provider_usage_spy["uncertain"] == []
     assert sum(isinstance(event, RuntimeCompleted) for event in events) == 1

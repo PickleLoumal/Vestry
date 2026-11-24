@@ -2251,16 +2251,17 @@ async def execute_tool_playground(
     try:
         arguments = validate_tool_arguments(tool_def, body.arguments)
     except ToolInvocationResolutionError as exc:
-        raise HTTPException(status_code=422, detail=exc.to_output()) from exc
-    validator = tool_def.permissions.validate_input
-    if validator is not None:
-        try:
-            arguments = validator(arguments)
-        except Exception as exc:
-            raise HTTPException(
-                status_code=422,
-                detail=f"Tool arguments failed validation: {exc}",
-            ) from exc
+        error = exc.outcome(tool_def.name).public_payload()
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "error": True,
+                "kind": "tool_invocation_resolution_error",
+                "summary": error["summary"],
+                "retryable": error["retryable"],
+                **error["recovery"],
+            },
+        ) from exc
 
     playground_session_id = f"tool-playground:{current_user.actor}"
     if body.attribution_token is None:

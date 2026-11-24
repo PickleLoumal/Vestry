@@ -2544,7 +2544,9 @@ async def test_nonretryable_tool_failure_preserves_other_tools_for_recovery() ->
         _tool_schema("primary_read"),
         _tool_schema("fallback_read"),
     ]
-    assert "non-retryable" in client.create_calls[1]["input"][-1]["content"]
+    next_input = client.create_calls[1]["input"]
+    assert [item["type"] for item in next_input] == ["function_call_output"]
+    assert json.loads(next_input[0]["output"])["retryable"] is False
     assert fallback_calls == 1
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
         "主读取服务暂不可用, 我用备用读取完成了请求。"

@@ -3,11 +3,16 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal
 
 from vestry.attribution.anchors import proposal_anchor
 from vestry.orchestrator.tool_contract import ExecutionMode, ToolDef
+from vestry.runtime.contracts import (
+    ToolHandlerExecutionState,
+    ToolOutcomeKind,
+    ToolResponseAction,
+    ToolSideEffectState,
+)
 from vestry.runtime.json_types import (
     freeze_json_object,
     thaw_json_object,
@@ -17,43 +22,8 @@ if TYPE_CHECKING:
     from vestry.orchestrator.tool_policy import PermissionDecision
 
 TOOL_OUTCOME_SCHEMA_VERSION = 2
-TOOL_INVOCATION_PIPELINE_REVISION = "7"
+TOOL_INVOCATION_PIPELINE_REVISION = "8"
 _DURABLE_OUTCOME_KIND = "vestry_tool_outcome"
-
-
-class ToolOutcomeKind(StrEnum):
-    SUCCEEDED = "succeeded"
-    BLOCKED = "blocked"
-    DEFERRED = "deferred"
-    INPUT_REJECTED = "input_rejected"
-    PREPARATION_FAILED = "preparation_failed"
-    HANDLER_FAILED = "handler_failed"
-    OUTPUT_REJECTED = "output_rejected"
-    DEPENDENCY_UNAVAILABLE = "dependency_unavailable"
-    TIMED_OUT = "timed_out"
-    CANCELLED = "cancelled"
-    EXECUTION_UNCERTAIN = "execution_uncertain"
-
-
-class ToolHandlerExecutionState(StrEnum):
-    NOT_STARTED = "not_started"
-    STARTED = "started"
-    COMPLETED = "completed"
-    UNCERTAIN = "uncertain"
-
-
-class ToolSideEffectState(StrEnum):
-    NONE = "none"
-    POSSIBLE = "possible"
-    UNCERTAIN = "uncertain"
-
-
-class ToolResponseAction(StrEnum):
-    CONTINUE = "continue"
-    REPAIR_CALL = "repair_call"
-    CONTINUE_WITHOUT_RESULT = "continue_without_result"
-    RETRY_RUNTIME = "retry_runtime"
-    RECONCILE = "reconcile"
 
 
 _EXPECTED_EXECUTION_STATES = {
@@ -84,7 +54,11 @@ _EXPECTED_EXECUTION_STATES = {
 _EXPECTED_RESPONSE_ACTIONS = {
     ToolOutcomeKind.SUCCEEDED: frozenset({ToolResponseAction.CONTINUE}),
     ToolOutcomeKind.BLOCKED: frozenset(
-        {ToolResponseAction.CONTINUE_WITHOUT_RESULT, ToolResponseAction.RECONCILE}
+        {
+            ToolResponseAction.CONTINUE_WITHOUT_RESULT,
+            ToolResponseAction.RECONCILE,
+            ToolResponseAction.DISCOVER,
+        }
     ),
     ToolOutcomeKind.DEFERRED: frozenset({ToolResponseAction.CONTINUE_WITHOUT_RESULT}),
     ToolOutcomeKind.INPUT_REJECTED: frozenset({ToolResponseAction.REPAIR_CALL}),
@@ -158,9 +132,11 @@ def _error_payload(
     error_code: str,
     summary: str,
     details: Mapping[str, Any],
+    response_action: str,
 ) -> dict[str, Any]:
     return {
         **thaw_json_object(details),
+        "response_action": response_action,
         "error": True,
         "kind": "tool_error",
         "error_code": error_code,
@@ -339,6 +315,11 @@ class ToolOutcome:
             if (
                 output.execution_state is ToolHandlerExecutionState.NOT_STARTED
                 or execution_mode is ExecutionMode.READ
+                or (
+                    output.kind is ToolOutcomeKind.HANDLER_FAILED
+                    and output.execution_state is ToolHandlerExecutionState.STARTED
+                    and output.response_action is ToolResponseAction.REPAIR_CALL
+                )
             ):
                 expected_side_effect_state = ToolSideEffectState.NONE
             elif output.execution_state is ToolHandlerExecutionState.COMPLETED:
@@ -724,6 +705,7 @@ class ToolOutcome:
                 "summary": self.summary,
             }
         return _error_payload(
+            response_action=self.response_action.value,
             tool_name=self.tool_name,
             error_code=self.error_code or "tool_failed",
             summary=self.summary,

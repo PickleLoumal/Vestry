@@ -9,6 +9,18 @@ import { describe, expect, it } from 'vitest'
 import { ToolInvocationOutcomeSchema } from '@vestry/runtime-contracts'
 
 describe('shared runtime schema exports', () => {
+  it('accepts discovery as the next action for a tool that has not started', () => {
+    const outcome = {
+      schema_version: 2,
+      kind: 'blocked',
+      execution_state: 'not_started',
+      side_effect_state: 'none',
+      response_action: 'discover',
+      error_code: 'search_required',
+    }
+    expect(ToolInvocationOutcomeSchema.parse(outcome)).toEqual(outcome)
+  })
+
   it('accepts permission preparation failure without claiming an attempted write', () => {
     const outcome = {
       schema_version: 2,

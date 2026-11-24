@@ -444,6 +444,7 @@ def project_model_output(
             "error_type",
             "error_code",
             "error_stage",
+            "response_action",
             "retryable",
         ):
             if key in output:

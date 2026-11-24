@@ -173,7 +173,12 @@ def test_valid_goal_intent_agrees_between_public_schema_and_domain_parser(
 )
 def test_invalid_goal_intent_is_rejected_before_preparation(action, parameters):
     request = {"domain": "goal", "action": action, "parameters": parameters}
-    assert list(Draft202012Validator(proposal_tool().input_schema).iter_errors(request))
+    command = next(
+        c for c in PROPOSAL_COMMANDS if c.domain == "goal" and c.action == action
+    )
+    assert list(
+        Draft202012Validator(command.describe()["parameters"]).iter_errors(parameters)
+    )
     with pytest.raises(ValidationError):
         LedgerCommandService(None).parse(request)
 
