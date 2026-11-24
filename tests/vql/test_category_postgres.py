@@ -143,7 +143,7 @@ async def test_vql_filters_computed_category_path_in_postgres(card_case):
     )
     rows = scalar_datasets(result)["leaves"]["rows"]
     assert len(rows) == 1
-    assert rows[0]["id"] == ids["leaf"]
+    assert rows[0]["category_id"] == ids["leaf"]
     assert rows[0]["full_path"] == "A / 餐饮"
     assert rows[0]["depth"] == "1"
     assert rows[0]["sort_order"] == "0"
@@ -217,7 +217,7 @@ async def test_category_id_filters_and_projects_one_stored_identity(card_case, d
                 "name": "leaf",
                 "source": "tree",
                 "where": [{"field": "category_id", "value": ids["leaf"]}],
-                "columns": ["category_id", "id", detail],
+                "columns": ["category_id", detail],
             }
         ],
         "outputs": ["leaf"],
@@ -226,12 +226,10 @@ async def test_category_id_filters_and_projects_one_stored_identity(card_case, d
     assert scalar_datasets(result)["leaf"]["rows"] == [
         {
             "category_id": ids["leaf"],
-            "id": ids["leaf"],
             detail: "餐饮" if detail == "name" else "A / 餐饮",
         }
     ]
-    cells = result["items"]["leaf"]["rows"][0]["cells"]
-    assert cells["id"] == cells["category_id"]
+    assert "id" not in relation.columns
     capture = result["sources"][0]["data"]["items"]
     assert len(capture) == 1 and capture[0]["id"] == ids["leaf"]
     assert "category_id" not in capture[0]

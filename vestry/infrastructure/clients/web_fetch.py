@@ -1,33 +1,16 @@
-"""Shared page-result contract and public URL validation for web retrieval."""
+"""Public URL validation for web retrieval."""
 
 from __future__ import annotations
 
 import asyncio
 import ipaddress
 import socket
-from typing import Literal
 
 import httpx
-from pydantic import BaseModel, ConfigDict
 
 
 class WebFetchError(ValueError):
     """A stable, value-free fetch failure suitable for tool error handling."""
-
-
-class WebFetchResult(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    requested_url: str
-    url: str
-    status_code: int
-    content_type: str
-    title: str
-    content: str
-    fetched_at: str
-    published_at: str | None = None
-    truncated: bool
-    trust: Literal["external_untrusted"] = "external_untrusted"
 
 
 def _url(value: str) -> httpx.URL:
@@ -50,7 +33,7 @@ async def _public_addresses(url: httpx.URL) -> list[str]:
     )
     addresses = list(dict.fromkeys(answer[4][0] for answer in answers))
     if not addresses:
-        raise WebFetchError("WEB_DNS_FAILED")
+        raise socket.gaierror("No addresses returned for the page hostname")
     for address in addresses:
         ip = ipaddress.ip_address(address)
         # Reject transition mechanisms as well as private/multicast addresses.

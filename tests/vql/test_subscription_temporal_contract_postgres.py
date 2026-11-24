@@ -67,7 +67,8 @@ async def test_current_terms_do_not_claim_observation_date_history(card_case):
     engine = build_domain_engine(card_case["transactions"]._market_data_provider)
     relation = engine.catalog.resolve("subscription")
     assert relation.temporal_basis == "current_contract_with_dated_projection"
-    for field in ("amount", "currency", "frequency", "schedule.frequency"):
+    assert "schedule.frequency" not in relation.columns
+    for field in ("amount", "currency", "frequency"):
         assert relation.columns[field]["temporal_basis"] == "current_accepted_contract"
     assert (
         relation.columns["active"]["temporal_basis"]

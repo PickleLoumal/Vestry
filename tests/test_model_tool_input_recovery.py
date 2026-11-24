@@ -144,17 +144,18 @@ async def test_repeated_invalid_arguments_use_existing_progress_bound() -> None:
         ]
     )
     events = []
-    with pytest.raises(RuntimeError, match="provider turn budget"):
-        async for event in ModelToolLoop(
-            client=client,
-            tool_registry=_tool_snapshot({"calculate": calculate}),
-            progress_policy=LoopProgressPolicy(max_provider_turns=2),
-        ).run(model="test", input=[{"role": "user", "content": "Calculate."}]):
-            events.append(event)
+    async for event in ModelToolLoop(
+        client=client,
+        tool_registry=_tool_snapshot({"calculate": calculate}),
+        progress_policy=LoopProgressPolicy(
+            max_provider_turns=20, max_empty_responses=1
+        ),
+    ).run(model="test", input=[{"role": "user", "content": "Calculate."}]):
+        events.append(event)
     assert executed == []
-    assert len(client.create_calls) == 2
-    assert all(call["tool_choice"] != "none" for call in client.create_calls)
-    assert not any(isinstance(event, RuntimeCompleted) for event in events)
+    assert len(client.create_calls) == 3
+    assert client.create_calls[-1]["tool_choice"] == "none"
+    assert any(isinstance(event, RuntimeCompleted) for event in events)
 
 
 @pytest.mark.asyncio
@@ -205,6 +206,12 @@ async def test_alternating_rejected_constraints_stop_after_revisiting_prior_work
             ]
         )
     ]
+    streams.append(
+        [
+            *assistant_message_events("Unable to complete the calculation."),
+            ResponseCompleted(response_id="answer", usage={}),
+        ]
+    )
     client = _FakeResponsesClient(streams=streams)
     committed = []
 
@@ -222,28 +229,30 @@ async def test_alternating_rejected_constraints_stop_after_revisiting_prior_work
             async for event in ModelToolLoop(
                 client=client,
                 tool_registry=registry,
-                progress_policy=LoopProgressPolicy(max_provider_turns=4),
+                progress_policy=LoopProgressPolicy(
+                    max_provider_turns=20, max_empty_responses=2
+                ),
             ).run(model="test", metadata={"run_id": "cycling"}, **kwargs)
         ]
 
-    with pytest.raises(RuntimeError, match="provider turn budget"):
-        try:
-            await consume(
-                input=[{"role": "user", "content": "Calculate."}],
-                frontier_checkpoint_sink=persist,
-            )
-        except Restart:
-            state = committed[-1]
-            restored = ResponsesLoopState.model_validate_json(
-                state.loop_state.model_dump_json()
-            )
-            await consume(
-                input=state.next_input,
-                resume_state=restored.to_payload(),
-                previous_response_id=state.previous_response_id,
-                continuation_state=state.continuation_state,
-            )
-    assert len(client.create_calls) == 4
+    try:
+        await consume(
+            input=[{"role": "user", "content": "Calculate."}],
+            frontier_checkpoint_sink=persist,
+        )
+    except Restart:
+        state = committed[-1]
+        restored = ResponsesLoopState.model_validate_json(
+            state.loop_state.model_dump_json()
+        )
+        await consume(
+            input=state.next_input,
+            resume_state=restored.to_payload(),
+            previous_response_id=state.previous_response_id,
+            continuation_state=state.continuation_state,
+        )
+    assert len(client.create_calls) == 5
+    assert client.create_calls[-1]["tool_choice"] == "none"
     assert committed[1].loop_state.empty_response_count == 0
 
 
@@ -358,3 +367,48 @@ async def test_malformed_write_never_reaches_permission_or_business_handler() ->
     assert outcome.side_effect_state.value == "none"
     assert call.permission is None
     policy.evaluate.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_repeated_sandbox_query_error_uses_same_progress_policy():
+    @_runtime_tool_handler
+    async def run_query(_arguments):
+        return {
+            "error": True,
+            "status": "failed",
+            "ledger_errors": [
+                {"type": "ToolInputRepairError", "message": "Unknown VQL field 'date'"}
+            ],
+        }
+
+    client = _FakeResponsesClient(
+        streams=[
+            *[
+                [
+                    ResponseToolCall(
+                        call_id=f"call-{i}",
+                        tool_name="analysis_exec",
+                        arguments='{"cmd":"python same_query.py"}',
+                    ),
+                    ResponseCompleted(response_id=f"batch-{i}", usage={}),
+                ]
+                for i in range(2)
+            ],
+            [
+                *assistant_message_events("Query failed before posting."),
+                ResponseCompleted(response_id="answer", usage={}),
+            ],
+        ]
+    )
+    events = [
+        e
+        async for e in ModelToolLoop(
+            client=client,
+            tool_registry=_tool_snapshot({"analysis_exec": run_query}),
+            progress_policy=LoopProgressPolicy(
+                max_provider_turns=20, max_empty_responses=1
+            ),
+        ).run(model="test", input=[{"role": "user", "content": "Run query."}])
+    ]
+    assert client.create_calls[-1]["tool_choice"] == "none"
+    assert any(isinstance(e, RuntimeCompleted) for e in events)

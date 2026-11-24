@@ -476,7 +476,7 @@ describe('useBookkeepingSuggestions', () => {
     )
     await waitFor(() => expect(result.current.isFetching).toBe(true))
     expect(result.current.data).toBeUndefined()
-    const suggestion = { top_account: { id: 'a', name: 'Card' } }
+    const suggestion = { top_accounts: [{ id: 'a', name: 'Card' }] }
     pending.resolve(suggestion)
     await waitFor(() => expect(result.current.data).toEqual(suggestion))
     expect(result.current.isFetching).toBe(false)

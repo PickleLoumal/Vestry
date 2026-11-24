@@ -1,11 +1,13 @@
 """Definition queries compose at the source and never evaluate goal health."""
 
+from datetime import timedelta
 from decimal import Decimal
 from uuid import uuid4
 
 import pytest
 
 from tests.support.vql_projection import runtime_datasets
+from tests.test_credit_card_lifecycle_postgres import TODAY
 from tests.test_credit_card_lifecycle_postgres import card_case as _card_case
 from tests.vql.test_domain_protocol import materialize
 from vestry.application.services.goal_assessment import GoalAssessmentService
@@ -27,7 +29,7 @@ async def test_current_goal_rules_preserve_revision_threshold_and_calendar_proof
     repo = LedgerGoalRepository(market_data_provider=provider)
     definition = {
         "title": "Monthly income target",
-        "effective_from": "2026-10-01",
+        "effective_from": (TODAY - timedelta(days=14)).isoformat(),
         "factors": [
             {
                 "metric_key": "monthly_income",
@@ -44,7 +46,7 @@ async def test_current_goal_rules_preserve_revision_threshold_and_calendar_proof
         {"idempotency_key": str(uuid4()), "definition": definition}
     )
     old_revision = goal["definition"]["id"]
-    definition["effective_from"] = "2026-10-15"
+    definition["effective_from"] = TODAY.isoformat()
     definition["factors"][0]["healthy_boundary"] = "40000"
     goal = await repo.create_definition_revision(
         goal["id"], definition, idempotency_key=str(uuid4())
@@ -81,7 +83,7 @@ async def test_current_goal_rules_preserve_revision_threshold_and_calendar_proof
     bundle = await engine.execute(program)
     (row,) = runtime_datasets(bundle)["income_rules"]["rows"]
     assert row["definition_revision_id"]["value"] == revision != old_revision
-    assert row["effective_from"]["value"] == "2026-10-15"
+    assert row["effective_from"]["value"] == TODAY.isoformat()
     assert Decimal(row["healthy_boundary"]["value"]) == 40000
     evidence, model = materialize(bundle)
     threshold = next(
@@ -89,7 +91,7 @@ async def test_current_goal_rules_preserve_revision_threshold_and_calendar_proof
     )
     assert threshold.quantity.semantic_role == "goal_threshold"
     assert threshold.quantity.per_unit == "month"
-    assert threshold.quantity.temporal_scope == "2026-10-15"
+    assert threshold.quantity.temporal_scope == TODAY.isoformat()
     assert threshold.source_revision == revision
     answer = AnswerAttributor.compile_results(
         references=(model["items"]["income_rules"]["ref"],), evidence=evidence

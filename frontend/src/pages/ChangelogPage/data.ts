@@ -7549,4 +7549,21 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.5.29',
+    'November 24, 2026',
+    ['Chat', 'Bookkeeping', 'Web research'],
+    'Continue long chats and reuse the right bookkeeping defaults',
+    'Chat carries its condensed conversation into follow-up questions. When you record income or spending, it can draw on previous entries of the same kind.',
+    [
+      group('Highlights', [
+        item('Continue after a long conversation is condensed', 'Follow-up questions use the saved summary and the messages that came after it. An interruption closes the active steps, and a message that has already appeared in the conversation clears from the input box.'),
+        item('Record income using income history', 'Chat ranks bookkeeping suggestions using the kind of entry you are recording. Income entries can use earlier income categories and accounts even when you record expenses more often.'),
+      ]),
+      group('Fixed', [
+        item('Look up a source during research', 'Chat can search for sources and open a specific page through the same research tool. Page activity no longer displays an empty HTTP status.'),
+        item('Correct ledger queries in fewer attempts', 'When an analysis uses several invalid fields, Chat receives their locations together and can correct them in one attempt. Reading and preparing entries use consistent field names.'),
+      ]),
+    ]
+  ),
 ]

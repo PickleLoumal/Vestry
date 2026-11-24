@@ -82,6 +82,10 @@ Quantity unit: a three-uppercase-letter currency code, or percent, percentage_po
 
 
 class Query(TypedDict):
+    """
+    Bind a data source. Use a View over its name to select, filter and order.
+    """
+
     name: Identifier
     domain: Literal[
         "transaction",

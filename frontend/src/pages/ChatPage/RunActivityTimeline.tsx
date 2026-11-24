@@ -15,6 +15,7 @@ import { normalizeToolDisplay } from '@/shared/api/streaming'
 import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
 import { memo, useId, useMemo } from 'react'
 import type { ReactNode } from 'react'
+import { webToolAction } from './WebSearchActivity'
 import { StreamingAgentMessage } from './StreamingAgentMessage'
 import { isAnalysisTool, isRenderableRunTimelineItem, toolActivityStatus } from './chatStreamUtils'
 import type { RunTimelineItem } from './types'
@@ -117,14 +118,14 @@ function visibleItemsFor(items: RunTimelineItem[], active: boolean): RunTimeline
   return result
 }
 
-const isWebSearchTool = (item: ToolItem) => item.toolName.split('.').pop() === 'web_search'
+const webActionForItem = (item: ToolItem) => webToolAction(item.toolName, item.details?.arguments ?? item.step.metadata?.arguments)
 const TOOL_ACTIONS: Record<string, { completed: string; running: string }> = {
   memories_read: { completed: 'personalized', running: 'Personalizing' },
   ledger_accounts_read: { completed: 'read accounts', running: 'Reading accounts' },
   ledger_transactions_query: { completed: 'queried transactions', running: 'Querying transactions' },
 }
 const ToolIcon = ({ item }: { item: ToolItem }) => {
-  if (isWebSearchTool(item)) return <CommentaryGlobeIcon className="vcw-activity-icon" />
+  if (webActionForItem(item)) return <CommentaryGlobeIcon className="vcw-activity-icon" />
   const plugin = pluginForTool(item.toolName)
   if (plugin) return <PluginLogo plugin={plugin} size="mention" />
   const display = item.display ?? normalizeToolDisplay(item.step.metadata?.display)
@@ -191,6 +192,11 @@ function completedActivityLabel(items: ToolItem[]) {
       actions.set(action, (actions.get(action) ?? 0) + 1)
       continue
     }
+    const webAction = webActionForItem(item)
+    if (webAction) {
+      actions.set(webAction, (actions.get(webAction) ?? 0) + 1)
+      continue
+    }
     const toolName = item.toolName.split('.').pop() ?? item.toolName
     if (Object.hasOwn(TOOL_ACTIONS, toolName)) {
       actions.set(`named:${toolName}`, 1)
@@ -246,6 +252,8 @@ function completedActivityLabel(items: ToolItem[]) {
         return count === 1 ? 'ran a command' : 'ran commands'
       case 'skill':
         return count === 1 ? 'read a skill' : 'read skills'
+      case 'open_page':
+        return count === 1 ? 'read a page' : 'read pages'
       case 'search':
         return 'searched sources'
       case 'action':
@@ -275,8 +283,9 @@ function ToolActivities({
   const current = items.find((item) => item === foreground)
   const currentAction = current ? TOOL_ACTIONS[current.toolName.split('.').pop() ?? current.toolName] : undefined
   const display = current?.display ?? normalizeToolDisplay(current?.step.metadata?.display)
+  const webAction = current && webActionForItem(current)
   const label = running && current
-    ? currentAction?.running || pluginActivityLabel(current.toolName, toolActivityStatus(current),
+    ? (webAction === 'open_page' ? 'Reading a page' : webAction === 'search' ? 'Searching sources' : currentAction?.running) || pluginActivityLabel(current.toolName, toolActivityStatus(current),
         current.details?.arguments ?? current.step.metadata?.arguments, current.details?.output)
       || display?.label || current.step.action
     : completedActivityLabel(items)
@@ -313,7 +322,7 @@ function ToolActivities({
         <span className="vcw-group-summary-with-icon">
           {sharedPlugin
             ? <PluginLogo plugin={sharedPlugin} size="mention" />
-            : items.every(isWebSearchTool)
+            : items.every(webActionForItem)
             ? <CommentaryGlobeIcon className="vcw-activity-icon" />
             : <CommentaryWrenchIcon className="vcw-activity-icon" />}
           {running && current ? (

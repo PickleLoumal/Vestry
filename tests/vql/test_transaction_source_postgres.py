@@ -169,7 +169,7 @@ async def test_posted_source_join_group_and_projection_use_one_sql_with_full_pro
                         "name": "joined",
                         "left": "tx",
                         "right": "categories",
-                        "on": {"category_id": "id"},
+                        "on": {"category_id": "category_id"},
                         "cardinality": "many_to_one",
                     }
                 ],
@@ -200,7 +200,7 @@ async def test_posted_source_join_group_and_projection_use_one_sql_with_full_pro
                         "columns": [
                             "left.transaction_id",
                             "left.description",
-                            "left.account_name",
+                            "left.source_account",
                             "left.amount",
                             "left.category",
                         ],
@@ -522,3 +522,29 @@ async def test_limited_aliases_keep_distinct_predicates_before_sampling(
     assert len(data["first"]["rows"]) == 1
     assert data["fourth"]["rows"] == [{"description": "Source row 3"}]
     replay(result)
+
+
+async def test_income_history_filters_before_applying_the_row_limit(card_case):
+    from vestry.ledger.repositories.transaction import LedgerTransactionRepository
+
+    await write(
+        card_case,
+        [
+            payload(
+                card_case,
+                0,
+                type="income",
+                date="2026-09-21",
+                description="Cash received",
+            ),
+            payload(card_case, 1, date="2026-09-22", description="Later expense"),
+        ],
+    )
+    repo = LedgerTransactionRepository(
+        ledger_id=str(card_case["ledger"]),
+        market_data_provider=card_case["transactions"]._market_data_provider,
+    )
+    rows = await repo.get_all(
+        as_of=TODAY, transaction_type="income", limit=1, max_pages=1
+    )
+    assert [row.description for row in rows] == ["Cash received"]

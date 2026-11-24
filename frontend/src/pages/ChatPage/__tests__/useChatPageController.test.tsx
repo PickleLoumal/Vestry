@@ -1305,6 +1305,31 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     expect(screen.getByTestId('review-url').textContent).toBe('?session=review-source')
   })
 
+  it('hands off the draft when its own message appears, even while the start reply is pending', async () => {
+    const h = await prepareChat()
+    act(() => h.getPage().setInput('sent text'))
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const request = h.sourceClient.request.getMockImplementation()!
+    h.sourceClient.request.mockImplementationOnce(async (operation) => {
+      await gate
+      return request(operation)
+    })
+
+    let sent!: Promise<boolean>
+    act(() => { sent = h.getPage().handleSend() })
+    try {
+      await waitFor(() => expect(h.getStream().store.getSnapshot(h.source).messages)
+        .toContainEqual(expect.objectContaining({ role: 'user', content: 'sent text' })))
+      expect(h.getPage().input).toBe('')
+      act(() => h.getPage().setInput('next draft'))
+    } finally {
+      await act(async () => { release(); await sent })
+    }
+    expect(h.getPage().input).toBe('next draft')
+    expect(h.sourceClient.request.mock.calls.filter(([r]) => r.method === 'turn/start')).toHaveLength(1)
+  })
+
   it('entry-point send activates the admitted session through the canonical navigation owner', async () => {
     const h = await prepareChat({}, { navigateOnSend: true })
     act(() => {

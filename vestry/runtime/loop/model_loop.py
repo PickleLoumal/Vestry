@@ -62,6 +62,8 @@ from vestry.orchestrator.tool_invocation import (
 )
 from vestry.orchestrator.tool_outcome import (
     ToolOutcome,
+    ToolOutcomeKind,
+    ToolResponseAction,
     function_call_output,
     permission_payload,
 )
@@ -104,6 +106,7 @@ from vestry.orchestrator.tool_scheduler import (
 from vestry.runtime.durable_intent import (
     IntentFrontierCompaction,
     IntentFrontierState,
+    stable_payload_sha256,
 )
 from vestry.runtime.loop.assistant_text import AssistantTextProjection
 from vestry.runtime.loop.compaction import (
@@ -688,6 +691,62 @@ def _find_buffered_call(
     raise KeyError(f"Buffered tool call {call_id!r} was not found")
 
 
+def _rejected_call_signatures(calls, turn_results) -> set[str]:
+    """Fingerprint wholly rejected batches. Any productive sibling resets recovery."""
+    by_id = {call.call_id: call for call in calls}
+    signatures = set()
+    rejected_ids = set()
+    for result in turn_results:
+        for event in result.events:
+            if not isinstance(event, SchedulerToolResult):
+                continue
+            call = by_id.get(event.call_id)
+            if call is None:
+                return set()
+            outcome = event.outcome
+            diagnostic = outcome.summary
+            if (
+                outcome.kind is ToolOutcomeKind.HANDLER_FAILED
+                and outcome.has_canonical_output
+            ):
+                output = event.event_output
+                if not isinstance(output, Mapping) or any(
+                    output.get(key)
+                    for key in (
+                        "results",
+                        "ledger_results",
+                        "evidence",
+                        "_artifacts",
+                        "committed",
+                    )
+                ):
+                    return set()
+                diagnostic = output.get("ledger_errors") or diagnostic
+            elif (
+                outcome.kind is not ToolOutcomeKind.BLOCKED
+                and outcome.response_action is not ToolResponseAction.REPAIR_CALL
+            ):
+                return set()
+            recovery = outcome.details.get("recovery", {})
+            malformed = (
+                isinstance(recovery, Mapping)
+                and recovery.get("code") == "invalid_arguments_json"
+            )
+            arguments = call.raw_arguments if malformed else call.arguments
+            signatures.add(
+                stable_payload_sha256(
+                    (
+                        call.effective_tool_name,
+                        arguments,
+                        outcome.error_code,
+                        diagnostic,
+                    )
+                )
+            )
+            rejected_ids.add(call.call_id)
+    return signatures if rejected_ids == by_id.keys() else set()
+
+
 def _ordered_tool_outputs(
     outputs: list[dict[str, Any]],
     *,
@@ -715,26 +774,6 @@ def _ordered_tool_outputs(
             ),
         )
     ]
-
-
-def _has_nonretryable_tool_failure(outputs: list[dict[str, Any]]) -> bool:
-    """Recognize model-visible terminal tool failures across scheduler envelopes."""
-
-    for item in outputs:
-        raw_output = item.get("output")
-        if not isinstance(raw_output, str) or not raw_output.strip():
-            continue
-        try:
-            payload = json.loads(raw_output)
-        except (json.JSONDecodeError, TypeError):
-            continue
-        if (
-            isinstance(payload, dict)
-            and payload.get("error") is True
-            and payload.get("retryable") is False
-        ):
-            return True
-    return False
 
 
 def _tool_output_response_items(
@@ -1003,17 +1042,7 @@ class ModelToolLoop:
                 error: ToolInvocationResolutionError = exc,
             ) -> ToolOutcome:
                 del call_id
-                # Resolution never entered the actual tool handler. Preserve
-                # that fact for writes as well as reads, and let the provider
-                # correct its call through the existing bounded tool cycle.
-                return ToolOutcome.input_rejected(
-                    tool_name=target_name,
-                    summary=str(error),
-                    details={
-                        "retryable": True,
-                        "recovery": {"code": error.code, **error.details},
-                    },
-                )
+                return error.outcome(target_name)
 
             item_scope = (
                 metadata.get("run_id")
@@ -1087,9 +1116,9 @@ class ModelToolLoop:
                 *,
                 call_id: str,
                 error: ToolInvocationResolutionError = claims_error,
-            ) -> dict[str, Any]:
+            ) -> ToolOutcome:
                 del call_id
-                return error.to_output()
+                return error.outcome(effective_call.effective_tool_name)
 
             claims_item_scope = (
                 metadata.get("run_id")
@@ -1459,6 +1488,9 @@ class ModelToolLoop:
         empty_response_count = (
             restored_loop_state.empty_response_count if restored_loop_state else 0
         )
+        rejected_call_signatures = set(
+            restored_loop_state.rejected_call_signatures if restored_loop_state else ()
+        )
         consumed_input_ordinal = (
             restored_loop_state.consumed_input_ordinal
             if restored_loop_state is not None
@@ -1514,6 +1546,7 @@ class ModelToolLoop:
                     )
             if accepted_items:
                 empty_response_count = 0
+                rejected_call_signatures.clear()
             return accepted_items
 
         def _loop_state_payload(*, next_turn_index: int) -> ResponsesLoopState:
@@ -1529,6 +1562,7 @@ class ModelToolLoop:
                 resolved_max_tool_calls=resolved_max_tool_calls,
                 response_items=tuple(rollout_response_items),
                 empty_response_count=empty_response_count,
+                rejected_call_signatures=tuple(sorted(rejected_call_signatures)),
                 visible_evidence_ids=tuple(sorted(visible_evidence_ids)),
                 consumed_input_ordinal=consumed_input_ordinal,
             )
@@ -1908,7 +1942,11 @@ class ModelToolLoop:
                 instructions if current_previous_response_id is None else None
             )
 
-            resolved_tools = self._resolved_tools()
+            exhausted_repairs = (
+                rejected_call_signatures
+                and empty_response_count >= self._progress_policy.max_empty_responses
+            )
+            resolved_tools = None if exhausted_repairs else self._resolved_tools()
             request_overhead = estimate_provider_request_overhead(
                 resolved_tools, text, tool_choice=tool_choice
             )
@@ -3840,14 +3878,20 @@ class ModelToolLoop:
                 ):
                     executed_tool_call_count = len(deferred_calls)
 
-            terminal_tool_failure = _has_nonretryable_tool_failure(pending_tool_outputs)
-            # A failed tool is one observation in the native Responses loop, not
-            # a reason to remove every other tool from the next provider turn.
-            # The model-visible failure envelope already marks the failed call
-            # non-retryable; keep the remaining capability surface available so
-            # the model can recover with a different tool.
             if buffered_tool_calls and pending_tool_outputs:
-                empty_response_count = 0
+                rejected = _rejected_call_signatures(
+                    buffered_tool_calls, completed_turn_results
+                )
+                if rejected:
+                    empty_response_count = (
+                        empty_response_count + 1
+                        if rejected <= rejected_call_signatures
+                        else 0
+                    )
+                    rejected_call_signatures.update(rejected)
+                else:
+                    empty_response_count = 0
+                    rejected_call_signatures.clear()
                 record_tool_output_items(
                     pending_tool_outputs,
                     calls=buffered_tool_calls,
@@ -3861,22 +3905,6 @@ class ModelToolLoop:
                 steered_input = ()
                 allow_compaction = False
                 try:
-                    if terminal_tool_failure:
-                        next_input.append(
-                            contextual_user_message(
-                                source="runtime_tool_failure_recovery",
-                                content=(
-                                    "One or more tool calls reported a non-retryable "
-                                    "server-side output failure. Do not retry those "
-                                    "failed calls. Other available tools remain "
-                                    "usable; "
-                                    "continue with a different capability when it can "
-                                    "satisfy the request, otherwise answer from the "
-                                    "successful evidence and state the unavailable "
-                                    "capability."
-                                ),
-                            )
-                        )
                     steered_input = await _drain_pending_turn_input(
                         provider_turn=next_turn_index,
                     )

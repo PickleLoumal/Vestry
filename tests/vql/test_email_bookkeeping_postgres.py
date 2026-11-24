@@ -65,8 +65,20 @@ async def test_one_notification_one_lunch(card_case, tmp_path, monkeypatch, mode
     # Execute the account selection published to the model, including its field names.
     tool, _ = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
     example = tool.render_tool()["description"].split("Example: ", 1)[1].splitlines()[0]
-    program = ast.literal_eval(ast.parse(example, mode="eval").body.args[0])
-    (match,) = scalar_datasets(await engine.execute(program))["matches"]["rows"]
+    call = ast.parse(example, mode="eval").body
+    assert call.func.id == "sample"
+    with monkeypatch.context() as sdk:
+        sdk.setattr(
+            ledger_client, "query", lambda program: {"items": {"sample": program}}
+        )
+        program = ledger_client.sample(
+            ast.literal_eval(call.args[0]),
+            **{
+                keyword.arg: ast.literal_eval(keyword.value)
+                for keyword in call.keywords
+            },
+        )
+    (match,) = scalar_datasets(await engine.execute(program))["sample"]["rows"]
     assert match["id"] == card_case["card"] and match["currency_code"] == currency
     command = {
         "domain": "transaction",

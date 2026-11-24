@@ -134,6 +134,18 @@ describe('chatPageReducer', () => {
     ])
   })
 
+  it('ends unfinished context work on Stop and preserves observed results', () => {
+    const message = buildStrategistMessage()
+    const timeline: RunTimelineItem[] = [
+      { kind: 'work_activity', itemId: 'assembly', activityKey: 'assembling_context', status: 'started', metadata: {} },
+      { kind: 'context_compaction', itemId: 'compact', status: 'started', source: 'automatic' },
+      { kind: 'context_compaction', itemId: 'earlier', status: 'failed', source: 'automatic' },
+    ]
+    const state = chatPageReducer([{ ...message, runTimeline: timeline }],
+      chatPageActions.markStreamComplete(message.id, 'interrupted'))
+    expect(state[0].runTimeline).toEqual([timeline[2]])
+  })
+
   it('keeps an interactive card anchored and preserves request arguments on resolution', () => {
     const pending = buildToolPermission()
     const resolved = buildToolPermission({ arguments: {}, decision: 'allow', status: 'allowed' })

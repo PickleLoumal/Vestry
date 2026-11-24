@@ -68,7 +68,12 @@ from vestry.orchestrator.tool_runtime_context import (
     set_active_tool_invocation_context,
 )
 from vestry.orchestrator.tool_scheduler import get_active_tool_provider_turn
-from vestry.query_session import QuerySession, query_session_scope, writing_scope
+from vestry.query_session import (
+    QuerySession,
+    ReadFlight,
+    query_session_scope,
+    writing_scope,
+)
 from vestry.runtime.durable_intent import (
     DurableIntentCheckpointStore,
     DurableToolExecutionAttempt,
@@ -114,15 +119,8 @@ ToolResultProofTaskRegistry = dict[
 
 
 @dataclass(slots=True)
-class _ReadFlight:
-    task: asyncio.Task[ToolOutcome]
+class _ToolReadFlight(ReadFlight):
     leader_attempt_id: UUID | None = None
-    waiters: int = 0
-
-
-def _observe_flight_completion(task: asyncio.Task[ToolOutcome]) -> None:
-    if not task.cancelled():
-        task.exception()
 
 
 def _observe_proof_completion(
@@ -425,6 +423,10 @@ def _tool_failure_outcome(
                 "temporarily unavailable."
             ),
         )
+    if isinstance(exc, TimeoutError):
+        return ToolOutcome.timed_out(
+            tool_name=tool_name, deadline_seconds=None, execution_mode=execution_mode
+        )
     if isinstance(exc, ToolDependencyUnavailableError):
         return ToolOutcome.dependency_unavailable(
             tool_name=tool_name,
@@ -552,7 +554,7 @@ def build_runtime_tool_handlers(
     """
 
     internal_wrapped: dict[str, _InternalRuntimeToolHandler] = {}
-    read_flights: dict[str, _ReadFlight] = {}
+    read_flights: dict[str, _ToolReadFlight] = {}
     query_session = QuerySession(on_invalidate=read_flights.clear)
     if registry is not None:
         # The immutable registry already validated names and owns these indexes.
@@ -674,7 +676,11 @@ def build_runtime_tool_handlers(
                     lease_id=intent_lease_id or "",
                     attempt=attempt,
                 )
-            if execution_mode is ExecutionMode.READ and _singleflight:
+            if (
+                execution_mode is ExecutionMode.READ
+                and _singleflight
+                and not query_session.writers
+            ):
                 # A provider retry may use a fresh call ID for the same read.
                 # The run-owned task is the execution identity; every waiter
                 # still returns through its own provider call/event envelope.
@@ -692,8 +698,7 @@ def build_runtime_tool_handlers(
                         ),
                         name=f"vestry-read:{_name}:{provider_turn}",
                     )
-                    task.add_done_callback(_observe_flight_completion)
-                    flight = _ReadFlight(
+                    flight = _ToolReadFlight(
                         task=task,
                         leader_attempt_id=(
                             attempt.attempt_id if attempt is not None else None
@@ -712,17 +717,13 @@ def build_runtime_tool_handlers(
                         stage="deduplicated",
                         related_attempt_id=flight.leader_attempt_id,
                     )
-                flight.waiters += 1
-                try:
-                    shared_outcome = await asyncio.shield(flight.task)
-                finally:
-                    flight.waiters -= 1
-                    if flight.task.cancelled():
-                        read_flights.pop(semantic_key, None)
-                    elif flight.waiters == 0 and not flight.task.done():
-                        flight.task.cancel()
-                        read_flights.pop(semantic_key, None)
-                return shared_outcome
+                # The journal owns completed receipts by call ID. Caching a
+                # later success here would hide an earlier rejected receipt.
+                return await flight.wait(
+                    read_flights,
+                    semantic_key,
+                    retain=lambda outcome: not journal_enabled and outcome.succeeded,
+                )
             decision = None
             if journal_enabled:
                 assert intent_store is not None

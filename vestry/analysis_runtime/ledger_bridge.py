@@ -60,13 +60,16 @@ class LedgerExecutionBridge:
         if self.socket_directory is not None:
             self.socket_directory.cleanup()
 
-    def _record_activity(self, operation, program):
+    def _record_activity(self, operation, program, *, completed):
+        program = program if isinstance(program, Mapping) else {}
         if operation == "catalog":
             sources = (program,)
         elif operation == "query":
             sources = program.get("queries", ())
         else:
             sources = program.get("commands", (program,) if "domain" in program else ())
+        if not isinstance(sources, (tuple, list)):
+            sources = ()
         targets = tuple(
             dict.fromkeys(
                 ".".join(
@@ -85,7 +88,7 @@ class LedgerExecutionBridge:
         # View predicates and join endpoints retain the actual filter/comparison
         # relationship; result rows and executable expressions stay in their owner.
         context = {}
-        if operation == "query":
+        if completed and operation == "query":
             context = {
                 key: tuple(
                     {field: item[field] for field in fields if field in item}
@@ -123,6 +126,7 @@ class LedgerExecutionBridge:
             request = json.loads(await reader.readexactly(length))
             if request.get("operation") == "vql_catalog":
                 operation = "catalog"
+                coordinates = request
                 response = self.domain_catalog(
                     writable=self.domain_write is not None,
                     **{
@@ -131,19 +135,18 @@ class LedgerExecutionBridge:
                         if key != "operation"
                     },
                 )
-                coordinates = request
             elif request.get("operation") in ("vql", "vql_write"):
                 operation = "write" if request["operation"] == "vql_write" else "query"
+                coordinates = request["program"]
                 execute = (
                     self.domain_write if operation == "write" else self.domain_query
                 )
                 if execute is None:
                     raise ValueError("Direct writes require Unlimited mode")
-                result = await execute(request["program"])
+                result = await execute(coordinates)
                 if result.receipt["result"]["items"]:
                     self.results.append(result.receipt)
                 response = result.result
-                coordinates = request["program"]
             else:
                 raise ValueError(f"Unknown VQL operation: {request.get('operation')}")
         except Exception as exc:
@@ -160,7 +163,9 @@ class LedgerExecutionBridge:
             }
             self.errors.append(response["error"])
         if operation is not None:
-            self._record_activity(operation, coordinates)
+            self._record_activity(
+                operation, coordinates, completed="error" not in response
+            )
         data = json.dumps(response).encode()
         writer.write(struct.pack("!Q", len(data)) + data)
         with suppress(ConnectionError):

@@ -151,10 +151,11 @@ async def test_claims_resolution_failure_publishes_a_model_recoverable_error() -
         provider_turn=0,
     )
 
-    output = await buffered.handler({}, call_id="claims-failure")
+    outcome = await buffered.handler({}, call_id="claims-failure")
+    assert outcome.execution_state.value == "not_started"
+    output = outcome.public_payload()
     assert output["error"] is True
-    assert output["kind"] == "tool_invocation_resolution_error"
-    assert output["code"] == "resource_claims_resolution_failed"
+    assert output["recovery"]["code"] == "resource_claims_resolution_failed"
     assert "claims resolution failed on purpose" in output["summary"]
 
 

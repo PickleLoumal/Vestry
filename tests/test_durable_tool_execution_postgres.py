@@ -228,6 +228,46 @@ async def test_postgres_audit_distinguishes_logical_dedupe_replay_and_physical()
         deduplicated = next(row for row in rows if row["stage"] == "deduplicated")
         assert deduplicated["related_attempt_id"] is not None
 
+        # A failed receipt stays replayable under its original call ID. A new
+        # call can physically retry a read with identical semantic identity.
+        transient = True
+
+        async def sometimes_unavailable(_arguments):
+            nonlocal transient
+            if transient:
+                transient = False
+                raise TimeoutError
+            return {"available": True}
+
+        from dataclasses import replace
+
+        def recovering_read():
+            definition = replace(
+                tool_def, name="recovering_read", handler=sometimes_unavailable
+            )
+            return build_runtime_tool_handlers(
+                custom_tool_handlers={definition.name: definition.handler},
+                tool_defs=(definition,),
+                attribution_run=AttributionRun.open(
+                    run_id=run_id, session_id=session_id
+                ),
+                intent_store=store,
+                intent_user_id=user_id,
+                intent_session_id=session_id,
+                intent_run_id=run_id,
+                intent_lease_id=lease_id,
+            )[definition.name]
+
+        read = recovering_read()
+        rejected = await read({}, call_id="failed-read")
+        assert not rejected.succeeded
+        assert (await read({}, call_id="new-read")).succeeded
+        assert (await read({}, call_id="failed-read")).error_code == rejected.error_code
+        assert (
+            await recovering_read()({}, call_id="failed-read")
+        ).error_code == rejected.error_code
+        assert (await recovering_read()({}, call_id="replay-new-read")).succeeded
+
         # A completed journal receipt can still have an unknown physical outcome.
         # Its operation barrier survives a fresh wrapper and a new provider turn,
         # while distinct writes and known-success repeats continue normally.

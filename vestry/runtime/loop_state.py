@@ -44,6 +44,7 @@ class ResponsesLoopState(RuntimeModel):
     resolved_max_tool_calls: int | None = Field(ge=0)
     response_items: tuple[ModelRolloutItem, ...]
     empty_response_count: int = Field(ge=0)
+    rejected_call_signatures: tuple[str, ...] = ()
     visible_evidence_ids: tuple[str, ...]
     # Canonical input consumption is independent of lossy model compaction.
     # Missing in older checkpoints means unknown, never an assumed zero.
@@ -72,6 +73,7 @@ class ResponsesLoopState(RuntimeModel):
         "compaction_initial_input",
         "response_items",
         "visible_evidence_ids",
+        "rejected_call_signatures",
         mode="before",
     )
     @classmethod

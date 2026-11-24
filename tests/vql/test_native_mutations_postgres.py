@@ -1,7 +1,6 @@
 """Native VQL mutations execute real domain effects without proposal preparation."""
 
 import os
-from datetime import date
 from decimal import Decimal
 from unittest.mock import AsyncMock
 
@@ -84,7 +83,7 @@ async def test_native_goal_lifecycle_bind_transfer_rebind_archive(command, card_
             "action": "create",
             "definition": {
                 "title": "Native reserve",
-                "effective_from": date.today().isoformat(),
+                "effective_from": TODAY.isoformat(),
                 "factors": [],
                 "funding_plan": {"currency": "HKD", "target_amount": "1000"},
             },

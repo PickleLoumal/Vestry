@@ -65,8 +65,6 @@ def _suggestion_payload() -> dict[str, object]:
         "top_category_confidence": "medium",
         "match_count": 3,
         "match_basis": "jev_choice",
-        "top_account": top_account,
-        "top_category": top_category,
         "top_accounts": [top_account],
         "top_categories": [top_category],
         "suggested_tags": ["Daily Expenses"],
@@ -93,10 +91,7 @@ def _suggestion_payload() -> dict[str, object]:
             "transaction-3",
         ],
         "description_signal": "Lunch",
-        "match_strategy": "jev_choice",
         "overall_score": 0.92,
-        "top_account_score": 0.92,
-        "top_category_score": 0.84,
         "matched_terms": ["lunch"],
         "candidate_source": "model_canonical",
         "tag_confidence": "high",
@@ -138,8 +133,8 @@ def test_suggest_defaults_returns_validated_bookkeeping_defaults(
         "transaction_type": "expense",
     }
     body = response.json()
-    assert body["top_account"]["id"] == "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-    assert body["top_category"]["path"] == "Food / Dining"
+    assert body["top_accounts"][0]["id"] == "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    assert body["top_categories"][0]["path"] == "Food / Dining"
     assert body["recent_matches"][0]["amount"] == "128.00"
     assert body["recent_matches"][0]["transaction_id"] == "transaction-1"
     assert body["matched_transaction_ids"] == [
@@ -147,7 +142,7 @@ def test_suggest_defaults_returns_validated_bookkeeping_defaults(
         "transaction-2",
         "transaction-3",
     ]
-    assert body["match_strategy"] == "jev_choice"
+    assert body["match_basis"] == "jev_choice"
     assert body["candidate_source"] == "model_canonical"
     assert body["ledger_id"] == "ledger-1"
 
@@ -165,8 +160,6 @@ def test_suggest_defaults_allows_omitting_amount(monkeypatch) -> None:
                 "top_category_confidence": "none",
                 "match_count": 0,
                 "match_basis": "none",
-                "top_account": None,
-                "top_category": None,
                 "top_accounts": [],
                 "top_categories": [],
                 "suggested_tags": [],
@@ -175,10 +168,7 @@ def test_suggest_defaults_allows_omitting_amount(monkeypatch) -> None:
                 "recent_matches": [],
                 "matched_transaction_ids": [],
                 "description_signal": "Transfer",
-                "match_strategy": "none",
                 "overall_score": None,
-                "top_account_score": None,
-                "top_category_score": None,
                 "matched_terms": [],
                 "candidate_source": "none",
                 "tag_confidence": "none",
@@ -203,7 +193,7 @@ def test_suggest_defaults_allows_omitting_amount(monkeypatch) -> None:
 
     assert response.status_code == 200
     assert captured["amount"] is None
-    assert response.json()["top_account"] is None
+    assert response.json()["top_accounts"] == []
 
 
 def test_suggest_defaults_response_rejects_unknown_confidence() -> None:
@@ -292,7 +282,7 @@ def test_suggestions_returns_one_json_result_without_partial_updates(
     )
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/json"
-    assert response.json()["top_account"]["name"] == "HSBC One"
+    assert response.json()["top_accounts"][0]["name"] == "HSBC One"
 
 
 @pytest.mark.asyncio

@@ -32,7 +32,7 @@ interface UseAgentAnalyzeStreamResult {
   interruptActiveRun: () => Promise<void>
   handleFollowUp: (action: SuggestedAction) => Promise<void>
   handleSend: (
-    payload?: ChatTurnSendPayload
+    payload?: ChatTurnSendPayload, clientUserMessageId?: string
   ) => Promise<Awaited<ReturnType<ChatStreamContextValue['submitTurn']>> | null>
   handleRegenerate: (messageId: number) => Promise<SubmissionResult | null>
   forkAndSubmitTurn: (
@@ -101,7 +101,7 @@ export function useAgentAnalyzeStream({
   }, [interruptTurn, sessionId])
 
   const sendTurn = useCallback(
-    async (payload?: ChatTurnSendPayload) => {
+    async (payload?: ChatTurnSendPayload, clientUserMessageId: string = crypto.randomUUID()) => {
       const query = payload?.query ?? input
       const queryMentions = payload?.mentions ?? mentions
       const images = payload?.images ?? []
@@ -110,11 +110,9 @@ export function useAgentAnalyzeStream({
         return null
       }
 
-      const requestId = crypto.randomUUID()
-
       const selectedModel = getModelById(modelPreference)
       return submitTurn(sessionId, {
-        clientUserMessageId: requestId,
+        clientUserMessageId,
         query,
         mentions: queryMentions,
         images,

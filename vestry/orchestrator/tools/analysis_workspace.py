@@ -67,8 +67,8 @@ from vestry.orchestrator.tools.model_projection import (
 )
 from vestry.runtime.contracts import ArtifactPayload
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "139"
-_ANALYSIS_CONTROL_CONTRACT_VERSION = "93"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "140"
+_ANALYSIS_CONTROL_CONTRACT_VERSION = "94"
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
 
@@ -431,6 +431,45 @@ def _analysis_evidence(
     return observations
 
 
+def _command_diagnostics(value):
+    stdout = value.get("stdout")
+    stderr = value.get("stderr")
+    errors = value.get("ledger_errors") or ()
+    if not errors:
+        return {"stdout": stdout, "stderr": stderr}
+
+    # The SDK reports the host exception to Python too. Suppress that exact
+    # terminal traceback only when the host receipt is present in this poll.
+    if isinstance(stderr, Mapping) and not stderr.get("omitted_bytes"):
+        text = stderr.get("text") or ""
+        prefix, marker, trace = text.rpartition("Traceback (most recent call last):\n")
+        message = errors[-1].get("message")
+        if (
+            marker
+            and message
+            and trace.rstrip("\n").endswith(
+                (
+                    "\nledger_client.VQLError: " + message,
+                    "\nvestry.vql.sdk.ledger_client.VQLError: " + message,
+                )
+            )
+        ):
+            # Keep any earlier independent stderr and the original raw byte count.
+            stderr = {**stderr, "text": prefix}
+    projected = []
+    for error in errors:
+        details = error.get("details") or {}
+        if (
+            error.get("type") == "ToolInputRepairError"
+            and details.get("errors")
+            and str(error.get("message", "")).startswith("Invalid VQL plan: ")
+        ):
+            projected.append({"type": error["type"], **details})
+        else:
+            projected.append(error)
+    return {"errors": projected, "stdout": stdout, "stderr": stderr}
+
+
 def _model_projection(value: Any) -> Any:
     if not isinstance(value, Mapping):
         return value
@@ -497,13 +536,7 @@ def _model_projection(value: Any) -> Any:
             if "stdout.text" in references
             else {}
         ),
-        "diagnostics": {
-            **(
-                {"errors": value["ledger_errors"]} if value.get("ledger_errors") else {}
-            ),
-            "stdout": value.get("stdout"),
-            "stderr": value.get("stderr"),
-        },
+        "diagnostics": _command_diagnostics(value),
     }
 
 
@@ -729,10 +762,8 @@ def make_analysis_tool_defs(
             "Python slicing happens after materialization. Publish a filtered, aggregated or "
             "bounded View for detail reads; set Query.all_rows=True for an intentional full export. "
             "describe(domain) lists operations; select view= or action= for one schema. "
-            'Example: query({"queries":[{"name":"cards","domain":"account"}],'
-            '"views":[{"name":"matches","source":"cards","where":[{"field":"card_last4",'
-            '"op":"eq","value":"1234"}],"columns":["id","name","currency_code"],'
-            '"order_by":[{"field":"name","descending":False}]}],"outputs":["matches"]})\n'
+            'Example: sample("account", limit=2, where=[{"field":"card_last4",'
+            '"op":"eq","value":"1234"}], columns=["id","name","currency_code"])\n'
             "If status is running, poll execution_id with analysis_write. On failure, inspect "
             "diagnostics; completed queries, committed writes and files survive a later "
             "script failure."

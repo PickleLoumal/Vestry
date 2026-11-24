@@ -69,6 +69,7 @@ class Plan:
     operators: tuple[Join | View | Metric | SetUnion | Analytic, ...]
     schemas: dict
     outputs: tuple[str, ...]
+    detail_exports: tuple[tuple[str, Read], ...]
     consumed: frozenset[str]
     fields: dict[str, frozenset[str]]
     evidence_fields: dict[str, frozenset[str]]
@@ -122,10 +123,11 @@ def numeric_shape(shape):
 def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
     schemas = {}
     reads = []
-    parameter_errors = []
+    binding_errors = []
     defaults = {}
+    described_scopes = set()
 
-    def scoped_field(source, owner, schema, name, *path):
+    def scoped_field(source, owner, schema, name, *path, errors=None):
         if name in schema:
             return schema[name]
         # Dynamic map coordinates, such as category amounts by month, are
@@ -144,36 +146,31 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
         qualified = [
             field for field in (f"left.{name}", f"right.{name}") if field in schema
         ]
-        raise ValidationError.from_exception_data(
-            "VQL field resolution",
-            [
-                {
-                    "type": PydanticCustomError(
-                        "unknown_field",
-                        "Unknown VQL field {field} in {scope}; {hint}: {available}",
-                        {
-                            "field": repr(name),
-                            "scope": scope,
-                            "hint": "qualify the field" if qualified else "available",
-                            "available": ", ".join(qualified or schema),
-                        },
-                    ),
-                    "loc": location if len(location) > 2 else (*location, *path),
-                    "input": name,
-                }
-            ],
-        )
+        message = "Unknown VQL field {field} in {scope}"
+        context = {"field": repr(name), "scope": scope}
+        if qualified:
+            message += "; qualify the field: {available}"
+            context["available"] = ", ".join(qualified)
+        elif (
+            isinstance(relation, Query)
+            and (declared := f"{relation.domain}_{name}") in schema
+        ):
+            message += "; this relation declares {declared}"
+            context["declared"] = repr(declared)
+        elif (owner, scope) not in described_scopes:
+            described_scopes.add((owner, scope))
+            message += "; available: {available}"
+            context["available"] = ", ".join(schema)
+        detail = {
+            "type": PydanticCustomError("unknown_field", message, context),
+            "loc": location if len(location) > 2 else (*location, *path),
+            "input": name,
+        }
+        if errors is None:
+            raise ValidationError.from_exception_data("VQL field resolution", [detail])
+        errors.append(detail)
 
-    groups = (
-        ("queries", program.queries),
-        ("reuse", program.reuse),
-        ("inputs", program.inputs),
-        ("joins", program.joins),
-        ("unions", program.unions),
-        ("windows", program.windows),
-        ("views", program.views),
-        ("metrics", program.metrics),
-    )
+    groups = tuple(program.relation_groups())
     nodes = {node.name: node for _, group in groups for node in group}
     locations = {
         node.name: (group_name, i)
@@ -345,8 +342,8 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
         raise ValueError("VQL relation dependencies contain a cycle") from exc
 
     operators = []
-    for name in ordered:
-        node = nodes[name]
+
+    def bind_node(name, node, field_errors):
         if isinstance(node, (View, Analytic)):
             input_field = partial(scoped_field, node.source, node.name)
         if isinstance(node, Query):
@@ -367,7 +364,7 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                     },
                 )
             except ValidationError as exc:
-                parameter_errors.extend(
+                binding_errors.extend(
                     [
                         {
                             **error,
@@ -402,9 +399,12 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                     schemas[operand.source],
                     operand.field,
                     "expression",
+                    errors=field_errors,
                 )
                 for operand in node.bound.operands.values()
             ]
+            if field_errors:
+                return
             if not all(numeric_shape(shape) for shape in shapes):
                 raise ValueError("Numeric expressions require numeric fields")
             # Discovery plans own field/dependency shape. The executable node
@@ -442,18 +442,29 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
         elif isinstance(node, Analytic):
             source = dict(schemas[node.source])
             for index, column in enumerate(node.partition_by):
-                input_field(source, column, "partition_by", index)
+                input_field(source, column, "partition_by", index, errors=field_errors)
             for index, order in enumerate(node.order_by):
-                input_field(source, order.field, "order_by", index, "field")
+                input_field(
+                    source, order.field, "order_by", index, "field", errors=field_errors
+                )
             result = dict(source)
             for index, function in enumerate(node.functions):
                 if function.name in source:
                     raise ValueError("Window fields cannot replace source fields")
                 shape = (
-                    input_field(source, function.field, "functions", index, "field")
+                    input_field(
+                        source,
+                        function.field,
+                        "functions",
+                        index,
+                        "field",
+                        errors=field_errors,
+                    )
                     if function.field
                     else {}
                 )
+                if shape is None:
+                    continue
                 if function.op in {"sum", "mean"} and not numeric_shape(shape):
                     raise ValueError("Numeric window reductions require numeric fields")
                 result[function.name] = derived_shape(
@@ -467,13 +478,21 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                     },
                     function.name,
                 )
+            if field_errors:
+                return
             schemas[node.name] = result
             operators.append(node)
         elif isinstance(node, Join):
             left, right = schemas[node.left], schemas[node.right]
             for a, b in node.on.items():
-                scoped_field(node.left, node.name, left, a, "on", a)
-                scoped_field(node.right, node.name, right, b, "on", a)
+                scoped_field(
+                    node.left, node.name, left, a, "on", a, errors=field_errors
+                )
+                scoped_field(
+                    node.right, node.name, right, b, "on", a, errors=field_errors
+                )
+            if field_errors:
+                return
             schemas[name] = {
                 **qualified_columns(left, "left."),
                 **(
@@ -557,16 +576,26 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                     source[derivation.name] = conversion_shape(shape, derivation)
             for index, predicate in enumerate(node.where):
                 for field_name in predicate.fields:
-                    input_field(source, field_name, "where", index)
+                    input_field(source, field_name, "where", index, errors=field_errors)
             source = filtered_columns(source, node.where)
             result = dict(source)
             if node.group_by or node.aggregates:
                 result = {
-                    f: input_field(source, f, "group_by", i)
+                    f: input_field(source, f, "group_by", i, errors=field_errors)
                     for i, f in enumerate(node.group_by)
                 }
+                shapes = [
+                    input_field(
+                        source, agg.field, "aggregates", i, "field", errors=field_errors
+                    )
+                    if agg.field
+                    else {}
+                    for i, agg in enumerate(node.aggregates)
+                ]
+                if field_errors:
+                    return
                 if node.group_by:
-                    result = projected_columns(source, result)
+                    result = projected_columns(source | result, result)
                     node = node.model_copy(
                         update={
                             "group_by": list(result),
@@ -575,14 +604,9 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                             else [*node.group_by, *(a.name for a in node.aggregates)],
                         }
                     )
-                for index, aggregate in enumerate(node.aggregates):
-                    shape = (
-                        input_field(
-                            source, aggregate.field, "aggregates", index, "field"
-                        )
-                        if aggregate.field
-                        else {}
-                    )
+                for index, (aggregate, shape) in enumerate(
+                    zip(node.aggregates, shapes, strict=True)
+                ):
                     if aggregate.op in {"sum", "mean"} and not numeric_shape(shape):
                         raise ValueError("Numeric aggregates require numeric fields")
                     result[aggregate.name] = aggregate_shape(shape, aggregate)
@@ -618,32 +642,49 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                     "order_by",
                     index,
                     "field",
+                    errors=field_errors,
                 )
             for index, predicate in enumerate(node.having):
                 for field_name in predicate.fields:
                     scoped_field(
-                        output_scope, node.name, result, field_name, "having", index
+                        output_scope,
+                        node.name,
+                        result,
+                        field_name,
+                        "having",
+                        index,
+                        errors=field_errors,
                     )
             result = filtered_columns(result, node.having)
             if node.columns is not None:
-                result = projected_columns(
-                    {
-                        **result,
-                        **{
-                            f: scoped_field(
-                                output_scope, node.name, result, f, "columns", i
-                            )
-                            for i, f in enumerate(node.columns)
-                        },
-                    },
-                    node.columns,
-                )
+                selected = {
+                    field: scoped_field(
+                        output_scope,
+                        node.name,
+                        result,
+                        field,
+                        "columns",
+                        i,
+                        errors=field_errors,
+                    )
+                    for i, field in enumerate(node.columns)
+                }
+                if field_errors:
+                    return
+                result = projected_columns(result | selected, node.columns)
+            elif field_errors:
+                return
             schemas[name] = result
             operators.append(node)
-    if parameter_errors:
-        raise ValidationError.from_exception_data(
-            "VQL query parameters", parameter_errors
-        )
+
+    for name in ordered:
+        if any(source not in schemas for source in dependencies[name]):
+            continue  # A prerequisite has already reported its authored error.
+        field_errors = []
+        bind_node(name, nodes[name], field_errors)
+        binding_errors.extend(field_errors)
+    if binding_errors:
+        raise ValidationError.from_exception_data("VQL plan", binding_errors)
     # Bind the whole submitted program once, then schedule only the dependency
     # closure consumed by its outputs and native presentation.
     required = set(outputs)
@@ -659,6 +700,32 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
     for name in required:
         for source in dependencies[name]:
             consumers[source].append(name)
+
+    # Track unselected detail rows before physical predicate/limit pushdown.
+    unbounded = {
+        name: {name}
+        for name, read in reads.items()
+        if read.relation.detail_output and not read.query.all_rows
+    }
+    for node in operators:
+        if isinstance(node, Analytic) or (
+            isinstance(node, View)
+            and not (
+                node.where or node.aggregates or node.group_by or node.limit is not None
+            )
+        ):
+            unbounded[node.name] = unbounded.get(node.source, set())
+        elif isinstance(node, Join) and node.how == "left":
+            unbounded[node.name] = unbounded.get(node.left, set())
+        elif isinstance(node, SetUnion):
+            unbounded[node.name] = set().union(
+                *(unbounded.get(source, ()) for source in node.sources)
+            )
+    detail_exports = tuple(
+        (output, reads[source])
+        for output in outputs
+        for source in sorted(unbounded.get(output, ()))
+    )
 
     def database_read(source, consumer):
         while source not in outputs and consumers[source] == [consumer]:
@@ -880,6 +947,7 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
             if name in required
         },
         outputs,
+        detail_exports,
         frozenset(
             source for operator in operators for source in dependencies[operator.name]
         ),

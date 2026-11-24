@@ -10,7 +10,7 @@ from vestry.application.services.ledger_evidence import (
     extract_posted_transactions_evidence,
 )
 from vestry.application.services.ledger_transaction_query_contract import (
-    LedgerTransactionQueryItem,
+    PostedTransactionRecord,
 )
 from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.data_contract import columns_for_model
@@ -41,7 +41,7 @@ def tag_positions(payload):
 
 
 def transaction_relations(provider):
-    columns = columns_for_model(LedgerTransactionQueryItem)
+    columns = columns_for_model(PostedTransactionRecord)
     columns["amount"] = {**columns["amount"], "currency_field": "currency"}
     columns["reporting_amount.amount"] = {
         **columns["reporting_amount.amount"],
@@ -96,7 +96,6 @@ def transaction_relations(provider):
     for name in (
         "source_account",
         "destination_account",
-        "account_name",
         "source_account_type",
         "destination_account_type",
         "source_account_is_system",
@@ -268,7 +267,7 @@ def transaction_relations(provider):
             default_columns=(
                 "transaction_date",
                 "description",
-                "account_name",
+                "source_account",
                 "transaction_type",
                 "entry_kind",
                 "category",

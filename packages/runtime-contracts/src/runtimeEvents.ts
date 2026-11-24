@@ -565,6 +565,7 @@ export const ToolInvocationOutcomeSchema = runtimeObject({
   response_action: z.enum([
     'continue',
     'repair_call',
+    'discover',
     'continue_without_result',
     'retry_runtime',
     'reconcile',

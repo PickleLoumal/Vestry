@@ -154,15 +154,21 @@ def sample(
     view: str = "default",
     parameters: dict | None = None,
     columns: list[str] | None = None,
+    where: list[Predicate | PredicateGroup] | None = None,
+    order_by: list[Order] | None = None,
 ) -> RuntimeTable:
     """Read up to limit rows using the native VQL planner and evidence pipeline.
 
     The returned table has columns, rows and row_count (the sample size).
-    To select particular records or order them, use a View in query().
+    Filter and sort by columns of the selected relation before applying the limit.
     """
     if limit is None:
         raise ValueError("sample requires a row limit")
     selected: View = {"name": "sample", "source": "source", "limit": limit}
+    if where is not None:
+        selected["where"] = where
+    if order_by is not None:
+        selected["order_by"] = order_by
     if columns is not None:
         selected["columns"] = columns
     return query(

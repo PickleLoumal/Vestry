@@ -916,7 +916,11 @@ def test_canonical_tool_registry_exposes_core_and_defers_searchable_capabilities
     web_search_tool = next(
         tool for tool in function_tools if tool["name"] == "web_search"
     )
-    assert web_search_tool["parameters"]["required"] == ["query"]
+    assert web_search_tool["parameters"]["oneOf"] == [
+        {"required": ["query"]},
+        {"required": ["url"]},
+    ]
+    assert "web_fetch" not in function_names
     # Searchable proposal capabilities are intentionally absent from the
     # provider's initial schema payload. The model resolves them through
     # tool_search only when needed.

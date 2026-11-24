@@ -77,7 +77,6 @@ from vestry.runtime.contracts import (
     RuntimeStreamEvent,
     ToolPermissionRequestEvent,
     ToolPermissionResolvedEvent,
-    WorkActivityEvent,
 )
 from vestry.runtime.durable_intent import (
     DurableIntentCheckpointStore,
@@ -2073,7 +2072,6 @@ class SessionActor:
         events: list[RuntimeStreamEvent],
         terminal: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
         intent_lease_id: str | None = None,
-        preceding_events: tuple[WorkActivityEvent | AnswerDocumentEvent, ...] = (),
     ) -> None:
         await self._persist_partial_text(run_id)
         if (
@@ -2108,6 +2106,7 @@ class SessionActor:
         provider_visible_query = await self._provider_visible_query(
             run_id=run_id, fallback=query, events=events
         )
+        preceding_events: tuple[AnswerDocumentEvent, ...] = ()
         if isinstance(terminal, RunCompletedEvent):
             # The final body becomes public only with its typed model transcript
             # and successful terminal. Stop before this transaction publishes none.
@@ -3094,60 +3093,17 @@ class SessionActor:
         self,
         event: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
     ) -> None:
-        # Stop cancels the event consumer too, so the producer's cleanup events
-        # may never reach us. Close durable open work in the terminal transaction.
         await self._flush(event.run_id)
         if await self._terminal_event_name(event.run_id):
             return
-        records = await self._store.list_events(
-            run_id=event.run_id,
-            user_id=self.owner_user_id,
-            event_names=("work_activity",),
-        )
-        rejected_sources = set()
-        if (
-            isinstance(event, RunFailedEvent)
-            and event.error.code == ProjectionRejection.code
-        ):
-            errors = await self._turn_control.protocol_records(
-                user_id=self.owner_user_id,
-                thread_id=self.session_id,
-                turn_ids=(event.run_id,),
-                record_kinds=("error",),
-            )
-            rejected_sources = {
-                row.source_sequence
-                for row in errors
-                if row.payload.get("projectionRejected")
-            }
-        latest: dict[str, ChatRunEventRecord] = {}
-        for record in records:
-            if record.global_seq not in rejected_sources:
-                latest[str(record.event["item_id"])] = record
-        next_sequence = max(event.sequence, await self._next_seq_for_run(event.run_id))
-        preceding: list[WorkActivityEvent] = []
-        for record in latest.values():
-            if record.event.get("status") != "started":
-                continue
-            activity = WorkActivityEvent.model_validate(record.event)
-            preceding.append(
-                activity.model_copy(
-                    update={
-                        "status": "failed",
-                        "sequence": next_sequence + len(preceding),
-                        "duration_ms": max(
-                            0, int((time.time() - record.created_at.timestamp()) * 1000)
-                        ),
-                    }
-                )
-            )
-        event = event.model_copy(update={"sequence": next_sequence + len(preceding)})
+        event = event.model_copy(update={
+            "sequence": max(event.sequence, await self._next_seq_for_run(event.run_id))
+        })
         await self._commit_terminal(
             run_id=event.run_id,
             query="",
             events=[event],
             terminal=event,
-            preceding_events=tuple(preceding),
         )
 
     async def _emit_aborted(self, run_id: str, *, reason: str) -> None:

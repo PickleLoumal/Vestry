@@ -3640,7 +3640,7 @@ async def test_protocol_delta_batch_preserves_replay_and_completion(
 
 
 @pytest.mark.asyncio
-async def test_stop_closes_checking_in_the_same_durable_batch_as_interruption() -> None:
+async def test_stop_during_checking_publishes_one_interruption() -> None:
     class ClaimedFence(_FakeContinuationIntentStore):
         async def request_cancellation(self, **_kwargs):
             return "claimed"
@@ -3707,8 +3707,8 @@ async def test_stop_closes_checking_in_the_same_durable_batch_as_interruption() 
         await asyncio.gather(task, return_exceptions=True)
         events = [event for _, _, batch in store.batches for event in batch]
         checking = [event for event in events if isinstance(event, WorkActivityEvent)]
-        assert [event.status for event in checking] == ["started", "failed"]
-        assert store.batches[-1][2] == (checking[-1], events[-1])
+        assert [event.status for event in checking] == ["started"]
+        assert store.batches[-1][2] == (events[-1],)
         assert isinstance(events[-1], RunInterruptedEvent)
         assert checking[-1].sequence + 1 == events[-1].sequence
         assert not any(
@@ -3731,7 +3731,9 @@ async def test_stop_closes_checking_in_the_same_durable_batch_as_interruption() 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", [False, True])
-async def test_synthetic_terminal_only_closes_unfinished_work(failure: bool) -> None:
+async def test_synthetic_terminal_preserves_observed_activity_outcomes(
+    failure: bool,
+) -> None:
     store = _FakeStore()
     actor = SessionActor(
         "work-session",
@@ -3772,14 +3774,8 @@ async def test_synthetic_terminal_only_closes_unfinished_work(failure: bool) -> 
             await actor._emit_failed(run_id, message="executor failed")
         else:
             await actor._emit_aborted(run_id, reason="server_restart")
-        closure, terminal = store.batches[-1][2]
-        assert isinstance(closure, WorkActivityEvent)
-        assert (closure.item_id, closure.status, closure.sequence) == (
-            "context",
-            "failed",
-            3,
-        )
-        assert terminal.sequence == 4
+        (terminal,) = store.batches[-1][2]
+        assert terminal.sequence == 3
         assert terminal.event == ("run_failed" if failure else "run_interrupted")
     finally:
         await actor.close()

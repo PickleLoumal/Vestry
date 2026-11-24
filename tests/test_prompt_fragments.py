@@ -127,7 +127,7 @@ def test_deferred_proposals_use_canonical_admission_in_permission_summary():
     summary = _derive_permission_summary(snapshot)
     assert summary.has_propose_tools
     prompt = render_permissions_fragment(SystemPromptInputs(permissions=summary))
-    assert "transaction.defaults" in prompt
+    assert "candidate_categories" in prompt
     assert "Approve for me" in prompt
 
     for request in (

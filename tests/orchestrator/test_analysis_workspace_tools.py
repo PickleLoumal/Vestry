@@ -438,7 +438,7 @@ def test_code_tool_provides_compact_instructions_for_installed_sdk():
     tool = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)[0]
     description = tool.render_description(None)
     assert "cell.value" in description
-    assert '"descending":False' in description
+    assert 'sample("account", limit=2, where=' in description
     assert len(description.encode()) < 2048
 
 
@@ -479,3 +479,35 @@ def test_command_evidence_distinguishes_file_identity_from_execution_output(
         assert observation.display_value == stdout
         assert observation.metadata["semantic_verification"] == "not_asserted"
         assert observation.metadata["input_bindings"][0]["sha256"] == file.sha256
+
+
+def test_model_receives_one_vql_diagnostic_and_keeps_independent_python_errors():
+    execute, _ = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
+    project = execute.results.model_projector
+    issues = [
+        {
+            "type": "unknown_field",
+            "loc": ["views", 0, "columns", 0],
+            "msg": "Unknown date",
+        }
+    ]
+    message = "Invalid VQL plan: views.0.columns.0: Unknown date"
+    error = {
+        "type": "ToolInputRepairError",
+        "message": message,
+        "details": {"errors": issues},
+    }
+    traceback = (
+        'Traceback (most recent call last):\n  File "<stdin>", line 1\n'
+        "ledger_client.VQLError: " + message + "\n"
+    )
+    value = {
+        "ledger_errors": [error],
+        "stderr": {"text": "earlier warning\n" + traceback},
+    }
+    diagnostic = project(value)["diagnostics"]
+    assert diagnostic["errors"] == [{"type": "ToolInputRepairError", "errors": issues}]
+    assert diagnostic["stderr"]["text"] == "earlier warning\n"
+    assert value["stderr"]["text"].endswith(traceback)
+    value["stderr"]["text"] += "ValueError: separate failure\n"
+    assert project(value)["diagnostics"]["stderr"] == value["stderr"]

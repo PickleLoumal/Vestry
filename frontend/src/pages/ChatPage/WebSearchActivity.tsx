@@ -6,6 +6,15 @@ import { useChatScrollLayoutChange } from './ChatScrollLayoutContext'
 import { CommentaryDisclosure } from './CommentaryDisclosure'
 import type { WorkActivityItem } from './types'
 
+/** Resolve historical page reads and current research calls to the same activity. */
+export function webToolAction(name: string | null | undefined, args: unknown): 'search' | 'open_page' | null {
+  const tool = name?.split('.').pop()
+  if (tool === 'web_fetch') return 'open_page'
+  if (tool !== 'web_search') return null
+  return args && typeof args === 'object' && 'url' in args && typeof args.url === 'string'
+    ? 'open_page' : 'search'
+}
+
 /** Search action and sources share one disclosure; there is no generic tool wrapper. */
 export function WebSearchActivity({ item, active }: { item: WorkActivityItem; active: boolean }) {
   const [expanded, setExpanded] = useState(false)
@@ -23,7 +32,7 @@ export function WebSearchActivity({ item, active }: { item: WorkActivityItem; ac
   const target = queries.join(' · ') || details?.url || 'the web'
   const verb =
     item.status === 'failed'
-      ? 'Search failed'
+      ? details?.action === 'open_page' ? 'Could not read' : 'Search failed'
       : details?.action === 'open_page'
         ? item.status === 'started'
           ? 'Reading'

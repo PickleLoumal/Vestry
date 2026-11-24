@@ -877,7 +877,10 @@ class DurableIntentCheckpointStore:
                 WHERE user_id = $1 AND session_id = $2 AND run_id = $3
                   AND (
                       call_id = $4
-                      OR (tool_name = $5 AND semantic_key = $6)
+                      OR (tool_name = $5 AND semantic_key = $6 AND (
+                          execution_mode <> 'read' OR status <> 'completed'
+                          OR output->>'outcome_kind' = 'succeeded'
+                      ))
                       OR (
                           tool_name = $5 AND arguments_hash = $7
                           AND execution_mode <> 'read'
