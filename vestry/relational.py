@@ -4,8 +4,9 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 import ibis
-from ibis.common.annotations import SignatureValidationError
 from ibis.expr import operations as ops
+
+from vestry.predicates import COMPARISONS, finite_decimal
 
 
 @ibis.udf.scalar.builtin(name="vestry_text_lower", database="public")
@@ -24,46 +25,34 @@ def filter_relation(table, predicates, fields):
             )
             return ~expression if predicate.negate else expression
         column = fields[predicate.field]
+        dtype = column.type()
         value = predicate.value
-        if predicate.op not in {"is_null", "contains"} and value is not None:
 
-            def literal(value, column=column):
-                # Comparison must retain the operand's precision, not round it
-                # to the stored column's scale before comparing.
-                if column.type().is_numeric() and value is not None:
-                    return ibis.literal(Decimal(str(value)))
-                return ibis.literal(value, type=column.type())
+        def literal(item):
+            # Preserve operand precision when lowering a numeric column. Direct
+            # relational callers can supply a wire literal without a VQL plan.
+            if dtype.is_numeric() and item is not None:
+                return ibis.literal(
+                    item if isinstance(item, Decimal) else finite_decimal(item)
+                )
+            return ibis.literal(item, type=dtype)
 
-            value = (
-                [literal(v) for v in value] if predicate.op == "in" else literal(value)
-            )
-        match predicate.op:
-            case "is_null":
-                expression = column.isnull()
-            case "eq":
-                expression = column.isnull() if value is None else column == value
-            case "ne":
-                expression = column.notnull() if value is None else column != value
-            case "lt":
-                expression = column < value
-            case "le":
-                expression = column <= value
-            case "gt":
-                expression = column > value
-            case "ge":
-                expression = column >= value
-            case "in":
-                expression = column.isin(value)
-            case "contains":
-                try:
-                    expression = ops.StringContains(
-                        unicode_lower(column), unicode_lower(ibis.literal(value))
-                    ).to_expr()
-                except SignatureValidationError as exc:
-                    raise ValueError(
-                        f"contains requires text operands; {predicate.field!r} "
-                        f"has type {column.type()}. Filter a text column instead."
-                    ) from exc
+        if predicate.op == "is_null" or (value is None and predicate.op == "eq"):
+            expression = column.isnull()
+        elif value is None and predicate.op == "ne":
+            expression = column.notnull()
+        elif predicate.op == "in":
+            expression = column.isin([literal(item) for item in value])
+        elif predicate.op == "contains":
+            if not dtype.is_string():
+                raise ValueError(
+                    f"contains requires text operands for {predicate.field!r}"
+                )
+            expression = ops.StringContains(
+                unicode_lower(column), unicode_lower(ibis.literal(value))
+            ).to_expr()
+        else:
+            expression = COMPARISONS[predicate.op](column, literal(value))
         return ~expression if predicate.negate else expression
 
     expressions = [compile_predicate(p) for p in predicates]

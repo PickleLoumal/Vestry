@@ -56,7 +56,7 @@ class Order(TypedDict):
 class Predicate(TypedDict):
     field: str
     op: NotRequired[
-        Literal["eq", "ne", "lt", "le", "gt", "ge", "in", "contains", "is_null"]
+        Literal["eq", "ne", "lt", "lte", "gt", "gte", "in", "contains", "is_null"]
     ]
     value: NotRequired[Any]
     negate: NotRequired[bool]

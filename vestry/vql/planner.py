@@ -7,6 +7,7 @@ from graphlib import CycleError, TopologicalSorter
 from pydantic import BaseModel, ValidationError
 from pydantic_core import PydanticCustomError
 
+from vestry.predicates import comparison_operand
 from vestry.vql.catalog import (
     Catalog,
     Relation,
@@ -169,6 +170,59 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
         if errors is None:
             raise ValidationError.from_exception_data("VQL field resolution", [detail])
         errors.append(detail)
+
+    def bind_conditions(predicates, scope, owner, schema, errors, *path):
+        bound = []
+        for index, predicate in enumerate(predicates):
+            location = (*path, index)
+            if isinstance(predicate, PredicateGroup):
+                children = bind_conditions(
+                    predicate.predicates,
+                    scope,
+                    owner,
+                    schema,
+                    errors,
+                    *location,
+                    "predicates",
+                )
+                bound.append(predicate.model_copy(update={"predicates": children}))
+                continue
+            shape = scoped_field(
+                scope, owner, schema, predicate.field, *location, errors=errors
+            )
+            if shape is None:
+                continue
+            try:
+                operands = []
+                for branch in shape.get("anyOf", [shape]):
+                    if branch.get("type") == "null":
+                        continue
+                    kind = branch.get("format")
+                    if kind not in {"date", "date-time"}:
+                        kind = branch.get("type")
+                    operands.append(
+                        comparison_operand(predicate.op, predicate.value, kind)
+                    )
+                value = operands[0] if operands else predicate.value
+                if any(item != value for item in operands[1:]):
+                    raise ValueError(
+                        "comparison is ambiguous across the declared field types"
+                    )
+                bound.append(predicate.model_copy(update={"value": value}))
+            except ValueError as exc:
+                errors.append(
+                    {
+                        "type": PydanticCustomError(
+                            "predicate_operand",
+                            "{field}: {reason}",
+                            {"field": predicate.field, "reason": str(exc)},
+                        ),
+                        "loc": (*locations[owner], *location, "value"),
+                        "input": predicate.value,
+                    }
+                )
+
+        return bound
 
     groups = tuple(program.relation_groups())
     nodes = {node.name: node for _, group in groups for node in group}
@@ -574,10 +628,10 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                                 shape["per_unit"], derivation.per_unit
                             )
                     source[derivation.name] = conversion_shape(shape, derivation)
-            for index, predicate in enumerate(node.where):
-                for field_name in predicate.fields:
-                    input_field(source, field_name, "where", index, errors=field_errors)
-            source = filtered_columns(source, node.where)
+            where = bind_conditions(
+                node.where, node.source, node.name, source, field_errors, "where"
+            )
+            source = filtered_columns(source, where)
             result = dict(source)
             if node.group_by or node.aggregates:
                 result = {
@@ -644,18 +698,10 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                     "field",
                     errors=field_errors,
                 )
-            for index, predicate in enumerate(node.having):
-                for field_name in predicate.fields:
-                    scoped_field(
-                        output_scope,
-                        node.name,
-                        result,
-                        field_name,
-                        "having",
-                        index,
-                        errors=field_errors,
-                    )
-            result = filtered_columns(result, node.having)
+            having = bind_conditions(
+                node.having, output_scope, node.name, result, field_errors, "having"
+            )
+            result = filtered_columns(result, having)
             if node.columns is not None:
                 selected = {
                     field: scoped_field(
@@ -675,7 +721,7 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
             elif field_errors:
                 return
             schemas[name] = result
-            operators.append(node)
+            operators.append(node.model_copy(update={"where": where, "having": having}))
 
     for name in ordered:
         if any(source not in schemas for source in dependencies[name]):

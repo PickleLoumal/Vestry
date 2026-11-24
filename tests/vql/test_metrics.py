@@ -69,7 +69,7 @@ async def test_native_metric_preserves_different_populations_and_replays():
     ]
     assert [] in selections
     assert [
-        {"field": "amount", "op": "le", "value": "2", "negate": False}
+        {"field": "amount", "op": "lte", "value": "2", "negate": False}
     ] in selections
     assert "member_keys" not in str(result["scope"])
     assert Decimal(result["rows"][0]["value"]) == Decimal("7")

@@ -76,3 +76,52 @@ async def test_account_selection_returns_only_requested_scope_with_evidence(
             "credit_card" if selection == "card" else "asset"
         )
         replay(bundle)
+
+
+async def test_inclusive_date_filter_matches_sql_on_live_and_captured_rows(card_case):
+    from sqlalchemy import select
+
+    from tests.support.vql_projection import runtime_datasets
+    from tests.support.vql_publication import NativeRuntime
+    from vestry.ledger.db import session_scope
+    from vestry.ledger.models import CurrentTransactionModel
+    from vestry.query_session import QuerySession, query_session_scope
+
+    case = card_case
+    from datetime import date
+
+    await write(
+        case,
+        [payload(case, i, date=f"2026-09-{day}") for i, day in enumerate((20, 21, 22))],
+    )
+    async with session_scope() as db:
+        expected = set(
+            await db.scalars(
+                select(CurrentTransactionModel.description).where(
+                    CurrentTransactionModel.ledger_id == case["ledger"],
+                    CurrentTransactionModel.date >= date(2026, 9, 21),
+                )
+            )
+        )
+    assert expected == {"Source row 1", "Source row 2"}
+    service = build_domain_engine(case["transactions"]._market_data_provider)
+    native = NativeRuntime(service)
+    p = program()
+    p["views"][0].update(columns=["description", "transaction_date"], limit=10)
+    with query_session_scope(QuerySession(), "test"):
+        original = await native.query(p)
+        saved = original.result["items"]["selected"]["result_id"]
+        for source in (
+            {"queries": p["queries"]},
+            {"reuse": [{"name": "tx", "result_id": saved}]},
+        ):
+            for op in ("gte", "ge"):
+                view = {
+                    **p["views"][0],
+                    "where": [
+                        {"field": "transaction_date", "op": op, "value": "2026-09-21"}
+                    ],
+                }
+                await native.query({**source, "views": [view], "outputs": ["selected"]})
+                rows = runtime_datasets(native.bundles[-1])["selected"]["rows"]
+                assert {row["description"]["value"] for row in rows} == expected
