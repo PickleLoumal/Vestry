@@ -2856,7 +2856,9 @@ sqlalchemy==2.0.46 \
 sqlglot==30.23.0 \
     --hash=sha256:34b5b62fa4cbf042ee6b9e829236577b2f8db4538dd20007de2aa5383c92e845 \
     --hash=sha256:b5a645722cb4c6b649e9131b94830d9df9a557e87be63713179d848320f2baa1
-    # via ibis-framework
+    # via
+    #   ibis-framework
+    #   vestry
 sse-starlette==3.4.8 \
     --hash=sha256:6e82314c786709a3cd9520f2285cf9fff90e181e598e8a357b0cf80f66afba0d \
     --hash=sha256:ed89ffbb75cbf78a5fe2f2109cd584792ee7f9dfac96f791db546df8f15f3f9c
