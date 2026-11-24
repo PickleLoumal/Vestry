@@ -29,11 +29,7 @@ from vestry.automation.publication import (
     AUTOMATION_PUBLICATION_TITLE_MAX_CHARS,
 )
 from vestry.automation.schedules import InvalidScheduleError, compute_next_run_at
-from vestry.automation.triggers import (
-    InvalidTriggerError,
-    describe_trigger_expression,
-    validate_trigger_expression,
-)
+from vestry.automation.triggers import describe_trigger_expression
 from vestry.presentation.schemas.agents import SessionReadStateResponse
 
 
@@ -134,14 +130,6 @@ class AutomationTriggerExpression(BaseModel):
 
     version: Literal[1] = 1
     root: dict[str, Any]
-
-    @field_validator("root")
-    @classmethod
-    def _validate_root(cls, value: dict[str, Any]) -> dict[str, Any]:
-        try:
-            return validate_trigger_expression({"version": 1, "root": value})["root"]
-        except InvalidTriggerError as exc:
-            raise ValueError(str(exc)) from exc
 
 
 class AutomationExecutionConfig(BaseModel):
