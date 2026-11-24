@@ -735,7 +735,7 @@ describe('AutomationsPage', () => {
     expect(filterFields).toHaveLength(2)
     expect(filterFields[1]).toHaveTextContent('Amount')
     const filterValues = screen.getAllByLabelText('Transaction filter value')
-    fireEvent.change(filterValues[1], { target: { value: '100' } })
+    fireEvent.change(filterValues[1], { target: { value: '9007199254740993.01' } })
     fireEvent.click(screen.getByTestId('automation-save'))
 
     await waitFor(() => {
@@ -764,7 +764,7 @@ describe('AutomationsPage', () => {
                   op: 'compare',
                   field: 'amount',
                   operator: 'eq',
-                  value: 100,
+                  value: '9007199254740993.01',
                 },
               ],
             },
