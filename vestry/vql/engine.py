@@ -232,7 +232,11 @@ class DomainQueryEngine:
         execute = read.relation.execute
         data = (
             await execute(
-                read.parameters, where=read.where, fields=read.fields, limit=read.limit
+                read.parameters,
+                source_name=f"{read.relation.domain}.{read.relation.view}",
+                where=read.where,
+                fields=read.fields,
+                limit=read.limit,
             )
             if isinstance(execute, DatabaseReader)
             else await execute(read.parameters)

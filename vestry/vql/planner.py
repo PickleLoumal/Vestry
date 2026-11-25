@@ -802,7 +802,7 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
         if read is None:
             continue
         pushed = tuple(
-            p for p in operator.where if p.fields <= read.relation.execute.fields.keys()
+            p for p in operator.where if p.fields <= read.relation.execute.fields
         )
         if pushed:
             reads[read.query.name] = replace(read, where=(*read.where, *pushed))

@@ -125,3 +125,76 @@ async def test_inclusive_date_filter_matches_sql_on_live_and_captured_rows(card_
                 await native.query({**source, "views": [view], "outputs": ["selected"]})
                 rows = runtime_datasets(native.bundles[-1])["selected"]["rows"]
                 assert {row["description"]["value"] for row in rows} == expected
+
+
+async def test_account_filter_membership_is_independent_of_projection(card_case):
+    from datetime import datetime
+    from decimal import Decimal
+    from uuid import UUID
+
+    from tests.support.vql_projection import scalar_datasets
+    from vestry.ledger.db import session_scope
+    from vestry.ledger.models import AccountModel, FxRateModel
+
+    async with session_scope() as db:
+        card = await db.get(AccountModel, UUID(card_case["card"]))
+        cash = await db.get(AccountModel, UUID(card_case["cash"]))
+        card.card_last4 = cash.card_last4 = "1234"
+        db.add(
+            FxRateModel(
+                ledger_id=card_case["ledger"],
+                as_of=datetime(2026, 10, 3),
+                base_currency="USD",
+                quote_currency="HKD",
+                rate=Decimal("7.8"),
+                source="test",
+            )
+        )
+        cash.currency = "USD"
+        cash.include_in_net_worth = False
+        card.include_in_net_worth = True
+
+    engine = build_domain_engine(card_case["transactions"]._market_data_provider)
+    currency = {"field": "currency_code", "value": "HKD"}
+    for predicates, expected in [
+        ([currency], {card_case["card"]}),
+        ([{"field": "card_last4", "value": "1234"}, currency], {card_case["card"]}),
+        ([{"field": "include_net_worth", "value": False}], {card_case["cash"]}),
+        ([{"field": "currency_code", "value": "EUR"}], set()),
+    ]:
+        for columns in (["id"], ["id", "current_balance"]):
+            result = await engine.execute(
+                {
+                    "queries": [{"name": "accounts", "domain": "account"}],
+                    "views": [
+                        {
+                            "name": "selected",
+                            "source": "accounts",
+                            "columns": columns,
+                            "where": predicates,
+                        }
+                    ],
+                    "outputs": ["selected"],
+                }
+            )
+            assert {
+                r["id"] for r in scalar_datasets(result)["selected"]["rows"]
+            } == expected
+
+
+def test_missing_projected_filter_reports_the_public_field_and_relation():
+    from sqlalchemy import literal, select
+
+    from vestry.relational import DatabaseSelection, SourceBindingError
+    from vestry.vql.contracts import Predicate
+
+    selection = DatabaseSelection(
+        "account.default", (Predicate(field="currency_code", value="HKD"),), {}, {}
+    )
+    with pytest.raises(SourceBindingError) as error:
+        selection.project(select(literal("account").label("id")))
+    assert error.value.details == {
+        "phase": "source_binding",
+        "source": "account.default",
+        "field": "currency_code",
+    }

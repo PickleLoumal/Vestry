@@ -68,41 +68,67 @@ class DatabaseSelection:
     step opens a second connection or copies source rows into an in-memory DB.
     """
 
+    source_name: str
     predicates: tuple
-    fields: dict
+    column_paths: dict
+    model_columns: dict
     limit: int | None = None
     limit_keys: tuple[str, ...] = ()
 
     def scope(self):
         return [predicate.model_dump(mode="json") for predicate in self.predicates]
 
+    @property
+    def predicate_fields(self):
+        return sorted(
+            {name for predicate in self.predicates for name in predicate.fields}
+        )
+
+    def _filtered(self, relations, statement, paths):
+        table = relations.bind("vql_source", statement)
+        bound = {}
+        for field in self.predicate_fields:
+            column = paths.get(field, field)
+            if column not in table.schema():
+                raise SourceBindingError(self.source_name, field, column)
+            bound[field] = table[column]
+        return filter_relation(table, self.predicates, bound)
+
     def project(self, statement):
         from vestry.postgres_relations import PostgresRelations
 
         relations = PostgresRelations()
-        table = relations.bind("vql_source", statement)
-        selected = filter_relation(
-            table,
-            self.predicates,
-            {f: self.fields[f](table) for p in self.predicates for f in p.fields},
-        )
+        selected = self._filtered(relations, statement, self.column_paths)
         if self.limit is not None:
-            # Select identical members for both valuation and the posted rows.
             selected = selected.order_by(*self.limit_keys).limit(self.limit)
         return relations.statement(selected)
 
     def apply(self, statement, model):
-        import sqlglot
         from sqlalchemy import select
+        from sqlglot import exp
 
         from vestry.postgres_relations import PostgresRelations
 
+        # Keep the original columns for ORM hydration. Predicate inputs may be
+        # computed (upper-case currency) or cast (UUID identity).
+        paths = {
+            field: f"vql_filter_{i}" for i, field in enumerate(self.predicate_fields)
+        }
+        inputs = [
+            self.model_columns[field].label(label) for field, label in paths.items()
+        ]
         relations = PostgresRelations()
-        table = relations.bind("vql_source", statement)
-        fields = {f: self.fields[f](table) for p in self.predicates for f in p.fields}
-        expression = filter_relation(table, self.predicates, fields)
-        query = relations.compile(expression)
-        # This operation selects source rows. Preserve native JSON/UUID fields;
-        # Ibis's client-result casts are unnecessary for SQLAlchemy hydration.
-        query = query.select(sqlglot.exp.Star(), append=False)
+        selected = self._filtered(relations, statement.add_columns(*inputs), paths)
+        query = relations.compile(selected).select(
+            *(exp.column(col.key, quoted=True) for col in statement.selected_columns),
+            append=False,
+        )
         return select(model).from_statement(relations._statement(query))
+
+
+class SourceBindingError(RuntimeError):
+    def __init__(self, source, field, column):
+        self.details = {"phase": "source_binding", "source": source, "field": field}
+        super().__init__(
+            f"{source}: cannot bind filter field {field!r} to source column {column!r}"
+        )
