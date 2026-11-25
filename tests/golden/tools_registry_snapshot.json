@@ -254,14 +254,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "141",
+        "contract_version": "142",
         "exposure": "direct",
         "namespace": "analysis",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:eebe37fb4cfb4e74aa76490e00da361efb12fcf8379149e772b3799eca0777d3",
-        "tool_ref": "analysis_exec@141"
+        "tool_ref": "analysis_exec@142"
       },
       "display": {
         "activity_surface": "work",
@@ -345,14 +345,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "95",
+        "contract_version": "96",
         "exposure": "direct",
         "namespace": "analysis",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:17db383d9f38d35e1bdc03d7082c58113f39e19d5af51cd88d8838edbb97ca99",
-        "tool_ref": "analysis_write@95"
+        "tool_ref": "analysis_write@96"
       },
       "display": {
         "activity_surface": "work",

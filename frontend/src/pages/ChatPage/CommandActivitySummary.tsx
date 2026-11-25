@@ -57,15 +57,17 @@ export const CommandActivitySummary = memo(function CommandActivitySummary({
     status === 'running' && start != null ? now - start : (durationMs ?? 0)
   )
   const interrupted = status === 'failed' || status === 'cancelled'
-  const target = interrupted && activity
-    ? 'command'
-    : activity?.target ?? (expanded ? 'command' : command || 'command')
+  const target = activity?.target ?? (expanded ? 'command' : command || 'command')
+  const interruptedLabel = activity
+    ? `${activity.completed} ${target}, command ${status === 'failed' ? 'failed' : 'stopped'}`
+    : `${status === 'failed' ? 'Failed' : 'Stopped'} ${target}`
   const label =
     status === 'running'
       ? `${activity ? `${activity.running} ${target}` : 'Running command'}${elapsed ? ` for ${elapsed}` : ''}`
-      : status === 'unknown' ? `Result unavailable for ${target}` : status === 'cancelled'
-        ? `Stopped ${target}${elapsed ? ` after ${elapsed}` : ''}`
-        : `${status === 'failed' ? 'Failed' : activity?.completed ?? 'Ran'} ${target}${elapsed ? ` in ${elapsed}` : ''}`
+      : status === 'unknown' ? `Result unavailable for ${target}`
+      : interrupted
+        ? `${interruptedLabel}${elapsed ? ` after ${elapsed}` : ''}`
+        : `${activity?.completed ?? 'Ran'} ${target}${elapsed ? ` in ${elapsed}` : ''}`
   return (
     <span className="min-w-0 truncate text-subtle" title={label}>
       {label}

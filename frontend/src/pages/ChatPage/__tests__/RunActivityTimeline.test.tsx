@@ -683,6 +683,21 @@ describe('mixed tool summaries', () => {
     expect(screen.getByRole('button', { name: '2 tool calls failed' })).toBeInTheDocument()
   })
 
+  it('keeps a completed read and a later command failure from the same tool call', () => {
+    const report = tool({callId:'report', toolName:'analysis_exec', state:'error', label:null, collapseKind:'default'})
+    report.details = {status:'error', output:{
+      status:'failed', vql_activity:[
+        {operation:'query',completed:true,queries:[{domain:'transaction'}]},
+        {operation:'write',completed:false,targets:['payment.pay_statement']},
+      ],
+    }}
+    const next = tool({callId:'inspect',toolName:'analysis_exec', label:null, collapseKind:'default'})
+    next.details = {status:'success',output:{status:'succeeded'}}
+    render(<RunActivityTimeline active={false} messageScopeId="read-before-failure"
+      items={[report,next]} renderItem={renderTimelineItem}/>)
+    expect(screen.getByRole('button',{name:'Queried Transactions, command failed, ran a command'})).toBeVisible()
+  })
+
   it('separates a successful read from a failed report in the same activity group', () => {
     const command = (callId: string, status: 'succeeded' | 'failed', target: string) => {
       const item = tool({callId, toolName:'analysis_exec', label:null, collapseKind:'default', capabilityKind:'command'})

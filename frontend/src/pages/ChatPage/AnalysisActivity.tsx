@@ -89,8 +89,8 @@ export function AnalysisActivity({
           </>
         ) : (
           <CommandActivitySummary
-            activity={vqlActivity(output)}
-            command={command}
+            activity={vqlActivity(output, status === 'failed' || status === 'cancelled')}
+            command={output.vql_activity ? 'command' : command}
             status={status}
             expanded={expanded}
             startedAtMs={

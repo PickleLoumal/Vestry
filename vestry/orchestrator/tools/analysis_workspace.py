@@ -67,8 +67,8 @@ from vestry.orchestrator.tools.model_projection import (
 )
 from vestry.runtime.contracts import ArtifactPayload
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "141"
-_ANALYSIS_CONTROL_CONTRACT_VERSION = "95"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "142"
+_ANALYSIS_CONTROL_CONTRACT_VERSION = "96"
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
 
