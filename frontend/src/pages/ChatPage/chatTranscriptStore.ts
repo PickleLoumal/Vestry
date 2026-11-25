@@ -1922,7 +1922,9 @@ export class ChatTranscriptStore {
         }
         const status = notification.turn.status
         if (status !== 'inProgress') {
-          if (matchingRun) this.finalizeTurn(sessionId, status, true, notification.turn.analysisOutcomes)
+          const failure = notification.turn.error?.message
+          const failureMessage = typeof failure === 'string' ? failure : undefined
+          if (matchingRun) this.finalizeTurn(sessionId, status, true, notification.turn.analysisOutcomes, failureMessage)
           else
             this.finalizeHistoricalTurn(
               sessionId,
@@ -1930,7 +1932,8 @@ export class ChatTranscriptStore {
               status,
               notification.turn.startedAt,
               notification.turn.durationMs,
-              notification.turn.analysisOutcomes
+              notification.turn.analysisOutcomes,
+              failureMessage
             )
         }
         return
@@ -2151,7 +2154,8 @@ export class ChatTranscriptStore {
     outcome: 'completed' | 'failed' | 'interrupted',
     startedAt: number | null,
     durationMs: number | null,
-    analysisOutcomes?: AnalysisOutcomes
+    analysisOutcomes?: AnalysisOutcomes,
+    failureMessage?: string
   ): void {
     const rowId = this.runtimes.get(sessionId)?.turnRows.get(turnId)
     const message = rowId === undefined ? undefined : this.getMessage(sessionId, rowId)
@@ -2165,7 +2169,7 @@ export class ChatTranscriptStore {
           typeof durationMs === 'number' && Number.isFinite(durationMs) ? durationMs : null,
       })
     )
-    this.dispatch(sessionId, chatPageActions.markStreamComplete(message.id, outcome, analysisOutcomes))
+    this.dispatch(sessionId, chatPageActions.markStreamComplete(message.id, outcome, analysisOutcomes, failureMessage))
   }
 
   private projectCanonicalItem(
@@ -2177,6 +2181,14 @@ export class ChatTranscriptStore {
   ): void {
     const run = runtime.activeRun
     if (!run) return
+    if (this.getMessage(sessionId, run.loadingMessageId)?.providerRetryCount && (
+      (item.type === 'agentMessage' && item.status !== 'retracted' && item.text) ||
+      (item.type === 'reasoning' && (item.summary.some(Boolean) || item.content.some(Boolean))) ||
+      ((item.type === 'mcpToolCall' || item.type === 'dynamicToolCall' ||
+        item.type === 'commandExecution' || item.type === 'fileChange') && item.status === 'inProgress')
+    )) {
+      this.dispatchSilent(sessionId, { type: 'provider_retry', messageId: run.loadingMessageId, retrying: false })
+    }
     switch (item.type) {
       case 'reasoning': {
         const empty = !item.summary.some(Boolean) && !item.content.some(Boolean)
@@ -2454,12 +2466,18 @@ export class ChatTranscriptStore {
   }
 
   private projectCanonicalError(
-    _sessionId: string,
+    sessionId: string,
     runtime: SessionRuntime,
     notification: ChatErrorNotification
   ): void {
     const run = runtime.activeRun
     if (!run) return
+    if (notification.willRetry) {
+      this.dispatchSilent(sessionId, {
+        type: 'provider_retry', messageId: run.loadingMessageId, retrying: true,
+      })
+      return
+    }
     const message =
       typeof notification.error.message === 'string' ? notification.error.message : 'Unknown error'
     run.timelineThrottle.add({
@@ -2467,7 +2485,6 @@ export class ChatTranscriptStore {
       itemId: `error:${notification.turnId}:${String(notification.error.code ?? message)}`,
       message,
       code: typeof notification.error.code === 'string' ? notification.error.code : undefined,
-      retryable: notification.willRetry,
     })
   }
 
@@ -2825,7 +2842,8 @@ export class ChatTranscriptStore {
     sessionId: string,
     outcome: 'completed' | 'interrupted' | 'failed',
     emit = true,
-    analysisOutcomes?: AnalysisOutcomes
+    analysisOutcomes?: AnalysisOutcomes,
+    failureMessage?: string
   ): void {
     const runtime = this.runtimes.get(sessionId)
     const run = runtime?.activeRun
@@ -2847,7 +2865,7 @@ export class ChatTranscriptStore {
     }
     this.dispatchSilent(
       sessionId,
-      chatPageActions.markStreamComplete(run.loadingMessageId, outcome, analysisOutcomes)
+      chatPageActions.markStreamComplete(run.loadingMessageId, outcome, analysisOutcomes, failureMessage)
     )
     if (run.runId) runtime.detachedTurns.delete(run.runId)
     runtime.activeRun = null
