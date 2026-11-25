@@ -67,7 +67,7 @@ from vestry.orchestrator.tools.model_projection import (
 )
 from vestry.runtime.contracts import ArtifactPayload
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "142"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "143"
 _ANALYSIS_CONTROL_CONTRACT_VERSION = "96"
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
@@ -760,9 +760,9 @@ def make_analysis_tool_defs(
             "bounded View for detail reads; set Query.all_rows=True for an intentional full export. "
             "describe(domain) lists operations; select view= or action= for one schema. "
             'Example: sample("account", limit=2, where=[{"field":"card_last4",'
-            '"op":"eq","value":"1234"}], columns=["id","name","currency_code"])\n'
+            '"op":"eq","value":"1234"},{"field":"currency_code","value":"HKD"}], columns=["id","name","currency_code"])\n'
             "If status is running, poll execution_id with analysis_write. On failure, inspect "
-            "diagnostics; completed queries, committed writes and files survive a later "
+            "the named source and field in diagnostics before retrying that read; completed queries, committed writes and files survive a later "
             "script failure."
         ),
         semantics=ToolSemanticsSpec(interrupt_behavior="cancel"),

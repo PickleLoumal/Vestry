@@ -2,7 +2,11 @@
 
 ## Normalize and retain the source
 
-Load the attachment with `analysis_exec`, using the table-reader options in its
+For email batches, group notifications and statements by economic occurrence.
+A bill can corroborate a payment; count a separate payment only when supported.
+Register the normalized payments in one transaction artifact for classification.
+
+For attached files, load the attachment with `analysis_exec`, using the table-reader options in its
 metadata or `$VESTRY_DATA_DIR/_manifest.json` for headers, delimiters, quoting and
 lexical values. If profiling failed, inspect the raw structure before selecting
 columns. Normalize the full requested date range, combine linked transfer sides,
