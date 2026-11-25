@@ -1299,7 +1299,7 @@ class _RuntimeEventCollector:
             output=project_tool_event_output(
                 event.output,
                 event.tool_def,
-                succeeded=event.outcome.succeeded,
+                has_canonical_output=event.outcome.has_canonical_output,
             ),
             artifacts=artifacts,
             duration_ms=event.duration_ms,

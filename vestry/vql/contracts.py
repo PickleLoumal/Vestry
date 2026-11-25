@@ -402,7 +402,8 @@ class Reuse(Contract):
     name: Identifier
     result_id: str = Field(
         description=(
-            "Owned result_id returned by query or write, in code or model results."
+            "Table identity at result['items'][output_name]['result_id'] "
+            "in query and write results."
         )
     )
 

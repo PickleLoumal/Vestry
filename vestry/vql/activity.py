@@ -2,17 +2,16 @@
 
 
 def project_result_activity(payload):
+    data_keys = {"rows", "columns", "evidence", "row_evidence", "cell_evidence"}
     return {
         "protocol": "vql/1",
         "items": {
             name: {
-                **{
-                    key: value
-                    for key, value in item.items()
-                    if key
-                    not in {"columns", "rows", "evidence", "row_evidence", "cell_evidence"}
+                **{key: value for key, value in item.items() if key not in data_keys},
+                "columns": {
+                    field: {"type": schema["type"]} if "type" in schema else {}
+                    for field, schema in item["columns"].items()
                 },
-                **({"fields": list(item["columns"])} if "columns" in item else {}),
             }
             for name, item in payload["items"].items()
         },

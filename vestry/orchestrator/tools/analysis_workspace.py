@@ -67,8 +67,8 @@ from vestry.orchestrator.tools.model_projection import (
 )
 from vestry.runtime.contracts import ArtifactPayload
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "140"
-_ANALYSIS_CONTROL_CONTRACT_VERSION = "94"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "141"
+_ANALYSIS_CONTROL_CONTRACT_VERSION = "95"
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
 
@@ -470,6 +470,10 @@ def _command_diagnostics(value):
     return {"errors": projected, "stdout": stdout, "stderr": stderr}
 
 
+def _published_results(value):
+    return [receipt["result"] for receipt in value.get("ledger_results", ())]
+
+
 def _model_projection(value: Any) -> Any:
     if not isinstance(value, Mapping):
         return value
@@ -501,10 +505,7 @@ def _model_projection(value: Any) -> Any:
                 if item.get("mime") == "application/pdf":
                     projected["pdf_source_id"] = f"artifact:{artifact_id}"
             projected_artifacts.append(projected)
-    committed = any(
-        receipt["result"].get("committed")
-        for receipt in value.get("ledger_results", ())
-    )
+    results = _published_results(value)
     return {
         **{
             key: value[key]
@@ -516,12 +517,8 @@ def _model_projection(value: Any) -> Any:
             if value.get("status") == "running"
             else {}
         ),
-        **({"committed": True} if committed else {}),
-        **(
-            {"results": [receipt["result"] for receipt in value["ledger_results"]]}
-            if value.get("ledger_results")
-            else {}
-        ),
+        **({"committed": True} if any(r.get("committed") for r in results) else {}),
+        **({"results": results} if results else {}),
         **({"artifacts": projected_artifacts} if projected_artifacts else {}),
         **({"input_sources": sources} if sources else {}),
         **(
@@ -562,8 +559,8 @@ def _event_projection(value):
         for key, item in value.items()
         if key not in {"evidence", "ledger_results"}
     }
-    if value.get("ledger_results"):
-        result["results"] = [receipt["result"] for receipt in value["ledger_results"]]
+    if results := _published_results(value):
+        result["results"] = results
     return result
 
 

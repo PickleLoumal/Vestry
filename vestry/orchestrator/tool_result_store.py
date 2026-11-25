@@ -23,10 +23,11 @@ DEFAULT_MODEL_TOOL_RESULT_CHARS = 40_000
 ToolResultFetchView = Literal["preview", "full"]
 
 
-def project_tool_event_output(output, tool_def, *, succeeded):
+def project_tool_event_output(output, tool_def, *, has_canonical_output):
     """Project activity/replay once; source snapshots retain canonical proof data."""
-    if succeeded and tool_def is not None and tool_def.results.event_projector:
-        return tool_def.results.event_projector(output)
+    projector = tool_def.results.event_projector if tool_def else None
+    if has_canonical_output and projector:
+        return projector(output)
     if isinstance(output, Mapping):
         return {key: value for key, value in output.items() if key != "evidence"}
     return output

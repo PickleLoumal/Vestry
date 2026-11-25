@@ -114,7 +114,7 @@ class Reuse(TypedDict):
     name: Identifier
     result_id: str
     """
-    Owned result_id returned by query or write, in code or model results.
+    Table identity at result['items'][output_name]['result_id'] in query and write results.
     """
 
 
