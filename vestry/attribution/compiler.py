@@ -360,6 +360,11 @@ class _MarkdownAttributionCompiler:
         snapshot: AttributionRunSnapshot,
     ) -> None:
         self.state = _CompilationState(snapshot=snapshot)
+        self.web_sources: dict[str, list[str]] = defaultdict(list)
+        for item in snapshot.evidence:
+            url = item.metadata.get("url")
+            if item.source == "web" and isinstance(url, str) and url:
+                self.web_sources[url].append(item.evidence_id)
 
     def compile_blocks(self, raw_markdown: str) -> tuple[AnswerBlock, ...]:
         return self.compile_tokens(self.parse(raw_markdown))
@@ -1071,6 +1076,50 @@ class _MarkdownAttributionCompiler:
             result.append(_RawInline(type="text", text=suffix, marks=marks))
         return result
 
+    def _claim_sentences(self, raw: list[_RawInline]) -> list[list[_RawInline]]:
+        sentences = _segment_sentences(raw)
+        if not self.web_sources:
+            return sentences
+        result: list[list[_RawInline]] = []
+        for sentence in sentences:
+            suffix = self._web_source_suffix(sentence) if result else None
+            if suffix and result[-1][-1].type == "text":
+                # Sentence segmentation already separated the preceding prose.
+                # A hard break or a completed citation is its own boundary.
+                result[-1].extend(suffix)
+            else:
+                result.append(sentence)
+        return result
+
+    def _web_source_suffix(self, sentence: list[_RawInline]) -> list[_RawInline] | None:
+        """Bind an isolated list of retrieved links to the preceding sentence."""
+        suffix = [
+            item
+            for item in sentence
+            if not (item.type == "text" and not item.text.strip())
+        ]
+        if not any(item.type == "link" for item in suffix):
+            return None
+        explicit = {
+            eid
+            for item in suffix
+            if item.type == "citation"
+            for eid in item.evidence_ids
+        }
+        citations = []
+        for item in suffix:
+            if item.type == "citation":
+                citations.append(item)
+            elif item.type == "link":
+                candidates = self.web_sources.get(item.href or "", [])
+                chosen = [eid for eid in candidates if eid in explicit] or candidates
+                if len(chosen) != 1:
+                    return None
+                citations.append(_RawInline(type="citation", evidence_ids=(chosen[0],)))
+            else:
+                return None
+        return citations
+
     def _bind_claims(
         self,
         block_id: str,
@@ -1079,7 +1128,7 @@ class _MarkdownAttributionCompiler:
         container_id: str,
     ) -> tuple[InlineNode, ...]:
         output: list[InlineNode] = []
-        for sentence in _segment_sentences(raw):
+        for sentence in self._claim_sentences(raw):
             trailing_break = bool(sentence and sentence[-1].type == "hard_break")
             sentence_content = sentence[:-1] if trailing_break else sentence
             sentence_nodes: list[InlineNode] = []
