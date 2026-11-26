@@ -7573,9 +7573,11 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     'Keep drafts and sources in step with your conversation',
     'Sending a message clears the submitted text while preserving anything you type next. Web sources stay attached to their claims, and Gmail bookkeeping checks which mailbox each payment came from.',
     [
-      group('Fixed', [
+      group('Highlights', [
         item('Continue a chat through a reconnect', 'A connection retry appears within the active turn. If a later analysis step fails, Chat still shows ledger queries that already completed.'),
         item('Find the right ledger records', 'Account and installment filters keep working when you change the columns in a query. Automation rules retain exact amounts and apply the selected category and tag conditions.'),
+      ]),
+      group('Fixed', [
         item('Connect Gmail and review images', 'Chat checks your Gmail connection before asking to run a mailbox action. Uploaded images can be reopened using their original attachment in the conversation.'),
         item('Use Chat with a SOCKS proxy', 'The desktop app includes proxy support for both WebSocket and HTTP provider connections.'),
       ]),
