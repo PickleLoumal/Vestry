@@ -25,6 +25,10 @@ class GmailPreferences(BaseModel):
     default_tools_approval_mode: ApprovalMode = "auto"
     tools: dict[str, ToolPreference] = Field(default_factory=dict)
 
+    def tool_enabled(self, name: str) -> bool:
+        preference = self.tools.get(name)
+        return self.enabled and (preference is None or preference.enabled)
+
 
 def requires_approval(capability: Capability, mode: ApprovalMode) -> bool:
     if mode == "approve":

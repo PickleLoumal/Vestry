@@ -26,9 +26,12 @@ const PRIMARY =
 
 function errorMessage(error: unknown): string {
   const code = typeof error === 'string' ? error : String(error)
-  if (code.includes('consent_denied')) return 'Google sign-in was cancelled. You can try again.'
+  if (code.includes('consent_denied'))
+    return 'Google did not grant Gmail access. Check the message in your browser for details.'
+  if (code.includes('google_admin_policy'))
+    return 'Your Google Workspace policy blocks Gmail access. Contact your Workspace administrator.'
   if (code.includes('authorization_expired'))
-    return 'Sign-in expired. Install the plugin again to continue.'
+    return 'Vestry did not receive authorization. Check the Google sign-in page, then reconnect Gmail.'
   if (code.includes('permission_required'))
     return 'Grant Gmail access in Google to finish connecting.'
   if (code.includes('gmail_not_configured'))
