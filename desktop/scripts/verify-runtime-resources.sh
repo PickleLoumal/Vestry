@@ -187,8 +187,16 @@ trap cleanup EXIT
 
 PYTHONPATH="$RESOURCES/backend" \
 "$PYTHON" - <<'PY'
+from httpx import AsyncHTTPTransport
+from python_socks.async_.asyncio import Proxy
+
 from vestry.domain.financial_metrics import calculate_survival_runway
 from vestry.ledger.currencies import supported_currency_codes
+
+# Both transports load their optional SOCKS dependency before any connection.
+proxy_url = "socks5://127.0.0.1:1080"
+Proxy.from_url(proxy_url)
+AsyncHTTPTransport(proxy=proxy_url)
 
 if "HKD" not in supported_currency_codes():
     raise RuntimeError("packaged backend currency catalog is unavailable")
