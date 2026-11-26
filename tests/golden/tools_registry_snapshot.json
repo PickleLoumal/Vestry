@@ -583,9 +583,9 @@
       "is_native": false,
       "name": "gmail_apply_labels_to_emails",
       "permission": {
-        "decision": "ask",
-        "reason": "Gmail action requires approval under your plugin settings.",
-        "rule_id": "gmail-tool-policy"
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -685,9 +685,9 @@
       "is_native": false,
       "name": "gmail_archive_emails",
       "permission": {
-        "decision": "ask",
-        "reason": "Gmail action requires approval under your plugin settings.",
-        "rule_id": "gmail-tool-policy"
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -752,9 +752,9 @@
       "is_native": false,
       "name": "gmail_batch_modify_email",
       "permission": {
-        "decision": "ask",
-        "reason": "Gmail action requires approval under your plugin settings.",
-        "rule_id": "gmail-tool-policy"
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -849,9 +849,9 @@
       "is_native": false,
       "name": "gmail_batch_read_email",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -916,9 +916,9 @@
       "is_native": false,
       "name": "gmail_batch_read_email_threads",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -1009,9 +1009,9 @@
       "is_native": false,
       "name": "gmail_bulk_label_matching_emails",
       "permission": {
-        "decision": "ask",
-        "reason": "Gmail action requires approval under your plugin settings.",
-        "rule_id": "gmail-tool-policy"
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -1089,9 +1089,9 @@
       "is_native": false,
       "name": "gmail_create_draft",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -1420,9 +1420,9 @@
       "is_native": false,
       "name": "gmail_create_label",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -1504,9 +1504,9 @@
       "is_native": false,
       "name": "gmail_delete_emails",
       "permission": {
-        "decision": "ask",
-        "reason": "Gmail action requires approval under your plugin settings.",
-        "rule_id": "gmail-tool-policy"
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -1571,9 +1571,9 @@
       "is_native": false,
       "name": "gmail_forward_emails",
       "permission": {
-        "decision": "ask",
-        "reason": "Gmail action requires approval under your plugin settings.",
-        "rule_id": "gmail-tool-policy"
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -1813,9 +1813,9 @@
       "is_native": false,
       "name": "gmail_get_profile",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -1869,9 +1869,9 @@
       "is_native": false,
       "name": "gmail_list_drafts",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -1944,9 +1944,9 @@
       "is_native": false,
       "name": "gmail_list_labels",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -2016,9 +2016,9 @@
       "is_native": false,
       "name": "gmail_read_attachment",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -2104,9 +2104,9 @@
       "is_native": false,
       "name": "gmail_read_email",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -2180,9 +2180,9 @@
       "is_native": false,
       "name": "gmail_read_email_thread",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -2267,9 +2267,9 @@
       "is_native": false,
       "name": "gmail_search_email_ids",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -2369,9 +2369,9 @@
       "is_native": false,
       "name": "gmail_search_emails",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -2471,9 +2471,9 @@
       "is_native": false,
       "name": "gmail_send_draft",
       "permission": {
-        "decision": "ask",
-        "reason": "Gmail action requires approval under your plugin settings.",
-        "rule_id": "gmail-tool-policy"
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -2535,9 +2535,9 @@
       "is_native": false,
       "name": "gmail_send_email",
       "permission": {
-        "decision": "ask",
-        "reason": "Gmail action requires approval under your plugin settings.",
-        "rule_id": "gmail-tool-policy"
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -2873,9 +2873,9 @@
       "is_native": false,
       "name": "gmail_update_draft",
       "permission": {
-        "decision": "ask",
-        "reason": "Gmail action requires approval under your plugin settings.",
-        "rule_id": "gmail-tool-policy"
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
