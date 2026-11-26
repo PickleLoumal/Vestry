@@ -57,6 +57,10 @@ def _safe_path_segment(value: str) -> str:
     return normalized or "sessionless"
 
 
+class UnknownToolResultReference(KeyError):
+    """No persisted tool result can be loaded for this reference."""
+
+
 def _validate_reference_id(reference_id: str) -> str:
     normalized = reference_id.strip()
     if not normalized or _REFERENCE_ID_RE.fullmatch(normalized) is None:
@@ -332,7 +336,9 @@ class FileToolResultStore:
                     raise PermissionError(
                         "Tool result reference belongs to a different session"
                     )
-            raise KeyError(f"Unknown tool result reference {reference_id!r}")
+            raise UnknownToolResultReference(
+                f"Unknown tool result reference {reference_id!r}"
+            )
 
         payload = json.loads(path.read_text(encoding="utf-8"))
         reference = ToolResultRef.from_dict(dict(payload["reference"]))

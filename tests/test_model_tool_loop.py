@@ -6321,6 +6321,47 @@ async def test_model_tool_loop_handles_tool_result_fetch_calls(
 
 
 @pytest.mark.asyncio
+async def test_tool_result_fetch_unknown_id_returns_session_scoped_repair(tmp_path):
+    from vestry.orchestrator.tool_result_store import FileToolResultStore
+    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+    from vestry.runtime.loop.model_loop import ModelToolLoop
+
+    store = FileToolResultStore(base_dir=tmp_path)
+    state = ToolRuntimeState()
+    for session in ("active", "other"):
+        ref = store.persist(
+            session_id=session,
+            call_id=session,
+            tool_name="read",
+            output={"value": 1},
+            summary="Read",
+            reference_kind="json_ref",
+            fetch_tool_name="tool_result_fetch",
+        )
+        state.record_reference(
+            call_id=session,
+            tool_name="read",
+            original_char_count=30,
+            model_char_count=10,
+            reference=ref,
+            replacement_reason="truncated",
+        )
+    loop = ModelToolLoop(
+        client=_FakeResponsesClient(streams=[]),
+        tool_result_store=store,
+        tool_runtime_state=state,
+    )
+    outcome = await loop._execute_tool_result_fetch(
+        {"reference_id": "tr_17733"}, metadata={"session_id": "active"}
+    )
+    payload = outcome.public_payload()
+    assert payload["response_action"] == "repair_call"
+    assert payload["recent_references"] == [
+        {"reference_id": state.tool_result_refs[0].reference_id, "tool_name": "read"}
+    ]
+
+
+@pytest.mark.asyncio
 async def test_tool_result_fetch_rejects_evidence_ref_with_native_result_guidance() -> (
     None
 ):
