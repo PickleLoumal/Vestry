@@ -8,13 +8,14 @@ from vestry.relational import DatabaseSelection
 @dataclass(frozen=True)
 class DatabaseReader:
     load: object
-    fields: dict
+    fields: frozenset[str]
     barriers: tuple[str, ...] = ()
     relation: object = None
     native_fields: frozenset[str] = frozenset()
     fixed_fields: frozenset[str] = frozenset()
     limit_keys: tuple[str, ...] = ()
     column_paths: dict[str, str] = field(default_factory=dict)
+    model_columns: dict = field(default_factory=dict)
 
     def projected_fields(self, fields):
         """The physical source includes identity/proof fields in every projection."""
@@ -40,9 +41,18 @@ class DatabaseReader:
             else "function"
         )
 
-    async def __call__(self, parameters, *, where=(), fields=None, limit=None):
+    async def __call__(
+        self, parameters, *, source_name, where=(), fields=None, limit=None
+    ):
         selection = (
-            DatabaseSelection(tuple(where), self.fields, limit, self.limit_keys)
+            DatabaseSelection(
+                source_name,
+                tuple(where),
+                self.column_paths,
+                self.model_columns,
+                limit,
+                self.limit_keys,
+            )
             if where or limit is not None
             else None
         )

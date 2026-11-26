@@ -102,7 +102,9 @@ class LedgerExecutionBridge:
                 )
             }
             context["outputs"] = tuple(program.get("outputs") or ())
-        activity = AnalysisVqlOperation(operation=operation, targets=targets, **context)
+        activity = AnalysisVqlOperation(
+            operation=operation, completed=completed, targets=targets, **context
+        )
         if activity not in self.activity:
             self.activity.append(activity)
 

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.automation.schedules import compute_next_run_at
+from vestry.automation.triggers import EVENT_FIELDS, event_operand, walk_nodes
+from vestry.predicates import COMPARISONS, comparison_operand, finite_decimal
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,39 +31,29 @@ class EventTriggerMatch:
     reporting_total: Decimal
 
 
-def _decimal(value: object) -> Decimal:
+def _optional_decimal(value):
     try:
-        return Decimal(str(value))
-    except (InvalidOperation, TypeError, ValueError):
-        return Decimal("0")
-
-
-def _optional_decimal(value: object) -> Decimal | None:
-    if value is None:
+        return finite_decimal(value)
+    except ValueError:
         return None
+
+
+def _compare(actual, operator, expected, kind):
     try:
-        parsed = Decimal(str(value))
-    except (InvalidOperation, TypeError, ValueError):
-        return None
-    return parsed if parsed.is_finite() else None
-
-
-def _compare(actual: object, operator: str, expected: object) -> bool:
-    if operator == "eq":
-        return actual == expected
-    if operator == "ne":
-        return actual != expected
-    if operator == "contains":
-        return str(expected).casefold() in str(actual).casefold()
+        right = event_operand(kind, operator, expected)
+        left = comparison_operand("eq", actual, kind)
+    except ValueError:
+        # Previously stored rules and incoming events may have invalid operands.
+        return False
     if operator == "in":
-        return isinstance(expected, list) and actual in expected
-    left, right = _decimal(actual), _decimal(expected)
-    return {
-        "gt": left > right,
-        "gte": left >= right,
-        "lt": left < right,
-        "lte": left <= right,
-    }.get(operator, False)
+        return left in right
+    if operator == "contains":
+        if isinstance(left, list):
+            return any(tag.casefold() == right.casefold() for tag in left)
+        return isinstance(left, str) and right.casefold() in left.casefold()
+    if (left is None or right is None) and operator not in {"eq", "ne"}:
+        return False
+    return COMPARISONS[operator](left, right)
 
 
 def _condition_matches(
@@ -79,10 +71,14 @@ def _condition_matches(
         ]
         return all(results) if op == "and" else any(results)
     if op == "compare":
+        field = node.get("field")
+        if field not in EVENT_FIELDS:
+            return False
         return _compare(
-            current.payload.get(str(node.get("field"))),
+            current.payload.get(field),
             str(node.get("operator")),
             node.get("value"),
+            EVENT_FIELDS[field],
         )
     if op == "aggregate":
         window = timedelta(seconds=int(node.get("window_seconds", 0)))
@@ -96,10 +92,14 @@ def _condition_matches(
             actual: object = len(candidates)
         else:
             field = str(node.get("field"))
-            actual = sum(
-                (_decimal(event.payload.get(field)) for event in candidates), Decimal()
-            )
-        return _compare(actual, str(node.get("operator")), node.get("value"))
+            try:
+                actual = sum(
+                    (finite_decimal(event.payload.get(field)) for event in candidates),
+                    Decimal(),
+                )
+            except ValueError:
+                return False
+        return _compare(actual, str(node.get("operator")), node.get("value"), "number")
     return False
 
 
@@ -163,7 +163,7 @@ def match_event_trigger(
         return None
     windows = [
         int(node.get("window_seconds", 0))
-        for node in _walk(condition)
+        for node in walk_nodes(condition)
         if node.get("op") == "aggregate"
     ]
     max_window = max(windows, default=0)
@@ -178,11 +178,16 @@ def match_event_trigger(
             and floor <= event.occurred_at <= current.occurred_at
         ]
     )
+    observations = tuple(_evidence_observation(event) for event in matched)
     return EventTriggerMatch(
         event_ids=tuple(str(event.id) for event in matched),
-        evidence_observations=tuple(_evidence_observation(event) for event in matched),
+        evidence_observations=observations,
         reporting_total=sum(
-            (_decimal(event.payload.get("reporting_amount")) for event in matched),
+            (
+                obs.numeric_value
+                for obs in observations
+                if obs.numeric_value is not None
+            ),
             Decimal(),
         ),
     )
@@ -367,13 +372,6 @@ def _observation_event_id(observation: EvidenceObservation) -> str:
     if not isinstance(event_id, str) or not event_id:
         raise ValueError("Automation trigger evidence requires metadata.event_id")
     return event_id
-
-
-def _walk(node: dict[str, Any]):
-    yield node
-    for child in node.get("children", []):
-        if isinstance(child, dict):
-            yield from _walk(child)
 
 
 __all__ = [

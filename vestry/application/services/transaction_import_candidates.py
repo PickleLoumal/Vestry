@@ -82,13 +82,14 @@ def match_import_items(items: list[dict], records: list[dict]) -> list[ImportMat
             _amount(item.get("original_amount") or item["amount"]),
         )
         possible = []
+        source_accounts = {(provider, account) for provider, account, _ in source_keys}
         for record in financial[key]:
             # Known distinct occurrences from the same source remain distinct.
-            providers = {source.provider for source in sources}
-            same_source = [
-                s for s in record["source_identities"] if s["provider"] in providers
-            ]
-            if same_source:
+            if any(
+                (s["provider"], s.get("account_id") or record["account_id"])
+                in source_accounts
+                for s in record["source_identities"]
+            ):
                 continue
             possible.append(record["id"])
         if possible:

@@ -145,17 +145,24 @@ def make_gmail_tools(workspace) -> tuple[ToolDef, ...]:
 
         def permission(context, _capability=capability):
             try:
-                preferences = get_gmail_auth().preferences(context.actor_id)
+                preferences = get_gmail_auth().preferences(
+                    context.actor_id, for_execution=True
+                )
+            except GmailError as exc:
+                return PermissionDecision.deny(
+                    reason="Connect Gmail in Plugins > Gmail to use this tool.",
+                    rule_id=exc.code,
+                )
             except CredentialError:
                 return PermissionDecision.deny(
                     reason="Gmail credentials are unavailable. Reconnect Gmail.",
                     rule_id="gmail-credentials-unavailable",
                 )
-            tool = preferences.tools.get(_capability.name)
-            if not preferences.enabled or (tool and not tool.enabled):
+            if not preferences.tool_enabled(_capability.name):
                 return PermissionDecision.deny(
                     reason="Gmail tool is disabled in plugin settings."
                 )
+            tool = preferences.tools.get(_capability.name)
             mode = (
                 tool.approval_mode if tool else None
             ) or preferences.default_tools_approval_mode
@@ -170,7 +177,11 @@ def make_gmail_tools(workspace) -> tuple[ToolDef, ...]:
             Result.model_validate(value)
             return value
 
-        async def handler(arguments: dict, _name=capability.name):
+        execution_mode = (
+            ExecutionMode.EXTERNAL_WRITE if capability.write else ExecutionMode.READ
+        )
+
+        async def handler(arguments: dict, _name=capability.name, _mode=execution_mode):
             context = get_active_tool_invocation_context()
             actor = (context.actor_id or context.user_id) if context else None
             if not actor or not context.session_id:
@@ -196,6 +207,17 @@ def make_gmail_tools(workspace) -> tuple[ToolDef, ...]:
                     error_type=type(exc).__name__,
                     error_code=exc.code,
                     summary=exc.summary,
+                )
+
+            except GmailError as exc:
+                if exc.code not in {"gmail_not_connected", "reauth_required"}:
+                    raise
+                return ToolOutcome.handler_failed(
+                    tool_name=f"gmail_{_name}",
+                    error_type=type(exc).__name__,
+                    execution_mode=_mode,
+                    error_code=exc.code,
+                    summary="Connect Gmail in Plugins > Gmail to continue.",
                 )
 
         definitions.append(
@@ -226,9 +248,7 @@ def make_gmail_tools(workspace) -> tuple[ToolDef, ...]:
                 runtime=ToolRuntimeSpec(
                     prepare_arguments=prepare,
                     input_validation="preparation",
-                    execution_mode=ExecutionMode.EXTERNAL_WRITE
-                    if capability.write
-                    else ExecutionMode.READ,
+                    execution_mode=execution_mode,
                 ),
                 semantics=ToolSemanticsSpec(
                     interrupt_behavior="block" if capability.write else "cancel",

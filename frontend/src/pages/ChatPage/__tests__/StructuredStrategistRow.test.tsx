@@ -1348,21 +1348,25 @@ it('keeps the same evidence row mounted while counts advance and flags settle', 
 })
 
 
-it('shows private answer generation immediately and replaces it with checking in place', () => {
+it('keeps the turn working until a recorded activity starts', () => {
   const message = buildMessage({
     isLoading: true, streamComplete: false, content: '',
     document: null, attribution: null,
   })
   const { container, rerender, onToolPermissionDecision } = renderRow(message)
-  const row = container.querySelector('[data-run-timeline-item="work_activity"]')
-  expect(row).toHaveTextContent('Preparing answer')
+  expect(screen.queryByText('Preparing answer')).not.toBeInTheDocument()
+  for (const count of [1, 2]) {
+    rerender(<StructuredStrategistRow msg={{ ...message, providerRetryCount: count }}
+      onToolPermissionDecision={onToolPermissionDecision} showLogo={false} />)
+    expect(screen.queryByText('Reconnecting…') !== null).toBe(count > 1)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  }
   rerender(<StructuredStrategistRow msg={{ ...message, runTimeline: [{
     kind: 'work_activity', itemId: 'run-1:checking-evidence',
     activityKey: 'checking_evidence', status: 'started',
     metadata: { checked_mention_count: 3, total_mention_count: 40 },
   }] }} onToolPermissionDecision={onToolPermissionDecision} showLogo={false} />)
-  expect(container.querySelector('[data-run-timeline-item="work_activity"]')).toBe(row)
-  expect(row).toHaveTextContent('Evidence checking 3/40')
+  expect(container.querySelector('[data-run-timeline-item="work_activity"]')).toHaveTextContent('Evidence checking 3/40')
   expect(screen.queryByText('Preparing answer')).not.toBeInTheDocument()
   rerender(<StructuredStrategistRow msg={{ ...message, answerItemId: undefined }}
     onToolPermissionDecision={onToolPermissionDecision} showLogo={false} />)

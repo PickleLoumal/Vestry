@@ -733,12 +733,12 @@ class AutomationService:
             automation_id=automation_id,
         )
         now = self._clock().astimezone(timezone.utc)
-        triggers = validate_trigger_expression(
-            dict(changes.get("triggers", automation.triggers))
-        )
+        triggers = automation.triggers
         next_run_at = automation.next_run_at
-        if "triggers" in changes and automation.status == AutomationStatus.ACTIVE:
-            next_run_at = compute_next_schedule_match(triggers, after=now)
+        if "triggers" in changes and changes["triggers"] != triggers:
+            triggers = validate_trigger_expression(changes["triggers"])
+            if automation.status == AutomationStatus.ACTIVE:
+                next_run_at = compute_next_schedule_match(triggers, after=now)
 
         name = str(changes.get("name", automation.name)).strip()
         config_value = changes.get("execution_config", automation.execution_config)

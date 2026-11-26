@@ -103,7 +103,9 @@ async def test_ledger_payload_supplies_the_declared_trigger_fields(monkeypatch):
         relay_module,
         "LedgerAnalyticsRepository",
         lambda **_kwargs: SimpleNamespace(
-            convert_projection_amounts_to_base=AsyncMock(return_value=[Decimal("72")]),
+            convert_projection_amounts_to_base=AsyncMock(
+                return_value=[Decimal("9007199254740993.01")]
+            ),
         ),
     )
     event = AutomationDomainEvent(
@@ -127,6 +129,7 @@ async def test_ledger_payload_supplies_the_declared_trigger_fields(monkeypatch):
         worker_id="test",
     )
     enriched = await relay._reporting_event(event)
+    assert enriched.payload["reporting_amount"] == "9007199254740993.01"
     assert enriched.payload["transaction_type"] == "expense"
     assert enriched.payload["account_id"] == "account-1"
     assert enriched.payload["date"] == "2026-10-17"

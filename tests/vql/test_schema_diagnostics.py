@@ -341,7 +341,7 @@ async def test_coding_errors_preserve_the_exact_authored_location(program, locat
         ),
         (
             {"where": [{"field": "amount", "op": "not_in_transfers"}]},
-            "Input should be 'eq', 'ne', 'lt', 'le', 'gt', 'ge', 'in', "
+            "Input should be 'eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'in', "
             "'contains' or 'is_null'",
         ),
         (
@@ -716,7 +716,7 @@ def test_invalid_predicate_operator_has_one_authored_diagnostic():
                             {
                                 "op": "and",
                                 "predicates": [
-                                    {"field": "transaction_date", "op": "gte"}
+                                    {"field": "transaction_date", "op": "unknown"}
                                 ],
                             }
                         ],
@@ -728,7 +728,7 @@ def test_invalid_predicate_operator_has_one_authored_diagnostic():
     assert [tuple(item["loc"]) for item in items] == [
         ("views", 0, "where", 0, "predicates", 0, "op")
     ]
-    assert "'ge'" in items[0]["msg"]
+    assert "'gte'" in items[0]["msg"]
 
 
 @pytest.mark.asyncio
@@ -807,3 +807,68 @@ def test_field_binding_reports_independent_siblings_without_dependent_noise():
         ("views", 0, "columns", 0),
         ("views", 1, "columns", 0),
     ]
+
+
+@pytest.mark.parametrize(
+    "clause,condition",
+    [
+        ("where", {"field": "transaction_date", "op": "contains", "value": "2026"}),
+        ("where", {"field": "transaction_date", "op": "gte", "value": "2026-02-30"}),
+        ("where", {"field": "amount", "op": "in", "value": ["91", "HKD 598"]}),
+        ("having", {"field": "total", "op": "gte", "value": "NaN"}),
+    ],
+)
+async def test_invalid_typed_predicate_rejected_before_external_read(clause, condition):
+    from dataclasses import replace
+    from unittest.mock import AsyncMock
+
+    from vestry.vql.catalog import Catalog
+
+    tx = build_catalog(None).resolve("transaction")
+    read = AsyncMock(side_effect=AssertionError("must not read an invalid query"))
+    engine = DomainQueryEngine(
+        Catalog([replace(tx, effect="external", execute=read)]),
+        session_scope=relational_session,
+    )
+    view = {
+        "name": "selected",
+        "source": "tx",
+        clause: [{"op": "or", "predicates": [condition]}],
+    }
+    if clause == "having":
+        view["aggregates"] = [{"name": "total", "op": "sum", "field": "amount"}]
+    with pytest.raises(ValidationError) as error:
+        await engine.execute(
+            {"queries": [{"name": "tx", "domain": "transaction"}], "views": [view]}
+        )
+    assert [e["loc"] for e in error.value.errors()] == [
+        ("views", 0, clause, 0, "predicates", 0, "value")
+    ]
+    read.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "op,value,valid",
+    [
+        ("in", "HKD", False),
+        ("in", [], True),
+        ("in", ["HKD", None], True),
+        ("contains", 1, False),
+        ("gte", None, False),
+        ("gte", "2026-11-01", True),
+        ("is_null", None, True),
+        ("is_null", False, False),
+    ],
+)
+def test_published_predicate_grammar_agrees_with_the_parser(op, value, valid):
+    from vestry.vql.contracts import Predicate
+
+    predicate = {"field": "field", "op": op, "value": value}
+    assert (
+        Draft202012Validator(Predicate.model_json_schema()).is_valid(predicate) is valid
+    )
+    if valid:
+        Predicate.model_validate(predicate)
+    else:
+        with pytest.raises(ValidationError):
+            Predicate.model_validate(predicate)

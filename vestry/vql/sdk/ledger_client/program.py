@@ -56,7 +56,7 @@ class Order(TypedDict):
 class Predicate(TypedDict):
     field: str
     op: NotRequired[
-        Literal["eq", "ne", "lt", "le", "gt", "ge", "in", "contains", "is_null"]
+        Literal["eq", "ne", "lt", "lte", "gt", "gte", "in", "contains", "is_null"]
     ]
     value: NotRequired[Any]
     negate: NotRequired[bool]
@@ -114,7 +114,7 @@ class Reuse(TypedDict):
     name: Identifier
     result_id: str
     """
-    Owned result_id returned by query or write, in code or model results.
+    Table identity at result['items'][output_name]['result_id'] in query and write results.
     """
 
 

@@ -106,7 +106,7 @@ def build_catalog(market_data_provider, workspace=None):
             ),
         }
 
-    from vestry.vql.sources import DatabaseReader
+    from vestry.application.services.vql_record_sources import record_reader
 
     async def accounts(args, *, selection=None):
         ledger = LedgerReadService(market_data_provider=market_data_provider)
@@ -276,10 +276,6 @@ def build_catalog(market_data_provider, workspace=None):
         "goal": "id lifecycle_state created_at updated_at",
     }
 
-    def stored_field(table, name):
-        field = table[name]
-        return field.cast("string") if field.type().is_uuid() else field
-
     def relation(
         domain,
         view,
@@ -371,33 +367,8 @@ def build_catalog(market_data_provider, workspace=None):
                         ),
                     }
         if view == "default" and domain in stored_fields:
-            bindings = {
-                name: (lambda table, name=name: stored_field(table, name))
-                for name in stored_fields[domain].split()
-            }
-            if domain == "account":
-                bindings["currency_code"] = lambda table: table.currency.upper()
-                bindings["include_net_worth"] = lambda table: table.include_in_net_worth
-            elif domain == "installment":
-                bindings["amount"] = lambda table: table.input_amount
-            from vestry.application.services.vql_record_sources import record_source
-
-            native_fields, native_source, fixed_fields = record_source(domain, bindings)
-            execute = DatabaseReader(
-                execute,
-                fields={
-                    name: bindings[path]
-                    for name in columns
-                    if (path := column_paths.get(name, name)) in bindings
-                },
-                column_paths=column_paths,
-                relation=native_source,
-                native_fields=frozenset(
-                    name
-                    for name in columns
-                    if column_paths.get(name, name) in native_fields
-                ),
-                fixed_fields=fixed_fields,
+            execute = record_reader(
+                domain, stored_fields[domain].split(), execute, columns, column_paths
             )
         relations.append(
             Relation(

@@ -30,9 +30,13 @@ from vestry.automation.service import (
     AutomationService,
 )
 from vestry.automation.triggers import (
+    EVENT_FIELDS,
+    EVENT_OPERATORS,
+    EVENT_TYPES,
     MAX_TRIGGER_WINDOW_SECONDS,
     apply_schedule_timezone,
     compute_next_schedule_match,
+    validate_trigger_expression,
 )
 from vestry.ledger.business_date import get_actor_timezone
 from vestry.orchestrator.automation_capabilities import (
@@ -60,6 +64,7 @@ from vestry.orchestrator.tool_contract import (
 )
 from vestry.orchestrator.tool_policy import PermissionDecision, ToolPermissionContext
 from vestry.orchestrator.tool_pool import ToolPoolRequest
+from vestry.predicates import operand_rules
 from vestry.runtime.skills.registry import get_skill_registry
 
 AUTOMATION_QUERY_TOOL_NAME = "automation_query"
@@ -295,9 +300,11 @@ def _prepare_manage_permission(arguments: dict[str, Any]) -> dict[str, Any]:
 
     prepared["provider"] = get_runtime_provider()
     prepared["model"] = get_runtime_provider_model()
-    triggers = apply_schedule_timezone(
-        prepared.get("triggers"),
-        timezone=_require_profile_timezone(),
+    triggers = validate_trigger_expression(
+        apply_schedule_timezone(
+            prepared.get("triggers"),
+            timezone=_require_profile_timezone(),
+        )
     )
     prepared["triggers"] = triggers
     next_run_at = compute_next_schedule_match(
@@ -325,45 +332,39 @@ def _automation_trigger_schema() -> dict[str, Any]:
     """Return the provider-visible contract for the public trigger AST."""
 
     definitions_ref = "#/properties/triggers/$defs"
-    event_fields = [
-        "account_id",
-        "amount",
-        "reporting_amount",
-        "category",
-        "currency",
-        "description",
-        "tags",
-        "transaction_type",
-    ]
-    compare_operators = ["eq", "ne", "gt", "gte", "lt", "lte", "contains", "in"]
-    scalar_value = {
-        "anyOf": [
-            {"type": "string"},
-            {"type": "number"},
-            {"type": "boolean"},
-        ]
-    }
-    comparison_value = {
-        "anyOf": [
-            {"$ref": f"{definitions_ref}/scalarValue"},
-            {
-                "type": "array",
-                "items": {"$ref": f"{definitions_ref}/scalarValue"},
+
+    def comparisons(kind):
+        operators = EVENT_OPERATORS[kind]
+        return {
+            "properties": {
+                "operator": {"type": "string", "enum": list(operators)},
+                "value": {},
             },
+            "allOf": operand_rules(operators, kind, selector="operator"),
+        }
+
+    compare_conditions = []
+    for kind in EVENT_OPERATORS:
+        fields = [
+            field for field, field_kind in EVENT_FIELDS.items() if field_kind == kind
         ]
-    }
-    compare_condition = {
-        "type": "object",
-        "properties": {
-            "op": {"type": "string", "enum": ["compare"]},
-            "field": {"type": "string", "enum": event_fields},
-            "operator": {"type": "string", "enum": compare_operators},
-            "value": comparison_value,
-        },
-        "required": ["op", "field", "operator", "value"],
-        "additionalProperties": False,
-    }
+        constraint = comparisons(kind)
+        compare_conditions.append(
+            {
+                **constraint,
+                "type": "object",
+                "properties": {
+                    "op": {"type": "string", "enum": ["compare"]},
+                    "field": {"type": "string", "enum": fields},
+                    **constraint["properties"],
+                },
+                "required": ["op", "field", "operator", "value"],
+                "additionalProperties": False,
+            }
+        )
+    numeric = comparisons("number")
     count_condition = {
+        "allOf": numeric["allOf"],
         "type": "object",
         "properties": {
             "op": {"type": "string", "enum": ["aggregate"]},
@@ -374,13 +375,13 @@ def _automation_trigger_schema() -> dict[str, Any]:
                 "maximum": MAX_TRIGGER_WINDOW_SECONDS,
                 "description": "Positive lookback window in seconds.",
             },
-            "operator": {"type": "string", "enum": compare_operators},
-            "value": {"type": "number"},
+            **numeric["properties"],
         },
         "required": ["op", "function", "window_seconds", "operator", "value"],
         "additionalProperties": False,
     }
     sum_condition = {
+        "allOf": numeric["allOf"],
         "type": "object",
         "properties": {
             "op": {"type": "string", "enum": ["aggregate"]},
@@ -395,8 +396,7 @@ def _automation_trigger_schema() -> dict[str, Any]:
                 "maximum": MAX_TRIGGER_WINDOW_SECONDS,
                 "description": "Positive lookback window in seconds.",
             },
-            "operator": {"type": "string", "enum": compare_operators},
-            "value": {"type": "number"},
+            **numeric["properties"],
         },
         "required": [
             "op",
@@ -515,11 +515,7 @@ def _automation_trigger_schema() -> dict[str, Any]:
             "kind": {"type": "string", "enum": ["event"]},
             "event_type": {
                 "type": "string",
-                "enum": [
-                    "ledger.transaction.created",
-                    "ledger.transaction.updated",
-                    "ledger.transaction.deleted",
-                ],
+                "enum": sorted(EVENT_TYPES),
             },
             "condition": {"$ref": f"{definitions_ref}/conditionNode"},
             "coalesce_seconds": {
@@ -588,10 +584,9 @@ def _automation_trigger_schema() -> dict[str, Any]:
         "required": ["version", "root"],
         "additionalProperties": False,
         "$defs": {
-            "scalarValue": scalar_value,
             "conditionNode": {
                 "anyOf": [
-                    compare_condition,
+                    *compare_conditions,
                     count_condition,
                     sum_condition,
                     condition_group,

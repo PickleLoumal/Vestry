@@ -56,10 +56,31 @@ class GmailAuth:
             timeout=30, transport=self.transport, follow_redirects=False
         )
 
-    def preferences(self, actor: str | None) -> GmailPreferences:
-        if not actor or self.store.cipher is None:
-            return GmailPreferences()
+    @staticmethod
+    def _connection_state(record: dict | None) -> str:
+        if not record:
+            return "disconnected"
+        return "reauth_required" if record.get("reauth_required") else "connected"
+
+    def _connected_record(self, actor: str) -> dict:
         record = self.store.read(actor)
+        state = self._connection_state(record)
+        if state == "disconnected":
+            raise GmailError("gmail_not_connected")
+        if state == "reauth_required":
+            raise GmailError("reauth_required")
+        assert record is not None
+        return record
+
+    def preferences(
+        self, actor: str | None, *, for_execution: bool = False
+    ) -> GmailPreferences:
+        if for_execution:
+            if not actor:
+                raise GmailError("authenticated_chat_required")
+            record = self._connected_record(actor)
+        else:
+            record = self.store.read(actor) if actor and self.store.cipher else None
         return GmailPreferences.model_validate((record or {}).get("preferences", {}))
 
     async def set_preferences(self, actor: str, preferences: GmailPreferences):
@@ -80,11 +101,7 @@ class GmailAuth:
             return {"available": available, "status": "reauth_required", "email": None}
         return {
             "available": available,
-            "status": (
-                "reauth_required" if record.get("reauth_required") else "connected"
-            )
-            if record
-            else "disconnected",
+            "status": self._connection_state(record),
             "email": record.get("email") if record else None,
         }
 
@@ -111,11 +128,7 @@ class GmailAuth:
 
     async def access_token(self, actor: str) -> str:
         async with self.lock(actor):
-            record = self.store.read(actor)
-            if not record:
-                raise GmailError("gmail_not_connected")
-            if record.get("reauth_required"):
-                raise GmailError("reauth_required")
+            record = self._connected_record(actor)
             if record.get("expires_at", 0) > time.time() + 60:
                 return record["access_token"]
             try:
@@ -175,7 +188,11 @@ class GmailAuth:
                     and not attempt.future.done()
                 ):
                     if query.get("error"):
-                        attempt.future.set_exception(GmailError("consent_denied"))
+                        code = {
+                            "access_denied": "consent_denied",
+                            "admin_policy_enforced": "google_admin_policy",
+                        }.get(query["error"][0], "google_auth_failed")
+                        attempt.future.set_exception(GmailError(code))
                     elif query.get("code"):
                         attempt.future.set_result(query["code"][0])
                     else:

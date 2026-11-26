@@ -112,10 +112,11 @@ async def test_small_activity_with_complete_code_data_and_evidence():
 
         activity = first.receipt["result"]
         assert activity == project_result_activity(first.result)
-        assert "columns" not in activity["items"]["transactions"]
+        brief = activity["items"]["transactions"]
+        assert list(brief["columns"]) == list(table["columns"])
         assert first.receipt["proof_refs"]
         receipt_bytes.append(len(json.dumps(first.receipt)))
-        assert "rows" not in activity["items"]["transactions"]
+        assert "rows" not in brief
         assert len(json.dumps(activity)) < 5000
         assert int(manifest["row_count"]["value"]) == count
         schemas.append(table["columns"])

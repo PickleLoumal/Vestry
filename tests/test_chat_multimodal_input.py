@@ -365,8 +365,7 @@ def test_multimodal_input_survives_resume_and_transcript_projection() -> None:
                     "text": (
                         "Attached workspace files:\n"
                         f"- statement.png (image/png, {image.byte_length} bytes): "
-                        "$VESTRY_DATA_DIR/attachments/statement.png"
-                        "; sourceId=attachment:image"
+                        'view_image {"source_id": "attachment:image"}'
                     ),
                 },
             ],

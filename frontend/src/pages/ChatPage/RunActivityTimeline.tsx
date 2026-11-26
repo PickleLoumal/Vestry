@@ -183,9 +183,20 @@ function completedActivityLabel(items: ToolItem[]) {
   for (const item of items) {
     const analysis = isAnalysisTool(item)
     const status = toolActivityStatus(item)
+    const interrupted = status === 'error' || status === 'cancelled'
+    const vql = analysis && (status === 'success' || interrupted)
+      ? vqlActivity(item.details?.output, interrupted) : null
+    if (vql) {
+      const key = `vql:${vql.operation}`
+      const group = vqlGroups.get(key) ?? []
+      group.push(vql)
+      vqlGroups.set(key, group)
+      actions.set(key, group.length)
+      if (!interrupted) continue
+    }
     if (status !== 'success') {
       let action: string = status
-      if (analysis && item.details?.status === 'success') {
+      if (analysis && (vql || item.details?.status === 'success')) {
         if (status === 'error') action = 'failed-command'
         if (status === 'cancelled') action = 'stopped-command'
       }
@@ -209,16 +220,8 @@ function completedActivityLabel(items: ToolItem[]) {
     }
     const display = item.display ?? normalizeToolDisplay(item.step.metadata?.display)
     const kind = display?.capability_kind
-    const vql = analysis ? vqlActivity(item.details?.output) : null
-    if (vql) {
-      const key = `vql:${vql.operation}`
-      const group = vqlGroups.get(key) ?? []
-      group.push(vql)
-      vqlGroups.set(key, group)
-    }
     const action =
-      vql ? `vql:${vql.operation}`
-      : kind === 'command' || analysis
+      kind === 'command' || analysis
         ? 'command'
         : kind === 'read'
           ? `read:${display?.user_facing_name || toolName.replaceAll('_', ' ')}`

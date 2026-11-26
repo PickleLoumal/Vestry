@@ -1299,7 +1299,7 @@ class _RuntimeEventCollector:
             output=project_tool_event_output(
                 event.output,
                 event.tool_def,
-                succeeded=event.outcome.succeeded,
+                has_canonical_output=event.outcome.has_canonical_output,
             ),
             artifacts=artifacts,
             duration_ms=event.duration_ms,
@@ -4135,6 +4135,8 @@ class AgentTurnExecutor:
                 "retains its display and source link; cell.value is for selection "
                 "and data export. For a paraphrase, place [cite:<ref>] next "
                 "to the supported statement using the relevant cell's ref. "
+                "For web sources use their citation_marker at the supported sentence. "
+                "Use ordinary URL links for navigation. "
                 "For rounded figures, percentages or scaled amounts, use cell.format() "
                 "to produce the corresponding source-preserving link. "
                 "A table's answer_token displays all rows and default columns of "

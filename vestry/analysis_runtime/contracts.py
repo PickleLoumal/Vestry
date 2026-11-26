@@ -373,6 +373,7 @@ class AnalysisVqlOperation(AnalysisContract):
     """Actual native operations reached by a command, independent of its code."""
 
     operation: Literal["catalog", "query", "write"]
+    completed: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     targets: tuple[str, ...] = ()
     queries: tuple[dict[str, JsonValue], ...] = ()
     views: tuple[dict[str, JsonValue], ...] = ()

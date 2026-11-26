@@ -87,6 +87,7 @@ from vestry.orchestrator.tool_pool import (
 from vestry.orchestrator.tool_result_store import (
     DEFAULT_MODEL_TOOL_RESULT_CHARS,
     FileToolResultStore,
+    UnknownToolResultReference,
     project_tool_model_output,
 )
 from vestry.orchestrator.tool_runtime_state import (
@@ -993,7 +994,7 @@ class ModelToolLoop:
                 arguments: dict[str, Any],
                 *,
                 call_id: str,
-            ) -> dict[str, Any]:
+            ) -> dict[str, Any] | ToolOutcome:
                 del call_id
                 return await self._execute_tool_result_fetch(
                     arguments,
@@ -1192,7 +1193,7 @@ class ModelToolLoop:
         arguments: dict[str, Any],
         *,
         metadata: dict[str, str] | None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | ToolOutcome:
         reference_id = arguments.get("reference_id")
         if not isinstance(reference_id, str) or not reference_id.strip():
             return {
@@ -1242,7 +1243,27 @@ class ModelToolLoop:
                 select_path=arguments.get("select_path"),
                 offset=arguments.get("offset"),
             )
-        except Exception as exc:
+        except UnknownToolResultReference as exc:
+            prior_refs = [
+                {"reference_id": ref.reference_id, "tool_name": ref.tool_name}
+                for ref in self._tool_runtime_state.tool_result_refs
+                if ref.session_id == session_id and ref.reference_id != reference_id
+            ]
+            return ToolOutcome.repairable_handler_failure(
+                tool_name="tool_result_fetch",
+                error_type=type(exc).__name__,
+                error_code="tool_result_reference_unavailable",
+                summary=(
+                    "This result reference is unavailable. Copy the exact ID from the "
+                    "matching prior tool receipt. If the source was a read and its "
+                    "receipt is unavailable, repeat that read."
+                ),
+                details={
+                    "reference_id": reference_id,
+                    "recent_references": prior_refs[-8:],
+                },
+            )
+        except (ValueError, PermissionError) as exc:
             return {
                 "error": True,
                 "summary": (

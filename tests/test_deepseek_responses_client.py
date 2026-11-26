@@ -1354,6 +1354,61 @@ async def test_completed_response_rejects_malformed_or_native_code_output(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("frame", "retryable"),
+    [
+        (None, True),
+        ({"type": "response.created", "response": {"output": []}}, True),
+        (
+            {
+                "type": "response.in_progress",
+                "response": {"output": [{"type": "message"}]},
+            },
+            False,
+        ),
+        (
+            {
+                "type": "response.output_item.added",
+                "item": {"id": "r", "type": "reasoning"},
+            },
+            False,
+        ),
+    ],
+)
+async def test_unsealed_stream_only_replays_before_output(
+    frame, retryable, provider_usage_spy
+):
+    from vestry.infrastructure.clients.provider_retry import ProviderRetryPolicy
+
+    async def handler(_request):
+        data = _sse(frame) if frame is not None else b""
+        return httpx.Response(200, content=data)
+
+    client = _client(handler)
+    try:
+        stream = await client.create(
+            model="deepseek-v4-pro", input="Hello", stream=True
+        )
+        with pytest.raises(
+            (httpx.RemoteProtocolError, RuntimeError), match="without a terminal event"
+        ) as error:
+            _ = [event async for event in stream]
+        assert ProviderRetryPolicy().is_retryable(error.value) is retryable
+        assert len(provider_usage_spy["uncertain"]) == 1
+    finally:
+        await client.close()
+
+
+def test_sse_handles_cr_lines_and_split_crlf_without_splitting_json_unicode():
+    from vestry.infrastructure.clients.sse import SSEDataDecoder
+
+    decoder = SSEDataDecoder()
+    assert decoder.feed("event: response.completed\rdata: x\u2028y\r") == []
+    assert decoder.feed("\n\r") == ["x\u2028y"]
+    assert decoder.feed("\ndata: next\r\r", eof=True) == ["next"]
+
+
+@pytest.mark.asyncio
 async def test_stream_terminal_event_must_match_embedded_response_status() -> None:
     async def handler(_request: httpx.Request) -> httpx.Response:
         response = {

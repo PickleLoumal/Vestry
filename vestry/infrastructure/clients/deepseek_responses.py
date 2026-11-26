@@ -652,6 +652,8 @@ class _DeepSeekStreamAssembler:
     terminal_response: Mapping[str, Any] | None = None
     terminal_type: str | None = None
     reasoning_started: bool = False
+    last_event_type: str | None = None
+    received_output_event: bool = False
 
     @property
     def terminal_received(self) -> bool:
@@ -659,9 +661,13 @@ class _DeepSeekStreamAssembler:
 
     def require_terminal(self) -> tuple[Mapping[str, Any], str]:
         if self.terminal_response is None or self.terminal_type is None:
-            raise _DeepSeekStreamProtocolError(
-                "DeepSeek Responses stream ended without a terminal event"
+            message = (
+                "DeepSeek Responses stream ended without a terminal event "
+                f"(last event: {self.last_event_type or 'none'})"
             )
+            if not self.received_output_event:
+                raise httpx.RemoteProtocolError(message)
+            raise _DeepSeekStreamProtocolError(message)
         return self.terminal_response, self.terminal_type
 
     def accept(
@@ -673,6 +679,22 @@ class _DeepSeekStreamAssembler:
             raise _DeepSeekStreamProtocolError(
                 "DeepSeek Responses SSE event omitted its type"
             )
+        lifecycle = event_type in {
+            "response.created",
+            "response.in_progress",
+            "response.queued",
+        }
+        self.last_event_type = (
+            event_type
+            if lifecycle or event_type in _DEEPSEEK_STREAM_EVENT_HANDLERS
+            else "other"
+        )
+        response = data.get("response")
+        if not lifecycle or (
+            isinstance(response, Mapping)
+            and (response.get("output") or response.get("usage"))
+        ):
+            self.received_output_event = True
         if event_type.startswith("response.custom_tool_call"):
             raise _undeclared_custom_tool_error()
         handler_name = _DEEPSEEK_STREAM_EVENT_HANDLERS.get(event_type)

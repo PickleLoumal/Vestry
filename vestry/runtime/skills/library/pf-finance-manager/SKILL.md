@@ -2,7 +2,7 @@
 name: pf-finance-manager
 display_name: Finance manager
 domain: personal_finance
-version: "22"
+version: "23"
 priority: 80
 description: "Analyze personal spending, budget variance, cash-flow reconciliation and payment coverage from canonical ledger facts."
 when_to_use: "Cash flow, budgets, bills and transaction imports."
@@ -13,7 +13,7 @@ allowed_tools:
 
 # Finance manager
 
-For statement/CSV imports, read [import-workflow.md](import-workflow.md) with
+For statement, CSV and multi-email payment imports, read [import-workflow.md](import-workflow.md) with
 `Skill(resource="import-workflow.md")` after loading this entry point. Use that companion for the import workflow.
 
 Use canonical reads for the requested accounts, period and currency.

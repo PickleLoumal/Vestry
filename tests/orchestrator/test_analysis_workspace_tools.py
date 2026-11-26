@@ -353,12 +353,21 @@ async def test_failed_code_retains_completed_vql_result_references(count):
     assert not payload.get("evidence")
     projected = definition.results.model_projector(payload)
 
+    from vestry.orchestrator.tool_result_store import project_tool_event_output
+
+    event = project_tool_event_output(
+        payload, definition, has_canonical_output=outcome.has_canonical_output
+    )
+    assert event["results"] == projected["results"]
+    assert "ledger_results" not in event
+    assert event["status"] == "failed" and event["exit_code"] == 1
+
     table = inspect_publication(published)["items"]["tx"]
     assert "items" not in projected
     receipt = published.receipt["result"]["items"]["tx"]
     assert receipt["ref"] == table["ref"]
     assert projected["results"] == [published.receipt["result"]]
-    assert receipt["fields"] == list(table["columns"])
+    assert list(receipt["columns"]) == list(table["columns"])
     assert receipt["answer_token"] == table["answer_token"]
     assert "rows" not in receipt
     assert projected["diagnostics"]["stdout"] == payload["stdout"]
@@ -391,8 +400,6 @@ async def test_failed_code_retains_completed_vql_result_references(count):
         len([e for e in run.freeze().evidence if e.locator.endswith(".amount")])
         == count
     )
-    assert "rows" not in receipt
-    assert "columns" not in receipt
     assert published.result["items"]["tx"]["columns"] == table["columns"]
     assert Decimal(receipt["row_count"]["value"]) == table["row_count"]
     assert (

@@ -104,6 +104,26 @@ async def test_all_stored_fields_keep_one_source_and_exact_values(
                 {"domain": domain, "action": action, "parameters": parameters}
             )
 
+    service = build_domain_engine(provider)
+    if domain == "installment":
+        for columns in (["id"], ["id", "remaining_amount"]):
+            for amount, count in (("120", 1), ("125", 0)):
+                result = await service.execute(
+                    {
+                        "queries": [{"name": "plans", "domain": domain}],
+                        "views": [
+                            {
+                                "name": "selected",
+                                "source": "plans",
+                                "columns": columns,
+                                "where": [{"field": "amount", "value": amount}],
+                            }
+                        ],
+                        "outputs": ["selected"],
+                    }
+                )
+                assert len(scalar_datasets(result)["selected"]["rows"]) == count
+
     def forbidden(*_args, **_kwargs):
         raise AssertionError(
             "Stored fields must not materialize domain functions or stage ledger rows"
@@ -116,7 +136,6 @@ async def test_all_stored_fields_keep_one_source_and_exact_values(
     monkeypatch.setattr(LedgerSubscriptionRepository, "list", forbidden)
     monkeypatch.setattr(LedgerAccountRepository, "list_accounts", forbidden)
     monkeypatch.setattr(LedgerCategoryRepository, "category_relation", forbidden)
-    service = build_domain_engine(provider)
     relation = service.catalog.resolve(domain)
     assert relation.execute.native_fields <= relation.columns.keys()
     fields = sorted(relation.execute.native_fields)

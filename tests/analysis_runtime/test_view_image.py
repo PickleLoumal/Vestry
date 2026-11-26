@@ -13,7 +13,7 @@ from vestry.analysis_runtime import (
     AnalysisExecutionPolicy,
     AnalysisWorkspaceError,
     AnalysisWorkspaceService,
-    resolve_native_analysis_sandbox,
+    ResolvedNativeSandbox,
 )
 from vestry.analysis_runtime.images import ViewImageRequest, prepare_image
 from vestry.orchestrator.tools.analysis_workspace import analysis_workspace_scope
@@ -30,7 +30,10 @@ async def service(tmp_path):
     service = AnalysisWorkspaceService(
         tmp_path, execution_policy=AnalysisExecutionPolicy()
     )
-    await service.initialize(resolve_native_analysis_sandbox())
+    def no_process(*_args):
+        raise AssertionError("view_image must not launch an analysis process")
+
+    await service.initialize(ResolvedNativeSandbox(builder=no_process))
     try:
         yield service
     finally:

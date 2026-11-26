@@ -1647,6 +1647,9 @@ const EvidenceInspector = ({
   )
 }
 
+const usesSourcePill = (evidence: EvidenceItem[]): boolean =>
+  evidence.length > 0 && evidence.every((item) => item.source === 'web' || metadataString(item, 'plugin') === 'gmail')
+
 const SourceCitation = ({ evidence, context, sentence, edgeIds }: {
   edgeIds: readonly string[]
   evidence: EvidenceItem[]
@@ -1863,6 +1866,10 @@ export const LiveEvidenceInline = memo(function LiveEvidenceInline({
         </span>
       </EvidencePopover>
     )
+  }
+
+  if (usesSourcePill(evidence)) {
+    return <SourceCitation evidence={evidence} context={context} edgeIds={[]} sentence={label} />
   }
 
   return (
@@ -2633,7 +2640,7 @@ const renderInline = (inline: InlineNode, context: RenderContext, path: string):
     if (!item) throw new ProtocolViolation(`Unknown evidence "${evidenceId}"`)
     return item
   })
-  if (evidence.length > 0 && evidence.every((item) => item.source === 'web' || metadataString(item, 'plugin') === 'gmail')) {
+  if (usesSourcePill(evidence)) {
     return <SourceCitation key={path} evidence={evidence} context={context} edgeIds={group.edge_ids}
       sentence={context.displaySpans.get(sentenceSpan.span_id) ?? sentenceSpan.quote} />
   }

@@ -319,3 +319,47 @@ async def test_cash_income_receipts_and_posted_rows_use_identical_fields(card_ca
     }
     assert_proof(result, "income")
     assert_proof(query, "income")
+
+
+async def test_recover_committed_write_after_publication_failure_without_another_insert(
+    card_case,
+):
+    from dataclasses import replace
+    from unittest.mock import AsyncMock
+
+    from sqlalchemy import func
+
+    from tests.support.vql_publication import NativeRuntime
+    from vestry.application.services.vql import build_domain_engine
+    from vestry.orchestrator.vql_runtime import CommittedResultError, publish_vql_result
+    from vestry.query_session import QuerySession, query_session_scope
+
+    provider = card_case["transactions"]._market_data_provider
+    runtime = NativeRuntime(build_domain_engine(provider))
+    executor = build_command_executor(provider)
+    request = program()
+    with query_session_scope(QuerySession(), "ledger"):
+        bundle = await executor.execute(request)
+        failed = replace(
+            runtime.context, publish_result=AsyncMock(side_effect=OSError("offline"))
+        )
+        with pytest.raises(CommittedResultError) as caught:
+            await publish_vql_result(request, bundle, failed)
+        assert caught.value.details["committed"]
+        saved = caught.value.details["result_ids"]["transactions"]
+        recovered = await runtime.query(
+            {"reuse": [{"name": "receipt", "result_id": saved}], "outputs": ["receipt"]}
+        )
+        assert recovered.result["items"]["receipt"]["row_count"]["value"] == "1"
+    async with session_scope() as db:
+        assert (
+            await db.scalar(
+                select(func.count())
+                .select_from(CurrentTransactionModel)
+                .where(
+                    CurrentTransactionModel.ledger_id == card_case["ledger"],
+                    CurrentTransactionModel.description == "Atomic row 0",
+                )
+            )
+            == 1
+        )

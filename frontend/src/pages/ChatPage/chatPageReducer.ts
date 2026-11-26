@@ -86,9 +86,11 @@ export type ChatPageAction =
       attribution: AttributionGraphSnapshot
       memoryCitation?: ChatMessage['memoryCitation']
     }
+  | { type: 'provider_retry'; messageId: number; retrying: boolean }
   | { type: 'commit_assistant_error'; messageId: number; errorMessage: string }
   | {
       type: 'mark_stream_complete'
+      failureMessage?: string
       messageId: number
       analysisOutcomes?: AnalysisOutcomes
       outcome?: 'completed' | 'failed' | 'interrupted'
@@ -413,10 +415,12 @@ export const chatPageActions = {
   markStreamComplete: (
     messageId: number,
     outcome?: 'completed' | 'failed' | 'interrupted',
-    analysisOutcomes?: AnalysisOutcomes
+    analysisOutcomes?: AnalysisOutcomes,
+    failureMessage?: string
   ): ChatPageAction => ({
     type: 'mark_stream_complete',
     messageId,
+    failureMessage,
     analysisOutcomes,
     outcome,
   }),
@@ -637,26 +641,35 @@ export const chatPageReducer = (
         }
       })
 
+    case 'provider_retry':
+      return updateMessageById(state, action.messageId, (message) => ({
+        ...message,
+        providerRetryCount: action.retrying ? (message.providerRetryCount ?? 0) + 1 : undefined,
+      }))
+
     case 'mark_stream_complete':
-      return updateMessageById(state, action.messageId, (message) =>
-        clearPendingInteractions({
+      return updateMessageById(state, action.messageId, (message) => {
+        const errors = message.runTimeline?.filter((item) => item.kind === 'error' && !item.retryable)
+        let timeline = message.runTimeline?.filter((item) => {
+          if (item.kind === 'work_activity' || item.kind === 'context_compaction') return item.status !== 'started'
+          return item.kind !== 'error' || (!action.outcome && !item.retryable)
+        })
+        if (action.outcome === 'failed') {
+          const diagnostic = errors?.at(-1)
+          timeline = [...(timeline ?? []), {
+            kind: 'error', itemId: `error:${message.id}`,
+            message: action.failureMessage || (diagnostic?.kind === 'error' && diagnostic.message) || 'Chat turn failed',
+          }]
+        }
+        return clearPendingInteractions({
           ...message,
+          providerRetryCount: undefined,
           streamComplete: true,
           isLoading: false,
           answerRevealOrigin: 'immediate',
-          // Only a successful canonical outcome resolves retry notifications.
-          // Settling an orphan replay tail is not evidence of recovery.
-          runTimeline: finishTimelineTools(
-            message.runTimeline?.filter((item) => {
-              if (item.kind === 'work_activity' || item.kind === 'context_compaction') {
-                return item.status !== 'started'
-              }
-              return action.outcome !== 'completed' || item.kind !== 'error' || !item.retryable
-            }),
-            { outcomes: action.analysisOutcomes }
-          ),
+          runTimeline: finishTimelineTools(timeline, { outcomes: action.analysisOutcomes }),
         })
-      )
+      })
 
     case 'merge_session_state': {
       const { feedbackVotes, proposalGroups, postHocVerifications } = action

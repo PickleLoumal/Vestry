@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any
 
 from vestry.automation.schedules import InvalidScheduleError, compute_next_run_at
+from vestry.predicates import COMPARISONS, comparison_operand
 
 TRIGGER_VERSION = 1
 DEFAULT_COALESCE_SECONDS = 300
@@ -23,19 +24,21 @@ EVENT_TYPES = frozenset(
         "ledger.transaction.deleted",
     }
 )
-EVENT_FIELDS = frozenset(
-    {
-        "account_id",
-        "amount",
-        "reporting_amount",
-        "category",
-        "currency",
-        "description",
-        "tags",
-        "transaction_type",
-    }
-)
-COMPARE_OPERATORS = frozenset({"eq", "ne", "gt", "gte", "lt", "lte", "contains", "in"})
+EVENT_FIELDS = {
+    "account_id": "string",
+    "amount": "number",
+    "reporting_amount": "number",
+    "category": "string",
+    "currency": "string",
+    "description": "string",
+    "tags": "tags",
+    "transaction_type": "string",
+}
+EVENT_OPERATORS = {
+    "number": (*COMPARISONS, "in"),
+    "string": ("eq", "ne", "contains", "in"),
+    "tags": ("eq", "ne", "contains", "in"),
+}
 _WEEKDAY_LABELS = (
     "Sundays",
     "Mondays",
@@ -84,8 +87,7 @@ def _validate_window_seconds(value: object, *, label: str) -> int:
         or not 1 <= value <= MAX_TRIGGER_WINDOW_SECONDS
     ):
         raise InvalidTriggerError(
-            f"{label} window_seconds must be between 1 and "
-            f"{MAX_TRIGGER_WINDOW_SECONDS}"
+            f"{label} window_seconds must be between 1 and {MAX_TRIGGER_WINDOW_SECONDS}"
         )
     return value
 
@@ -160,6 +162,19 @@ def _validate_trigger_node(node: dict[str, Any], *, depth: int) -> None:
     raise InvalidTriggerError("trigger node must be a group, schedule, or event")
 
 
+def event_operand(kind, operator, value):
+    if operator not in EVENT_OPERATORS[kind]:
+        raise InvalidTriggerError(
+            f"unsupported condition operator {operator!r} for {kind}"
+        )
+    try:
+        if kind == "tags" and operator in {"eq", "ne"} and isinstance(value, str):
+            value = [value]
+        return comparison_operand(operator, value, kind)
+    except ValueError as exc:
+        raise InvalidTriggerError(str(exc)) from exc
+
+
 def _validate_condition(node: dict[str, Any], *, depth: int) -> None:
     if depth > MAX_TRIGGER_DEPTH:
         raise InvalidTriggerError("event condition is too deeply nested")
@@ -176,13 +191,15 @@ def _validate_condition(node: dict[str, Any], *, depth: int) -> None:
             _validate_condition(child, depth=depth + 1)
         return
     operator = node.get("operator")
-    if operator not in COMPARE_OPERATORS:
-        raise InvalidTriggerError("unsupported condition operator")
     if op == "compare":
         if node.get("field") not in EVENT_FIELDS:
             raise InvalidTriggerError("unsupported transaction field")
         if "value" not in node:
             raise InvalidTriggerError("compare condition requires value")
+        kind = EVENT_FIELDS[node["field"]]
+        bound = event_operand(kind, operator, node["value"])
+        if kind == "tags":
+            node["value"] = bound
         return
     if op == "aggregate":
         function = node.get("function")
@@ -201,69 +218,63 @@ def _validate_condition(node: dict[str, Any], *, depth: int) -> None:
             node["field"] = "reporting_amount"
         if "value" not in node:
             raise InvalidTriggerError("aggregate condition requires value")
+        event_operand("number", operator, node["value"])
         return
     raise InvalidTriggerError("condition must be compare, aggregate, and, or")
 
 
+def walk_nodes(root: dict[str, Any]):
+    """Walk a trigger tree or a condition tree in authored order."""
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        yield node
+        children = node.get("children")
+        if isinstance(children, list):
+            pending.extend(
+                child for child in reversed(children) if isinstance(child, dict)
+            )
+
+
 def iter_schedule_nodes(expression: dict[str, Any]) -> list[dict[str, Any]]:
-    schedules: list[dict[str, Any]] = []
-
-    def visit(node: dict[str, Any]) -> None:
-        if node.get("kind") == "schedule":
-            schedules.append(node)
-        for child in node.get("children", []):
-            if isinstance(child, dict):
-                visit(child)
-
-    visit(expression["root"])
-    return schedules
+    return [
+        node
+        for node in walk_nodes(expression["root"])
+        if node.get("kind") == "schedule"
+    ]
 
 
 def iter_event_nodes(expression: dict[str, Any]) -> list[dict[str, Any]]:
-    events: list[dict[str, Any]] = []
-
-    def visit(node: dict[str, Any]) -> None:
-        if node.get("kind") == "event":
-            events.append(node)
-        for child in node.get("children", []):
-            if isinstance(child, dict):
-                visit(child)
-
-    visit(expression["root"])
-    return events
+    return [
+        node for node in walk_nodes(expression["root"]) if node.get("kind") == "event"
+    ]
 
 
 def trigger_history_requirements(
     expression: dict[str, Any],
 ) -> TriggerHistoryRequirements:
-    """Compile exact event types and lookback required by a validated trigger."""
-
-    validated = validate_trigger_expression(expression)
-    event_types: set[str] = set()
-    lookbacks: list[int] = []
-
-    def visit_condition(node: dict[str, Any]) -> None:
-        if node.get("op") == "aggregate":
-            lookbacks.append(int(node["window_seconds"]))
-        for child in node.get("children", []):
-            if isinstance(child, dict):
-                visit_condition(child)
-
-    def visit_trigger(node: dict[str, Any]) -> None:
+    """Read the event types and bounded lookback needed for a stored trigger."""
+    event_types = set()
+    lookback = 0
+    for node in walk_nodes(expression["root"]):
         if node.get("op") == "and":
-            lookbacks.append(int(node["window_seconds"]))
+            lookback = max(
+                lookback,
+                _validate_window_seconds(
+                    node.get("window_seconds"), label="trigger and group"
+                ),
+            )
         if node.get("kind") == "event":
-            event_types.add(str(node["event_type"]))
-            visit_condition(node["condition"])
-        for child in node.get("children", []):
-            if isinstance(child, dict):
-                visit_trigger(child)
-
-    visit_trigger(validated["root"])
-    return TriggerHistoryRequirements(
-        event_types=frozenset(event_types),
-        lookback_seconds=max(lookbacks, default=0),
-    )
+            event_types.add(node["event_type"])
+            for condition in walk_nodes(node["condition"]):
+                if condition.get("op") == "aggregate":
+                    lookback = max(
+                        lookback,
+                        _validate_window_seconds(
+                            condition.get("window_seconds"), label="aggregate"
+                        ),
+                    )
+    return TriggerHistoryRequirements(frozenset(event_types), lookback)
 
 
 def apply_schedule_timezone(
@@ -282,14 +293,14 @@ def apply_schedule_timezone(
         or expression.get("version") != TRIGGER_VERSION
         or not isinstance(expression.get("root"), dict)
     ):
-        return validate_trigger_expression(expression)
+        raise InvalidTriggerError("expected a version 1 trigger expression with a root")
 
     normalized = deepcopy(expression)
     for node in iter_schedule_nodes(normalized):
         schedule = node.get("schedule")
         if isinstance(schedule, dict):
             schedule["timezone"] = timezone
-    return validate_trigger_expression(normalized)
+    return normalized
 
 
 def compute_next_schedule_match(
@@ -383,8 +394,6 @@ def compile_trigger_description(
 
 
 def describe_trigger_expression(expression: dict[str, Any]) -> str:
-    validated = validate_trigger_expression(expression)
-
     def describe_duration(seconds: int) -> str:
         for unit_seconds, singular in (
             (86_400, "day"),
@@ -518,7 +527,7 @@ def describe_trigger_expression(expression: dict[str, Any]) -> str:
         condition = describe_condition(node["condition"])
         return f"{event_label.capitalize()} when {condition}"
 
-    return describe(validated["root"])
+    return describe(expression["root"])
 
 
 __all__ = [

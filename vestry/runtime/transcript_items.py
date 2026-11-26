@@ -356,10 +356,20 @@ def provider_message_content_from_chat_input(
             )
             if value
         )
-        attachments.append(
-            f"- {label}{f' ({details})' if details else ''}: "
-            f"$VESTRY_DATA_DIR/{relative_path}; sourceId={item.get('sourceId', '')}"
-        )
+        source_id = item.get("sourceId")
+        if (
+            isinstance(source_id, str)
+            and source_id
+            and (item.get("type") == "image" or str(media_type).startswith("image/"))
+        ):
+            locator = "view_image " + json.dumps(
+                {"source_id": source_id}, ensure_ascii=False
+            )
+        else:
+            locator = f"analysis_exec: $VESTRY_DATA_DIR/{relative_path}"
+            if source_id:
+                locator += f"; sourceId={source_id}"
+        attachments.append(f"- {label}{f' ({details})' if details else ''}: {locator}")
         if item.get("table") is not None:
             attachments.append(
                 "  Table metadata (CSV read_options are pyarrow.csv "

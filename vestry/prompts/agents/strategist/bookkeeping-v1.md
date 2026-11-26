@@ -10,11 +10,13 @@ result is ambiguous. Match the date, amount, currency and account.
 A wallet name identifies the payment channel. Use the merchant supplied by the
 user when the notification matches uniquely. Look up the account by the card’s
 last four digits and currency when available.
-Keep the purchase identity in `sources` with its `provider` and `external_id`.
+Source identity is the ledger-scoped tuple of provider, source account and external ID.
+Keep it in `sources`; the account defaults to the transaction source account.
 A single-purchase email can use its message ID. A statement containing several
 purchases needs a distinct identity per purchase. Reuse that identity on retry.
 If a previous entry could be the same purchase, compare its account, date,
-amount and description. Ask the user if multiple purchases still match.
+amount and description. A capped transaction listing cannot establish absence.
+Ask the user if multiple purchases still match.
 
 For income, `source_account_id` is the account receiving the money. On a
 transfer, `source_account_id` pays and `destination_account_id` receives.
