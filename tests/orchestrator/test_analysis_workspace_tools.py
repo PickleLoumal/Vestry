@@ -445,7 +445,8 @@ def test_code_tool_provides_compact_instructions_for_installed_sdk():
     tool = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)[0]
     description = tool.render_description(None)
     assert "cell.value" in description
-    assert 'sample("account", limit=2, where=' in description
+    assert "selection" in description
+    assert "Example: query(" in description
     assert len(description.encode()) < 2048
 
 

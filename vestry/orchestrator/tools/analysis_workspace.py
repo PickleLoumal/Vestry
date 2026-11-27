@@ -67,7 +67,7 @@ from vestry.orchestrator.tools.model_projection import (
 )
 from vestry.runtime.contracts import ArtifactPayload
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "143"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "144"
 _ANALYSIS_CONTROL_CONTRACT_VERSION = "96"
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
@@ -751,16 +751,18 @@ def make_analysis_tool_defs(
             "$VESTRY_RESULTS_PATH with an artifacts array; each entry has artifact_id, "
             "relative_path (from outputs), and mime_type.\n"
             "For ledger data use Python: from ledger_client import query, describe, sample. "
-            "query(program)['items'][name]['rows'] contains field-to-cell dictionaries. "
-            "Use cell.value in Python; print the cell to retain its evidence. "
-            "For column metadata use describe('transaction', 'default'); no rows are read. "
-            "For examples use sample('transaction', limit=2, columns=[...]). "
-            "Use table['columns'] for returned fields and table['row_count'].value for returned count. "
-            "Python slicing happens after materialization. Publish a filtered, aggregated or "
-            "bounded View for detail reads; set Query.all_rows=True for an intentional full export. "
-            "describe(domain) lists operations; select view= or action= for one schema. "
-            'Example: sample("account", limit=2, where=[{"field":"card_last4",'
-            '"op":"eq","value":"1234"},{"field":"currency_code","value":"HKD"}], columns=["id","name","currency_code"])\n'
+            "For unfamiliar operations, describe(domain) lists names; describe(domain, action=...) gives write parameters. "
+            "describe(domain, view)['relations'][domain + '.' + view] provides parameters, "
+            "columns and selection (the View JSON Schema with predicate and sort definitions). "
+            "For reconciliation, query a View filtered by the requested dates and matching "
+            "fields without a row limit. sample() returns a preview. "
+            "Set Query.all_rows=True for an intentional full export. "
+            "Read query(program)['items'][name]['rows']; use cell.value in Python and print "
+            "the cell to retain its evidence. table['columns'] describes returned fields; "
+            "table['row_count'].value counts returned rows.\n"
+            'Example: query({"queries":[{"name":"cards","domain":"account"}],'
+            '"views":[{"name":"matches","source":"cards","where":[{"field":"card_last4",'
+            '"value":"1234"},{"field":"currency_code","value":"HKD"}],"columns":["id","name","currency_code"]}]})\n'
             "If status is running, poll execution_id with analysis_write. On failure, inspect "
             "the named source and field in diagnostics before retrying that read; completed queries, committed writes and files survive a later "
             "script failure."

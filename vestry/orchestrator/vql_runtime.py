@@ -355,10 +355,9 @@ async def prepare_vql(arguments, context, *, engine):
             )
             raise ValueError(
                 f"Unbounded detail in outputs {outputs} from queries {sources}. "
-                "For column names use describe(domain, view). For a few rows use "
-                "sample(domain, view=view, limit=2). For analysis select or aggregate "
-                "the rows. For a full export set all_rows=True on the named "
-                "source queries."
+                "For all matches, filter a View with where and omit limit. "
+                "describe(domain, view) provides columns and the selection schema. "
+                "Use sample() for a preview or all_rows=True for a full export."
             )
     except ValidationError as exc:
         raise _validation_error(exc, plan=plan, catalog=engine.catalog) from exc
