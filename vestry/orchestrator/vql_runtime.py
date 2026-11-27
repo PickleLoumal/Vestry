@@ -14,7 +14,7 @@ from vestry.orchestrator.tool_contract import (
     ToolInputRepairError,
 )
 from vestry.query_session import read_source, result_in_session
-from vestry.vql.contracts import Program, Query, View
+from vestry.vql.contracts import Program, Query, Selection
 from vestry.vql.observation_storage import observation_records
 
 _execution_context = ContextVar("vql_execution_context", default=None)
@@ -300,11 +300,11 @@ def _validation_error(error, *, arguments=None, plan=None, catalog=None):
             if (
                 len(path) == 3
                 and path[0] == "queries"
-                and path[-1] in View.model_fields
+                and path[-1] in Selection.model_fields
             ):
                 item["msg"] += (
-                    f"; put {path[-1]!r} on a named views[] entry with source set "
-                    "to the query name and select that view in outputs"
+                    f"; pass {path[-1]} to read() for one relation, or put it "
+                    "on the consuming views[] entry in a graph"
                 )
             elif fields:
                 item["msg"] += f"; accepted fields: {', '.join(fields)}"
@@ -387,7 +387,8 @@ async def prepare_vql(arguments, context, *, engine):
                 f"Unbounded detail in outputs {outputs} from queries {sources}. "
                 "For all matches use read(domain, where=[...]) with your filters. "
                 "describe(domain, view) provides columns and the selection schema. "
-                "Use sample() for a preview or all_rows=True for a full export."
+                "Use read(domain, limit=2) for a preview or "
+                "read(domain, all_rows=True) for a full export."
             )
     except ValidationError as exc:
         raise _validation_error(exc, plan=plan, catalog=engine.catalog) from exc

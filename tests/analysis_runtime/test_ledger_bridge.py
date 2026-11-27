@@ -542,7 +542,7 @@ async def test_invalid_plan_reports_native_error_without_publishing_raw_query_la
     assert operations == [("query", ())]
 
 
-async def test_detail_schema_sample_and_explicit_export(monkeypatch):
+async def test_detail_schema_preview_and_explicit_export(monkeypatch):
     """The SDK must select sample members before native capture or proof publication."""
     from dataclasses import replace
     from decimal import Decimal
@@ -553,7 +553,7 @@ async def test_detail_schema_sample_and_explicit_export(monkeypatch):
     from vestry.attribution.tool_evidence import EvidenceObservation
     from vestry.vql.catalog import Catalog, describe_catalog
     from vestry.vql.native_plan import NativeSource
-    from vestry.vql.sdk.ledger_client import VQLError, describe, query, read, sample
+    from vestry.vql.sdk.ledger_client import VQLError, describe, query, read
 
     def ids(payload):
         return [
@@ -610,18 +610,18 @@ async def test_detail_schema_sample_and_explicit_export(monkeypatch):
     try:
         schema = await asyncio.to_thread(describe, "transaction", "default")
         assert "id" in schema["relations"]["transaction.default"]["columns"]
-        with pytest.raises(VQLError, match="sample"):
+        with pytest.raises(VQLError, match=r"read\(domain, limit=2\)"):
             await asyncio.to_thread(query, raw)
         with pytest.raises(VQLError, match="Unbounded detail"):
             await asyncio.to_thread(read, "transaction", columns=["id"])
         assert source_calls == [] and runtime.proofs == []
-        table = await asyncio.to_thread(sample, "transaction", limit=2, columns=["id"])
+        table = await asyncio.to_thread(read, "transaction", limit=2, columns=["id"])
         assert table["row_count"].value == len(table["rows"]) == 2
         assert captures == [2]
         assert all(row["id"].ref for row in table["rows"])
         assert len(observation_records(runtime.bundles[-1])) < 12
         selected = await asyncio.to_thread(
-            sample,
+            read,
             "transaction",
             limit=2,
             columns=["id"],
@@ -630,28 +630,15 @@ async def test_detail_schema_sample_and_explicit_export(monkeypatch):
         )
         assert [row["id"].value for row in selected["rows"]] == [20, 19]
         assert captures[-1] == 2
-        empty = await asyncio.to_thread(sample, "transaction", limit=0)
+        empty = await asyncio.to_thread(read, "transaction", limit=0)
         assert empty["row_count"].value == 0 and captures[-1] == 0
         count = await asyncio.to_thread(
-            query,
-            {
-                **raw,
-                "views": [
-                    {
-                        "name": "counted",
-                        "source": "t",
-                        "aggregates": [{"name": "n", "op": "count"}],
-                    }
-                ],
-                "outputs": ["counted"],
-            },
+            read, "transaction", aggregates=[{"name": "n", "op": "count"}]
         )
-        assert count["items"]["counted"]["rows"][0]["n"].value == 4074
-        complete = await asyncio.to_thread(
-            query,
-            {"queries": [{**raw["queries"][0], "all_rows": True}], "outputs": ["t"]},
-        )
-        assert complete["items"]["t"]["row_count"].value == 4074
+        assert count["rows"][0]["n"].value == 4074
+        complete = await asyncio.to_thread(read, "transaction", all_rows=True)
+        assert complete["row_count"].value == 4074
+        assert runtime.bundles[-1]["plan"]["views"] == []
     finally:
         await bridge.close()
 

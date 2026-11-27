@@ -102,7 +102,7 @@ class Query(TypedDict):
     view: NotRequired[str]
     all_rows: NotRequired[bool]
     """
-    Publish this entire detail source as an output. For a sample, use a limited View.
+    Allow an intentional full detail export.
     """
     parameters: NotRequired[dict[str, Any]]
     """

@@ -67,7 +67,7 @@ from vestry.orchestrator.tools.model_projection import (
 )
 from vestry.runtime.contracts import ArtifactPayload
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "145"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "146"
 _ANALYSIS_CONTROL_CONTRACT_VERSION = "96"
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
@@ -758,7 +758,7 @@ def make_analysis_tool_defs(
             "and selection (the JSON Schema for read keywords). describe(domain) lists names; "
             "describe(domain, action=...) gives write parameters. "
             "For joins or multiple outputs use query(program)['items'][name]. "
-            "Set Query.all_rows=True for an intentional full export. "
+            "Use read(domain, all_rows=True) for an intentional full export. "
             "Read table['rows']; use cell.value in Python and print the cell to retain its evidence. "
             "table['row_count'].value counts returned rows.\n"
             'Example: read("account", where=[{"field":"card_last4","value":"1234"},'

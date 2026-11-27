@@ -101,10 +101,7 @@ class Query(Contract):
     all_rows: bool = Field(
         default=False,
         exclude_if=lambda value: not value,
-        description=(
-            "Publish this entire detail source as an output. For a sample, "
-            "use a limited View."
-        ),
+        description="Allow an intentional full detail export.",
     )
     parameters: dict[str, Any] = Field(
         default_factory=dict,

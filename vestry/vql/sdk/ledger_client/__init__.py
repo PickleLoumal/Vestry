@@ -110,7 +110,7 @@ def describe(
     for its parameters, columns and selection (the JSON Schema for read() operators).
     With no view or action, entries contain names and meanings. Selecting a
     view or action adds its executable parameters and result contract.
-    Relations describe query(). Commands with execution='proposal' are submitted
+    Relations describe reads. Commands with execution='proposal' are submitted
     through the vql_propose tool; execution='direct_write' describes write().
     Use documented queries directly. For unfamiliar operations, select a known
     domain/view to inspect its parameters and columns, or list names to discover it.
@@ -151,58 +151,29 @@ def read(
     *,
     view: str = "default",
     parameters: dict | None = None,
+    all_rows: bool = False,
     **selection,
 ) -> RuntimeTable:
-    """Read one relation. Pass View operators such as where, columns or aggregates.
+    """Read one relation with the selection keywords from describe(domain, view).
 
-    The SDK binds name and source. All operators and detail export rules are
-    validated by query(). Omit limit for all matches or pass limit for a preview.
+    Omit limit for all matching rows, set limit for a preview, or explicitly
+    request all_rows=True to export an entire detail source.
     """
-    # Keep the published table name used by existing limited reads.
-    name = "sample" if selection.get("limit") is not None else "selected"
-    selected = View(name=name, source="source", **selection)
-    result = query(
-        {
-            "queries": [
-                {
-                    "name": "source",
-                    "domain": domain,
-                    "view": view,
-                    "parameters": {} if parameters is None else parameters,
-                }
-            ],
-            "views": [selected],
-        }
-    )
-    return result["items"][name]
-
-
-def sample(
-    domain: str,
-    *,
-    limit: int,
-    view: str = "default",
-    parameters: dict | None = None,
-    columns: list[str] | None = None,
-    where: list[Predicate | PredicateGroup] | None = None,
-    order_by: list[Order] | None = None,
-) -> RuntimeTable:
-    """Read a limited preview. row_count counts the returned rows."""
-    if limit is None:
-        raise ValueError("sample requires a row limit")
-    return read(
-        domain,
-        view=view,
-        parameters=parameters,
-        limit=limit,
-        **{
-            key: value
-            for key, value in (
-                ("columns", columns), ("where", where), ("order_by", order_by)
-            )
-            if value is not None
-        },
-    )
+    source = "source" if selection else "selected"
+    program: Program = {
+        "queries": [
+            {
+                "name": source,
+                "domain": domain,
+                "view": view,
+                "parameters": {} if parameters is None else parameters,
+                "all_rows": all_rows,
+            }
+        ],
+    }
+    if selection:
+        program["views"] = [View(name="selected", source=source, **selection)]
+    return query(program)["items"]["selected"]
 
 
 def write(command: WriteRequest) -> RuntimeResult:

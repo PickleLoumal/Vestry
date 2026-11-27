@@ -629,7 +629,9 @@ async def test_source_projection_points_to_view_and_unknown_columns_report_toget
     read = Mock(side_effect=AssertionError("Planning must not open the ledger"))
     engine = DomainQueryEngine(build_catalog(None), session_scope=read)
     source = {"name": "tx", "domain": "transaction"}
-    with pytest.raises(ToolInputRepairError, match=r"named views\[\].*outputs"):
+    with pytest.raises(
+        ToolInputRepairError, match=r"pass columns to read\(\).*views\[\]"
+    ):
         await prepare_vql(
             {
                 "queries": [

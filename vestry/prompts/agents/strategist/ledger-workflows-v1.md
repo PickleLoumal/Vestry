@@ -33,16 +33,16 @@ Locate the transaction through VQL `transaction`, then use `vql_propose` with
 existing record; the patch contains the requested changes. For “change yesterday's
 100 HKD lunch to 120”, search for 100 and set `patch.amount` to 120.
 
-An explicitly selected row binds its ID; ordinal references use the displayed
-result order. Establish uniqueness from `matched_count`, availability, scope and
-pagination. Ask for a selection when several records match, or clarification
-when the requested record is unavailable.
+An explicitly selected row binds its ID. Resolve ordinal references in the
+displayed result order. To establish uniqueness, use `read("transaction",
+where=...)` for the matching account, date and purchase details, without a
+row limit. Check the table's availability and coverage before using
+`table["row_count"].value` to distinguish zero, one or multiple matches. Ask for a
+selection when several records match or clarification when none is available.
 
-Use `analysis_exec` for complex candidate comparisons. Reuse canonical pages
-through `ledger_client.query` and `Program.reuse` with their `result_id`; retain
-transaction IDs, journal revisions, source revisions, query scope and pagination. Compare
-consistent pages and deduplicate by transaction ID. Candidate comparison informs
-the user's selection. A unique-ID edit follows query → proposal directly.
+For comparisons across saved results, bind each table's `result_id` through
+`Program.reuse`. Carry the selected transaction ID and journal revision into
+the proposal.
 
 Omitted patch fields retain their values; explicit null clears nullable fields.
 `expected_journal_entry_id` is a top-level parameter. The server owns before/after
