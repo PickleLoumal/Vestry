@@ -121,9 +121,9 @@ class RuntimeOperation(TypedDict):
     columns: NotRequired[dict[str, dict[str, Any]]]
     """Maps each result field name directly to its schema and financial meaning."""
     selection: NotRequired[dict[str, Any]]
-    """JSON Schema of a query View, including its predicate and order definitions."""
+    """JSON Schema for read() selection keywords, including predicates and order."""
     detail_output: NotRequired[bool]
-    """Interactive reads publish this detail source through a View or sample()."""
+    """This detail source requires a scoped read or an explicit full export."""
     default_columns: NotRequired[list[str]]
     grain: NotRequired[list[str]]
     meaning: str

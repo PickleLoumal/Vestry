@@ -557,35 +557,18 @@ async def test_notice_lookup_returns_every_in_window_candidate(card_case, monkey
     bridge = LedgerExecutionBridge(domain_query=runtime.query)
     monkeypatch.setenv("VESTRY_LEDGER_SOCKET", await bridge.start())
     async def matches(amount):
-        result = await asyncio.to_thread(
-            ledger_client.query,
-            {
-                "queries": [{"name": "tx", "domain": "transaction"}],
-                "views": [
-                    {
-                        "name": "matches",
-                        "source": "tx",
-                        "where": [
-                            {
-                                "field": "transaction_date",
-                                "op": "gte",
-                                "value": "2026-09-22",
-                            },
-                            {
-                                "field": "transaction_date",
-                                "op": "lte",
-                                "value": "2026-09-23",
-                            },
-                            {"field": "source_account_id", "value": case["cash"]},
-                            {"field": "currency", "value": "HKD"},
-                            {"field": "amount", "value": amount},
-                        ],
-                        "columns": ["transaction_id", "description"],
-                    }
-                ],
-            },
+        return await asyncio.to_thread(
+            ledger_client.read,
+            "transaction",
+            where=[
+                {"field": "transaction_date", "op": "gte", "value": "2026-09-22"},
+                {"field": "transaction_date", "op": "lte", "value": "2026-09-23"},
+                {"field": "source_account_id", "value": case["cash"]},
+                {"field": "currency", "value": "HKD"},
+                {"field": "amount", "value": amount},
+            ],
+            columns=["transaction_id", "description"],
         )
-        return result["items"]["matches"]
 
     try:
         table = await matches("100")
@@ -599,6 +582,23 @@ async def test_notice_lookup_returns_every_in_window_candidate(card_case, monkey
         assert frequent["row_count"].value == len(frequent["rows"]) == 101
         absent = await matches("99.99")
         assert absent["row_count"].value == 0
+        totals = await asyncio.to_thread(
+            ledger_client.read,
+            "transaction",
+            where=[
+                {"field": "transaction_date", "op": "gte", "value": "2026-09-22"},
+                {"field": "transaction_date", "op": "lt", "value": "2026-09-24"},
+            ],
+            group_by=["currency", "source_account_id"],
+            aggregates=[{"name": "spent", "op": "sum", "field": "amount"}],
+        )
+        assert {
+            (row["source_account_id"].value, row["currency"].value): row["spent"].value
+            for row in totals["rows"]
+        } == {
+            (case["cash"], "HKD"): Decimal("324.23"),
+            (case["card"], "HKD"): Decimal("100"),
+        }
     finally:
         await bridge.close()
 

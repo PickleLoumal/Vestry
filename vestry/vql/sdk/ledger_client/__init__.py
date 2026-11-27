@@ -1,6 +1,6 @@
 """Native Python client for the execution-owned ledger connection.
 
-Use ``query`` to read ledger data and ``describe`` to inspect available operations.
+Use ``read`` for one relation, ``query`` for a graph and ``describe`` for discovery.
 Select one contract with ``describe("transaction", "default")`` or
 ``describe("subscription", action="change")``.
 The host captures committed results; callers never construct evidence bindings.
@@ -107,7 +107,7 @@ def describe(
     """Return metadata as plain nested dictionaries without executing a query.
 
     Use describe('transaction', 'default')['relations']['transaction.default']
-    for its parameters, columns and selection (the JSON Schema for a query View).
+    for its parameters, columns and selection (the JSON Schema for read() operators).
     With no view or action, entries contain names and meanings. Selecting a
     view or action adds its executable parameters and result contract.
     Relations describe query(). Commands with execution='proposal' are submitted
@@ -146,6 +146,37 @@ def query(program: Program) -> RuntimeResult:
     return _decode_result(_request({"operation": "vql", "program": program}))
 
 
+def read(
+    domain: str,
+    *,
+    view: str = "default",
+    parameters: dict | None = None,
+    **selection,
+) -> RuntimeTable:
+    """Read one relation. Pass View operators such as where, columns or aggregates.
+
+    The SDK binds name and source. All operators and detail export rules are
+    validated by query(). Omit limit for all matches or pass limit for a preview.
+    """
+    # Keep the published table name used by existing limited reads.
+    name = "sample" if selection.get("limit") is not None else "selected"
+    selected = View(name=name, source="source", **selection)
+    result = query(
+        {
+            "queries": [
+                {
+                    "name": "source",
+                    "domain": domain,
+                    "view": view,
+                    "parameters": {} if parameters is None else parameters,
+                }
+            ],
+            "views": [selected],
+        }
+    )
+    return result["items"][name]
+
+
 def sample(
     domain: str,
     *,
@@ -156,34 +187,22 @@ def sample(
     where: list[Predicate | PredicateGroup] | None = None,
     order_by: list[Order] | None = None,
 ) -> RuntimeTable:
-    """Read up to limit rows using the native VQL planner and evidence pipeline.
-
-    row_count counts the returned sample. To reconcile all matching records,
-    submit a filtered View without a limit through query().
-    """
+    """Read a limited preview. row_count counts the returned rows."""
     if limit is None:
         raise ValueError("sample requires a row limit")
-    selected: View = {"name": "sample", "source": "source", "limit": limit}
-    if where is not None:
-        selected["where"] = where
-    if order_by is not None:
-        selected["order_by"] = order_by
-    if columns is not None:
-        selected["columns"] = columns
-    return query(
-        {
-            "queries": [
-                {
-                    "name": "source",
-                    "domain": domain,
-                    "view": view,
-                    "parameters": parameters or {},
-                }
-            ],
-            "views": [selected],
-            "outputs": ["sample"],
-        }
-    )["items"]["sample"]
+    return read(
+        domain,
+        view=view,
+        parameters=parameters,
+        limit=limit,
+        **{
+            key: value
+            for key, value in (
+                ("columns", columns), ("where", where), ("order_by", order_by)
+            )
+            if value is not None
+        },
+    )
 
 
 def write(command: WriteRequest) -> RuntimeResult:

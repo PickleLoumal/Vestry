@@ -553,7 +553,7 @@ async def test_detail_schema_sample_and_explicit_export(monkeypatch):
     from vestry.attribution.tool_evidence import EvidenceObservation
     from vestry.vql.catalog import Catalog, describe_catalog
     from vestry.vql.native_plan import NativeSource
-    from vestry.vql.sdk.ledger_client import VQLError, describe, query, sample
+    from vestry.vql.sdk.ledger_client import VQLError, describe, query, read, sample
 
     def ids(payload):
         return [
@@ -612,6 +612,8 @@ async def test_detail_schema_sample_and_explicit_export(monkeypatch):
         assert "id" in schema["relations"]["transaction.default"]["columns"]
         with pytest.raises(VQLError, match="sample"):
             await asyncio.to_thread(query, raw)
+        with pytest.raises(VQLError, match="Unbounded detail"):
+            await asyncio.to_thread(read, "transaction", columns=["id"])
         assert source_calls == [] and runtime.proofs == []
         table = await asyncio.to_thread(sample, "transaction", limit=2, columns=["id"])
         assert table["row_count"].value == len(table["rows"]) == 2

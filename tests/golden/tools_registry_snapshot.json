@@ -254,14 +254,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "144",
+        "contract_version": "145",
         "exposure": "direct",
         "namespace": "analysis",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:eebe37fb4cfb4e74aa76490e00da361efb12fcf8379149e772b3799eca0777d3",
-        "tool_ref": "analysis_exec@144"
+        "tool_ref": "analysis_exec@145"
       },
       "display": {
         "activity_surface": "work",
@@ -295,7 +295,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Execute code in an isolated workspace. Files persist; each call starts a fresh shell at workdir (default: $VESTRY_WORKSPACE_DIR).\nFor short Python programs use a heredoc (python - <<'PY'\n...\nPY); for reusable scripts use relative paths. $TMPDIR is private writable scratch; do not hardcode /tmp or /var/tmp. Select a subdirectory with workdir instead of combining cd with repeated path prefixes.\nRead attachments from $VESTRY_DATA_DIR/_manifest.json. Write artifacts under $VESTRY_OUTPUTS_DIR. To publish files, write a JSON object to $VESTRY_RESULTS_PATH with an artifacts array; each entry has artifact_id, relative_path (from outputs), and mime_type.\nFor ledger data use Python: from ledger_client import query, describe, sample. For unfamiliar operations, describe(domain) lists names; describe(domain, action=...) gives write parameters. describe(domain, view)['relations'][domain + '.' + view] provides parameters, columns and selection (the View JSON Schema with predicate and sort definitions). For reconciliation, query a View filtered by the requested dates and matching fields without a row limit. sample() returns a preview. Set Query.all_rows=True for an intentional full export. Read query(program)['items'][name]['rows']; use cell.value in Python and print the cell to retain its evidence. table['columns'] describes returned fields; table['row_count'].value counts returned rows.\nExample: query({\"queries\":[{\"name\":\"cards\",\"domain\":\"account\"}],\"views\":[{\"name\":\"matches\",\"source\":\"cards\",\"where\":[{\"field\":\"card_last4\",\"value\":\"1234\"},{\"field\":\"currency_code\",\"value\":\"HKD\"}],\"columns\":[\"id\",\"name\",\"currency_code\"]}]})\nIf status is running, poll execution_id with analysis_write. On failure, inspect the named source and field in diagnostics before retrying that read; completed queries, committed writes and files survive a later script failure.",
+        "description": "Execute code in an isolated workspace. Files persist; each call starts a fresh shell at workdir (default: $VESTRY_WORKSPACE_DIR).\nFor short Python programs use a heredoc (python - <<'PY'\n...\nPY); for reusable scripts use relative paths. $TMPDIR is private writable scratch; do not hardcode /tmp or /var/tmp. Select a subdirectory with workdir instead of combining cd with repeated path prefixes.\nRead attachments from $VESTRY_DATA_DIR/_manifest.json. Write artifacts under $VESTRY_OUTPUTS_DIR. To publish files, write a JSON object to $VESTRY_RESULTS_PATH with an artifacts array; each entry has artifact_id, relative_path (from outputs), and mime_type.\nFor ledger data use Python: from ledger_client import read, query, describe. read(domain, view='default', parameters=..., where=..., columns=...) returns one table. Pass selection operators as keywords, including group_by and aggregates. For period totals filter the date column in where before summing amounts. limit requests a preview. describe(domain, view)['relations'][domain + '.' + view] provides parameters, columns and selection (the JSON Schema for read keywords). describe(domain) lists names; describe(domain, action=...) gives write parameters. For joins or multiple outputs use query(program)['items'][name]. Set Query.all_rows=True for an intentional full export. Read table['rows']; use cell.value in Python and print the cell to retain its evidence. table['row_count'].value counts returned rows.\nExample: read(\"account\", where=[{\"field\":\"card_last4\",\"value\":\"1234\"},{\"field\":\"currency_code\",\"value\":\"HKD\"}], columns=[\"id\",\"name\",\"currency_code\"])\nIf status is running, poll execution_id with analysis_write. On failure, inspect the named source and field in diagnostics before retrying that read; completed queries, committed writes and files survive a later script failure.",
         "name": "analysis_exec",
         "parameters": {
           "additionalProperties": false,

@@ -260,9 +260,7 @@ Derivation = Annotated[
 ]
 
 
-class View(Contract):
-    name: Identifier
-    source: str
+class Selection(Contract):
     columns: list[str] | None = Field(
         default=None,
         description=(
@@ -308,6 +306,11 @@ class View(Contract):
             "Every selected row is transformed, with original evidence retained."
         ),
     )
+
+
+class View(Selection):
+    name: Identifier
+    source: str
 
 
 class Join(Contract):

@@ -67,7 +67,7 @@ from vestry.orchestrator.tools.model_projection import (
 )
 from vestry.runtime.contracts import ArtifactPayload
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "144"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "145"
 _ANALYSIS_CONTROL_CONTRACT_VERSION = "96"
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
@@ -750,19 +750,19 @@ def make_analysis_tool_defs(
             "under $VESTRY_OUTPUTS_DIR. To publish files, write a JSON object to "
             "$VESTRY_RESULTS_PATH with an artifacts array; each entry has artifact_id, "
             "relative_path (from outputs), and mime_type.\n"
-            "For ledger data use Python: from ledger_client import query, describe, sample. "
-            "For unfamiliar operations, describe(domain) lists names; describe(domain, action=...) gives write parameters. "
-            "describe(domain, view)['relations'][domain + '.' + view] provides parameters, "
-            "columns and selection (the View JSON Schema with predicate and sort definitions). "
-            "For reconciliation, query a View filtered by the requested dates and matching "
-            "fields without a row limit. sample() returns a preview. "
+            "For ledger data use Python: from ledger_client import read, query, describe. "
+            "read(domain, view='default', parameters=..., where=..., columns=...) returns one table. "
+            "Pass selection operators as keywords, including group_by and aggregates. For period totals "
+            "filter the date column in where before summing amounts. limit requests a preview. "
+            "describe(domain, view)['relations'][domain + '.' + view] provides parameters, columns "
+            "and selection (the JSON Schema for read keywords). describe(domain) lists names; "
+            "describe(domain, action=...) gives write parameters. "
+            "For joins or multiple outputs use query(program)['items'][name]. "
             "Set Query.all_rows=True for an intentional full export. "
-            "Read query(program)['items'][name]['rows']; use cell.value in Python and print "
-            "the cell to retain its evidence. table['columns'] describes returned fields; "
+            "Read table['rows']; use cell.value in Python and print the cell to retain its evidence. "
             "table['row_count'].value counts returned rows.\n"
-            'Example: query({"queries":[{"name":"cards","domain":"account"}],'
-            '"views":[{"name":"matches","source":"cards","where":[{"field":"card_last4",'
-            '"value":"1234"},{"field":"currency_code","value":"HKD"}],"columns":["id","name","currency_code"]}]})\n'
+            'Example: read("account", where=[{"field":"card_last4","value":"1234"},'
+            '{"field":"currency_code","value":"HKD"}], columns=["id","name","currency_code"])\n'
             "If status is running, poll execution_id with analysis_write. On failure, inspect "
             "the named source and field in diagnostics before retrying that read; completed queries, committed writes and files survive a later "
             "script failure."

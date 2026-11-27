@@ -446,7 +446,7 @@ def test_code_tool_provides_compact_instructions_for_installed_sdk():
     description = tool.render_description(None)
     assert "cell.value" in description
     assert "selection" in description
-    assert "Example: query(" in description
+    assert "Example: read(" in description
     assert len(description.encode()) < 2048
 
 

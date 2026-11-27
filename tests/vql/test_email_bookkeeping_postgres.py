@@ -13,7 +13,6 @@ from sqlalchemy import select
 from tests.plugins.test_gmail import auth_fixture, email_raw
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR
 from tests.support.vql_commands import command_harness
-from tests.support.vql_projection import scalar_datasets
 from tests.support.vql_publication import NativeRuntime
 from tests.test_credit_card_lifecycle_postgres import TODAY
 from tests.test_credit_card_lifecycle_postgres import card_case as _card_case
@@ -68,9 +67,19 @@ async def test_one_notification_one_lunch(card_case, tmp_path, monkeypatch, mode
     tool, _ = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
     example = tool.render_tool()["description"].split("Example: ", 1)[1].splitlines()[0]
     call = ast.parse(example, mode="eval").body
-    assert call.func.id == "query"
-    program = ast.literal_eval(call.args[0])
-    (match,) = scalar_datasets(await engine.execute(program))["matches"]["rows"]
+    assert call.func.id == "read"
+    bridge = LedgerExecutionBridge(domain_query=NativeRuntime(engine).query)
+    monkeypatch.setenv("VESTRY_LEDGER_SOCKET", await bridge.start())
+    try:
+        table = await asyncio.to_thread(
+            ledger_client.read,
+            *(ast.literal_eval(arg) for arg in call.args),
+            **{kw.arg: ast.literal_eval(kw.value) for kw in call.keywords},
+        )
+    finally:
+        await bridge.close()
+    (row,) = table["rows"]
+    match = {key: cell.value for key, cell in row.items()}
     assert match["id"] == card_case["card"] and match["currency_code"] == currency
     command = {
         "domain": "transaction",

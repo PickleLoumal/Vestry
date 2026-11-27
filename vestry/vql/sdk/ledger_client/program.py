@@ -227,8 +227,6 @@ type Derive = DateBucket | RowExpression
 
 
 class View(TypedDict):
-    name: Identifier
-    source: str
     columns: NotRequired[list[str] | None]
     """
     Output projection after derive, where, group_by and aggregates. For grouped results, names are group keys or aggregate names. Omit to retain the result's columns.
@@ -255,6 +253,8 @@ class View(TypedDict):
     """
     Column transformations evaluated in order before filtering/grouping. expression composes Decimal arithmetic, currency and period conversions over named fields. date_bucket groups dates or timestamps into calendar dates (Monday weeks), using its timezone for timestamp instants. Every selected row is transformed, with original evidence retained.
     """
+    name: Identifier
+    source: str
 
 
 type Inputs = FactInput | AssumptionInput

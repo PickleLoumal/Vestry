@@ -64,7 +64,8 @@ def test_exact_read_describes_the_native_view_grammar(catalog):
     schema = relation["selection"]
     Draft202012Validator.check_schema(schema)
     validator = Draft202012Validator(schema)
-    base = {"name": "matches", "source": "tx"}
+    assert validator.is_valid({})
+    assert not validator.is_valid({"name": "matches", "source": "tx"})
     for clauses, valid in (
         (
             {
@@ -81,7 +82,7 @@ def test_exact_read_describes_the_native_view_grammar(catalog):
             False,
         ),
     ):
-        assert validator.is_valid(base | clauses) is valid
+        assert validator.is_valid(clauses) is valid
     assert (
         "selection"
         not in describe_catalog(*catalog, domain="transaction")["relations"][
