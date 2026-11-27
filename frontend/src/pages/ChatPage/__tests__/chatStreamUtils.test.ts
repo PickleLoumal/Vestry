@@ -1048,15 +1048,15 @@ it('merges execution polls once and follows process status rather than RPC succe
     kind:'tool', callId, toolName, step:{type:'log',agent:'orchestrator',action:toolName,metadata:{tool:toolName,status:output?'success':undefined}},
     details:{status:output?'success':'inProgress',arguments:args,...(output?{output}:{})},
   })
-  const start = make('exec','analysis_exec',{status:'running',execution_id:'e1',session_id:42,stdout:{text:'first\n'}},{cmd:'python3 report.py'})
+  const start = make('exec','analysis_exec',{status:'running',execution_id:'e1',session_id:42,ledger_errors:[{message:'first issue'}],stdout:{text:'first\n'}},{cmd:'python3 report.py'})
   const pollStart = make('poll','analysis_write',undefined,{session_id:42})
-  const pollEnd = make('poll','analysis_write',{status:'succeeded',execution_id:'e1',session_id:42,stdout:{text:'last\n'},exit_code:0},{session_id:42})
+  const pollEnd = make('poll','analysis_write',{status:'succeeded',execution_id:'e1',session_id:42,ledger_errors:[{message:'second issue'}],stdout:{text:'last\n'},exit_code:0},{session_id:42})
   let items = mergeRunTimelineItems([start],[pollStart])
   expect(items).toHaveLength(1)
   expect(toolActivityStatus(items[0] as Extract<RunTimelineItem,{kind:'tool'}>)).toBe('running')
   items = mergeRunTimelineItems(items,[pollEnd,pollEnd,{...pollStart, details:{...pollStart.details!,output:null}}])
   expect(items).toHaveLength(1)
-  expect(items[0]).toMatchObject({callId:'exec',toolName:'analysis_exec',details:{arguments:{cmd:'python3 report.py'},output:{stdout:{text:'first\nlast\n'}}}})
+  expect(items[0]).toMatchObject({callId:'exec',toolName:'analysis_exec',details:{arguments:{cmd:'python3 report.py'},output:{ledger_errors:[{message:'first issue'},{message:'second issue'}],stdout:{text:'first\nlast\n'}}}})
   expect(toolActivityStatus(items[0] as Extract<RunTimelineItem,{kind:'tool'}>)).toBe('success')
   const stopped = finishTimelineTools([start], { errorSummary: 'Run interrupted' })
   expect(stopped?.[0]).toMatchObject({details: {output: {status: 'unknown'}}})

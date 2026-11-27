@@ -951,6 +951,8 @@ const mergeAnalysisExecution = (previous: TimelineTool, next: TimelineTool): Tim
     .map((call) => recordValue(call.output))
     .filter((output) => Object.keys(output).length > 0)
   const output = Object.assign({}, ...results)
+  const ledgerErrors = results.flatMap(result => Array.isArray(result.ledger_errors) ? result.ledger_errors : [])
+  if (ledgerErrors.length) output.ledger_errors = ledgerErrors
   for (const stream of ['stdout', 'stderr']) {
     output[stream] = {
       ...recordValue(output[stream]),

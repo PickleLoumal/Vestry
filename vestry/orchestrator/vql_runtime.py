@@ -14,7 +14,7 @@ from vestry.orchestrator.tool_contract import (
     ToolInputRepairError,
 )
 from vestry.query_session import read_source, result_in_session
-from vestry.vql.contracts import Program, View
+from vestry.vql.contracts import Program, Query, View
 from vestry.vql.observation_storage import observation_records
 
 _execution_context = ContextVar("vql_execution_context", default=None)
@@ -249,8 +249,38 @@ def _plan_fields_at(path):
     )
 
 
-def _validation_error(error, *, plan=None, catalog=None):
+def _misplaced_plan_node(arguments):
+    """Recognize a single plan node only when its fields identify one owner."""
+    if not isinstance(arguments, dict) or not arguments.keys().isdisjoint(
+        Program.model_fields
+    ):
+        return None
+    candidates = []
+    for group, field in Program.model_fields.items():
+        if get_origin(field.annotation) is not list:
+            continue
+        node = get_args(field.annotation)[0]
+        if not isinstance(node, type) or not issubclass(node, BaseModel):
+            continue
+        if arguments.keys() <= node.model_fields.keys() and all(
+            name in arguments
+            for name, prop in node.model_fields.items()
+            if prop.is_required()
+        ):
+            candidates.append((group, node))
+    if len(candidates) != 1:
+        return None
+    group, node = candidates[0]
+    message = f"A {node.__name__} belongs inside Program.{group}[]."
+    if node is Query:
+        message += " Use read(domain, where=[...]) for a filtered relation."
+    return {"type": "misplaced_plan_node", "loc": (), "msg": message}
+
+
+def _validation_error(error, *, arguments=None, plan=None, catalog=None):
     errors = error.errors(include_input=False, include_url=False, include_context=False)
+    if misplaced := _misplaced_plan_node(arguments):
+        errors = [misplaced]
     for item in errors:
         path = item["loc"]
         # Discriminated predicate branches are internal, never authored path segments.
@@ -305,7 +335,7 @@ async def prepare_vql(arguments, context, *, engine):
     try:
         plan = Program.model_validate(arguments)
     except ValidationError as exc:
-        raise _validation_error(exc) from exc
+        raise _validation_error(exc, arguments=arguments) from exc
     resolved = {}
     proofs = {}
     bindings = {}
@@ -355,7 +385,7 @@ async def prepare_vql(arguments, context, *, engine):
             )
             raise ValueError(
                 f"Unbounded detail in outputs {outputs} from queries {sources}. "
-                "For all matches, filter a View with where and omit limit. "
+                "For all matches use read(domain, where=[...]) with your filters. "
                 "describe(domain, view) provides columns and the selection schema. "
                 "Use sample() for a preview or all_rows=True for a full export."
             )
