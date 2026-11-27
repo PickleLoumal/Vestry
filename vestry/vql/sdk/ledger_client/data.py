@@ -71,7 +71,7 @@ class RuntimeMissingCell:
 
 
 class RuntimeTable(TypedDict):
-    """A complete immutable relation with typed cells and their source identities."""
+    """Immutable rows and evidence for the requested scope, including any row limit."""
 
     result_id: str
     ref: str
@@ -120,6 +120,8 @@ class RuntimeOperation(TypedDict):
     """
     columns: NotRequired[dict[str, dict[str, Any]]]
     """Maps each result field name directly to its schema and financial meaning."""
+    selection: NotRequired[dict[str, Any]]
+    """JSON Schema of a query View, including its predicate and order definitions."""
     detail_output: NotRequired[bool]
     """Interactive reads publish this detail source through a View or sample()."""
     default_columns: NotRequired[list[str]]

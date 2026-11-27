@@ -57,6 +57,39 @@ def test_all_native_contract_components_are_resolvable(catalog):
             assert reference.removeprefix("#/$defs/") in document["$defs"]
 
 
+def test_exact_read_describes_the_native_view_grammar(catalog):
+    relation = describe_catalog(*catalog, domain="transaction", view="default")[
+        "relations"
+    ]["transaction.default"]
+    schema = relation["selection"]
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+    base = {"name": "matches", "source": "tx"}
+    for clauses, valid in (
+        (
+            {
+                "where": [
+                    {"field": "transaction_date", "op": "gte", "value": "2026-11-26"}
+                ]
+            },
+            True,
+        ),
+        ({"order_by": [{"field": "amount", "descending": True}]}, True),
+        ({"order_by": [{"field": "amount", "direction": "asc"}]}, False),
+        (
+            {"where": [{"field": "description", "op": "ilike", "value": "%Octopus%"}]},
+            False,
+        ),
+    ):
+        assert validator.is_valid(base | clauses) is valid
+    assert (
+        "selection"
+        not in describe_catalog(*catalog, domain="transaction")["relations"][
+            "transaction.default"
+        ]
+    )
+
+
 def test_catalog_advertises_unique_source_paths_and_selectable_grain(catalog):
     relations, commands = catalog
     for shape in (

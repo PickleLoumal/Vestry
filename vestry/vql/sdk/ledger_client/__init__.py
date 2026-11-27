@@ -107,8 +107,7 @@ def describe(
     """Return metadata as plain nested dictionaries without executing a query.
 
     Use describe('transaction', 'default')['relations']['transaction.default']
-    for the selected read contract.
-    TypedDict results use dictionary keys; catalog['relations'], not catalog.relations.
+    for its parameters, columns and selection (the JSON Schema for a query View).
     With no view or action, entries contain names and meanings. Selecting a
     view or action adds its executable parameters and result contract.
     Relations describe query(). Commands with execution='proposal' are submitted
@@ -159,8 +158,8 @@ def sample(
 ) -> RuntimeTable:
     """Read up to limit rows using the native VQL planner and evidence pipeline.
 
-    The returned table has columns, rows and row_count (the sample size).
-    Filter and sort by columns of the selected relation before applying the limit.
+    row_count counts the returned sample. To reconcile all matching records,
+    submit a filtered View without a limit through query().
     """
     if limit is None:
         raise ValueError("sample requires a row limit")
