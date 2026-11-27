@@ -609,9 +609,9 @@ async def test_metrics_share_column_reduction_and_complete_member_proof(monkeypa
     aggregates = []
     aggregate = service._aggregate
 
-    def measured(view, *args):
+    def measured(view, *args, **kwargs):
         aggregates.append(view)
-        return aggregate(view, *args)
+        return aggregate(view, *args, **kwargs)
 
     monkeypatch.setattr(service, "_aggregate", measured)
     request = {

@@ -582,6 +582,18 @@ async def test_notice_lookup_returns_every_in_window_candidate(card_case, monkey
         assert frequent["row_count"].value == len(frequent["rows"]) == 101
         absent = await matches("99.99")
         assert absent["row_count"].value == 0
+        assert absent["scope"]["operators"][0]["where"][-1]["value"] == "99.99"
+        requested = [{"field": "amount", "op": "eq", "value": "100"}]
+        preview = await asyncio.to_thread(
+            ledger_client.read,
+            "transaction",
+            where=requested,
+            columns=["transaction_id"],
+            limit=1,
+        )
+        (selection,) = preview["scope"]["operators"]
+        assert preview["row_count"].value == selection["limit"] == 1
+        assert selection["where"] == [{**requested[0], "negate": False}]
         totals = await asyncio.to_thread(
             ledger_client.read,
             "transaction",
@@ -599,6 +611,17 @@ async def test_notice_lookup_returns_every_in_window_candidate(card_case, monkey
             (case["cash"], "HKD"): Decimal("324.23"),
             (case["card"], "HKD"): Decimal("100"),
         }
+        bundle = runtime.bundles[-1]
+        amount_path = bundle["items"]["selected"]["rows"][0]["cells"]["spent"]
+        amount = next(
+            o for o in observation_records(bundle) if o["locator"] == amount_path
+        )
+        dates = amount["metadata"]["scope_payload"]["selection"]["where"]
+        assert [(p["op"], p["value"]) for p in dates] == [
+            ("gte", "2026-09-22"),
+            ("lt", "2026-09-24"),
+        ]
+        replay(bundle)
     finally:
         await bridge.close()
 
