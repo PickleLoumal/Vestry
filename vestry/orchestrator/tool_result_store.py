@@ -23,10 +23,11 @@ DEFAULT_MODEL_TOOL_RESULT_CHARS = 40_000
 ToolResultFetchView = Literal["preview", "full"]
 
 
-def project_tool_event_output(output, tool_def, *, succeeded):
+def project_tool_event_output(output, tool_def, *, has_canonical_output):
     """Project activity/replay once; source snapshots retain canonical proof data."""
-    if succeeded and tool_def is not None and tool_def.results.event_projector:
-        return tool_def.results.event_projector(output)
+    projector = tool_def.results.event_projector if tool_def else None
+    if has_canonical_output and projector:
+        return projector(output)
     if isinstance(output, Mapping):
         return {key: value for key, value in output.items() if key != "evidence"}
     return output
@@ -54,6 +55,10 @@ def _serialize_json(value: Any) -> str:
 def _safe_path_segment(value: str) -> str:
     normalized = _SAFE_PATH_SEGMENT_RE.sub("_", value.strip())
     return normalized or "sessionless"
+
+
+class UnknownToolResultReference(KeyError):
+    """No persisted tool result can be loaded for this reference."""
 
 
 def _validate_reference_id(reference_id: str) -> str:
@@ -331,7 +336,9 @@ class FileToolResultStore:
                     raise PermissionError(
                         "Tool result reference belongs to a different session"
                     )
-            raise KeyError(f"Unknown tool result reference {reference_id!r}")
+            raise UnknownToolResultReference(
+                f"Unknown tool result reference {reference_id!r}"
+            )
 
         payload = json.loads(path.read_text(encoding="utf-8"))
         reference = ToolResultRef.from_dict(dict(payload["reference"]))

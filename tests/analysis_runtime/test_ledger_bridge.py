@@ -66,6 +66,7 @@ async def test_python_client_retains_error_details_without_printing_them(monkeyp
         assert raised.value.error_type == "ToolInputRepairError"
         assert raised.value.details == details
         assert bridge.activity[0].targets == ("transaction.default",)
+        assert bridge.activity[0].completed is False
         assert bridge.activity[0].queries == ()
         assert bridge.results == []
         assert bridge.errors == [
@@ -146,6 +147,7 @@ async def test_vql_returns_complete_typed_cells_and_retains_host_proofs():
     assert runtime.proofs[0].canonical_payload["items"]["tx"]["source_paths"]
     assert "bundle" not in bridge.results[0]
     assert len(bridge.results) == 1
+    assert bridge.activity[0].completed is True
     observations = runtime.run.freeze().evidence
     root = next(o for o in observations if o.metadata.get("vql_result"))
     count = next(o for o in observations if o.locator.endswith(".row_count"))

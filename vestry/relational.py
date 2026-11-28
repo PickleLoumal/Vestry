@@ -4,8 +4,9 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 import ibis
-from ibis.common.annotations import SignatureValidationError
 from ibis.expr import operations as ops
+
+from vestry.predicates import COMPARISONS, finite_decimal
 
 
 @ibis.udf.scalar.builtin(name="vestry_text_lower", database="public")
@@ -24,46 +25,34 @@ def filter_relation(table, predicates, fields):
             )
             return ~expression if predicate.negate else expression
         column = fields[predicate.field]
+        dtype = column.type()
         value = predicate.value
-        if predicate.op not in {"is_null", "contains"} and value is not None:
 
-            def literal(value, column=column):
-                # Comparison must retain the operand's precision, not round it
-                # to the stored column's scale before comparing.
-                if column.type().is_numeric() and value is not None:
-                    return ibis.literal(Decimal(str(value)))
-                return ibis.literal(value, type=column.type())
+        def literal(item):
+            # Preserve operand precision when lowering a numeric column. Direct
+            # relational callers can supply a wire literal without a VQL plan.
+            if dtype.is_numeric() and item is not None:
+                return ibis.literal(
+                    item if isinstance(item, Decimal) else finite_decimal(item)
+                )
+            return ibis.literal(item, type=dtype)
 
-            value = (
-                [literal(v) for v in value] if predicate.op == "in" else literal(value)
-            )
-        match predicate.op:
-            case "is_null":
-                expression = column.isnull()
-            case "eq":
-                expression = column.isnull() if value is None else column == value
-            case "ne":
-                expression = column.notnull() if value is None else column != value
-            case "lt":
-                expression = column < value
-            case "le":
-                expression = column <= value
-            case "gt":
-                expression = column > value
-            case "ge":
-                expression = column >= value
-            case "in":
-                expression = column.isin(value)
-            case "contains":
-                try:
-                    expression = ops.StringContains(
-                        unicode_lower(column), unicode_lower(ibis.literal(value))
-                    ).to_expr()
-                except SignatureValidationError as exc:
-                    raise ValueError(
-                        f"contains requires text operands; {predicate.field!r} "
-                        f"has type {column.type()}. Filter a text column instead."
-                    ) from exc
+        if predicate.op == "is_null" or (value is None and predicate.op == "eq"):
+            expression = column.isnull()
+        elif value is None and predicate.op == "ne":
+            expression = column.notnull()
+        elif predicate.op == "in":
+            expression = column.isin([literal(item) for item in value])
+        elif predicate.op == "contains":
+            if not dtype.is_string():
+                raise ValueError(
+                    f"contains requires text operands for {predicate.field!r}"
+                )
+            expression = ops.StringContains(
+                unicode_lower(column), unicode_lower(ibis.literal(value))
+            ).to_expr()
+        else:
+            expression = COMPARISONS[predicate.op](column, literal(value))
         return ~expression if predicate.negate else expression
 
     expressions = [compile_predicate(p) for p in predicates]
@@ -79,41 +68,67 @@ class DatabaseSelection:
     step opens a second connection or copies source rows into an in-memory DB.
     """
 
+    source_name: str
     predicates: tuple
-    fields: dict
+    column_paths: dict
+    model_columns: dict
     limit: int | None = None
     limit_keys: tuple[str, ...] = ()
 
     def scope(self):
         return [predicate.model_dump(mode="json") for predicate in self.predicates]
 
+    @property
+    def predicate_fields(self):
+        return sorted(
+            {name for predicate in self.predicates for name in predicate.fields}
+        )
+
+    def _filtered(self, relations, statement, paths):
+        table = relations.bind("vql_source", statement)
+        bound = {}
+        for field in self.predicate_fields:
+            column = paths.get(field, field)
+            if column not in table.schema():
+                raise SourceBindingError(self.source_name, field, column)
+            bound[field] = table[column]
+        return filter_relation(table, self.predicates, bound)
+
     def project(self, statement):
         from vestry.postgres_relations import PostgresRelations
 
         relations = PostgresRelations()
-        table = relations.bind("vql_source", statement)
-        selected = filter_relation(
-            table,
-            self.predicates,
-            {f: self.fields[f](table) for p in self.predicates for f in p.fields},
-        )
+        selected = self._filtered(relations, statement, self.column_paths)
         if self.limit is not None:
-            # Select identical members for both valuation and the posted rows.
             selected = selected.order_by(*self.limit_keys).limit(self.limit)
         return relations.statement(selected)
 
     def apply(self, statement, model):
-        import sqlglot
         from sqlalchemy import select
+        from sqlglot import exp
 
         from vestry.postgres_relations import PostgresRelations
 
+        # Keep the original columns for ORM hydration. Predicate inputs may be
+        # computed (upper-case currency) or cast (UUID identity).
+        paths = {
+            field: f"vql_filter_{i}" for i, field in enumerate(self.predicate_fields)
+        }
+        inputs = [
+            self.model_columns[field].label(label) for field, label in paths.items()
+        ]
         relations = PostgresRelations()
-        table = relations.bind("vql_source", statement)
-        fields = {f: self.fields[f](table) for p in self.predicates for f in p.fields}
-        expression = filter_relation(table, self.predicates, fields)
-        query = relations.compile(expression)
-        # This operation selects source rows. Preserve native JSON/UUID fields;
-        # Ibis's client-result casts are unnecessary for SQLAlchemy hydration.
-        query = query.select(sqlglot.exp.Star(), append=False)
+        selected = self._filtered(relations, statement.add_columns(*inputs), paths)
+        query = relations.compile(selected).select(
+            *(exp.column(col.key, quoted=True) for col in statement.selected_columns),
+            append=False,
+        )
         return select(model).from_statement(relations._statement(query))
+
+
+class SourceBindingError(RuntimeError):
+    def __init__(self, source, field, column):
+        self.details = {"phase": "source_binding", "source": source, "field": field}
+        super().__init__(
+            f"{source}: cannot bind filter field {field!r} to source column {column!r}"
+        )

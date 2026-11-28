@@ -20,7 +20,7 @@ the next call. Use descriptive search when the tool name is unknown.
 In approval modes, submit the resolved entry through `vql_propose` using
 `domain="transaction"`, `action="insert"`, and `parameters.rows`.
 
-### Statement and CSV imports
+### Statement, CSV and multi-email payment imports
 
 Load the `pf-finance-manager` skill and its `import-workflow.md` companion. Follow its
 batch mapping, classification and proposal workflow.

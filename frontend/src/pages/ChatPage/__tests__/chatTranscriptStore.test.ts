@@ -1513,9 +1513,7 @@ describe('ChatTranscriptStore canonical projection', () => {
         if (!replay) {
           vi.runAllTimers()
           expect(subject.getSnapshot('thread-1').isProcessing).toBe(true)
-          expect(subject.getSnapshot('thread-1').messages.at(-1)?.runTimeline).toContainEqual(
-            expect.objectContaining({ kind: 'error', retryable: true })
-          )
+          expect(subject.getSnapshot('thread-1').messages.at(-1)?.providerRetryCount).toBe(1)
         }
         subject.ingestCanonical('thread-1', canonicalTurn('turn/completed', outcome), 3)
         if (replay) subject.completeReplay('thread-1', 3)
@@ -1523,10 +1521,25 @@ describe('ChatTranscriptStore canonical projection', () => {
         const alerts = subject.getSnapshot('thread-1').messages.flatMap(
           message => (message.runTimeline ?? []).filter(item => item.kind === 'error')
         )
-        expect(alerts).toHaveLength(outcome === 'completed' ? 0 : 1)
+        expect(alerts).toHaveLength(outcome === 'failed' ? 1 : 0)
       }
     }
   )
+
+  it('clears consecutive reconnect notifications when provider output resumes', () => {
+    store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
+    const error = { type: 'error', threadId: 'thread-1', turnId: 'turn-1',
+      error: { message: 'openai: connection_interrupted' }, willRetry: true } as const
+    store.ingestCanonical('thread-1', error, 2)
+    store.ingestCanonical('thread-1', error, 3)
+    expect(store.getSnapshot('thread-1').messages.at(-1)?.providerRetryCount).toBe(2)
+    store.ingestCanonical('thread-1', {
+      type: 'item/started', threadId: 'thread-1', turnId: 'turn-1', startedAtMs: 4,
+      item: { type: 'agentMessage', id: 'answer', phase: 'commentary', text: 'Resumed' },
+    }, 4)
+    expect(store.getSnapshot('thread-1').messages.at(-1)?.providerRetryCount).toBeUndefined()
+    expect(store.getSnapshot('thread-1').isProcessing).toBe(true)
+  })
 
   it('keeps retryable errors inside the active turn and terminalizes only on turn/completed', () => {
     store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)

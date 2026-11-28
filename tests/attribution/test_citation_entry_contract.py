@@ -190,3 +190,84 @@ def test_table_citations_cannot_cross_cell_boundaries(sources):
     report = GuardianAgent().validate(malformed)
     assert not report.is_valid
     assert "SENTENCE_CONTAINER_MISMATCH" in {issue.code for issue in report.issues}
+
+
+@pytest.mark.parametrize("suffix", ["{link}", "[cite:v1]", "{link}[cite:v1]"])
+def test_web_source_suffix_binds_the_supported_sentence(suffix):
+    sentence = "合租和租期都会影响可扣除金额。"
+    url = "https://www.ird.gov.hk/eng/tax/drd.htm"
+    link = f"[住宅租金扣除规则]({url})"
+    run = AttributionRun.open(run_id="rent", session_id="session")
+    run.ingest_tool_result(
+        call_id="read",
+        tool_name="web_search",
+        drafts=[
+            EvidenceDraft(
+                source="web",
+                kind="observation",
+                label="Domestic rents",
+                display_value="Eligibility depends on the tenancy.",
+                source_revision="1",
+                locator="sources.0.content",
+                metadata={"url": url},
+            )
+        ],
+    )
+    answer = AnswerAttributor.compile(
+        raw_markdown=sentence + " " + suffix.format(link=link), evidence=run.freeze()
+    )
+    assert [s.quote for s in answer.attribution.sentence_spans] == [sentence]
+    assert [n.type for n in answer.document.blocks[0].inlines if n.type != "text"] == [
+        "terminal_citation"
+    ]
+    assert GuardianAgent().validate(answer).is_valid
+
+
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        "下载[表格](https://example.com/announcement)",
+        "先核对资格。\n\n[打开网页](https://example.com/announcement)",
+        "合租影响扣除。 [另一个网页](https://example.com/other)",
+    ],
+)
+def test_navigation_links_remain_navigable(sources, markdown):
+    snapshot, _ = sources
+    answer = AnswerAttributor.compile(raw_markdown=markdown, evidence=snapshot)
+    assert not answer.attribution.citation_groups
+    assert any(
+        n["type"] == "link" for n in _nodes(answer.document.model_dump(mode="json"))
+    )
+
+
+def test_ambiguous_web_page_requires_a_passage_reference():
+    url = "https://example.com/guidance"
+    run = AttributionRun.open(run_id="two-passages", session_id="session")
+    run.ingest_tool_result(
+        call_id="read",
+        tool_name="web_search",
+        drafts=[
+            EvidenceDraft(
+                source="web",
+                kind="observation",
+                label="Guidance",
+                display_value=passage,
+                source_revision="1",
+                locator=str(index),
+                metadata={"url": url},
+            )
+            for index, passage in enumerate(["Rent rules", "Property rates"])
+        ],
+    )
+    snapshot = run.freeze()
+    claim = "核对租期。"
+    for marker, count in [("", 0), ("[cite:v1]", 1)]:
+        answer = AnswerAttributor.compile(
+            raw_markdown=f"{claim} [规则]({url}){marker}", evidence=snapshot
+        )
+        assert len(answer.attribution.edges) == count
+        if marker:
+            assert answer.attribution.sentence_spans[0].quote == claim
+            assert [b.evidence_id for b in answer.attribution.edges[0].bindings] == [
+                snapshot.evidence[0].evidence_id
+            ]

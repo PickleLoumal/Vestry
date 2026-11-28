@@ -59,7 +59,9 @@ async def test_one_notification_one_lunch(card_case, tmp_path, monkeypatch, mode
 
     async with session_scope() as db:
         card = await db.get(AccountModel, UUID(card_case["card"]))
-        card.card_last4 = last4
+        cash = await db.get(AccountModel, UUID(card_case["cash"]))
+        cash.currency = "USD"
+        card.card_last4 = cash.card_last4 = last4
     provider = card_case["transactions"]._market_data_provider
     engine = build_domain_engine(provider)
     # Execute the account selection published to the model, including its field names.

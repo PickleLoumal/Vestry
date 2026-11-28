@@ -63,7 +63,6 @@ export type WorkActivityItem = {
     | 'assembling_context'
     | 'preparing_verification'
     | 'checking_evidence'
-    | 'composing_answer'
     | 'starting_analysis'
     | 'context_compaction'
     | 'web_search'
@@ -210,6 +209,7 @@ export interface ContextWindowUsage {
 }
 
 export interface ChatMessage {
+  providerRetryCount?: number
   id: number
   role: 'user' | 'strategist' | 'system'
   content: string

@@ -280,7 +280,7 @@ def get_analysis_workspace_service() -> AnalysisWorkspaceService:
         bundle = await command_engine.execute(
             arguments, resolve_reference=lambda ref: write_reference_value(ref, context)
         )
-        return await publish_vql_result(arguments, bundle, current_vql_context())
+        return await publish_vql_result(arguments, bundle, context)
 
     def catalog(*, writable, **selectors):
         from vestry.application.services.ledger_commands.approval_catalog import (

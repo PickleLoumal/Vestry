@@ -1705,6 +1705,27 @@ it('reuses the validated canonical graph through terminal and reveals the same f
 })
 
 
+it('opens the captured web source from a citation pill in preview and final answers', () => {
+  const data = structuredClone(answer) as unknown as AttributedAnswer
+  const url = 'https://www.ird.gov.hk/eng/tax/drd.htm'
+  for (const item of data.attribution.evidence) {
+    item.source = 'web'
+    item.metadata = { url, source_title: 'Domestic rents' }
+  }
+  const item = data.attribution.evidence[0]!
+  const { rerender } = render(<AttributedAnswerRenderer source={{
+    kind: 'preview', itemId: 'tax', revealOrigin: 'immediate',
+    markdown: '合租和租期都会影响可扣除金额。[cite:v1]',
+    liveEvidence: [{ model_ref: 'v1', item,
+      handle: { alias: 'v1', evidence_id: item.evidence_id, display_value: item.display_value } }],
+  }} />)
+  expect(screen.getByRole('button', { name: 'Inspect 1 web sources' })).toHaveTextContent('ird.gov.hk')
+  rerender(<AttributedAnswerRenderer source={canonicalSource(data)} />)
+  const pill = screen.getByRole('button', { name: 'Inspect 1 web sources' })
+  fireEvent.click(pill)
+  expect(screen.getByRole('link', { name: /Domestic rents/ })).toHaveAttribute('href', url)
+})
+
 describe('Gmail source citations', () => {
   const gmailAnswer = (source: 'document' | 'web' = 'document') => {
     const result = structuredClone(answer) as unknown as AttributedAnswer

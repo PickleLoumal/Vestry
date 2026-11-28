@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import {it, expect} from 'vitest'
 import {AnalysisActivity} from '../AnalysisActivity'
 
-it('attributes a failed Python report to the command even when a VQL read returned rows', () => {
+it('does not infer a completed VQL query from an attempted target or stdout', () => {
   render(<AnalysisActivity isActive={false} details={{status:'success',
     arguments:{cmd:'python report.py'},
     output:{status:'failed',exit_code:1,vql_activity:[{operation:'query',targets:['budget.definition']}],
@@ -11,6 +11,29 @@ it('attributes a failed Python report to the command even when a VQL read return
   }}/>)
   expect(screen.getByRole('button',{name:'Failed command'})).toBeInTheDocument()
   expect(screen.queryByText(/Failed .*Budgets/)).not.toBeInTheDocument()
+})
+
+it.each(['failed', 'cancelled'] as const)('retains confirmed reads when the report is %s', (status) => {
+  render(<AnalysisActivity isActive={false} details={{status:'error',
+    arguments:{cmd:'python report.py'},
+    output:{status, vql_activity:[
+      {operation:'query',completed:true,queries:[{name:'tx',domain:'transaction'}]},
+      {operation:'write',completed:false,targets:['payment.pay_statement']},
+    ]},
+  }}/>)
+  const outcome = status === 'failed' ? 'failed' : 'stopped'
+  expect(screen.getByRole('button', {name:`Queried Transactions, command ${outcome}`})).toBeVisible()
+})
+
+it('uses a saved receipt to identify completed work in an older failed command', () => {
+  render(<AnalysisActivity isActive={false} details={{status:'error',
+    arguments:{cmd:'python report.py'},
+    output:{status:'failed', vql_activity:[{operation:'write',targets:['payment.pay_statement']}],
+      ledger_results:[{result:{protocol:'vql/1', items:{
+        balance:{relation:{domain:'financial',view:'balance'}},
+      }}}]},
+  }}/>)
+  expect(screen.getByRole('button', {name:'Queried Balance, command failed'})).toBeVisible()
 })
 
 it('shows calculation names and values without expression text or the generated shell wrapper', async () => {

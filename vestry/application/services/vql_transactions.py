@@ -236,11 +236,7 @@ def transaction_relations(provider):
             if tags
             else DatabaseReader(
                 load=None,
-                fields={
-                    name: (lambda table, name=name: table[name])
-                    for name in columns
-                    if "." not in name
-                },
+                fields=frozenset(name for name in columns if "." not in name),
                 relation=execute,
                 limit_keys=("transaction_id",),
                 native_fields=frozenset(columns),

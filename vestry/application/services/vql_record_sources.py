@@ -6,7 +6,7 @@ aggregating stored contract amounts does not invoke those functions.
 """
 
 from pydantic_core import to_jsonable_python
-from sqlalchemy import String, cast, func, select
+from sqlalchemy import String, Uuid, cast, func, select
 
 from vestry.ledger.business_date import get_actor_timezone, ledger_business_date
 from vestry.ledger.category_visibility import INTERNAL_CATEGORY_NAMES
@@ -24,6 +24,7 @@ from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.goal import LedgerGoalRepository
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 from vestry.vql.native_plan import NativeSource
+from vestry.vql.sources import DatabaseReader
 
 
 def nested_records(root, scope):
@@ -45,8 +46,8 @@ def nested_records(root, scope):
     return capture
 
 
-def record_source(domain, names):
-    """Return SQL field capabilities and their one lazy source factory."""
+def record_reader(domain, names, load, columns, column_paths):
+    """Bind stored fields once for both native projection and model-row selection."""
     model = {
         "account": AccountModel,
         "category": CategoryModel,
@@ -54,13 +55,17 @@ def record_source(domain, names):
         "installment": InstallmentModel,
         "goal": GoalModel,
     }[domain]
-    expressions = {name: getattr(model, name) for name in names if hasattr(model, name)}
+    expressions = {name: getattr(model, name) for name in names}
     if domain == "account":
         expressions.update(
-            currency_code=model.currency,
+            currency_code=func.upper(model.currency, type_=String()),
             include_net_worth=model.include_in_net_worth,
         )
-    elif domain == "subscription":
+    elif domain == "installment":
+        expressions["amount"] = model.input_amount
+    filterable = set(expressions)
+
+    if domain == "subscription":
         revision = SubscriptionScheduleRevisionModel
         expressions["schedule.revision_id"] = revision.id
         for field in (
@@ -72,9 +77,7 @@ def record_source(domain, names):
         ):
             expressions[f"schedule.{field}"] = getattr(revision, field)
     elif domain == "installment":
-        expressions.update(
-            amount=model.input_amount, progress_basis=model.progress_basis
-        )
+        expressions["progress_basis"] = model.progress_basis
     elif domain == "goal":
         for name in (
             "id",
@@ -105,28 +108,34 @@ def record_source(domain, names):
         ),
         "goal": ("definition.id", "definition.title"),
     }[domain]
-    for name in required:
-        if name not in expressions:
-            expressions[name] = getattr(model, name)
-    expressions.setdefault("id", model.id)
-    available = frozenset(expressions)
+    fixed = frozenset(required) | {"id"}
+    expressions = {
+        name: cast(expr, String) if isinstance(expr.type, Uuid) else expr
+        for name, expr in expressions.items()
+    }
+    stored = {
+        name: expressions[path]
+        for name in columns
+        if (path := column_paths.get(name, name)) in expressions
+    }
+    # Domain-function reads can filter model fields before hydrating accounts,
+    # schedules or assessments. Joined revision fields belong to the SQL source.
+    model_columns = {
+        name: expr
+        for name, expr in stored.items()
+        if column_paths.get(name, name) in filterable
+    }
 
     async def source(args, *, fields, selection):
         ledger_id = await LedgerRepositoryBase().resolved_ledger_id()
-        selected_fields = fields | set(required) | {"id"}
-        selected = {
-            name: (
-                cast(expression, String)
-                if str(expression.type) == "UUID"
-                else expression
-            ).label(name)
-            for name, expression in expressions.items()
+        selected_fields = fields | fixed
+        selected = [
+            expr.label(name)
+            for name, expr in expressions.items()
             if name in selected_fields
-        }
+        ]
         statement = (
-            select(*selected.values())
-            .select_from(model)
-            .where(model.ledger_id == ledger_id)
+            select(*selected).select_from(model).where(model.ledger_id == ledger_id)
         )
         if domain == "account":
             statement = statement.where(
@@ -191,4 +200,12 @@ def record_source(domain, names):
             unique_keys=(("id",),),
         )
 
-    return available, source, frozenset(required) | {"id"}
+    return DatabaseReader(
+        load=load,
+        fields=frozenset(model_columns),
+        model_columns=model_columns,
+        column_paths=column_paths,
+        relation=source,
+        native_fields=frozenset(stored),
+        fixed_fields=fixed,
+    )

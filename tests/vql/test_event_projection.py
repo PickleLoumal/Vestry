@@ -96,10 +96,12 @@ def test_proposal_card_and_failed_query_keep_their_business_payload():
         "proposal_group": {"group_id": "group", "items": [{"title": "Change"}]},
         "answer_token": "proposal:group",
     }
-    assert project_tool_event_output(card, tool, succeeded=True) == card
+    assert project_tool_event_output(card, tool, has_canonical_output=True) == card
     failure = {"error": True, "summary": "Unknown date field"}
     assert (
-        project_tool_event_output(failure, result_contract(), succeeded=False)
+        project_tool_event_output(
+            failure, result_contract(), has_canonical_output=False
+        )
         == failure
     )
 
@@ -127,7 +129,8 @@ async def test_coding_entry_uses_the_same_manifest_without_copying_source_bundle
             query,
             {
                 "queries": [{"name": "records", "domain": "transaction"}],
-                "outputs": ["records"],
+                "views": [{"name": "empty", "source": "records", "limit": 0}],
+                "outputs": ["records", "empty"],
             },
         )
         assert len(coding["items"]["records"]["rows"]) == 2000
@@ -151,11 +154,7 @@ async def test_coding_entry_uses_the_same_manifest_without_copying_source_bundle
     assert "rows" not in table
     assert "sources" not in manifest and "observations" not in manifest
     assert event["stdout"] == original["stdout"]
-    from vestry.vql.activity import project_result_activity
-
-    references = [
-        project_result_activity(receipt["result"]) for receipt in bridge.results
-    ]
+    references = [receipt["result"] for receipt in bridge.results]
     assert references == event["results"]
     assert len(json.dumps(references)) < 5000
     assert "ledger_results" not in event
@@ -164,6 +163,15 @@ async def test_coding_entry_uses_the_same_manifest_without_copying_source_bundle
     assert json.dumps(payload, sort_keys=True) == before
 
     model = _model_projection(payload)
+    compact = model["results"][0]
+    assert compact == manifest
+    for name, sdk_table in coding["items"].items():
+        brief = compact["items"][name]
+        assert brief["result_id"] == sdk_table["result_id"]
+        assert list(brief["columns"]) == list(sdk_table["columns"])
+        assert "fields" not in brief and "rows" not in brief
+    assert coding["items"]["empty"]["rows"] == []
+    assert coding["items"]["empty"]["columns"]
     assert "items" not in model
     assert "ledger_results" not in model
     assert model["diagnostics"]["stdout"] == original["stdout"]

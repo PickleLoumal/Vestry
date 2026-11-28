@@ -180,6 +180,33 @@ async def test_oauth_pkce_state_owner_and_profile_completion(tmp_path):
         await auth.close()
 
 
+@pytest.mark.parametrize(
+    ("google_error", "expected"),
+    [
+        ("access_denied", "consent_denied"),
+        ("admin_policy_enforced", "google_admin_policy"),
+        ("server_error", "google_auth_failed"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_oauth_callback_distinguishes_denial_policy_and_provider_failure(
+    tmp_path, google_error, expected
+):
+    auth = auth_fixture(tmp_path)
+    try:
+        attempt = await auth.start("owner")
+        query = parse_qs(urlsplit(attempt["authorization_url"]).query)
+        async with httpx.AsyncClient() as client:
+            await client.get(
+                query["redirect_uri"][0],
+                params={"state": query["state"][0], "error": google_error},
+            )
+        await auth.attempts[attempt["id"]].task
+        assert auth.login_status("owner", attempt["id"])["error"] == expected
+    finally:
+        await auth.close()
+
+
 @pytest.mark.asyncio
 async def test_cancel_disconnect_and_refresh_failure(tmp_path):
     auth = auth_fixture(
@@ -785,6 +812,25 @@ async def test_unreadable_credentials_are_sanitized_by_mcp_and_batch_results(tmp
     ]
     assert "private" not in json.dumps(result)
     assert auth.status("owner")["status"] == "reauth_required"
+
+
+@pytest.mark.parametrize("required", ["gmail_not_connected", "reauth_required"])
+def test_disconnected_actor_cannot_search_or_request_write_approval(
+    tmp_path, monkeypatch, required
+):
+    auth = auth_fixture(tmp_path)
+    if required == "gmail_not_connected":
+        auth.store.delete("owner")
+    else:
+        auth.store.write("owner", {"reauth_required": True})
+    monkeypatch.setattr("vestry.orchestrator.tools.gmail.get_gmail_auth", lambda: auth)
+    for tool in make_gmail_tools(None):
+        decision = build_default_tool_policy_engine().evaluate(
+            ToolPermissionContext(
+                "call", tool.name, {}, tool, ToolPoolRequest(), actor_id="owner"
+            )
+        )
+        assert (decision.decision, decision.rule_id) == ("deny", required)
 
 
 def test_unreadable_credentials_deny_native_tool_permission(tmp_path, monkeypatch):

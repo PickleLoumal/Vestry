@@ -2,10 +2,18 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID
 
+import pytest
+
 from vestry.automation.events import (
     AutomationDomainEvent,
     match_event_trigger,
     match_schedule_trigger_expression,
+)
+from vestry.automation.triggers import (
+    InvalidTriggerError,
+    describe_trigger_expression,
+    trigger_history_requirements,
+    validate_trigger_expression,
 )
 
 
@@ -125,3 +133,75 @@ def test_schedule_arrival_can_complete_windowed_schedule_and_event() -> None:
 
     assert match is not None
     assert match.event_ids == (str(event.id),)
+
+
+@pytest.mark.parametrize("operator,value", [("eq", "91.00"), ("gte", 91), ("in", [91])])
+def test_amount_comparison_uses_the_same_decimal_for_all_operators(operator, value):
+    event = transaction_event(
+        event_id="00000000-0000-0000-0000-000000000091",
+        amount="91.0",
+        occurred_at=datetime.now(timezone.utc),
+    )
+    condition = {
+        "op": "compare",
+        "field": "reporting_amount",
+        "operator": operator,
+        "value": value,
+    }
+    trigger = {"kind": "event", "event_type": event.event_type, "condition": condition}
+    normalized = validate_trigger_expression({"version": 1, "root": trigger})
+    assert match_event_trigger(normalized["root"], current=event, history=[event])
+
+
+@pytest.mark.parametrize(
+    "operator,value", [("gte", "HKD 598"), ("in", "91"), ("lte", "NaN")]
+)
+def test_invalid_amount_condition_cannot_be_saved_or_match_a_persisted_rule(
+    operator, value
+):
+    event = transaction_event(
+        event_id="00000000-0000-0000-0000-000000000091",
+        amount="91",
+        occurred_at=datetime.now(timezone.utc),
+    )
+    condition = {
+        "op": "compare",
+        "field": "reporting_amount",
+        "operator": operator,
+        "value": value,
+    }
+    trigger = {"kind": "event", "event_type": event.event_type, "condition": condition}
+    with pytest.raises(InvalidTriggerError):
+        validate_trigger_expression({"version": 1, "root": trigger})
+    expression = {"version": 1, "root": trigger}
+    assert trigger_history_requirements(expression).event_types == {event.event_type}
+    assert str(value) in describe_trigger_expression(expression)
+    assert match_event_trigger(trigger, current=event, history=[event]) is None
+
+
+@pytest.mark.parametrize(
+    "operator,value,matches",
+    [
+        ("contains", "Daily Expenses", True),
+        ("contains", "Expenses", False),
+        ("eq", "Daily Expenses", True),
+        ("ne", ["Daily Expenses"], False),
+    ],
+)
+def test_tag_picker_and_persisted_single_tag_comparisons(operator, value, matches):
+    from dataclasses import replace
+
+    event = transaction_event(
+        event_id="00000000-0000-0000-0000-000000000091",
+        amount="91",
+        occurred_at=datetime.now(timezone.utc),
+    )
+    event = replace(event, payload={**event.payload, "tags": ["Daily Expenses"]})
+    condition = {"op": "compare", "field": "tags", "operator": operator, "value": value}
+    trigger = {"kind": "event", "event_type": event.event_type, "condition": condition}
+    saved = validate_trigger_expression({"version": 1, "root": trigger})["root"]
+    for candidate in (trigger, saved):
+        assert (
+            bool(match_event_trigger(candidate, current=event, history=[event]))
+            is matches
+        )

@@ -2065,7 +2065,7 @@ class TurnCoordinator:
                         output=project_tool_event_output(
                             scheduler_update.output,
                             update_tool_def,
-                            succeeded=scheduler_update.outcome.succeeded,
+                            has_canonical_output=scheduler_update.outcome.has_canonical_output,
                         ),
                         duration_ms=scheduler_update.duration_ms,
                         display=build_tool_result_display(

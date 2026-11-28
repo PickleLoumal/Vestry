@@ -225,9 +225,10 @@ export default function ChatPage({
   const [suggestionsInteraction, setSuggestionsInteraction] = useState<{
     sessionId: string | null
   } | null>(null)
-  const [missionArmed, setMissionArmed] = useState(false)
+  const [armedMission, setArmedMission] = useState<symbol | null>(null)
+  const missionArmed = armedMission !== null
   const handleMissionArmedChange = useCallback((armed: boolean) => {
-    setMissionArmed(armed)
+    setArmedMission(armed ? Symbol() : null)
     if (!armed) setAppliedSuggestedTask(null)
   }, [])
   const [dropOverlayContainer, setDropOverlayContainer] = useState<HTMLElement | null>(null)
@@ -417,7 +418,7 @@ export default function ChatPage({
       const query = payload?.query ?? input
       const selectedTask = appliedSuggestedTask
       const financialMissionIntent: FinancialMissionIntent | undefined =
-        missionsEnabled && missionArmed ? { mode: 'required' } : undefined
+        missionsEnabled && armedMission ? { mode: 'required' } : undefined
 
       const accepted = await handleSend({
         query,
@@ -427,8 +428,8 @@ export default function ChatPage({
         ...(financialMissionIntent ? { financialMissionIntent } : {}),
       })
       if (!accepted) return
-      setAppliedSuggestedTask(null)
-      setMissionArmed(false)
+      setAppliedSuggestedTask((current) => current === selectedTask ? null : current)
+      setArmedMission((current) => current === armedMission ? null : current)
       if (selectedTask && query === selectedTask.prompt) {
         void consumeSuggestedPrompt(selectedTask).catch(() => {
           // Sending succeeded; a feedback failure must never resend the turn.
@@ -436,7 +437,7 @@ export default function ChatPage({
         })
       }
     },
-    [appliedSuggestedTask, handleSend, input, mentions, missionArmed, missionsEnabled]
+    [appliedSuggestedTask, armedMission, handleSend, input, mentions, missionsEnabled]
   )
 
   const latestTurnAnchorIndex = useMemo(() => {

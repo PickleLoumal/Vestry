@@ -15,15 +15,22 @@ class SSEDataDecoder:
     buffer: str = ""
     data_lines: list[str] = field(default_factory=list)
 
+    previous_chunk_ended_in_cr: bool = False
+
     def feed(self, chunk: str, *, eof: bool = False) -> list[str]:
-        self.buffer += chunk
+        if chunk:
+            skip_lf = self.previous_chunk_ended_in_cr and chunk.startswith("\n")
+            self.previous_chunk_ended_in_cr = chunk.endswith("\r")
+            if skip_lf:
+                chunk = chunk[1:]
+            self.buffer += chunk.replace("\r\n", "\n").replace("\r", "\n")
         payloads: list[str] = []
         while "\n" in self.buffer:
             line, self.buffer = self.buffer.split("\n", 1)
-            self._accept_line(line.removesuffix("\r"), payloads)
+            self._accept_line(line, payloads)
         if eof:
             if self.buffer:
-                self._accept_line(self.buffer.removesuffix("\r"), payloads)
+                self._accept_line(self.buffer, payloads)
                 self.buffer = ""
             self._dispatch(payloads)
         return payloads

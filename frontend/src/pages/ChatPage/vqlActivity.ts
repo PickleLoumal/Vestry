@@ -167,48 +167,47 @@ function queryNames(operation: Record<string, unknown>): QueryDescription[] {
   return labels
 }
 
-/** Labels come from executed VQL metadata, never shell text or stdout heuristics. */
-export function vqlActivity(value: unknown): VqlActivity | null {
-  const output = record(value)
-  let operations = list(output.vql_activity).map(record).filter(item =>
-    ['catalog', 'query', 'write'].includes(String(item.operation)))
-  if (!operations.length || operations.some(item => item.operation === 'query' && !list(item.queries).length)) {
-    // Older executions already retained their native result identities.
-    const results = list(output.results).length ? list(output.results)
-      : list(output.ledger_results).map(receipt => record(receipt).result)
-    const historical = results.flatMap(value => {
-      const result = record(value)
-      if (result.protocol !== 'vql/1') return []
-      const items = Object.values(record(result.items))
-      const targets = items.flatMap(item => {
-        const relation = record(record(item).relation)
-        return typeof relation.domain === 'string' && (relation.view == null || typeof relation.view === 'string')
-          ? [[relation.domain, relation.view].filter(Boolean).join('.')] : []
-      })
-      const queries = items.flatMap(value => {
-        const item = record(value), relation = record(item.relation), scope = record(item.scope)
-        return typeof relation.domain === 'string' ? [{
-          name: item.result_id, ...relation, parameters: {
-            ...record(scope.parameters),
-            ...(typeof scope.start_date === 'string' ? { start_date: scope.start_date } : {}),
-            ...(typeof scope.end_date === 'string' ? { end_date: scope.end_date } : {}),
-          },
-        }] : []
-      })
-      return [{ operation: result.committed === true ? 'write' : 'query', targets, queries }]
+function receiptOperations(output: Record<string, unknown>) {
+  const results = Array.isArray(output.results) ? output.results
+    : list(output.ledger_results).map(receipt => record(receipt).result)
+  return results.map(record).filter(result => result.protocol === 'vql/1').map(result => {
+    const queries = Object.values(record(result.items)).map(record).flatMap(item => {
+      const relation = record(item.relation)
+      if (typeof relation.domain !== 'string' ||
+          (relation.view != null && typeof relation.view !== 'string')) return []
+      const scope = record(item.scope)
+      return [{ name: item.result_id, domain: relation.domain, view: relation.view,
+        parameters: {
+          ...record(scope.parameters),
+          ...(typeof scope.start_date === 'string' && { start_date: scope.start_date }),
+          ...(typeof scope.end_date === 'string' && { end_date: scope.end_date }),
+        },
+      }]
     })
-    operations = operations.length ? operations.map(item =>
-      item.operation === 'query' && !list(item.queries).length
-        ? { ...item, queries: historical.filter(item => item.operation === 'query').flatMap(item => item.queries) }
-        : item) : historical
+    return { operation: result.committed === true ? 'write' : 'query', queries,
+      targets: queries.map(query => [query.domain, query.view].filter(Boolean).join('.')) }
+  })
+}
+
+/** Labels come from native operations; older transcripts may retain only receipts. */
+export function vqlActivity(value: unknown, confirmedOnly = false): VqlActivity | null {
+  const output = record(value)
+  const operations = list(output.vql_activity).map(record).filter(item => {
+    if (!['catalog', 'query', 'write'].includes(String(item.operation))) return false
+    if (item.completed != null) return item.completed === true
+    return !confirmedOnly || (item.operation === 'query' && list(item.queries).length > 0)
+  })
+  if (!operations.length) operations.push(...receiptOperations(output))
+  else if (operations.some(item => item.completed == null &&
+    item.operation === 'query' && !list(item.queries).length)) {
+    operations.push(...receiptOperations(output).filter(item => item.operation === 'query'))
   }
   if (!operations.length) return null
   const operation: Operation = operations.some(item => item.operation === 'write') ? 'write'
     : operations.some(item => item.operation === 'query') ? 'query' : 'catalog'
-  const targets = [...new Set(operations.filter(item => item.operation === operation)
-    .flatMap(item => list(item.targets).filter((target): target is string => typeof target === 'string')))]
-  const descriptions = operation === 'query'
-    ? operations.filter(item => item.operation === operation).flatMap(queryNames) : []
+  const selected = operations.filter(item => item.operation === operation)
+  const targets = [...new Set(selected.flatMap(item => list(item.targets).filter((target): target is string => typeof target === 'string')))]
+  const descriptions = operation === 'query' ? selected.flatMap(queryNames) : []
   const names = [...new Set(targets.map(targetName))].join(', ')
   const target = descriptions.length ? summarizeQueries(descriptions)
     : `VQL${operation === 'catalog' ? names ? ' schema' : ' catalog' : ''}${names ? ` ${names}` : ''}`

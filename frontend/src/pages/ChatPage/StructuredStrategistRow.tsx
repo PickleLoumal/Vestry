@@ -281,11 +281,6 @@ const WORK_ACTIVITY_COPY: Record<
     completed: 'Prepared source verification',
     failed: 'Could not prepare source verification',
   },
-  composing_answer: {
-    started: 'Preparing answer',
-    completed: 'Prepared answer',
-    failed: 'Could not prepare answer',
-  },
   checking_evidence: {
     started: 'Evidence checking',
     completed: 'Evidence checked',
@@ -342,29 +337,10 @@ const ThinkingSection = memo(function ThinkingSection({
   messageScopeId?: string
 }) {
   const allRunTimeline = runTimelineOverride ?? msg.runTimeline ?? NO_RUN_TIMELINE
-  const preparingAnswer = Boolean(
-    msg.answerItemId && !msg.content && !msg.document && !isTurnComplete(msg)
-  )
-  const runTimeline = useMemo(() => {
-    const items = allRunTimeline.filter(
-      (item): item is Exclude<RunTimelineItem, { kind: 'work_update' } | { kind: 'error' }> =>
-        item.kind !== 'work_update' && item.kind !== 'error'
-    )
-    // The canonical answer start arrives while its body is still private.
-    // Reuse the checking row's identity so that real verification replaces it.
-    if (preparingAnswer && !items.some(
-      (item) => item.kind === 'work_activity' && item.activityKey === 'checking_evidence'
-    )) {
-      items.push({
-        kind: 'work_activity',
-        itemId: `${msg.interactionId}:checking-evidence`,
-        activityKey: 'composing_answer',
-        status: 'started',
-        metadata: {},
-      })
-    }
-    return items
-  }, [allRunTimeline, preparingAnswer, msg.interactionId])
+  const runTimeline = useMemo(() => allRunTimeline.filter(
+    (item): item is Exclude<RunTimelineItem, { kind: 'work_update' } | { kind: 'error' }> =>
+      item.kind !== 'work_update' && item.kind !== 'error'
+  ), [allRunTimeline])
   // A row with no recorded start keeps its first-render clock rather than
   // minting a new `startTime` — and defeating ThinkingBlock's memo — each pass.
   const startTime = useMemo(() => msg.thinkingStartTime ?? Date.now(), [msg.thinkingStartTime])
@@ -1445,7 +1421,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
   )
 
   const terminalTimeline = useMemo(
-    () => runTimeline.filter((item) => item.kind === 'error'),
+    () => runTimeline.filter((item) => item.kind === 'error' && !item.retryable),
     [runTimeline]
   )
 
@@ -1472,8 +1448,11 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
         messageScopeId={messageScopeId}
       />
 
+      {(msg.providerRetryCount ?? 0) > 1 && !isTurnComplete(msg) && (
+        <p role="status" className="text-sm text-muted-foreground">Reconnecting…</p>
+      )}
       <RunActivityTimeline
-        items={terminalTimeline}
+        items={isTurnComplete(msg) ? terminalTimeline : NO_RUN_TIMELINE}
         messageScopeId={messageScopeId}
         renderItem={renderTimelineItem}
       />

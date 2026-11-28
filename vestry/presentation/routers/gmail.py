@@ -71,9 +71,8 @@ async def preview_attachment(
     """Open an attachment through the same session file owner used by Gmail tools."""
     auth = get_gmail_auth()
     try:
-        preferences = auth.preferences(user.actor)
-        preference = preferences.tools.get("read_attachment")
-        if not preferences.enabled or (preference and not preference.enabled):
+        preferences = auth.preferences(user.actor, for_execution=True)
+        if not preferences.tool_enabled("read_attachment"):
             raise HTTPException(status_code=403, detail={"code": "gmail_read_disabled"})
         result = await GmailService(auth, user.actor, session_id, workspace).execute(
             "read_attachment", payload.model_dump(exclude_none=True)
@@ -102,9 +101,8 @@ async def preview_message(message_id: str, user: User):
     """Read one email explicitly opened by the user, without a model turn."""
     auth = get_gmail_auth()
     try:
-        preferences = auth.preferences(user.actor)
-        preference = preferences.tools.get("read_email")
-        if not preferences.enabled or (preference and not preference.enabled):
+        preferences = auth.preferences(user.actor, for_execution=True)
+        if not preferences.tool_enabled("read_email"):
             raise HTTPException(status_code=403, detail={"code": "gmail_read_disabled"})
         # Reading a message needs no analysis workspace or session artifact writes.
         result = await GmailService(auth, user.actor, "", None).execute(

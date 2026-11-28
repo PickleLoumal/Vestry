@@ -140,8 +140,8 @@ def query(program: Program) -> RuntimeResult:
     is table['row_count'].value. Joins use qualified fields such as 'left.name'.
     Use selected cells in an authored answer. To embed a result as a table,
     answer_token inserts all its rows and default_columns. Program.reuse with
-    result_id continues from the immutable result without repeating source reads;
-    a View selects the desired rows and columns for a new table. Filtering a
+    table['result_id'] reuses the immutable table across calls. A View selects
+    the desired rows and columns for a new table. Filtering a
     Python list selects cells locally; the original result_id retains its scope.
     """
     return _decode_result(_request({"operation": "vql", "program": program}))

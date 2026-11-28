@@ -52,7 +52,7 @@ async def test_filtered_grouping_retains_fixed_currency_without_grouping_it(
                 original,
                 execute=DatabaseReader(
                     load=None,
-                    fields={"currency": lambda table: table.currency},
+                    fields=frozenset({"currency"}),
                     relation=read,
                 )
                 if native == "pushed"

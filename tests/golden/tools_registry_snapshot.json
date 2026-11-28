@@ -254,14 +254,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "140",
+        "contract_version": "143",
         "exposure": "direct",
         "namespace": "analysis",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:eebe37fb4cfb4e74aa76490e00da361efb12fcf8379149e772b3799eca0777d3",
-        "tool_ref": "analysis_exec@140"
+        "tool_ref": "analysis_exec@143"
       },
       "display": {
         "activity_surface": "work",
@@ -295,7 +295,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Execute code in an isolated workspace. Files persist; each call starts a fresh shell at workdir (default: $VESTRY_WORKSPACE_DIR).\nFor short Python programs use a heredoc (python - <<'PY'\n...\nPY); for reusable scripts use relative paths. $TMPDIR is private writable scratch; do not hardcode /tmp or /var/tmp. Select a subdirectory with workdir instead of combining cd with repeated path prefixes.\nRead attachments from $VESTRY_DATA_DIR/_manifest.json. Write artifacts under $VESTRY_OUTPUTS_DIR. To publish files, write a JSON object to $VESTRY_RESULTS_PATH with an artifacts array; each entry has artifact_id, relative_path (from outputs), and mime_type.\nFor ledger data use Python: from ledger_client import query, describe, sample. query(program)['items'][name]['rows'] contains field-to-cell dictionaries. Use cell.value in Python; print the cell to retain its evidence. For column metadata use describe('transaction', 'default'); no rows are read. For examples use sample('transaction', limit=2, columns=[...]). Use table['columns'] for returned fields and table['row_count'].value for returned count. Python slicing happens after materialization. Publish a filtered, aggregated or bounded View for detail reads; set Query.all_rows=True for an intentional full export. describe(domain) lists operations; select view= or action= for one schema. Example: sample(\"account\", limit=2, where=[{\"field\":\"card_last4\",\"op\":\"eq\",\"value\":\"1234\"}], columns=[\"id\",\"name\",\"currency_code\"])\nIf status is running, poll execution_id with analysis_write. On failure, inspect diagnostics; completed queries, committed writes and files survive a later script failure.",
+        "description": "Execute code in an isolated workspace. Files persist; each call starts a fresh shell at workdir (default: $VESTRY_WORKSPACE_DIR).\nFor short Python programs use a heredoc (python - <<'PY'\n...\nPY); for reusable scripts use relative paths. $TMPDIR is private writable scratch; do not hardcode /tmp or /var/tmp. Select a subdirectory with workdir instead of combining cd with repeated path prefixes.\nRead attachments from $VESTRY_DATA_DIR/_manifest.json. Write artifacts under $VESTRY_OUTPUTS_DIR. To publish files, write a JSON object to $VESTRY_RESULTS_PATH with an artifacts array; each entry has artifact_id, relative_path (from outputs), and mime_type.\nFor ledger data use Python: from ledger_client import query, describe, sample. query(program)['items'][name]['rows'] contains field-to-cell dictionaries. Use cell.value in Python; print the cell to retain its evidence. For column metadata use describe('transaction', 'default'); no rows are read. For examples use sample('transaction', limit=2, columns=[...]). Use table['columns'] for returned fields and table['row_count'].value for returned count. Python slicing happens after materialization. Publish a filtered, aggregated or bounded View for detail reads; set Query.all_rows=True for an intentional full export. describe(domain) lists operations; select view= or action= for one schema. Example: sample(\"account\", limit=2, where=[{\"field\":\"card_last4\",\"op\":\"eq\",\"value\":\"1234\"},{\"field\":\"currency_code\",\"value\":\"HKD\"}], columns=[\"id\",\"name\",\"currency_code\"])\nIf status is running, poll execution_id with analysis_write. On failure, inspect the named source and field in diagnostics before retrying that read; completed queries, committed writes and files survive a later script failure.",
         "name": "analysis_exec",
         "parameters": {
           "additionalProperties": false,
@@ -345,14 +345,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "94",
+        "contract_version": "96",
         "exposure": "direct",
         "namespace": "analysis",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:17db383d9f38d35e1bdc03d7082c58113f39e19d5af51cd88d8838edbb97ca99",
-        "tool_ref": "analysis_write@94"
+        "tool_ref": "analysis_write@96"
       },
       "display": {
         "activity_surface": "work",
@@ -583,9 +583,9 @@
       "is_native": false,
       "name": "gmail_apply_labels_to_emails",
       "permission": {
-        "decision": "ask",
-        "reason": "Gmail action requires approval under your plugin settings.",
-        "rule_id": "gmail-tool-policy"
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -685,9 +685,9 @@
       "is_native": false,
       "name": "gmail_archive_emails",
       "permission": {
-        "decision": "ask",
-        "reason": "Gmail action requires approval under your plugin settings.",
-        "rule_id": "gmail-tool-policy"
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -752,9 +752,9 @@
       "is_native": false,
       "name": "gmail_batch_modify_email",
       "permission": {
-        "decision": "ask",
-        "reason": "Gmail action requires approval under your plugin settings.",
-        "rule_id": "gmail-tool-policy"
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -849,9 +849,9 @@
       "is_native": false,
       "name": "gmail_batch_read_email",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -916,9 +916,9 @@
       "is_native": false,
       "name": "gmail_batch_read_email_threads",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -1009,9 +1009,9 @@
       "is_native": false,
       "name": "gmail_bulk_label_matching_emails",
       "permission": {
-        "decision": "ask",
-        "reason": "Gmail action requires approval under your plugin settings.",
-        "rule_id": "gmail-tool-policy"
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -1089,9 +1089,9 @@
       "is_native": false,
       "name": "gmail_create_draft",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -1420,9 +1420,9 @@
       "is_native": false,
       "name": "gmail_create_label",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -1504,9 +1504,9 @@
       "is_native": false,
       "name": "gmail_delete_emails",
       "permission": {
-        "decision": "ask",
-        "reason": "Gmail action requires approval under your plugin settings.",
-        "rule_id": "gmail-tool-policy"
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -1571,9 +1571,9 @@
       "is_native": false,
       "name": "gmail_forward_emails",
       "permission": {
-        "decision": "ask",
-        "reason": "Gmail action requires approval under your plugin settings.",
-        "rule_id": "gmail-tool-policy"
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -1813,9 +1813,9 @@
       "is_native": false,
       "name": "gmail_get_profile",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -1869,9 +1869,9 @@
       "is_native": false,
       "name": "gmail_list_drafts",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -1944,9 +1944,9 @@
       "is_native": false,
       "name": "gmail_list_labels",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -2016,9 +2016,9 @@
       "is_native": false,
       "name": "gmail_read_attachment",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -2104,9 +2104,9 @@
       "is_native": false,
       "name": "gmail_read_email",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -2180,9 +2180,9 @@
       "is_native": false,
       "name": "gmail_read_email_thread",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -2267,9 +2267,9 @@
       "is_native": false,
       "name": "gmail_search_email_ids",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -2369,9 +2369,9 @@
       "is_native": false,
       "name": "gmail_search_emails",
       "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -2471,9 +2471,9 @@
       "is_native": false,
       "name": "gmail_send_draft",
       "permission": {
-        "decision": "ask",
-        "reason": "Gmail action requires approval under your plugin settings.",
-        "rule_id": "gmail-tool-policy"
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -2535,9 +2535,9 @@
       "is_native": false,
       "name": "gmail_send_email",
       "permission": {
-        "decision": "ask",
-        "reason": "Gmail action requires approval under your plugin settings.",
-        "rule_id": "gmail-tool-policy"
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -2873,9 +2873,9 @@
       "is_native": false,
       "name": "gmail_update_draft",
       "permission": {
-        "decision": "ask",
-        "reason": "Gmail action requires approval under your plugin settings.",
-        "rule_id": "gmail-tool-policy"
+        "decision": "deny",
+        "reason": "Connect Gmail in Plugins > Gmail to use this tool.",
+        "rule_id": "authenticated_chat_required"
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",

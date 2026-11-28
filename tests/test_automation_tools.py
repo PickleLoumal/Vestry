@@ -114,7 +114,6 @@ def test_manage_schema_declares_the_canonical_trigger_ast() -> None:
         "$ref": "#/properties/triggers/$defs/triggerNode"
     }
     assert set(trigger_schema["$defs"]) == {
-        "scalarValue",
         "conditionNode",
         "cronSchedule",
         "intervalSchedule",
@@ -152,6 +151,24 @@ def test_manage_schema_declares_the_canonical_trigger_ast() -> None:
         ),
     }
     assert list(Draft202012Validator(schema).iter_errors(valid)) == []
+
+    validator = Draft202012Validator(schema)
+    for field, op, operand, accepted in [
+        ("amount", "gte", "91.00", True),
+        ("amount", "gte", "HKD 598", False),
+        ("currency", "in", ["HKD"], True),
+        ("currency", "in", "HKD", False),
+        ("tags", "contains", "Daily Expenses", True),
+        ("tags", "contains", ["Daily Expenses"], False),
+    ]:
+        condition = {"op": "compare", "field": field, "operator": op, "value": operand}
+        trigger = {
+            "kind": "event",
+            "event_type": "ledger.transaction.created",
+            "condition": condition,
+        }
+        request = {**valid, "triggers": {"version": 1, "root": trigger}}
+        assert validator.is_valid(request) is accepted
 
     invalid_payloads = [
         {"action": "create"},

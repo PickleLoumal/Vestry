@@ -103,6 +103,32 @@ function serializeCategoryEventValues(values: string[]): string {
   return JSON.stringify([...new Set(values.filter(Boolean))])
 }
 
+function transactionOperatorOptions(
+  field: TransactionConditionField
+): AutomationSelectionOption<TransactionConditionOperator>[] {
+  return field === 'category'
+    ? [{ value: 'in', label: 'is' }]
+    : field === 'amount'
+      ? [
+          { value: 'gte', label: 'is at least' },
+          { value: 'gt', label: 'is greater than' },
+          { value: 'lte', label: 'is at most' },
+          { value: 'lt', label: 'is less than' },
+          { value: 'eq', label: 'is' },
+          { value: 'ne', label: 'is not' },
+        ]
+      : field === 'description' || field === 'tags'
+        ? [
+            { value: 'contains', label: 'contains' },
+            { value: 'eq', label: 'is' },
+            { value: 'ne', label: 'is not' },
+          ]
+        : [
+            { value: 'eq', label: 'is' },
+            { value: 'ne', label: 'is not' },
+          ]
+}
+
 function transactionFilterFromCondition(
   condition: AutomationEventCondition,
   id: string
@@ -114,8 +140,11 @@ function transactionFilterFromCondition(
     !['description', 'transaction_type', 'amount', 'category', 'currency', 'tags'].includes(
       eventField
     ) ||
-    !['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'contains', 'in'].includes(eventOperator) ||
-    (eventField === 'category' && !['eq', 'in'].includes(eventOperator))
+    (!(eventField === 'category' && eventOperator === 'eq') &&
+      !transactionOperatorOptions(eventField).some((option) => option.value === eventOperator)) ||
+    (Array.isArray(condition.value) &&
+      eventField !== 'category' &&
+      !(eventField === 'tags' && condition.value.length === 1))
   ) {
     return null
   }
@@ -771,28 +800,7 @@ function TransactionFilterChip({
   categories: CategoryRecord[]
   tagOptions: AutomationSelectionOption<string>[]
 }) {
-  const operatorOptions: AutomationSelectionOption<TransactionConditionOperator>[] =
-    filter.eventField === 'category'
-      ? [{ value: 'in', label: 'is' }]
-      : filter.eventField === 'amount'
-        ? [
-            { value: 'gte', label: 'is at least' },
-            { value: 'gt', label: 'is greater than' },
-            { value: 'lte', label: 'is at most' },
-            { value: 'lt', label: 'is less than' },
-            { value: 'eq', label: 'is' },
-            { value: 'ne', label: 'is not' },
-          ]
-        : filter.eventField === 'description' || filter.eventField === 'tags'
-          ? [
-              { value: 'contains', label: 'contains' },
-              { value: 'eq', label: 'is' },
-              { value: 'ne', label: 'is not' },
-            ]
-          : [
-              { value: 'eq', label: 'is' },
-              { value: 'ne', label: 'is not' },
-            ]
+  const operatorOptions = transactionOperatorOptions(filter.eventField)
 
   const selectedValueOptions =
     filter.eventField === 'currency'
@@ -1456,14 +1464,13 @@ function triggerNodeFromEditor(
     ]
     const conditions = filters.map((filter) => {
       const rawValue = filter.eventValue.trim()
-      if (!rawValue) return null
+      if (!rawValue || (filter.eventField === 'amount' && !Number.isFinite(Number(rawValue))))
+        return null
       const value =
         filter.eventField === 'category' && filter.eventOperator === 'in'
           ? parseCategoryEventValues(rawValue)
-          : filter.eventField === 'amount'
-            ? Number.isFinite(Number(rawValue))
-              ? Number(rawValue)
-              : null
+          : filter.eventField === 'tags' && filter.eventOperator !== 'contains'
+            ? [rawValue]
             : rawValue
       if (value === null || (Array.isArray(value) && value.length === 0)) return null
       return {
@@ -1488,9 +1495,10 @@ function triggerNodeFromEditor(
     }
   }
   if (editor.scheduleKind === 'signal') {
-    const threshold = Number(editor.signalValue)
+    const threshold = editor.signalValue.trim()
     if (
-      !Number.isFinite(threshold) ||
+      !threshold ||
+      !Number.isFinite(Number(threshold)) ||
       !Number.isInteger(editor.signalWindowValue) ||
       editor.signalWindowValue < 1 ||
       editor.signalWindowValue > 12

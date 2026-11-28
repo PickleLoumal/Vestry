@@ -1,7 +1,5 @@
 import { useChatStream } from '@/components/chat/ChatStreamProvider'
 import type {
-  ChatFileAttachment,
-  ChatImageAttachment,
   ChatTurnSendPayload,
   ChatTurnSubmission,
 } from '@/components/chat/chatTurnQueue'
@@ -19,8 +17,6 @@ import { ChatWsRequestError } from '@/shared/api/ws'
 import { CHAT_DRAFT_STORAGE_PREFIX } from '@/shared/userStorage'
 import { useQueryClient } from '@tanstack/react-query'
 import {
-  type Dispatch,
-  type SetStateAction,
   useCallback,
   useEffect,
   useMemo,
@@ -44,15 +40,15 @@ import {
   scopedChatStorageKey,
   setStorageItem,
 } from './chatStreamUtils'
-import { type ChatMention, chatMentionsEqual, mentionFromPlugin } from './mentions/types'
+import { type ChatMention, mentionFromPlugin } from './mentions/types'
 import { showApprovedProposalToast } from './proposalOutcomeToast'
 import type { MessageFeedback } from './types'
 import { useAgentAnalyzeStream } from './useAgentAnalyzeStream'
 import { useChatModelPreferences } from './useChatModelPreferences'
+import { useComposerDraft } from './useComposerDraft'
 import { useChatScroll } from './useChatScroll'
 
 const DEFAULT_MODEL = DEFAULT_CHAT_MODEL_ID
-const CHAT_DRAFT_PERSIST_DELAY_MS = 250
 
 type InteractionFeedbackResponse = {
   interaction_id: string
@@ -177,30 +173,11 @@ export function useChatPageController({
     key: '',
     pending: null as Promise<boolean> | null,
   })
-  const [input, updateInput] = useState('')
-  const setInput = useCallback<Dispatch<SetStateAction<string>>>((value) => {
+  const invalidateComposer = useCallback(() => {
     composerOperation.current.revision += 1
-    updateInput(value)
-  }, [])
-  const [mentions, setMentions] = useState<ChatMention[]>([])
-  const [images, updateImages] = useState<ChatImageAttachment[]>([])
-  const [files, updateFiles] = useState<ChatFileAttachment[]>([])
-  const setImages = useCallback<Dispatch<SetStateAction<ChatImageAttachment[]>>>((value) => {
-    composerOperation.current.revision += 1
-    updateImages(value)
-  }, [])
-  const setFiles = useCallback<Dispatch<SetStateAction<ChatFileAttachment[]>>>((value) => {
-    composerOperation.current.revision += 1
-    updateFiles(value)
   }, [])
   const [queuedEditDraft, setQueuedEditDraft] = useState<QueuedEditDraft | null>(null)
   const [composerFocusKey, setComposerFocusKey] = useState(0)
-  const setComposerMentions = useCallback((nextMentions: ChatMention[]) => {
-    composerOperation.current.revision += 1
-    setMentions((currentMentions) =>
-      chatMentionsEqual(currentMentions, nextMentions) ? currentMentions : nextMentions
-    )
-  }, [])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Auth changes invalidate pending fork completions.
   useEffect(
@@ -226,6 +203,14 @@ export function useChatPageController({
     )
   }, [activeSessionStorageKey, fixedSessionId, location.search])
   const [sessionId, setSessionId] = useState<string>(() => initialSessionId ?? crypto.randomUUID())
+  const {
+    draft: { input, mentions, images, files },
+    setInput,
+    setFiles,
+    setImages,
+    setMentions: setComposerMentions,
+    consumeDraft,
+  } = useComposerDraft(draftStorageKey(sessionId, userId), invalidateComposer)
   const feedbackDialogSessionRef = useRef<string | null>(sessionId)
   useEffect(() => {
     feedbackDialogSessionRef.current = sessionId
@@ -389,73 +374,6 @@ export function useChatPageController({
     setStorageItem(MODEL_STORAGE_KEY, modelPreference)
   }, [modelPreference])
 
-  const pendingDraftSave = useRef<{ save: () => void; timeoutId: number } | null>(null)
-  const restoringDraft = useRef(false)
-  useEffect(() => {
-    restoringDraft.current = true
-    const flush = () => {
-      const pending = pendingDraftSave.current
-      if (pending) {
-        window.clearTimeout(pending.timeoutId)
-        pending.save()
-      }
-      pendingDraftSave.current = null
-    }
-    const raw = getStorageItem(draftStorageKey(sessionId, userId))
-    if (!raw) {
-      setInput('')
-      setMentions([])
-      setImages([])
-      setFiles([])
-      return flush
-    }
-    try {
-      const parsed = JSON.parse(raw) as {
-        input?: unknown
-        mentions?: unknown
-        images?: ChatImageAttachment[]
-        files?: ChatFileAttachment[]
-      }
-      setInput(typeof parsed.input === 'string' ? parsed.input : '')
-      setMentions(Array.isArray(parsed.mentions) ? (parsed.mentions as ChatMention[]) : [])
-      setImages(Array.isArray(parsed.images) ? parsed.images : [])
-      setFiles(Array.isArray(parsed.files) ? parsed.files : [])
-    } catch {
-      setInput('')
-      setMentions([])
-      setImages([])
-      setFiles([])
-    }
-    return flush
-  }, [sessionId, setInput, setImages, setFiles, userId])
-
-  useEffect(() => {
-    // The restore effect has just changed ownership; this render still carries
-    // the outgoing draft. Wait for the restored state before scheduling a write.
-    if (restoringDraft.current) {
-      restoringDraft.current = false
-      return
-    }
-    const save = () => {
-      setStorageItem(
-        draftStorageKey(sessionId, userId),
-        JSON.stringify({
-          input,
-          mentions,
-          images: images.map(({ previewUrl: Preview, ...image }) => image),
-          files,
-        })
-      )
-    }
-    const timeoutId = window.setTimeout(() => {
-      if (pendingDraftSave.current?.save !== save) return
-      save()
-      pendingDraftSave.current = null
-    }, CHAT_DRAFT_PERSIST_DELAY_MS)
-    pendingDraftSave.current = { save, timeoutId }
-    return () => window.clearTimeout(timeoutId)
-  }, [input, mentions, images, files, sessionId, userId])
-
   const [sessionRefreshTrigger, setSessionRefreshTrigger] = useState(0)
 
   const activateSession = useCallback(
@@ -530,11 +448,9 @@ export function useChatPageController({
     setModelPreference(defaultChatModelRef.current)
     const stored = fixedSessionId ?? getStorageItem(activeSessionStorageKey)
     const nextSessionId = stored ?? crypto.randomUUID()
-    setInput('')
-    setMentions([])
     setActiveSession(nextSessionId)
     bindSession(nextSessionId, { fresh: !stored })
-  }, [activeSessionStorageKey, bindSession, fixedSessionId, setActiveSession, setInput, userId])
+  }, [activeSessionStorageKey, bindSession, fixedSessionId, setActiveSession, userId])
 
   // Initial bind (once). Restore an existing session (cold replay) or start a
   // fresh one (?new=1 or no stored session).
@@ -566,8 +482,6 @@ export function useChatPageController({
     const fresh = chatLocationWantsFreshSession(location.search)
     didBindInitialRef.current = true
     handledSessionLinkRef.current = requestedSessionId
-    setInput('')
-    setComposerMentions([])
     setActiveSession(requestedSessionId)
     bindSession(requestedSessionId, { fresh })
     if (fresh) {
@@ -582,9 +496,7 @@ export function useChatPageController({
     bindSession,
     navigate,
     setActiveSession,
-    setComposerMentions,
     fixedSessionId,
-    setInput,
   ])
 
   // Legacy "New session" deep-link (?new=1). Older product surfaces can invoke
@@ -592,9 +504,7 @@ export function useChatPageController({
   // `location.search`. Allocate a fresh id, reset the composer, and replace the
   // one-shot query with the canonical session URL.
   //
-  // Prefill must be written to draft storage BEFORE setActiveSession: the
-  // sessionId-scoped draft restore effect runs on the next render and would
-  // otherwise clear a brand-new session's empty draft, wiping setInput(prefill).
+  // Seed the new session's draft before activating it.
   useEffect(() => {
     if (fixedSessionId) return
     if (!chatLocationWantsFreshSession(location.search)) {
@@ -612,8 +522,6 @@ export function useChatPageController({
     )
     setActiveSession(newId)
     bindSession(newId, { fresh: true })
-    setInput(prefill)
-    setComposerMentions(prefillMentions)
     if (prefill) setComposerFocusKey((previous) => previous + 1)
     navigate(`/chat?session=${encodeURIComponent(newId)}`, {
       replace: true,
@@ -625,10 +533,8 @@ export function useChatPageController({
     bindSession,
     navigate,
     setActiveSession,
-    setComposerMentions,
     fixedSessionId,
     userId,
-    setInput,
   ])
 
   // Persist the exact sequence of the latest rendered attention record. The
@@ -771,16 +677,9 @@ export function useChatPageController({
     const operation = composerOperation.current
     if (operation.draftMessageId !== clientId || operation.pendingRevision !== operation.revision) return
     operation.draftMessageId = null
-    if (pendingDraftSave.current) window.clearTimeout(pendingDraftSave.current.timeoutId)
-    pendingDraftSave.current = null
-    setStorageItem(draftStorageKey(sessionId, userId), JSON.stringify({ input: '', mentions: [] }))
-    // Consuming this submission is not a new user edit.
-    updateInput('')
-    setMentions([])
-    updateImages([])
-    updateFiles([])
+    consumeDraft()
     setQueuedEditDraft(null)
-  }, [sessionId, userId])
+  }, [consumeDraft])
 
   // The queue owns the input as soon as the transcript projects the start.
   // A slow turn/start reply must not leave a second, sendable copy in the editor.
@@ -807,9 +706,11 @@ export function useChatPageController({
       const pending = Promise.resolve()
         .then(start)
         .then((result) => {
-          if (!result || operation.revision !== revision) return false
-          if (draftMessageId) consumeSubmittedDraft(draftMessageId)
-          if (result.threadId) activateSession(result.threadId)
+          if (!result) return false
+          if (operation.revision === revision) {
+            if (draftMessageId) consumeSubmittedDraft(draftMessageId)
+            if (result.threadId) activateSession(result.threadId)
+          }
           return result.accepted
         })
         .catch((error: unknown) => {
@@ -1001,9 +902,7 @@ export function useChatPageController({
   const handleNewSession = useCallback(() => {
     const newId = crypto.randomUUID()
     activateSession(newId, { fresh: true })
-    setInput('')
-    setComposerMentions([])
-  }, [activateSession, setComposerMentions, setInput])
+  }, [activateSession])
 
   const handleSessionDeleted = useCallback(
     (deletedId: string) => {
@@ -1012,11 +911,9 @@ export function useChatPageController({
       }
       const newId = crypto.randomUUID()
       activateSession(newId, { fresh: true })
-      setInput('')
-      setComposerMentions([])
       setSessionRefreshTrigger((prev) => prev + 1)
     },
-    [sessionId, activateSession, setComposerMentions, setInput]
+    [sessionId, activateSession]
   )
 
   const applyProposalGroupFromApi = useCallback(

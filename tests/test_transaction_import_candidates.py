@@ -68,6 +68,20 @@ def test_source_namespace_and_account_are_part_of_identity():
     assert match_import_items([item()], [other_account]) == []
 
 
+def test_explicit_source_account_scopes_distinct_occurrences():
+    source = {"provider": "gmail", "external_id": "notice", "account_id": "linked"}
+    stored = record(source_identities=[source])
+    for account, external_id, expected in [
+        ("linked", "notice", ["imported"]),
+        ("linked", "different-notice", []),
+        ("another", "notice", ["possible_duplicate"]),
+    ]:
+        tx = item(
+            sources=[{**source, "account_id": account, "external_id": external_id}]
+        )
+        assert [m.kind for m in match_import_items([tx], [stored])] == expected
+
+
 def test_native_fx_match_is_only_possible_and_keeps_direction():
     stored = record(
         amount="11.25", currency="HKD", original_amount="10.20", original_currency="CNY"

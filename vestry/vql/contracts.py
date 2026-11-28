@@ -15,6 +15,7 @@ from pydantic import (
     RootModel,
     Tag,
     ValidationError,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -22,6 +23,11 @@ from pydantic_core import PydanticCustomError, to_json
 
 from vestry.attribution.formula_semantics import quantity_unit_syntax
 from vestry.financial_formulas import PERIODIC_FORMULA_SYNTAX
+from vestry.predicates import (
+    PredicateOperator,
+    comparison_operand,
+    predicate_schema,
+)
 
 type Identifier = Annotated[
     str,
@@ -111,24 +117,31 @@ class Query(Contract):
 
 
 class Predicate(Contract):
+    model_config = ConfigDict(json_schema_extra=predicate_schema)
+
     field: str
-    op: Literal["eq", "ne", "lt", "le", "gt", "ge", "in", "contains", "is_null"] = "eq"
-    value: Any = None
+    op: PredicateOperator = "eq"
+    value: Any = Field(default=None, validate_default=True)
     negate: bool = Field(
         default=False, description="Logical NOT of this predicate; SQL null semantics."
     )
+
+    @field_validator("op", mode="before")
+    @classmethod
+    def canonical_operator(cls, value):
+        # Persisted vql/1 programs may use the original inclusive spellings.
+        return "gte" if value == "ge" else "lte" if value == "le" else value
 
     @property
     def fields(self):
         return frozenset((self.field,))
 
-    @model_validator(mode="after")
-    def unary_null(self):
-        if self.op == "is_null" and self.value is not None:
-            raise ValueError(
-                "is_null is unary; omit value and use negate for IS NOT NULL"
-            )
-        return self
+    @field_validator("value")
+    @classmethod
+    def operand_shape(cls, value, info: ValidationInfo):
+        if op := info.data.get("op"):
+            comparison_operand(op, value)
+        return value
 
 
 def _predicate_kind(value):
@@ -389,7 +402,8 @@ class Reuse(Contract):
     name: Identifier
     result_id: str = Field(
         description=(
-            "Owned result_id returned by query or write, in code or model results."
+            "Table identity at result['items'][output_name]['result_id'] "
+            "in query and write results."
         )
     )
 

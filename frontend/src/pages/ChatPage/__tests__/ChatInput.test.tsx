@@ -9,7 +9,7 @@ import {
   within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { COMMAND_PRIORITY_CRITICAL } from 'lexical'
+import { $getRoot, COMMAND_PRIORITY_CRITICAL, getNearestEditorFromDOMNode } from 'lexical'
 import { MemoryRouter } from 'react-router'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -164,6 +164,66 @@ describe('ChatInput', () => {
     })
     expect(screen.queryByLabelText('Queued chat inputs')).not.toBeInTheDocument()
   })
+  it('clears the visible follow-up editor when the first message consumes the welcome draft', async () => {
+    function FirstTurn() {
+      const [sent, setSent] = useState(false)
+      const [input, setInput] = useState('hi')
+      useEffect(() => {
+        if (sent) setInput('')
+      }, [sent])
+      return (
+        <ControlledChatInput
+          key={sent ? 'follow-up' : 'welcome'}
+          composerPlaceholderVariant={sent ? 'followUp' : 'welcome'}
+          input={input}
+          setInput={setInput}
+          mentions={[]}
+          setMentions={vi.fn()}
+          images={[]}
+          setImages={vi.fn()}
+          files={[]}
+          setFiles={vi.fn()}
+          isProcessing={false}
+          handleSend={() => setSent(true)}
+          model="reasoning"
+          onModelChange={vi.fn()}
+        />
+      )
+    }
+
+    render(
+      <MemoryRouter>
+        <QueryClientProvider client={new QueryClient()}>
+          <FirstTurn />
+        </QueryClientProvider>
+      </MemoryRouter>
+    )
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveTextContent('hi'))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    })
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled()
+    expect(screen.getByRole('textbox').textContent).toBe('')
+  })
+
+  it('accepts the same text inserted again after clearing a submitted draft', async () => {
+    const props = renderChatInput({ input: '' })
+    const textbox = screen.getByRole('textbox')
+    const editor = getNearestEditorFromDOMNode(textbox)!
+    const send = screen.getByRole('button', { name: 'Send message' })
+    for (let submission = 1; submission <= 2; submission++) {
+      await act(async () => {
+        editor.update(() => $getRoot().selectEnd().insertText('hi'))
+      })
+      expect(send, `submission ${submission}`).toBeEnabled()
+      await act(async () => {
+        fireEvent.click(send)
+      })
+      expect(props.handleSend).toHaveBeenCalledTimes(submission)
+      expect(textbox.textContent).toBe('')
+    }
+  })
+
   it('keeps the draft when sending is disabled after a history failure', async () => {
     const props = renderChatInput({ sendDisabled: true })
     const editor = screen.getByRole('textbox')

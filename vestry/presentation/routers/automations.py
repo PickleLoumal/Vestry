@@ -27,6 +27,7 @@ from vestry.automation.triggers import (
     apply_schedule_timezone,
     compile_trigger_description,
     describe_trigger_expression,
+    validate_trigger_expression,
 )
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
@@ -94,9 +95,11 @@ async def compile_automation_trigger(
     compile_timezone = current_user.timezone
     try:
         expression = (
-            apply_schedule_timezone(
-                request.triggers.model_dump(mode="json"),
-                timezone=current_user.timezone,
+            validate_trigger_expression(
+                apply_schedule_timezone(
+                    request.triggers.model_dump(mode="json"),
+                    timezone=current_user.timezone,
+                )
             )
             if request.triggers is not None
             else compile_trigger_description(
