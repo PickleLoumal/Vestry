@@ -7,12 +7,14 @@ import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
+from fastapi import HTTPException
 
 from vestry.infrastructure.auth import supabase as supabase_auth
 from vestry.infrastructure.auth.supabase import (
     MAX_SUPABASE_JWT_LENGTH,
     SupabaseJwtError,
     SupabaseJwtVerifier,
+    SupabaseSigningKeysUnavailable,
 )
 
 _REAL_ASYNC_CLIENT = httpx.AsyncClient
@@ -255,7 +257,7 @@ async def test_supabase_jwt_verifier_rejects_malformed_signing_key() -> None:
     )
 
     with pytest.raises(
-        SupabaseJwtError,
+        SupabaseSigningKeysUnavailable,
         match="Supabase JWT signing key is malformed",
     ):
         await verifier.verify(token)
@@ -284,5 +286,50 @@ async def test_supabase_jwt_verifier_wraps_jwks_fetch_failures(monkeypatch) -> N
     )
     verifier = SupabaseJwtVerifier(supabase_url="https://project-ref.supabase.co")
 
-    with pytest.raises(SupabaseJwtError, match="Supabase JWKS fetch failed"):
+    with pytest.raises(
+        SupabaseSigningKeysUnavailable, match="Supabase JWKS fetch failed"
+    ):
         await verifier.verify(token)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        None,
+        {},
+        {"keys": [{"kid": "kid-1", "kty": "EC"}]},
+        {"keys": [{"kid": "kid-1", "kty": "RSA", "e": "QQ", "n": []}]},
+    ],
+)
+async def test_identity_returns_503_for_unusable_signing_keys_then_verifies_again(
+    monkeypatch, invalid
+):
+    from vestry.presentation.dependencies import auth
+
+    issuer = "https://project-ref.supabase.co/auth/v1"
+    key = _ec_private_key()
+    user_id = str(uuid4())
+    token = _access_token(key, kid="kid-1", subject=user_id, issuer=issuer)
+    responses = iter([invalid, {"keys": [_public_jwk(key, kid="kid-1")]}])
+    verifier = SupabaseJwtVerifier(
+        supabase_url="https://project-ref.supabase.co",
+        jwks_fetcher=lambda: next(responses),
+    )
+    monkeypatch.setattr(auth, "_get_supabase_verifier", lambda: verifier)
+    monkeypatch.setattr(auth, "_supabase_auth_enabled", lambda: True)
+    with pytest.raises(HTTPException) as failed:
+        await auth.get_supabase_identity(f"Bearer {token}")
+    assert failed.value.status_code == 503
+    assert isinstance(failed.value.__cause__, SupabaseSigningKeysUnavailable)
+    assert (await auth.get_supabase_identity(f"Bearer {token}")).actor == user_id
+    expired = _access_token(
+        key,
+        kid="kid-1",
+        subject=user_id,
+        issuer=issuer,
+        expires_at=int(time.time()) - 300,
+    )
+    with pytest.raises(HTTPException) as rejected:
+        await auth.get_supabase_identity(f"Bearer {expired}")
+    assert rejected.value.status_code == 401

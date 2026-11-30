@@ -41,7 +41,11 @@ from vestry.application.services.profiles import (
 )
 from vestry.config import get_settings
 from vestry.desktop.sentry import diagnostic_user
-from vestry.infrastructure.auth.supabase import SupabaseJwtError, SupabaseJwtVerifier
+from vestry.infrastructure.auth.supabase import (
+    SupabaseJwtError,
+    SupabaseJwtVerifier,
+    SupabaseSigningKeysUnavailable,
+)
 from vestry.ledger.business_date import DEFAULT_LEDGER_TIMEZONE
 from vestry.logging import get_logger
 
@@ -399,6 +403,10 @@ async def get_supabase_identity(
     token = _extract_bearer_token(authorization)
     try:
         claims = await _get_supabase_verifier().verify(token)
+    except SupabaseSigningKeysUnavailable as exc:
+        raise HTTPException(
+            status_code=503, detail="Supabase signing keys are unavailable"
+        ) from exc
     except SupabaseJwtError as exc:
         logger.warning(
             "supabase_auth_401",
