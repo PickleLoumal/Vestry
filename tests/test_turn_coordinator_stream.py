@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi import FastAPI
@@ -516,21 +516,28 @@ async def test_completion_is_persisted_before_consumer_closes_at_terminal() -> N
 
 
 @pytest.mark.asyncio
-async def test_pending_history_row_does_not_count_as_completed_persistence() -> None:
+@pytest.mark.parametrize("repair_error", [None, OSError("history store unavailable")])
+async def test_pending_history_row_does_not_count_as_completed_persistence(
+    repair_error, monkeypatch
+) -> None:
+    log = Mock()
+    monkeypatch.setattr("vestry.runtime.turn_coordinator.logger", log)
     memory = SimpleNamespace(
         has_completed_interaction=AsyncMock(return_value=False),
-        recover_completed_interaction_from_events=AsyncMock(),
+        recover_completed_interaction_from_events=AsyncMock(side_effect=repair_error),
     )
     coordinator = TurnCoordinator(
         loop=_FakeLoop(_completed_outcome),
         model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         memory_service=memory,
     )
-    assert await coordinator.ensure_completed_interaction_persisted(
+    persisted = await coordinator.ensure_completed_interaction_persisted(
         session_id="session",
         interaction_id="turn",
         user_id="owner",
     )
+    assert persisted is (repair_error is None)
+    assert log.exception.call_count == int(repair_error is not None)
     memory.recover_completed_interaction_from_events.assert_awaited_once_with(
         session_id="session",
         interaction_id="turn",

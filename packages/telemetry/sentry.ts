@@ -40,12 +40,11 @@ export interface DiagnosticAttachment {
 export function annotateFailure(
   error: unknown,
   operation: string,
-  identity: RecordValue,
-  inputs: RecordValue
+  identity: RecordValue
 ): void {
   if (!(error instanceof Error)) return
   if (!('vestryFailure' in error)) {
-    Object.assign(error, { vestryFailure: { operation, identity, inputs } })
+    Object.assign(error, { vestryFailure: { operation, identity } })
   } else {
     const existing = record(record(error.vestryFailure).identity)
     for (const [key, value] of Object.entries(identity)) {
