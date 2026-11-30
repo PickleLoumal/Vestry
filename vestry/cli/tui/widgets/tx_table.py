@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from rich.table import Table
+from rich.text import Text
 
 from vestry.domain.entities.transaction import Transaction, TransactionType
 
@@ -62,11 +63,11 @@ def build_transaction_table(
 
         table.add_row(
             tx.date.isoformat(),
-            (tx.description or "")[:42],
+            Text((tx.description or "")[:42]),
             tx_type.value.upper(),
             f"[{amount_style}]{amount_value:,.2f}[/]",
-            (tx.source_account or "-")[:22],
-            (tx.category or "-")[:16],
+            Text((tx.source_account or "-")[:22]),
+            Text((tx.category or "-")[:16]),
         )
 
     summary = QuerySummary(
