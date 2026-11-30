@@ -7,6 +7,7 @@ from decimal import Decimal
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 
 from tests.support.analysis_runtime import (
     CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
@@ -28,6 +29,7 @@ from vestry.application.services.ledger_transaction_query_contract import (
 from vestry.attribution.references import ModelEvidenceReferenceIndex
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.scope import scope_fingerprint, scope_payload_with_fingerprint
+from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.ledger.transaction_query import LedgerTransactionQueryParameters
 from vestry.presentation.dependencies import CurrentUser, get_current_user
@@ -488,6 +490,35 @@ def test_payment_occurrences_route_rejects_inverted_date_window() -> None:
 
     assert response.status_code == 400
     assert response.json()["detail"] == "end_date must be on or after start_date"
+
+
+@pytest.mark.parametrize("failure", ["database", "runtime"])
+def test_payment_occurrences_route_hides_internal_failure(monkeypatch, failure) -> None:
+    private_value = "private-payment-diagnostic-7c82"
+    captured_owners: list[str | None] = []
+
+    async def fail_read(_self, **_kwargs):
+        captured_owners.append(get_ledger_owner_user_id())
+        if failure == "database":
+            raise OperationalError(
+                "SELECT * FROM subscriptions WHERE ledger_id = :ledger_id",
+                {"ledger_id": private_value},
+                RuntimeError("database unavailable"),
+            )
+        raise RuntimeError(private_value)
+
+    monkeypatch.setattr(
+        LedgerSubscriptionRepository, "list_payment_occurrences", fail_read
+    )
+    response = TestClient(_app()).get(
+        "/ledgers/payment-occurrences?start_date=2026-06-01&end_date=2026-06-30",
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 502
+    assert private_value not in response.text
+    assert response.json() == {"detail": "Unable to read payment occurrences"}
+    assert captured_owners == ["test-user"]
 
 
 def test_ledger_queries_are_native_code_capabilities_without_old_tool_entries() -> None:

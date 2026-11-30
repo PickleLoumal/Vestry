@@ -32,6 +32,7 @@ from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.tenancy import ledger_owner_scope
+from vestry.logging import get_logger
 from vestry.presentation.dependencies import (
     CurrentUser,
     get_current_user,
@@ -50,6 +51,7 @@ from vestry.presentation.schemas.ledgers import (
 )
 
 router = APIRouter()
+logger = get_logger(__name__)
 
 
 @router.post("/history/preview", response_model=LedgerHistoryReadResult)
@@ -160,7 +162,10 @@ async def read_payment_occurrences(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        logger.exception("payment_occurrences_read_failed")
+        raise HTTPException(
+            status_code=502, detail="Unable to read payment occurrences"
+        ) from exc
     return LedgerPaymentOccurrencesReadResponse.model_validate(payload)
 
 
