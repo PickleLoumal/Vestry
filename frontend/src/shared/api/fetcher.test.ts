@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const captureTelemetryErrorMock = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/telemetry', () => ({ captureTelemetryError: captureTelemetryErrorMock }))
+vi.mock('@/lib/telemetry', () => ({
+  captureTelemetryError: captureTelemetryErrorMock,
+  captureTelemetryEvent: vi.fn(),
+}))
 
 const getSupabaseAccessTokenMock = vi.hoisted(() => vi.fn())
 
@@ -9,8 +12,9 @@ vi.mock('@/lib/supabaseClient', () => ({
   getSupabaseAccessToken: getSupabaseAccessTokenMock,
 }))
 
-import { onUserUnauthorized } from '@/lib/userClient'
-import { type ApiError, ArtifactIntegrityError, customFetch, customFetchBlob } from './fetcher'
+import { onUserUnauthorized, userClient } from '@/lib/userClient'
+import { getApiFailureReporting, setObservedBackendState } from '@/lib/apiFailureReporting'
+import { type ApiError, ArtifactIntegrityError, customFetch, customFetchBinary, customFetchBlob } from './fetcher'
 
 const ORIGINAL_FETCH = globalThis.fetch
 
@@ -109,16 +113,65 @@ describe('customFetch', () => {
       expect.objectContaining({
         request_id: new Headers(calls[0].init.headers).get('X-Request-ID'),
         method: 'POST',
-        url: 'https://railway.test/accounts',
+        api_route: '/accounts',
         http_status: 503,
-        request_headers: expect.objectContaining({ authorization: 'Bearer supabase-access-token' }),
-      }),
-      []
+      })
     )
     const diagnostics = captureTelemetryErrorMock.mock.calls.at(-1)?.[2]
-    expect(diagnostics.request_body).toEqual({ password: '[Filtered]' })
+    expect(diagnostics).not.toHaveProperty('request_body')
+    expect(diagnostics).not.toHaveProperty('request_headers')
     expect(JSON.stringify(diagnostics)).not.toContain('never-log')
     expect(JSON.parse(String(calls[0].init.body))).toEqual({ password: 'never-log' })
+  })
+
+  it('keeps one independent API defect visible during an outage across both clients', async () => {
+    vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
+    captureFetch(async url => {
+      if (url === '/broken') return makeJsonResponse(503, { detail: 'independent service failure' })
+      const response = makeJsonResponse(503, { detail: 'Backend is unavailable' })
+      response.headers.set('X-Vestry-Backend-Unavailable', '1')
+      return response
+    })
+    const calls = Array.from({ length: 100 }, (_, index) =>
+      index % 2 ? customFetch(`/accounts/${index}`) : userClient.get(`/budgets/${index}`))
+    const results = await Promise.allSettled(calls)
+    for (const result of results) {
+      expect(result.status).toBe('rejected')
+      if (result.status === 'rejected') {
+        expect(result.reason.status).toBe(503)
+        expect(getApiFailureReporting(result.reason)).toBe('expected')
+      }
+    }
+    await expect(userClient.get('/broken')).rejects.toThrow('independent service failure')
+    expect(captureTelemetryErrorMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('skips a signed-out session probe and a typed missing-rate result but retains other 4xx errors', async () => {
+    captureFetch(async url => {
+      if (url.endsWith('/auth/me')) return makeJsonResponse(401, { detail: 'Missing or invalid user session' })
+      return makeJsonResponse(424, { detail: { code: url.endsWith('/fx') ? 'missing_fx_rates' : 'unexpected' } })
+    })
+    await expect(userClient.get('/auth/me', { silentOn401: true })).rejects.toMatchObject({ status: 401 })
+    await expect(customFetch('/fx')).rejects.toMatchObject({ status: 424 })
+    await expect(customFetch('/broken')).rejects.toMatchObject({ status: 424 })
+    expect(captureTelemetryErrorMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('recovers completed onboarding conflicts and reports unresolved failures at the HTTP boundary', async () => {
+    const { onboardingApi } = await import('@/features/onboarding/api')
+    const state = { status: 'completed', draft: {}, initial_health_snapshot: { metrics: {}, source_legend: {} } }
+    captureFetch(async () => makeJsonResponse(409, { detail: { code: 'draft_version_conflict', state } }))
+    expect((await onboardingApi.saveDraft('manual-account', {}, 3)).status).toBe('completed')
+    expect((await onboardingApi.complete(3)).idempotentRetry).toBe(true)
+    expect(captureTelemetryErrorMock).not.toHaveBeenCalled()
+
+    captureFetch(async () => makeJsonResponse(409, { detail: { code: 'draft_version_conflict' } }))
+    await expect(onboardingApi.complete(3)).rejects.toMatchObject({ status: 409 })
+    const malformed = { ...state, draft: { accounts: [null] } }
+    captureFetch(async () => makeJsonResponse(409, { detail: { code: 'draft_version_conflict', state: malformed } }))
+    await expect(onboardingApi.complete(3)).rejects.toMatchObject({ status: 409 })
+    expect(captureTelemetryErrorMock.mock.calls.map(([, code]) => code))
+      .toEqual(['api_request_failed', 'api_request_failed'])
   })
 
   let storage: Map<string, string>
@@ -138,6 +191,7 @@ describe('customFetch', () => {
   })
 
   afterEach(() => {
+    setObservedBackendState(undefined)
     globalThis.fetch = ORIGINAL_FETCH
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
@@ -203,6 +257,18 @@ describe('customFetch', () => {
     expect(captureTelemetryErrorMock).not.toHaveBeenCalled()
   })
 
+  it('preserves deadline failures from both HTTP clients', async () => {
+    captureFetch(async (_url, init) => {
+      const signal = init.signal!
+      if (!signal.aborted) await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
+      throw signal.reason
+    })
+    const signal = AbortSignal.timeout(5)
+    await expect(customFetch('/preview', {}, signal)).rejects.toMatchObject({ name: 'TimeoutError' })
+    await expect(userClient.get('/accounts', { signal: AbortSignal.timeout(5) })).rejects.toMatchObject({ name: 'TimeoutError' })
+    expect(captureTelemetryErrorMock.mock.calls.map(([error]) => error.name)).toEqual(['TimeoutError', 'TimeoutError'])
+  })
+
   it('does not hide an unrelated failure when an abort races with the rejection', async () => {
     const controller = new AbortController()
     const error = new TypeError('Failed to fetch')
@@ -214,14 +280,26 @@ describe('customFetch', () => {
     expect(captureTelemetryErrorMock).toHaveBeenCalledOnce()
   })
 
-  it.each(['ready', 'starting', 'stopped', 'failed'])(
+  it('only suppresses generic loopback transport symptoms while the sidecar is unavailable', async () => {
+    vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
+    setObservedBackendState('failed')
+    const generic = new TypeError('Failed to fetch')
+    const concrete = new TypeError('Failed to fetch', { cause: new Error('Certificate failed') })
+    const healthySidecarError = new TypeError('Failed to fetch')
+    captureFetch(async () => { throw generic })
+    await expect(userClient.get('/accounts')).rejects.toBe(generic)
+    captureFetch(async () => { throw concrete })
+    await expect(customFetch('/tls')).rejects.toBe(concrete)
+    captureFetch(async () => { throw healthySidecarError })
+    setObservedBackendState('ready')
+    await expect(customFetch('/budgets')).rejects.toBe(healthySidecarError)
+    expect(captureTelemetryErrorMock.mock.calls.map(([error]) => error)).toEqual([concrete, healthySidecarError])
+  })
+
+  it.each(['ready', 'starting', 'stopped', 'failed'] as const)(
     'retains transport failures and sidecar evidence when backend is %s',
     async (state) => {
-      const backend = { state, apiPort: 8642, pgPort: 5842, pid: 123, lastError: null }
-      Object.defineProperty(window, 'vestryDesktop', {
-        configurable: true,
-        value: { getBackendStatus: vi.fn().mockResolvedValue(backend) },
-      })
+      setObservedBackendState(state)
       const cause = new Error('connection lost')
       const error = new TypeError('Failed to fetch', { cause })
       const { calls } = captureFetch(async () => {
@@ -234,37 +312,36 @@ describe('customFetch', () => {
         'api_request_failed',
         expect.objectContaining({
           request_id: new Headers(calls[0].init.headers).get('X-Request-ID'),
-          endpoint: '/provider-credentials',
+          api_route: '/provider-credentials',
           stage: 'transport',
-          backend,
           backend_state: state,
-        }),
-        []
+        })
       )
       expect(error.cause).toBe(cause)
     }
   )
 
-  it('preserves the original failure if IPC or uploaded-body diagnostics fail', async () => {
+  it('returns the original failure without waiting for desktop IPC or reading the upload', async () => {
+    const getBackendStatus = vi.fn(() => new Promise(() => {}))
     Object.defineProperty(window, 'vestryDesktop', {
       configurable: true,
-      value: { getBackendStatus: vi.fn().mockRejectedValue(new Error('IPC closed')) },
+      value: { getBackendStatus },
     })
     const body = new Blob(['file'])
-    vi.spyOn(body, 'arrayBuffer').mockRejectedValue(new Error('unreadable input'))
+    const readFile = vi.spyOn(body, 'arrayBuffer').mockRejectedValue(new Error('unreadable input'))
     const error = new TypeError('Failed to fetch')
     captureFetch(async () => {
       throw error
     })
     await expect(customFetch('/imports', { method: 'POST', body })).rejects.toBe(error)
+    expect(readFile).not.toHaveBeenCalled()
+    expect(getBackendStatus).not.toHaveBeenCalled()
     expect(captureTelemetryErrorMock).toHaveBeenCalledWith(
       error,
       'api_request_failed',
       expect.objectContaining({
-        backend: null,
-        request_body: { diagnostics_error: 'Error: unreadable input' },
-      }),
-      []
+        stage: 'transport',
+      })
     )
   })
 
@@ -377,6 +454,21 @@ describe('customFetch', () => {
     await expect(customFetchBlob('/artifact', integrity)).rejects.toBeInstanceOf(
       ArtifactIntegrityError
     )
+    expect(captureTelemetryErrorMock).toHaveBeenCalledTimes(1)
+    expect(captureTelemetryErrorMock).toHaveBeenCalledWith(expect.any(ArtifactIntegrityError),
+      'api_request_failed', expect.objectContaining({ stage: 'artifact_integrity', http_status: 200 }))
+  })
+
+  it('reports a truncated binary response once through its HTTP owner', async () => {
+    const error = new TypeError('Body stream interrupted')
+    const response = new Response(null, { status: 200 })
+    vi.spyOn(response, 'blob').mockRejectedValueOnce(error)
+    const { calls } = captureFetch(async () => response)
+    await expect(customFetchBinary('/sync/avatar')).rejects.toBe(error)
+    expect(getApiFailureReporting(error)).toBe('reported')
+    expect(captureTelemetryErrorMock).toHaveBeenCalledTimes(1)
+    expect(captureTelemetryErrorMock).toHaveBeenCalledWith(error, 'api_request_failed',
+      expect.objectContaining({ stage: 'response_body', request_id: new Headers(calls[0].init.headers).get('X-Request-ID') }))
   })
 
   it('preserves explicit response and cache preferences', async () => {

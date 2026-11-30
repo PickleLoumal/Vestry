@@ -127,6 +127,24 @@ const systemCodes = new Set([
   'ERR_NETWORK_CHANGED',
   'ERR_INTERNET_DISCONNECTED',
 ])
+declare const __VESTRY_API_ROUTES__: string[]
+const routes = new Set(typeof __VESTRY_API_ROUTES__ === 'undefined' ? [] : __VESTRY_API_ROUTES__)
+const parameterized = [...routes].filter(route => route.includes('{')).map(route => {
+  const template = route.replace(/\{([^}]+)\}/g, ':$1')
+  return { template, segments: template.split('/') }
+})
+
+export function diagnosticApiRoute(url: string): string {
+  const path = url.split(/[?#]/, 1)[0].replace(/^https?:\/\/[^/]+/i, '').replace(/\/+$/, '') || '/'
+  if (routes.has(path)) return path
+  const segments = path.split('/')
+  for (const route of parameterized) {
+    if (route.segments.length === segments.length && route.segments.every((part, i) =>
+      part === segments[i] || (part.startsWith(':') && Boolean(segments[i])))) return route.template
+  }
+  return '/unknown'
+}
+
 function record(value: unknown): RecordValue {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as RecordValue)

@@ -97,6 +97,8 @@ const sentryPlugin =
     : null
 
 export default defineConfig({
+  // Ship route templates without the OpenAPI request and response schemas.
+  define: { __VESTRY_API_ROUTES__: JSON.stringify(Object.keys(openApiContract.paths).map(path => path.replace(/\/$/, '') || '/')) },
   plugins: [
     // PDF.js resolves these resources by name from its worker. Ship them locally
     // in both Vite dev and desktop builds, rather than depending on a CDN.

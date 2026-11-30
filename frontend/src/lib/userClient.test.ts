@@ -127,6 +127,15 @@ describe('userClient', () => {
     expect(calls[0]?.init.credentials).toBe('include')
   })
 
+  it('restores an offline signed cookie when no SDK identity or token exists', async () => {
+    vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
+    getSupabaseStoredUserIdMock.mockReturnValue(null)
+    getSupabaseAccessContextMock.mockResolvedValue({ accessToken: null, userId: null })
+    const { calls } = captureFetch(async () => makeJsonResponse(200, { id: 'local-owner' }))
+    await expect(userClient.syncLocalSession()).resolves.toEqual({ id: 'local-owner' })
+    expect(calls.map(call => call.url)).toEqual(['/auth/me'])
+  })
+
   it('reuses only a server-validated local session for the same SDK identity', async () => {
     vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
     getSupabaseAccessContextMock.mockResolvedValue({ accessToken: 'token', userId: 'current' })
