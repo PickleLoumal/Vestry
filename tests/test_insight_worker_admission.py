@@ -1,6 +1,7 @@
 """Exercise admission through the real worker pipeline, without provider I/O."""
 
 import asyncio
+import sys
 from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -8,6 +9,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from vestry.automation import insight_worker as module
+from vestry.automation.models import AutomationRunStatus
 
 
 @pytest.fixture
@@ -131,3 +133,27 @@ async def test_provider_failure_releases_capacity_and_reports_attempt(
     instance.service.complete_insight.assert_not_awaited()
     for index in range(8):
         assert await instance.dispatch(request(index + 10))
+
+
+@pytest.mark.asyncio
+async def test_insight_reports_original_error_only_after_retries_exhausted(
+    worker, monkeypatch
+):
+    instance, gate, _ = worker
+    failure = ValueError("provider")
+    monkeypatch.setattr(module, "generate_insight", AsyncMock(side_effect=failure))
+    instance.service.fail_attempt.side_effect = [
+        SimpleNamespace(status=status)
+        for status in [AutomationRunStatus.QUEUED] * 3 + [AutomationRunStatus.FAILED]
+    ]
+    captured = []
+
+    def capture(event, **_):
+        captured.append((event, sys.exception()))
+
+    monkeypatch.setattr(module.logger, "exception", capture)
+    gate.set()
+    for index in range(4):
+        await instance._execute(request(index))
+    assert instance.service.fail_attempt.await_count == 4
+    assert captured == [("automation_insight_failed", failure)]

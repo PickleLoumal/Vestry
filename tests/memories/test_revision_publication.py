@@ -528,3 +528,56 @@ async def test_manual_request_supersedes_background_scan_and_keeps_its_identity(
     assert service.organization("actor") is status
     assert status.stage == "completed"
     await service.close()
+
+
+@pytest.mark.asyncio
+async def test_one_corrupt_memory_database_does_not_end_global_maintenance(
+    service, monkeypatch
+):
+    import asyncio
+    from unittest.mock import Mock
+
+    owners = ("damaged", "healthy")
+    service._online_user_ids = lambda: owners
+    service.home("damaged").mkdir(parents=True)
+    (service.home("damaged") / "memories.sqlite").write_bytes(
+        b"corrupt SQLite database"
+    )
+    stop = asyncio.Event()
+    worked = []
+
+    def start(owner, _thread):
+        worked.append(owner)
+        if len(worked) == 2:
+            stop.set()
+
+    monkeypatch.setattr(service, "start", start)
+    log = Mock()
+    monkeypatch.setattr("vestry.memories.service.logger", log)
+    await asyncio.wait_for(
+        service.run_forever(stop=stop, poll_interval_seconds=0.001), 2
+    )
+    assert worked == ["healthy", "healthy"]
+    assert log.exception.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_memory_backoff_does_not_start_another_consolidation_transaction(
+    service, monkeypatch
+):
+    from unittest.mock import AsyncMock
+
+    store = service.store("actor")
+    store.enqueue_consolidation()
+    claim = store.claim_phase2("worker")
+    assert store.fail_phase2(claim.ownership_token, "storage unavailable")
+    monkeypatch.setattr(
+        service,
+        "history",
+        lambda _: SimpleNamespace(enabled_threads=AsyncMock(return_value={})),
+    )
+    consolidate = AsyncMock()
+    monkeypatch.setattr(service, "consolidate", consolidate)
+    for _ in range(3):
+        await service.run_startup("actor", "maintenance")
+    consolidate.assert_not_awaited()

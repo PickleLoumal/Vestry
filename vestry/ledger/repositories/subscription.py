@@ -19,6 +19,7 @@ from vestry.application.services.subscription_schedule_contract import (
     SubscriptionScheduleInput,
 )
 from vestry.application.services.transaction_write import LedgerTransactionModule
+from vestry.domain.fx import MissingFxRatesError
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import (
     normalize_currency_code,
@@ -1161,7 +1162,7 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                             ),
                         )
                     )
-                    logger.warning(
+                    logger.exception(
                         "subscription_auto_post_subscription_failed",
                         subscription_id=subscription_id,
                         error=str(exc),
@@ -1220,7 +1221,12 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                                 ),
                             )
                         )
-                        logger.warning(
+                        log = (
+                            logger.warning
+                            if isinstance(exc, MissingFxRatesError)
+                            else logger.exception
+                        )
+                        log(
                             "subscription_auto_post_item_failed",
                             subscription_id=subscription_id,
                             occurrence_key=occurrence.occurrence_key,

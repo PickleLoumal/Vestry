@@ -157,23 +157,23 @@ async def _run_ledger_invalidation_projector(
 ) -> None:
     """Project Ledger invalidations; Mission analysis stays in the Chat turn."""
 
+    from vestry.infrastructure.sentry_event_policy import recovered
+
+    interval = max(0.001, poll_interval_seconds)
+    retry_delay = 0.0
     while not stop.is_set():
         try:
             await projector.run_once()
-        except asyncio.CancelledError:
-            raise
         except Exception as exc:
-            logger.warning(
-                "ledger_invalidation_projector_failed",
-                error=str(exc),
-            )
-        try:
-            await asyncio.wait_for(
-                stop.wait(),
-                timeout=max(0.001, poll_interval_seconds),
-            )
-        except TimeoutError:
-            continue
+            log = logger.exception if retry_delay else logger.warning
+            log("ledger_invalidation_projector_failed", error=str(exc))
+            retry_delay = max(interval, min(60.0, retry_delay * 2))
+        else:
+            if retry_delay:
+                recovered("ledger_invalidation_projector_failed")
+                retry_delay = 0.0
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=retry_delay or interval)
 
 
 USER_DATA_WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -202,7 +202,7 @@ async def _run_recurring_auto_post_for_owner(
         except Exception as exc:
             failure_count += 1
             source_results[source] = {"error": str(exc)}
-            logger.warning(
+            logger.exception(
                 "recurring_auto_post_source_failed",
                 source=source,
                 owner_user_id=owner_user_id,
@@ -285,7 +285,7 @@ async def _run_recurring_auto_post_once(
                 )
         except Exception as exc:
             failure_count += 1
-            logger.warning(
+            logger.exception(
                 "recurring_auto_post_owner_failed",
                 owner_user_id=owner_user_id,
                 error=str(exc),
@@ -963,7 +963,7 @@ async def _logging_middleware(
     scope.set_user(None)
     scope.set_context(
         "http_request",
-        {"request_id": request_id, "method": request.method, "url": str(request.url)},
+        {"request_id": request_id, "method": request.method},
     )
     response = await call_next(request)
     response.headers["X-Request-ID"] = request_id
