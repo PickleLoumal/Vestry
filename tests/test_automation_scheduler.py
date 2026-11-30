@@ -105,6 +105,50 @@ async def test_scheduler_wake_interrupts_the_idle_poll_wait() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("signal_stop", [False, True])
+async def test_scheduler_cancellation_settles_idle_waiters(
+    monkeypatch: pytest.MonkeyPatch, signal_stop: bool
+) -> None:
+    class TrackedEvent(asyncio.Event):
+        def __init__(self) -> None:
+            super().__init__()
+            self.started = asyncio.Event()
+            self.waiter: asyncio.Task | None = None
+
+        async def wait(self) -> bool:
+            self.waiter = asyncio.current_task()
+            self.started.set()
+            return await super().wait()
+
+    stop = TrackedEvent()
+    wake = TrackedEvent()
+    scheduler = AutomationScheduler(
+        service=object(),  # type: ignore[arg-type]
+        dispatcher=object(),  # type: ignore[arg-type]
+        worker_id="worker-1",
+        poll_interval_seconds=60,
+    )
+    monkeypatch.setattr(scheduler, "run_once", AsyncMock(return_value=None))
+    monkeypatch.setattr(scheduler, "_wake_event", wake)
+    task = asyncio.create_task(scheduler.run_forever(stop=stop))
+    try:
+        await asyncio.wait_for(stop.started.wait(), timeout=1)
+        await asyncio.wait_for(wake.started.wait(), timeout=1)
+        if signal_stop:
+            stop.set()  # Application shutdown signals stop, then cancels producers.
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert stop.waiter is not None and stop.waiter.done()
+        assert wake.waiter is not None and wake.waiter.done()
+    finally:
+        tasks = [item for item in (task, stop.waiter, wake.waiter) if item is not None]
+        for item in tasks:
+            item.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+@pytest.mark.asyncio
 async def test_scheduler_drains_ready_work_before_entering_idle_wait(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

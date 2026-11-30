@@ -254,15 +254,17 @@ class AutomationScheduler:
                 continue
             stop_task = asyncio.create_task(stop.wait())
             wake_task = asyncio.create_task(self._wake_event.wait())
-            done, pending = await asyncio.wait(
-                {stop_task, wake_task},
-                timeout=self._poll_interval_seconds,
-                return_when=asyncio.FIRST_COMPLETED,
-            )
-            for task in pending:
-                task.cancel()
-            if pending:
-                await asyncio.gather(*pending, return_exceptions=True)
+            try:
+                done, _ = await asyncio.wait(
+                    {stop_task, wake_task},
+                    timeout=self._poll_interval_seconds,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+            finally:
+                for task in (stop_task, wake_task):
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(stop_task, wake_task, return_exceptions=True)
             if stop_task in done and stop_task.result():
                 break
 
