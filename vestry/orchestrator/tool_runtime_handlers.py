@@ -348,23 +348,12 @@ def _tool_failure_outcome(
     if isinstance(exc, ToolPermissionPreparationError):
         return ToolOutcome.preparation_failed(tool_name=tool_name, error=exc)
     if isinstance(exc, ToolInputRepairError):
-        logger.info(
-            "tool_semantic_input_rejected",
-            tool_name=tool_name,
-            error_type=type(exc).__name__,
-        )
         return ToolOutcome.input_rejected(
             tool_name=tool_name,
             summary=exc.summary,
             details={"error_type": "tool_semantic_input", **exc.details},
         )
     if isinstance(exc, ToolOutputContractError):
-        logger.warning(
-            "tool_output_contract_validation_failed",
-            tool_name=tool_name,
-            error_stage=exc.stage,
-            cause_type=exc.cause_type,
-        )
         return ToolOutcome.output_rejected(
             tool_name=tool_name,
             stage=exc.stage,
@@ -378,15 +367,6 @@ def _tool_failure_outcome(
             exc.cause, arguments=arguments, path_prefix=exc.path_prefix
         )
         first_issue = issues[0]
-        logger.info(
-            "tool_contract_validation_failed",
-            tool_name=tool_name,
-            error_count=exc.cause.error_count(),
-            validation_path=first_issue["path"],
-            validation_keyword=first_issue["code"],
-            validation_issues=issues,
-            schema=exc.cause.title,
-        )
         return ToolOutcome.input_rejected(
             tool_name=tool_name,
             summary=(
@@ -404,13 +384,6 @@ def _tool_failure_outcome(
             },
         )
     if isinstance(exc, ValidationError):
-        issues = _validation_issues(exc, arguments=None)
-        logger.info(
-            "tool_handler_contract_validation_failed",
-            tool_name=tool_name,
-            error_count=exc.error_count(),
-            validation_issues=issues,
-        )
         return ToolOutcome.handler_failed(
             tool_name=tool_name,
             error_type=type(exc).__name__,
@@ -434,12 +407,6 @@ def _tool_failure_outcome(
             error_code=exc.error_code,
             execution_mode=execution_mode,
         )
-    logger.info(
-        "tool_handler_failed",
-        tool_name=tool_name,
-        error_type=type(exc).__name__,
-        error_message=str(exc)[:500],
-    )
     mission_conflict = financial_mission_conflict_outcome(
         tool_name=tool_name,
         exc=exc,

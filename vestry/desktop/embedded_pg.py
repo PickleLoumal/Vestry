@@ -13,6 +13,7 @@ before any project dependency is importable.
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -32,6 +33,8 @@ _HOMEBREW_PG_GLOBS = (
 
 class EmbeddedPostgresError(RuntimeError):
     """Raised when the embedded PostgreSQL instance cannot be provisioned."""
+
+    sqlstate: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -354,6 +357,8 @@ class EmbeddedPostgres:
                 database,
                 "-v",
                 "ON_ERROR_STOP=1",
+                "-v",
+                "VERBOSITY=verbose",
                 "-At",
                 "-c",
                 sql,
@@ -363,12 +368,22 @@ class EmbeddedPostgres:
             env=env,
         )
         if result.returncode != 0:
-            error = EmbeddedPostgresError(
-                f"psql failed ({sql}): {result.stderr.strip()}"
+            # Keep the native diagnostic line for local startup errors. psql may
+            # echo SQL, bound values or a partial result on the following lines.
+            lines = result.stderr.strip().splitlines()
+            reason = next(
+                (
+                    line
+                    for line in lines
+                    if line.startswith(("ERROR:", "FATAL:", "PANIC:"))
+                ),
+                lines[0] if lines else "No diagnostic from psql",
             )
-            error.sql = sql
-            error.stdout = result.stdout
-            error.stderr = result.stderr
+            error = EmbeddedPostgresError(
+                f"psql exited {result.returncode}: {reason[:512]}"
+            )
+            if match := re.match(r"(?:ERROR|FATAL|PANIC):\s+([A-Z0-9]{5}):", reason):
+                error.sqlstate = match[1]
             raise error
         return result.stdout.strip()
 

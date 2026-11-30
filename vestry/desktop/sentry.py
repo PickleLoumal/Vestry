@@ -1,18 +1,15 @@
-"""SDK enrichment preserves diagnostic content and the original exception graph."""
+"""Project SDK envelopes onto technical metadata before transmission."""
 
 from __future__ import annotations
 
-import hashlib
 import json
-import math
 import re
-import traceback
 from collections.abc import Mapping
-from contextlib import suppress
 from typing import Any
 from uuid import UUID
 
 import httpx
+import sentry_sdk
 
 
 def diagnostic_user(
@@ -52,62 +49,6 @@ _HTTP_CODES = {
     422: "invalid_request",
     429: "rate_limited",
 }
-
-
-_CREDENTIAL_FIELDS = {
-    "authorization",
-    "proxyauthorization",
-    "cookie",
-    "setcookie",
-    "apikey",
-    "accesstoken",
-    "refreshtoken",
-    "password",
-    "clientsecret",
-}
-
-
-def _credential_field(key: object) -> bool:
-    return str(key).lower().replace("-", "").replace("_", "") in _CREDENTIAL_FIELDS
-
-
-def diagnostic_value(value: Any, seen: set[int] | None = None) -> Any:
-    """Preserve diagnostic content while excluding structured credentials."""
-    if value is None or isinstance(value, (str, int, bool)):
-        return value
-    if isinstance(value, float):
-        return value if math.isfinite(value) else str(value)
-    if isinstance(value, BaseException):
-        return {
-            "type": type(value).__name__,
-            "message": str(value),
-            "traceback": "".join(traceback.format_exception(value)),
-        }
-    if isinstance(value, (Mapping, list, tuple, set, frozenset)):
-        if (
-            isinstance(value, (list, tuple))
-            and len(value) == 2
-            and isinstance(value[0], str)
-            and _credential_field(value[0])
-        ):
-            return [value[0], "[Filtered]"]
-        seen = seen if seen is not None else set()
-        if id(value) in seen:
-            return "[Circular]"
-        seen.add(id(value))
-        result = (
-            {
-                str(key): "[Filtered]"
-                if _credential_field(key)
-                else diagnostic_value(item, seen)
-                for key, item in value.items()
-            }
-            if isinstance(value, Mapping)
-            else [diagnostic_value(item, seen) for item in value]
-        )
-        seen.remove(id(value))
-        return result
-    return str(value)
 
 
 def exception_tree(exc: BaseException | None) -> list[tuple[str, BaseException]]:
@@ -157,11 +98,10 @@ def _diagnosis(exc: BaseException) -> dict[str, Any]:
         tb = tb.tb_next
     identity = {"provider": provider} if isinstance(provider, str) else {}
     model = getattr(exc, "model", None)
-    if isinstance(exc, httpx.HTTPStatusError) and model is None:
-        with suppress(httpx.RequestNotRead, ValueError):
-            request_body = json.loads(exc.request.content)
-            if isinstance(request_body, dict):
-                model = request_body.get("model")
+    if isinstance(exc, httpx.HTTPStatusError):
+        identity["provider_request_id"] = exc.response.headers.get(
+            "x-request-id"
+        ) or exc.response.headers.get("request-id")
     if isinstance(model, str):
         identity["model"] = model
     if type(status) is int and 100 <= status <= 599:
@@ -196,268 +136,300 @@ def _diagnosis(exc: BaseException) -> dict[str, Any]:
     return identity
 
 
-def diagnostic_message(event: Mapping[str, Any]) -> str:
-    name = str(event.get("event", "runtime.log"))
-    identity = [
-        f"{key}={event[key]}"
-        for key in ("tool_name", "action", "path", "stage", "error_code")
-        if event.get(key) is not None
-    ]
-    reason = event.get("error_message") or event.get("error") or event.get("summary")
-    exc_info = event.get("exc_info")
-    if isinstance(exc_info, tuple) and isinstance(exc_info[1], BaseException):
-        reason = exception_summary(exc_info[1])
-    if name == "tool_invocation_completed" and event.get("kind") not in {
-        "succeeded",
-        "blocked",
-        "deferred",
-        "cancelled",
-    }:
-        name = f"{event.get('tool_name', 'Tool')} failed"
-    return " | ".join([name, *([str(reason)] if reason else []), *identity])
+# Index only fields used for diagnosing or correlating a failure.
+_INDEXED = {
+    "stage",
+    "action",
+    "operation",
+    "method",
+    "error_code",
+    "cause_error_code",
+    "failure_type",
+    "http_status",
+    "db_sqlstate",
+    "status_code",
+    "failure_signature",
+    "failure_operation",
+    "business_source_sha",
+    "build_sha",
+    "log_event",
+    "provider",
+    "model",
+    "runtime",
+    "runtime_provider",
+    "runtime_model",
+    "tool_name",
+    "schema_version",
+    "request_id",
+    "provider_request_id",
+    "session_id",
+    "user_id",
+    "run_id",
+    "turn_id",
+    "job_id",
+    "call_id",
+    "automation_id",
+}
+
+# Keep measurements and source coordinates in non-indexed event context.
+_TECHNICAL = _INDEXED | {
+    "event",
+    "delta_count",
+    "done_count",
+    "response_bytes",
+    "attempt",
+    "attempts",
+    "retry_attempt",
+    "retryable",
+    "kind",
+    "response_id",
+    "record_id",
+    "record_kind",
+    "record_seq",
+    "record_ordinal",
+    "table",
+    "provider_turn",
+    "tool_ref",
+    "attempt_timeout_seconds",
+    "duration_ms",
+    "elapsed_ms",
+    "retry_after_ms",
+    "after_seq",
+    "last_seq",
+    "seq",
+    "through_sequence",
+    "trace_id",
+    "span_id",
+    "parent_span_id",
+    "op",
+    "status",
+    "origin",
+    "thread_id",
+    "gen_ai.operation.name",
+    "gen_ai.agent.name",
+    "gen_ai.conversation.id",
+    "gen_ai.request.model",
+    "gen_ai.response.id",
+    "gen_ai.response.model",
+    "gen_ai.tool.name",
+    "gen_ai.tool.call.id",
+    "gen_ai.provider.name",
+    "error.type",
+    "tool.outcome",
+    "tool.source",
+    "runtime.status",
+    "code.function.name",
+    "code.file.path",
+    "code.line.number",
+    "code.function",
+    "code.namespace",
+}
 
 
-def structure_sentry_breadcrumb(
-    breadcrumb: dict[str, Any], hint: dict[str, Any]
-) -> dict[str, Any]:
-    record = hint.get("log_record")
-    message = getattr(record, "msg", None)
-    if isinstance(message, dict):
-        breadcrumb["message"] = diagnostic_message(message)
-        breadcrumb["data"] = diagnostic_value(
-            {key: value for key, value in message.items() if key != "exc_info"}
+def _code_filename(value: Any) -> str | None:
+    if isinstance(value, str):
+        name = value.replace("\\", "/").rsplit("/", 1)[-1]
+        if re.fullmatch(r"[\w.-]+\.(?:py|pyx|pyc)", name, re.ASCII):
+            return name
+    return None
+
+
+def technical_fields(value: Any) -> dict[str, Any]:
+    if not isinstance(value, Mapping):
+        return {}
+    fields = {
+        key: item
+        for key, item in value.items()
+        if (
+            key in _TECHNICAL or (key.startswith("gen_ai.usage.") and type(item) is int)
         )
-    return breadcrumb
+        and (
+            type(item) in (int, float, bool)
+            or (
+                isinstance(item, str)
+                and re.fullmatch(r"[\w./:@<>-]{1,160}", item, re.ASCII)
+            )
+        )
+    }
+    if "code.file.path" in value:
+        fields.pop("code.file.path", None)
+        if name := _code_filename(value["code.file.path"]):
+            fields["code.file.path"] = name
+    return fields
 
 
-def enrich_sentry_event(
-    event: dict[str, Any], hint: dict[str, Any]
-) -> dict[str, Any] | None:
+def _pick(data, *keys):
+    return {key: data[key] for key in keys if key in data}
+
+
+def structure_sentry_breadcrumb(breadcrumb, hint):
+    message = getattr(hint.get("log_record"), "msg", None)
+    data = technical_fields(
+        message if isinstance(message, dict) else breadcrumb.get("data")
+    )
+    if (
+        not data.get("event")
+        and isinstance(message, str)
+        and re.fullmatch(r"[a-z][a-z0-9_.]{0,80}", message)
+    ):
+        data["event"] = message
+    if not data.get("event"):
+        return None
+    return {
+        **_pick(breadcrumb, "timestamp", "level"),
+        "category": "vestry",
+        "message": data["event"],
+        "data": data,
+    }
+
+
+def enrich_sentry_event(event, hint):
     from vestry.infrastructure.telemetry_consent import crash_reports_enabled
+    from vestry.orchestrator import runtime_context
 
     if not crash_reports_enabled():
         return None
-    contexts = event.setdefault("contexts", {})
-    tags = event.setdefault("tags", {})
-    exc_info = hint.get("exc_info")
-    chain = exception_tree(exc_info[1] if exc_info else None)
-    details = []
-    diagnosis: dict[str, Any] = {}
-    failure = None
-    failure_exception = None
-    for path, exc in chain:
-        if failure is None and getattr(exc, "vestry_failure", None) is not None:
-            failure = exc.vestry_failure
-            failure_exception = exc
-        for key, value in _diagnosis(exc).items():
-            diagnosis.setdefault(key, value)
-        detail: dict[str, Any] = {
-            "path": path,
-            "type": type(exc).__name__,
-            "message": str(exc),
-            "module": type(exc).__module__,
-            "attributes": diagnostic_value(
-                {
-                    key: value
-                    for key, value in vars(exc).items()
-                    if key != "vestry_failure"
-                }
-            ),
-            "traceback": "".join(traceback.format_exception(exc, chain=False)),
-            "suppress_context": exc.__suppress_context__,
-        }
-        if getattr(exc, "__notes__", None):
-            detail["notes"] = list(exc.__notes__)
-        request = getattr(exc, "_request", None)
-        if isinstance(exc, (httpx.HTTPStatusError, httpx.RequestError)) and request:
-            detail.update(
-                method=request.method,
-                url=str(request.url),
-                request_headers=dict(request.headers),
-            )
-            with suppress(httpx.RequestNotRead):
-                body = request.content.decode("utf-8", errors="replace")
-                try:
-                    detail["request_body"] = json.loads(body)
-                except ValueError:
-                    detail["request_body"] = body
-        if isinstance(exc, httpx.HTTPStatusError):
-            detail.update(
-                method=exc.request.method,
-                url=str(exc.request.url),
-                http_status=exc.response.status_code,
-                response_headers=dict(exc.response.headers),
-                provider_request_id=exc.response.headers.get("x-request-id")
-                or exc.response.headers.get("request-id"),
-                retry_after=exc.response.headers.get("retry-after"),
-            )
-            with suppress(httpx.ResponseNotRead):
-                try:
-                    detail["api_error"] = exc.response.json()
-                except ValueError:
-                    detail["api_error"] = exc.response.text
-        errors = getattr(exc, "errors", None)
-        if callable(errors):
-            detail["validation_issues"] = diagnostic_value(errors())
-        details.append(detail)
-    if details:
-        contexts["exception_details"] = {"exceptions": details}
-    log_record = hint.get("log_record")
-    log_message = getattr(log_record, "msg", None)
-    if isinstance(log_message, dict):
-        payload = {
-            key: value for key, value in log_message.items() if key != "exc_info"
-        }
-        contexts["log"] = diagnostic_value(payload)
-        event["logentry"] = {
-            "message": str(log_message.get("event", log_record.name)),
-            "formatted": diagnostic_message(log_message),
-        }
-        for key in (
-            "run_id",
-            "session_id",
-            "stage",
-            "path",
-            "user_id",
-            "request_id",
-            "tool_name",
-            "action",
-            "call_id",
-            "tool_ref",
-            "provider_turn",
-            "error_code",
-            "kind",
-            "provider",
-            "model",
-            "job_id",
-            "response_id",
-        ):
-            if isinstance(log_message.get(key), (str, int)):
-                tags[key] = log_message[key]
-        tags["log_event"] = str(log_message.get("event", log_record.name))
-        if log_message.get("event") == "tool_invocation_completed" and log_message.get(
-            "error_code"
-        ):
-            event["fingerprint"] = [
-                "{{ default }}",
-                str(log_message.get("tool_name")),
-                str(log_message["error_code"]),
-            ]
-    from vestry.orchestrator import runtime_context
-
-    run_context = {
-        "run_id": runtime_context.get_runtime_run_id(),
-        "session_id": runtime_context.get_runtime_session_id(),
-        "user_id": runtime_context.get_runtime_user_id(),
-        "provider": runtime_context.get_runtime_provider(),
-        "model": runtime_context.get_runtime_provider_model(),
-        "current_route": runtime_context.get_runtime_current_route(),
-        "automation_id": runtime_context.get_runtime_automation_id(),
+    hint.pop("attachments", None)
+    tags = technical_fields(event.get("tags"))
+    contexts = event.get("contexts") or {}
+    trace = contexts.get("trace") or {}
+    if event.get("type") == "transaction":
+        # A sampled run is kept in memory so a failing operation has its trace.
+        # Successful runs and repeated failures without an accepted sample expire here.
+        if not (trace.get("data") or {}).get("vestry.has_error_sample"):
+            return None
+    elif trace.get("trace_id"):
+        root = sentry_sdk.get_current_scope().transaction
+        if root is not None and root.trace_id == trace["trace_id"]:
+            root.set_data("vestry.has_error_sample", True)
+    clean = _pick(
+        event,
+        "event_id",
+        "timestamp",
+        "start_timestamp",
+        "type",
+        "level",
+        "release",
+        "environment",
+        "platform",
+        "sdk",
+        "dist",
+    )
+    clean["contexts"] = contexts_out = {
+        key: technical_fields(contexts[key])
+        for key in ("trace", "http_request", "operation")
+        if key in contexts
     }
-    if run_context["run_id"]:
-        contexts["run"] = {
-            key: value for key, value in run_context.items() if value is not None
+    log = getattr(hint.get("log_record"), "msg", None)
+    if isinstance(log, dict):
+        fields = technical_fields(log)
+        contexts_out["log"] = fields
+        tags.update(fields)
+        if fields.get("event"):
+            tags["log_event"] = fields["event"]
+    runtime = technical_fields(
+        {
+            "run_id": runtime_context.get_runtime_run_id(),
+            "session_id": runtime_context.get_runtime_session_id(),
+            "user_id": runtime_context.get_runtime_user_id(),
+            "provider": runtime_context.get_runtime_provider(),
+            "model": runtime_context.get_runtime_provider_model(),
+            "automation_id": runtime_context.get_runtime_automation_id(),
         }
-        for key, value in contexts["run"].items():
-            if key in {"provider", "model"}:
-                tags.setdefault("runtime_" + key, value)
+    )
+    if runtime.get("run_id"):
+        contexts_out["run"] = runtime
+        for key, value in runtime.items():
             tags.setdefault(key, value)
-    for key, value in diagnosis.items():
-        if key == "error_code":
-            tags.setdefault(key, value)
-            tags["cause_error_code"] = value
-        else:
-            tags[key] = value
-    if failure is not None:
-        from sentry_sdk.attachments import Attachment
-
-        reproduction = diagnostic_value(failure)
-        for key in ("request_id", "user_id", "session_id", "run_id"):
-            if reproduction["identity"].get(key) is None and tags.get(key) is not None:
-                reproduction["identity"][key] = tags[key]
-        # Stored record JSON is encoded once inside the diagnostic JSON. Apply
-        # the existing credential scrubber to that known storage field too.
-        inputs = reproduction["inputs"]
-        encoded_values = []
-        if "payload_json" in inputs:
-            encoded_values.append((inputs, "payload_json"))
-        encoded_values.extend((row, "payload") for row in inputs.get("rows", []))
-        redacted = reproduction["inputs"] != failure["inputs"]
-        for container, key in encoded_values:
-            raw_value = container.get(key)
-            if not isinstance(raw_value, str):
-                continue
-            try:
-                decoded = json.loads(raw_value)
-            except ValueError:
-                continue  # Preserve invalid JSON verbatim for decoder replay.
-            scrubbed = diagnostic_value(decoded)
-            if scrubbed != decoded:
-                container[key] = json.dumps(scrubbed, ensure_ascii=False)
-                redacted = True
-        reproduction.update(
-            version=1,
-            release=event.get("release"),
-            build_sha=tags.get("business_source_sha") or tags.get("build_sha"),
-            credentials_redacted=redacted,
-            expected_exception={
-                "type": type(failure_exception).__name__,
-                "message": str(failure_exception),
-            },
-        )
-        raw = json.dumps(reproduction, ensure_ascii=False).encode()
-        filename = "vestry-reproduction.json"
-        hint.setdefault("attachments", []).append(
-            Attachment(bytes=raw, filename=filename, content_type="application/json")
-        )
-        contexts["failure"] = {
-            "operation": failure["operation"],
-            **reproduction["identity"],
-            "reproduction": {
-                "filename": filename,
-                "bytes": len(raw),
-                "sha256": hashlib.sha256(raw).hexdigest(),
-                "credentials_redacted": redacted,
-            },
-        }
-        tags["failure_operation"] = failure["operation"]
-        for key, value in reproduction["identity"].items():
-            if isinstance(value, (str, int)):
+            if key in ("provider", "model"):
+                tags["runtime_" + key] = value
+    exc_info = hint.get("exc_info")
+    for _, exc in exception_tree(exc_info[1] if exc_info else None):
+        diagnosis = technical_fields(_diagnosis(exc))
+        if code := diagnosis.get("error_code"):
+            tags.setdefault("cause_error_code", code)
+        for key, value in diagnosis.items():
+            if key in ("provider", "model"):
+                tags[key] = value
+            else:
                 tags.setdefault(key, value)
-    actor = run_context["user_id"] or tags.get("user_id")
-    if actor:
-        identity = diagnostic_user(actor)
-        if identity is None or (event.get("user") or {}).get("id") != identity["id"]:
-            event["user"] = identity or {}
-    contexts = diagnostic_value(contexts)
-    event["contexts"] = contexts
-    for key in ("request", "extra", "breadcrumbs"):
-        if key in event:
-            event[key] = diagnostic_value(event[key])
-    # Attach the same context with structured credentials removed.
-    # Keep the complete diagnostic document as a native attachment when large.
-    if event.get("type") != "transaction" and (
-        details or isinstance(log_message, dict)
-    ):
-        from sentry_sdk.attachments import Attachment
-
-        raw = json.dumps(contexts, ensure_ascii=False).encode()
-        if len(raw) > 16384:
-            reference = {
-                "filename": "vestry-diagnostics.json",
-                "bytes": len(raw),
-                "sha256": hashlib.sha256(raw).hexdigest(),
-            }
-            hint.setdefault("attachments", []).append(
-                Attachment(
-                    bytes=raw,
-                    filename=reference["filename"],
-                    content_type="application/json",
-                )
+        if failure := getattr(exc, "vestry_failure", None):
+            fields = technical_fields(
+                {"operation": failure["operation"], **failure["identity"]}
             )
-            contexts["diagnostic_attachment"] = reference
-            if len(raw) > 512 * 1024:
-                for key in ("log", "exception_details"):
-                    if key in contexts:
-                        contexts[key] = {"attachment": reference["filename"]}
-    return event
+            contexts_out.setdefault("failure", fields)
+            if fields.get("operation"):
+                tags.setdefault("failure_operation", fields["operation"])
+            for key, value in fields.items():
+                tags.setdefault(key, value)
+    clean["tags"] = {key: value for key, value in tags.items() if key in _INDEXED}
+    user = event.get("user") or {}
+    actor = runtime.get("user_id") or tags.get("user_id")
+    if actor and user.get("id") != actor:
+        user = diagnostic_user(actor) or {}
+    clean["user"] = _pick(user, "id", "username", "name")
+    if request := event.get("request"):
+        clean["request"] = _pick(request, "method")
+    values = []
+    for error in (event.get("exception") or {}).get("values", []):
+        entry = _pick(error, "type", "module", "thread_id")
+        entry["value"] = (
+            tags.get("cause_error_code")
+            or tags.get("log_event")
+            or entry.get("type", "Application error")
+        )
+        if mechanism := error.get("mechanism"):
+            entry["mechanism"] = _pick(
+                mechanism,
+                "type",
+                "handled",
+                "exception_id",
+                "parent_id",
+                "is_exception_group",
+            )
+        if stack := error.get("stacktrace"):
+            frames = []
+            for frame in stack.get("frames", []):
+                location = _pick(
+                    frame, "module", "function", "lineno", "colno", "in_app"
+                )
+                if name := _code_filename(frame.get("filename")):
+                    location["filename"] = name
+                frames.append(location)
+            entry["stacktrace"] = {"frames": frames}
+        values.append(entry)
+    if values:
+        clean["exception"] = {"values": values}
+    elif event.get("type") != "transaction":
+        clean["message"] = (
+            tags.get("log_event") or tags.get("error_code") or "Application error"
+        )
+    crumbs = event.get("breadcrumbs") or {}
+    if isinstance(crumbs, dict):
+        clean["breadcrumbs"] = {
+            "values": [
+                safe
+                for crumb in crumbs.get("values", [])
+                if (safe := structure_sentry_breadcrumb(crumb, {}))
+            ]
+        }
+    if event.get("type") == "transaction":
+        clean["transaction"] = contexts_out.get("trace", {}).get("op", "runtime")
+        clean["spans"] = [
+            {
+                **_pick(
+                    span,
+                    "span_id",
+                    "parent_span_id",
+                    "trace_id",
+                    "op",
+                    "start_timestamp",
+                    "timestamp",
+                    "status",
+                    "origin",
+                ),
+                "data": technical_fields(span.get("data")),
+            }
+            for span in event.get("spans", [])
+        ]
+    return clean

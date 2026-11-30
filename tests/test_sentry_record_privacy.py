@@ -1,8 +1,6 @@
-"""Roundtrip real failure inputs through SDK attachments and offline replay."""
+"""Wire-level checks for failed record and transcript reads."""
 
 import json
-import subprocess
-import sys
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -10,7 +8,6 @@ from unittest.mock import AsyncMock
 import pytest
 import sentry_sdk
 
-from scripts.replay_sentry_failure import replay
 from tests.test_sentry_failure_contracts import envelopes, events
 from vestry.attribution.history import (
     read_persisted_attribution,
@@ -24,15 +21,13 @@ from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.runtime.chat_turn_control import ChatReplaySnapshot
 
 
-def reproduction(sent):
-    attachments = [
-        item
-        for envelope in sent
-        for item in envelope.items
-        if item.headers.get("filename") == "vestry-reproduction.json"
-    ]
-    assert len(attachments) == 1
-    return json.loads(attachments[0].get_bytes())
+def failure_metadata(sent):
+    assert all(item.type != "attachment" for env in sent for item in env.items)
+    (event,) = events(sent)
+    assert event["exception"]["values"][-1]["stacktrace"]["frames"]
+    assert "inputs" not in event["contexts"]["failure"]
+    assert "END_CANARY" not in json.dumps(event)
+    return event["contexts"]["failure"]
 
 
 @pytest.mark.asyncio
@@ -46,21 +41,17 @@ async def test_invalid_json_shape_does_not_break_failure_annotation(
         try:
             reader(["unexpected array"])
         except Exception as exc:
-            original = exc
             sentry_sdk.capture_exception(exc)
-    failure = reproduction(sent)
-    assert failure["inputs"]["payload"] == ["unexpected array"]
-    with pytest.raises(type(original)) as reproduced:
-        await replay(failure)
-    assert str(reproduced.value) == str(original)
+    assert failure_metadata(sent)["operation"].startswith("attribution.")
+    assert "unexpected array" not in json.dumps(events(sent))
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "operation", ["graph", "snapshot", "answer", "record", "frontier"]
 )
-async def test_original_failure_roundtrips_without_database(
-    monkeypatch, tmp_path, operation
+async def test_original_failure_preserves_location_without_record_contents(
+    monkeypatch, operation
 ):
     payload = {
         "schema_version": 999,
@@ -119,33 +110,13 @@ async def test_original_failure_roundtrips_without_database(
         else:
             pytest.fail("Expected corrupt stored input to fail")
     assert len(events(sent)) == 1
-    attachment = reproduction(sent)
-    assert attachment["expected_exception"] == {
-        "type": type(original).__name__,
-        "message": str(original),
-    }
-    with pytest.raises(type(original)) as reproduced:
-        await replay(attachment)
-    assert str(reproduced.value) == str(original)
-    if operation in {"graph", "snapshot", "answer", "record"}:
-        assert "END_CANARY" in json.dumps(attachment)
+    meta = failure_metadata(sent)
+    assert meta["operation"] == events(sent)[0]["tags"]["failure_operation"]
+    assert events(sent)[0]["exception"]["values"][-1]["type"] == type(original).__name__
     if operation == "answer":
-        assert attachment["identity"]["record_id"] == "row-17"
+        assert meta["record_id"] == "row-17"
     if operation == "record":
-        assert attachment["identity"]["record_ordinal"] == 17
-    assert events(sent)[0]["tags"]["failure_operation"] == attachment["operation"]
-    if operation == "frontier":
-        path = tmp_path / "vestry-reproduction.json"
-        path.write_text(json.dumps(attachment))
-        command = [sys.executable, "-m", "scripts.replay_sentry_failure", str(path)]
-        result = subprocess.run(command, capture_output=True, text=True)
-        assert result.returncode == 0, result.stderr
-        assert json.loads(result.stdout)["matched"] is True
-        attachment["inputs"]["frontier"]["counts"]["sources"] = 0
-        path.write_text(json.dumps(attachment))
-        result = subprocess.run(command, capture_output=True, text=True)
-        assert result.returncode == 1
-        assert "now succeeds" in result.stderr
+        assert meta["record_ordinal"] == 17
 
 
 @pytest.mark.asyncio
@@ -170,22 +141,16 @@ async def test_graph_failure_keeps_original_exception_and_adds_row_identity(
                 }
             )
         except Exception as exc:
-            original = exc
             sentry_sdk.capture_exception(exc)
-    failure = reproduction(sent)
-    assert failure["operation"] == "attribution.graph.read"
-    assert failure["identity"]["record_id"] == "row-42"
-    assert failure["identity"]["user_id"] == "user-1"
-    assert failure["identity"]["session_id"] == "old-session"
-    assert failure["inputs"]["payload"]["session_id"] == "wrong-session-in-payload"
-    assert len(events(sent)) == 1
-    with pytest.raises(type(original)) as reproduced:
-        await replay(failure)
-    assert str(reproduced.value) == str(original)
+    meta = failure_metadata(sent)
+    assert meta["operation"] == "attribution.graph.read"
+    assert meta["record_id"] == "row-42"
+    assert meta["session_id"] == "old-session"
+    assert "wrong-session-in-payload" not in json.dumps(events(sent))
 
 
 @pytest.mark.asyncio
-async def test_bootstrap_attachment_replays_exact_protocol_record(monkeypatch):
+async def test_bootstrap_reports_protocol_record_position(monkeypatch):
     import asyncio
 
     from vestry.presentation.routers.agents import _bootstrap_ws_send_loop
@@ -231,15 +196,11 @@ async def test_bootstrap_attachment_replays_exact_protocol_record(monkeypatch):
     event = events(sent)[0]
     assert event["tags"]["stage"] == "project_record"
     assert event["tags"]["request_id"] == "subscribe-1"
-    failure = reproduction(sent)
-    assert failure["identity"]["record_seq"] == 42
-    with pytest.raises(KeyError) as reproduced:
-        await replay(failure)
-    assert str(reproduced.value) == failure["expected_exception"]["message"]
+    assert failure_metadata(sent)["record_seq"] == 42
 
 
 @pytest.mark.asyncio
-async def test_credentials_in_stored_json_are_scrubbed_and_marked(monkeypatch):
+async def test_stored_json_never_enters_the_report(monkeypatch):
     frontier = {
         "storage_version": 1,
         "schema_version": 4,
@@ -264,6 +225,5 @@ async def test_credentials_in_stored_json_are_scrubbed_and_marked(monkeypatch):
             )
         except Exception as exc:
             sentry_sdk.capture_exception(exc)
-    failure = reproduction(sent)
-    assert failure["credentials_redacted"] is True
-    assert "SECRET_CANARY" not in failure["inputs"]["payload_json"]
+    assert failure_metadata(sent)["record_ordinal"] == 0
+    assert "SECRET_CANARY" not in json.dumps(events(sent))

@@ -627,22 +627,12 @@ async def test_runtime_tool_surfaces_financial_mission_conflict_for_refresh() ->
 
 
 @pytest.mark.asyncio
-async def test_runtime_tool_returns_safe_actionable_pydantic_validation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_runtime_tool_returns_safe_actionable_pydantic_validation() -> None:
     from pydantic import BaseModel, ValidationError
 
     from vestry.attribution.run import AttributionRun
-    from vestry.orchestrator import tool_runtime_handlers as runtime_handlers
     from vestry.orchestrator.tool_contract import ToolInputContractError
     from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
-
-    warnings: list[tuple[str, dict[str, object]]] = []
-    monkeypatch.setattr(
-        runtime_handlers.logger,
-        "info",
-        lambda event, **details: warnings.append((event, details)),
-    )
 
     class _Input(BaseModel):
         evidence_ref: str
@@ -684,27 +674,21 @@ async def test_runtime_tool_returns_safe_actionable_pydantic_validation(
     assert "ValidationError" not in str(output)
     assert "pydantic.dev" not in str(output)
 
-    internal_output = _public(
-        await handlers["internally_invalid_tool"](
-            {"query": "valid-input"},
-            call_id="call-internal-validation",
-        )
+    internal = await handlers["internally_invalid_tool"](
+        {"query": "valid-input"}, call_id="call-internal-validation"
     )
+    internal_output = _public(internal)
     assert internal_output["error_code"] == "tool_internal_contract_invalid"
     assert "input" not in str(internal_output)
-    internal_warning = next(
-        details
-        for event, details in warnings
-        if event == "tool_handler_contract_validation_failed"
+    assert isinstance(internal.diagnostic_exception, ValidationError)
+    (issue,) = internal.diagnostic_exception.errors(
+        include_input=False, include_url=False
     )
-    assert internal_warning["validation_issues"] == [
-        {
-            "path": "$.evidence_ref",
-            "code": "string_type",
-            "message": "Input should be a valid string",
-        }
-    ]
-    assert "input" not in internal_warning
+    assert issue == {
+        "loc": ("evidence_ref",),
+        "type": "string_type",
+        "msg": "Input should be a valid string",
+    }
 
 
 @pytest.mark.asyncio

@@ -64,18 +64,21 @@ def _init_sentry() -> None:
     dsn = os.environ.get("SENTRY_DSN", "").strip()
     if not dsn:
         return
-    import logging
-
     import sentry_sdk
+
+    # Packaged Uvicorn loads its factory in the launcher process. A spawned
+    # reload worker starts with its own client.
+    if sentry_sdk.is_initialized():
+        return
+
     from sentry_sdk.integrations.logging import LoggingIntegration
-    from sentry_sdk.scrubber import EventScrubber
 
     from vestry.infrastructure.sentry_event_policy import (
         ReportingHttpTransport,
         before_send,
     )
     from vestry.infrastructure.sentry_telemetry import (
-        authorize_sentry_log,
+        aggregate_sentry_metric,
         sample_runtime_trace,
     )
 
@@ -84,43 +87,51 @@ def _init_sentry() -> None:
         transport=ReportingHttpTransport,
         environment=os.environ.get("SENTRY_ENVIRONMENT", "beta"),
         release=os.environ.get("SENTRY_RELEASE") or None,
-        # Actionable degradations remain issues; retry attempts use info/spans.
-        integrations=[
-            LoggingIntegration(event_level=logging.WARNING, sentry_logs_level=None)
-        ],
+        # Warnings stay in breadcrumbs. The operation that ultimately fails logs ERROR.
+        integrations=[LoggingIntegration(sentry_logs_level=None)],
         sample_rate=1.0,
         auto_session_tracking=False,
-        enable_logs=True,
+        enable_logs=False,
         profiles_sample_rate=0,
         send_client_reports=True,
         send_default_pii=False,
-        event_scrubber=EventScrubber(denylist=[], pii_denylist=[]),
         traces_sampler=sample_runtime_trace,
         trace_propagation_targets=[],
         include_local_variables=False,
         attach_stacktrace=True,
-        max_request_body_size="always",
+        max_request_body_size="never",
         max_breadcrumbs=100,
         max_value_length=16384,
         before_send=before_send,
         before_breadcrumb=structure_sentry_breadcrumb,
         before_send_transaction=enrich_sentry_event,
-        before_send_log=authorize_sentry_log,
+        before_send_metric=aggregate_sentry_metric,
     )
 
 
 def _capture_exception(exc: BaseException, *, stage: str) -> None:
-    import sentry_sdk
+    marker = ""
+    try:
+        import sentry_sdk
+        from sentry_sdk.utils import event_from_exception
 
-    with sentry_sdk.push_scope() as scope:
-        scope.set_tag("stage", stage)
-        event_id = sentry_sdk.capture_exception(exc)
-        # A fatal startup exits before the normal background transport drains.
-        sentry_sdk.flush(timeout=5)
-        print(
-            f"VESTRY_DESKTOP_SENTRY stage={stage} event_id={event_id or 'none'}",
-            flush=True,
-        )
+        from vestry.infrastructure.sentry_event_policy import DeliveryReceipt
+
+        if sentry_sdk.is_initialized():
+            receipt = DeliveryReceipt()
+            event, hint = event_from_exception(
+                exc, client_options=sentry_sdk.get_client().options
+            )
+            hint["vestry_delivery_receipt"] = receipt
+            sentry_sdk.capture_event(event, hint=hint, tags={"stage": stage})
+            sentry_sdk.flush(timeout=5)
+            if receipt.confirmed():
+                marker = " sentry_reported=1"
+    except Exception:
+        # Electron owns the fallback whenever delivery cannot be verified.
+        pass
+    message = " ".join(str(exc).splitlines())
+    print(f"VESTRY_DESKTOP_FATAL stage={stage}{marker} error={message}", flush=True)
 
 
 def default_home() -> Path:
@@ -424,7 +435,6 @@ def _run(argv: list[str] | None, owners: ExitStack) -> int:
             runtime = postgres.ensure_running()
         except EmbeddedPostgresError as exc:
             _capture_exception(exc, stage="postgres")
-            print(f"VESTRY_DESKTOP_FATAL stage=postgres error={exc}", flush=True)
             return 1
         if admission.draining:
             return 0
@@ -505,7 +515,6 @@ def _run(argv: list[str] | None, owners: ExitStack) -> int:
             _announce_startup_stage("backup_checked", started_at=startup_started_at)
         except Exception as exc:
             _capture_exception(exc, stage="backup")
-            print(f"VESTRY_DESKTOP_FATAL stage=backup error={exc}", flush=True)
             return 1
 
     if admission.draining:
@@ -522,7 +531,6 @@ def _run(argv: list[str] | None, owners: ExitStack) -> int:
             )
     except Exception as exc:  # pragma: no cover - surfaced to Electron
         _capture_exception(exc, stage="migrations")
-        print(f"VESTRY_DESKTOP_FATAL stage=migrations error={exc}", flush=True)
         return 1
     _announce_startup_stage("migrations_complete", started_at=startup_started_at)
 

@@ -629,8 +629,6 @@ async def _send_ws_replay(
     except (asyncio.CancelledError, WebSocketDisconnect):
         raise
     except Exception as exc:
-        from dataclasses import asdict
-
         from vestry.infrastructure.failure_diagnostics import annotate_failure
 
         if stage == "project_record":
@@ -646,7 +644,6 @@ async def _send_ws_replay(
                     "user_id": actor,
                     "request_id": subscribe_request_id,
                 },
-                inputs={"record": asdict(record)},
             )
         logger.warning(
             "ws_session_bootstrap_failed",

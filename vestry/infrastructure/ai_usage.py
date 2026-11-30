@@ -274,38 +274,44 @@ def _capture_ai_usage_metrics(
             "input_type": input_type or "unspecified",
             "cost_source": cost_source or "unavailable",
         }
-        sentry_sdk.metrics.count(
-            "vestry.ai.request",
-            1,
-            attributes=attributes,
-        )
-        for name, value in (
-            ("vestry.ai.request.input_tokens", usage.input_tokens),
-            ("vestry.ai.request.cached_input_tokens", usage.cached_input_tokens),
-            ("vestry.ai.request.output_tokens", usage.output_tokens),
-            ("vestry.ai.request.reasoning_tokens", usage.reasoning_tokens),
-            ("vestry.ai.request.total_tokens", total_tokens),
-        ):
-            sentry_sdk.metrics.distribution(
-                name,
-                value,
-                unit="none",
+        # An aggregate gets its own propagation context. The runtime trace ID can
+        # be the run UUID, and active spans inherit the conversation identity.
+        with sentry_sdk.isolation_scope() as scope:
+            scope.clear()
+            scope.set_new_propagation_context()
+            sentry_sdk.get_current_scope().clear()
+            sentry_sdk.metrics.count(
+                "vestry.ai.request",
+                1,
                 attributes=attributes,
             )
-        if duration_ms is not None:
-            sentry_sdk.metrics.distribution(
-                "vestry.ai.request.duration",
-                max(0, duration_ms),
-                unit="millisecond",
-                attributes=attributes,
-            )
-        if cost_usd_ticks is not None:
-            sentry_sdk.metrics.distribution(
-                "vestry.ai.request.cost",
-                max(0, cost_usd_ticks) / USD_TICKS_PER_DOLLAR,
-                unit="dollar",
-                attributes=attributes,
-            )
+            for name, value in (
+                ("vestry.ai.request.input_tokens", usage.input_tokens),
+                ("vestry.ai.request.cached_input_tokens", usage.cached_input_tokens),
+                ("vestry.ai.request.output_tokens", usage.output_tokens),
+                ("vestry.ai.request.reasoning_tokens", usage.reasoning_tokens),
+                ("vestry.ai.request.total_tokens", total_tokens),
+            ):
+                sentry_sdk.metrics.distribution(
+                    name,
+                    value,
+                    unit="none",
+                    attributes=attributes,
+                )
+            if duration_ms is not None:
+                sentry_sdk.metrics.distribution(
+                    "vestry.ai.request.duration",
+                    max(0, duration_ms),
+                    unit="millisecond",
+                    attributes=attributes,
+                )
+            if cost_usd_ticks is not None:
+                sentry_sdk.metrics.distribution(
+                    "vestry.ai.request.cost",
+                    max(0, cost_usd_ticks) / USD_TICKS_PER_DOLLAR,
+                    unit="dollar",
+                    attributes=attributes,
+                )
     except Exception:
         # Telemetry must never affect durable usage accounting or provider responses.
         logger.debug(

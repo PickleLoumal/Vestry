@@ -8,7 +8,7 @@ from sentry_sdk.utils import event_from_exception
 
 from vestry.attribution.compiler import AttributionContractError
 from vestry.desktop.sentry import enrich_sentry_event
-from vestry.runtime.durable_intent import IntentContractSnapshot, stable_payload_sha256
+from vestry.runtime.durable_intent import IntentContractSnapshot
 from vestry.runtime.loop.execution import _contract_snapshot_from_resume
 
 
@@ -75,15 +75,9 @@ def test_contract_mismatch_rejects_resume_and_survives_sentry_enrichment(
         )
     event, hint = event_from_exception(caught.value)
     enriched = enrich_sentry_event(event, hint)
-    details = enriched["contexts"]["exception_details"]["exceptions"][0]
-    diagnostic = json.loads(details["notes"][0])["durable_intent_contract_mismatch"]
-    saved = getattr(contract, field)
-    if field == "active_user_request":
-        field += "_sha256"
-        saved, current = stable_payload_sha256(saved), stable_payload_sha256(current)
-    assert diagnostic == {field: {"saved": saved, "current": current}}
-    notes = json.dumps(details["notes"])
-    assert "PRIVATE_" not in notes
+    assert enriched["exception"]["values"][-1]["type"] == "AttributionContractError"
+    assert enriched["exception"]["values"][-1]["stacktrace"]["frames"]
+    assert "PRIVATE_" not in json.dumps(enriched)
     assert str(caught.value) == (
         "Durable intent contract no longer matches provider, model, tool "
         "snapshot, and active request"
