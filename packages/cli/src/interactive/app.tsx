@@ -1,4 +1,5 @@
 import { Box, Text, useApp, useInput } from 'ink'
+import type { components } from '@vestry/runtime-contracts/openapi'
 import TextInput from 'ink-text-input'
 import type React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -23,7 +24,7 @@ interface PendingBooking {
     date: string
     source_account_id: string
     destination_account_id: string | null
-    category_name?: string | null
+    category_id?: string | null
     tags: string[]
     notes: string | null
   }
@@ -347,16 +348,8 @@ export function VestryInkApp({ api, initialCommand }: VestryInkAppProps): React.
 
       try {
         const parsed = (await api.post('/transactions/parse', {
-          query: { ledger_id: ledgerId },
-          body: { text, ledger_id: ledgerId },
-        })) as {
-          type: string
-          amount: number
-          description: string
-          date: string
-          source_account_id?: string | null
-          category_name?: string | null
-        }
+          body: { text },
+        })) as components['schemas']['TransactionParseResponse']
 
         const parsedType = parsed.type || 'expense'
         let parsedAmount = Number(parsed.amount || 0)
@@ -369,34 +362,15 @@ export function VestryInkApp({ api, initialCommand }: VestryInkAppProps): React.
           return
         }
 
-        const accountOptions = (await api.get('/transactions/accounts/for-type', {
-          query: {
-            transaction_type: parsedType,
-            ledger_id: ledgerId,
-          },
-        })) as {
-          source_accounts?: Array<{
-            id: string
-            name?: string
-            currency_code?: string
-          }>
-          destination_accounts?: Array<{
-            id: string
-            name?: string
-            currency_code?: string
-          }>
-        }
-
-        const sourceCandidates = accountOptions.source_accounts ?? []
-        const destinationCandidates = accountOptions.destination_accounts ?? []
-
-        const sourceAccountId = parsed.source_account_id || sourceCandidates[0]?.id || null
+        const { accounts } = (await api.get('/transactions/accounts/all')) as
+          components['schemas']['AllAccountsResponse']
+        const sourceAccountId = parsed.source_account_id || accounts[0]?.id || null
         let destinationAccountId: string | null = null
 
         if (parsedType === 'transfer') {
           destinationAccountId =
-            destinationCandidates.find((item) => item.id !== sourceAccountId)?.id ??
-            destinationCandidates[0]?.id ??
+            parsed.destination_account_id ??
+            accounts.find((item) => item.id !== sourceAccountId)?.id ??
             null
         }
 
@@ -407,7 +381,7 @@ export function VestryInkApp({ api, initialCommand }: VestryInkAppProps): React.
           return
         }
 
-        const sourceMeta = sourceCandidates.find((item) => item.id === sourceAccountId)
+        const sourceMeta = accounts.find((item) => item.id === sourceAccountId)
         const sourceName = sourceMeta?.name ?? sourceAccountId
         const sourceCurrency = sourceMeta?.currency_code ?? ledgerCurrency
 
@@ -418,7 +392,7 @@ export function VestryInkApp({ api, initialCommand }: VestryInkAppProps): React.
           date: parsed.date || dateKeyInTimezone(new Date(), profileTimezone),
           source_account_id: sourceAccountId,
           destination_account_id: destinationAccountId,
-          category_name: parsed.category_name || null,
+          category_id: parsed.category_id || null,
           tags: [],
           notes: null,
         }
@@ -435,7 +409,7 @@ export function VestryInkApp({ api, initialCommand }: VestryInkAppProps): React.
         appendLine(theme.muted(`  Amount: ${sourceCurrency} ${payload.amount.toFixed(2)}`))
         appendLine(theme.muted(`  Description: ${payload.description}`))
         appendLine(theme.muted(`  Account: ${sourceName}`))
-        appendLine(theme.muted(`  Category: ${payload.category_name ?? '-'}`))
+        appendLine(theme.muted(`  Category: ${parsed.category_name ?? '-'}`))
         appendLine(theme.muted(`  Date: ${payload.date}`))
         appendLine(theme.primary('Confirm booking? (y/n)'))
       } catch (error) {
@@ -466,10 +440,7 @@ export function VestryInkApp({ api, initialCommand }: VestryInkAppProps): React.
 
       setBusy(true)
       try {
-        await api.post('/transactions', {
-          query: { ledger_id: ledgerId },
-          body: pending.payload,
-        })
+        await api.post('/transactions', { body: pending.payload })
         appendLine(
           `${theme.success('✓ booked')}` +
             ` ${pending.payload.description} ${pending.currency} ${pending.payload.amount.toFixed(2)}`
@@ -481,7 +452,7 @@ export function VestryInkApp({ api, initialCommand }: VestryInkAppProps): React.
         setBusy(false)
       }
     },
-    [api, appendLine, ledgerId, pendingBooking]
+    [api, appendLine, pendingBooking]
   )
 
   const runCommand = useCallback(
