@@ -51,25 +51,70 @@ def test_structured_scalar_and_period_total_retain_complete_model_identities():
 
 
 @pytest.mark.parametrize(
-    "query",
+    "query,dimension",
     [
-        "本月预算16000",
-        "房租只付1500块",
-        "本月支出有10笔",
-        "预算分成3类",
-        "收入增长15",
+        ("本月预算16000", "scalar"),
+        ("房租只付1500块", "scalar"),
+        ("本月支出有10笔", "count"),
+        ("预算分成3类", "scalar"),
+        ("收入增长15", "scalar"),
     ],
 )
-def test_context_does_not_assign_a_currency_to_untyped_text(query):
+def test_context_does_not_assign_a_currency_to_untyped_text(query, dimension):
     (draft,) = user_quantity_evidence(
         query,
         reporting_currency="HKD",
         reporting_ledger_id="ledger-1",
     )
-    assert draft.quantity.dimension == "scalar"
+    assert draft.quantity.dimension == dimension
     assert draft.quantity.currency is None
     assert "unit_inference_source" not in draft.metadata
     assert "scope_payload" not in draft.metadata
+
+
+@pytest.mark.parametrize(
+    "text,dimension,unit",
+    [
+        ("提高3个百分点", "percentage", "percentage_point"),
+        ("3 pp", "percentage", "percentage_point"),
+        ("共3笔", "count", "count"),
+        ("3 items", "count", "count"),
+        ("3倍", "ratio", "ratio"),
+        ("3 times", "ratio", "ratio"),
+        ("3 quarter", "duration", "quarter"),
+        ("3 quarters", "duration", "quarter"),
+    ],
+)
+def test_explicit_user_units_survive_source_capture_and_model_projection(
+    text, dimension, unit
+):
+    from decimal import Decimal
+
+    from vestry.attribution.references import model_evidence_cell
+    from vestry.attribution.source_locator import resolve_source_locator
+    from vestry.runtime.loop.source_evidence import current_turn_evidence_sources
+
+    (source,) = current_turn_evidence_sources(
+        query=text,
+        reporting_currency="HKD",
+        ledger_id="ledger-1",
+        automation_trigger_evidence=(),
+    )
+    (draft,) = source.drafts
+    assert draft.quantity.decimal_value == Decimal("3")
+    assert draft.quantity.dimension == dimension
+    assert draft.quantity.canonical_unit == unit
+    assert draft.quantity.currency is None
+    assert "scope_payload" not in draft.metadata
+    assert resolve_source_locator(source.content.payload, draft.locator)[0] == (
+        draft.metadata["source_quote"]
+    )
+    start = draft.metadata["source_start_byte"]
+    end = draft.metadata["source_end_byte"]
+    assert text.encode()[start:end].decode() == draft.metadata["source_quote"]
+    cell = model_evidence_cell("v1", draft.model_dump(mode="json"))
+    assert cell["dimension"] == dimension
+    assert cell["unit"] == unit
 
 
 def test_equal_user_amounts_keep_independent_source_spans() -> None:

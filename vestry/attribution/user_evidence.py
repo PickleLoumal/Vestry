@@ -21,7 +21,8 @@ from vestry.attribution.scope import (
 )
 from vestry.ledger.currencies import is_supported_currency
 
-_DURATION_UNITS = frozenset({"day", "week", "month", "year"})
+_DURATION_UNITS = frozenset({"day", "week", "month", "quarter", "year"})
+_PERCENT_UNITS = frozenset({"percent", "percentage_point"})
 
 
 def text_quantity_evidence(
@@ -224,16 +225,22 @@ def _canonical_user_quantity(
             canonical_unit=unit,
             currency=unit,
         )
-    if unit == "percent":
+    if unit in _PERCENT_UNITS:
         return CanonicalQuantity(
             decimal_value=value,
             dimension="percentage",
-            canonical_unit="percent",
+            canonical_unit=unit,
         )
     if unit in _DURATION_UNITS:
         return CanonicalQuantity(
             decimal_value=value,
             dimension="duration",
+            canonical_unit=unit,
+        )
+    if unit in {"count", "ratio"}:
+        return CanonicalQuantity(
+            decimal_value=value,
+            dimension=unit,
             canonical_unit=unit,
         )
     return CanonicalQuantity(
@@ -246,7 +253,7 @@ def _canonical_user_quantity(
 def _user_quantity_label(unit: str | None) -> str:
     if _is_currency_unit(unit):
         return "User-provided amount"
-    if unit == "percent":
+    if unit in _PERCENT_UNITS:
         return "User-provided percentage"
     if unit in _DURATION_UNITS:
         return "User-provided duration"
@@ -256,7 +263,7 @@ def _user_quantity_label(unit: str | None) -> str:
 def _document_quantity_label(unit: str | None, *, source_title: str) -> str:
     if _is_currency_unit(unit):
         kind = "amount"
-    elif unit == "percent":
+    elif unit in _PERCENT_UNITS:
         kind = "percentage"
     elif unit in _DURATION_UNITS:
         kind = "duration"
