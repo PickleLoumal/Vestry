@@ -57,8 +57,7 @@ function WelcomePresentation({
             <p className="siri-welcome__privacy-note vestry-type-normal">
               Your ledger is stored on this Mac. When you use AI or other
               connected features, only the context needed for your request is sent to the relevant
-              service providers. Product analytics and crash diagnostics are selected by default in the privacy notice; you can
-              change these choices in Settings. Vestry does not sell your personal data or use it
+              service providers. You can enable product analytics or crash diagnostics in Settings. Vestry does not sell your personal data or use it
               for targeted advertising.{' '}
               <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer">
                 About Vestry &amp; Privacy…
