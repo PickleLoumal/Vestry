@@ -3,6 +3,7 @@ import SwiftData
 import SwiftUI
 
 enum AppTab: Hashable {
+    case chat
     case ledger
     case accounts
     case budgets
@@ -20,6 +21,9 @@ struct RootTabView: View {
 
     var body: some View {
         TabView(selection: $selection) {
+            Tab("聊天", systemImage: "bubble", value: .chat) {
+                MobileChatView()
+            }
             Tab("流水", systemImage: "list.bullet.rectangle.portrait", value: .ledger) {
                 LedgerView()
             }
