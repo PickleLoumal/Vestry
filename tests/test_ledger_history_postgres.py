@@ -360,6 +360,59 @@ async def test_first_backfill_preserves_new_accounts_precise_observation(card_ca
         assert observed.as_of == date(2026, 9, 20)
 
 
+@pytest.mark.parametrize(
+    "movement_day", ["2026-09-01", "2026-09-06", "2026-09-20", "2026-09-21"]
+)
+@pytest.mark.parametrize("movement_first", [False, True])
+async def test_mixed_backfill_batch_preserves_ordinary_movement(
+    card_case, movement_day, movement_first
+):
+    c = card_case
+    async with session_scope() as session:
+        cash = await session.get(AccountModel, UUID(c["cash"]))
+        cash.opening_balance_recorded_at = datetime(2026, 9, 20, tzinfo=UTC)
+    rows = [
+        {
+            "type": "expense",
+            "amount": "100",
+            "currency": "HKD",
+            "source_account_id": c["cash"],
+            "date": "2026-09-05",
+            "description": "Receipt already included in the observed balance",
+            "sources": [{"provider": "fixture", "external_id": str(uuid4())}],
+            "balance_effect": "backfill",
+        },
+        {
+            "type": "expense",
+            "amount": "25",
+            "currency": "HKD",
+            "source_account_id": c["cash"],
+            "date": movement_day,
+            "description": "New movement not included in the observed balance",
+            "sources": [{"provider": "fixture", "external_id": str(uuid4())}],
+            "balance_effect": "movement",
+        },
+    ]
+    if movement_first:
+        rows.reverse()
+    for _ in range(2):
+        async with session_scope() as session:
+            result = await c["transactions"].create_many(
+                rows, session=session, ledger_id=c["ledger"]
+            )
+            assert len(result.rows) == 2
+        assert (await balances(c))[UUID(c["cash"])] == Decimal("4975")
+    async with session_scope() as session:
+        observed = await session.scalar(
+            select(AccountBalanceObservationModel).where(
+                AccountBalanceObservationModel.account_id == UUID(c["cash"]),
+                AccountBalanceObservationModel.source == "historical_import",
+            )
+        )
+        assert observed.balance == Decimal("5000")
+        assert len(observed.details["transaction_ids"]) == 1
+
+
 async def test_rest_preview_proposal_and_existing_approval_share_one_writer(
     card_case, tmp_path, monkeypatch
 ):

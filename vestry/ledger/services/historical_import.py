@@ -8,7 +8,7 @@ from datetime import timedelta
 from decimal import Decimal
 from uuid import uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 
 from vestry.ledger.models import (
     AccountBalanceObservationModel,
@@ -97,7 +97,9 @@ async def capture_backfill_basis(session, ledger_id, normalized, *, accounts):
     return basis
 
 
-async def apply_backfill_basis(session, ledger_id, basis, transaction_ids):
+async def apply_backfill_basis(
+    session, ledger_id, basis, transaction_ids, *, movement_transaction_ids
+):
     if not basis:
         return
     rows = (
@@ -105,7 +107,20 @@ async def apply_backfill_basis(session, ledger_id, basis, transaction_ids):
             select(
                 PostingModel.account_id,
                 func.min(JournalEntryModel.occurred_at),
-                func.sum(PostingModel.amount_signed),
+                # New ordinary movements must change the observed balance, not
+                # be absorbed into the opening adjustment alongside backfill.
+                # Keep their dates in min() so earlier movements remain covered.
+                func.sum(
+                    case(
+                        (
+                            JournalEntryModel.transaction_id.in_(
+                                movement_transaction_ids
+                            ),
+                            0,
+                        ),
+                        else_=PostingModel.amount_signed,
+                    )
+                ),
             )
             .join(
                 JournalEntryModel, PostingModel.journal_entry_id == JournalEntryModel.id

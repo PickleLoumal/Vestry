@@ -510,6 +510,11 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                     for aggregate, payload, _, _sources in pending
                     if payload.get("balance_effect") == "backfill"
                 ],
+                movement_transaction_ids=[
+                    aggregate.id
+                    for aggregate, payload, _, _sources in pending
+                    if payload.get("balance_effect") != "backfill"
+                ],
             )
         rows = list(
             await session.scalars(
