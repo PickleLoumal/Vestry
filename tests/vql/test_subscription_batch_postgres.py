@@ -194,9 +194,7 @@ async def test_subscription_editor_example_reads_one_contract_through_sdk(
     finally:
         await bridge.close()
 
-    tables = scope["result"]["items"]
-    assert tables.keys() == {"selected"}
-    table = tables["selected"]
+    table = scope["table"]
     assert table["row_count"].value == 1
     (row,) = table["rows"]
     assert row["id"].value == selected_id

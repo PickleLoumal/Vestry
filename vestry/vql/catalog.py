@@ -160,9 +160,12 @@ class Relation(ResultShape):
         return schema
 
     def describe(self):
+        from vestry.vql.contracts import Selection
+
         return {
             "domain": self.domain,
             "view": self.view,
+            "selection": schema_resource(parameter_schema(Selection), "selection"),
             "effect": self.effect,
             **(
                 {"effect_when_present": self.effect_when_present}

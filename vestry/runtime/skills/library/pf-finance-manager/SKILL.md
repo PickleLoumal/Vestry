@@ -2,7 +2,7 @@
 name: pf-finance-manager
 display_name: Finance manager
 domain: personal_finance
-version: "23"
+version: "24"
 priority: 80
 description: "Analyze personal spending, budget variance, cash-flow reconciliation and payment coverage from canonical ledger facts."
 when_to_use: "Cash flow, budgets, bills and transaction imports."
@@ -77,6 +77,11 @@ State the missing calendar, payment allocation or accessible-funds fact and the
 next action it changes. A conclusion of coverage needs both payment and cash scope.
 
 ## Reconciliation
+
+For payment notices, exhaust the relevant message pages in the requested date window.
+Compare each notice with all posted candidates for its business date, amount, currency
+and account. Preserve distinct same-amount payments. If several candidates fit,
+use a source identifier or other distinguishing evidence before assigning a match.
 
 Keep principal, interest and fees separate. A fee-to-principal ratio for an entire
 plan measures its total fee burden. Annualized rates require the dated cash-flow

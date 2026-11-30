@@ -1,5 +1,6 @@
 """The production transaction relation never loads a paginated financial DTO."""
 
+import asyncio
 import json
 import os
 import time
@@ -522,6 +523,107 @@ async def test_limited_aliases_keep_distinct_predicates_before_sampling(
     assert len(data["first"]["rows"]) == 1
     assert data["fourth"]["rows"] == [{"description": "Source row 3"}]
     replay(result)
+
+
+async def test_notice_lookup_returns_every_in_window_candidate(card_case, monkeypatch):
+    from tests.support.vql_publication import NativeRuntime
+    from vestry.analysis_runtime.ledger_bridge import LedgerExecutionBridge
+    from vestry.vql.sdk import ledger_client
+
+    case = card_case
+    await write(
+        case,
+        [
+            *(payload(case, i, date="2026-09-22") for i in range(101)),
+            payload(
+                case, 101, date="2026-09-22", amount="100", description="Octopus A"
+            ),
+            payload(
+                case, 102, date="2026-09-23", amount="100", description="Octopus B"
+            ),
+            payload(case, 103, date="2026-09-21", amount="100"),
+            payload(case, 104, date="2026-09-24", amount="100"),
+            payload(
+                case,
+                105,
+                date="2026-09-22",
+                amount="100",
+                source_account_id=case["card"],
+            ),
+        ],
+    )
+    engine = build_domain_engine(case["transactions"]._market_data_provider)
+    runtime = NativeRuntime(engine)
+    bridge = LedgerExecutionBridge(domain_query=runtime.query)
+    monkeypatch.setenv("VESTRY_LEDGER_SOCKET", await bridge.start())
+    async def matches(amount):
+        return await asyncio.to_thread(
+            ledger_client.read,
+            "transaction",
+            where=[
+                {"field": "transaction_date", "op": "gte", "value": "2026-09-22"},
+                {"field": "transaction_date", "op": "lte", "value": "2026-09-23"},
+                {"field": "source_account_id", "value": case["cash"]},
+                {"field": "currency", "value": "HKD"},
+                {"field": "amount", "value": amount},
+            ],
+            columns=["transaction_id", "description"],
+        )
+
+    try:
+        table = await matches("100")
+        assert table["row_count"].value == 2
+        assert {row["description"].value for row in table["rows"]} == {
+            "Octopus A",
+            "Octopus B",
+        }
+        assert len({row["transaction_id"].value for row in table["rows"]}) == 2
+        frequent = await matches("1.23")
+        assert frequent["row_count"].value == len(frequent["rows"]) == 101
+        absent = await matches("99.99")
+        assert absent["row_count"].value == 0
+        assert absent["scope"]["operators"][0]["where"][-1]["value"] == "99.99"
+        requested = [{"field": "amount", "op": "eq", "value": "100"}]
+        preview = await asyncio.to_thread(
+            ledger_client.read,
+            "transaction",
+            where=requested,
+            columns=["transaction_id"],
+            limit=1,
+        )
+        (selection,) = preview["scope"]["operators"]
+        assert preview["row_count"].value == selection["limit"] == 1
+        assert selection["where"] == [{**requested[0], "negate": False}]
+        totals = await asyncio.to_thread(
+            ledger_client.read,
+            "transaction",
+            where=[
+                {"field": "transaction_date", "op": "gte", "value": "2026-09-22"},
+                {"field": "transaction_date", "op": "lt", "value": "2026-09-24"},
+            ],
+            group_by=["currency", "source_account_id"],
+            aggregates=[{"name": "spent", "op": "sum", "field": "amount"}],
+        )
+        assert {
+            (row["source_account_id"].value, row["currency"].value): row["spent"].value
+            for row in totals["rows"]
+        } == {
+            (case["cash"], "HKD"): Decimal("324.23"),
+            (case["card"], "HKD"): Decimal("100"),
+        }
+        bundle = runtime.bundles[-1]
+        amount_path = bundle["items"]["selected"]["rows"][0]["cells"]["spent"]
+        amount = next(
+            o for o in observation_records(bundle) if o["locator"] == amount_path
+        )
+        dates = amount["metadata"]["scope_payload"]["selection"]["where"]
+        assert [(p["op"], p["value"]) for p in dates] == [
+            ("gte", "2026-09-22"),
+            ("lt", "2026-09-24"),
+        ]
+        replay(bundle)
+    finally:
+        await bridge.close()
 
 
 async def test_income_history_filters_before_applying_the_row_limit(card_case):

@@ -430,7 +430,7 @@ class DomainQueryEngine:
         }
 
     def _aggregate(
-        self, view, source, observations, output, groups, schema, type_sources
+        self, view, source, observations, output, groups, schema, type_sources, *, where
     ):
         calculation_id = output.setdefault("calculation_id", uuid4().hex)
         derived = output.setdefault("derived", {})
@@ -447,7 +447,7 @@ class DomainQueryEngine:
                     {
                         **source["scope"],
                         "selection": {
-                            "where": [p.model_dump(mode="json") for p in view.where],
+                            "where": where,
                             "group_by": view.group_by,
                             "group_values": key,
                             "member_keys": member_keys,

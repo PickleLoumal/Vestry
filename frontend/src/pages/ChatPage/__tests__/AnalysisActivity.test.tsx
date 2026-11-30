@@ -80,3 +80,31 @@ it('keeps concrete recipe titles and does not read ledger rows while collapsed',
   await waitFor(() => expect(screen.getByText('26.21%')).toBeVisible())
   expect(ledgerReads).toBe(1)
 })
+
+it('shows the ledger cause and preserves Python stderr for inspection', async () => {
+  const user = userEvent.setup()
+  const message = 'Invalid VQL plan: A Query belongs inside Program.queries[].'
+  const stderr = 'Traceback (most recent call last):\nledger_client.VQLError: ' + message
+  render(<AnalysisActivity isActive={false} details={{
+    status: 'error', arguments: { cmd: 'python review.py' },
+    output: { status: 'failed', ledger_errors: [{ message }], stderr: { text: stderr } },
+  }} />)
+  await user.click(screen.getByRole('button'))
+  await waitFor(() => expect(screen.getByText(message)).toBeVisible())
+  const raw = screen.getByText(/Traceback/)
+  expect(raw).not.toBeVisible()
+  await user.click(screen.getByText('Command stderr'))
+  expect(raw).toBeVisible()
+})
+
+it('keeps a later Python failure visible after a handled ledger error', async () => {
+  const user = userEvent.setup()
+  render(<AnalysisActivity isActive={false} details={{
+    status: 'error', arguments: { cmd: 'python review.py' },
+    output: { status: 'failed', ledger_errors: [{ message: 'Invalid VQL plan' }],
+      stderr: { text: 'TypeError: wrong number of arguments' } },
+  }} />)
+  await user.click(screen.getByRole('button'))
+  await waitFor(() => expect(screen.getByText(/TypeError: wrong number of arguments/)).toBeVisible())
+  expect(screen.queryByText('Command stderr')).toBeNull()
+})

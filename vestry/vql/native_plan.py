@@ -1260,6 +1260,7 @@ class NativePlan:
                     ],
                 )
             else:
+                logical = prepared.plan.logical_views[name]
                 source = items[operation.source]
                 source_coordinates = coordinates[operation.source]
                 if operation.derive:
@@ -1311,26 +1312,18 @@ class NativePlan:
                         raw["__row"]: bound
                         for raw, bound in zip(derived, source["rows"], strict=True)
                     }
+                selection_scope = logical.model_dump(
+                    mode="json",
+                    include={"derive", "where", "order_by", "limit"},
+                    serialize_as_any=True,
+                )
                 item = {
                     **source,
                     "result_id": uuid4().hex,
                     "scope": {
                         **source["scope"],
                         "operators": [
-                            *source["scope"].get("operators", []),
-                            {
-                                "derive": [
-                                    d.model_dump(mode="json") for d in operation.derive
-                                ],
-                                "where": [
-                                    p.model_dump(mode="json") for p in operation.where
-                                ],
-                                "order_by": [
-                                    p.model_dump(mode="json")
-                                    for p in operation.order_by
-                                ],
-                                "limit": operation.limit,
-                            },
+                            *source["scope"].get("operators", []), selection_scope
                         ],
                     },
                 }
@@ -1391,6 +1384,7 @@ class NativePlan:
                         groups,
                         node.evidence_schema,
                         node.type_sources,
+                        where=selection_scope["where"],
                     )
                 else:
                     item["rows"] = [source_coordinates[row["__row"]] for row in records]
@@ -1399,16 +1393,9 @@ class NativePlan:
                         **item["scope"],
                         "operators": [
                             *item["scope"]["operators"],
-                            {
-                                "having": [
-                                    p.model_dump(mode="json") for p in operation.having
-                                ],
-                                "order_by": [
-                                    p.model_dump(mode="json")
-                                    for p in operation.order_by
-                                ],
-                                "limit": operation.limit,
-                            },
+                            logical.model_dump(
+                                mode="json", include={"having", "order_by", "limit"}
+                            ),
                         ],
                     }
                 if operation.columns is not None:

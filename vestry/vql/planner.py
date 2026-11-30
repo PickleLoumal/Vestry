@@ -68,6 +68,7 @@ class Read:
 class Plan:
     reads: tuple[Read, ...]
     operators: tuple[Join | View | Metric | SetUnion | Analytic, ...]
+    logical_views: dict[str, View]
     schemas: dict
     outputs: tuple[str, ...]
     detail_exports: tuple[tuple[str, Read], ...]
@@ -742,6 +743,10 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                 pending.append(source)
     reads = {read.query.name: read for read in reads if read.query.name in required}
     operators = [operator for operator in operators if operator.name in required]
+    # Retain the logical selection for evidence before rewriting SQL operators.
+    logical_views = {
+        name: nodes[name] for name in required if isinstance(nodes[name], View)
+    }
     consumers = {name: [] for name in required}
     for name in required:
         for source in dependencies[name]:
@@ -985,6 +990,7 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
     return Plan(
         tuple(reads.values()),
         tuple(operators),
+        logical_views,
         {
             name: filtered_columns(schema, reads[name].where)
             if name in reads

@@ -4,18 +4,16 @@ For a known ID, bind `subscription_id` and `as_of`
 in this lookup. It includes paused plans:
 
 ```python
-from ledger_client import query
+from ledger_client import read
 
-result = query({
-    "queries": [{"name": "plans", "domain": "subscription", "view": "default",
-                 "parameters": {"as_of": as_of, "active_only": False}}],
-    "views": [{"name": "selected", "source": "plans",
-               "where": [{"field": "id", "op": "eq", "value": subscription_id}],
-               "columns": ["id", "name", "amount", "currency", "frequency",
-                           "schedule.timezone", "schedule.subscription_date"]}],
-    "outputs": ["selected"],
-})
-for row in result["items"]["selected"]["rows"]:
+table = read(
+    "subscription",
+    parameters={"as_of": as_of, "active_only": False},
+    where=[{"field": "id", "value": subscription_id}],
+    columns=["id", "name", "amount", "currency", "frequency",
+             "schedule.timezone", "schedule.subscription_date"],
+)
+for row in table["rows"]:
     print(row)
 ```
 

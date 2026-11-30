@@ -1,6 +1,6 @@
 """Native Python client for the execution-owned ledger connection.
 
-Use ``query`` to read ledger data and ``describe`` to inspect available operations.
+Use ``read`` for one relation, ``query`` for a graph and ``describe`` for discovery.
 Select one contract with ``describe("transaction", "default")`` or
 ``describe("subscription", action="change")``.
 The host captures committed results; callers never construct evidence bindings.
@@ -107,11 +107,10 @@ def describe(
     """Return metadata as plain nested dictionaries without executing a query.
 
     Use describe('transaction', 'default')['relations']['transaction.default']
-    for the selected read contract.
-    TypedDict results use dictionary keys; catalog['relations'], not catalog.relations.
+    for its parameters, columns and selection (the JSON Schema for read() operators).
     With no view or action, entries contain names and meanings. Selecting a
     view or action adds its executable parameters and result contract.
-    Relations describe query(). Commands with execution='proposal' are submitted
+    Relations describe reads. Commands with execution='proposal' are submitted
     through the vql_propose tool; execution='direct_write' describes write().
     Use documented queries directly. For unfamiliar operations, select a known
     domain/view to inspect its parameters and columns, or list names to discover it.
@@ -147,44 +146,34 @@ def query(program: Program) -> RuntimeResult:
     return _decode_result(_request({"operation": "vql", "program": program}))
 
 
-def sample(
+def read(
     domain: str,
     *,
-    limit: int,
     view: str = "default",
     parameters: dict | None = None,
-    columns: list[str] | None = None,
-    where: list[Predicate | PredicateGroup] | None = None,
-    order_by: list[Order] | None = None,
+    all_rows: bool = False,
+    **selection,
 ) -> RuntimeTable:
-    """Read up to limit rows using the native VQL planner and evidence pipeline.
+    """Read one relation with the selection keywords from describe(domain, view).
 
-    The returned table has columns, rows and row_count (the sample size).
-    Filter and sort by columns of the selected relation before applying the limit.
+    Omit limit for all matching rows, set limit for a preview, or explicitly
+    request all_rows=True to export an entire detail source.
     """
-    if limit is None:
-        raise ValueError("sample requires a row limit")
-    selected: View = {"name": "sample", "source": "source", "limit": limit}
-    if where is not None:
-        selected["where"] = where
-    if order_by is not None:
-        selected["order_by"] = order_by
-    if columns is not None:
-        selected["columns"] = columns
-    return query(
-        {
-            "queries": [
-                {
-                    "name": "source",
-                    "domain": domain,
-                    "view": view,
-                    "parameters": parameters or {},
-                }
-            ],
-            "views": [selected],
-            "outputs": ["sample"],
-        }
-    )["items"]["sample"]
+    source = "source" if selection else "selected"
+    program: Program = {
+        "queries": [
+            {
+                "name": source,
+                "domain": domain,
+                "view": view,
+                "parameters": {} if parameters is None else parameters,
+                "all_rows": all_rows,
+            }
+        ],
+    }
+    if selection:
+        program["views"] = [View(name="selected", source=source, **selection)]
+    return query(program)["items"]["selected"]
 
 
 def write(command: WriteRequest) -> RuntimeResult:
