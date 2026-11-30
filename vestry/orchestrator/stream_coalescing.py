@@ -76,6 +76,11 @@ async def coalesce_response_stream(
 
             if pending is not None:
                 remaining = max(0.0, deadline - loop.time())
+                # A ready upstream task must not extend an expired batch.
+                if remaining == 0.0:
+                    yield pending
+                    pending = None
+                    continue
                 done, _ = await asyncio.wait({next_task}, timeout=remaining)
                 if not done:
                     yield pending
