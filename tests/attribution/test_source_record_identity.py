@@ -11,10 +11,48 @@ from vestry.attribution.contracts import EvidenceDraft
 from vestry.attribution.posthoc_verification import verify_answer_snapshot
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.scope import scope_fingerprint
-from vestry.attribution.source_locator import resolve_source_locator_context
+from vestry.attribution.source_locator import (
+    canonical_observation_locator,
+    format_source_locator,
+    resolve_source_locator_context,
+)
 from vestry.attribution.source_snapshot import ToolResultSnapshot
 from vestry.orchestrator.tool_contract import ToolEvidenceSpec
 from vestry.orchestrator.tool_evidence_runtime import materialize_tool_evidence
+
+
+@pytest.mark.parametrize("key", ["/balance", "/", "/a~b"])
+def test_slash_prefixed_root_member_keeps_exact_source_after_canonicalization(key):
+    record = {"id": "intended", "amount": "100.00"}
+    # An unquoted leading slash changes the entire locator to JSON Pointer syntax.
+    wrong_key = key[1:] + ".amount"
+    payload = {key: record, wrong_key: "700.00"}
+    pointer = "/" + key.replace("~", "~0").replace("/", "~1") + "/amount"
+    original = resolve_source_locator_context(payload, pointer)
+    assert original.value == "100.00"
+
+    formatted = format_source_locator((key, "amount"))
+    canonical = canonical_observation_locator(payload, pointer)
+    assert canonical == formatted
+    restored = resolve_source_locator_context(payload, canonical)
+    assert restored.value == original.value
+    assert restored.path == original.path
+    assert restored.source_record is record
+    assert canonical_observation_locator(payload, canonical) == canonical
+
+
+@pytest.mark.parametrize("key", ["/balance", "/", "/a~b"])
+def test_derived_locator_keeps_slash_prefixed_parent(key):
+    payload = {key: {"amount": "100.00"}}
+    pointer = "/" + key.replace("~", "~0").replace("/", "~1") + "/computed"
+    canonical = canonical_observation_locator(payload, pointer, derived=True)
+    assert canonical == format_source_locator((key, "computed"))
+    assert canonical_observation_locator(payload, canonical, derived=True) == canonical
+    # A derived leaf need not exist, but its parent must remain the original record.
+    assert (
+        resolve_source_locator_context(payload, format_source_locator((key,))).value
+        is payload[key]
+    )
 
 
 @pytest.mark.parametrize(
