@@ -47,7 +47,7 @@ def apply_resolutions(items, resolutions):
                         [
                             *(
                                 tag
-                                for tag in updated[index - 1].get("tags", [])
+                                for tag in (updated[index - 1].get("tags") or [])
                                 if tag not in CANONICAL_LEDGER_TAGS
                             ),
                             *value,

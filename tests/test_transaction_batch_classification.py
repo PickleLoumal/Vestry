@@ -596,12 +596,25 @@ def test_proposal_applies_bound_suggestions_without_rewriting_other_fields():
     )
 
 
+@pytest.mark.parametrize(
+    "tag_fields", [{}, {"tags": None}, {"tags": []}], ids=["omitted", "null", "empty"]
+)
 async def test_user_answers_reuse_same_artifact_and_do_not_repay_resolved_rows(
-    handler_setup, monkeypatch
+    handler_setup, monkeypatch, tag_fields
 ):
     from vestry.application.services.transaction_artifact import apply_classification
 
     workspace, store, _call = handler_setup
+    original = item(**tag_fields)
+    content = json.dumps({"items": [original]}).encode()
+    workspace.resolve_artifact = lambda **_: (
+        SimpleNamespace(
+            mime_type="application/json",
+            byte_length=len(content),
+            sha256=hashlib.sha256(content).hexdigest(),
+        ),
+        io.BytesIO(content),
+    )
     jev = JevFixture(
         lambda key, options: "unknown" if key.endswith(":tag") else next(iter(options))
     )
@@ -625,10 +638,11 @@ async def test_user_answers_reuse_same_artifact_and_do_not_repay_resolved_rows(
     saved = store.fetch(
         session_id="chat", reference_id=second["classification_ref"], view="full"
     )["value"]
-    rows = apply_classification([item()], saved)
+    rows = apply_classification([original], saved)
     assert rows[0]["category_id"] == "food"
     assert rows[0]["tags"] == ["Daily Expenses"]
-    assert rows[0]["sources"][0] == item()["sources"][0]
+    assert rows[0]["sources"][0] == original["sources"][0]
+    assert original == item(**tag_fields)
     assert (await td(confirmed, actor="actor", session_id="chat"))["reused"]
     assert len(jev.calls) == 1
 
