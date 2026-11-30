@@ -79,3 +79,41 @@ test('static resources are available before Python; native proxy preserves API a
  assert.equal(await manager.tryAttach(port),true);assert.equal(manager.getStatus().apiPort,port);assert.equal(manager.isProcessOwner(),false);
  wss.close();
 });
+
+test('one unavailable backend produces one original host failure across concurrent API paths', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-host-outage-'))
+  const socketPath = path.join(dir, 'api.sock')
+  const port = await findAvailableLoopbackPort()
+  fs.writeFileSync(path.join(dir, 'index.html'), 'Renderer')
+  const reports = []
+  let recoveries = 0
+  const host = await startRendererServer({
+    port, socketPath, staticRoot: dir, startupToken: token,
+    reportUnavailable(error) { reports.push(error); return true },
+    onAvailable() { recoveries++ },
+  })
+  const base = `http://127.0.0.1:${port}`
+  const backend = http.createServer((_req, res) => res.end('ready'))
+  t.after(async () => {
+    await host.close()
+    if (backend.listening) await new Promise(resolve => backend.close(resolve))
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  await Promise.all(Array.from({ length: 100 }, async (_, index) => {
+    const response = await fetch(`${base}/api/${index}`, { headers: { cookie } })
+    assert.equal(response.status, 503)
+    assert.equal(response.headers.get('x-vestry-backend-unavailable'), '1')
+    assert.deepEqual(await response.json(), { detail: 'Backend is unavailable' })
+  }))
+  assert.equal(reports.length, 1)
+  assert.equal(reports[0].code, 'ENOENT')
+  assert.equal(recoveries, 0)
+  await new Promise(resolve => backend.listen(socketPath, resolve))
+  assert.equal(await (await fetch(base + '/api/ready', { headers: { cookie } })).text(), 'ready')
+  assert.equal(await (await fetch(base + '/api/another', { headers: { cookie } })).text(), 'ready')
+  assert.equal(recoveries, 1)
+  backend.closeAllConnections()
+  await new Promise(resolve => backend.close(resolve))
+  assert.equal((await fetch(base + '/api/ready', { headers: { cookie } })).status, 503)
+  assert.equal(reports.length, 2)
+})

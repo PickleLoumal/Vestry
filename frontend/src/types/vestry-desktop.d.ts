@@ -11,6 +11,7 @@ export type { DesktopUpdatePreferences, DesktopUpdateSettings } from '../../../p
 export type { DesktopBackupResult, DesktopBackupStatus, DesktopBackupStage } from '../../../packages/runtime-contracts/src/desktop-backup'
 
 export interface DesktopBackendStatus {
+  failureReportingOwned?: boolean
   state: 'stopped' | 'starting' | 'ready' | 'failed'
   apiPort: number | null
   pgPort: number | null

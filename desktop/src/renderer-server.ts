@@ -16,31 +16,42 @@ export async function startRendererServer(options: {
   socketPath: string
   staticRoot: string
   startupToken: string
+  reportUnavailable?: (error: unknown) => boolean
+  onAvailable?: () => void
 }) {
   if (!existsSync(join(options.staticRoot, 'index.html'))) throw new Error('Desktop frontend build is missing')
   const physicalRoot = await realpath(options.staticRoot)
   const files = serveStatic(options.staticRoot, { index: false, redirect: false, dotfiles: 'deny' })
   const agent = new Agent({ keepAlive: true })
   const proxy = createProxyServer({ target: { socketPath: options.socketPath, protocol: 'http:', host: '127.0.0.1', port: options.port }, agent, ws: true })
-  const unavailable = (res: ServerResponse) => {
+  let backendUnavailable: boolean | undefined
+  const unavailable = (res: ServerResponse, error: unknown) => {
     if (res.destroyed) return
     if (res.headersSent) { res.destroy(); return }
+    if (error instanceof Error && 'syscall' in error && error.syscall === 'connect') {
+      if (!backendUnavailable && options.reportUnavailable?.(error)) backendUnavailable = true
+      res.setHeader('X-Vestry-Backend-Unavailable', '1')
+    }
     res.writeHead(503, { 'content-type': 'application/json', 'cache-control': 'no-store' })
     res.end(JSON.stringify({ detail: 'Backend is unavailable' }))
   }
   // http-proxy-3 forwards downstream WebSocket socket errors to this event
   // even when proxy.ws has a per-request callback. Without an owner here its
   // default listener rethrows ECONNRESET in Electron's main process.
-  proxy.on('error', (_error, _req, response) => {
-    if ('writeHead' in response) unavailable(response)
+  proxy.on('error', (error, _req, response) => {
+    if ('writeHead' in response) unavailable(response, error)
     else response.destroy()
   })
   // http-proxy handles connection/request errors, but a response that breaks
   // after headers otherwise leaves its downstream response open indefinitely.
   proxy.on('proxyRes', (upstream, _req, res) => {
-    upstream.once('error', () => unavailable(res))
+    if (backendUnavailable !== false) {
+      backendUnavailable = false
+      options.onAvailable?.()
+    }
+    upstream.once('error', error => unavailable(res, error))
   })
-  const forward = (req: IncomingMessage, res: ServerResponse) => proxy.web(req, res, {}, () => unavailable(res))
+  const forward = (req: IncomingMessage, res: ServerResponse) => proxy.web(req, res, {}, error => unavailable(res, error))
   const serve = async (req: IncomingMessage, res: ServerResponse) => {
     let pathname: string
     try { pathname = new URL(req.url ?? '/', 'http://localhost').pathname }
@@ -80,7 +91,7 @@ export async function startRendererServer(options: {
       forward(req, res)
     })
   }
-  const server = createServer((req, res) => { void serve(req, res).catch(() => unavailable(res)) })
+  const server = createServer((req, res) => { void serve(req, res).catch(error => unavailable(res, error)) })
   const connections = new Set<Socket>()
   server.on('connection', socket => { connections.add(socket); socket.once('close', () => connections.delete(socket)) })
   server.on('upgrade', (req, socket, head) => proxy.ws(req, socket, head, {}, () => socket.destroy()))
