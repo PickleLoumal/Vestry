@@ -38,18 +38,14 @@ financial data remains on-device while these features are enabled.
   identifiers, and authentication events only. This is the published
   invited-beta Auth region; a later migration must update the public notice and
   packaged configuration before user traffic moves.
-- Vestry hosted FastAPI and PostgreSQL: beta feedback the user explicitly
-  submits, optional allowlisted diagnostics, and private notification delivery
-  state. Feedback is deleted no later than 12 months after receipt.
-- Sentry DE: optional product metrics, AI usage aggregates, and detailed error
-  reports linked to the signed-in account ID and username. Error reports retain
-  original exception text, cause chains, source context and paths, breadcrumbs,
-  request/run/session identifiers, and API error responses. Exception messages
-  may contain business values involved in the failure. Credentials are redacted;
-  request bodies, local variables, bulk prompt/tool payloads, attachments,
-  screenshots, replay and native minidumps remain excluded.
+- The desktop feedback form sends the user's message directly to Sentry DE. Each
+  submission offers a preview of optional technical diagnostics. Unsent messages
+  stay in their owner's local outbox for up to seven days.
+- Sentry DE receives opted-in aggregate product and AI metrics or technical
+  error reports and runtime traces. Error reports retain stack locations,
+  exception types and codes, and operation, account and release identifiers.
 
-Optional analytics and crash reporting are selected by default in the first privacy notice.
+Optional analytics and crash reporting start switched off.
 Collection starts only after the user saves those choices; existing opt-outs remain unchanged. The sidecar may
 configure a dormant Sentry client before consent, but no metric or crash event
 may leave the device unless the main-process-owned consent file enables that

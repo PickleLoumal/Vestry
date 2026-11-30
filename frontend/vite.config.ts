@@ -181,6 +181,9 @@ export default defineConfig({
   },
   worker: {
     format: 'es',
+    // Rollup generates worker chunks in memory. Use the renderer's output root
+    // so shared chunks have identical relative source paths in both maps.
+    rollupOptions: { output: { dir: path.resolve(__dirname, 'dist') } },
   },
   // Same-origin proxy for cookie-session auth in dev without CORS gymnastics.
   // FastAPI runs on :8000 by default; override with VESTRY_ADMIN_PROXY_TARGET
