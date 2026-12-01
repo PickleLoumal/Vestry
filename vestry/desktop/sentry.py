@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections.abc import Mapping
@@ -404,6 +405,14 @@ def enrich_sentry_event(event, hint):
         clean["message"] = (
             tags.get("log_event") or tags.get("error_code") or "Application error"
         )
+        # Exception-free tool failures all have the same safe message. Group
+        # only the structured dimensions, never a caller-supplied fingerprint.
+        tool_log = contexts_out.get("log", {})
+        if tool_log.get("event") == "tool_invocation_completed":
+            dimensions = (tool_log.get("tool_name"), tool_log.get("error_code"))
+            if all(isinstance(item, str) and item for item in dimensions):
+                digest = hashlib.sha256(json.dumps(dimensions).encode()).hexdigest()
+                clean["fingerprint"] = ["tool_invocation_completed", digest]
     crumbs = event.get("breadcrumbs") or {}
     if isinstance(crumbs, dict):
         clean["breadcrumbs"] = {

@@ -451,6 +451,53 @@ def test_real_sdk_collapses_rotating_references_and_keeps_original_sample(
     policy.close()
 
 
+def test_only_exception_free_structured_tool_failures_get_a_server_group(monkeypatch):
+    from vestry.desktop.sentry import enrich_sentry_event
+
+    monkeypatch.setattr(
+        "vestry.infrastructure.telemetry_consent.crash_reports_enabled", lambda: True
+    )
+
+    def project(tool, code, call_id="one", event="tool_invocation_completed", **extra):
+        payload = {
+            "message": "private detail",
+            "fingerprint": ["private detail"],
+            **extra,
+        }
+        hint = {
+            "log_record": SimpleNamespace(
+                msg={
+                    "event": event,
+                    "tool_name": tool,
+                    "error_code": code,
+                    "call_id": call_id,
+                }
+            )
+        }
+        result = enrich_sentry_event(payload, hint)
+        assert "private detail" not in json.dumps(result)
+        return result.get("fingerprint")
+
+    group = project("Read", "rate_limited")
+    assert group and group == project("Read", "rate_limited", "two")
+    assert (
+        len(
+            {
+                tuple(group),
+                tuple(project("Write", "rate_limited")),
+                tuple(project("Read", "internal_error")),
+            }
+        )
+        == 3
+    )
+    assert project("Read", "rate_limited", event="other_event") is None
+    assert project("Read", "private detail") is None
+    assert (
+        project("Read", "rate_limited", exception={"values": [{"type": "OSError"}]})
+        is None
+    )
+
+
 def test_shared_http_call_site_separates_status_codes_and_operations(tmp_path):
     import httpx
     from sentry_sdk.utils import event_from_exception
