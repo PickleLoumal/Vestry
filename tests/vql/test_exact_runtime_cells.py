@@ -2,9 +2,12 @@
 
 import asyncio
 import json
+import struct
 from datetime import date, datetime
 from decimal import Decimal
+from io import BytesIO
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -60,16 +63,21 @@ def test_exact_cells_cross_the_same_read_and_write_boundary(monkeypatch):
         "value": "1",
         "unit": "count",
     }
-    wire = json.dumps({"protocol": "vql/1", "items": {"x": cells}})
-    calls = []
+    wire = json.dumps({"protocol": "vql/1", "items": {"selected": cells}}).encode()
+    packet = struct.pack("!Q", len(wire)) + wire
+    socket_factory = MagicMock()
+    connection = socket_factory.return_value.__enter__.return_value
+    connection.makefile.side_effect = lambda _mode: BytesIO(packet)
+    monkeypatch.setenv("VESTRY_LEDGER_SOCKET", "ledger.sock")
+    monkeypatch.setattr(ledger_client.socket, "socket", socket_factory)
 
-    def request(payload):
-        calls.append(payload["operation"])
-        return json.loads(wire)
-
-    monkeypatch.setattr(ledger_client, "_request", request)
-    for result in (ledger_client.query({}), ledger_client.write({})):
-        (row,) = result["items"]["x"]["rows"]
+    tables = (
+        ledger_client.query({})["items"]["selected"],
+        ledger_client.read("transaction", limit=2),
+        ledger_client.write({})["items"]["selected"],
+    )
+    for table in tables:
+        (row,) = table["rows"]
         assert row["money"].value == Decimal("123456789012345678.123456789")
         assert row["ratio"].value == Decimal("0.01234567890123456789")
         assert row["count"].value == Decimal(2000)
@@ -85,7 +93,13 @@ def test_exact_cells_cross_the_same_read_and_write_boundary(monkeypatch):
         assert ledger_client.reference(row["money"]).ref == "v1"
         for field, (_, _, display) in values.items():
             assert str(row[field]) == value_anchor(row[field].ref, display)
-    assert calls == ["vql", "vql_write"]
+    requests = [
+        json.loads(call.args[0][8:]) for call in connection.sendall.call_args_list
+    ]
+    assert [request["operation"] for request in requests] == ["vql", "vql", "vql_write"]
+    assert requests[1]["program"]["views"] == [
+        {"name": "selected", "source": "source", "limit": 2}
+    ]
 
 
 def test_decimal_cell_is_not_reconstructed_from_rounded_presentation():

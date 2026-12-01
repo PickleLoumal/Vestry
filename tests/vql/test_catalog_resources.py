@@ -489,20 +489,15 @@ def test_sdk_exposes_its_installed_plan_and_result_types_on_demand():
 def test_describe_python_selectors_share_the_discovered_signature(monkeypatch):
     from vestry.vql.sdk import ledger_client
 
-    requests = []
-    monkeypatch.setattr(ledger_client, "_request", requests.append)
+    from unittest.mock import Mock, call
+
+    request = Mock()
+    monkeypatch.setattr(ledger_client, "_request", request)
     ledger_client.describe("account", "default")
     ledger_client.describe(domain="account", view="default")
-    assert (
-        requests[0]
-        == requests[1]
-        == {
-            "operation": "vql_catalog",
-            "domain": "account",
-            "view": "default",
-            "action": None,
-        }
-    )
+    assert request.call_args_list == [
+        call("vql_catalog", domain="account", view="default", action=None),
+    ] * 2
     contract = str(signature(ledger_client.describe))
     assert contract.startswith("(domain:")
     assert ", *, action:" in contract

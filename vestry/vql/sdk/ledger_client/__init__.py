@@ -115,14 +115,7 @@ def describe(
     Use documented queries directly. For unfamiliar operations, select a known
     domain/view to inspect its parameters and columns, or list names to discover it.
     """
-    return _request(
-        {
-            "operation": "vql_catalog",
-            "domain": domain,
-            "view": view,
-            "action": action,
-        }
-    )
+    return _request("vql_catalog", domain=domain, view=view, action=action)
 
 
 def query(program: Program) -> RuntimeResult:
@@ -143,7 +136,7 @@ def query(program: Program) -> RuntimeResult:
     the desired rows and columns for a new table. Filtering a
     Python list selects cells locally; the original result_id retains its scope.
     """
-    return _decode_result(_request({"operation": "vql", "program": program}))
+    return _request("vql", program=program)
 
 
 def read(
@@ -173,7 +166,7 @@ def read(
     }
     if selection:
         program["views"] = [View(name="selected", source=source, **selection)]
-    return query(program)["items"]["selected"]
+    return _request("vql", program=program)["items"]["selected"]
 
 
 def write(command: WriteRequest) -> RuntimeResult:
@@ -182,7 +175,7 @@ def write(command: WriteRequest) -> RuntimeResult:
     Use describe('account', action='insert')['commands']['account.insert']
     to inspect the selected command's parameters.
     """
-    return _decode_result(_request({"operation": "vql_write", "program": command}))
+    return _request("vql_write", program=command)
 
 
 def _decode_result(result):
@@ -234,8 +227,10 @@ def _quantity_coordinates(item, index, field):
     }
 
 
-def _request(request):
-    payload = json.dumps(request, default=_source_json).encode()
+def _request(operation, **arguments):
+    payload = json.dumps(
+        {"operation": operation, **arguments}, default=_source_json
+    ).encode()
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
         conn.connect(os.environ["VESTRY_LEDGER_SOCKET"])
         conn.sendall(struct.pack("!Q", len(payload)) + payload)
@@ -244,7 +239,7 @@ def _request(request):
         result = json.loads(stream.read(size))
     if isinstance(result, dict) and "error" in result:
         raise VQLError(result["error"])
-    return result
+    return result if operation == "vql_catalog" else _decode_result(result)
 
 
 def _source_json(value):
