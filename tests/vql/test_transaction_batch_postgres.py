@@ -369,7 +369,7 @@ async def test_multicurrency_batch_resolves_dates_once_without_per_row_reads(
         committed = await write(case, rows)
     finally:
         event.remove(engine.sync_engine, "before_cursor_execute", observed)
-    fetch.assert_awaited_once_with("USD", "HKD", as_of_dates=days)
+    fetch.assert_awaited_once_with("USD", "HKD", as_of_dates=days, max_lookback_days=7)
     assert len(committed) == 200
     assert {row.amount for row in committed} == {Decimal("15.60")}
     assert {row.currency for row in committed} == {"HKD"}

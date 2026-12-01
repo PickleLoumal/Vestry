@@ -137,26 +137,25 @@ async def test_stalled_fx_provider_cannot_starve_database_capacity(monkeypatch) 
     assert calls <= 2
 
 
+class _Session:
+    def __init__(self):
+        self.info = {}
+        self.persisted: list[FxRateModel] = []
+
+    async def scalar(self, _stmt):
+        return "HKD"
+
+    def add_all(self, rows):
+        self.persisted.extend(rows)
+
+    async def flush(self):
+        pass
+
+
 @pytest.mark.asyncio
 async def test_get_rate_fetches_and_persists_missing_provider_rate(monkeypatch) -> None:
     ledger_id = uuid4()
-    persisted: list[FxRateModel] = []
-
-    class _Session:
-        info = {}
-
-        def add_all(self, rows):
-            for row in rows:
-                self.add(row)
-
-        async def scalar(self, _stmt):
-            return "HKD"
-
-        def add(self, row):
-            persisted.append(row)
-
-        async def flush(self):
-            return None
+    session = _Session()
 
     class _MarketData:
         async def get_fx_pair_rate(self, base_currency, quote_currency):
@@ -166,8 +165,8 @@ async def test_get_rate_fetches_and_persists_missing_provider_rate(monkeypatch) 
     service = LedgerFxService(market_data_provider=_MarketData())
     monkeypatch.setattr(service, "_load_snapshot", AsyncMock(return_value={}))
 
-    rate = await service._get_rate_with_session(
-        session=_Session(),
+    rate = await service.get_rate(
+        session=session,
         ledger_id=ledger_id,
         from_currency="USD",
         to_currency="HKD",
@@ -175,6 +174,7 @@ async def test_get_rate_fetches_and_persists_missing_provider_rate(monkeypatch) 
     )
 
     assert rate == Decimal("7.8200000000")
+    persisted = session.persisted
     assert len(persisted) == 1
     assert persisted[0].ledger_id == ledger_id
     assert persisted[0].base_currency == "USD"
@@ -188,42 +188,17 @@ async def test_get_rate_fetches_and_persists_missing_provider_rate(monkeypatch) 
 async def test_historical_rate_miss_never_uses_or_persists_a_live_quote(
     monkeypatch,
 ) -> None:
-    class _Session:
-        info = {}
-
-        def add_all(self, rows):
-            for row in rows:
-                self.add(row)
-
-        async def scalar(self, _stmt):
-            return "HKD"
-
-        def add(self, _row):
-            raise AssertionError("a live quote must not be persisted as historical")
-
-        async def flush(self):
-            return None
-
     market_data = AsyncMock()
     market_data.get_historical_fx_pair_rates.return_value = {}
     service = LedgerFxService(market_data_provider=market_data)
     load_snapshot = AsyncMock(return_value={})
     monkeypatch.setattr(service, "_load_snapshot", load_snapshot)
-    monkeypatch.setattr(
-        service,
-        "_load_dated_snapshots",
-        AsyncMock(
-            side_effect=lambda _session, _ledger, dates, *, known_at=None: {
-                day: {} for day in dates
-            }
-        ),
-    )
 
     ledger_id = uuid4()
     as_of = datetime(2025, 5, 14, tzinfo=UTC)
     session = _Session()
     with pytest.raises(MissingFxRatesError):
-        await service._get_rate_with_session(
+        await service.get_rate(
             session=session,
             ledger_id=ledger_id,
             from_currency="USD",
@@ -235,30 +210,15 @@ async def test_historical_rate_miss_never_uses_or_persists_a_live_quote(
     assert all(
         call.kwargs["max_age_days"] == 7 for call in load_snapshot.await_args_list
     )
+    assert session.persisted == []
     market_data.get_fx_pair_rate.assert_not_awaited()
     market_data.get_historical_fx_pair_rates.assert_awaited_once()
 
 
 @pytest.mark.asyncio
 async def test_historical_rate_fetch_persists_a_dated_close(monkeypatch) -> None:
-    persisted = []
+    session = _Session()
     ledger_id = uuid4()
-
-    class _Session:
-        info = {}
-
-        def add_all(self, rows):
-            for row in rows:
-                self.add(row)
-
-        async def scalar(self, _stmt):
-            return "HKD"
-
-        def add(self, row):
-            persisted.append(row)
-
-        async def flush(self):
-            return None
 
     class _MarketData:
         async def get_historical_fx_pair_rates(
@@ -267,25 +227,18 @@ async def test_historical_rate_fetch_persists_a_dated_close(monkeypatch) -> None
             quote_currency,
             *,
             as_of_dates,
+            max_lookback_days,
         ):
             assert (base_currency, quote_currency) == ("USD", "HKD")
             assert as_of_dates == (date(2025, 5, 14),)
+            assert max_lookback_days == 7
             return {day: DatedFxRate(day, 7.79) for day in as_of_dates}
 
     service = LedgerFxService(market_data_provider=_MarketData())
     monkeypatch.setattr(service, "_load_snapshot", AsyncMock(return_value={}))
-    monkeypatch.setattr(
-        service,
-        "_load_dated_snapshots",
-        AsyncMock(
-            side_effect=lambda _session, _ledger, dates, *, known_at=None: {
-                day: {} for day in dates
-            }
-        ),
-    )
 
-    rate = await service._get_rate_with_session(
-        session=_Session(),
+    rate = await service.get_rate(
+        session=session,
         ledger_id=ledger_id,
         from_currency="USD",
         to_currency="HKD",
@@ -293,6 +246,7 @@ async def test_historical_rate_fetch_persists_a_dated_close(monkeypatch) -> None
     )
 
     assert rate == Decimal("7.7900000000")
+    persisted = session.persisted
     assert len(persisted) == 1
     assert persisted[0].as_of.date() == date(2025, 5, 14)
     assert persisted[0].source == "market_data_historical_close"
@@ -302,16 +256,6 @@ async def test_historical_rate_fetch_persists_a_dated_close(monkeypatch) -> None
 async def test_get_rate_raises_structured_missing_fx_when_provider_has_no_rate(
     monkeypatch,
 ) -> None:
-    class _Session:
-        info = {}
-
-        def add_all(self, rows):
-            for row in rows:
-                self.add(row)
-
-        async def scalar(self, _stmt):
-            return "HKD"
-
     class _MarketData:
         async def get_fx_pair_rate(self, *_args, **_kwargs):
             return _quote(None, "THB", "HKD")
@@ -320,7 +264,7 @@ async def test_get_rate_raises_structured_missing_fx_when_provider_has_no_rate(
     monkeypatch.setattr(service, "_load_snapshot", AsyncMock(return_value={}))
 
     with pytest.raises(MissingFxRatesError) as exc:
-        await service._get_rate_with_session(
+        await service.get_rate(
             session=_Session(),
             ledger_id=uuid4(),
             from_currency="THB",

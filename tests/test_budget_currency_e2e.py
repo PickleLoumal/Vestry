@@ -146,13 +146,16 @@ async def api(budget_database, monkeypatch):
     app.dependency_overrides[get_current_user] = identity
 
     class FixedFx:
-        async def get_historical_fx_pair_rates(self, base, quote, *, as_of_dates):
+        async def get_historical_fx_pair_rates(
+            self, base, quote, *, as_of_dates, **_options
+        ):
             hkd_values = {
                 "HKD": Decimal("1"),
                 "USD": Decimal("7.8"),
                 "GBP": Decimal("10"),
             }
-            return {day: DatedFxRate(day, float(hkd_values[base] / hkd_values[quote])) for day in as_of_dates}
+            rate = float(hkd_values[base] / hkd_values[quote])
+            return {day: DatedFxRate(day, rate) for day in as_of_dates}
 
     provider = FixedFx()
     app.dependency_overrides[get_market_data_engine] = lambda: provider

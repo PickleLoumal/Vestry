@@ -147,7 +147,9 @@ async def test_slow_fx_does_not_hold_connections_or_block_other_pages(api, monke
     calls = []
 
     class SlowFx:
-        async def get_historical_fx_pair_rates(self, base, quote, *, as_of_dates):
+        async def get_historical_fx_pair_rates(
+            self, base, quote, *, as_of_dates, **_options
+        ):
             calls.append((base, quote, as_of_dates))
             if len(calls) >= 6:
                 entered.set()
@@ -348,7 +350,9 @@ async def test_explicit_fx_session_preserves_caller_rollback():
     from vestry.ledger.repositories.fx import LedgerFxService
 
     class FixedFx:
-        async def get_historical_fx_pair_rates(self, *_args, as_of_dates):
+        async def get_historical_fx_pair_rates(
+            self, *_args, as_of_dates, **_options
+        ):
             return {day: DatedFxRate(day, 7.8) for day in as_of_dates}
 
     actor = str(uuid4())
@@ -382,7 +386,9 @@ async def test_budget_display_fx_releases_connections_for_other_pages(api, monke
     calls = 0
 
     class SlowBudgetFx:
-        async def get_historical_fx_pair_rates(self, _base, _quote, *, as_of_dates):
+        async def get_historical_fx_pair_rates(
+            self, _base, _quote, *, as_of_dates, **_options
+        ):
             nonlocal calls
             calls += 1
             if calls == 6:

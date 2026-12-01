@@ -34,7 +34,10 @@ async def test_fx_cache_has_its_own_commit_while_ledger_snapshot_is_unchanged(
                 rate_as_of="2026-10-16",
             )
 
-        async def get_historical_fx_pair_rates(self, base, quote, *, as_of_dates):
+        async def get_historical_fx_pair_rates(
+            self, base, quote, *, as_of_dates, max_lookback_days
+        ):
+            assert (base, quote, max_lookback_days) == ("EUR", "CHF", 7)
             return {day: DatedFxRate(day, 0.96) for day in as_of_dates}
 
     ledger = card_case["ledger"]
@@ -77,7 +80,10 @@ async def test_market_close_preserves_day_and_orientation_across_valuation_dates
     first, second = date(2026, 7, 13), date(2026, 7, 14)
 
     class Provider:
-        async def get_historical_fx_pair_rates(self, base, quote, *, as_of_dates):
+        async def get_historical_fx_pair_rates(
+            self, base, quote, *, as_of_dates, max_lookback_days
+        ):
+            assert (base, quote, max_lookback_days) == ("CHF", "SGD", 7)
             assert as_of_dates == (first, second)
             return {
                 first: DatedFxRate(monday, 1.25),
