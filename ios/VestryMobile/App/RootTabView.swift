@@ -22,17 +22,16 @@ struct RootTabView: View {
             Tab(value: .ledger) {
                 LedgerView()
             } label: {
-                Image(systemName: "list.bullet.rectangle.portrait")
-                    .accessibilityLabel("流水")
+                Label("流水", systemImage: "list.bullet.rectangle.portrait")
             }
 
             Tab(value: .profile) {
                 ProfileView()
             } label: {
-                Image(systemName: "person.crop.circle")
-                    .accessibilityLabel("我的")
+                Label("我的", systemImage: "person.crop.circle")
             }
         }
+        .tabViewStyle(.sidebarAdaptable)
         .fullScreenCover(isPresented: $isLocked) {
             AppLockView(message: lockMessage, unlock: authenticate)
                 .interactiveDismissDisabled()
