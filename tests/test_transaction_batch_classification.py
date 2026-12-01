@@ -688,6 +688,30 @@ async def test_cumulative_resolutions_survive_durable_replay(
     assert jev.calls == []
 
 
+@pytest.mark.parametrize(
+    ("existing", "expected"),
+    [
+        (None, ["Daily Expenses"]),
+        (["family", "Fixed Expenses"], ["family", "Daily Expenses"]),
+    ],
+)
+def test_saved_tag_answer_preserves_labels_and_input(existing, expected):
+    from vestry.application.services.transaction_artifact import (
+        apply_classification,
+        transaction_items_hash,
+    )
+
+    rows = [item(tags=existing)]
+    result = {
+        "input_sha256": transaction_items_hash(rows),
+        "resolutions": [{"rows": [1], "tags": ["Daily Expenses"]}],
+        "suggestions": [],
+        "selected_rows": [1],
+    }
+    assert apply_classification(rows, result) == [{**rows[0], "tags": expected}]
+    assert rows[0]["tags"] == existing
+
+
 def test_resolutions_cannot_modify_source_fields_or_address_other_rows():
     from vestry.application.services.transaction_artifact import apply_resolutions
 
