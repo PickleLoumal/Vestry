@@ -361,7 +361,7 @@ export interface ChatReplayEffects {
     globalSeq: number,
     runId: string
   ) => void
-  prepare: (isCurrent: () => boolean) => Promise<() => boolean>
+  prepare: (isCurrent: () => boolean, reportProgress?: () => void) => Promise<() => boolean>
 }
 
 export class ChatTranscriptStore {
@@ -715,7 +715,7 @@ export class ChatTranscriptStore {
         )
         this.hydrateEvidence(sessionId, messageId)
       })
-      .catch((error) => {
+      .catch(() => {
         state.running = false
         if (this.runtimes.get(sessionId) !== runtime) return
         if (state.retryEpoch === retryEpoch) state.failedVersion = frontier.version
@@ -1305,7 +1305,8 @@ export class ChatTranscriptStore {
   async completeReplayAsync(
     sessionId: string,
     seq: number,
-    isCurrent: () => boolean = () => true
+    isCurrent: () => boolean = () => true,
+    reportProgress?: () => void
   ): Promise<boolean> {
     const source = this.ensure(sessionId)
     if (!source.replaying) {
@@ -1346,6 +1347,7 @@ export class ChatTranscriptStore {
         // A task boundary, rather than a microtask, allows input and painting.
         await new Promise<void>((resolve) => setTimeout(resolve, 0))
         if (!valid()) return false
+        reportProgress?.()
         count = 0
         deadline = performance.now() + 8
       }
@@ -1356,7 +1358,7 @@ export class ChatTranscriptStore {
     if (!valid()) return false
     if (preparedEffects) {
       while (true) {
-        const commitEffects = await preparedEffects.prepare(valid)
+        const commitEffects = await preparedEffects.prepare(valid, reportProgress)
         if (!valid()) return false
         if (commitEffects()) break
       }

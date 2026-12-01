@@ -343,8 +343,8 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
             if (changedScope !== 'all') changedScope = scope ?? 'ledger'
           },
           onFinancialMissionUpdated: (...args) => missions.add(...args),
-          prepare: async (isCurrent) => {
-            const commit = await missions.prepare(isCurrent)
+          prepare: async (isCurrent, reportProgress) => {
+            const commit = await missions.prepare(isCurrent, reportProgress)
             return () => {
               if (!commit()) return false
               if (changedScope === 'all') void queryClient.invalidateQueries()
@@ -564,7 +564,7 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
           replayingSessionIdsRef.current.add(sessionId)
           store.beginReplay(sessionId, sequence)
         },
-        onReplayComplete: async (seq, history) => {
+        onReplayComplete: async (seq, history, reportProgress) => {
           if (!windowCoordinatorRef.current.isOwner(sessionId)) return
           const activeStore = storeRef.current
           if (!activeStore) return
@@ -573,7 +573,8 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
           const replayCompleted = await activeStore.completeReplayAsync(
             sessionId,
             seq,
-            () => epoch === connectionEpoch && windowCoordinatorRef.current.isOwner(sessionId)
+            () => epoch === connectionEpoch && windowCoordinatorRef.current.isOwner(sessionId),
+            reportProgress
           )
           if (!replayCompleted) return
           if (storeRef.current !== activeStore || !windowCoordinatorRef.current.isOwner(sessionId))

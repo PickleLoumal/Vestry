@@ -11,6 +11,7 @@ vi.mock('../runtime', () => ({
   isLocalAppMode: () => false,
 }))
 
+import { enrichSentryEvent } from '../../../../../packages/telemetry/sentry'
 import { ChatWsClient } from '../ws'
 import { recoverTelemetryFailure } from '@/lib/telemetry'
 import { getSupabaseAccessToken } from '@/lib/supabaseClient'
@@ -78,8 +79,12 @@ describe('ChatWsClient canonical notifications', () => {
       expect(client.getStatus()).toBe('closed')
       expect(captureError).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ code: 'CHAT_BOOTSTRAP_TIMEOUT' }), 'chat_ws_connect_failed',
-        expect.objectContaining({ stage, failure_type: 'TimeoutError', reconnect_attempts: 8 })
+        expect.objectContaining({ stage, failure_type: 'TimeoutError', retry_count: 8 })
       )
+      const [, , context] = captureError.mock.calls[0]
+      expect(enrichSentryEvent({ contexts: { operation: context } })).toMatchObject({
+        contexts: { operation: { retry_count: 8 } },
+      })
       await opening
       expect(MockSocket.instances).toHaveLength(stage === 'access_token' ? 0 : 9)
     } finally {
@@ -102,6 +107,33 @@ describe('ChatWsClient canonical notifications', () => {
       expect(client.getStatus()).toBe('open')
       expect(MockSocket.instances).toHaveLength(1)
       expect(captureError).not.toHaveBeenCalled()
+    } finally { client.close(); vi.useRealTimers() }
+  })
+
+  it.each([
+    { ack: true, progressing: true, recovers: true },
+    { ack: true, progressing: false, recovers: false },
+    { ack: false, progressing: true, recovers: false },
+  ])('bounds local replay publication (ACK: $ack, progress: $progressing)', async ({ ack, progressing, recovers }) => {
+    vi.useFakeTimers()
+    vi.mocked(recoverTelemetryFailure).mockClear()
+    const client = new ChatWsClient({
+      onReplayComplete: async (_seq, _history, reportProgress) => {
+        for (let batch = 0; batch < 13; batch++) {
+          await new Promise(resolve => setTimeout(resolve, 5000))
+          if (progressing) reportProgress?.()
+        }
+      },
+    })
+    try {
+      const socket = await drive(client)
+      socket.emit({ method: 'vestry/replay/completed', params: { seq: 0 } })
+      if (ack) socket.emit({ id: (socket.sent[0] as { id: string }).id, result: {} })
+      await vi.advanceTimersByTimeAsync(64_999)
+      expect(recoverTelemetryFailure).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(MockSocket.instances).toHaveLength(recovers ? 1 : 2)
+      expect(recoverTelemetryFailure).toHaveBeenCalledTimes(recovers ? 1 : 0)
     } finally { client.close(); vi.useRealTimers() }
   })
 
@@ -253,7 +285,7 @@ describe('ChatWsClient canonical notifications', () => {
       expect(MockSocket.instances).toHaveLength(9)
       expect(captureError).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ code: 'CHAT_BOOTSTRAP_FAILED' }), 'chat_ws_connect_failed',
-        expect.objectContaining({ stage: 'hydrate_sidecars', failure_type: 'TimeoutError', reconnect_attempts: 8 })
+        expect.objectContaining({ stage: 'hydrate_sidecars', failure_type: 'TimeoutError', retry_count: 8 })
       )
 
       await client.connect('thread-1')

@@ -178,9 +178,9 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     const socket = lastSocket()!
     socket.open()
     socket.receive({ method: 'vestry/replay/completed', params: { seq: 100, beforeSequence: 25, hasMore: true } })
-    expect(onReplayComplete).toHaveBeenLastCalledWith(100, { beforeSequence: 25, hasMore: true })
+    expect(onReplayComplete).toHaveBeenLastCalledWith(100, { beforeSequence: 25, hasMore: true }, expect.any(Function))
     socket.receive({ method: 'vestry/replay/completed', params: { seq: 105 } })
-    expect(onReplayComplete).toHaveBeenLastCalledWith(105)
+    expect(onReplayComplete).toHaveBeenLastCalledWith(105, undefined, expect.any(Function))
     client.close()
   })
 
@@ -473,7 +473,7 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     lastSocket()?.open()
 
     lastSocket()?.receive({ method: 'vestry/replay/completed', params: { seq: 9 } })
-    expect(onReplayComplete).toHaveBeenCalledWith(9)
+    expect(onReplayComplete).toHaveBeenCalledWith(9, undefined, expect.any(Function))
   })
 
   it('routes a Mission Board update through the ordinary sequenced sidecar stream', async () => {

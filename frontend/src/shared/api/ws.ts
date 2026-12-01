@@ -297,7 +297,9 @@ export interface ChatWsHandlers {
   /** Explicit Vestry product sidecar, never a main-transcript lifecycle event. */
   onSidecarEnvelope?: (envelope: RuntimeEnvelope) => void
   /** Highest canonical seq replayed; the live tail follows. */
-  onReplayComplete?: (seq: number, history?: ChatHistoryPagination) => void | Promise<void>
+  onReplayComplete?: (
+    seq: number, history?: ChatHistoryPagination, reportProgress?: () => void
+  ) => void | Promise<void>
   /** Session-state sidecar (visible Turn tip + mutable answer-state hydration). */
   onSessionState?: (message: SessionStateMessage) => void
   /** Codex item lifecycle notification used to commit pending steer input. */
@@ -625,6 +627,11 @@ export class ChatWsClient {
         this.flushOutboundQueue()
       }
       const incoming: ChatServerEnvelope[] = []
+      let subscriptionAckReceived = false
+      // Local work can extend publication only once the server has replied.
+      const reportReplayProgress = () => {
+        if (subscriptionAckReceived && !scope.closed) lastProgress = performance.now()
+      }
       let draining = false
       const drain = async () => {
         draining = true
@@ -635,7 +642,7 @@ export class ChatWsClient {
           while (head < incoming.length && this.socket === socket) {
             const message = incoming[head++]
             const before = this.lastSeq
-            const result = this.handleEnvelope(message)
+            const result = this.handleEnvelope(message, reportReplayProgress)
             if (this.pendingRequests.has(subscribeRequestId)) {
               if (this.lastSeq > before) lastProgress = performance.now()
               if (stage === 'replay' && message.method === 'vestry/session/state') {
@@ -684,7 +691,12 @@ export class ChatWsClient {
         if (!message) return
         // The server acknowledges a subscription after its replay. Publish that
         // prefix before declaring recovery. Interrupts and rejections stay immediate.
-        const subscriptionAck = message.id === subscribeRequestId && !message.error
+        const subscriptionAck = !message.method && message.id === subscribeRequestId && !message.error
+        if (subscriptionAck && !subscriptionAckReceived) {
+          subscriptionAckReceived = true
+          stage = 'publish_replay'
+          lastProgress = performance.now()
+        }
         if (
           !message.method && !subscriptionAck &&
           (typeof message.id === 'string' || typeof message.id === 'number')
@@ -788,7 +800,7 @@ export class ChatWsClient {
     return frames
   }
 
-  private handleEnvelope(message: ChatServerEnvelope): void | Promise<void> {
+  private handleEnvelope(message: ChatServerEnvelope, reportProgress?: () => void): void | Promise<void> {
     const params =
       message.params && typeof message.params === 'object' && !Array.isArray(message.params)
         ? (message.params as Record<string, unknown>)
@@ -909,9 +921,7 @@ export class ChatWsClient {
           (params.beforeSequence === null || (Number.isSafeInteger(params.beforeSequence) && Number(params.beforeSequence) > 0))
           ? { beforeSequence: params.beforeSequence as number | null, hasMore: params.hasMore }
           : undefined
-        return history
-          ? this.handlers.onReplayComplete?.(this.lastSeq, history)
-          : this.handlers.onReplayComplete?.(this.lastSeq)
+        return this.handlers.onReplayComplete?.(this.lastSeq, history, reportProgress)
       }
       case 'vestry/session/state':
         if (!params) {
@@ -1275,7 +1285,7 @@ export class ChatWsClient {
         request_id: interrupted[0]?.id ?? this.subscribeRequestId,
         method: interrupted[0]?.method ?? 'vestry/subscribe',
         interrupted_operations: interrupted,
-        reconnect_attempts: this.reconnectAttempts,
+        retry_count: this.reconnectAttempts,
         last_seq: this.lastSeq,
         stage: details?.stage,
         failure_type: details?.failure_type,

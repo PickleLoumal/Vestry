@@ -2070,13 +2070,15 @@ describe('isolated cooperative history replay', () => {
       store.beginReplay('thread-1')
       ingestFlow(store, longFlow())
       let current = true
-      const pending = store.completeReplayAsync('thread-1', 1007, () => current)
+      const reportProgress = vi.fn()
+      const pending = store.completeReplayAsync('thread-1', 1007, () => current, reportProgress)
       if (action === 'reset') store.reset('thread-1')
       else if (action === 'clear') store.clearAll()
       else current = false
       const snapshot = store.getSnapshot('thread-1')
       await vi.runAllTimersAsync()
       expect(await pending).toBe(false)
+      expect(reportProgress).not.toHaveBeenCalled()
       expect(store.getSnapshot('thread-1')).toBe(snapshot)
     }
   )

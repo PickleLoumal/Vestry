@@ -444,6 +444,37 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     await waitFor(() => expect(result.current.store.getSnapshot('session-1').historyError).toBeNull())
   })
 
+  it('reports progress from real transcript batches before publishing historical messages', async () => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+    act(() => result.current.connect('session-1'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest?.connect).toHaveBeenCalled())
+    const client = wsMocks.FakeChatWsClient.latest!
+    const store = result.current.store
+    act(() => {
+      client.emitEnvelope(env(runStarted('history-run')))
+      client.emitCanonical({
+        type: 'item/started', threadId: 'session-1', turnId: 'history-run', startedAtMs: 1,
+        item: { type: 'agentMessage', id: 'answer', phase: 'final_answer', text: '' },
+      })
+      for (let i = 0; i < 410; i++) {
+        client.emitCanonical({
+          type: 'item/agentMessage/delta', threadId: 'session-1', turnId: 'history-run',
+          itemId: 'answer', delta: 'x',
+        })
+      }
+    })
+    const reportProgress = vi.fn(() => {
+      expect(store.getSnapshot('session-1').historyReady).toBe(false)
+    })
+    await act(async () => {
+      await client.handlers.onReplayComplete(client.canonicalSeq, undefined, reportProgress)
+    })
+    expect(reportProgress.mock.calls.length).toBeGreaterThanOrEqual(2)
+    const snapshot = store.getSnapshot('session-1')
+    expect(snapshot.historyReady).toBe(true)
+    expect(snapshot.messages.at(-1)?.content).toBe('x'.repeat(410))
+  })
+
   it('lets the original replay failure reach the single WebSocket reporting boundary', async () => {
     const { result } = renderHook(() => useChatStream(), { wrapper })
     act(() => result.current.connect('session-1'))
