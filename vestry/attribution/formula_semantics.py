@@ -67,7 +67,7 @@ _PERIODS = {
     "day": ("day", 1),
     "week": ("day", 7),
 }
-_DECLARED_UNIT_DIMENSIONS = {
+DECLARED_UNIT_DIMENSIONS = {
     "percent": "percentage",
     "percentage_point": "percentage",
     **dict.fromkeys(_PERIODS, "duration"),
@@ -87,7 +87,7 @@ def quantity_unit_syntax() -> str:
     """Describe the unit parser's vocabulary without a second validator."""
     return (
         "Quantity unit: a three-uppercase-letter currency code, or "
-        + ", ".join(_DECLARED_UNIT_DIMENSIONS)
+        + ", ".join(DECLARED_UNIT_DIMENSIONS)
         + ". An optional /period denominator uses "
         + ", ".join(_PERIODS)
         + "; for example HKD/month."
@@ -194,7 +194,7 @@ def declared_quantity_signature(
         )
     if normalized_unit in {None, "scalar", "1"}:
         return ("scalar", "1", None, per_unit, None)
-    if dimension := _DECLARED_UNIT_DIMENSIONS.get(normalized_unit):
+    if dimension := DECLARED_UNIT_DIMENSIONS.get(normalized_unit):
         return (dimension, normalized_unit, None, per_unit, None)
     raise ValueError(f"Unknown quantity unit: {unit!r}")
 
