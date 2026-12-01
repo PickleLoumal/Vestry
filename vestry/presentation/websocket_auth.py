@@ -16,6 +16,7 @@ from asyncpg.exceptions import (
     TooManyConnectionsError,
 )
 from fastapi import HTTPException, WebSocket, WebSocketException
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from vestry.config import settings
 from vestry.logging import get_logger
@@ -92,6 +93,7 @@ def ws_dependency_unavailable(exc: BaseException) -> bool:
             (
                 ConnectionError,
                 TimeoutError,
+                PoolTimeoutError,
                 httpx.NetworkError,
                 httpx.TimeoutException,
                 PostgresConnectionError,

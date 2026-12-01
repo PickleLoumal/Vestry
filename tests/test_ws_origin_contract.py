@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.websockets import WebSocketDisconnect
 
 from vestry.presentation import websocket_auth
@@ -20,6 +21,7 @@ from vestry.presentation.routers import agents
         (HTTPException(409, "account reset in progress"), 1011),
         (HTTPException(503, "profile service offline"), 1011),
         (TimeoutError("storage unavailable"), 1011),
+        (PoolTimeoutError("connection pool exhausted"), 1011),
         (KeyError("profile defect"), 4500),
     ],
 )
