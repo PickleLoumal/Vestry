@@ -46,7 +46,9 @@ def journal_transaction_relation(*, known_at=None):
     if known_at is not None:
         active = and_(
             journal.created_at <= known_at,
-            or_(journal.status == "posted", journal.status_changed_at > known_at),
+            # A superseded version remains active until its successor exists,
+            # including older revisions written with two separate timestamps.
+            or_(journal.status != "voided", journal.status_changed_at > known_at),
             ~select(successor.id)
             .where(
                 successor.ledger_id == journal.ledger_id,

@@ -770,6 +770,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             session=session,
             revisions=[(aggregate, normalized)],
             supersedes_journal_entry_id=previous.id,
+            recorded_at=previous.status_changed_at,
             mutation_payload=self._request_payload(payload),
         )
         await session.flush()
@@ -1416,11 +1417,13 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         session,
         revisions,
         supersedes_journal_entry_id=None,
+        recorded_at: datetime | None = None,
         mutation_payload: dict | None = None,
     ) -> None:
         saved_categories, category_snapshots = await self._posting_category_snapshots(
             session, revisions, supersedes_journal_entry_id=supersedes_journal_entry_id
         )
+        recorded_at = recorded_at or datetime.now(UTC)
         rows = []
         for aggregate, normalized in revisions:
             spec = normalized["journal_spec"]
@@ -1428,9 +1431,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                 {
                     "id": uuid.uuid4(),
                     "ledger_id": aggregate.ledger_id,
-                    # A revision follows its snapshot/status change, rather
-                    # than the earlier PostgreSQL transaction-start timestamp.
-                    "created_at": datetime.now(UTC),
+                    "created_at": recorded_at,
                     "transaction_id": aggregate.id,
                     "entry_kind": spec.entry_kind,
                     "occurred_at": spec.occurred_at,
