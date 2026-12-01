@@ -525,12 +525,15 @@ async def test_chained_date_filter_owns_the_actual_aggregate_population():
 
 
 @pytest.mark.asyncio
-async def test_having_filters_groups_without_changing_their_members_or_proof():
+@pytest.mark.parametrize("having", [[], [{"field": "count", "op": "gt", "value": 2}]])
+async def test_group_order_and_limit_apply_once_after_aggregation(having):
     service, _ = quantities_engine()
     request = plan()
     request["views"][-1].update(
         group_by=["date"],
-        having=[{"field": "count", "op": "gt", "value": 2}],
+        having=having,
+        order_by=[{"field": "count", "descending": True}],
+        limit=1,
     )
     bundle = await service.execute(request)
     rows = scalar_datasets(bundle)["totals"]["rows"]
@@ -538,11 +541,13 @@ async def test_having_filters_groups_without_changing_their_members_or_proof():
     assert rows[0]["date"] == "2026-10-20"
     assert int(rows[0]["count"]) == 3
     assert Decimal(rows[0]["amount"]) == Decimal("53.49") * Decimal("7.846")
-    assert bundle["items"]["totals"]["scope"]["operators"][-1] == {
-        "having": [{"field": "count", "op": "gt", "value": 2, "negate": False}],
-        "order_by": [],
-        "limit": None,
+    operators = bundle["items"]["totals"]["scope"]["operators"]
+    assert operators[-1] == {
+        "having": [{**predicate, "negate": False} for predicate in having],
+        "order_by": [{"field": "count", "descending": True}],
+        "limit": 1,
     }
+    assert set(operators[-2]) == {"derive", "where"}
     audit(bundle)
 
 

@@ -1319,9 +1319,12 @@ class NativePlan:
                         raw["__row"]: bound
                         for raw, bound in zip(derived, source["rows"], strict=True)
                     }
+                grouped = bool(operation.aggregates or operation.group_by)
+                selection_fields = {"derive", "where"}
+                if not grouped:
+                    selection_fields.update(("order_by", "limit"))
                 selection_scope = logical.model_dump(
-                    mode="json",
-                    include={"derive", "where", "order_by", "limit"},
+                    mode="json", include=selection_fields
                 )
                 item = {
                     **source,
@@ -1329,11 +1332,12 @@ class NativePlan:
                     "scope": {
                         **source["scope"],
                         "operators": [
-                            *source["scope"].get("operators", []), selection_scope
+                            *source["scope"].get("operators", []),
+                            selection_scope,
                         ],
                     },
                 }
-                if operation.aggregates or operation.group_by:
+                if grouped:
                     from vestry.vql.quantity_types import (
                         instantiate_aggregate,
                         resolved_shape,
@@ -1394,7 +1398,9 @@ class NativePlan:
                     )
                 else:
                     item["rows"] = [source_coordinates[row["__row"]] for row in records]
-                if operation.having:
+                if grouped and (
+                    logical.having or logical.order_by or logical.limit is not None
+                ):
                     item["scope"] = {
                         **item["scope"],
                         "operators": [
