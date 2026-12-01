@@ -181,6 +181,12 @@ export default defineConfig({
   },
   worker: {
     format: 'es',
+    // Workers have their own Rollup pipeline. The renderer uploads all chunks once.
+    plugins: () => sentryPlugin ? sentryVitePlugin({
+      release: { create: false, finalize: false, inject: false },
+      sourcemaps: { disable: 'disable-upload' },
+      telemetry: false,
+    }) : [],
     // Rollup generates worker chunks in memory. Use the renderer's output root
     // so shared chunks have identical relative source paths in both maps.
     rollupOptions: { output: { dir: path.resolve(__dirname, 'dist') } },
