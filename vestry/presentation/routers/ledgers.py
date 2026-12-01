@@ -97,6 +97,7 @@ async def propose_ledger_history_repair(
             prepared,
             proposal_service=proposal_service,
             context=CommandRequestContext(str(session_id), current_user.actor),
+            approval_grant_id=None,
         )
         return GroupedProposalToolResult.model_validate(result)
     except PermissionError as exc:

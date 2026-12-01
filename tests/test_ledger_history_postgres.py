@@ -69,6 +69,7 @@ async def prepared(c, tmp_path):
         prepared,
         proposal_service=service,
         context=CommandRequestContext(sid, c["owner"]),
+        approval_grant_id=None,
     )
     return (svc, service, preview, result["proposal_group"])
 
