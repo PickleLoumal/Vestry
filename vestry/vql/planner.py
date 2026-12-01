@@ -49,6 +49,7 @@ from vestry.vql.quantity_types import (
     projected_columns,
     union_columns,
 )
+from vestry.vql.results import reused_columns
 from vestry.vql.sources import DatabaseReader
 
 
@@ -440,7 +441,7 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                     "Result reuse requires an authenticated source snapshot"
                 )
             bundle, source_name = reused[name]
-            schemas[name] = bundle["items"][source_name]["columns"]
+            schemas[name] = reused_columns(bundle, source_name)
         elif isinstance(node, Metric):
             shapes = [
                 scoped_field(

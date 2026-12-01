@@ -39,6 +39,7 @@ from vestry.vql.field_context import (
     observation_context,
 )
 from vestry.vql.observation_storage import observation_records, pack_observations
+from vestry.vql.runtime_contract import literal_column
 
 OBSERVATION_SOURCE_LOCATORS = (
     "count_source_locator",
@@ -343,7 +344,44 @@ def relocate_observation(observation, prefix):
     return relocated
 
 
-def reuse_results(output, observations, resolved, bindings=None):
+def reused_columns(bundle, item_name):
+    """Read archived literal types from their immutable source evidence."""
+    item = bundle["items"][item_name]
+    columns = dict(item["columns"])
+    paths = {f: set() for f, col in columns.items() if col.get("type") == "literal"}
+    if not paths:
+        return columns
+    for row in item["rows"]:
+        for field, locator in row["cells"].items():
+            if field in paths:
+                paths[field].add(locator)
+    datatypes = {
+        record["locator"]: (record.get("literal") or {}).get("datatype")
+        for record in observation_records(bundle, locators=set().union(*paths.values()))
+    }
+    for field, locators in paths.items():
+        kinds = {datatypes.get(locator) for locator in locators} - {"null"}
+        if len(kinds) != 1 or None in kinds:
+            continue
+        resolved = literal_column(kinds.pop())
+        shape = columns[field]
+        # The old writer overwrote only the top-level type. Preserve declared
+        # alternatives, format, financial coordinates and presentation metadata.
+        if "anyOf" in shape:
+            if any(
+                all(branch.get(k) == v for k, v in resolved.items())
+                for branch in shape["anyOf"]
+            ):
+                columns[field] = {k: v for k, v in shape.items() if k != "type"}
+        elif not (
+            shape.get("format") in {"date", "date-time"}
+            and shape["format"] != resolved.get("format")
+        ):
+            columns[field] = {**shape, **resolved}
+    return columns
+
+
+def reuse_results(output, observations, resolved, bindings=None, *, schemas=None):
     """Import immutable source nodes once, without nesting previous results.
 
     Result manifests are views over source coordinates. Reusing a manifest
@@ -451,6 +489,7 @@ def reuse_results(output, observations, resolved, bindings=None):
         item = bundle["items"][item_name]
         output["items"][name] = {
             **item,
+            "columns": schemas[name] if schemas is not None else item["columns"],
             "source_paths": [remap(path) for path in item["source_paths"]],
             "rows": [
                 {

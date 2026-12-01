@@ -167,6 +167,7 @@ class DomainQueryEngine:
             observations,
             {name: value for name, value in reused.items() if name in compiled.schemas},
             prepared.evidence_bindings,
+            schemas=compiled.schemas,
         )
         capture_indices = {
             node["capture_id"]: index

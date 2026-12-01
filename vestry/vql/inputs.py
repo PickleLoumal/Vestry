@@ -8,6 +8,7 @@ from vestry.attribution.semantic_context import quantity_context
 from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.vql.contracts import AssumptionInput
 from vestry.vql.results import scalar_value, seal_result
+from vestry.vql.runtime_contract import literal_column
 
 
 def bind_inputs(inputs, evidence):
@@ -109,9 +110,7 @@ def bind_inputs(inputs, evidence):
             }
         else:
             datatype = observation.literal.datatype if observation.literal else "string"
-            shape = {"type": datatype if datatype in {"boolean", "null"} else "string"}
-            if datatype in {"date", "datetime"}:
-                shape["format"] = "date-time" if datatype == "datetime" else "date"
+            shape = literal_column(datatype)
         items[node.name] = {
             "rows": [{"key": key, "cells": {"value": path}}],
             "columns": {
