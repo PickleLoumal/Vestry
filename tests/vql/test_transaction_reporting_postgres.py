@@ -252,3 +252,67 @@ async def test_known_at_freezes_posted_valuation_and_public_fx_across_a_backfill
         assert correction.created_at > cutoff
     assert await read(cutoff) == original
     assert await read(None) == ([Decimal("2.46")] * 2, Decimal(2))
+
+
+@pytest.mark.parametrize(
+    "connected", [False, True], ids=["missing-bridge", "two-leg-rate"]
+)
+async def test_same_request_can_use_fetched_quote_as_cross_rate(card_case, connected):
+    from vestry.domain.fx import MissingFxRatesError
+    from vestry.market.models import DatedFxRate
+
+    class Provider:
+        def __init__(self):
+            self.calls = []
+
+        async def get_historical_fx_pair_rates(
+            self, base, quote, *, as_of_dates, max_lookback_days
+        ):
+            assert max_lookback_days == 7
+            self.calls.append((base, quote))
+            if (base, quote) == ("JPY", "HKD"):
+                return {day: DatedFxRate(day, 0.05) for day in as_of_dates}
+            return {}
+
+    async with session_scope() as session:
+        for key, currency in [("cash", "NOK"), ("card", "JPY")]:
+            account = await session.scalar(
+                select(AccountModel).where(AccountModel.id == card_case[key])
+            )
+            account.currency = currency
+        if connected:
+            session.add(
+                FxRateModel(
+                    ledger_id=card_case["ledger"],
+                    base_currency="NOK",
+                    quote_currency="JPY",
+                    rate=Decimal(15),
+                    as_of=datetime(2026, 9, 21, tzinfo=UTC),
+                )
+            )
+    await write(
+        card_case,
+        [
+            payload(card_case, 0, currency="NOK", amount="100"),
+            payload(
+                card_case,
+                1,
+                source_account_id=card_case["card"],
+                currency="JPY",
+                amount="100",
+            ),
+        ],
+    )
+    provider = Provider()
+    engine = build_domain_engine(provider)
+    program = query(currencies=["NOK", "JPY"])
+    if connected:
+        for _ in range(2):
+            rows = scalar_datasets(await engine.execute(program))["chosen"]["rows"]
+            assert {
+                row["currency"]: Decimal(row["reporting_amount.amount"]) for row in rows
+            } == {"NOK": Decimal("75.00"), "JPY": Decimal("5.00")}
+    else:
+        with pytest.raises(MissingFxRatesError, match="NOK/HKD"):
+            await engine.execute(program)
+    assert provider.calls == [("JPY", "HKD"), ("NOK", "HKD")]

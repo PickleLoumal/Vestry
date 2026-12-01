@@ -239,7 +239,11 @@ async def test_batch_fx_selection_matches_point_read_with_temporal_and_identity_
         )
         service = LedgerFxService(market_data_provider=None)
         days = {date(2026, 9, d) for d in (1, 2, 9, 10)}
-        batch = await service._load_dated_snapshots(session, ledger_id, days)
+        batch = await service._load_dated_observations(session, ledger_id, days)
+        batch = {
+            day: {pair: observation.rate for pair, observation in rows.items()}
+            for day, rows in batch.items()
+        }
         assert batch[date(2026, 9, 1)] == {}
         assert batch[date(2026, 9, 2)] == {
             ("USD", "HKD"): Decimal("7.8"),
@@ -300,7 +304,11 @@ async def test_two_thousand_fx_dates_select_latest_rows_in_one_database_request(
         connection = await session.connection()
         event.listen(connection.sync_connection, "before_cursor_execute", capture)
         service = LedgerFxService(market_data_provider=None)
-        snapshots = await service._load_dated_snapshots(session, ledger_id, days)
+        snapshots = await service._load_dated_observations(session, ledger_id, days)
+        snapshots = {
+            day: {pair: observation.rate for pair, observation in rows.items()}
+            for day, rows in snapshots.items()
+        }
         assert len(statements) == 1
         assert "LATERAL" in statements[0] and "DISTINCT ON" in statements[0]
         assert snapshots == {day: {("USD", "HKD"): Decimal("7.87")} for day in days}
