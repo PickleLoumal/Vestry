@@ -199,6 +199,20 @@ def declared_quantity_signature(
     raise ValueError(f"Unknown quantity unit: {unit!r}")
 
 
+def round_places(node: ast.Call, *, precision: int | None = None) -> int:
+    """Read the optional decimal-place argument without evaluating it as a quantity."""
+    if len(node.args) not in (1, 2) or node.keywords:
+        raise ValueError("round requires a value and optional decimal places")
+    if len(node.args) == 1:
+        return 0
+    places = node.args[1]
+    if not isinstance(places, ast.Constant) or type(places.value) is not int:
+        raise ValueError("round decimal places must be a nonnegative integer literal")
+    if places.value < 0 or (precision is not None and places.value > precision):
+        raise ValueError("round decimal places are outside formula precision")
+    return places.value
+
+
 def quantity_literal(
     node: ast.Call, expression: str
 ) -> tuple[Decimal, QuantitySignature]:
@@ -857,9 +871,8 @@ def infer_formula_quantity_signature(
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
             and node.func.id == "round"
-            and len(node.args) in (1, 2)
-            and not node.keywords
         ):
+            round_places(node)
             return visit(node.args[0])
         if (
             isinstance(node, ast.Call)
@@ -1015,25 +1028,17 @@ def evaluate_decimal_expression(
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
             and node.func.id == "round"
-            and len(node.args) in (1, 2)
-            and not node.keywords
         ):
-            places_node = node.args[1] if len(node.args) == 2 else ast.Constant(value=0)
-            if (
-                not isinstance(places_node, ast.Constant)
-                or type(places_node.value) is not int
-            ):
-                raise ValueError("round decimal places must be an integer literal")
-            places = places_node.value
-            if places < 0 or places > precision:
-                raise ValueError("round decimal places are outside formula precision")
-            quantum = Decimal(1).scaleb(-places)
+            places = round_places(node, precision=precision)
             value = computed[node.args[0]]
-            return (
-                value.quantize(quantum, rounding=rounding)
-                if value is not None
-                else None
-            )
+            if value is None or value.as_tuple().exponent >= -places:
+                return value
+            quantum = Decimal(1).scaleb(-places)
+            with localcontext() as context:
+                # Scale rounding may retain more integer digits than the surrounding
+                # significant-digit arithmetic, including a carry into the next digit.
+                context.prec = max(precision, value.adjusted() + places + 2)
+                return value.quantize(quantum, rounding=rounding)
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
@@ -1140,11 +1145,12 @@ def evaluate_decimal_expression(
             elif isinstance(node, ast.UnaryOp):
                 children = [node.operand]
             elif isinstance(node, ast.Call):
-                children = (
-                    []
-                    if isinstance(node.func, ast.Name) and node.func.id == "quantity"
-                    else list(node.args)
-                )
+                if isinstance(node.func, ast.Name) and node.func.id == "quantity":
+                    children = []
+                elif isinstance(node.func, ast.Name) and node.func.id == "round":
+                    children = node.args[:1]
+                else:
+                    children = node.args
             else:
                 children = []
             pending.append((node, True))

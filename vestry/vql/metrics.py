@@ -21,6 +21,7 @@ from vestry.attribution.tool_evidence import (
     EvidenceObservation,
     VerifiableDerivationObservation,
 )
+from vestry.vql import VQL_DECIMAL_PRECISION
 from vestry.vql.quantity_types import field_quantity_shape, resolved_shape
 
 
@@ -172,7 +173,7 @@ def bind_metric(metric, items, observations, output, value, quantity_type, coord
         calculation_method=metric.expression,
         derivation=VerifiableDerivationObservation(
             expression=expression,
-            precision=38,
+            precision=VQL_DECIMAL_PRECISION,
             inputs=tuple(EvidenceDerivationInput(locator=o.locator) for o in operands),
         )
         if len(operands) == len(metric.bound.operands)

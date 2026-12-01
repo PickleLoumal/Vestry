@@ -28,6 +28,7 @@ from vestry.attribution.tool_evidence import (
 )
 from vestry.canonical_json import canonical_json_bytes
 from vestry.query_session import read_source, remember_results
+from vestry.vql import VQL_DECIMAL_PRECISION
 from vestry.vql.catalog import Catalog, qualified_columns
 from vestry.vql.contracts import (
     Analytic,
@@ -621,7 +622,7 @@ class DomainQueryEngine:
                             "aggregation": agg.op,
                             "derivation": VerifiableDerivationObservation(
                                 expression=expression,
-                                precision=38,
+                                precision=VQL_DECIMAL_PRECISION,
                                 inputs=tuple(
                                     EvidenceDerivationInput(locator=p) for p in locators
                                 ),

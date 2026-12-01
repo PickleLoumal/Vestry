@@ -18,6 +18,7 @@ from vestry.attribution.formula_semantics import (
     declared_quantity_signature,
     map_expression_variables,
     quantity_literal,
+    round_places,
 )
 from vestry.attribution.scope import inherited_source_scope
 from vestry.attribution.semantic_context import aggregate_context, derivation_origin
@@ -34,11 +35,16 @@ from vestry.postgres_decimal import (
     numeric_power,
     numeric_round,
 )
+from vestry.vql import VQL_DECIMAL_PRECISION
 from vestry.vql.quantity_types import field_quantity_shape
 
 
 def sql_expression(
-    expression, inputs, *, rounding_mode="ROUND_HALF_EVEN", precision=38
+    expression,
+    inputs,
+    *,
+    rounding_mode="ROUND_HALF_EVEN",
+    precision=VQL_DECIMAL_PRECISION,
 ):
     """Ibis composes SQL columns; there is no Python row arithmetic executor."""
     inputs = tuple(value.cast(dt.decimal) for value in inputs)
@@ -92,6 +98,12 @@ def sql_expression(
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
             if node.func.id == "quantity":
                 return ibis.literal(quantity_literal(node, expression)[0])
+            if node.func.id == "round":
+                places = round_places(node, precision=precision)
+                function = (
+                    numeric_round if rounding_mode == "ROUND_HALF_UP" else decimal_round
+                )
+                return function(visit(node.args[0]), ibis.literal(places, type="int32"))
             args = [visit(arg) for arg in node.args]
             if node.func.id in PERIODIC_FORMULAS:
                 formula = PERIODIC_FORMULAS[node.func.id]
@@ -140,11 +152,6 @@ def sql_expression(
                 )
             if node.func.id == "abs" and len(args) == 1:
                 return args[0].abs()
-            if node.func.id == "round" and len(args) in (1, 2):
-                places = args[1].cast("int32") if len(args) == 2 else ibis.literal(0)
-                return (
-                    numeric_round if rounding_mode == "ROUND_HALF_UP" else decimal_round
-                )(args[0], places)
             if node.func.id in {"min", "max"} and args:
                 return (ibis.least if node.func.id == "min" else ibis.greatest)(*args)
         raise ValueError("Unsupported numeric column expression")
@@ -239,7 +246,7 @@ def bind_column(
             calculation_method=definition,
             derivation=VerifiableDerivationObservation(
                 expression=operation.expression,
-                precision=38,
+                precision=VQL_DECIMAL_PRECISION,
                 inputs=tuple(
                     EvidenceDerivationInput(locator=item.locator) for item in inputs
                 ),
