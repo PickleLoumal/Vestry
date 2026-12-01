@@ -40,6 +40,15 @@ struct MoneyInput: Equatable {
         return NSDecimalNumber(decimal: minorUnits).int64Value
     }
 
+    /// Exact signed account/budget input; transaction amounts use the positive-only parser.
+    static func signedCents(from text: String, currency: String) -> Int64? {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let magnitude = value.hasPrefix("-") ? String(value.dropFirst()) : value
+        if magnitude.range(of: "^0+(?:[.]0{1,2})?$", options: .regularExpression) != nil { return 0 }
+        guard let cents = minorUnits(from: magnitude), currency != "JPY" || cents % 100 == 0 else { return nil }
+        return value.hasPrefix("-") ? -cents : cents
+    }
+
     static func text(from minorUnits: Int64) -> String {
         let decimal = Decimal(minorUnits) / 100
         return NSDecimalNumber(decimal: decimal).stringValue
