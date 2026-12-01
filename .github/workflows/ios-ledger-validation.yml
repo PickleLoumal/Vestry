@@ -2,13 +2,13 @@ name: iOS ledger validation
 
 on:
   push:
-    branches: [fix/in-review-root-cause-dec1]
+    branches: [dev]
     paths: &ios_paths
       - 'ios/**'
       - 'tests/mobile_*.swift'
       - '.github/workflows/ios-ledger-validation.yml'
   pull_request:
-    branches: [fix/in-review-root-cause-dec1]
+    branches: [dev]
     paths: *ios_paths
 
 permissions:

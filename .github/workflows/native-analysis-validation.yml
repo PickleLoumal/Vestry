@@ -2,7 +2,7 @@ name: Native analysis validation
 
 on:
   push:
-    branches: [fix/in-review-root-cause-dec1]
+    branches: [dev]
     paths: &analysis_paths
       - '.github/workflows/native-analysis-validation.yml'
       - 'vestry/analysis_runtime/**'
@@ -21,7 +21,7 @@ on:
       - 'pyproject.toml'
       - 'uv.lock'
   pull_request:
-    branches: [fix/in-review-root-cause-dec1]
+    branches: [dev]
     paths: *analysis_paths
 
 permissions:
