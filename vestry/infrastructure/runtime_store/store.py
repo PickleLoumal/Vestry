@@ -1952,10 +1952,6 @@ class RuntimeStore:
                     "session_id": row["session_id"],
                     "user_id": row.get("user_id"),
                 },
-                inputs={
-                    "document_value": self._parse_jsonb(row.get("document")),
-                    "attribution_value": raw_attribution,
-                },
             )
             raise
         return Interaction(

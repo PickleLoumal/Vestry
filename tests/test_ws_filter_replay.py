@@ -718,7 +718,12 @@ async def test_session_state_bootstrap_failure_rejects_subscription(
             "error": {
                 "code": -32603,
                 "message": "Chat session bootstrap failed",
-                "data": {"code": "CHAT_BOOTSTRAP_FAILED", "retryable": retryable},
+                "data": {
+                    "code": "CHAT_BOOTSTRAP_FAILED",
+                    "retryable": retryable,
+                    "stage": "hydrate_sidecars",
+                    "failure_type": type(failure).__name__,
+                },
             },
         }
     ]
@@ -869,7 +874,7 @@ async def test_failed_bootstrap_does_not_admit_buffered_mutation(monkeypatch):
 def test_bootstrap_retryability_classifies_the_underlying_failure(error, retryable):
     wrapped = RuntimeError("sidecars unavailable")
     wrapped.__cause__ = error
-    assert agents_module._bootstrap_error_retryable(wrapped) is retryable
+    assert agents_module.ws_dependency_unavailable(wrapped) is retryable
 
 
 @pytest.mark.asyncio

@@ -138,14 +138,6 @@ def _wrap_for_formatter(logger: Any, method_name: str, event_dict: dict) -> tupl
         and sys.exc_info()[0] is not None
     ):
         event_dict["exc_info"] = sys.exc_info()
-    try:
-        from vestry.infrastructure.sentry_telemetry import emit_diagnostic_log
-
-        emit_diagnostic_log(method_name, event_dict)
-    except Exception as exc:
-        # Diagnostics must not abort the operation being diagnosed. Preserve the
-        # failure in the original local record without recursively logging it.
-        event_dict["sentry_log_error"] = f"{type(exc).__name__}: {exc}"
     # Pass the original exception to stdlib/Sentry before the console formatter
     # turns it into text. Keep the event dict for existing JSON/pretty output.
     args, kwargs = structlog.stdlib.ProcessorFormatter.wrap_for_formatter(

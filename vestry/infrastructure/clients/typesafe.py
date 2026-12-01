@@ -115,8 +115,8 @@ class TypeSafeClient:
             or state_size + sum(sizes) > MAX_REQUEST_CONTEXT_BYTES
         ):
             raise TypeSafeError("TypeSafe candidates exceed the model context limit.")
-        attempt_id = "typesafe-attempt:" + uuid4().hex
         started = time.perf_counter()
+        attempt_id = "typesafe-attempt:" + uuid4().hex
         client = self._http or inference_http_client(
             "typesafe",
             timeout=httpx.Timeout(self._timeout, connect=min(5.0, self._timeout)),
@@ -132,21 +132,10 @@ class TypeSafeClient:
         except httpx.TimeoutException as exc:
             error = TypeSafeError("TypeSafe timed out. Please retry.")
             error.model = model
-            error.diagnostics = {
-                "stage": "fact_selection",
-                "request_body": payload,
-                "timeout_seconds": self._timeout,
-                "elapsed_ms": round((time.perf_counter() - started) * 1000),
-            }
             raise error from exc
         except httpx.HTTPError as exc:
             error = TypeSafeError("Could not reach TypeSafe. Please retry.")
             error.model = model
-            error.diagnostics = {
-                "stage": "fact_selection",
-                "request_body": payload,
-                "elapsed_ms": round((time.perf_counter() - started) * 1000),
-            }
             raise error from exc
         finally:
             if self._http is None:
@@ -169,11 +158,6 @@ class TypeSafeClient:
                 error = TypeSafeError(message)
                 error.model = model
                 error.status_code = response.status_code
-                error.diagnostics = {
-                    "stage": "fact_selection",
-                    "request_body": payload,
-                    "elapsed_ms": round((time.perf_counter() - started) * 1000),
-                }
                 raise error from exc
         try:
             raw = response.json()
@@ -221,11 +205,4 @@ class TypeSafeClient:
                 "TypeSafe returned an invalid decision response. Please retry."
             )
             error.model = model
-            error.diagnostics = {
-                "stage": "fact_selection",
-                "request_body": payload,
-                "response_body": response.text,
-                "response_headers": dict(response.headers),
-                "elapsed_ms": round((time.perf_counter() - started) * 1000),
-            }
             raise error from exc

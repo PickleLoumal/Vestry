@@ -1,7 +1,8 @@
-import { setTelemetryUser } from '@/lib/telemetry'
+import { getApiFailureReporting } from '@/lib/apiFailureReporting'
+import { captureTelemetryError, setTelemetryUser } from '@/lib/telemetry'
 import { UserApiError } from '@/lib/userClient'
 import { getActiveProfileTimezone } from '@/shared/profileTimezone'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { UserAuthProvider, useUserAuth } from './UserAuthContext'
 
@@ -180,6 +181,24 @@ describe('UserAuthContext Supabase auth', () => {
     })
   })
 
+  it.each([
+    ['invalid_credentials', true],
+    ['email_not_confirmed', true],
+    ['user_banned', true],
+    ['unexpected_failure', false],
+  ])('preserves the login error and classifies provider code %s', async (code, expected) => {
+    const failure = Object.assign(new Error(String(code)), { code })
+    supabaseAuthMocks.signInWithPassword.mockResolvedValue({ error: failure })
+    const { result } = renderHook(useUserAuth, { wrapper: UserAuthProvider })
+    await waitFor(() => expect(result.current.status).toBe('authed'))
+    await act(async () => {
+      await expect(result.current.login('j@example.test', 'test')).rejects.toBe(failure)
+    })
+    expect(result.current.error).toBe(code)
+    expect(getApiFailureReporting(failure)).toBe(expected ? 'expected' : undefined)
+    expect(captureTelemetryError).toHaveBeenCalledTimes(expected ? 0 : 1)
+  })
+
   it('bootstraps and clears the local session in local-app mode', async () => {
     vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
     render(
@@ -208,7 +227,7 @@ describe('UserAuthContext Supabase auth', () => {
     expect(setTelemetryUser).toHaveBeenLastCalledWith(null)
   })
 
-  it('falls back to the signed local session when Electron cannot reach Supabase', async () => {
+  it('does not restore an unrelated cookie after an online exchange returns 401', async () => {
     vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
     userClientMocks.syncLocalSession.mockRejectedValue(
       new UserApiError(401, 'Supabase JWKS fetch failed', {
@@ -222,9 +241,9 @@ describe('UserAuthContext Supabase auth', () => {
       </UserAuthProvider>
     )
 
-    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('authed'))
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('unauthed'))
     expect(userClientMocks.syncLocalSession).toHaveBeenCalledTimes(1)
-    expect(userClientMocks.get).toHaveBeenCalledWith('/auth/me', { silentOn401: true })
+    expect(userClientMocks.get).not.toHaveBeenCalled()
   })
 
   it('does not restore the previous local user after session exchange fails', async () => {
@@ -243,6 +262,44 @@ describe('UserAuthContext Supabase auth', () => {
 
     await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('unauthed'))
     expect(userClientMocks.get).not.toHaveBeenCalled()
+  })
+
+  it('preserves the verified profile on a same-account 503 and clears it before a different account loads', async () => {
+    vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
+    const { result } = renderHook(useUserAuth, { wrapper: UserAuthProvider })
+    await waitFor(() => expect(result.current.me?.id).toBe('auth-user-1'))
+    const outage = new UserApiError(503, 'Supabase signing keys are unavailable', null)
+    userClientMocks.syncLocalSession.mockRejectedValue(outage)
+    await act(async () => { await result.current.refresh() })
+    expect(result.current.status).toBe('authed')
+    expect(result.current.me?.id).toBe('auth-user-1')
+    const onAuth = supabaseAuthMocks.onAuthStateChange.mock.calls[0][0]
+    await act(async () => { onAuth('SIGNED_IN', { user: { id: 'auth-user-2' } }) })
+    expect(result.current.me).toBeNull()
+    expect(result.current.status).toBe('unauthed')
+    expect(result.current.error).toBe(outage.message)
+    expect(() => getActiveProfileTimezone()).toThrow('missing a timezone')
+    expect(setTelemetryUser).toHaveBeenLastCalledWith(null)
+    userClientMocks.syncLocalSession.mockResolvedValueOnce(meResponse())
+    await act(async () => { await result.current.refresh() })
+    expect(result.current.me).toBeNull()
+    userClientMocks.syncLocalSession.mockResolvedValueOnce(meResponseFor('auth-user-2', 'new@example.test'))
+    await act(async () => { await result.current.refresh() })
+    expect(result.current.me?.id).toBe('auth-user-2')
+  })
+
+  it('does not publish a delayed first-account profile write after signing in to another account', async () => {
+    const { result } = renderHook(useUserAuth, { wrapper: UserAuthProvider })
+    await waitFor(() => expect(result.current.me?.id).toBe('auth-user-1'))
+    const pending = deferred<ReturnType<typeof meResponse>>()
+    userClientMocks.postForm.mockReturnValueOnce(pending.promise)
+    let avatar!: Promise<unknown>
+    await act(async () => { avatar = result.current.uploadAvatar(new File(['x'], 'avatar.jpg')) })
+    supabaseAuthMocks.signInWithPassword.mockResolvedValue({ data: { user: { id: 'auth-user-2' } }, error: null })
+    userClientMocks.get.mockResolvedValue(meResponseFor('auth-user-2', 'next@example.test'))
+    await act(async () => { await result.current.login('next@example.test', 'password') })
+    await act(async () => { pending.resolve(meResponse()); await avatar })
+    expect(result.current.me?.id).toBe('auth-user-2')
   })
 
   it('signs out through Supabase without calling the legacy cookie logout route', async () => {

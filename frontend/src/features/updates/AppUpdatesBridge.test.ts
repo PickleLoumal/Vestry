@@ -13,6 +13,7 @@ vi.mock('@/lib/supabaseClient', () => ({ getSupabaseAccessToken: vi.fn() }))
 vi.mock('@/shared/api/runtime', () => ({
   getApiBaseUrl: () => 'http://localhost:8000',
   isLocalAppMode: () => true,
+  isLocalApiBaseUrl: () => true,
 }))
 vi.mock('@/shared/api/websocket', () => ({
   VESTRY_WS_SUBPROTOCOL: 'vestry.v2',
@@ -21,10 +22,13 @@ vi.mock('@/shared/api/websocket', () => ({
 
 import { automationKeys } from '@/features/automations/hooks'
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
+import { captureTelemetryError } from '@/lib/telemetry'
+import { userClient } from '@/lib/userClient'
 import { toast } from 'sonner'
 import { AppUpdatesBridge, applyAppUpdatesMessage } from './AppUpdatesBridge'
 
 vi.mock('sonner', () => ({ toast: { info: vi.fn(), error: vi.fn(), dismiss: vi.fn() } }))
+vi.mock('@/lib/telemetry', () => ({ captureTelemetryError: vi.fn() }))
 
 class MockSocket {
   static instances: MockSocket[] = []
@@ -33,9 +37,8 @@ class MockSocket {
   readyState = MockSocket.CONNECTING
   onopen: (() => void) | null = null
   onmessage: ((event: { data: string }) => void) | null = null
-  onerror: (() => void) | null = null
-  onclose: (() => void) | null = null
-  close = vi.fn(() => this.onclose?.())
+  onclose: ((event: { code: number }) => void) | null = null
+  close = vi.fn((code = 1000) => this.onclose?.({ code }))
   send = vi.fn()
 
   constructor(
@@ -70,6 +73,46 @@ afterEach(() => {
 })
 
 describe('Automation update cache projection', () => {
+  it.each([4401, 4500, 1011])('only retries transient close codes (%s)', async code => {
+    vi.useFakeTimers()
+    render(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(AppUpdatesBridge)))
+    await act(async () => Promise.resolve())
+    const socket = MockSocket.instances[0]!
+    socket.open()
+    socket.onclose?.({ code })
+    await act(async () => vi.advanceTimersByTimeAsync(30_000))
+    expect(MockSocket.instances).toHaveLength(code === 1011 ? 2 : 1)
+    expect(captureTelemetryError).not.toHaveBeenCalled()
+  })
+  it('reports a broken wire contract once per closing socket and ignores an ordinary disconnect', async () => {
+    vi.useFakeTimers()
+    const client = new QueryClient()
+    render(createElement(QueryClientProvider, { client }, createElement(AppUpdatesBridge)))
+    await act(async () => Promise.resolve())
+    let socket = MockSocket.instances[0]!
+    socket.open()
+    socket.onclose?.({ code: 1006 })
+    expect(captureTelemetryError).not.toHaveBeenCalled()
+    await act(async () => vi.advanceTimersByTimeAsync(1_000))
+    socket = MockSocket.instances[1]!
+    socket.open()
+    for (let i = 0; i < 100; i++) socket.onmessage?.({ data: 'private-invalid-JSON' })
+    expect(captureTelemetryError).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ name: 'SyntaxError', message: 'Invalid JSON from /updates/ws' }),
+      'app_updates_protocol_invalid',
+      { api_route: '/updates/ws' },
+    )
+    expect(socket.close).toHaveBeenCalledOnce()
+  })
+
+  it('reports a synchronous socket configuration failure', async () => {
+    const error = new DOMException('Invalid socket URL', 'SyntaxError')
+    vi.stubGlobal('WebSocket', class { constructor() { throw error } })
+    render(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(AppUpdatesBridge)))
+    await act(async () => Promise.resolve())
+    expect(captureTelemetryError).toHaveBeenCalledExactlyOnceWith(error, 'app_updates_connect_failed', { api_route: '/updates/ws' })
+  })
+
   it('accepts the offset timestamps sent by PostgreSQL without reconnecting', async () => {
     const client = new QueryClient()
     const invalidate = vi.spyOn(client, 'invalidateQueries').mockResolvedValue()
@@ -285,11 +328,12 @@ it('replaces an initial in-flight snapshot when a committed notification arrives
 
 it('recovers a failed WS-triggered badge refresh through reconnect without opening the inbox', async () => {
   vi.useFakeTimers()
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const key = ['notifications', 'user-1', 'count']
   const fetcher = vi
     .fn()
-    .mockRejectedValueOnce(new Error('count request failed after commit'))
+    .mockImplementationOnce(() => userClient.get('/notifications/count'))
     .mockResolvedValue({ unread_count: 0 })
   const observer = new QueryObserver(client, {
     queryKey: key,
@@ -309,6 +353,7 @@ it('recovers a failed WS-triggered badge refresh through reconnect without openi
   })
   expect(client.getQueryData(key)).toEqual({ unread_count: 11 })
   expect(socket.close).toHaveBeenCalledOnce()
+  expect(vi.mocked(captureTelemetryError).mock.calls.map(([, code]) => code)).toEqual(['api_request_failed'])
   await act(async () => vi.advanceTimersByTimeAsync(1_000))
   const reconnected = MockSocket.instances[1]!
   reconnected.open()
@@ -321,6 +366,8 @@ it('recovers a failed WS-triggered badge refresh through reconnect without openi
   )
   await act(async () => vi.advanceTimersByTimeAsync(1_000))
   expect(MockSocket.instances).toHaveLength(3)
+  expect(vi.mocked(captureTelemetryError).mock.calls.map(([, code]) => code))
+    .toEqual(['api_request_failed', 'app_updates_refresh_failed'])
   view.unmount()
   unsubscribe()
   client.clear()

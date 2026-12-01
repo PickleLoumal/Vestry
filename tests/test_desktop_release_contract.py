@@ -1150,23 +1150,15 @@ def test_desktop_sentry_preserves_opt_in_diagnostics_with_offline_delivery() -> 
 
     assert "Sentry.makeElectronOfflineTransport" in main
     boundary = (ROOT / "packages/telemetry/sentry.ts").read_text()
-    assert "requestBodyDiagnostics" in boundary
-    assert "hint.attachments = []" not in boundary
-    assert "shouldSend: () => readTelemetryPreferences().crashReports" in main
-    assert "shouldStore: () => readTelemetryPreferences().crashReports" in main
+    assert "requestBodyDiagnostics" not in boundary
+    assert "hint.attachments = []" in boundary
+    assert "shouldSend: delivery.allowed" in main
+    assert "shouldStore: delivery.allowed" in main
     assert "if (!readTelemetryPreferences().crashReports) return null" in main
     assert "sendClientReports: true" in main
     assert "profilesSampleRate: 0" in main
     assert "enableLogs: false" in main
-    for integration in (
-        "SentryMinidump",
-        "LocalVariables",
-        "Screenshots",
-        "MainProcessSession",
-        "PreloadInjection",
-        "RendererEventLoopBlock",
-    ):
-        assert integration in main
+    assert "integrations: desktopSentryIntegrations" in main
 
 
 def test_desktop_license_accepts_modern_supabase_publishable_keys() -> None:
@@ -1181,7 +1173,7 @@ def test_desktop_creates_a_verified_backup_before_pending_migrations() -> None:
     backup_index = serve.index("backup_before_pending_migrations")
     migration_index = serve.index("_run_migrations_with_rollback(", backup_index)
     assert backup_index < migration_index
-    assert "VESTRY_DESKTOP_FATAL stage=backup" in serve
+    assert '_capture_exception(exc, stage="backup")' in serve
     assert "restore_snapshot" in serve
 
 
@@ -1201,11 +1193,10 @@ def test_desktop_privacy_copy_matches_provider_bound_data_flow() -> None:
     assert "DEFAULT_TELEMETRY_CHOICES" in consent
     assert "productAnalytics: true" not in consent
     assert "crashReports: true" not in consent
-    assert "selected by default in the first privacy notice" in inventory
+    assert "start switched off" in inventory
     assert "existing opt-outs remain unchanged" in inventory
-    assert "detailed error" in inventory
-    assert "account ID and username" in inventory
-    assert "Credentials are redacted" in inventory
+    assert "exception types and codes" in inventory
+    assert "directly to Sentry DE" in inventory
 
 
 def test_desktop_runtime_uses_an_install_bound_startup_secret() -> None:

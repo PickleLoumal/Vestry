@@ -165,7 +165,7 @@ async def test_recovered_http_rejection_does_not_open_sentry_issue(monkeypatch, 
             dsn="https://public@example.com/1",
             transport=MemoryTransport,
             default_integrations=False,
-            integrations=[LoggingIntegration(event_level=logging.WARNING)],
+            integrations=[LoggingIntegration()],
             send_client_reports=False,
         ):
             result = await adapter.create(model=MODEL, input="Synthetic probe")

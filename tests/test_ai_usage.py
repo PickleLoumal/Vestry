@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 import sentry_sdk
@@ -143,28 +143,28 @@ def test_ai_telemetry_dimensions_only_expose_known_rate_card_models() -> None:
 
 def test_ai_usage_metrics_require_consent_and_emit_only_bounded_dimensions(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
 ) -> None:
-    counts: list[tuple[str, float, dict]] = []
-    distributions: list[tuple[str, float, str | None, dict]] = []
-    monkeypatch.setattr(
-        sentry_sdk.metrics,
-        "count",
-        lambda name, value, attributes=None: counts.append(
-            (name, value, attributes or {})
-        ),
-    )
-    monkeypatch.setattr(
-        sentry_sdk.metrics,
-        "distribution",
-        lambda name, value, unit=None, attributes=None: distributions.append(
-            (name, value, unit, attributes or {})
-        ),
-    )
-    monkeypatch.setattr(
-        ai_usage_module,
-        "product_analytics_enabled",
-        lambda: False,
-    )
+    from sentry_sdk.transport import Transport
+
+    from vestry.desktop.serve import _init_sentry
+
+    prefs = tmp_path / "preferences.json"
+    monkeypatch.setenv("VESTRY_RUNTIME_MODE", "local_app")
+    monkeypatch.setenv("VESTRY_TELEMETRY_PREFERENCES_FILE", str(prefs))
+    monkeypatch.setenv("SENTRY_DSN", "https://public@example.invalid/1")
+    options = {}
+    with monkeypatch.context() as setup:
+        setup.setattr(sentry_sdk, "is_initialized", lambda: False)
+        setup.setattr(sentry_sdk, "init", lambda **kwargs: options.update(kwargs))
+        _init_sentry()
+    sent = []
+
+    class Capture(Transport):
+        def capture_envelope(self, envelope):
+            sent.extend(envelope.items)
+
+    options.update(transport=Capture, default_integrations=False)
     kwargs = {
         "provider": "xai",
         "model": "private override sk-secret",
@@ -179,44 +179,93 @@ def test_ai_usage_metrics_require_consent_and_emit_only_bounded_dimensions(
         "cost_source": "estimated",
     }
 
-    ai_usage_module._capture_ai_usage_metrics(**kwargs)
-
-    assert counts == []
-    assert distributions == []
-
-    monkeypatch.setattr(
-        ai_usage_module,
-        "product_analytics_enabled",
-        lambda: True,
-    )
-    ai_usage_module._capture_ai_usage_metrics(**kwargs)
-
-    assert counts == [
-        (
-            "vestry.ai.request",
-            1,
+    user_id = str(uuid4())
+    run_id = uuid4()
+    with sentry_sdk.init(**options), sentry_sdk.isolation_scope() as scope:
+        scope.set_user(
             {
-                "provider": "other",
-                "model": "other",
-                "scenario": "chat",
-                "reasoning_effort": "high",
-                "usage_kind": "inference",
-                "input_type": "unspecified",
-                "cost_source": "estimated",
-            },
+                "id": user_id,
+                "username": "synthetic-user",
+                "email": "test@example.invalid",
+            }
         )
+        scope.set_attribute("run_id", str(run_id))
+        scope.set_attribute("session_id", "session-secret")
+        scope.set_attribute("user.email", "explicit@example.invalid")
+        scope.set_attribute("server.address", "private-workstation")
+        scope.set_tag("run_id", str(run_id))
+        with sentry_sdk.start_transaction(
+            name="run", sampled=True, trace_id=run_id.hex
+        ):
+            # The old path sent a metric directly from this diagnostic scope.
+            with monkeypatch.context() as baseline:
+                baseline.setitem(
+                    sentry_sdk.get_client().options, "before_send_metric", None
+                )
+                sentry_sdk.metrics.count("control", 1)
+            ai_usage_module._capture_ai_usage_metrics(**kwargs)
+            prefs.write_text('{"consentGranted":true,"productAnalytics":true}')
+            ai_usage_module._capture_ai_usage_metrics(**kwargs)
+            prefs.write_text(
+                '{"consentGranted":true,"productAnalytics":true,"crashReports":true}'
+            )
+            sentry_sdk.capture_message("diagnostic association")
+        sentry_sdk.flush()
+
+    metrics = [
+        row
+        for item in sent
+        if item.type == "trace_metric"
+        for row in item.payload.json["items"]
     ]
-    assert len(distributions) == 7
-    serialized = repr((counts, distributions))
-    for forbidden in (
-        "private override",
-        "sk-secret",
-        "user_id",
-        "session_id",
-        "run_id",
-        "provider_request_id",
-    ):
-        assert forbidden not in serialized
+    baseline, *usage = metrics
+    assert baseline["trace_id"] == run_id.hex
+    assert baseline["span_id"]
+    assert baseline["attributes"]["run_id"]["value"] == str(run_id)
+    assert baseline["attributes"]["session_id"]["value"] == "session-secret"
+    assert baseline["attributes"]["user.email"]["value"] == "explicit@example.invalid"
+    assert baseline["attributes"]["server.address"]["value"] == "private-workstation"
+    assert len(usage) == 8
+    assert {r["name"]: r["value"] for r in usage} == {
+        "vestry.ai.request": 1,
+        "vestry.ai.request.input_tokens": 12,
+        "vestry.ai.request.cached_input_tokens": 0,
+        "vestry.ai.request.output_tokens": 3,
+        "vestry.ai.request.reasoning_tokens": 0,
+        "vestry.ai.request.total_tokens": 15,
+        "vestry.ai.request.duration": 250,
+        "vestry.ai.request.cost": 100_000 / ai_usage_module.USD_TICKS_PER_DOLLAR,
+    }
+    trace_ids = {r["trace_id"] for r in usage}
+    assert len(trace_ids) == 1
+    assert trace_ids != {run_id.hex}
+    assert UUID(trace_ids.pop()).version == 4
+    dimensions = {
+        "provider": "other",
+        "model": "other",
+        "scenario": "chat",
+        "reasoning_effort": "high",
+        "usage_kind": "inference",
+        "input_type": "unspecified",
+        "cost_source": "estimated",
+    }
+    sdk_metadata = {
+        "sentry.environment",
+        "sentry.release",
+        "sentry.sdk.name",
+        "sentry.sdk.version",
+        "sentry.is_localhost",
+    }
+    for row in usage:
+        assert "span_id" not in row
+        attributes = row["attributes"]
+        assert attributes.keys() <= dimensions.keys() | sdk_metadata
+        assert {key: attributes[key]["value"] for key in dimensions} == dimensions
+        assert {"sentry.sdk.name", "sentry.sdk.version"} <= attributes.keys()
+    [diagnostic] = [item.get_event() for item in sent if item.type == "event"]
+    assert diagnostic["user"]["id"] == user_id
+    assert diagnostic["tags"]["run_id"] == str(run_id)
+    assert diagnostic["contexts"]["trace"]["trace_id"] == run_id.hex
 
 
 def test_range_start_is_inclusive() -> None:

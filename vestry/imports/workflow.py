@@ -33,7 +33,12 @@ from vestry.imports.contracts import (
     CsvReviewResolutionItem,
     CsvReviewResolutionUpdate,
 )
-from vestry.imports.errors import CsvReviewResolutionLeaseConflict
+from vestry.imports.errors import (
+    CsvImportNotFoundError,
+    CsvImportStateError,
+    CsvImportVersionConflictError,
+    CsvReviewResolutionLeaseConflict,
+)
 from vestry.imports.parser import CsvImportParseError
 from vestry.imports.recurring import (
     create_csv_recurring_proposals,
@@ -48,6 +53,7 @@ from vestry.imports.review_resolution_events import (
 )
 from vestry.imports.review_resolver import (
     ConfiguredCsvResolutionRuntime,
+    ReviewResolutionCapacityError,
     resolve_selected_review_rows,
 )
 from vestry.imports.store import CsvImportStore, PostgresCsvImportStore
@@ -67,6 +73,22 @@ from vestry.runtime.provider_credentials import (
 logger = structlog.get_logger(__name__)
 
 _REVIEW_RESOLUTION_HEARTBEAT_SECONDS = 30.0
+
+
+def _log_workflow_failure(event: str, exc: Exception, **details: str) -> None:
+    if isinstance(
+        exc,
+        (
+            CsvImportParseError,
+            CsvImportNotFoundError,
+            CsvImportStateError,
+            CsvImportVersionConflictError,
+            ReviewResolutionCapacityError,
+        ),
+    ):
+        logger.warning(event, **details)
+    else:
+        logger.exception(event, **details)
 
 
 async def _await_with_review_resolution_heartbeat[T](
@@ -216,23 +238,21 @@ async def _persist_workflow_failure(
     """Make an accepted worker job durably retryable after any runtime failure."""
 
     message = str(error).strip() or type(error).__name__
-    try:
-        with ledger_owner_scope(owner_user_id):
-            session = await store.mark_failed(
-                session_id=UUID(session_id),
-                owner_user_id=owner_user_id,
-                version=version,
-                operation=operation,
-                error=message,
-            )
-    except Exception:
-        # Let the task runtime retry when even the compensating database write
-        # is unavailable. Silently returning here would recreate a stuck job.
-        logger.exception(
-            "csv_import_failure_state_write_failed",
-            session_id=session_id,
+    # A failed state write propagates to the desktop task guard or Celery.
+    with ledger_owner_scope(owner_user_id):
+        session = await store.mark_failed(
+            session_id=UUID(session_id),
+            owner_user_id=owner_user_id,
+            version=version,
+            operation=operation,
+            error=message,
         )
-        raise
+    log_event = (
+        "csv_import_parse_failed"
+        if isinstance(error, CsvImportParseError)
+        else f"csv_import_{operation}_failed"
+    )
+    _log_workflow_failure(log_event, error, session_id=session_id, error=message)
     return {
         "session_id": session_id,
         "status": session.status.value,
@@ -283,7 +303,7 @@ async def run_csv_import_analysis(
                 version=version,
             )
     except Exception as exc:
-        result = await _persist_workflow_failure(
+        return await _persist_workflow_failure(
             store=store,
             session_id=session_id,
             version=version,
@@ -291,13 +311,6 @@ async def run_csv_import_analysis(
             operation="analysis",
             error=exc,
         )
-        log_event = (
-            "csv_import_parse_failed"
-            if isinstance(exc, CsvImportParseError)
-            else "csv_import_analysis_failed"
-        )
-        logger.warning(log_event, session_id=session_id, error=str(exc))
-        return result
     return {
         "session_id": session_id,
         "status": session.status.value,
@@ -350,9 +363,9 @@ async def run_csv_review_resolution(
                 owner_user_id=owner_user_id,
             )
             if session is None:
-                raise KeyError(parsed_session_id)
+                raise CsvImportNotFoundError(parsed_session_id)
             if session.version != run.base_session_version:
-                raise ValueError(
+                raise CsvImportStateError(
                     "The selected reviews changed before AI started. Select them again."
                 )
             rows = await store.get_rows_by_ids(
@@ -407,7 +420,7 @@ async def run_csv_review_resolution(
                 try:
                     published = await event_bus.publish_resolution_result(update)
                 except CsvReviewResolutionTransportError as exc:
-                    logger.error(
+                    logger.warning(
                         "csv_review_resolution_transport_failed",
                         run_id=run_id,
                         session_id=session_id,
@@ -523,7 +536,7 @@ async def run_csv_review_resolution(
             try:
                 await event_bus.publish_resolution_result(failure_update)
             except CsvReviewResolutionTransportError as retry_exc:
-                logger.error(
+                logger.warning(
                     "csv_review_resolution_terminal_retry_failed",
                     run_id=run_id,
                     session_id=session_id,
@@ -553,8 +566,9 @@ async def run_csv_review_resolution(
                         session_id=session_id,
                         error=str(retry_exc),
                     )
-        logger.warning(
+        _log_workflow_failure(
             "csv_review_resolution_failed",
+            exc,
             run_id=run_id,
             session_id=session_id,
             error=message,
@@ -607,7 +621,7 @@ async def run_csv_import_commit(
                 idempotency_key=idempotency_key,
             )
     except Exception as exc:
-        result = await _persist_workflow_failure(
+        return await _persist_workflow_failure(
             store=store,
             session_id=session_id,
             version=version,
@@ -615,12 +629,6 @@ async def run_csv_import_commit(
             operation="commit",
             error=exc,
         )
-        logger.warning(
-            "csv_import_commit_failed",
-            session_id=session_id,
-            error=str(exc),
-        )
-        return result
     if session.status is not CsvImportStatus.COMMITTED:
         return {
             "session_id": session_id,

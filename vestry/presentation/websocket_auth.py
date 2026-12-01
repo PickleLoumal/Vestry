@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import os
 from urllib.parse import urlparse
 
-from fastapi import HTTPException, WebSocket
+import httpx
+from asyncpg.exceptions import (
+    CannotConnectNowError,
+    DeadlockDetectedError,
+    PostgresConnectionError,
+    SerializationError,
+    TooManyConnectionsError,
+)
+from fastapi import HTTPException, WebSocket, WebSocketException
 
 from vestry.config import settings
 from vestry.logging import get_logger
@@ -15,6 +24,8 @@ from vestry.presentation.dependencies.auth import USER_SESSION_COOKIE_NAME
 
 logger = get_logger(__name__)
 
+_TRANSIENT_HTTP_STATUSES = {408, 429, 502, 503, 504}
+WS_HANDSHAKE_TIMEOUT_SECONDS = 60
 WS_MARKER_SUBPROTOCOL = "vestry.v2"
 
 
@@ -61,6 +72,40 @@ def desktop_startup_token_valid(websocket: WebSocket) -> bool:
     return bool(expected and supplied) and hmac.compare_digest(supplied, expected)
 
 
+def ws_dependency_unavailable(exc: BaseException) -> bool:
+    cause: BaseException | None = exc
+    seen: set[int] = set()
+    while cause is not None and id(cause) not in seen:
+        seen.add(id(cause))
+        if (
+            isinstance(cause, HTTPException)
+            and cause.status_code in _TRANSIENT_HTTP_STATUSES
+        ):
+            return True
+        if (
+            isinstance(cause, httpx.HTTPStatusError)
+            and cause.response.status_code in _TRANSIENT_HTTP_STATUSES
+        ):
+            return True
+        if isinstance(
+            cause,
+            (
+                ConnectionError,
+                TimeoutError,
+                httpx.NetworkError,
+                httpx.TimeoutException,
+                PostgresConnectionError,
+                CannotConnectNowError,
+                DeadlockDetectedError,
+                SerializationError,
+                TooManyConnectionsError,
+            ),
+        ):
+            return True
+        cause = cause.__cause__
+    return False
+
+
 async def authorize_ws(
     websocket: WebSocket,
     *,
@@ -79,29 +124,35 @@ async def authorize_ws(
         else websocket.cookies.get(USER_SESSION_COOKIE_NAME)
     )
     try:
-        current_user = await get_current_user(
-            authorization=authorization,
-            session_cookie=session_cookie,
-        )
-    except HTTPException as exc:
-        logger.info(
-            "websocket_auth_rejected",
-            status=exc.status_code,
-            detail=str(exc.detail),
-        )
-        return False, ""
+        async with asyncio.timeout(WS_HANDSHAKE_TIMEOUT_SECONDS):
+            current_user = await get_current_user(
+                authorization=authorization,
+                session_cookie=session_cookie,
+            )
     except Exception as exc:
-        logger.warning("websocket_auth_error", error=str(exc))
-        return False, ""
+        if ws_dependency_unavailable(exc) or (
+            isinstance(exc, HTTPException) and exc.status_code == 409
+        ):
+            raise WebSocketException(
+                code=1011, reason="Authentication service is unavailable"
+            ) from exc
+        if isinstance(exc, HTTPException) and exc.status_code in {401, 403}:
+            return False, ""
+        logger.error("websocket_auth_error", exc_info=exc)
+        raise WebSocketException(
+            code=4500, reason="Authentication failed internally"
+        ) from exc
     return True, current_user.actor
 
 
 __all__ = [
+    "WS_HANDSHAKE_TIMEOUT_SECONDS",
     "WS_MARKER_SUBPROTOCOL",
     "accepted_ws_subprotocol",
     "authorize_ws",
     "desktop_startup_token_valid",
     "has_bearer_subprotocol",
     "parse_ws_subprotocols",
+    "ws_dependency_unavailable",
     "ws_origin_allowed",
 ]

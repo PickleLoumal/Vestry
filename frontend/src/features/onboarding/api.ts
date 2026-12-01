@@ -1,4 +1,5 @@
 import { captureTelemetryError, captureTelemetryEvent } from '@/lib/telemetry'
+import { getApiFailureReporting } from '@/lib/apiFailureReporting'
 import { UserApiError, userClient } from '@/lib/userClient'
 import type { CreateAccountMorphingSubmitData } from '@/pages/AccountsPage/CreateAccountMorphingForm'
 import type {
@@ -63,14 +64,24 @@ async function fetchOnboardingState(): Promise<OnboardingState> {
   return normalizeOnboardingState(await userClient.get<OnboardingStateWire>('/onboarding/state'))
 }
 
-function completedStateFromConflict(error: unknown): OnboardingState | null {
+function completedConflict(error: unknown) {
   if (!(error instanceof UserApiError) || error.status !== 409) return null
-  if (typeof error.body !== 'object' || error.body === null || !('detail' in error.body))
+  const detail = (error.body as { detail?: { code?: string; state?: OnboardingStateWire } } | null)?.detail
+  if (detail?.state?.status !== 'completed' || !detail.state.draft) return null
+  try {
+    return { code: detail.code, state: normalizeOnboardingState(detail.state) }
+  } catch {
+    // Preserve the original HTTP failure, including the malformed response.
     return null
-  const detail = error.body.detail
-  if (typeof detail !== 'object' || detail === null || !('state' in detail)) return null
-  const state = normalizeOnboardingState(detail.state as OnboardingStateWire)
-  return state.status === 'completed' ? state : null
+  }
+}
+
+// The API returns the completed state for a stale draft. A missing completion snapshot is actionable.
+const conflictOptions = {
+  isExpectedError(error: UserApiError) {
+    const detail = completedConflict(error)
+    return detail?.code === 'draft_version_conflict' && Boolean(detail.state.initialHealthSnapshot)
+  },
 }
 
 function recoveredCompletion(state: OnboardingState | null): OnboardingCompleteResult | null {
@@ -101,11 +112,11 @@ export const onboardingApi = {
           current_step: currentStep,
           draft,
           expected_version: expectedVersion,
-        })
+        }, conflictOptions)
       )
     } catch (error) {
-      const completedState = completedStateFromConflict(error)
-      if (completedState) return completedState
+      const state = completedConflict(error)?.state
+      if (state) return state
       throw error
     }
   },
@@ -116,17 +127,20 @@ export const onboardingApi = {
         entity_ids_by_type: Record<string, string[]>
         health_snapshot: OnboardingHealthSnapshot
         idempotent_retry: boolean
-      }>('/onboarding/complete', { expected_version: expectedVersion })
+      }>('/onboarding/complete', { expected_version: expectedVersion }, conflictOptions)
+      const state = normalizeOnboardingState(wire.state)
       captureTelemetryEvent('onboarding_completed', { result: 'completed' })
       return {
-        state: normalizeOnboardingState(wire.state),
+        state,
         entityIdsByType: wire.entity_ids_by_type,
         healthSnapshot: wire.health_snapshot,
         idempotentRetry: wire.idempotent_retry,
       }
     } catch (error) {
-      let recovered = recoveredCompletion(completedStateFromConflict(error))
-      if (!recovered && !(error instanceof UserApiError)) {
+      const state = completedConflict(error)?.state
+      let recovered = recoveredCompletion(state ?? null)
+      const handledByHttp = getApiFailureReporting(error)
+      if (!recovered && handledByHttp && !(error instanceof UserApiError)) {
         try {
           recovered = recoveredCompletion(await fetchOnboardingState())
         } catch {
@@ -137,7 +151,7 @@ export const onboardingApi = {
         captureTelemetryEvent('onboarding_completed', { result: 'recovered' })
         return recovered
       }
-      captureTelemetryError(error, 'onboarding_complete_failed')
+      if (!handledByHttp) captureTelemetryError(error, 'onboarding_complete_failed')
       throw error
     }
   },

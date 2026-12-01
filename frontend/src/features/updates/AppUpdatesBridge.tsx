@@ -8,6 +8,7 @@ import {
 } from '@/features/automations/hooks'
 import { CHAT_SESSION_LIST_INVALIDATED_EVENT } from '@/features/chat/sessionListLifecycle'
 import { invalidateNotifications } from '@/features/notifications/hooks'
+import { getApiFailureReporting } from '@/lib/apiFailureReporting'
 import { getSupabaseAccessToken } from '@/lib/supabaseClient'
 import { captureTelemetryError } from '@/lib/telemetry'
 import { isLocalAppMode } from '@/shared/api/runtime'
@@ -51,13 +52,16 @@ const APP_UPDATES_DEADLINE_MS = 55_000
 
 export type AppUpdatesMessage = z.infer<typeof AppUpdatesMessageSchema>
 
-function parseAppUpdatesMessage(value: string): AppUpdatesMessage | null {
+function parseAppUpdatesMessage(value: unknown): AppUpdatesMessage {
+  if (typeof value !== 'string') throw new TypeError('Expected a text frame from /updates/ws')
+  let data: unknown
   try {
-    const parsed = AppUpdatesMessageSchema.safeParse(JSON.parse(value))
-    return parsed.success ? parsed.data : null
+    data = JSON.parse(value)
   } catch {
-    return null
+    // Browser JSON errors can quote private payload contents.
+    throw new SyntaxError('Invalid JSON from /updates/ws')
   }
+  return AppUpdatesMessageSchema.parse(data)
 }
 
 export function applyAppUpdatesMessage(
@@ -151,9 +155,12 @@ export function AppUpdatesBridge() {
         }
         current.onmessage = (event) => {
           if (socket !== current) return
-          if (typeof event.data !== 'string') return
-          const message = parseAppUpdatesMessage(event.data)
-          if (!message) {
+          let message: AppUpdatesMessage
+          try {
+            message = parseAppUpdatesMessage(event.data)
+          } catch (cause) {
+            current.onmessage = null
+            captureTelemetryError(cause, 'app_updates_protocol_invalid', { api_route: '/updates/ws' })
             current.close()
             return
           }
@@ -168,24 +175,34 @@ export function AppUpdatesBridge() {
             },
             (cause) => {
               if (disposed || socket !== current || isCancelledError(cause)) return
-              captureTelemetryError(cause, 'app_updates_refresh_failed', {
-                endpoint: '/updates/ws',
-                event: message.event,
-              })
+              if (!getApiFailureReporting(cause)) {
+                captureTelemetryError(cause, 'app_updates_refresh_failed', {
+                  api_route: '/updates/ws',
+                  event: message.event,
+                })
+              }
               // LISTEN/NOTIFY hints are transient. A failed REST read has not
               // applied this hint; reconnect reuses the full-snapshot boundary.
               current.close(4001, 'Projection refresh failed')
             }
           )
         }
-        current.onerror = () => current.close()
-        current.onclose = () => {
+        current.onclose = (event) => {
           if (disposed || socket !== current) return
           clearHeartbeatDeadline()
           socket = null
+          if ([1008, 4400, 4401, 4403, 4500].includes(event.code)) {
+            if (event.code === 4400) {
+              captureTelemetryError(new Error('Malformed update subscription'), 'app_updates_protocol_invalid', { api_route: '/updates/ws' })
+            }
+            return
+          }
           scheduleReconnect()
         }
-      } catch {
+      } catch (cause) {
+        if (!disposed && !getApiFailureReporting(cause)) {
+          captureTelemetryError(cause, 'app_updates_connect_failed', { api_route: '/updates/ws' })
+        }
         scheduleReconnect()
       }
     }

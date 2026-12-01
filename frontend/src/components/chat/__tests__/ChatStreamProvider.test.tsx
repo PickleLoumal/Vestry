@@ -11,7 +11,7 @@ import { ChatWindowCoordinator } from '../chatWindowCoordinator'
 
 const authMock = vi.hoisted(() => ({ actorId: 'user-1' }))
 
-const telemetryMocks = vi.hoisted(() => ({ captureTelemetryEvent: vi.fn() }))
+const telemetryMocks = vi.hoisted(() => ({ captureTelemetryEvent: vi.fn(), captureTelemetryError: vi.fn() }))
 
 vi.mock('@/lib/telemetry', () => telemetryMocks)
 
@@ -158,20 +158,7 @@ const wsMocks = vi.hoisted(() => {
 vi.mock('@/shared/api/ws', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api/ws')>()
   Object.assign(wsMocks.FakeChatWsClient, { parseHistoryNotifications: actual.ChatWsClient.parseHistoryNotifications })
-  return {
-  ...actual,
-  // biome-ignore lint/style/useNamingConvention: mock must match exported class.
-  ChatWsClient: wsMocks.FakeChatWsClient,
-  // biome-ignore lint/style/useNamingConvention: mock must match exported class.
-  ChatWsRequestError: class ChatWsRequestError extends Error {
-    code: string
-
-    constructor(code: string, message: string) {
-      super(message)
-      this.code = code
-    }
-  },
-  }
+  return { ...actual, ChatWsClient: wsMocks.FakeChatWsClient }
 })
 
 vi.mock('@/contexts/UserAuthContext', () => ({
@@ -299,6 +286,24 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     expect(settle).not.toHaveBeenCalled()
   })
 
+  it.each(['different session', 'changed revision'])('releases an older history request with a %s so the user can retry', async reason => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+    act(() => result.current.connect('session-1'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest?.connect).toHaveBeenCalled())
+    const client = wsMocks.FakeChatWsClient.latest!
+    await act(async () => { await client.replayComplete(100, { beforeSequence: 50, hasMore: true }) })
+    client.request.mockResolvedValueOnce({
+      historyRevision: reason === 'changed revision' ? 101 : 0,
+      notifications: [], sessionState: { sessionId: reason === 'different session' ? 'wrong' : 'session-1' },
+      beforeSequence: 1, hasMore: false,
+    })
+    await act(async () => { await result.current.loadOlderHistory('session-1') })
+    expect(result.current.store.getSnapshot('session-1').historyPagination).toEqual({
+      beforeSequence: 50, hasMore: true, isLoading: false, error: expect.any(String),
+    })
+    expect(telemetryMocks.captureTelemetryError).toHaveBeenCalledTimes(reason === 'different session' ? 1 : 0)
+  })
+
   it('keeps the replacement cursor when a page requested before rollback arrives late', async () => {
     const { result } = renderHook(() => useChatStream(), { wrapper })
     act(() => result.current.connect('session-1'))
@@ -391,6 +396,26 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     expect(wsMocks.FakeChatWsClient.instances).toHaveLength(1)
   })
 
+  it('lets a follower retry exhausted history through the existing owner', async () => {
+    const owner = renderHook(() => useChatStream(), { wrapper })
+    act(() => owner.result.current.connect('session-1'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.instances).toHaveLength(1))
+    const client = wsMocks.FakeChatWsClient.latest!
+    const follower = renderHook(() => useChatStream(), { wrapper })
+    act(() => follower.result.current.connect('session-1'))
+    await waitFor(() => expect(follower.result.current.status).toBe('open'))
+    act(() => {
+      client.close()
+      client.handlers.onBootstrapError?.(new ChatWsRequestError('CHAT_RECONNECT_EXHAUSTED', 'failed'))
+    })
+    await waitFor(() => expect(follower.result.current.store.getSnapshot('session-1').historyError).toBeTruthy())
+    act(() => follower.result.current.connect('session-1'))
+    await waitFor(() => expect(client.connect).toHaveBeenCalledTimes(2))
+    await act(async () => { await client.replayComplete(0) })
+    await waitFor(() => expect(follower.result.current.store.getSnapshot('session-1').historyReady).toBe(true))
+    expect(wsMocks.FakeChatWsClient.instances).toHaveLength(1)
+  })
+
   it('shares context with a consumer from another provider module generation', async () => {
     const next = await import('../ChatStreamProvider?hmr-generation=next')
     expect(next.ChatStreamProvider).not.toBe(ChatStreamProvider)
@@ -408,7 +433,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     const rejected = expect(pending).rejects.toMatchObject({ code: 'CHAT_BOOTSTRAP_FAILED' })
     act(() => {
       client.close()
-      client.handlers.onBootstrapError?.(new ChatWsRequestError('CHAT_BOOTSTRAP_FAILED', 'failed'), false)
+      client.handlers.onBootstrapError?.(new ChatWsRequestError('CHAT_BOOTSTRAP_FAILED', 'failed'))
     })
     await rejected
     expect(result.current.store.getSnapshot('session-1')).toMatchObject({
@@ -433,6 +458,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     wsMocks.FakeChatWsClient.latest = null
     wsMocks.FakeChatWsClient.instances = []
     telemetryMocks.captureTelemetryEvent.mockReset()
+    telemetryMocks.captureTelemetryError.mockReset()
     seq = 0
   })
 

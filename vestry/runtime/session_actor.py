@@ -571,11 +571,18 @@ class SessionActor:
         if reconciliation is not None:
             try:
                 await asyncio.shield(reconciliation)
-            except BaseException:
-                if self._reconciliation_task is reconciliation:
+            finally:
+                # A disconnected subscriber cancels its own wait, while other
+                # subscribers still share the same actor-owned reconciliation.
+                if (
+                    self._reconciliation_task is reconciliation
+                    and reconciliation.done()
+                ):
                     self._reconciliation_task = None
-                    self._reconciled = False
-                raise
+                    self._reconciled = (
+                        not reconciliation.cancelled()
+                        and reconciliation.exception() is None
+                    )
 
     @property
     def closed(self) -> bool:
@@ -1718,14 +1725,15 @@ class SessionActor:
                 )
                 self._schedule_continuation_recovery(0)
         except Exception as exc:
-            logger.exception(
-                "session_actor_turn_failed",
-                session_id=self.session_id,
-                run_id=run_id,
-                user_id=self.owner_user_id,
-                stage="session_actor",
-                error=str(exc),
-            )
+            if not isinstance(exc, _InteractionPersistencePending):
+                logger.exception(
+                    "session_actor_turn_failed",
+                    session_id=self.session_id,
+                    run_id=run_id,
+                    user_id=self.owner_user_id,
+                    stage="session_actor",
+                    error=str(exc),
+                )
             if run_id is not None and await self._handle_turn_failure(
                 run_id,
                 exc,
@@ -3446,7 +3454,9 @@ class SessionActor:
                 if not state.recoverable and state.retry_after_seconds is not None
             )
             if terminal_repair_pending and not self._closed:
-                retry_delays.append(0.5)
+                # The completed transcript is durable. Leave room for the
+                # history store to recover before replaying the entire transcript.
+                retry_delays.append(30.0)
             if retry_delays:
                 self._schedule_continuation_recovery(min(retry_delays))
             else:
@@ -3616,7 +3626,7 @@ class SessionActor:
                 )
             )
         except Exception as exc:
-            logger.warning(
+            logger.exception(
                 "session_actor_interaction_confirmation_failed",
                 session_id=self.session_id,
                 run_id=run_id,

@@ -648,15 +648,6 @@ class ChatSuggestionService:
                                 if result.error
                                 else None,
                             )
-                            error.diagnostics = {
-                                "run_id": run_id,
-                                "session_id": session_id,
-                                "path": path,
-                                "stage": stage,
-                                "run_error": result.error.model_dump(mode="json")
-                                if result.error
-                                else None,
-                            }
                             raise error
                         research = result.output.model_dump(mode="json")
                         return research_facts(result.output), research
@@ -664,8 +655,6 @@ class ChatSuggestionService:
                     raise
                 except Exception as exc:
                     diagnostics.update(stage=stage)
-                    diagnostics["cause_diagnostics"] = getattr(exc, "diagnostics", None)
-                    exc.diagnostics = diagnostics
                     exc.add_note(
                         f"chat_suggestions run_id={run_id} session_id={session_id} "
                         f"path={path} stage={stage}"
@@ -779,28 +768,16 @@ class ChatSuggestionService:
                 delta = extract_response_delta_text(event)
                 if delta is not None:
                     chunks.append(delta)
-            try:
-                if completion is None or completion.terminal_status != "completed":
-                    raise RuntimeError("Prompt authoring did not complete")
-                batch = QuestionBatch.model_validate_json("".join(chunks))
-                known_ids = {group["id"] for group in groups}
-                if any(
-                    group_id not in known_ids
-                    for item in batch.items
-                    for group_id in item.supporting_group_ids
-                ):
-                    raise ValueError("Question refers to an unknown evidence group")
-            except (ValueError, RuntimeError) as exc:
-                exc.diagnostics = {
-                    "stage": "decision_authoring",
-                    "run_id": request.run_id,
-                    "available_group_ids": [group["id"] for group in groups],
-                    "assembled_response": "".join(chunks),
-                    "provider_response_id": completion.response_id
-                    if completion
-                    else None,
-                }
-                raise
+            if completion is None or completion.terminal_status != "completed":
+                raise RuntimeError("Prompt authoring did not complete")
+            batch = QuestionBatch.model_validate_json("".join(chunks))
+            known_ids = {group["id"] for group in groups}
+            if any(
+                group_id not in known_ids
+                for item in batch.items
+                for group_id in item.supporting_group_ids
+            ):
+                raise ValueError("Question refers to an unknown evidence group")
             audit["authored"] = batch.model_dump(mode="json")
             audit["selected_ids"] = sorted(
                 {
@@ -932,7 +909,6 @@ class ChatSuggestionService:
                             "type": type(error).__name__,
                             "message": str(error),
                             "notes": getattr(error, "__notes__", []),
-                            "diagnostics": getattr(error, "diagnostics", {}),
                         }
                         for path, error in exception_tree(exc)
                     ],

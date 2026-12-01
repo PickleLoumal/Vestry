@@ -444,6 +444,7 @@ async def test_scheduler_does_not_expose_pydantic_validation_details() -> None:
         "error": True,
         "kind": "tool_error",
         "error_code": "tool_internal_contract_invalid",
+        "response_action": "continue_without_result",
         "tool_name": "submit_attribution_plan",
         "summary": (
             "Tool 'submit_attribution_plan' encountered an internal contract failure. "

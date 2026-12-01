@@ -32,8 +32,9 @@ describe('beta feedback outbox', () => {
     vi.useRealTimers()
   })
 
-  it('retains and delivers a legacy outbox item only for its original owner', async () => {
+  it.each(['legacy', 'previous'])('removes unreviewed diagnostics on disk and delivers %s feedback only for its owner', async format => {
     const createdAt = new Date().toISOString()
+    const id = '00000000000040008000000000000099'
     await new Promise<void>((resolve, reject) => {
       const request = indexedDB.open('vestry-beta-feedback', 1)
       request.onupgradeneeded = () => request.result.createObjectStore('outbox', { keyPath: 'id' })
@@ -42,7 +43,11 @@ describe('beta feedback outbox', () => {
         const tx = db.transaction('outbox', 'readwrite')
         tx.objectStore('outbox').put({
           id: '00000000-0000-4000-8000-000000000099', ownerId: 'user-a',
-          payload: { message: 'Queued before upgrade', category: 'bug', source: 'settings', reasons: ['incorrect'], diagnostics: null, context: { session_id: 'private-session' } },
+          payload: {
+            ...(format === 'previous' ? { id, ownerId: 'user-a' } : {}),
+            message: 'Queued before upgrade', category: 'bug', source: 'settings', reasons: ['incorrect'],
+            diagnostics: { data: 'PRIVATE_DIAGNOSTIC' }, context: { session_id: 'PRIVATE_SESSION' },
+          },
           createdAt, expiresAt: new Date(Date.now() + 60_000).toISOString(), attempts: 0,
           nextAttemptAt: createdAt, state: 'pending',
         })
@@ -55,6 +60,18 @@ describe('beta feedback outbox', () => {
     await flushBetaFeedbackQueue('user-b')
     expect(sendFeedback).not.toHaveBeenCalled()
     expect(await listQueuedFeedback('user-a')).toHaveLength(1)
+    const persisted = await new Promise<unknown[]>((resolve, reject) => {
+      const open = indexedDB.open('vestry-beta-feedback', 1)
+      open.onsuccess = () => {
+        const db = open.result
+        const rows = db.transaction('outbox').objectStore('outbox').getAll()
+        rows.onsuccess = () => { db.close(); resolve(rows.result) }
+        rows.onerror = () => { db.close(); reject(rows.error) }
+      }
+      open.onerror = () => reject(open.error)
+    })
+    expect(persisted).toMatchObject([{ reviewed: true, payload: { message: 'Queued before upgrade', diagnostics: null } }])
+    expect(JSON.stringify(persisted)).not.toContain('PRIVATE_')
     sendFeedback.mockResolvedValueOnce('00000000000040008000000000000099')
     await flushBetaFeedbackQueue('user-a')
     expect(sendFeedback).toHaveBeenCalledWith({ id: '00000000000040008000000000000099', ownerId: 'user-a', message: 'Queued before upgrade', category: 'bug', source: 'settings', reasons: ['incorrect'], diagnostics: null, context: undefined })
@@ -69,7 +86,7 @@ describe('beta feedback outbox', () => {
       category: 'bug',
       source: 'settings',
       message: 'The import stopped before completion.',
-      includeDiagnostics: false,
+      diagnostics: null,
       ownerId: 'user-a',
     })
 
@@ -82,6 +99,31 @@ describe('beta feedback outbox', () => {
     ])
   })
 
+  it('snapshots the submitting account error link before awaiting desktop diagnostics', async () => {
+    const telemetry = await import('./telemetry')
+    const lastEvent = vi.spyOn(telemetry, 'getLastSentryEventId').mockReturnValue('account-a-event')
+    let release!: () => void
+    const wait = new Promise<void>(resolve => { release = resolve })
+    vi.stubGlobal('vestryDesktop', {
+      getAppInfo: async () => { await wait; return {} },
+      getBackendStatus: async () => null,
+    })
+    try {
+      const { submitBetaFeedback } = await import('./betaFeedback')
+      sendFeedback.mockResolvedValue('sent')
+      const pending = (await import('./betaFeedback')).buildFeedbackDiagnostics()
+      lastEvent.mockReturnValue('account-b-event')
+      release()
+      await submitBetaFeedback({ category: 'bug', source: 'settings', message: 'A', diagnostics: await pending, ownerId: 'user-a' })
+      expect(sendFeedback).toHaveBeenCalledWith(expect.objectContaining({
+        ownerId: 'user-a', diagnostics: expect.objectContaining({ sentry_event_id: 'account-a-event' }),
+      }))
+    } finally {
+      lastEvent.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('preserves the exact failed tool and feedback ID across Sentry retries', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-09-28T10:00:00Z'))
@@ -91,7 +133,7 @@ describe('beta feedback outbox', () => {
       category: 'bug',
       source: 'settings',
       message: 'Tool failed.',
-      includeDiagnostics: true,
+      diagnostics: { schema_version: 1 },
       ownerId: 'user-a',
       context: { sessionId: 'session-1', callId: 'call-1', toolName: 'analysis_exec' },
     })
@@ -122,7 +164,7 @@ describe('beta feedback outbox', () => {
         category: 'bug',
         source: 'settings',
         message: 'The import stopped before completion.',
-        includeDiagnostics: false,
+        diagnostics: null,
         ownerId: 'user-a',
       })
     ).rejects.toThrow('400')
@@ -145,7 +187,7 @@ describe('beta feedback outbox', () => {
       category: 'bug' as const,
       source: 'settings' as const,
       message: 'The import stopped before completion.',
-      includeDiagnostics: false,
+      diagnostics: null,
       ownerId: 'user-a',
     }
     await submitBetaFeedback(submission)
@@ -166,7 +208,7 @@ describe('beta feedback outbox', () => {
     ])
   })
 
-  it('keeps queued feedback pending when Sentry rate limits delivery', async () => {
+  it('shows the sender a rate-limited submission without automatic replay', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-07-16T10:00:00Z'))
     sendFeedback.mockRejectedValueOnce(new FeedbackDeliveryError())
@@ -177,7 +219,7 @@ describe('beta feedback outbox', () => {
       category: 'bug',
       source: 'settings',
       message: 'The import stopped before completion.',
-      includeDiagnostics: false,
+      diagnostics: null,
       ownerId: 'user-a',
     })
     vi.setSystemTime(new Date('2026-07-16T10:01:00Z'))
@@ -186,7 +228,7 @@ describe('beta feedback outbox', () => {
     await flushBetaFeedbackQueue('user-a')
 
     expect(await listQueuedFeedback('user-a')).toEqual([
-      expect.objectContaining({ state: 'pending', attempts: 1 }),
+      expect.objectContaining({ state: 'failed', lastErrorCode: 'http_429' }),
     ])
   })
 
@@ -199,7 +241,7 @@ describe('beta feedback outbox', () => {
       source: 'thumbs_down',
       reasons: ['incorrect', 'missing_context'],
       message: 'The cited balance is wrong.',
-      includeDiagnostics: true,
+      diagnostics: { schema_version: 1 },
       ownerId: 'user-a',
       context: {
         sessionId: 'session-123',
@@ -233,7 +275,7 @@ describe('beta feedback outbox', () => {
       category: 'bug' as const,
       source: 'settings' as const,
       message: 'The import stopped before completion.',
-      includeDiagnostics: false,
+      diagnostics: null,
       ownerId: 'user-a',
     }
 
@@ -254,7 +296,7 @@ describe('beta feedback outbox', () => {
       category: 'bug',
       source: 'settings',
       message: 'Private feedback from user A.',
-      includeDiagnostics: false,
+      diagnostics: null,
       ownerId: 'user-a',
     })
     vi.setSystemTime(new Date('2026-07-16T10:01:00Z'))
@@ -275,7 +317,7 @@ describe('beta feedback outbox', () => {
       category: 'bug',
       source: 'settings',
       message: 'This local body must expire.',
-      includeDiagnostics: false,
+      diagnostics: null,
       ownerId: 'user-a',
     })
     vi.setSystemTime(new Date('2026-07-24T10:00:00Z'))
@@ -296,5 +338,46 @@ describe('beta feedback outbox', () => {
       open.onerror = () => reject(open.error)
     })
     expect(count).toBe(0)
+  })
+
+  it('two renderer windows share one delivery claim and a disposed owner leaves the next item queued', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const first = await import('./betaFeedback')
+    const submission = { category: 'bug' as const, source: 'settings' as const, message: 'example', diagnostics: null, ownerId: 'user-a' }
+    sendFeedback.mockRejectedValue(new FeedbackDeliveryError())
+    randomUUID.mockReturnValueOnce('00000000-0000-4000-8000-000000000010').mockReturnValueOnce('00000000-0000-4000-8000-000000000020')
+    await first.submitBetaFeedback(submission)
+    await first.submitBetaFeedback(submission)
+    vi.setSystemTime(Date.now() + 31_000)
+
+    const locks = new Map<string, Promise<void>>()
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: {
+      request(name: string, task: () => Promise<void>) {
+        const result = (locks.get(name) ?? Promise.resolve()).then(task)
+        locks.set(name, result.catch(() => undefined))
+        return result
+      },
+    } })
+    try {
+      vi.resetModules()
+      const second = await import('./betaFeedback')
+      let active = true
+      sendFeedback.mockReset().mockImplementation(async payload => {
+        active = false
+        return payload.id
+      })
+      await Promise.all([
+        first.flushBetaFeedbackQueue('user-a', () => active),
+        second.flushBetaFeedbackQueue('user-a', () => active),
+      ])
+      expect(sendFeedback).toHaveBeenCalledTimes(1)
+      expect(await first.listQueuedFeedback('user-a')).toHaveLength(1)
+      await Promise.all([first.flushBetaFeedbackQueue('user-a'), second.flushBetaFeedbackQueue('user-a')])
+      expect(sendFeedback).toHaveBeenCalledTimes(2)
+      expect(sendFeedback.mock.calls[1][0].id).not.toBe(sendFeedback.mock.calls[0][0].id)
+      expect(await first.listQueuedFeedback('user-a')).toEqual([])
+    } finally {
+      Reflect.deleteProperty(navigator, 'locks')
+    }
   })
 })

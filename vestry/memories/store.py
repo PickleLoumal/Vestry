@@ -321,10 +321,16 @@ class MemoryStore:
 
     def recover_abandoned_jobs(self) -> None:
         """Reclaim a crashed local process's work; a live process keeps its lease."""
-        for job in self.status()["jobs"]:
+        with self.transaction() as db:
+            running = db.execute(
+                "SELECT kind, job_key, worker_id, ownership_token FROM jobs "
+                "WHERE kind IN (?, ?) AND status='running'",
+                (STAGE1, PHASE2),
+            ).fetchall()
+        for job in running:
             worker = job["worker_id"] or ""
             pid, separator, _ = worker.partition(":")
-            if job["status"] != "running" or not separator or not pid.isdecimal():
+            if not separator or not pid.isdecimal():
                 continue
             try:
                 os.kill(int(pid), 0)
@@ -332,6 +338,19 @@ class MemoryStore:
                 self.release_job(job["kind"], job["job_key"], job["ownership_token"])
             except PermissionError:
                 continue
+
+    def consolidation_due(self) -> bool:
+        """Check the maintenance schedule without loading a workspace checkpoint."""
+        now = int(self.clock())
+        with self.transaction() as db:
+            row = db.execute(
+                "SELECT 1 FROM jobs WHERE kind=? AND job_key='global' "
+                "AND status NOT IN ('done', 'budget_exhausted') "
+                "AND retry_remaining>0 AND COALESCE(retry_at, 0)<=? "
+                "AND (status!='running' OR COALESCE(lease_until, 0)<=?)",
+                (PHASE2, now, now),
+            ).fetchone()
+            return row is not None
 
     def claim_phase2(
         self,

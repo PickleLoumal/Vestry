@@ -123,7 +123,9 @@ class LedgerMissionInvalidationProjector:
                 outcomes.append((item, None))
             except Exception as exc:
                 outcomes.append((item, exc))
-                logger.warning(
+                # Later revisions of this ledger wait for this one to be delivered.
+                log = logger.exception if item.attempt_count > 1 else logger.warning
+                log(
                     "ledger_mission_invalidation_projection_failed",
                     event_id=str(item.event.event_id),
                     ledger_id=str(item.event.ledger_id),

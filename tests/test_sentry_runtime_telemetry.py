@@ -17,7 +17,6 @@ from tests.orchestrator.test_tool_scheduler import _buffered_call
 from tests.test_vestry_loop_engine import _loop
 from vestry.desktop.sentry import enrich_sentry_event, structure_sentry_breadcrumb
 from vestry.infrastructure.sentry_telemetry import (
-    authorize_sentry_log,
     runtime_trace_id,
     sample_runtime_trace,
 )
@@ -55,7 +54,11 @@ async def test_runtime_tool_issues_logs_and_spans_keep_concurrent_identity(
     monkeypatch.setattr(
         "vestry.infrastructure.telemetry_consent.crash_reports_enabled", lambda: enabled
     )
-    for module in ["vestry.orchestrator.tool_scheduler", "vestry.runtime.loop.engine"]:
+    for module in (
+        "vestry.orchestrator.tool_runtime_handlers",
+        "vestry.orchestrator.tool_scheduler",
+        "vestry.runtime.loop.engine",
+    ):
         logger = logging.getLogger(module)
         logger.setLevel(logging.INFO)
         monkeypatch.setattr(
@@ -106,15 +109,12 @@ async def test_runtime_tool_issues_logs_and_spans_keep_concurrent_identity(
         transport=MemoryTransport,
         release="vestry@test",
         default_integrations=False,
-        integrations=[
-            LoggingIntegration(event_level=logging.WARNING, sentry_logs_level=None)
-        ],
-        enable_logs=True,
+        integrations=[LoggingIntegration(sentry_logs_level=None)],
+        enable_logs=False,
         traces_sampler=sample_runtime_trace,
         before_send=enrich_sentry_event,
         before_send_transaction=enrich_sentry_event,
         before_breadcrumb=structure_sentry_breadcrumb,
-        before_send_log=authorize_sentry_log,
         include_local_variables=False,
         send_client_reports=False,
     ):
@@ -131,11 +131,8 @@ async def test_runtime_tool_issues_logs_and_spans_keep_concurrent_identity(
         assert not items
         return
     serialized = json.dumps(items, default=str)
-    assert SECRET in serialized
-    # Failed invocations retain inputs; successful bodies stay in proof stores.
-    assert PAYLOAD in serialized
-    assert "argument_keys" in serialized
-    assert "result_keys" in serialized
+    assert SECRET not in serialized
+    assert PAYLOAD not in serialized
     events = [payload for kind, payload in items if kind == "event"]
     transactions = [payload for kind, payload in items if kind == "transaction"]
     logs = [
@@ -161,7 +158,7 @@ async def test_runtime_tool_issues_logs_and_spans_keep_concurrent_identity(
             "username": f"beta-{number}",
             "name": f"User {number}",
         }
-        assert event["contexts"]["log"]["arguments"] == {"prompt": PAYLOAD}
+        assert "arguments" not in event["contexts"]["log"]
         assert event["tags"]["session_id"] == f"session-{number}"
         assert event["release"] == "vestry@test"
         assert event["contexts"]["log"]["code.function.name"].endswith("handler")
@@ -172,22 +169,7 @@ async def test_runtime_tool_issues_logs_and_spans_keep_concurrent_identity(
             span.get("span_id") == event["contexts"]["trace"]["span_id"]
             for span in spans
         )
-        related = [log for log in logs if log["trace_id"] == trace_id]
-        assert related
-        # Failed calls live in the original error event above. Successful
-        # activity remains available as Logs, without copying the errors.
-        assert not any(
-            log["attributes"].get("call_id", {}).get("value") == f"{number}-bad"
-            for log in related
-        )
-        assert any(
-            log["attributes"].get("call_id", {}).get("value") == f"{number}-good"
-            for log in related
-        )
-        assert not any(
-            log["attributes"].get("call_id", {}).get("value") == f"{3 - number}-bad"
-            for log in related
-        )
+    assert logs == []
 
 
 def test_sampling_and_revocation():
@@ -206,67 +188,7 @@ def test_sampling_and_revocation():
         "vestry.infrastructure.telemetry_consent.crash_reports_enabled",
         return_value=False,
     ):
-        assert authorize_sentry_log({"body": "error", "attributes": {}}, {}) is None
         assert enrich_sentry_event({"type": "transaction", "spans": []}, {}) is None
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("isolate_failure", [False, True])
-async def test_sentry_log_failure_cannot_abort_tool_execution(
-    monkeypatch, caplog, isolate_failure
-):
-    from vestry.infrastructure.sentry_telemetry import (
-        emit_diagnostic_log,
-        sentry_logger,
-    )
-
-    def broken_log(*_args, **_kwargs):
-        raise AttributeError("synthetic SDK logger failure")
-
-    def unprotected_bridge(logger, method, event):
-        emit_diagnostic_log(method, event)
-        return structlog.stdlib.ProcessorFormatter.wrap_for_formatter(
-            logger, method, event
-        )
-
-    logger = logging.getLogger("vestry.orchestrator.tool_scheduler")
-    monkeypatch.setattr(
-        "vestry.orchestrator.tool_scheduler.logger",
-        structlog.wrap_logger(
-            logger,
-            processors=[_wrap_for_formatter if isolate_failure else unprotected_bridge],
-        ),
-    )
-    monkeypatch.setattr(sentry_logger, "info", broken_log)
-    invoked = []
-
-    async def handler(arguments, *, call_id):
-        assert call_id == "survive"
-        invoked.append(arguments)
-        return {"summary": "ok"}
-
-    with sentry_sdk.init(dsn=None, enable_logs=True), caplog.at_level(logging.INFO):
-        operation = ToolSchedulerV2(tool_runtime_state=ToolRuntimeState()).execute_turn(
-            (
-                _buffered_call(
-                    index=0,
-                    call_id="survive",
-                    tool_name="query_ledger",
-                    handler=handler,
-                    arguments={},
-                ),
-            ),
-            session_id="session-sdk-failure",
-        )
-        if not isolate_failure:
-            with pytest.raises(AttributeError, match="synthetic SDK logger failure"):
-                await operation
-            return
-        await operation
-    assert invoked == [{}]
-    assert any(
-        "synthetic SDK logger failure" in str(record.msg) for record in caplog.records
-    )
 
 
 @pytest.mark.asyncio
@@ -349,14 +271,12 @@ async def test_native_search_failure_and_provider_usage_real_sdk(
         dsn="https://public@example.com/1",
         transport=MemoryTransport,
         default_integrations=False,
-        integrations=[
-            LoggingIntegration(event_level=logging.WARNING, sentry_logs_level=None)
-        ],
-        enable_logs=True,
+        integrations=[LoggingIntegration(sentry_logs_level=None)],
+        enable_logs=False,
         traces_sampler=sample_runtime_trace,
         before_send=enrich_sentry_event,
         before_send_transaction=enrich_sentry_event,
-        before_send_log=authorize_sentry_log,
+        before_breadcrumb=structure_sentry_breadcrumb,
         send_client_reports=False,
     ):
         async with runtime_trace(
@@ -526,12 +446,11 @@ async def test_provider_retry_issue_belongs_to_terminal_run_owner(
         dsn="https://public@example.com/1",
         transport=MemoryTransport,
         default_integrations=False,
-        integrations=[
-            LoggingIntegration(event_level=logging.WARNING, sentry_logs_level=None)
-        ],
+        integrations=[LoggingIntegration(sentry_logs_level=None)],
         traces_sampler=sample_runtime_trace,
         before_send=enrich_sentry_event,
         before_send_transaction=enrich_sentry_event,
+        before_breadcrumb=structure_sentry_breadcrumb,
         include_local_variables=False,
         send_client_reports=False,
     ):
@@ -577,6 +496,10 @@ async def test_provider_retry_issue_belongs_to_terminal_run_owner(
             key: value["value"] for key, value in span.get("attributes", {}).items()
         }
 
+    if not exhausted:
+        assert not spans
+        assert not any(kind == "transaction" for kind, _ in items)
+        return
     attempts = [span for span in spans if "retry_attempt" in attributes(span)]
     assert len(attempts) == 2
     assert attributes(attempts[0])["error.type"] == "OpenAIResponseError"

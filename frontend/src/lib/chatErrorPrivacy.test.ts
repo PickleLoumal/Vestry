@@ -1,16 +1,14 @@
-import { readFileSync } from 'node:fs'
 import { BrowserClient, Scope, defaultStackParser } from '@sentry/react'
 import { expect, it, vi } from 'vitest'
 import { ChatTranscriptStore } from '@/pages/ChatPage/chatTranscriptStore'
 import { ChatWsClient } from '@/shared/api/ws'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { annotateFailure, enrichSentryEvent } from '../../../packages/telemetry/sentry'
-import { replaySentryFailure } from './replaySentryFailure'
 
 const capture = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/telemetry', () => ({ captureTelemetryError: capture, recoverTelemetryFailure: vi.fn() }))
 
-it.each(['decode', 'transcript'])('reproduces %s failure from a real SDK attachment', async (kind) => {
+it.each(['decode', 'transcript'])('captures %s stack and operation without serializing the transcript', async (kind) => {
   const envelopes: unknown[] = []
   const client = new BrowserClient({
     dsn: 'https://public@example.com/1', stackParser: defaultStackParser,
@@ -48,7 +46,7 @@ it.each(['decode', 'transcript'])('reproduces %s failure from a real SDK attachm
   } catch (error) {
     original = error as Error
     if (kind === 'transcript') {
-      annotateFailure(error, 'chat.frame.project', { request_id: 'subscribe-1' }, {})
+      annotateFailure(error, 'chat.frame.project', { request_id: 'subscribe-1' })
       scope.captureException(error)
     }
   }
@@ -56,31 +54,15 @@ it.each(['decode', 'transcript'])('reproduces %s failure from a real SDK attachm
   await client.flush()
   const items = (envelopes as [unknown, [{ type: string; filename?: string }, unknown][]][]).flatMap((envelope) => envelope[1])
   expect(items.filter(([header]) => header.type === 'event')).toHaveLength(1)
-  const attachment = items.find(([header]) => header.filename === 'vestry-reproduction.json')![1] as Uint8Array
-  const failure = JSON.parse(new TextDecoder().decode(attachment))
-  expect(failure.expected_exception).toEqual({ type: original!.name, message: original!.message })
-  capture.mockImplementation(() => {}) // Offline replay never sends another event.
-  await expect(replaySentryFailure(failure)).rejects.toMatchObject({ name: original!.name, message: original!.message })
-  if (kind === 'decode') {
-    expect(failure.inputs.frame.params.output).toMatch(/END_CANARY$/)
-    expect(failure.inputs.frame.params.headers).toEqual([['Authorization', '[Filtered]']])
-    expect(failure.credentials_redacted).toBe(true)
-  }
-  else {
-    expect(original!.message).toBe('Answer document does not identify the active conversation')
-    expect(failure.identity).toMatchObject({ session_id: 'thread', failed_seq: 17, request_id: 'subscribe-1' })
-  }
-  const event = items.find(([header]) => header.type === 'event')![1] as { user: { id: string } }
-  expect(event.user.id).toBe('user-1')
+  expect(items.map(([item]) => item.type)).toEqual(['event'])
+  expect(items[0][1]).toMatchObject({
+    user: { id: 'user-1' },
+    exception: { values: [{ type: original!.name }] },
+    contexts: { failure: { operation: expect.stringContaining('chat.') } },
+  })
+  if (kind === 'transcript') expect(items[0][1]).toHaveProperty('exception.values.0.stacktrace.frames')
+  else expect(items[0][1]).toHaveProperty('contexts.validation.codes')
+  expect(JSON.stringify(items)).not.toMatch(/END_CANARY|SECRET_CANARY|Recorded answer/)
   store.clearAll()
   await client.close()
-})
-
-// Operator entry: VESTRY_SENTRY_REPRODUCTION=/absolute/file.json npm test -- src/lib/sentryReproduction.test.ts -t 'saved Sentry'
-it.skipIf(!process.env.VESTRY_SENTRY_REPRODUCTION)('reproduces a saved Sentry attachment', async () => {
-  capture.mockImplementation(() => {})
-  const failure = JSON.parse(readFileSync(process.env.VESTRY_SENTRY_REPRODUCTION!, 'utf8'))
-  await expect(replaySentryFailure(failure)).rejects.toMatchObject({
-    name: failure.expected_exception.type, message: failure.expected_exception.message,
-  })
 })

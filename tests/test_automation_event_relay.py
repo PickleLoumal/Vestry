@@ -3,7 +3,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
@@ -14,8 +14,10 @@ from vestry.automation.event_relay import AutomationEventRelay
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("failed_attempt", [0, 1, 2])
 async def test_relay_releases_ledger_claim_before_cross_database_ingest(
     monkeypatch: pytest.MonkeyPatch,
+    failed_attempt: int,
 ) -> None:
     now = datetime(2026, 7, 26, 4, 0, tzinfo=UTC)
     row = SimpleNamespace(
@@ -26,7 +28,7 @@ async def test_relay_releases_ledger_claim_before_cross_database_ingest(
         occurred_at=now,
         payload={"description": "Coffee"},
         delivered_at=None,
-        attempt_count=0,
+        attempt_count=max(0, failed_attempt - 1),
         lease_owner=None,
         lease_expires_at=None,
         created_at=now,
@@ -60,8 +62,12 @@ async def test_relay_releases_ledger_claim_before_cross_database_ingest(
 
     async def ingest_event(_event) -> list[object]:
         assert ledger_transaction_active is False
+        if failed_attempt:
+            raise TimeoutError("notification database unavailable")
         return []
 
+    logs = Mock()
+    monkeypatch.setattr(relay_module, "logger", logs)
     service.ingest_event.side_effect = ingest_event
     monkeypatch.setattr(relay_module, "session_scope", fake_session_scope)
 
@@ -78,8 +84,10 @@ async def test_relay_releases_ledger_claim_before_cross_database_ingest(
         clock=lambda: now,
     ).run_once()
 
-    assert delivered == 1
-    assert row.attempt_count == 1
+    assert delivered == int(not failed_attempt)
+    assert row.attempt_count == max(1, failed_attempt)
+    assert logs.exception.call_count == int(failed_attempt > 1)
+    assert logs.warning.call_count == int(failed_attempt == 1)
     assert row.lease_owner == "relay-1"
     service.ingest_event.assert_awaited_once()
     assert sessions == []

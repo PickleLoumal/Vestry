@@ -33,20 +33,16 @@ export function PrivacyNoticePage() {
 
       <LegalSection title="Diagnostics and product analytics">
         <p>
-          Product analytics and crash reporting are separate, optional controls, selected by default
-          in the first privacy notice. You can turn either off before continuing. Collection begins
-          only after you save your choices; previous choices are preserved. You can change either
+          Product analytics and crash reporting start switched off. You can enable either option
+          in the privacy notice. Collection begins after you save your choices. You can change either
           choice at any time in <strong>Settings → Data controls</strong>.
         </p>
         <p>
-          When enabled, Vestry sends product metrics or detailed errors, runtime execution traces,
-          and structured diagnostic logs to Sentry&apos;s Germany-hosted service. Error reports can
-          include your account ID and username, original exception messages, API error responses,
-          operation history, request and run identifiers, tool names and call IDs, model usage,
-          execution timings, file paths, and stack traces with source context. Diagnostic conversion
-          does not comprehensively filter fields or free text. Request context, error responses, and
-          uploaded bytes can contain financial information or credentials. Do not assume sensitive
-          content has been removed. Retention follows the Sentry project and service configuration
+          When enabled, Vestry sends aggregate product metrics or account-linked technical error
+          reports and runtime traces to Sentry in Germany. Diagnostics include error types and codes,
+          stack locations, operation identifiers, software versions and timings. Automatic reports
+          exclude request and response bodies, user files, conversations, screenshots and memory
+          dumps. Retention follows the Sentry project and service configuration
           for the deployment; this notice does not guarantee deletion after a fixed 30-day period.
         </p>
       </LegalSection>

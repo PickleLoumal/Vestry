@@ -88,14 +88,24 @@ static VestryUpdater *bridge;
     if (self.probe) { self.probeInstall = install; return YES; }
     return NO;
 }
-- (void)updater:(SPUUpdater *)updater didAbortWithError:(NSError *)error {
-    if (error.code == SUNoUpdateError || error.code == SUInstallationCanceledError) return;
-    Emit(@{ @"event": @"error", @"message": error.localizedDescription });
-}
 - (void)updater:(SPUUpdater *)updater didFinishUpdateCycleForUpdateCheck:(SPUUpdateCheck)check error:(NSError *)error {
-    if (!self.prepared && (!error || error.code == SUNoUpdateError || error.code == SUInstallationCanceledError)) {
-        Emit(@{ @"event": @"state", @"state": @{ @"phase": @"idle" } });
+    BOOL sparkle = [error.domain isEqualToString:SUSparkleErrorDomain];
+    BOOL completed = !error || (sparkle && error.code == SUNoUpdateError);
+    BOOL cancelled = sparkle && (error.code == SUInstallationCanceledError || error.code == SUInstallationAuthorizeLaterError);
+    if (completed || cancelled) {
+        if (completed) Emit(@{ @"event": @"recovered" });
+        if (!self.prepared) Emit(@{ @"event": @"state", @"state": @{ @"phase": @"idle" } });
+        return;
     }
+    // The completion delegate owns this cycle's result and knows whether the
+    // user initiated it. A download/appcast error can wrap the actual URL error.
+    NSMutableArray *causes = [NSMutableArray array];
+    for (NSError *cause = error; [cause isKindOfClass:NSError.class] && causes.count < 8;
+         cause = cause.userInfo[NSUnderlyingErrorKey]) {
+        [causes addObject:@{ @"domain": cause.domain, @"code": @(cause.code), @"message": cause.localizedDescription }];
+    }
+    Emit(@{ @"event": @"error", @"message": error.localizedDescription, @"causes": causes,
+            @"check": check == SPUUpdateCheckUpdates ? @"manual" : @"background" });
 }
 @end
 

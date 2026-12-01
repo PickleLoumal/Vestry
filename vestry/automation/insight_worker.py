@@ -12,7 +12,7 @@ from typing import Any
 from pydantic_core import to_jsonable_python
 
 from vestry.application.services.budget_plan import BudgetPlanService
-from vestry.automation.models import AutomationInsightResult
+from vestry.automation.models import AutomationInsightResult, AutomationRunStatus
 from vestry.automation.scheduler import AutomationDispatchRequest
 from vestry.automation.service import AutomationService
 from vestry.domain.entities.transaction import Transaction
@@ -426,14 +426,15 @@ class AutomationInsightWorker:
                 # Interrupted workers use the persisted Automation lease.
                 raise
             except Exception as exc:
-                logger.warning(
-                    "automation_insight_failed",
-                    run_id=str(request.automation_run_id),
-                    error_type=type(exc).__name__,
-                )
-                await self.service.fail_attempt(
+                run = await self.service.fail_attempt(
                     chat_run_id=request.chat_run_id, error=str(exc)
                 )
+                if run.status is AutomationRunStatus.FAILED:
+                    logger.exception(
+                        "automation_insight_failed",
+                        run_id=str(request.automation_run_id),
+                        error_type=type(exc).__name__,
+                    )
 
     async def close(self) -> None:
         self._closed = True

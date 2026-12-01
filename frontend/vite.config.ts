@@ -97,6 +97,8 @@ const sentryPlugin =
     : null
 
 export default defineConfig({
+  // Ship route templates without the OpenAPI request and response schemas.
+  define: { __VESTRY_API_ROUTES__: JSON.stringify(Object.keys(openApiContract.paths).map(path => path.replace(/\/$/, '') || '/')) },
   plugins: [
     // PDF.js resolves these resources by name from its worker. Ship them locally
     // in both Vite dev and desktop builds, rather than depending on a CDN.
@@ -179,6 +181,9 @@ export default defineConfig({
   },
   worker: {
     format: 'es',
+    // Rollup generates worker chunks in memory. Use the renderer's output root
+    // so shared chunks have identical relative source paths in both maps.
+    rollupOptions: { output: { dir: path.resolve(__dirname, 'dist') } },
   },
   // Same-origin proxy for cookie-session auth in dev without CORS gymnastics.
   // FastAPI runs on :8000 by default; override with VESTRY_ADMIN_PROXY_TARGET

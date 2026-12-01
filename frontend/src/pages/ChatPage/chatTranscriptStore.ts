@@ -717,12 +717,6 @@ export class ChatTranscriptStore {
       })
       .catch((error) => {
         state.running = false
-        annotateFailure(
-          error,
-          'chat.evidence.resolve',
-          { session_id: sessionId, run_id: frontier.runId },
-          { references }
-        )
         if (this.runtimes.get(sessionId) !== runtime) return
         if (state.retryEpoch === retryEpoch) state.failedVersion = frontier.version
         this.hydrateEvidence(sessionId, messageId)
@@ -1307,27 +1301,6 @@ export class ChatTranscriptStore {
     }
   }
 
-  /** Offline restoration of inputs recorded at the failed replay boundary. */
-  static async replayDiagnostic(failure: {
-    identity: { session_id: string; seq: number }
-    inputs: { frames: ChatTranscriptFrame[]; snapshot: ChatSessionSnapshot;
-      pendingSessionState: PendingSessionState | null; sessionState: ChatSessionStateMessage | null }
-  }): Promise<void> {
-    const store = new ChatTranscriptStore()
-    const { session_id: sessionId, seq } = failure.identity
-    Object.assign(store.ensure(sessionId), {
-      replaying: true, replayFrames: failure.inputs.frames,
-      pendingSessionState: failure.inputs.pendingSessionState,
-      sessionState: failure.inputs.sessionState,
-    })
-    store.snapshots.set(sessionId, failure.inputs.snapshot)
-    try {
-      await store.completeReplayAsync(sessionId, seq)
-    } finally {
-      store.clearAll()
-    }
-  }
-
   /** Build off-store so task yields cannot expose a partially reconstructed turn. */
   async completeReplayAsync(
     sessionId: string,
@@ -1377,10 +1350,7 @@ export class ChatTranscriptStore {
         deadline = performance.now() + 8
       }
     } catch (error) {
-      annotateFailure(error, 'chat.transcript.replay', { session_id: sessionId, seq, failed_seq: staged.currentSequence }, {
-        frames, snapshot: this.getInternalSnapshot(sessionId),
-        pendingSessionState: source.pendingSessionState, sessionState: source.sessionState,
-      })
+      annotateFailure(error, 'chat.transcript.replay', { session_id: sessionId, seq, failed_seq: staged.currentSequence })
       throw error
     }
     if (!valid()) return false

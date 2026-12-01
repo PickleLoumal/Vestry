@@ -25,21 +25,6 @@ import { DESKTOP_BACKUP_STAGES, type DesktopBackupStage } from '../../packages/r
 export const DEFAULT_API_PORT = 8642
 export const DESKTOP_SIDECAR_PROTOCOL = 3
 
-export function readSidecarLog(logFile: string): Buffer | null {
-  let fd: number | null = null
-  try {
-    fd = fs.openSync(logFile, 'r')
-    const size = fs.fstatSync(fd).size
-    const bytes = Math.min(size, 1024 * 1024)
-    const buffer = Buffer.alloc(bytes)
-    const read = fs.readSync(fd, buffer, 0, bytes, size - bytes)
-    return buffer.subarray(0, read)
-  } catch {
-    return null
-  } finally {
-    if (fd !== null) fs.closeSync(fd)
-  }
-}
 const OWNED_PROCESS_GROUP_KILL_WAIT_MS = 2_000
 const MACOS_SESSION_QUERY_TIMEOUT_MS = 1_000
 // Darwin's `ps sess` value is not the POSIX session ID and becomes zero after
@@ -155,7 +140,7 @@ export interface SidecarStatus {
 }
 
 export interface SidecarEvents {
-  onStateChange: (status: SidecarStatus) => void
+  onStateChange: (status: SidecarStatus, failureReported: boolean) => void
   onLog: (line: string) => void
 }
 
@@ -373,7 +358,6 @@ export class SidecarManager {
 
     fs.mkdirSync(path.dirname(this.logFile), { recursive: true })
     fs.appendFileSync(this.logFile, `\n--- sidecar start ${new Date().toISOString()} ---\n`)
-    const logStream = fs.createWriteStream(this.logFile, { flags: 'a' })
 
     // Every packaged backend owns a session. Electron can therefore terminate
     // every process group in the local runtime, including independent analysis
@@ -386,17 +370,22 @@ export class SidecarManager {
     // Electron break on a dev restart and Python's flushed startup prints can
     // then kill the Uvicorn worker with BrokenPipeError.
     const logOffset = fs.statSync(this.logFile).size
-    const outputFd = detachChild ? fs.openSync(this.logFile, 'a') : null
+    // Open the writer before launching. A delayed open could otherwise target
+    // a different file or fail after the runtime's log directory is rotated.
+    const outputFd = fs.openSync(this.logFile, 'a')
+    const logStream = fs.createWriteStream(this.logFile, { fd: outputFd })
+    logStream.on('error', error => this.events.onLog(`Unable to write sidecar log: ${error.message}`))
     const child = (() => {
       try {
         return spawn(this.paths.python, args, {
           cwd: this.paths.backendRoot,
           env,
-          stdio: outputFd === null ? [parentPipeEnabled ? 'pipe' : 'ignore', 'pipe', 'pipe'] : [parentPipeEnabled ? 'pipe' : 'ignore', outputFd, outputFd],
+          stdio: [parentPipeEnabled ? 'pipe' : 'ignore', detachChild ? outputFd : 'pipe', detachChild ? outputFd : 'pipe'],
           detached: detachChild,
         })
-      } finally {
-        if (outputFd !== null) fs.closeSync(outputFd)
+      } catch (error) {
+        logStream.destroy()
+        throw error
       }
     })()
     this.child = child
@@ -766,14 +755,15 @@ export class SidecarManager {
       return
     }
     if (line.startsWith('VESTRY_DESKTOP_FATAL')) {
-      this.transition({ state: 'failed', lastError: line })
+      const reported = /^VESTRY_DESKTOP_FATAL stage=\w+ sentry_reported=1 error=/.test(line)
+      this.transition({ state: 'failed', lastError: line }, reported)
       this.flushReady()
     }
   }
 
-  private transition(patch: Partial<SidecarStatus>): void {
+  private transition(patch: Partial<SidecarStatus>, failureReported = false): void {
     this.status = { ...this.status, ...patch }
-    this.events.onStateChange(this.getStatus())
+    this.events.onStateChange(this.getStatus(), failureReported)
   }
 
   private flushReady(): void {

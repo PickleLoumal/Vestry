@@ -28,7 +28,7 @@ import {
   createFinancialMissionReplay,
   projectFinancialMissionProjection,
 } from '@/features/missions/useFinancialMission'
-import { captureTelemetryEvent } from '@/lib/telemetry'
+import { captureTelemetryError, captureTelemetryEvent } from '@/lib/telemetry'
 import {
   type ChatTranscriptReplica,
   CHAT_TRANSCRIPT_PROJECTION_VERSION,
@@ -92,12 +92,6 @@ type ChatThreadFrame =
   | { kind: 'local-steer-rejected'; clientUserMessageId: string }
   | { kind: 'local-missing-active-turn'; turnId: string }
   | { kind: 'protocol-failure'; runId: string | null; message: string; globalSeq: number }
-
-const isMissingActiveTurnInterruptError = (error: unknown): boolean =>
-  error instanceof ChatWsRequestError && error.message.trim() === 'no active turn to interrupt'
-
-const isMissingActiveTurnSteerError = (error: unknown): boolean =>
-  error instanceof ChatWsRequestError && error.code === 'NO_ACTIVE_TURN'
 
 const mismatchedSteerTurnId = (error: unknown): string | null => {
   if (!(error instanceof ChatWsRequestError) || error.code !== 'EXPECTED_TURN_MISMATCH') return null
@@ -686,8 +680,8 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
             globalSeq,
           } satisfies ChatThreadFrame)
         },
-        onBootstrapError: (error, retryable) => {
-          if (retryable || !windowCoordinatorRef.current.isOwner(sessionId)) return
+        onBootstrapError: (error) => {
+          if (!windowCoordinatorRef.current.isOwner(sessionId)) return
           const activeStore = storeRef.current
           if (!activeStore) return
           activeStore.failReplay(sessionId, 'Unable to load this conversation. Please try again.',
@@ -851,9 +845,14 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
           activeClientRef.current = null
           setStatus('open')
         }
+        const retryingHistory = Boolean(activeStore.getSnapshot(sessionId).historyError)
         const replica =
           await windowCoordinatorRef.current.requestThreadSnapshot<ChatTranscriptReplica>(sessionId)
-        await importOrRecoverReplica(sessionId, replica)
+        if (retryingHistory && replica.snapshot.historyError) {
+          await recoverTranscriptRef.current(sessionId)
+        } else {
+          await importOrRecoverReplica(sessionId, replica)
+        }
       })
     },
     [connectOwner, importOrRecoverReplica]
@@ -1004,7 +1003,7 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
           }
           return true
         } catch (error) {
-          if (isMissingActiveTurnSteerError(error)) {
+          if (error instanceof ChatWsRequestError && error.isMissingActiveTurn('turn/steer')) {
             const next = queue.rerouteSteerAsStart(sessionId, id)
             discardProjection()
             store.reconcileMissingActiveTurn(sessionId, target.turnId)
@@ -1192,7 +1191,7 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
         }
       } catch (error) {
         turnQueueRef.current.endInterruptRequest(sessionId)
-        if (isMissingActiveTurnInterruptError(error)) {
+        if (error instanceof ChatWsRequestError && error.isMissingActiveTurn('turn/interrupt')) {
           turnQueueRef.current.settle(sessionId, targetTurnId, 'interrupted')
           store.reconcileMissingActiveTurn(sessionId, targetTurnId)
           windowCoordinatorRef.current.publishThreadFrame(sessionId, {
@@ -1320,11 +1319,20 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
       const page = await requestOwnerIntent<ChatHistoryPage>(sessionId, {
         kind: 'history-page', payload: { beforeSequence: history.beforeSequence },
       })
-      if (!isCurrent() || page.historyRevision !== historyRevision) return
+      if (!isCurrent()) return
+      if (page.historyRevision !== historyRevision) {
+        throw new Error('Conversation changed while loading earlier messages. Please retry.')
+      }
+      const state = parseChatSessionState(page.sessionState)
+      if (state.session_id !== sessionId) {
+        const error = new Error('Chat history page belongs to a different conversation')
+        captureTelemetryError(error, 'chat_ws_protocol_invalid', { session_id: sessionId, method: 'thread/turns/list' })
+        throw error
+      }
       await store.prependHistoryPage(
         sessionId,
-        ChatWsClient.parseHistoryNotifications(page.notifications),
-        parseChatSessionState(page.sessionState),
+        ChatWsClient.parseHistoryNotifications(page.notifications, sessionId),
+        state,
         historyRevision
       )
       if (!isCurrent()) return

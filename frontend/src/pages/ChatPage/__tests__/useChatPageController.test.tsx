@@ -195,19 +195,10 @@ const wsMocks = vi.hoisted(() => {
   return { FakeChatWsClient }
 })
 
-vi.mock('@/shared/api/ws', () => ({
-  // biome-ignore lint/style/useNamingConvention: mock must match exported class.
-  ChatWsClient: wsMocks.FakeChatWsClient,
-  // biome-ignore lint/style/useNamingConvention: mock must match exported class.
-  ChatWsRequestError: class ChatWsRequestError extends Error {
-    constructor(
-      public code: string,
-      message: string
-    ) {
-      super(message)
-    }
-  },
-}))
+vi.mock('@/shared/api/ws', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api/ws')>()
+  return { ...actual, ChatWsClient: wsMocks.FakeChatWsClient }
+})
 
 // Imported after the ws mock so the provider picks up the fake client.
 import { ChatStreamProvider, useChatStream } from '@/components/chat/ChatStreamProvider'
@@ -1230,7 +1221,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     h.release()
     await waitFor(() => expect(client()).not.toBe(h.sourceClient))
     await act(async () => {
-      client()!.handlers.onBootstrapError?.(new Error('synthetic replay failure'), false)
+      client()!.handlers.onBootstrapError?.(new Error('synthetic replay failure'))
       await pending
     })
     expect({
@@ -1295,7 +1286,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       h.getPage().handleCancelMessageEdit()
       h.getPage().setInput('normal pending request')
       h.getPage().setFiles([savedFile])
-      h.sourceClient.handlers.onBootstrapError?.(new Error('synthetic offline'), false)
+      h.sourceClient.handlers.onBootstrapError?.(new Error('synthetic offline'))
     })
     await act(async () => {
       expect(await h.getPage().handleSend()).toBe(false)
@@ -1356,9 +1347,11 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     let sent!: Promise<boolean>
     act(() => { sent = h.getPage().handleSend() })
     try {
-      await waitFor(() => expect(h.getStream().store.getSnapshot(h.source).messages)
-        .toContainEqual(expect.objectContaining({ role: 'user', content: 'sent text' })))
-      expect(h.getPage().input).toBe('')
+      await waitFor(() => {
+        expect(h.getStream().store.getSnapshot(h.source).messages)
+          .toContainEqual(expect.objectContaining({ role: 'user', content: 'sent text' }))
+        expect(h.getPage().input).toBe('')
+      })
       act(() => h.getPage().setInput('next draft'))
     } finally {
       await act(async () => { release(); await sent })

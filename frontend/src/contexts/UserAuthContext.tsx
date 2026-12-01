@@ -1,4 +1,5 @@
 import { reportStartupPhase, useStartupPhase } from '@/components/desktop/startupTiming'
+import { getApiFailureReporting, setApiFailureReporting } from '@/lib/apiFailureReporting'
 import { startPromptReporting } from '@/lib/promptReporting'
 import { getSupabaseClient } from '@/lib/supabaseClient'
 import { captureTelemetryError, captureTelemetryEvent, setTelemetryUser } from '@/lib/telemetry'
@@ -112,6 +113,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null)
   useStartupPhase('auth_ready', status === 'authed')
   const mountedRef = useRef(true)
+  const accountIdRef = useRef<string | null>(null)
   const authEpochRef = useRef(0)
   const authEpochStartedAtRef = useRef(performance.now())
   // De-duplicates concurrent /auth/me calls so React StrictMode double-mounts,
@@ -146,7 +148,21 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
     return mountedRef.current && authEpochRef.current === epoch
   }, [])
 
+  const clearProfile = useCallback((nextStatus: UserAuthStatus) => {
+    setTelemetryUser(null)
+    setMe(null)
+    setActiveProfileTimezone(null)
+    setStatus(nextStatus)
+  }, [])
+
+  const beginSignIn = useCallback((userId: string | null) => {
+    if (!userId || accountIdRef.current !== userId) clearProfile('loading')
+    accountIdRef.current = userId
+    bumpAuthEpoch()
+  }, [bumpAuthEpoch, clearProfile])
+
   const applyRefreshSuccess = useCallback((data: UserMe) => {
+    accountIdRef.current = data.authenticated ? data.id : null
     setActiveProfileTimezone(data.authenticated ? data.timezone : null)
     setTelemetryUser(
       data.authenticated
@@ -160,52 +176,32 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
 
   const applyRefreshFailure = useCallback((err: unknown) => {
     if (isUnauthorizedSessionError(err)) {
-      setTelemetryUser(null)
-      setMe(null)
-      setActiveProfileTimezone(null)
-      setStatus('unauthed')
+      clearProfile('unauthed')
       setError(null)
       return
     }
     if (err instanceof UserApiError && err.status === 409) {
-      setTelemetryUser(null)
-      setMe(null)
-      setActiveProfileTimezone(null)
-      setStatus('unauthed')
+      clearProfile('unauthed')
       setError(sessionLoadErrorMessage(err))
       return
     }
     setStatus((current) => (current === 'loading' ? 'unauthed' : current))
     setError(sessionLoadErrorMessage(err))
-  }, [])
+  }, [clearProfile])
 
   const loadSessionForEpoch = useCallback(
     async (epoch: number) => {
       reportStartupPhase('auth_begin')
       try {
-        let response: UserMeResponse
-        if (isLocalAppMode()) {
-          try {
-            response = await userClient.syncLocalSession<UserMeResponse>()
-          } catch (syncError) {
-            // The explicit exchange is the online source of truth. Falling
-            // back to the signed local session preserves Electron's offline
-            // mode. Other session-exchange failures must remain visible instead
-            // of silently restoring a different account.
-            if (!(syncError instanceof UserApiError) || syncError.status !== 401) {
-              throw syncError
-            }
-            response = await userClient.get<UserMeResponse>('/auth/me', {
-              silentOn401: true,
-            })
-          }
-        } else {
-          response = await userClient.get<UserMeResponse>('/auth/me', {
-            silentOn401: true,
-          })
-        }
+        const response = isLocalAppMode()
+          ? await userClient.syncLocalSession<UserMeResponse>()
+          : await userClient.get<UserMeResponse>('/auth/me', { silentOn401: true })
+        if (!isCurrentAuthEpoch(epoch)) return
         const data = toUserMe(response)
-        if (isCurrentAuthEpoch(epoch)) applyRefreshSuccess(data)
+        if (data.authenticated && accountIdRef.current && accountIdRef.current !== data.id) {
+          throw new UserApiError(409, 'Session belongs to another account.', null)
+        }
+        applyRefreshSuccess(data)
       } catch (err) {
         if (isCurrentAuthEpoch(epoch)) applyRefreshFailure(err)
       }
@@ -234,14 +230,12 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let unsubscribe: (() => void) | undefined
     try {
-      const { data } = getSupabaseClient().auth.onAuthStateChange((event) => {
+      const { data } = getSupabaseClient().auth.onAuthStateChange((event, session) => {
         if (!mountedRef.current) return
         if (event === 'SIGNED_OUT') {
+          accountIdRef.current = null
           bumpAuthEpoch()
-          setTelemetryUser(null)
-          setMe(null)
-          setActiveProfileTimezone(null)
-          setStatus('unauthed')
+          clearProfile('unauthed')
           setError(null)
           return
         }
@@ -253,8 +247,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
         //   across token refreshes. Re-fetching on every silent rotation was
         //   one of the sources of duplicate /auth/me calls.
         if (event === 'SIGNED_IN') {
-          setTelemetryUser(null)
-          bumpAuthEpoch()
+          beginSignIn(session?.user.id ?? null)
           void refresh()
         }
       })
@@ -265,7 +258,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
     return () => {
       unsubscribe?.()
     }
-  }, [refresh, bumpAuthEpoch])
+  }, [refresh, bumpAuthEpoch, beginSignIn, clearProfile])
 
   useEffect(() => {
     return onUserUnauthorized(({ requestStartedAt }) => {
@@ -273,40 +266,44 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
       // A response from before login/account switching cannot expire the new session.
       if (requestStartedAt < authEpochStartedAtRef.current) return
       bumpAuthEpoch()
-      setTelemetryUser(null)
-      setMe(null)
-      setActiveProfileTimezone(null)
-      setStatus('expired')
+      clearProfile('expired')
     })
-  }, [bumpAuthEpoch])
+  }, [bumpAuthEpoch, clearProfile])
 
   const login = useCallback(
     async (email: string, password: string) => {
-      setTelemetryUser(null)
       setError(null)
       captureTelemetryEvent('auth_started')
       try {
-        const { error: authError } = await getSupabaseClient().auth.signInWithPassword({
+        const { data: signedIn, error: authError } = await getSupabaseClient().auth.signInWithPassword({
           email,
           password,
         })
-        if (authError) throw authError
-        bumpAuthEpoch()
+        if (authError) {
+          if (
+            ['invalid_credentials', 'email_not_confirmed', 'user_banned'].includes(authError.code ?? '')
+          ) {
+            setApiFailureReporting(authError, 'expected')
+          }
+          throw authError
+        }
+        beginSignIn(signedIn?.user?.id ?? null)
         await refresh()
         captureTelemetryEvent('auth_completed', { result: 'signed_in' })
       } catch (err) {
         if (!mountedRef.current) return
         setError(loginErrorMessage(err))
         captureTelemetryEvent('auth_failed', { error_code: 'sign_in_failed' })
-        captureTelemetryError(err, 'sign_in_failed')
+        if (!getApiFailureReporting(err)) captureTelemetryError(err, 'sign_in_failed')
         throw err
       }
     },
-    [refresh, bumpAuthEpoch]
+    [refresh, beginSignIn]
   )
 
   const logout = useCallback(async () => {
-    setTelemetryUser(null)
+    accountIdRef.current = null
+    clearProfile('unauthed')
     bumpAuthEpoch()
     if (isLocalAppMode()) {
       try {
@@ -316,15 +313,12 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
     try {
       await getSupabaseClient().auth.signOut()
     } catch {}
-    if (!mountedRef.current) return
-    setMe(null)
-    setActiveProfileTimezone(null)
-    setStatus('unauthed')
-    setError(null)
-  }, [bumpAuthEpoch])
+    if (mountedRef.current) setError(null)
+  }, [bumpAuthEpoch, clearProfile])
 
   const updateProfile = useCallback(
     async (profile: UserProfileUpdate) => {
+      const owner = accountIdRef.current
       setError(null)
       try {
         const data = toUserMe(
@@ -335,13 +329,13 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
             timezone: profile.timezone,
           })
         )
-        bumpAuthEpoch()
-        if (mountedRef.current) {
+        if (mountedRef.current && owner === accountIdRef.current && data.id === owner) {
+          bumpAuthEpoch()
           applyRefreshSuccess(data)
         }
         return data
       } catch (err) {
-        if (mountedRef.current) {
+        if (mountedRef.current && owner === accountIdRef.current) {
           setError(err instanceof Error ? err.message : 'Failed to update profile')
         }
         throw err
@@ -352,18 +346,19 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
 
   const uploadAvatar = useCallback(
     async (file: File) => {
+      const owner = accountIdRef.current
       setError(null)
       try {
         const body = new FormData()
         body.append('file', file)
         const data = toUserMe(await userClient.postForm<UserMeResponse>('/auth/me/avatar', body))
-        bumpAuthEpoch()
-        if (mountedRef.current) {
+        if (mountedRef.current && owner === accountIdRef.current && data.id === owner) {
+          bumpAuthEpoch()
           applyRefreshSuccess(data)
         }
         return data
       } catch (err) {
-        if (mountedRef.current) {
+        if (mountedRef.current && owner === accountIdRef.current) {
           setError(err instanceof Error ? err.message : 'Failed to upload avatar')
         }
         throw err

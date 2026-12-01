@@ -17,6 +17,7 @@ import {
   type BetaFeedbackContext,
   type BetaFeedbackReason,
   type BetaFeedbackSource,
+  buildFeedbackDiagnostics,
   startBetaFeedbackQueue,
   submitBetaFeedback,
 } from '@/lib/betaFeedback'
@@ -39,7 +40,7 @@ import {
   Wrench01Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 const categoryDefinitions: Record<BetaFeedbackCategory, { label: string; icon: IconSvgElement }> = {
@@ -77,8 +78,11 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
   const [category, setCategory] = useState<BetaFeedbackCategory>('bug')
   const [reasons, setReasons] = useState<BetaFeedbackReason[]>([])
   const [context, setContext] = useState<BetaFeedbackContext | undefined>()
+  const [includeDiagnostics, setIncludeDiagnostics] = useState(false)
+  const [diagnostics, setDiagnostics] = useState<Record<string, unknown> | null>(null)
   const [message, setMessage] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const feedbackSession = useRef(0)
   const [privacyOpen, setPrivacyOpen] = useState(false)
   const [privacyPreferences, setPrivacyPreferences] = useState(() =>
     hasTelemetryConsent() ? getTelemetryPreferences() : { ...DEFAULT_TELEMETRY_CHOICES }
@@ -102,6 +106,8 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
       setReasons([])
       setContext(detail.context)
       setMessage('')
+      setIncludeDiagnostics(false)
+      setDiagnostics(null)
       setOpen(true)
       captureTelemetryEvent('feedback_opened', { feature_area: nextSource })
     }
@@ -117,13 +123,30 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  useEffect(
-    () => startBetaFeedbackQueue(authStatus === 'authed' ? me?.id : undefined),
-    [authStatus, me?.id]
-  )
+  useEffect(() => {
+    setOpen(false)
+    setSubmitting(false)
+    const stopQueue = startBetaFeedbackQueue(authStatus === 'authed' ? me?.id : undefined)
+    return () => {
+      feedbackSession.current++
+      stopQueue()
+    }
+  }, [authStatus, me?.id])
+
+  useEffect(() => {
+    if (!open || !includeDiagnostics) return
+    let active = true
+    void buildFeedbackDiagnostics().then(snapshot => {
+      if (active) setDiagnostics(snapshot)
+    }).catch(() => {
+      if (active) setIncludeDiagnostics(false)
+    })
+    return () => { active = false }
+  }, [open, includeDiagnostics, me?.id])
 
   async function submit() {
     if (!message.trim()) return
+    const session = feedbackSession.current
     setSubmitting(true)
     try {
       const receipt = await submitBetaFeedback({
@@ -131,10 +154,11 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
         source,
         reasons: category === 'ai_response' && reasons.length > 0 ? reasons : undefined,
         message,
-        includeDiagnostics: true,
+        diagnostics: includeDiagnostics ? diagnostics : null,
         ownerId: me?.id ?? '',
-        context,
+        context: includeDiagnostics ? context : undefined,
       })
+      if (session !== feedbackSession.current) return
       setOpen(false)
       toast.success(receipt.state === 'queued_offline' ? 'Feedback queued' : 'Feedback sent', {
         icon: receipt.state === 'queued_offline' ? toastIcons.queue : toastIcons.send,
@@ -144,12 +168,13 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
             : `Reference ${receipt.shortId}`,
       })
     } catch (error) {
+      if (session !== feedbackSession.current) return
       captureTelemetryEvent('feedback_failed', { error_code: 'feedback_submit_failed' })
       toast.error('Could not save feedback', {
         description: error instanceof Error ? error.message : 'Please try again.',
       })
     } finally {
-      setSubmitting(false)
+      if (session === feedbackSession.current) setSubmitting(false)
     }
   }
 
@@ -185,8 +210,8 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
               <DialogDescription className="mt-2 leading-6">
                 Your ledger is stored on this Mac. When you use AI, search, or market-data features,
                 Vestry sends the prompt and context needed for that request to your selected
-                provider. Product analytics and crash reports are selected by default. You can turn
-                either off before continuing; collection starts after you save these choices.
+                provider. You can enable product analytics and crash reports separately.
+                Collection starts after you save your choices.
               </DialogDescription>
             </DialogHeader>
             <div className="mt-6">
@@ -200,7 +225,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
               />
               <PreferenceRow
                 title="Send crash reports"
-                description="Share errors, runtime traces, and structured logs linked to your account, including tool call IDs, timings, file paths, and stack traces. Credentials, conversation bodies, screenshots, and minidumps are excluded."
+                description="Share error types, stack locations, operation IDs and timings linked to your account."
                 checked={privacyPreferences.crashReports}
                 onCheckedChange={(checked) =>
                   setPrivacyPreferences((current) => ({ ...current, crashReports: checked }))
@@ -286,6 +311,19 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
                 </fieldset>
               ) : null}
 
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={includeDiagnostics} onChange={event => {
+                  setDiagnostics(null)
+                  setIncludeDiagnostics(event.target.checked)
+                }} />
+                Include technical diagnostics for this report
+              </label>
+              {includeDiagnostics && diagnostics && (
+                <details className="text-sm">
+                  <summary>Review diagnostic details</summary>
+                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap">{JSON.stringify({ ...diagnostics, ...context }, null, 2)}</pre>
+                </details>
+              )}
               <label className="block" htmlFor="beta-feedback-details">
                 <span className="mb-2 block text-sm font-medium text-strong">Details</span>
                 <Textarea
@@ -312,7 +350,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
             <Button
               type="button"
               size="sm"
-              disabled={submitting || !message.trim()}
+              disabled={submitting || !message.trim() || (includeDiagnostics && !diagnostics)}
               onClick={() => void submit()}
             >
               Submit

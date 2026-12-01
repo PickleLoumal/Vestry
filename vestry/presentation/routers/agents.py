@@ -24,13 +24,6 @@ from pathlib import PurePosixPath
 from typing import Annotated, Any, BinaryIO, Literal
 from urllib.parse import quote
 
-from asyncpg.exceptions import (
-    CannotConnectNowError,
-    DeadlockDetectedError,
-    PostgresConnectionError,
-    SerializationError,
-    TooManyConnectionsError,
-)
 from fastapi import (
     APIRouter,
     Depends,
@@ -40,6 +33,7 @@ from fastapi import (
     UploadFile,
     WebSocket,
     WebSocketDisconnect,
+    WebSocketException,
 )
 from fastapi.responses import JSONResponse, StreamingResponse
 
@@ -181,13 +175,15 @@ from vestry.presentation.schemas.ws import (
     TurnSteerRequestModel,
 )
 from vestry.presentation.websocket_auth import (
+    WS_HANDSHAKE_TIMEOUT_SECONDS,
+    desktop_startup_token_valid,
+    ws_dependency_unavailable,
+)
+from vestry.presentation.websocket_auth import (
     accepted_ws_subprotocol as _accepted_ws_subprotocol,
 )
 from vestry.presentation.websocket_auth import (
     authorize_ws as _authorize_ws,
-)
-from vestry.presentation.websocket_auth import (
-    desktop_startup_token_valid,
 )
 from vestry.presentation.websocket_auth import (
     has_bearer_subprotocol as _has_bearer_subprotocol,
@@ -629,8 +625,6 @@ async def _send_ws_replay(
     except (asyncio.CancelledError, WebSocketDisconnect):
         raise
     except Exception as exc:
-        from dataclasses import asdict
-
         from vestry.infrastructure.failure_diagnostics import annotate_failure
 
         if stage == "project_record":
@@ -646,54 +640,57 @@ async def _send_ws_replay(
                     "user_id": actor,
                     "request_id": subscribe_request_id,
                 },
-                inputs={"record": asdict(record)},
             )
-        logger.warning(
-            "ws_session_bootstrap_failed",
+        await _reject_ws_subscription(
+            websocket,
+            subscribe_request_id,
+            exc,
             session_id=session_id,
-            user_id=actor,
-            request_id=subscribe_request_id,
-            method="vestry/subscribe",
-            after_seq=after_seq,
             stage=stage,
+            user_id=actor,
+            after_seq=after_seq,
             record_seq=(
                 record.sequence
                 if record is not None
                 and stage in {"project_record", "send_notification"}
                 else None
             ),
-            error=str(exc),
         )
-        await _reject_ws_subscription(websocket, subscribe_request_id, exc)
         return None
-
-
-def _bootstrap_error_retryable(exc: BaseException) -> bool:
-    cause: BaseException | None = exc
-    while cause is not None:
-        if isinstance(
-            cause,
-            (
-                ConnectionError,
-                TimeoutError,
-                PostgresConnectionError,
-                CannotConnectNowError,
-                DeadlockDetectedError,
-                SerializationError,
-                TooManyConnectionsError,
-            ),
-        ):
-            return True
-        cause = cause.__cause__
-    return False
 
 
 async def _reject_ws_subscription(
     websocket: WebSocket,
     request_id: str | int | None,
     exc: BaseException,
+    *,
+    session_id: str,
+    stage: str,
+    **details: Any,
 ) -> None:
-    retryable = _bootstrap_error_retryable(exc)
+    from vestry.runtime.chat_turn_control import ChatTurnControlError
+    from vestry.runtime.session_actor import (
+        SessionActorClosedError,
+        SessionManagerClosedError,
+    )
+
+    retryable = (
+        ws_dependency_unavailable(exc)
+        or isinstance(exc, (SessionActorClosedError, SessionManagerClosedError))
+        or (isinstance(exc, ChatTurnControlError) and exc.code == "ACCOUNT_RESETTING")
+    )
+    # A transient rejection only becomes actionable when the client gives up.
+    log = logger.info if retryable else logger.error
+    log(
+        "ws_session_bootstrap_failed",
+        session_id=session_id,
+        request_id=request_id,
+        method="vestry/subscribe",
+        stage=stage,
+        error=str(exc),
+        exc_info=exc,
+        **details,
+    )
     if request_id is not None:
         await websocket.send_json(
             {
@@ -701,7 +698,12 @@ async def _reject_ws_subscription(
                 "error": {
                     "code": -32603,
                     "message": "Chat session bootstrap failed",
-                    "data": {"code": "CHAT_BOOTSTRAP_FAILED", "retryable": retryable},
+                    "data": {
+                        "code": "CHAT_BOOTSTRAP_FAILED",
+                        "retryable": retryable,
+                        "stage": stage,
+                        "failure_type": type(exc).__name__,
+                    },
                 },
             }
         )
@@ -873,6 +875,7 @@ async def _run_ws_connection(
                                 "capacity": queue.maxsize,
                             },
                         ),
+                        session_id=params.session_id,
                     )
     except* (WebSocketDisconnect, _WsConnectionEnded):
         pass
@@ -909,9 +912,15 @@ async def agents_ws(
     subscriber = None
     bootstrap_ready = asyncio.Event()
     first_request = None
+    bootstrap_stage = "authorize"
     try:
         # The first request binds this resident socket to one session.
-        first_raw = await websocket.receive_text()
+        try:
+            async with asyncio.timeout(WS_HANDSHAKE_TIMEOUT_SECONDS):
+                first_raw = await websocket.receive_text()
+        except TimeoutError:
+            await websocket.close(code=1008)
+            return
         try:
             first_request = CLIENT_MESSAGE_ADAPTER.validate_json(first_raw)
         except Exception as exc:
@@ -949,30 +958,26 @@ async def agents_ws(
             await websocket.send_json(
                 {
                     "id": first_request.id,
-                    "error": {"code": -32600, "message": "Unauthorized"},
+                    "error": {
+                        "code": -32600,
+                        "message": "Unauthorized",
+                        "data": {"code": "CHAT_AUTH_REQUIRED"},
+                    },
                 }
             )
             await websocket.close(code=4401)
             return
 
+        bootstrap_stage = "attach_session"
         manager = get_session_manager()
         if manager is None:
-            await websocket.send_json(
-                {
-                    "id": first_request.id,
-                    "error": {
-                        "code": -32603,
-                        "message": "Chat runtime is unavailable",
-                    },
-                }
-            )
-            await websocket.close(code=1011)
-            return
+            raise ConnectionError("Chat runtime is unavailable")
 
-        actor_handle = await manager.get_or_create(
-            first_params.session_id,
-            owner_user_id=actor,
-        )
+        async with asyncio.timeout(WS_HANDSHAKE_TIMEOUT_SECONDS):
+            actor_handle = await manager.get_or_create(
+                first_params.session_id,
+                owner_user_id=actor,
+            )
         subscriber = actor_handle.attach(actor=actor)
         # Attach before materializing the snapshot so no live event can fall
         # through the replay/subscription boundary. Mutating requests wait for
@@ -987,15 +992,26 @@ async def agents_ws(
             workspace_service=workspace_service,
             bootstrap_ready=bootstrap_ready,
         )
+    except WebSocketException:
+        # FastAPI closes the accepted socket with the authentication failure code.
+        raise
     except WebSocketDisconnect:
         pass
     except Exception as exc:
-        logger.warning("agents_ws_failed", error=repr(exc), exc_info=exc)
         if isinstance(first_request, SubscribeRequestModel) and subscriber is None:
-            await _reject_ws_subscription(websocket, first_request.id, exc)
-        elif subscriber is not None:
-            with suppress(WebSocketDisconnect, RuntimeError):
-                await websocket.close(code=1011)
+            with suppress(WebSocketDisconnect):
+                await _reject_ws_subscription(
+                    websocket,
+                    first_request.id,
+                    exc,
+                    session_id=first_request.params.session_id,
+                    stage=bootstrap_stage,
+                )
+        else:
+            logger.error("agents_ws_failed", error=repr(exc), exc_info=exc)
+            if subscriber is not None:
+                with suppress(WebSocketDisconnect, RuntimeError):
+                    await websocket.close(code=1011)
     finally:
         if actor_handle is not None and subscriber is not None:
             actor_handle.detach(subscriber)
@@ -1045,7 +1061,7 @@ async def _process_ws_request(
     except Exception as exc:
         if interrupt_turn_id is not None:
             subscriber.unregister_interrupt(interrupt_turn_id, request.id)
-        _enqueue_ws_request_error(subscriber, request, exc)
+        _enqueue_ws_request_error(subscriber, request, exc, session_id=thread_id)
         return
 
     if interrupt_turn_id is not None:
@@ -1320,7 +1336,9 @@ async def _canonical_chat_input_items(
     return tuple(canonical)
 
 
-def _enqueue_ws_request_error(subscriber, request, exc: Exception) -> None:
+def _enqueue_ws_request_error(
+    subscriber, request, exc: Exception, *, session_id: str
+) -> None:
     from vestry.runtime.chat_turn_control import ChatTurnControlError
 
     if isinstance(exc, _WsRequestError):
@@ -1332,13 +1350,16 @@ def _enqueue_ws_request_error(subscriber, request, exc: Exception) -> None:
         data = {"code": exc.code, **(exc.data or {})}
         message = str(exc)
     else:
-        logger.warning(
+        logger.error(
             "agents_ws_op_failed",
             method=getattr(request, "method", "unknown"),
+            session_id=session_id,
+            request_id=request.id,
             error=str(exc),
+            exc_info=exc,
         )
         code = -32603
-        data = None
+        data = {"code": "INTERNAL_ERROR"}
         message = "Chat request failed"
     subscriber.put(
         {
