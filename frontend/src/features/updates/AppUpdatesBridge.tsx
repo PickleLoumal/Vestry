@@ -9,7 +9,7 @@ import {
 import { CHAT_SESSION_LIST_INVALIDATED_EVENT } from '@/features/chat/sessionListLifecycle'
 import { invalidateNotifications } from '@/features/notifications/hooks'
 import { getApiFailureReporting } from '@/lib/apiFailureReporting'
-import { getSupabaseAccessToken } from '@/lib/supabaseClient'
+import { getSupabaseAccessContext, supabase } from '@/lib/supabaseClient'
 import { captureTelemetryError } from '@/lib/telemetry'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import { VESTRY_WS_SUBPROTOCOL, apiWebSocketUrl } from '@/shared/api/websocket'
@@ -104,6 +104,10 @@ export function AppUpdatesBridge() {
     if (status !== 'authed' || !userId) return
 
     const ownerId = userId
+    const local = isLocalAppMode()
+    let connecting = false
+    let rejectedToken: string | null | undefined
+    let refreshedToken: string | undefined
     let disposed = false
     let socket: WebSocket | null = null
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null
@@ -135,9 +139,15 @@ export function AppUpdatesBridge() {
     }
 
     async function connect() {
+      if (connecting || socket || disposed) return
+      connecting = true
+      refreshedToken = undefined
       try {
-        const accessToken = isLocalAppMode() ? null : await getSupabaseAccessToken()
-        if (disposed) return
+        const credentials = local ? null : await getSupabaseAccessContext()
+        if (disposed || (credentials?.userId && credentials.userId !== ownerId)) return
+        const accessToken = credentials?.accessToken ?? null
+        if (accessToken === rejectedToken) return
+        rejectedToken = undefined
 
         const current = new WebSocket(apiWebSocketUrl('/updates/ws'), [VESTRY_WS_SUBPROTOCOL])
         socket = current
@@ -191,6 +201,12 @@ export function AppUpdatesBridge() {
           if (disposed || socket !== current) return
           clearHeartbeatDeadline()
           socket = null
+          if (!local && event.code === 4401) {
+            rejectedToken = accessToken
+            // The rotation can precede the server's rejection of the old token.
+            if (refreshedToken && refreshedToken !== rejectedToken) scheduleReconnect()
+            return
+          }
           if ([1008, 4400, 4401, 4403, 4500].includes(event.code)) {
             if (event.code === 4400) {
               captureTelemetryError(new Error('Malformed update subscription'), 'app_updates_protocol_invalid', { api_route: '/updates/ws' })
@@ -204,8 +220,16 @@ export function AppUpdatesBridge() {
           captureTelemetryError(cause, 'app_updates_connect_failed', { api_route: '/updates/ws' })
         }
         scheduleReconnect()
+      } finally {
+        connecting = false
       }
     }
+
+    const authChanges = !local && supabase?.auth.onAuthStateChange((event, session) => {
+      if (disposed || event !== 'TOKEN_REFRESHED' || session?.user.id !== ownerId) return
+      refreshedToken = session.access_token
+      if (rejectedToken !== undefined && refreshedToken !== rejectedToken) scheduleReconnect()
+    })
 
     function updateActivity() {
       if (socket?.readyState === WebSocket.OPEN) {
@@ -227,6 +251,7 @@ export function AppUpdatesBridge() {
     void connect()
     return () => {
       disposed = true
+      if (authChanges) authChanges.data.subscription.unsubscribe()
       window.removeEventListener('online', updateActivity)
       window.removeEventListener('offline', updateActivity)
       toast.dismiss('background-work-offline')

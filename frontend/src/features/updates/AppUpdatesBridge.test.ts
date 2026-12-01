@@ -9,10 +9,19 @@ const authState = vi.hoisted(() => ({
 }))
 
 vi.mock('@/contexts/UserAuthContext', () => ({ useUserAuth: () => authState }))
-vi.mock('@/lib/supabaseClient', () => ({ getSupabaseAccessToken: vi.fn() }))
+const authChanges = vi.hoisted(() => ({
+  onAuthStateChange: vi.fn(),
+  unsubscribe: vi.fn(),
+  getAccess: vi.fn(),
+  local: vi.fn(() => true),
+}))
+vi.mock('@/lib/supabaseClient', () => ({
+  supabase: { auth: { onAuthStateChange: authChanges.onAuthStateChange } },
+  getSupabaseAccessContext: authChanges.getAccess,
+}))
 vi.mock('@/shared/api/runtime', () => ({
   getApiBaseUrl: () => 'http://localhost:8000',
-  isLocalAppMode: () => true,
+  isLocalAppMode: authChanges.local,
   isLocalApiBaseUrl: () => true,
 }))
 vi.mock('@/shared/api/websocket', () => ({
@@ -60,6 +69,10 @@ class MockSocket {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  authChanges.local.mockReturnValue(true)
+  authChanges.onAuthStateChange.mockReturnValue({
+    data: { subscription: { unsubscribe: authChanges.unsubscribe } },
+  })
   authState.me = { id: 'user-1' }
   authState.status = 'authed'
   MockSocket.instances = []
@@ -84,6 +97,46 @@ describe('Automation update cache projection', () => {
     expect(MockSocket.instances).toHaveLength(code === 1011 ? 2 : 1)
     expect(captureTelemetryError).not.toHaveBeenCalled()
   })
+  it.each(['before rejection', 'after rejection'] as const)(
+    'resubscribes once when the same owner rotates credentials %s', async (timing) => {
+      vi.useFakeTimers()
+      authChanges.local.mockReturnValue(false)
+      authChanges.getAccess.mockResolvedValue({ userId: 'user-1', accessToken: 'old' })
+      const view = render(
+        createElement(QueryClientProvider, { client: new QueryClient() }, createElement(AppUpdatesBridge))
+      )
+      await act(async () => {})
+      const socket = MockSocket.instances[0]!
+      const [notify] = authChanges.onAuthStateChange.mock.calls[0]!
+      const rotate = (id: string, access_token: string) =>
+        notify('TOKEN_REFRESHED', { user: { id }, access_token })
+      socket.open()
+      expect(JSON.parse(socket.send.mock.calls[0]![0])).toMatchObject({ access_token: 'old' })
+      if (timing === 'after rejection') {
+        socket.close(4401)
+        rotate('other-owner', 'new')
+        rotate('user-1', 'old')
+        window.dispatchEvent(new Event('online'))
+        await act(async () => vi.advanceTimersByTimeAsync(30_000))
+        expect(MockSocket.instances).toHaveLength(1)
+      }
+      authChanges.getAccess.mockResolvedValue({ userId: 'user-1', accessToken: 'new' })
+      rotate('user-1', 'new')
+      rotate('user-1', 'new')
+      if (timing === 'before rejection') {
+        await act(async () => vi.advanceTimersByTimeAsync(1000))
+        expect(MockSocket.instances).toHaveLength(1)
+        socket.close(4401)
+      }
+      await act(async () => vi.advanceTimersByTimeAsync(1000))
+      expect(MockSocket.instances).toHaveLength(2)
+      MockSocket.instances[1]!.open()
+      expect(JSON.parse(MockSocket.instances[1]!.send.mock.calls[0]![0])).toMatchObject({ access_token: 'new' })
+      view.unmount()
+      expect(authChanges.unsubscribe).toHaveBeenCalledOnce()
+    }
+  )
+
   it('reports a broken wire contract once per closing socket and ignores an ordinary disconnect', async () => {
     vi.useFakeTimers()
     const client = new QueryClient()
