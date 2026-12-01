@@ -359,14 +359,14 @@ async def test_balance_default_includes_aggregate_financial_structure() -> None:
     result = await _query(_InstallmentBalanceRepo(), "balance", {})
 
     assert (
-        result["balance"]["financial_structure"]["installment_commitments"] == 8_000.0
+        result["balance"]["financial_structure"]["installment_commitments"] == "8000.00"
     )
     commitment = next(
         item
         for item in result["evidence"]
         if item["label"] == "Outstanding installments (all due dates)"
     )
-    assert commitment["quantity"]["decimal_value"] == "8000.0"
+    assert commitment["quantity"]["decimal_value"] == "8000.00"
     assert commitment["quantity"]["currency"] == "HKD"
 
 
