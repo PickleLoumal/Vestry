@@ -477,6 +477,20 @@ def test_payment_occurrences_route_passes_date_window_and_as_of(monkeypatch) -> 
     ]
 
 
+@pytest.mark.parametrize("failure", [RuntimeError, ValueError])
+def test_payment_occurrence_service_error_has_a_stable_public_response(
+    monkeypatch, failure
+):
+    class FailingRead:
+        async def payment_occurrences(self, **kwargs):
+            raise failure("unexpected internal service detail")
+
+    monkeypatch.setattr(ledgers, "LedgerReadService", lambda **kwargs: FailingRead())
+    result = TestClient(_app()).get("/ledgers/payment-occurrences")
+    assert result.status_code == 502
+    assert result.json() == {"detail": "Unable to load payment occurrences."}
+
+
 def test_payment_occurrences_route_rejects_inverted_date_window() -> None:
     client = TestClient(_app())
     headers = {"Authorization": "Bearer dev-token"}
