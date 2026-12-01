@@ -29,26 +29,30 @@ def cell_value(row, field, observations):
 
 
 def _column(values, shape):
-    if shape.get("type") in {"object", "array"}:
+    if "type" not in shape:
+        shape = next(
+            (
+                branch
+                for branch in shape.get("anyOf", [])
+                if branch.get("type") != "null"
+            ),
+            shape,
+        )
+    kind = shape.get("type")
+    if kind in {"object", "array"}:
         return dt.json, [
             json.dumps(value) if value is not None else None for value in values
         ]
+    if kind in {"number", "integer", "quantity"}:
+        dtype = dt.Decimal()
+    elif kind == "boolean":
+        dtype = dt.boolean
+    elif kind in {None, "string", "null"}:
+        dtype = {"date": dt.date, "date-time": dt.Timestamp(timezone="UTC")}.get(
+            shape.get("format"), dt.string
+        )
+    else:
+        raise ValueError(f"Unsupported VQL column data type {kind!r}")
     if any(value is not None for value in values):
-        return dt.infer(values).value_type, values
-    shape = next(
-        (branch for branch in shape.get("anyOf", []) if branch.get("type") != "null"),
-        shape,
-    )
-    kind = shape.get("type")
-    dtype = (
-        dt.Decimal()
-        if kind in {"number", "integer", "quantity"}
-        else dt.boolean
-        if kind == "boolean"
-        else dt.date
-        if shape.get("format") == "date"
-        else dt.Timestamp(timezone="UTC")
-        if shape.get("format") == "date-time"
-        else dt.string
-    )
+        dtype = dt.infer(values).value_type
     return dtype, values

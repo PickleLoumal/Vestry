@@ -719,3 +719,174 @@ async def test_cumulative_window_source_graph_scales_linearly(count):
     print(metrics)
     assert len(observation_records(result)) < count * 12
     assert_proof(result, "last")
+
+
+@pytest.mark.parametrize("distinct", [False, True])
+@pytest.mark.parametrize("aliased", [False, True])
+async def test_union_keeps_mixed_currency_through_calculation_and_reuse(
+    distinct, aliased
+):
+    from tests.support.vql_publication import NativeRuntime
+    from tests.vql.test_native_compounding import assumption
+
+    service, _ = engine()
+    runtime = NativeRuntime(service)
+    base = {
+        "inputs": [assumption("us", "10", "USD"), assumption("hk", "10", "HKD")],
+        "unions": [
+            {
+                "name": "money",
+                "sources": ["x", "y"] if aliased else ["us", "hk"],
+                "distinct": distinct,
+            }
+        ],
+    }
+    if aliased:
+        base["metrics"] = [
+            {"name": "x", "expression": "us"},
+            {"name": "y", "expression": "hk"},
+        ]
+    union = (await runtime.query({**base, "outputs": ["money"]})).result["items"][
+        "money"
+    ]
+    assert list(union["columns"]) == ["value"]
+    assert "currency" not in union["columns"]["value"]
+    assert "currency_field" not in union["columns"]["value"]
+    computed = {
+        "views": [
+            {
+                "name": "doubled",
+                "source": "money",
+                "columns": ["amount"],
+                "derive": [
+                    {"name": "amount", "op": "expression", "expression": "value * 2"}
+                ],
+            }
+        ],
+        "outputs": ["doubled"],
+    }
+    for inputs in [
+        base,
+        {"reuse": [{"name": "money", "result_id": union["result_id"]}]},
+    ]:
+        result = (await runtime.query({**inputs, **computed})).result["items"][
+            "doubled"
+        ]
+        index = runtime.run.reference_index()
+        amounts = [
+            index.evidence_for_reference(row["amount"]["ref"]).quantity
+            for row in result["rows"]
+        ]
+        assert sorted((q.currency, q.decimal_value) for q in amounts) == [
+            ("HKD", Decimal(20)),
+            ("USD", Decimal(20)),
+        ]
+        answer = AnswerAttributor.compile_results(
+            references=(result["ref"],), evidence=runtime.run.freeze()
+        )
+        report = verify_answer_snapshot(
+            answer, interaction_id="native-test", source_snapshots=tuple(runtime.proofs)
+        )
+        assert report.status == "passed"
+
+
+@pytest.mark.parametrize(("distinct", "expected"), [(False, 8), (True, 4)])
+async def test_projection_after_union_preserves_set_cardinality(distinct, expected):
+    service, _ = engine(n=4)
+    bundle = await service.execute(
+        {
+            "queries": [{"name": "tx", "domain": "transaction"}],
+            "unions": [{"name": "u", "sources": ["tx", "tx"], "distinct": distinct}],
+            "views": [{"name": "currencies", "source": "u", "columns": ["currency"]}],
+            "outputs": ["currencies"],
+        }
+    )
+    assert len(bundle["items"]["currencies"]["rows"]) == expected
+    assert_proof(bundle, "currencies")
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("reused", [False, True])
+async def test_union_accepts_the_same_declared_source_with_and_without_rows(
+    reverse, reused
+):
+    from dataclasses import replace
+
+    from vestry.vql.catalog import Catalog
+    from vestry.vql.contracts import Program
+
+    service, _ = engine(n=1)
+    original = service.catalog.resolve("transaction")
+
+    async def full(parameters):
+        result = await original.execute(parameters)
+        result["items"][0]["flag"] = True
+        return result
+
+    async def empty(parameters):
+        return {**await full(parameters), "items": [], "availability": "empty"}
+
+    full_relation = replace(
+        original,
+        execute=full,
+        columns={**original.columns, "flag": {"type": "boolean"}},
+    )
+    service.catalog = Catalog(
+        [
+            full_relation,
+            replace(full_relation, view="empty", producer="empty", execute=empty),
+        ]
+    )
+    queries = [
+        {"name": "full", "domain": "transaction"},
+        {"name": "none", "domain": "transaction", "view": "empty"},
+    ]
+    branches = ["none", "full"] if reverse else ["full", "none"]
+    plan = {"unions": [{"name": "u", "sources": branches}], "outputs": ["u"]}
+    if reused:
+        receipts = await service.execute(
+            {"queries": queries, "outputs": ["full", "none"]}
+        )
+        saved = receipts["items"]["full"]
+        assert saved["columns"]["flag"]["type"] == "boolean"
+        program = Program.model_validate(
+            {
+                **plan,
+                "queries": [queries[1]],
+                "reuse": [{"name": "full", "result_id": saved["result_id"]}],
+            }
+        )
+        result = await service.execute_prepared(
+            service.prepare(program, reused={"full": (receipts, "full")})
+        )
+    else:
+        result = await service.execute({**plan, "queries": queries})
+    item = result["items"]["u"]
+    assert item["columns"]["transaction_id"]["type"] == "string"
+    assert item["columns"]["flag"]["type"] == "boolean"
+    assert item["columns"]["amount"]["measure"] == "cash_flow_amount"
+    rows = scalar_datasets(result)["u"]["rows"]
+    assert [(r["transaction_id"], r["flag"], Decimal(r["amount"])) for r in rows] == [
+        ("t0", True, Decimal(1))
+    ]
+    assert_proof(result, "u")
+
+
+@pytest.mark.parametrize(
+    "shapes",
+    [
+        [{"type": "string"}, {"type": "boolean"}],
+        [
+            {"type": "quantity"},
+            {"type": "quantity", "measure": "cash_flow_amount"},
+            {"type": "quantity", "measure": "account_balance"},
+        ],
+    ],
+)
+def test_union_rejects_contradictory_declared_types_even_with_unconstrained_branch(
+    shapes,
+):
+    from vestry.vql.quantity_types import union_columns
+
+    with pytest.raises(ValueError, match="Union field 'value' has incompatible"):
+        union_columns([{"value": shape} for shape in shapes])

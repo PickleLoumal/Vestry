@@ -525,3 +525,86 @@ async def test_repeated_input_plan_reuses_result_and_proof_identity():
     assert native.run.evidence_count == count
     assert len(native.proofs) == 1
     assert calls == []
+
+
+async def test_reference_inputs_publish_their_declared_scalar_data_types():
+    from dataclasses import replace
+
+    from vestry.vql.catalog import Catalog
+
+    service, _ = engine(n=1)
+    relation = service.catalog.resolve("transaction")
+    scalars = {
+        "flag": (True, {"type": "boolean"}),
+        "day": ("2026-11-10", {"type": "string", "format": "date"}),
+        "instant": (
+            "2026-11-10T12:30:00+00:00",
+            {"type": "string", "format": "date-time"},
+        ),
+        "missing": (None, {"type": "null"}),
+    }
+
+    async def read(parameters):
+        data = await relation.execute(parameters)
+        data["items"][0].update({name: value for name, (value, _) in scalars.items()})
+        return data
+
+    service.catalog = Catalog(
+        [
+            replace(
+                relation,
+                execute=read,
+                columns={
+                    **relation.columns,
+                    **{name: shape for name, (_, shape) in scalars.items()},
+                },
+            )
+        ]
+    )
+    native = NativeRuntime(service)
+    source = returned_item(
+        await native.query({"queries": [{"name": "t", "domain": "transaction"}]}), "t"
+    )
+    result = await native.query(
+        {
+            "inputs": [
+                {
+                    "name": name,
+                    "kind": "reference",
+                    "ref": field_reference(source["result_id"], 0, name),
+                }
+                for name in scalars
+            ]
+        }
+    )
+    for name, (_, expected) in scalars.items():
+        column = returned_item(result, name)["columns"]["value"]
+        assert {key: column[key] for key in expected} == expected
+
+
+async def test_stored_schema_is_preserved_and_checked_when_composed():
+    from vestry.vql.contracts import Program
+
+    service, _ = engine(n=1)
+    bundle = await service.execute(
+        {"queries": [{"name": "source", "domain": "transaction"}]}
+    )
+    item = bundle["items"]["source"]
+    item["columns"]["description"]["type"] = "unrecognized"
+    inputs = {"reuse": [{"name": "r", "result_id": item["result_id"]}]}
+    restored = {"r": (bundle, "source")}
+    read = await service.execute_prepared(
+        service.prepare(Program.model_validate(inputs), reused=restored)
+    )
+    assert read["items"]["r"]["columns"]["description"]["type"] == "unrecognized"
+    program = Program.model_validate(
+        {
+            **inputs,
+            "views": [{"name": "selected", "source": "r", "columns": ["description"]}],
+            "outputs": ["selected"],
+        }
+    )
+    with pytest.raises(
+        ValueError, match="Unsupported VQL column data type 'unrecognized'"
+    ):
+        await service.execute_prepared(service.prepare(program, reused=restored))

@@ -142,6 +142,65 @@ def conversion_shape(shape, operation):
     return result
 
 
+def numeric_shape(shape):
+    return any(
+        branch.get("type") in {"number", "integer", "quantity"}
+        for branch in (shape, *shape.get("anyOf", []))
+    )
+
+
+def union_columns(branches):
+    """Return the common published schema and the coordinates carried by each value."""
+    columns = {}
+    varying = []
+    first = branches[0]
+    if any(branch.keys() != first.keys() for branch in branches[1:]):
+        raise ValueError("Union relations require the same named fields")
+    for name in first:
+        shapes = [branch[name] for branch in branches]
+        template = shapes[0]
+        numeric = all(numeric_shape(s) for s in shapes)
+        kinds = {s.get("type") for s in shapes}
+        measures = {s["measure"] for s in shapes if s.get("measure") is not None}
+        if (
+            (not numeric and len(kinds) > 1)
+            or any(s.get("format") != template.get("format") for s in shapes[1:])
+            or len(measures) > 1
+        ):
+            raise ValueError(f"Union field {name!r} has incompatible types or measures")
+        shape = {
+            key: value
+            for key, value in template.items()
+            if all(key in branch and branch[key] == value for branch in shapes[1:])
+        }
+        if numeric and any(
+            (s.get("type"), s.get("anyOf"))
+            != (template.get("type"), template.get("anyOf"))
+            for s in shapes[1:]
+        ):
+            shape.pop("anyOf", None)
+            shape["type"] = (
+                "quantity"
+                if any(s.get("type") == "quantity" for s in shapes)
+                else "number"
+            )
+        for key in ("unit", "currency", "per_unit"):
+            attrs = (key, key + "_field", key + "_values")
+            if any(
+                any(other.get(attr) != template.get(attr) for attr in attrs)
+                for other in shapes[1:]
+            ) or (shape.get(attrs[1]) is not None and shape[attrs[1]] not in first):
+                for attr in attrs:
+                    shape.pop(attr, None)
+                varying.append((name, key))
+        if "label" not in shape and any("label" in s for s in shapes):
+            shape["label"] = column_label(name)
+        if any(s.get("nullable") for s in shapes):
+            shape["nullable"] = True
+        columns[name] = shape
+    return columns, varying
+
+
 def projected_columns(columns, selected):
     """A projected quantity retains its type coordinates as result metadata."""
     fields = dict.fromkeys(selected)

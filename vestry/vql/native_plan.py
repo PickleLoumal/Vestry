@@ -36,6 +36,11 @@ def array_to_json(value) -> dt.JSON:
 
 
 @ibis.udf.scalar.builtin
+def trim_scale(value: dt.decimal) -> dt.decimal:
+    """Remove insignificant fractional zeros for PostgreSQL NUMERIC equality."""
+
+
+@ibis.udf.scalar.builtin
 def jsonb_extract_path_text(value: dt.JSON, key: str) -> str:
     """PostgreSQL JSONB scalar extraction, including exact decimal text."""
 
@@ -88,9 +93,11 @@ def row_identity(columns):
     """Use declared relational keys, without sorting the source to number it."""
     if not columns:
         return ibis.literal("[]")
-    return array_to_json(
-        ibis.array([column.cast("string") for column in columns])
-    ).cast("string")
+    key_values = [
+        (trim_scale(column) if column.type().is_decimal() else column).cast("string")
+        for column in columns
+    ]
+    return array_to_json(ibis.array(key_values)).cast("string")
 
 
 def sql_field_shape(dtype):
@@ -241,10 +248,10 @@ class NativePlan:
         self.captured_nodes = set()
         self.presentation_columns = {}
 
-    def union(self, operation):
+    def union(self, operation, public_fields):
         from vestry.vql.set_analysis import compile_union
 
-        return compile_union(self, operation)
+        return compile_union(self, operation, public_fields)
 
     def analytic(self, operation):
         from vestry.vql.set_analysis import compile_window

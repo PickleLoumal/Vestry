@@ -758,6 +758,10 @@ def _bind_relation(read, data, scope, scope_hash, revision, identity_at, observa
         # are accepted only from the canonical domain extractor.
         for field, value, owner_path, source_field in fields:
             locator = f"{owner_path}.{source_field}".strip(".")
+            if field not in columns and isinstance(value, (str, bool)):
+                columns[field] = {
+                    "type": "boolean" if isinstance(value, bool) else "string"
+                }
             if (
                 isinstance(observations, ObservationMap)
                 and locator in observations.deferred
@@ -778,7 +782,6 @@ def _bind_relation(read, data, scope, scope_hash, revision, identity_at, observa
                 if origin not in origins:
                     origins.append(origin)
                 cells[field] = locator
-                columns[field] = {**columns[field], "type": "literal"}
                 include_type(
                     field,
                     dict.fromkeys(("unit", "currency", "per_unit", "measure")),
@@ -912,7 +915,6 @@ def _bind_relation(read, data, scope, scope_hash, revision, identity_at, observa
 
                     observations.deferred[locator] = literal_cell
                     cells[field] = locator
-                    columns[field] = {**columns.get(field, {}), "type": "literal"}
                     include_type(
                         field,
                         dict.fromkeys(("unit", "currency", "per_unit", "measure")),
@@ -990,16 +992,15 @@ def _bind_relation(read, data, scope, scope_hash, revision, identity_at, observa
                     )
                 continue
             cells[field] = locator
-            columns[field] = {
-                **columns.get(field, {}),
-                "type": "quantity"
-                if observation.numeric_value is not None
-                else "object"
-                if isinstance(observation.structured, dict)
-                else "array"
-                if observation.structured is not None
-                else "literal",
-            }
+            if observation.numeric_value is not None:
+                columns[field] = {**columns.get(field, {}), "type": "quantity"}
+            elif observation.structured is not None:
+                columns[field] = {
+                    **columns.get(field, {}),
+                    "type": "object"
+                    if isinstance(observation.structured, dict)
+                    else "array",
+                }
             include_type(
                 field,
                 {

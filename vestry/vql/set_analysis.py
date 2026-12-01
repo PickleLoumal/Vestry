@@ -7,54 +7,72 @@ binder or preserve the original field identity; there is no Python calculator.
 from uuid import uuid4
 
 import ibis
+from ibis.expr import datatypes as dt
 
 from vestry.postgres_decimal import decimal_quotient
 from vestry.vql.contracts import SetUnion
 from vestry.vql.native_plan import InputRelation, Node, row_identity
-from vestry.vql.quantity_types import derived_shape
+from vestry.vql.quantity_types import derived_shape, union_columns
 
 
-def compile_union(plan, operation):
+def compile_union(plan, operation, public_fields):
     nodes = [plan.nodes[source] for source in operation.sources]
-    schema = {f: dict(s) for f, s in nodes[0].schema.items()}
+    names = [name for name in public_fields if name in nodes[0].fields]
+    schemas = [{name: node.schema[name] for name in names} for node in nodes]
+    # An empty input contributes its declared fields, but no observed quantity
+    # coordinates. Preserve the guarantees of the branches which can emit rows.
+    inhabited = [
+        schema
+        for node, schema in zip(nodes, schemas, strict=True)
+        if node.row_count != 0
+    ]
+    published, varying = union_columns(inhabited or schemas)
+    schema = {field: dict(shape) for field, shape in published.items()}
     fields = {name: f"u{index}" for index, name in enumerate(schema)}
     coordinates = {}
-    for index, field in enumerate(schema):
-        for coordinate in ("unit", "currency", "per_unit"):
-            shapes = [node.schema[field] for node in nodes]
-            values = {shape.get(coordinate) for shape in shapes}
-            if len(values) == 1 and not any(
-                coordinate + "_field" in shape for shape in shapes
-            ):
-                continue
-            hidden = f"__union_{coordinate}_{index}"
-            fields[hidden] = f"u{len(fields)}"
-            coordinates[hidden] = field, coordinate
-            schema[field].pop(coordinate, None)
-            schema[field][coordinate + "_field"] = hidden
-            if coordinate == "per_unit":
-                schema[field]["per_unit_values"] = {
-                    value: unit
-                    for shape in shapes
-                    for value, unit in (
-                        shape.get("per_unit_values")
-                        or {shape[coordinate]: shape[coordinate]}
-                        if shape.get("per_unit_values") or shape.get(coordinate)
-                        else {}
-                    ).items()
-                }
+    for field, coordinate in varying:
+        hidden = f"__union_{coordinate}_{len(coordinates)}"
+        while hidden in fields:
+            hidden += "_"
+        fields[hidden] = f"u{len(fields)}"
+        coordinates[hidden] = field, coordinate
+        schema[field][coordinate + "_field"] = hidden
+        if coordinate == "per_unit":
+            units = {
+                unit
+                for branch in schemas
+                for unit in branch[field].get("per_unit_values", {}).values()
+            }
+            units.update(
+                branch[field][coordinate]
+                for branch in schemas
+                if branch[field].get(coordinate)
+            )
+            schema[field]["per_unit_values"] = {unit: unit for unit in units}
+    widen = set()
+    for field in published:
+        dtypes = {node.values[node.fields[field]].type() for node in nodes}
+        if len(dtypes) > 1 and all(dtype.is_numeric() for dtype in dtypes):
+            widen.add(field)
     branches = []
     parents = {}
     for index, (name, node) in enumerate(zip(operation.sources, nodes, strict=True)):
         table = node.values
-        projection = {fields[f]: table[node.fields[f]] for f in schema}
+        projection = {}
+        for field in published:
+            value = table[node.fields[field]]
+            projection[fields[field]] = (
+                value.cast(dt.decimal) if field in widen else value
+            )
         for hidden, (field, coordinate) in coordinates.items():
             shape = node.schema[field]
-            projection[fields[hidden]] = (
-                table[node.fields[shape[coordinate + "_field"]]]
-                if coordinate + "_field" in shape
-                else ibis.literal(shape.get(coordinate), type="string")
-            )
+            if coordinate + "_field" in shape:
+                value = table[node.fields[shape[coordinate + "_field"]]]
+                if mapping := shape.get(coordinate + "_values"):
+                    value = value.substitute(mapping)
+            else:
+                value = ibis.literal(shape.get(coordinate), type="string")
+            projection[fields[hidden]] = value
         if not operation.distinct:
             result_row = row_identity([ibis.literal(str(index)), table["__row"]])
         else:
@@ -76,6 +94,8 @@ def compile_union(plan, operation):
         fields=fields,
         parents=parents,
         schema=schema,
+        type_sources=dict.fromkeys(coordinates),
+        analysis={"columns": published},
         scope={"operation": "union", "distinct": operation.distinct},
         unique_keys=(frozenset(fields),) if operation.distinct else (),
         operation=operation,
@@ -362,6 +382,7 @@ def bind_set_analysis(
         result_id = uuid4().hex
         return {
             **inputs[0],
+            "columns": analysis["columns"],
             "result_id": result_id,
             "rows": [
                 {"key": row["__row"], "cells": dict(members[row["__row"]][0]["cells"])}

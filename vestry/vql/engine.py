@@ -275,7 +275,7 @@ class DomainQueryEngine:
                             await native.currency_paths(derivation, session)
             try:
                 if isinstance(operation, SetUnion):
-                    native.union(operation)
+                    native.union(operation, compiled.schemas[operation.name])
                 elif isinstance(operation, Analytic):
                     native.analytic(operation)
                 elif isinstance(operation, Join):

@@ -99,18 +99,24 @@ def bind_inputs(inputs, evidence):
         raw = observation.model_dump(mode="json", exclude_none=True)
         data[node.name] = {"value": scalar_value(raw)}
         observations[path] = observation
+        if observation.numeric_value is not None or observation.unit is not None:
+            shape = {"type": "quantity"}
+        elif observation.structured is not None:
+            shape = {
+                "type": "object"
+                if isinstance(observation.structured, dict)
+                else "array"
+            }
+        else:
+            datatype = observation.literal.datatype if observation.literal else "string"
+            shape = {"type": datatype if datatype in {"boolean", "null"} else "string"}
+            if datatype in {"date", "datetime"}:
+                shape["format"] = "date-time" if datatype == "datetime" else "date"
         items[node.name] = {
             "rows": [{"key": key, "cells": {"value": path}}],
             "columns": {
                 "value": {
-                    "type": "quantity"
-                    if observation.numeric_value is not None
-                    or observation.unit is not None
-                    else "object"
-                    if isinstance(observation.structured, dict)
-                    else "array"
-                    if observation.structured is not None
-                    else "literal",
+                    **shape,
                     "label": observation.label,
                     **{
                         field: getattr(observation, field)
