@@ -27,10 +27,6 @@ struct VestryMobileApp: App {
             RootTabView()
                 .environment(syncCoordinator)
                 .tint(VestryDesign.accent)
-                .task {
-                    guard syncCoordinator.isBound else { return }
-                    await syncCoordinator.synchronize(context: modelContainer.mainContext)
-                }
         }
         .modelContainer(modelContainer)
         .backgroundTask(.appRefresh(BackgroundSyncScheduler.identifier)) {

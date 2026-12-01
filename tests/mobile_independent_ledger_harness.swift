@@ -17,6 +17,9 @@ struct MobileIndependentLedgerHarness {
 
     @MainActor
     static func main() throws {
+        precondition(MoneyInput.formatted(Decimal(Int64.max) / 100, currency: "HKD") == "92,233,720,368,547,758.07")
+        precondition(MoneyInput.formatted(-125, currency: "JPY") == "-125")
+        precondition(MoneyInput.formatted(Decimal(string: "0.0051")!, currency: "USD") == "0.0051")
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }

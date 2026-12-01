@@ -4,11 +4,13 @@ import SwiftUI
 
 enum AppTab: Hashable {
     case ledger
-    case profile
+    case accounts
+    case budgets
 }
 
 struct RootTabView: View {
     @Environment(\.modelContext) private var modelContext
+    @Query private var ledgers: [LedgerSnapshot]
     @Environment(\.scenePhase) private var scenePhase
     @Environment(SyncCoordinator.self) private var syncCoordinator
     @AppStorage("vestry.faceIDEnabled") private var faceIDEnabled = false
@@ -16,6 +18,9 @@ struct RootTabView: View {
     @State private var isLocked = false
     @State private var lockMessage: String?
     @ObserveInjection private var inject
+
+    private var independent: Bool { ledgers.first?.isIndependent == true }
+    private var foregroundSync: Bool { scenePhase == .active && syncCoordinator.isBound && !independent }
 
     var body: some View {
         TabView(selection: $selection) {
@@ -25,10 +30,17 @@ struct RootTabView: View {
                 Label("流水", systemImage: "list.bullet.rectangle.portrait")
             }
 
-            Tab(value: .profile) {
-                ProfileView()
+            Tab(value: .accounts) {
+                MobileAccountsView()
             } label: {
-                Label("我的", systemImage: "person.crop.circle")
+                Label("账户", systemImage: "wallet.bifold")
+            }
+            if let ledger = ledgers.first, independent {
+                Tab(value: .budgets) {
+                    MobileBudgetsView(ledger: ledger)
+                } label: {
+                    Label("预算", systemImage: "chart.pie")
+                }
             }
         }
         .tabViewStyle(.sidebarAdaptable)
@@ -36,8 +48,11 @@ struct RootTabView: View {
             AppLockView(message: lockMessage, unlock: authenticate)
                 .interactiveDismissDisabled()
         }
-        .task(id: scenePhase) {
-            if scenePhase == .active {
+        .onChange(of: independent) { _, enabled in
+            if !enabled && selection == .budgets { selection = .ledger }
+        }
+        .task(id: foregroundSync) {
+            if foregroundSync {
                 await syncCoordinator.runForegroundSync(context: modelContext)
             }
         }
@@ -57,10 +72,9 @@ struct RootTabView: View {
             switch phase {
             case .active:
                 if faceIDEnabled && isLocked { authenticate() }
-                Task { await syncCoordinator.synchronize(context: modelContext) }
             case .background:
                 if faceIDEnabled { isLocked = true }
-                BackgroundSyncScheduler.schedule()
+                if syncCoordinator.isBound && !independent { BackgroundSyncScheduler.schedule() }
             default:
                 break
             }

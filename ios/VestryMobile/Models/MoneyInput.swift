@@ -58,13 +58,8 @@ struct MoneyInput: Equatable {
         groupedEditingText(text(from: minorUnits))
     }
 
-    static func formatted(minorUnits: Int64, currencyCode: String) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .currency
-        formatter.currencyCode = currencyCode
-        formatter.minimumFractionDigits = 2
-        formatter.maximumFractionDigits = 2
-        return formatter.string(from: NSDecimalNumber(decimal: Decimal(minorUnits) / 100))
-            ?? "\(currencyCode) \(text(from: minorUnits))"
+    static func formatted(_ amount: Decimal, currency: String) -> String {
+        amount.formatted(.number.locale(Locale(identifier: "en_HK"))
+            .precision(.fractionLength((currency == "JPY" ? 0 : 2)...38)))
     }
 }
