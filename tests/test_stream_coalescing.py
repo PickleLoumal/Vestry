@@ -63,3 +63,15 @@ async def test_closing_coalescer_settles_reader_and_closes_provider_stream(
         assert not provider.ag_running
     finally:
         await provider.aclose()
+
+
+@pytest.mark.asyncio
+async def test_expired_window_yields_buffer_before_another_ready_delta():
+    async def ready():
+        for text in ("first", "second", "third"):
+            yield ResponseReasoningDelta(text=text)
+
+    assert [
+        event.text
+        async for event in coalesce_response_stream(ready(), window_seconds=0)
+    ] == ["first", "second", "third"]

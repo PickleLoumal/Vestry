@@ -75,9 +75,10 @@ async def coalesce_response_stream(
                 next_task = asyncio.create_task(anext(iterator))
 
             if pending is not None:
-                remaining = max(0.0, deadline - loop.time())
-                done, _ = await asyncio.wait({next_task}, timeout=remaining)
-                if not done:
+                remaining = deadline - loop.time()
+                if remaining > 0:
+                    await asyncio.wait({next_task}, timeout=remaining)
+                if remaining <= 0 or loop.time() >= deadline or not next_task.done():
                     yield pending
                     pending = None
                     continue
