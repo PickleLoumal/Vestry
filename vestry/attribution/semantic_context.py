@@ -75,6 +75,14 @@ def derivation_origin(observations, *, scenario_id=None):
     }
 
 
+def distinct_measure(measures):
+    """A shared value can claim only a measure supported by every witness."""
+    declared = set(measures)
+    if len(declared - {None}) > 1:
+        raise ValueError("Distinct value witnesses have conflicting measures")
+    return declared.pop() if len(declared) == 1 else None
+
+
 def combined_period_state(observations):
     """One partial input suffices; complete requires an explicit flag on every input."""
     complete = bool(observations)

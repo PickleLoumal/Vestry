@@ -364,7 +364,11 @@ def _union_row(key, members, fields, name, observations, output):
         EvidenceDerivationInput,
         LiteralSemanticKey,
     )
-    from vestry.attribution.semantic_context import aggregate_context, derivation_origin
+    from vestry.attribution.semantic_context import (
+        aggregate_context,
+        derivation_origin,
+        distinct_measure,
+    )
     from vestry.attribution.tool_evidence import EvidenceObservation
     from vestry.vql.results import scalar_value
 
@@ -404,7 +408,7 @@ def _union_row(key, members, fields, name, observations, output):
             unit=representative.unit,
             currency=representative.currency,
             per_unit=representative.per_unit,
-            measure=representative.measure,
+            measure=distinct_measure(item.measure for item in inputs),
             temporal_scope=representative.temporal_scope
             if all(
                 item.temporal_scope == representative.temporal_scope for item in inputs

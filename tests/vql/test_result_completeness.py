@@ -431,3 +431,79 @@ async def test_reused_distinct_monthly_cashflow_sums_once_with_both_periods(card
     answer = assert_proof(computed, "total")
     (distinct,) = (f for f in answer.attribution.formulas if f.kind == "distinct_value")
     assert len(set(distinct.input_evidence_ids)) == 2
+
+
+@pytest.mark.parametrize("known_first", [False, True])
+async def test_distinct_proves_only_the_measure_common_to_all_witnesses(known_first):
+    from vestry.agents.guardian.agent import GuardianAgent
+
+    service, _ = engine(n=1)
+    original = service.catalog.resolve("transaction")
+
+    def source(domain, measure):
+        def extract(data):
+            return [
+                item.model_copy(update={"measure": measure})
+                for item in original.extractors[0](data)
+            ]
+
+        return replace(
+            original,
+            domain=domain,
+            producer=domain,
+            extractors=(extract,),
+            columns={
+                **original.columns,
+                "amount": {"type": "quantity", "measure": measure},
+            },
+        )
+
+    service.catalog = Catalog(
+        [source("transaction", "cash_flow"), source("account", None)]
+    )
+    names = ["transaction", "account"] if known_first else ["account", "transaction"]
+    bundle = await service.execute(
+        {
+            "queries": [{"name": name, "domain": name} for name in names],
+            "unions": [{"name": "merged", "sources": names, "distinct": True}],
+            "outputs": ["merged"],
+        }
+    )
+    (row,) = bundle["items"]["merged"]["rows"]
+    answer = assert_proof(bundle, "merged")
+    proof = answer.attribution
+    evidence = {item.evidence_id: item for item in proof.evidence}
+    amount = next(
+        item for item in evidence.values() if item.locator == row["cells"]["amount"]
+    )
+    assert amount.quantity.measure is None
+    formula = next(
+        f for f in proof.formulas if f.output_evidence_id == amount.evidence_id
+    )
+    inputs = [evidence[i] for i in formula.input_evidence_ids]
+    assert {i.quantity.measure for i in inputs} == {None, "cash_flow"}
+    unmeasured = next(i for i in inputs if i.quantity.measure is None)
+    guardian = GuardianAgent()
+    for target, patch in [
+        (amount, {"measure": "cash_flow"}),
+        (unmeasured, {"measure": "account_balance"}),
+        (unmeasured, {"currency": "USD", "canonical_unit": "USD"}),
+    ]:
+        changed = target.model_copy(
+            update={"quantity": target.quantity.model_copy(update=patch)}
+        )
+        corrupt = proof.model_copy(
+            update={
+                "evidence": tuple(
+                    changed if i.evidence_id == target.evidence_id else i
+                    for i in proof.evidence
+                )
+            }
+        )
+        issues = guardian.validate(
+            answer.model_copy(update={"attribution": corrupt})
+        ).issues
+        assert any(
+            i.code in {"FORMULA_RESULT_MISMATCH", "FORMULA_EVALUATION_ERROR"}
+            for i in issues
+        )

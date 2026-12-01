@@ -1440,7 +1440,7 @@ def _distinct_value(item):
     from vestry.canonical_json import canonical_json_bytes
 
     if item.quantity is not None:
-        return quantity_signature(item.quantity), item.quantity.decimal_value
+        return quantity_signature(item.quantity)[:-1], item.quantity.decimal_value
     if item.literal is not None:
         value = item.literal.lexical_value
         if item.literal.datatype == "datetime":
@@ -1452,8 +1452,15 @@ def _distinct_value(item):
 
 
 def _verify_distinct_value(output, inputs):
-    from vestry.attribution.semantic_context import combined_period_state
+    from vestry.attribution.semantic_context import (
+        combined_period_state,
+        distinct_measure,
+    )
 
+    if output.quantity is not None and output.quantity.measure != distinct_measure(
+        item.quantity.measure for item in inputs if item.quantity is not None
+    ):
+        return False
     expected = _distinct_value(output)
     return all(_distinct_value(item) == expected for item in inputs) and (
         output.metadata.get("period_is_partial") is combined_period_state(inputs)
