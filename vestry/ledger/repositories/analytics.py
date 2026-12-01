@@ -846,10 +846,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             for item in breakdown:
                 exact_value = Decimal(str(item["value"]))
                 item["allocation"] = float(exact_value / total_assets)
-                item["value"] = _quantized_money_float(
-                    exact_value,
-                    base_currency,
-                )
+                if not exact:
+                    item["value"] = _quantized_money_float(exact_value, base_currency)
         breakdown.sort(key=lambda x: x["value"], reverse=True)
 
         liquidity_coverage = LiquidityCoverage.calculate(

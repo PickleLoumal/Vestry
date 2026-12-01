@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
-from typing import Any, Final, Literal, cast, get_args
+from typing import Annotated, Any, Final, Literal, cast, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -451,18 +451,23 @@ class FinancialStructure(BaseModel):
             "liquid_assets",
         ):
             if payload.get(name) is not None:
-                payload[name] = float(
-                    quantize_currency_amount(Decimal(str(payload[name])), currency)
+                payload[name] = quantize_currency_amount(
+                    Decimal(str(payload[name])), currency
                 )
         # Coverage retains the exact operands of its ratio. Posted-money display
         # precision must not change a calculation input after evaluation.
         return type(self).model_validate(payload)
 
 
+ReportingCurrencyAmount = Annotated[
+    FinancialAmount, Field(json_schema_extra={"currency_field": "reporting_currency"})
+]
+
+
 class NetWorth(BaseModel):
-    total_assets: float
-    total_liabilities: float
-    net_worth: float
+    total_assets: ReportingCurrencyAmount
+    total_liabilities: ReportingCurrencyAmount
+    net_worth: ReportingCurrencyAmount
     reporting_currency: str
     assets_breakdown: list[AssetBreakdownItem]
     positions: list[NetWorthPosition] = Field(default_factory=list)

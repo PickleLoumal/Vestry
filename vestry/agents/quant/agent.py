@@ -200,6 +200,7 @@ class QuantAgent:
         net_worth = await repo.get_net_worth(
             avg_monthly_expense=monthly.average.expense,
             as_of=analysis_date,
+            exact=True,
         )
         reporting_currency = (
             str(net_worth.get("reporting_currency") or "").strip().upper()

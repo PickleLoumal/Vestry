@@ -52105,16 +52105,67 @@
       "NetWorth": {
         "properties": {
           "total_assets": {
-            "type": "number",
-            "title": "Total Assets"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+              }
+            ],
+            "title": "Total Assets",
+            "currency_field": "reporting_currency",
+            "unit": "currency"
           },
           "total_liabilities": {
-            "type": "number",
-            "title": "Total Liabilities"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+              }
+            ],
+            "title": "Total Liabilities",
+            "currency_field": "reporting_currency",
+            "unit": "currency"
           },
           "net_worth": {
-            "type": "number",
-            "title": "Net Worth"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+              }
+            ],
+            "title": "Net Worth",
+            "currency_field": "reporting_currency",
+            "unit": "currency"
           },
           "reporting_currency": {
             "type": "string",

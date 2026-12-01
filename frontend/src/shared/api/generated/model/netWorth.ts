@@ -10,9 +10,9 @@ import type { FinancialStructure } from './financialStructure'
 import type { NetWorthPosition } from './netWorthPosition'
 
 export interface NetWorth {
-  total_assets: number
-  total_liabilities: number
-  net_worth: number
+  total_assets: number | string
+  total_liabilities: number | string
+  net_worth: number | string
   reporting_currency: string
   assets_breakdown: AssetBreakdownItem[]
   positions?: NetWorthPosition[]

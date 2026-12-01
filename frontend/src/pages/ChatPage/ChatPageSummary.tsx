@@ -37,8 +37,8 @@ type ChatPageSummaryInputs = {
   budgetTotal: number | null
   runwayMonths: number | null
   runwayState?: string | null
-  netWorth: number | null
-  liabilities: number | null
+  netWorth: number | string | null
+  liabilities: number | string | null
   currency: string
 }
 
@@ -56,7 +56,7 @@ function isFiniteNumber(value: number | null | undefined): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
-function formatMoney(amount: number, currency: string): string {
+function formatMoney(amount: number | string, currency: string): string {
   return formatCurrency(amount, currency, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
@@ -382,8 +382,8 @@ export function buildChatPageSummary({
     (!isFiniteNumber(runwayMonths) &&
       runwayState !== 'not_depleting' &&
       runwayState !== 'beyond_horizon') ||
-    !isFiniteNumber(netWorth) ||
-    !isFiniteNumber(liabilities)
+    netWorth == null ||
+    liabilities == null
   ) {
     return null
   }

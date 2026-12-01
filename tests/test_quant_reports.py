@@ -51,7 +51,7 @@ def test_build_report_preserves_installment_commitments_in_canonical_report() ->
         report.model_dump(mode="json")["metrics"]["net_worth"]["financial_structure"][
             "installment_commitments"
         ]
-        == 8_000
+        == "8000.00"
     )
 
 
@@ -144,13 +144,13 @@ def test_build_report_quantizes_reporting_currency_money() -> None:
     )
     assert report.metrics.burn_rate.mean == 1.2345
     assert report.metrics.net_worth is not None
-    assert report.metrics.net_worth.total_assets == 100.001
+    assert report.metrics.net_worth.total_assets == Decimal("100.001")
     asset = report.metrics.net_worth.assets_breakdown[0]
     assert asset.account_type == "asset"
     assert asset.account_currency == "JPY"
     assert asset.is_liquid is True
     assert report.metrics.net_worth.financial_structure is not None
-    assert report.metrics.net_worth.financial_structure.other_debt == 20.001
+    assert report.metrics.net_worth.financial_structure.other_debt == Decimal("20.001")
     # A monthly rate is not a posted monetary amount: rounding it before
     # multiplying by a duration changes the resulting reserve requirement.
     coverage = report.metrics.net_worth.financial_structure.liquidity_coverage
@@ -217,7 +217,7 @@ def test_report_preserves_unknown_classification_without_inventing_zero(amount):
     structure = report.model_dump(mode="json")["metrics"]["net_worth"][
         "financial_structure"
     ]
-    expected = None if amount is None else round(amount, 2)
+    expected = None if amount is None else f"{amount:.2f}"
     for key in ("liquid_assets", "mortgage_debt", "other_debt"):
         assert structure[key] == expected
     assert structure["liquidity_coverage"]["liquid_assets"] == amount

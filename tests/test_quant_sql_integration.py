@@ -240,6 +240,7 @@ async def test_deep_scan_as_of_anchors_every_point_in_time_ledger_read(
     mock_sql_repo.get_net_worth.assert_called_once_with(
         avg_monthly_expense=20_000.0,
         as_of=analysis_date,
+        exact=True,
     )
     mock_sql_repo.get_expense_mtd_vs_prior_mtd.assert_called_once_with(
         None,

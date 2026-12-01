@@ -158,7 +158,7 @@ def build_report(
             AssetBreakdownItem(
                 **{
                     **item,
-                    "value": float(_money(item["value"], reporting_currency)),
+                    "value": _money(item["value"], reporting_currency),
                     "allocation": float(item["allocation"]),
                 }
             )

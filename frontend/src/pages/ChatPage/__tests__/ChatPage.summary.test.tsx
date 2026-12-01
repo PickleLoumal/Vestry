@@ -120,6 +120,7 @@ vi.mock('../useChatPageController', async () => {
 })
 
 import ChatPage from '../ChatPage'
+import { buildChatPageSummary } from '../ChatPageSummary'
 
 describe('ChatPage summary', () => {
   let queryClient: QueryClient
@@ -194,6 +195,27 @@ describe('ChatPage summary', () => {
     cleanup()
     queryClient.clear()
     vi.useRealTimers()
+  })
+
+  it('displays exact net worth and liabilities from the reporting API', () => {
+    const { container } = render(
+      buildChatPageSummary({
+        todaySpent: 0,
+        todayCategoryItems: [],
+        currentMtdExpense: 0,
+        priorMtdExpense: 0,
+        budgetUtilizationPct: null,
+        budgetRemaining: null,
+        budgetTotal: null,
+        runwayMonths: null,
+        runwayState: 'not_depleting',
+        netWorth: '90071992547409.91',
+        liabilities: '0.00',
+        currency: 'HKD',
+      })
+    )
+    expect(container.textContent).toContain('90,071,992,547,409.91 HKD')
+    expect(container.textContent).toContain('0.00 HKD')
   })
 
   it('hides the editorial finance summary in the empty chat state', () => {

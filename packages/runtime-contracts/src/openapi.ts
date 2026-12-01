@@ -14380,11 +14380,11 @@ export interface components {
         /** NetWorth */
         NetWorth: {
             /** Total Assets */
-            total_assets: number;
+            total_assets: number | string;
             /** Total Liabilities */
-            total_liabilities: number;
+            total_liabilities: number | string;
             /** Net Worth */
-            net_worth: number;
+            net_worth: number | string;
             /** Reporting Currency */
             reporting_currency: string;
             /** Assets Breakdown */

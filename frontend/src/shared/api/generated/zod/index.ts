@@ -21722,6 +21722,18 @@ export const quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemNetFourReg
 )
 export const quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemTransactionCountMin = 0
 
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneTotalAssetsThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneTotalAssetsFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneTotalLiabilitiesThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneTotalLiabilitiesFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneNetWorthThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneNetWorthFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
 export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneAssetsBreakdownItemIsLiquidDefault = false
 export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneAssetsBreakdownItemValueThreeRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
@@ -21933,9 +21945,48 @@ export const QuantDeepscanQuantDeepscanPostResponse = zod
         net_worth: zod
           .union([
             zod.object({
-              total_assets: zod.number(),
-              total_liabilities: zod.number(),
-              net_worth: zod.number(),
+              total_assets: zod.union([
+                zod.number(),
+                zod.number(),
+                zod
+                  .string()
+                  .regex(
+                    quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneTotalAssetsThreeRegExp
+                  ),
+                zod
+                  .string()
+                  .regex(
+                    quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneTotalAssetsFourRegExp
+                  ),
+              ]),
+              total_liabilities: zod.union([
+                zod.number(),
+                zod.number(),
+                zod
+                  .string()
+                  .regex(
+                    quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneTotalLiabilitiesThreeRegExp
+                  ),
+                zod
+                  .string()
+                  .regex(
+                    quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneTotalLiabilitiesFourRegExp
+                  ),
+              ]),
+              net_worth: zod.union([
+                zod.number(),
+                zod.number(),
+                zod
+                  .string()
+                  .regex(
+                    quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneNetWorthThreeRegExp
+                  ),
+                zod
+                  .string()
+                  .regex(
+                    quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneNetWorthFourRegExp
+                  ),
+              ]),
               reporting_currency: zod.string(),
               assets_breakdown: zod.array(
                 zod.object({
