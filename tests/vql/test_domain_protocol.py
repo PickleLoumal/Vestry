@@ -868,7 +868,7 @@ async def test_filtered_aggregate_keeps_exact_member_inputs():
                 {
                     "name": "small",
                     "source": "tx",
-                    "where": [{"field": "amount", "op": "le", "value": 2}],
+                    "where": [{"field": "amount", "op": "lte", "value": 2}],
                     "aggregates": [{"name": "total", "op": "sum", "field": "amount"}],
                 }
             ],

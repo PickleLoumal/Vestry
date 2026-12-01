@@ -625,7 +625,7 @@ async def test_detail_schema_preview_and_explicit_export(monkeypatch):
             "transaction",
             limit=2,
             columns=["id"],
-            where=[{"field": "id", "op": "le", "value": 20}],
+            where=[{"field": "id", "op": "lte", "value": 20}],
             order_by=[{"field": "id", "descending": True}],
         )
         assert [row["id"].value for row in selected["rows"]] == [20, 19]

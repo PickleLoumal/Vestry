@@ -123,12 +123,6 @@ class Predicate(Contract):
         default=False, description="Logical NOT of this predicate; SQL null semantics."
     )
 
-    @field_validator("op", mode="before")
-    @classmethod
-    def canonical_operator(cls, value):
-        # Persisted vql/1 programs may use the original inclusive spellings.
-        return "gte" if value == "ge" else "lte" if value == "le" else value
-
     @property
     def fields(self):
         return frozenset((self.field,))

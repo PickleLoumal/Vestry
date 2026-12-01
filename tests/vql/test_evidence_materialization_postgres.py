@@ -145,7 +145,7 @@ async def test_group_members_do_not_shrink_another_branches_selection_scope(
                 {
                     "name": "selected",
                     "source": "tx",
-                    "where": [{"field": "amount", "op": "ge", "value": "2"}],
+                    "where": [{"field": "amount", "op": "gte", "value": "2"}],
                 },
                 {
                     "name": "totals",

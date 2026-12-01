@@ -3,6 +3,22 @@ import userEvent from '@testing-library/user-event'
 import {it, expect} from 'vitest'
 import {AnalysisActivity} from '../AnalysisActivity'
 
+it('shows the transaction month from inclusive VQL date predicates', () => {
+  render(<AnalysisActivity isActive={false} details={{
+    status: 'success', arguments: {cmd: 'python report.py'},
+    output: {status: 'completed', vql_activity: [{
+      operation: 'query', completed: true,
+      queries: [{name: 'ledger', domain: 'transaction'}],
+      views: [{name: 'november', source: 'ledger', where: [
+        {field: 'transaction_date', op: 'gte', value: '2026-11-01'},
+        {field: 'transaction_date', op: 'lte', value: '2026-11-30'},
+      ]}],
+      outputs: ['november'],
+    }]},
+  }}/>)
+  expect(screen.getByRole('button', {name: 'Queried November 2026 Transactions'})).toBeVisible()
+})
+
 it('does not infer a completed VQL query from an attempted target or stdout', () => {
   render(<AnalysisActivity isActive={false} details={{status:'success',
     arguments:{cmd:'python report.py'},

@@ -51,13 +51,13 @@ async def test_public_union_preserves_bag_and_set_semantics(distinct, expected):
                     "name": "a",
                     "source": "t",
                     "columns": ["amount", "currency"],
-                    "where": [{"field": "amount", "op": "le", "value": "2"}],
+                    "where": [{"field": "amount", "op": "lte", "value": "2"}],
                 },
                 {
                     "name": "b",
                     "source": "t",
                     "columns": ["amount", "currency"],
-                    "where": [{"field": "amount", "op": "ge", "value": "2"}],
+                    "where": [{"field": "amount", "op": "gte", "value": "2"}],
                 },
                 {
                     "name": "out",
@@ -200,7 +200,7 @@ async def test_filter_between_unions_preserves_bag_members_and_flat_scope():
                 {
                     "name": "selected",
                     "source": "twice",
-                    "where": [{"field": "amount", "op": "ge", "value": "3"}],
+                    "where": [{"field": "amount", "op": "gte", "value": "3"}],
                 },
                 {
                     "name": "totals",

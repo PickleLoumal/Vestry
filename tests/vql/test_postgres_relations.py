@@ -174,7 +174,7 @@ async def test_source_filter_join_aggregate_and_evidence_execute_as_one_statemen
     )
     selected = filter_relation(
         transaction,
-        [Predicate(field="amount", op="ge", value="19.80")],
+        [Predicate(field="amount", op="gte", value="19.80")],
         {"amount": transaction.amount},
     )
     joined = selected.join(account, selected.account_id == account.id).select(
@@ -319,7 +319,7 @@ async def test_member_propagation_does_not_materialize_unselected_source(databas
             {
                 "name": "selected",
                 "source": "projected",
-                "where": [{"field": "amount", "op": "ge", "value": 1980}],
+                "where": [{"field": "amount", "op": "gte", "value": 1980}],
             }
         )
     )

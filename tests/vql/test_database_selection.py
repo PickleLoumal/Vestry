@@ -115,16 +115,15 @@ async def test_inclusive_date_filter_matches_sql_on_live_and_captured_rows(card_
             {"queries": p["queries"]},
             {"reuse": [{"name": "tx", "result_id": saved}]},
         ):
-            for op in ("gte", "ge"):
-                view = {
-                    **p["views"][0],
-                    "where": [
-                        {"field": "transaction_date", "op": op, "value": "2026-09-21"}
-                    ],
-                }
-                await native.query({**source, "views": [view], "outputs": ["selected"]})
-                rows = runtime_datasets(native.bundles[-1])["selected"]["rows"]
-                assert {row["description"]["value"] for row in rows} == expected
+            view = {
+                **p["views"][0],
+                "where": [
+                    {"field": "transaction_date", "op": "gte", "value": "2026-09-21"}
+                ],
+            }
+            await native.query({**source, "views": [view], "outputs": ["selected"]})
+            rows = runtime_datasets(native.bundles[-1])["selected"]["rows"]
+            assert {row["description"]["value"] for row in rows} == expected
 
 
 async def test_account_filter_membership_is_independent_of_projection(card_case):

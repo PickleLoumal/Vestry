@@ -41,7 +41,7 @@ def program():
             {
                 "name": "selected",
                 "source": "tx",
-                "where": [{"field": "amount", "op": "le", "value": "2"}],
+                "where": [{"field": "amount", "op": "lte", "value": "2"}],
                 "aggregates": [{"name": "total", "op": "sum", "field": "amount"}],
             },
         ],
