@@ -240,6 +240,8 @@ def test_deep_scan_preserves_balance_fields_at_their_actual_snapshot_locators():
         "reporting_currency": "HKD",
         "financial_structure": {
             "liquid_assets": "115.10",
+            "mortgage_debt": "0.00",
+            "other_debt": None,
             "installment_commitments": "21.00",
         },
     }
@@ -269,7 +271,7 @@ def test_deep_scan_preserves_balance_fields_at_their_actual_snapshot_locators():
             "Total Assets",
             "Total Liabilities",
             "Liquid Assets",
-            "Classified Cash Assets",
+            "Mortgage Debt",
             "Outstanding installments (all due dates)",
         }
     )
@@ -280,7 +282,7 @@ def test_deep_scan_preserves_balance_fields_at_their_actual_snapshot_locators():
         assert observation.locator.startswith("report.metrics.net_worth.")
         actual = resolve_source_locator_context(payload, observation.locator).value
         assert Decimal(str(actual)) == observation.numeric_value
-    assert scan["Classified Cash Assets"].numeric_value == 0
+    assert scan["Mortgage Debt"].numeric_value == 0
     payload["report"]["meta"]["query_type"] = "cashflow"
     assert not any(e.group == "balance" for e in extract_quant_evidence(payload))
     payload["report"]["meta"]["query_type"] = "deep_scan"
@@ -298,8 +300,18 @@ def test_card_overpayment_remains_in_balance_and_deep_scan_evidence():
         "total_liabilities": "0",
         "currency": "CNY",
         "assets_breakdown": [
-            {"name": "Pluse", "account_type": "credit_card", "value": "300"},
-            {"name": "Cash", "account_type": "asset", "value": "5000"},
+            {
+                "name": "Pluse",
+                "account_type": "credit_card",
+                "is_liquid": False,
+                "value": "300",
+            },
+            {
+                "name": "Cash",
+                "account_type": "asset",
+                "is_liquid": True,
+                "value": "5000",
+            },
         ],
     }
     original = deepcopy(balance)
@@ -316,6 +328,14 @@ def test_card_overpayment_remains_in_balance_and_deep_scan_evidence():
         by_label = {item.label: item for item in observations}
         assert by_label["Pluse asset position"].numeric_value == Decimal("300")
         assert by_label["Cash asset position"].numeric_value == Decimal("5000")
+        assert (
+            by_label["Pluse asset position"].metadata["included_in_liquid_assets"]
+            is False
+        )
+        assert (
+            by_label["Cash asset position"].metadata["included_in_liquid_assets"]
+            is True
+        )
         assert by_label["Total Liabilities"].numeric_value == Decimal("0")
         assert by_label["Net Worth"].numeric_value == Decimal("5300")
     assert balance == original
@@ -327,7 +347,7 @@ async def test_account_inventory_preserves_typed_balance_evidence(account_type):
     from copy import deepcopy
     from dataclasses import replace
 
-    from tests.vql.test_domain_protocol import materialize
+    from tests.vql.test_domain_protocol import materialize, restored_rows
     from vestry.application.services.vql import build_catalog
     from vestry.vql.catalog import Catalog
     from vestry.vql.engine import DomainQueryEngine
@@ -337,8 +357,11 @@ async def test_account_inventory_preserves_typed_balance_evidence(account_type):
         "name": "Pluse",
         "type": account_type,
         "currency_code": "CNY",
-        "current_balance": -1981.30,
-        "installment_outstanding_amount": 300,
+        "posted_balance": "-1681.30" if account_type == "credit_card" else "-1981.30",
+        "current_balance": "-1981.30",
+        "installment_outstanding_amount": 300
+        if account_type == "credit_card"
+        else None,
     }
     original = deepcopy(account)
     scope = {"ledger_id": "ledger-1", "as_of": "2026-10-14"}
@@ -359,22 +382,29 @@ async def test_account_inventory_preserves_typed_balance_evidence(account_type):
         {
             "queries": [
                 {"name": "inventory", "domain": "account"},
-            ]
+            ],
+            "views": [
+                {
+                    "name": "balances",
+                    "source": "inventory",
+                    "columns": ["posted_balance", "current_balance"],
+                }
+            ],
+            "outputs": ["balances"],
         }
     )
     frozen, model = materialize(payload)
     balances = [e for e in frozen.evidence if e.locator.endswith("current_balance")]
     assert len(balances) == 1
-    assert all(e.quantity.decimal_value == Decimal("-1981.30") for e in balances)
-    for item in model["items"].values():
-        assert Decimal(item["rows"][0]["current_balance"]) == Decimal("-1981.30")
-        if account_type == "credit_card":
-            assert (
-                "positive is overpayment"
-                in item["cell_evidence"][0]["current_balance"]["definition"]
-            )
-            assert (
-                "negative is accounting liability"
-                in item["cell_evidence"][0]["current_balance"]["definition"]
-            )
+    assert balances[0].quantity.decimal_value == Decimal("-1981.30")
+    (row,) = model["items"]["balances"]["rows"]
+    assert Decimal(row["posted_balance"]) == Decimal(account["posted_balance"])
+    assert Decimal(row["current_balance"]) == balances[0].quantity.decimal_value
+    if account_type == "credit_card":
+        cell = restored_rows(model, "balances")[0]["current_balance"]
+        assert cell["definition"] == balances[0].metadata["calculation_method"]
+        assert (
+            "positive is overpayment, negative is accounting liability"
+            in cell["definition"]
+        )
     assert account == original
