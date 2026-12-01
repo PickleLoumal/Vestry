@@ -111,6 +111,39 @@ async def test_pool_outage_backs_off_despite_wakes_and_resets_on_recovery(monkey
 
 
 @pytest.mark.asyncio
+async def test_cancelling_idle_scheduler_joins_both_waiters(monkeypatch):
+    scheduler = AutomationScheduler(
+        service=AsyncMock(),
+        dispatcher=AsyncMock(),
+        worker_id="worker",
+        poll_interval_seconds=60,
+    )
+    monkeypatch.setattr(scheduler, "run_once", AsyncMock(return_value=None))
+    entered_idle_wait = asyncio.Event()
+    children = []
+    wait = asyncio.wait
+
+    async def observe_wait(tasks, **kwargs):
+        children.extend(tasks)
+        entered_idle_wait.set()
+        return await wait(tasks, **kwargs)
+
+    monkeypatch.setattr(asyncio, "wait", observe_wait)
+    task = asyncio.create_task(scheduler.run_forever(stop=asyncio.Event()))
+    try:
+        await asyncio.wait_for(entered_idle_wait.wait(), timeout=1)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert len(children) == 2
+        assert all(child.cancelled() for child in children)
+    finally:
+        for pending in (task, *children):
+            pending.cancel()
+        await asyncio.gather(task, *children, return_exceptions=True)
+
+
+@pytest.mark.asyncio
 async def test_scheduler_wake_interrupts_the_idle_poll_wait() -> None:
     stop = asyncio.Event()
 
