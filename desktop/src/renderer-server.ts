@@ -16,7 +16,7 @@ export async function startRendererServer(options: {
   socketPath: string
   staticRoot: string
   startupToken: string
-  reportUnavailable?: (error: unknown) => boolean
+  reportUnavailable?: (error: unknown) => void
   onAvailable?: () => void
 }) {
   if (!existsSync(join(options.staticRoot, 'index.html'))) throw new Error('Desktop frontend build is missing')
@@ -29,7 +29,8 @@ export async function startRendererServer(options: {
     if (res.destroyed) return
     if (res.headersSent) { res.destroy(); return }
     if (error instanceof Error && 'syscall' in error && error.syscall === 'connect') {
-      if (!backendUnavailable && options.reportUnavailable?.(error)) backendUnavailable = true
+      backendUnavailable = true
+      options.reportUnavailable?.(error)
       res.setHeader('X-Vestry-Backend-Unavailable', '1')
     }
     res.writeHead(503, { 'content-type': 'application/json', 'cache-control': 'no-store' })

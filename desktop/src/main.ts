@@ -1372,9 +1372,8 @@ async function boot(): Promise<void> {
     port: sidecar.preferredApiPort(), socketPath: path.join(dataHome, 'backend.sock'),
     staticRoot: runtimePaths.staticDir, startupToken: desktopStartupToken,
     reportUnavailable: error => {
-      if (!Sentry || !readTelemetryPreferences().crashReports || sidecar?.getStatus().state !== 'ready' || runtimeIsStopping()) return false
+      if (!Sentry || !readTelemetryPreferences().crashReports || sidecar?.getStatus().state !== 'ready' || runtimeIsStopping()) return
       captureSidecarFailure(error, 'desktop_backend_proxy')
-      return true
     },
     onAvailable: () => desktopSentryPolicy?.recovered('desktop_backend_proxy'),
   })
